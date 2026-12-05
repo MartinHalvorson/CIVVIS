@@ -115,6 +115,9 @@ pub fn sees_outer_system(p: &crate::game::Player) -> bool {
 /// each, as thousandths, with every tile naming its own by index. The order of
 /// a tile's corners is the order of its neighbours, counter-clockwise seen
 /// from outside the globe.
+///
+/// A tetrahedron's is the same message with its faces added, as outward unit
+/// normals, its corners, and how far a face is from the centre.
 pub fn planet_geometry(g: &Game) -> Option<Value> {
     const SCALE: f64 = 10_000.0;
     let sphere = g.map.sphere()?;
@@ -138,12 +141,24 @@ pub fn planet_geometry(g: &Game) -> Option<Value> {
         }
         cells.push(entry);
     }
-    Some(json!({
+    let mut geometry = json!({
         "frequency": sphere.frequency(),
         "scale": SCALE,
         "corners": corners,
         "cells": cells,
-    }))
+    });
+    // A solid drawn with flat faces says which faces. Its corners are still
+    // directions, as a globe's are: the page puts each back on its face, and
+    // anything that only wants directions keeps the round lattice.
+    let solid = sphere.solid();
+    let faces = solid.faces();
+    if !faces.is_empty() {
+        geometry["solid"] = json!(solid.id());
+        geometry["faces"] = json!(faces);
+        geometry["vertices"] = json!(solid.vertices());
+        geometry["inradius"] = json!(solid.inradius());
+    }
+    Some(geometry)
 }
 
 /// Fog-free view of the whole world from `pid`'s empire perspective —
@@ -552,6 +567,13 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .unwrap_or_else(|| g.player_city_ids(player.id).len())
         })
         .sum();
+    // The religion count is global, even in a host's fogged view. Only
+    // pair it with the city total when that ledger covers the whole map.
+    let religious_city_total = (omniscient
+        || g.players
+            .iter()
+            .all(|player| !player.alive || g.has_met(pid, player.id)))
+    .then_some(city_total);
     // The three big arrays go in afterwards. `json!` copies whatever is named in
     // it by serializing it again, and every frame of a spectated game was paying
     // to rebuild thousands of tile, unit and city documents it had just made.
@@ -642,7 +664,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // The world's shape, which the browser needs in order to know
             // whether it is drawing a rectangle or a globe. It is read off the
             // map rather than off the setup, so a loaded save answers too.
-            "shape": if g.map.sphere().is_some() { "planet" } else { "flat" },
+            "shape": crate::setup::MapTopology::of_world(&g.map).id(),
             // Whether east and west are the same edge. A Tactics arena is the
             // one shape where they are not, and the browser cannot infer that
             // from `shape`: an arena is flat like every stock script and only
@@ -1062,6 +1084,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                         leading_score,
                         city_count,
                         city_total,
+                        religious_city_total,
                     ))
                 } else {
                     None
@@ -1887,6 +1910,7 @@ fn victory_progress_json(
     leading_score: i64,
     cities: usize,
     city_total: usize,
+    religious_city_total: Option<usize>,
 ) -> Value {
     // The arithmetic lives on `Game` so the victory tracker and the AI read the
     // same standings; this only formats them.
@@ -1917,6 +1941,7 @@ fn victory_progress_json(
             "converted": r.converted_civs,
             "target": r.religious_target,
             "cities_following": r.cities_following_religion,
+            "city_total": religious_city_total,
         },
         "diplomatic": {
             "progress": round1(r.diplomatic),

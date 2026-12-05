@@ -29,9 +29,19 @@
 //! ([`seat`]). City-states are too, which is why one of a duel's three stands
 //! on the mirror itself: a tile there is its own reflection, so it is the one
 //! place a single neutral city can be equally near to both sides.
+//!
+//! A tetrahedron's four faces are made the same board the same way
+//! ([`MapScript::Tetrahedron`]), by the solid's own symmetries, which are not
+//! all mirrors. What that world does differently is in [`faces`].
+//!
+//! [`MapScript::MirrorTennisBall`] is a Tennis Ball whose four half-lobes are
+//! one board, carried onto each other by half-turns of the globe: [`lobes`].
 
 use super::*;
 use crate::shared_sort::SharedSort;
+
+mod faces;
+mod lobes;
 
 /// How close to zero a tile centre's distance from a mirror plane has to be
 /// for the tile to be standing on the mirror. Centres are unit vectors built
@@ -47,6 +57,12 @@ pub(super) enum Kind {
     Duel,
     /// Two mirrors at right angles: four lunes.
     Quarters,
+    /// No mirrors of this module's own: the four faces of a tetrahedron, made
+    /// one board by the solid's symmetries ([`faces`]).
+    Faces,
+    /// No mirrors either: the two lobes of a Tennis Ball, and the two halves
+    /// of each, made one board by half-turns of the globe ([`lobes`]).
+    Lobes,
 }
 
 /// The mirror world a script draws, if it draws one.
@@ -54,6 +70,8 @@ pub(super) fn kind(script: MapScript) -> Option<Kind> {
     match script {
         MapScript::DuelPangaea => Some(Kind::Duel),
         MapScript::MirrorPlanet => Some(Kind::Quarters),
+        MapScript::MirrorTennisBall => Some(Kind::Lobes),
+        MapScript::Tetrahedron => Some(Kind::Faces),
         _ => None,
     }
 }
@@ -64,6 +82,14 @@ impl Kind {
     /// kept is ground whichever sector it is.
     pub(super) const fn base_script(self) -> MapScript {
         MapScript::LandOnly
+    }
+
+    /// The shape the world is built on, whatever shape was asked for.
+    pub(super) const fn topology(self) -> MapTopology {
+        match self {
+            Kind::Duel | Kind::Quarters | Kind::Lobes => MapTopology::Planet,
+            Kind::Faces => MapTopology::Tetrahedron,
+        }
     }
 
     fn mirrors(self) -> Vec<[f64; 3]> {
@@ -80,6 +106,7 @@ impl Kind {
         match self {
             Kind::Duel => vec![[0.0, 1.0, 0.0]],
             Kind::Quarters => vec![[0.0, 1.0, 0.0], across],
+            Kind::Faces | Kind::Lobes => Vec::new(),
         }
     }
 }
@@ -136,13 +163,31 @@ pub(super) struct Symmetry {
     images: Vec<BTreeMap<Pos, Pos>>,
     /// The tile of the kept sector each tile is a reflection of.
     source: BTreeMap<Pos, Pos>,
+    /// A face world's own symmetries, which stand in for the mirrors.
+    faces: Option<faces::Faces>,
 }
 
 impl Symmetry {
     /// Work out the reflections of a globe. `None` on any other shape, and on
     /// a globe a reflection does not close on, which no geodesic one is.
-    pub(super) fn of(wm: &WorldMap, kind: Kind) -> Option<Symmetry> {
+    ///
+    /// A face world draws which symmetries it has from `rng`; a mirror world
+    /// draws nothing.
+    pub(super) fn of(wm: &WorldMap, kind: Kind, rng: &mut Rng) -> Option<Symmetry> {
         let sphere = wm.sphere()?;
+        if matches!(kind, Kind::Faces | Kind::Lobes) {
+            let faces = match kind {
+                Kind::Lobes => faces::Faces::lobes(wm)?,
+                _ => faces::Faces::of(wm, rng)?,
+            };
+            return Some(Symmetry {
+                kind,
+                mirrors: Vec::new(),
+                images: Vec::new(),
+                source: faces.sources(sphere)?,
+                faces: Some(faces),
+            });
+        }
         let mirrors = kind.mirrors();
         // Tile centres by where they are, so a reflected centre can be asked
         // which tile it is. The grid is much finer than the spacing between
@@ -187,12 +232,16 @@ impl Symmetry {
             mirrors,
             images,
             source,
+            faces: None,
         })
     }
 
     /// How many sectors the mirrors cut the world into.
     pub(super) fn sectors(&self) -> usize {
-        1 << self.mirrors.len()
+        match &self.faces {
+            Some(faces) => faces.boards(),
+            None => 1 << self.mirrors.len(),
+        }
     }
 
     /// The same mirrors keeping another sector: bit `k` of `sector` puts the
@@ -200,6 +249,16 @@ impl Symmetry {
     /// themselves do not change, only which copy of the ground is the one
     /// the others are made from.
     pub(super) fn keeping(&self, wm: &WorldMap, sector: usize) -> Option<Symmetry> {
+        if let Some(faces) = &self.faces {
+            let faces = faces.keeping(sector);
+            return Some(Symmetry {
+                kind: self.kind,
+                mirrors: Vec::new(),
+                images: Vec::new(),
+                source: faces.sources(wm.sphere()?)?,
+                faces: Some(faces),
+            });
+        }
         let mirrors: Vec<[f64; 3]> = self
             .mirrors
             .iter()
@@ -218,12 +277,16 @@ impl Symmetry {
             mirrors,
             images: self.images.clone(),
             source,
+            faces: None,
         })
     }
 
     /// Every tile a tile is reflected onto, itself first. A tile standing on a
     /// mirror appears once for it rather than twice.
     pub(super) fn copies(&self, pos: Pos) -> Vec<Pos> {
+        if let Some(faces) = &self.faces {
+            return faces.copies(pos);
+        }
         let mut out = vec![pos];
         for image in &self.images {
             for index in 0..out.len() {
@@ -238,6 +301,17 @@ impl Symmetry {
 
     fn in_sector(&self, pos: Pos) -> bool {
         self.source[&pos] == pos
+    }
+
+    /// How far a tile stands from the nearest border, in tiles: from the
+    /// nearest mirror, or on a face world from the nearest edge of the solid.
+    fn off_border(&self, wm: &WorldMap, pos: Pos) -> f64 {
+        match &self.faces {
+            Some(faces) => faces.off_border(pos),
+            None => (0..self.mirrors.len())
+                .map(|mirror| off_mirror(wm, self, pos, mirror))
+                .fold(f64::MAX, f64::min),
+        }
     }
 
     /// A point of the globe, folded into the kept sector.
@@ -367,12 +441,18 @@ pub(super) struct Barrier {
     pub(super) water: BTreeSet<Pos>,
     /// Pass tiles, which must stay ground a unit can walk.
     pub(super) open: BTreeSet<Pos>,
+    /// Tiles that are ground whatever was rolled there. A mirror world asks
+    /// for none; a face world asks for its passes.
+    pub(super) ground: BTreeSet<Pos>,
 }
 
 impl Barrier {
     /// Lay the borders out. Draws from `rng` and nothing else, so the same
     /// stream draws the same borders on the same globe.
     pub(super) fn plan(wm: &WorldMap, symmetry: &Symmetry, rng: &mut Rng) -> Barrier {
+        if let Some(faces) = &symmetry.faces {
+            return faces.barrier(wm, rng);
+        }
         let arc = tile_arc(wm);
         let pi = std::f64::consts::PI;
         let kind = symmetry.kind;
@@ -381,7 +461,7 @@ impl Barrier {
         let channels = kind == Kind::Quarters && rng.below(4) == 0;
         let water_share = match kind {
             Kind::Duel => 0.2,
-            Kind::Quarters => 0.4,
+            Kind::Quarters | Kind::Faces | Kind::Lobes => 0.4,
         };
         let mut borders = Vec::new();
         for mirror in 0..symmetry.mirrors.len() {
@@ -392,7 +472,7 @@ impl Barrier {
                 // From one end of the axis the two mirrors share to the
                 // other, through the half of the circle the sector touches,
                 // which is the half on the positive side of the other mirror.
-                Kind::Quarters => {
+                Kind::Quarters | Kind::Faces | Kind::Lobes => {
                     let other = symmetry.mirrors[1 - mirror];
                     (normalize(cross(normal, other)), other, false)
                 }
@@ -473,6 +553,7 @@ impl Barrier {
             ridge: BTreeSet::new(),
             water: BTreeSet::new(),
             open: BTreeSet::new(),
+            ground: BTreeSet::new(),
         };
         let Some(sphere) = wm.sphere() else {
             return barrier;
@@ -542,6 +623,7 @@ impl Barrier {
     /// anything is painted on it.
     pub(super) fn cut(&self, land: &mut BTreeSet<Pos>) {
         land.retain(|pos| !self.water.contains(pos));
+        land.extend(self.ground.iter().copied());
     }
 
     /// Raise the ridges and level the passes. Run once the biomes are down,
@@ -600,11 +682,14 @@ pub(super) fn reflect_world(wm: &mut WorldMap, symmetry: &Symmetry) {
                 continue;
             };
             let middle = [here[0] + there[0], here[1] + there[1], here[2] + there[2]];
-            if symmetry
-                .mirrors
-                .iter()
-                .any(|normal| dot(middle, *normal) < -ON_MIRROR)
-            {
+            let kept = match &symmetry.faces {
+                Some(faces) => faces.keeps_edge(sphere, *pos, neighbor),
+                None => !symmetry
+                    .mirrors
+                    .iter()
+                    .any(|normal| dot(middle, *normal) < -ON_MIRROR),
+            };
+            if !kept {
                 continue;
             }
             if wm.has_river_edge(*pos, neighbor) {
@@ -625,6 +710,9 @@ pub(super) fn reflect_world(wm: &mut WorldMap, symmetry: &Symmetry) {
     // Each edge is reflected through the same mirrors as its two ends, so a
     // river keeps its banks.
     let reflections = |a: Pos, b: Pos| -> Vec<(Pos, Pos)> {
+        if let Some(faces) = &symmetry.faces {
+            return faces.edge_copies(a, b);
+        }
         let mut out = vec![(a, b)];
         for image in &symmetry.images {
             for index in 0..out.len() {
@@ -687,6 +775,9 @@ fn off_mirror(wm: &WorldMap, symmetry: &Symmetry, pos: Pos, mirror: usize) -> f6
 /// seats each civilization about the middle of its lune, where both
 /// neighbours are the same distance away.
 fn first_seat_fits(wm: &WorldMap, symmetry: &Symmetry, pos: Pos) -> bool {
+    if let Some(faces) = &symmetry.faces {
+        return faces.first_seat_fits(pos);
+    }
     let Some(sphere) = wm.sphere() else {
         return false;
     };
@@ -707,6 +798,8 @@ fn first_seat_fits(wm: &WorldMap, symmetry: &Symmetry, pos: Pos) -> bool {
                 off_mirror(wm, symmetry, pos, mirror) >= MAJOR_START_BUFFER as f64 / 2.0
             }) && angle(center, middle) / tile_arc(wm) <= (0.3 * frequency).max(3.0)
         }
+        // Answered above.
+        Kind::Faces | Kind::Lobes => false,
     }
 }
 
@@ -767,11 +860,7 @@ pub(super) fn seat(
     if wm.sphere().is_none() {
         return Vec::new();
     }
-    let nearest_mirror = |pos: Pos| -> f64 {
-        (0..symmetry.mirrors.len())
-            .map(|mirror| off_mirror(wm, symmetry, pos, mirror))
-            .fold(f64::MAX, f64::min)
-    };
+    let nearest_mirror = |pos: Pos| -> f64 { symmetry.off_border(wm, pos) };
     let walkable: BTreeSet<Pos> = wm
         .tiles
         .iter()
@@ -863,9 +952,16 @@ pub(super) fn seat(
     // --- the city-states, a reflection's worth at a time while that many are
     // still owed, then on a mirror, where a tile has half as many copies, and
     // last on the axis two mirrors share, where it has one.
+    //
+    // A lobe world has one tile to a lobe that has fewer copies than four,
+    // the middle of its waist, so there the odd ones are seated first: a
+    // reflection's worth seated earlier is drawn to the same quiet ground and
+    // would leave that tile too near a neighbour to use.
+    let odd_first = symmetry.kind == Kind::Lobes;
     let mut minors: Vec<Pos> = Vec::new();
     while minors.len() < num_minor_spawns {
         let owed = num_minor_spawns - minors.len();
+        let odd = owed % symmetry.sectors();
         let spaced = |pos: Pos, copies: &[Pos]| {
             copies.iter().enumerate().all(|(index, copy)| {
                 majors
@@ -887,28 +983,38 @@ pub(super) fn seat(
         // ground it can be put on: far from everyone already seated first,
         // because a city-state is there to be reached by more than one side.
         let mut best: Option<(usize, i32, i32, Pos)> = None;
-        for pos in &sector {
-            let copies = symmetry.copies(*pos);
-            if copies.len() > owed || !spaced(*pos, &copies) {
-                continue;
+        let limits = if odd_first && odd != 0 {
+            vec![odd, owed]
+        } else {
+            vec![owed]
+        };
+        for limit in limits {
+            if best.is_some() {
+                break;
             }
-            let room = majors
-                .iter()
-                .chain(minors.iter())
-                .map(|other| wm.distance(*pos, *other))
-                .min()
-                .unwrap_or(i32::MAX)
-                .min(MAJOR_START_BUFFER);
-            let score = *quality
-                .entry(*pos)
-                .or_insert_with(|| start_quality(rules, wm, *pos));
-            let open = i32::from(open_ground(*pos));
-            let candidate = (copies.len(), room * 12 + open * 40 + score, 0, *pos);
-            if best.is_none_or(|held| {
-                (candidate.0, candidate.1) > (held.0, held.1)
-                    || ((candidate.0, candidate.1) == (held.0, held.1) && candidate.3 < held.3)
-            }) {
-                best = Some(candidate);
+            for pos in &sector {
+                let copies = symmetry.copies(*pos);
+                if copies.len() > limit || !spaced(*pos, &copies) {
+                    continue;
+                }
+                let room = majors
+                    .iter()
+                    .chain(minors.iter())
+                    .map(|other| wm.distance(*pos, *other))
+                    .min()
+                    .unwrap_or(i32::MAX)
+                    .min(MAJOR_START_BUFFER);
+                let score = *quality
+                    .entry(*pos)
+                    .or_insert_with(|| start_quality(rules, wm, *pos));
+                let open = i32::from(open_ground(*pos));
+                let candidate = (copies.len(), room * 12 + open * 40 + score, 0, *pos);
+                if best.is_none_or(|held| {
+                    (candidate.0, candidate.1) > (held.0, held.1)
+                        || ((candidate.0, candidate.1) == (held.0, held.1) && candidate.3 < held.3)
+                }) {
+                    best = Some(candidate);
+                }
             }
         }
         let Some((_, _, _, head)) = best else {

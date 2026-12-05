@@ -212,6 +212,16 @@ impl Game {
             }
     }
 
+    /// Gathering Storm's ABILITY_THE_RAVEN_KING adjusts the strength of
+    /// levied units in all land combat, not just when they attack in melee.
+    pub(super) fn levied_unit_combat_strength(&self, u: &Unit) -> f64 {
+        if u.levied_from.is_some() {
+            self.civ_effect(u.owner, crate::name!("levied_unit_combat_strength"))
+        } else {
+            0.0
+        }
+    }
+
     pub fn unit_ranged_strength(&self, u: &Unit) -> f64 {
         let rs = self.rules.units[u.kind].ranged_strength;
         if rs <= 0.0 {
@@ -223,6 +233,7 @@ impl Game {
             // restriction. The same difficulty bonus already reaches melee.
             + self.handicap_combat_strength(u.owner)
             + self.mongolian_cavalry_strength(u)
+            + self.levied_unit_combat_strength(u)
             + self.unit_formation_bonus(u)
             + self.congress_military_strength_bonus(u)
             + self.religious_combat_belief_bonus(u)
@@ -251,6 +262,7 @@ impl Game {
             // Bombarding a city is an attack.
             + self.government_combat_bonus(u, true)
             + self.handicap_combat_strength(u.owner)
+            + self.levied_unit_combat_strength(u)
             + self.unit_formation_bonus(u)
             + self.congress_military_strength_bonus(u)
             + self.religious_combat_belief_bonus(u)

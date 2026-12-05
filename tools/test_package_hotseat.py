@@ -195,6 +195,12 @@ class InputsTest(unittest.TestCase):
                               deploy=pack.deploy_files(), lanes=pack.lane_files(),
                               version="2026.12.03", system="darwin")
         self.assertIn(repr((str(pack.ELO), "data")), spec)
+        profiles = [path for path, _ in pack.named_profiles(pack.ELO.parent)]
+        self.assertIn(pack.ELO.with_name("strategy_elo_pangaea2_no_religion.json"), profiles)
+        self.assertIn(pack.ELO.with_name("strategy_elo_continents6_science.json"), profiles)
+        for path in profiles:
+            self.assertIn(repr((str(path), "data")), spec)
+        self.assertNotIn("strategy_elo_pangaea2_history.json", spec)
 
     def test_the_bundle_ships_the_workshop_loader_beside_the_module_that_reads_it(self):
         # `civ6_control/workshop.py` reads it beside itself (`LOADER`), and the

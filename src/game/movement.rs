@@ -162,6 +162,8 @@ impl Game {
                     self.religion_belief_effect(religion, crate::name!("religious_flat_movement"))
                         > 0.0
                 }),
+            ignores_terrain_movement_cost: spec.ignores_terrain_movement_cost,
+            ignores_river_movement_cost: spec.ignores_river_movement_cost,
             woods_move_cost: self.unit_effect(unit, "woods_move_cost"),
             hills_move_cost: self.unit_effect(unit, "hills_move_cost"),
             amphibious: self.promotion_effect(unit, crate::name!("amphibious")),
@@ -191,7 +193,12 @@ impl Game {
         let spec = &self.rules.units[unit.kind];
         let terms = MoveTerms {
             promotion_movement: self.promotion_effect(unit, crate::name!("movement")),
-            civilization_movement: self.civ_effect(unit.owner, crate::name!("unit_movement")),
+            civilization_movement: self.civ_effect(unit.owner, crate::name!("unit_movement"))
+                + if unit.levied_from.is_some() {
+                    self.civ_effect(unit.owner, crate::name!("levied_unit_movement"))
+                } else {
+                    0.0
+                },
             guru_adjacent: spec.class == "religious"
                 // The tile and its neighbours, without building the disk's Vec.
                 && std::iter::once(unit.pos).chain(self.nbrs(unit.pos)).any(|position| {
@@ -384,8 +391,17 @@ impl Game {
         let bridged = river && self.map.tiles[&from].road >= 2 && tile.road >= 2;
         // Waive the river penalty before pricing the route. Applying
         // Amphibious afterwards would overwrite a valid road discount.
-        let waived = bridged || terms.amphibious > 0.0;
-        let mut cost = self.rules.move_cost(tile);
+        let waived = bridged || terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
+        // Civ VI's CLASS_HELICOPTER ignores terrain and river costs, not
+        // passability or the embark/disembark surcharge. Native Tomyris at
+        // Amsterdam (20261203T154247Z, t215) landed on wooded hills with two
+        // moves and entered a second hill with one left to finish the city.
+        // Set the base before the route ladder so a faster road still works.
+        let mut cost = if terms.ignores_terrain_movement_cost {
+            1.0
+        } else {
+            self.rules.move_cost(tile)
+        };
         if river && !waived {
             cost += 2.0;
         }
@@ -1254,5 +1270,107 @@ impl Game {
             && (peer_spec.class != "military"
                 || (spec.domain.as_deref() == Some("sea")
                     && peer_spec.domain.as_deref() != Some("sea")))
+    }
+}
+
+#[cfg(test)]
+mod helicopter_native_movement_tests {
+    use super::*;
+
+    fn open_ground() -> Game {
+        let mut game = Game::new_full(2, 40, 24, 154247, 250, 0, false);
+        let initial: Vec<_> = game.units.keys().copied().collect();
+        for uid in initial {
+            game.remove_unit(uid);
+        }
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+            tile.hills = false;
+            tile.road = 0;
+        }
+        game.current = 0;
+        game
+    }
+
+    #[test]
+    fn helicopter_native_movement_keeps_roads_and_ignores_rough_terrain_and_rivers() {
+        let mut game = open_ground();
+        let a = (14, 10);
+        let b = (15, 10);
+        let tile = game.map.tiles.get_mut(&b).unwrap();
+        tile.hills = true;
+        tile.feature = Some(crate::name!("forest"));
+        assert!(game.map.set_river_edge(a, b, true));
+        let helicopter = game.spawn_test_unit("helicopter", 0, a);
+        let cavalry = game.spawn_test_unit("cavalry", 0, a);
+
+        assert!(game.unit_step_cost(cavalry, a, b) > 3.0);
+        assert_eq!(game.unit_step_cost(helicopter, a, b), 1.0);
+        game.map.tiles.get_mut(&a).unwrap().road = 5;
+        game.map.tiles.get_mut(&b).unwrap().road = 5;
+        assert_eq!(game.unit_step_cost(helicopter, a, b), 0.25);
+
+        game.map.tiles.get_mut(&b).unwrap().road = 0;
+        game.map.tiles.get_mut(&b).unwrap().terrain = crate::name!("mountain");
+        assert!(!game.unit_can_traverse(helicopter, b));
+    }
+
+    #[test]
+    fn helicopter_native_movement_spends_the_archived_approachs_four_then_one() {
+        let mut game = open_ground();
+        let a = (12, 10);
+        let water = (13, 10);
+        let shore = (14, 10);
+        let ring = (15, 10);
+        for pos in [a, water] {
+            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+        }
+        let shore_tile = game.map.tiles.get_mut(&shore).unwrap();
+        shore_tile.hills = true;
+        shore_tile.feature = Some(crate::name!("forest"));
+        game.map.tiles.get_mut(&ring).unwrap().hills = true;
+        // Amsterdam's late-game embarked allowance is six. The three naval
+        // upgrades keep the first water step from clipping it to the early
+        // game's two-point cap before it reaches the wooded shore.
+        for tech in [
+            crate::name!("shipbuilding"),
+            crate::name!("square_rigging"),
+            crate::name!("steam_power"),
+            crate::name!("combustion"),
+        ] {
+            game.players[0].techs.insert(tech);
+        }
+        let uid = game.spawn_test_unit("helicopter", 0, a);
+        let embarked_allowance = game.unit_max_moves_at(uid, a);
+        assert_eq!(embarked_allowance, 6.0);
+        assert_eq!(game.unit_max_moves_at(uid, water), 6.0);
+        assert_eq!(game.unit_max_moves_at(uid, shore), 4.0);
+        game.units.get_mut(&uid).unwrap().moves_left = embarked_allowance;
+        assert!(game.is_embarked(&game.units[&uid]));
+        assert_eq!(game.unit_step_cost(uid, a, water), 1.0);
+        assert_eq!(game.unit_step_cost(uid, water, shore), 3.0);
+        assert_eq!(game.unit_step_cost(uid, shore, ring), 1.0);
+        assert_eq!(game.path_to(uid, shore), Some(vec![water, shore]));
+        game.apply(
+            0,
+            &Action::MoveTo {
+                unit: uid,
+                to: shore,
+            },
+        )
+        .unwrap();
+        assert_eq!(game.units[&uid].pos, shore);
+        assert!(!game.is_embarked(&game.units[&uid]));
+        assert_eq!(game.units[&uid].moves_left, 2.0);
+        game.apply(
+            0,
+            &Action::MoveTo {
+                unit: uid,
+                to: ring,
+            },
+        )
+        .unwrap();
+        assert_eq!(game.units[&uid].moves_left, 1.0);
     }
 }

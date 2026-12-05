@@ -671,9 +671,8 @@ impl BasicAi {
             _ => 2,
         };
         if let Some(repair) = g
-            .producible_items(pid, cid)
+            .producible_repairs(pid, cid)
             .into_iter()
-            .filter(|item| matches!(item, Item::Repair { .. }))
             .min_by(|left, right| {
                 repair_rank(left)
                     .cmp(&repair_rank(right))
@@ -845,6 +844,7 @@ impl BasicAi {
         // slot; this gene only changes that queue choice after the previous
         // item has completed.
         if (self.capital_settler_after_completion || self.rapid_city_expansion_2)
+            && !self.delegated_wanderer_hold
             && !self.minor
             && !self.barb
             && !at_major_war
@@ -1357,7 +1357,9 @@ impl BasicAi {
                     why.push("already at the city target");
                 }
                 if !none_in_flight {
-                    why.push(if parked_brake {
+                    why.push(if self.delegated_wanderer_hold {
+                        "a long-wandering settler holds the delegated pipeline"
+                    } else if parked_brake {
                         "a parked settler holds the pipeline"
                     } else if pipeline > 1 {
                         "the settler pipeline is full"
@@ -2543,7 +2545,18 @@ impl BasicAi {
         cid: u32,
         n_cities: usize,
     ) -> Option<Item> {
-        if g.city_has_district_family(&g.cities[&cid], crate::name!("theater_square")) {
+        let city = &g.cities[&cid];
+        if g.city_has_district_family(city, crate::name!("theater_square")) {
+            return None;
+        }
+        // A ruined Campus is not a functioning research base. Qaraqorum's
+        // Campus was pillaged t69 while this reservation chose a Theater
+        // Square. The Theater stayed in front until t76. Let the normal
+        // defense and repair writers choose before adding another district.
+        if city.districts.iter().any(|(district, pos)| {
+            g.district_family(*district) == crate::name!("campus")
+                && g.map.get(*pos).is_some_and(|tile| tile.pillaged)
+        }) {
             return None;
         }
         let held = g

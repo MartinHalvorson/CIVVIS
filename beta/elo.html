@@ -76,7 +76,7 @@
   .site-title span { color: var(--accent); font-weight: 600; }
   .site-tagline { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
   .site-tagline span { display: block; }
-  .utility-nav { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 10px; margin-left: auto; }
+  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }
   .utility-nav > .utility-link { min-height: 44px; }
   .utility-link {
     display: inline-flex;
@@ -113,12 +113,17 @@
   .utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }
   .utility-link.is-youtube:hover,
   .utility-link.is-youtube:focus-visible { background: #c9342b; border-color: #fff; }
-  /* Under YouTube, the channel's top playlists, one to a line (operator,
+  /* With YouTube, the channel's top playlists, one to a line (operator,
      2026-11-22: "list top playlists under youtube. maybe in a vertical
-     list"). The row's links keep their tops in a line, so the list hangs
-     under its button alone, in the room the site list's height leaves. */
-  .utility-group { display: grid; gap: 5px; }
-  .utility-lists { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+     list"). Since 2026-12-04 the list stands at the button's right, joined
+     to it as one control the height of the row: hung under the button it
+     read as a second, half-empty row of links (operator: "please fix the
+     github/youtube/suggest positioning. looks like 2 weird rows right
+     now"). GitHub, YouTube and Suggest Feature are one row, every link the
+     same height. */
+  .utility-group { display: flex; align-items: stretch; }
+  .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
+  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
   .utility-list {
     display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 2px;
     color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; text-decoration: none; white-space: nowrap;
@@ -127,6 +132,19 @@
   .utility-list:hover,
   .utility-list:focus-visible { color: #fff; text-decoration: underline; }
   .utility-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Where the row no longer fits beside itself it is a grid as wide as the
+     page, so no link is left alone at the end of a ragged line: GitHub and
+     YouTube side by side over Suggest Feature, and on a phone one under
+     another. */
+  @media (max-width: 819px) {
+    .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }
+    .utility-nav > .utility-link { justify-content: center; }
+    .utility-nav > #report-open { grid-column: 1 / -1; }
+    .utility-group > .utility-link.is-youtube { flex: 1 0 auto; justify-content: center; }
+  }
+  @media (max-width: 559px) {
+    .utility-nav { grid-template-columns: minmax(0, 1fr); }
+  }
   /* The site's pages stand in one row across the top of every page, over
      the title and the project's links (operator, 2026-11-24: "try
      putting the vertical menu from home... civ across the top
@@ -160,8 +178,24 @@
      row like the others, after Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Minigames/ off a phone. It keeps
-     its own capitals, CIVVIS.ai as the site writes it. */
-  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { text-transform: none; letter-spacing: normal; }
+     its own capitals. It is a call to battle on every page (operator,
+     2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
+     (swords emoji). Change the color on the button to whatever you think
+     best"), so it wears a battle red: crimson under the name running to
+     a brighter red, edged in the steel of the swords, with a red glow
+     beside the Steam blue of Civ 6. Home's lavender went with the old
+     name. It opens the setup page on this site, not the README on
+     GitHub (operator, 2026-12-03: "the online page should have
+     instruction on how to help setup visually... this will be our
+     canonical setup instructions"), so it is read by its address.
+     */
+  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {
+    text-transform: none; letter-spacing: normal;
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
+  }
+  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,
+  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -234,6 +268,21 @@
     background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
     box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
   }
+  /* CIVVIS: At World's End (operator, 2026-12-03: "add a minigame - CIVVIS:
+     At World's End that plays a 4P game on a Mobius strip. small continents
+     / islands type map where players sail around") wears a sea chart's
+     colours: deep water running into the shallows' teal, ringed in the
+     brass of a compass, the name in sea foam (the colours are this lane's
+     choice). */
+  .site-link[href$="/at-worlds-end"] {
+    background: linear-gradient(135deg, #0c2740 35%, #1c7f86); color: #eefaf4;
+    box-shadow: inset 0 0 0 1px #d8c27a, 0 0 6px rgba(90, 210, 220, 0.45);
+  }
+  .site-link[href$="/at-worlds-end"]:hover,
+  .site-link[href$="/at-worlds-end"]:focus-visible {
+    background: linear-gradient(135deg, #123452 35%, #25a0a6); color: #fff;
+    box-shadow: inset 0 0 0 1px #efe0a4, 0 0 10px rgba(120, 230, 235, 0.75);
+  }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
      2026-11-23: "highlight dr strange civ 6 button in dr strange colors"):
@@ -256,9 +305,12 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     eight pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page, AI Insights (operator, 2026-11-24:
-     "we want a new ai insights", over the page he had put first). On
+     seven pages under it, and the reader picks one. Charts/ itself still
+     opens the folder's first page, Civ AI Interpretability, first
+     again since 2026-12-04, when the one chart on AI Insights, the page
+     over it until then, moved to Unreviewed Gen AI Charts and AI Insights
+     left the list (operator: "move ai inishgt chart into unreviewed gen
+     ai charts. scra the title and notes"). On
      a touch screen the first tap opens the list (the script after the
      row). A strip as tall as the gap over the list keeps it open on the
      pointer's way down to it. */
@@ -490,7 +542,7 @@
          row across the top of the page (operator, 2026-11-24: "try putting
          the vertical menu from home... civ across the top instad"), where
          until then they stood in a column to the left of the title. Charts/
-         is a folder and drops down like one to its eight pages ("charts/ can
+         is a folder and drops down like one to its seven pages ("charts/ can
          drop down folder style and the user can pick the right chart"). The
          page on screen is ringed in white: this is ELO Rankings, under
          Charts/, so Charts/ is ringed too and so is this page in its list.
@@ -501,9 +553,8 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
       <div class="site-folder">
-        <a class="site-link" href="../ai-insights/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <a class="site-link" href="../civ-ai-interpretability/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
-          <a class="site-link sub-link" href="../ai-insights/" title="What the games show about AI at large: smarter AI picks up speed.">AI Insights</a>
           <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
@@ -516,7 +567,7 @@
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai Agents in Civ 6</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
@@ -524,6 +575,7 @@
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
           <a class="site-link sub-link" href="../../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
+          <a class="site-link sub-link" href="../../at-worlds-end" title="Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.">CIVVIS: At World's End</a>
         </div>
       </div>
     </nav>

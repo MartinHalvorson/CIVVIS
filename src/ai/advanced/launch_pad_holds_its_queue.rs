@@ -37,6 +37,13 @@
 //! trainer skips that city, so the Spy is trained in the next-best one rather
 //! than queued in the pad city and never finished. A second pad gains
 //! nothing, and the hold ends once a pad stands.
+//!
+//! A seat presently racing Science also protects paid work on its first
+//! placed pad without the wider gene. Native Egypt parked 441 Production
+//! and six turns of remaining work for a Spy at Thebes. The satellite's
+//! global sight did not arrive until turn 165, 36 turns after the Inca's
+//! first launch. An unstarted pad, an emergency, or a known deadline before
+//! the pad can even launch the satellite is not a reason to tie up the city.
 
 use super::*;
 
@@ -45,24 +52,20 @@ use super::*;
 pub(super) const PAD_HOLD_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// Whether `cid` carries the first pad the gene holds, before any guard;
-    /// the Spy trainer leaves that city's queue alone. `false` with the gene
-    /// off.
+    /// Whether `cid` carries a first pad that the Spy trainers leave alone.
     pub(super) fn launch_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        (self.launch_pad_holds_its_queue && Self::unfinished_launch_pad_site(g, pid) == Some(cid))
-            // `every-pad-holds-its-queue`: the cities of the later pads it
-            // holds as well. `false` with that gene off. See
-            // `advanced/every_pad_holds_its_queue.rs`.
-            || self.every_pad_holds_city(g, pid, cid)
+        let first = Self::city_has_spaceport_commitment(g, cid)
+            && if self.launch_pad_holds_its_queue && !self.committed_first_launch_race(g, pid) {
+                Self::unfinished_launch_pad_site(g, pid) == Some(cid)
+            } else {
+                self.launch_pad_hold(g, pid)
+                    .is_some_and(|(city, _)| city == cid)
+            };
+        // Later pads still use their original gate and retained-city rule.
+        first || self.every_pad_holds_city(g, pid, cid)
     }
 
-    /// The first pad's city and its item: the Spaceport in the city's queue,
-    /// else its foundation on one of the city's tiles. `None` with the gene
-    /// off, once a pad stands, or before one is begun.
-    pub(super) fn launch_pad_hold(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
-        if !self.launch_pad_holds_its_queue || self.base.minor || self.base.barb {
-            return None;
-        }
+    fn first_launch_pad_item(g: &Game, pid: usize) -> Option<(u32, Item)> {
         let cid = Self::unfinished_launch_pad_site(g, pid)?;
         let city = g.cities.get(&cid)?;
         let queued = city.queue.iter().find(|item| {
@@ -77,11 +80,85 @@ impl AdvancedAi {
                 })
             })
         })?;
-        g.can_produce(pid, cid, &item).then_some((cid, item))
+        Some((cid, item))
+    }
+
+    fn committed_first_launch_race(&self, g: &Game, pid: usize) -> bool {
+        self.victory_planning
+            && g.victory_conditions.science
+            && !g.players[pid]
+                .science_projects
+                .contains("launch_earth_satellite")
+            && (self.raced_target() == Some(VictoryTarget::Science) || self.space_race_lane(g, pid))
+    }
+
+    fn paid_spaceport_foundation(g: &Game, cid: u32, pad: &Item) -> bool {
+        let Item::District { district, pos } = pad else {
+            return false;
+        };
+        g.item_invested_production(cid, pad) > 0.0
+            && g.map.get(*pos).is_some_and(|tile| {
+                tile.owner_city == Some(cid)
+                    && tile
+                        .district_foundation
+                        .as_ref()
+                        .is_some_and(|foundation| foundation.district == *district)
+            })
+    }
+
+    /// If our very first launch cannot happen before an observed deadline,
+    /// free the city for other responses, including training a denial Spy.
+    fn first_launch_beats_the_deadline(g: &Game, pid: usize, cid: u32, pad: &Item) -> bool {
+        let pad_turns = g
+            .host_production_turns(cid, pad)
+            .filter(|turns| turns.is_finite() && *turns > 0.0)
+            .unwrap_or_else(|| Self::science_project_build_turns(g, pid, cid, pad));
+        let satellite = Item::Project {
+            project: crate::name!("launch_earth_satellite"),
+        };
+        let first_launch_turns =
+            pad_turns.ceil() + Self::science_project_build_turns(g, pid, cid, &satellite).ceil();
+        let game_limit = if g.max_turns == 0 {
+            f64::INFINITY
+        } else {
+            f64::from(g.max_turns.saturating_sub(g.turn))
+        };
+        let horizon = g
+            .players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && !rival.is_minor
+                    && !rival.is_barbarian
+                    && !g.same_team(pid, rival.id)
+                    && g.has_met(pid, rival.id)
+            })
+            .filter_map(|rival| Self::science_expedition_clock(g, rival.id))
+            .fold(game_limit, f64::min);
+        first_launch_turns.is_finite() && first_launch_turns < horizon
+    }
+
+    /// Preserve an actual investment in Science, or the wider placement
+    /// protection with its opt-in. A Science seat respects its deadline
+    /// even with the wider gene armed.
+    pub(super) fn launch_pad_hold(&self, g: &Game, pid: usize) -> Option<(u32, Item)> {
+        if self.base.minor || self.base.barb {
+            return None;
+        }
+        let race = self.committed_first_launch_race(g, pid);
+        if !race && !self.launch_pad_holds_its_queue {
+            return None;
+        }
+        let (cid, item) = Self::first_launch_pad_item(g, pid)?;
+        (g.can_produce(pid, cid, &item)
+            && (self.launch_pad_holds_its_queue || Self::paid_spaceport_foundation(g, cid, &item))
+            && (!race || Self::first_launch_beats_the_deadline(g, pid, cid, &item)))
+        .then_some((cid, item))
     }
 
     /// See the module: put the first pad back at the head of its city's
-    /// queue. Exact no-op while the gene is off.
+    /// queue while the city is free to finish its launch site.
     pub(super) fn claim_launch_pad_holds_its_queue(
         &self,
         g: &mut Game,
@@ -129,9 +206,14 @@ impl AdvancedAi {
                 |item| Self::plain_item(&item),
             );
             let turns = turns.map_or_else(|| "unquoted".to_string(), |turns| format!("{turns:.0}"));
+            let rule = if self.launch_pad_holds_its_queue {
+                "launch-pad-holds-its-queue"
+            } else {
+                "paid Science launch pad"
+            };
             think!(self.journal(), Economy, Decision,
                 "{} keeps its Spaceport at the head", g.cities[&cid].name;
-                "launch-pad-holds-its-queue: the empire's first pad, {turns} host turn(s) left; {waits} waits");
+                "{rule}: the empire's first pad, {turns} host turn(s) left; {waits} waits");
         }
     }
 }

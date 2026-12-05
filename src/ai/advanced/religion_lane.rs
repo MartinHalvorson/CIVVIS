@@ -142,6 +142,9 @@ impl AdvancedAi {
     }
 
     pub(super) fn religious_conversion_tally(&self, g: &Game, pid: usize) -> (usize, usize) {
+        if let Some(tally) = g.religious_conversion_from_host(pid) {
+            return tally;
+        }
         let living_majors: Vec<usize> = g
             .players
             .iter()

@@ -31,9 +31,9 @@
 //! never put on it. A unit removed by maintenance, fallout or a disaster
 //! between our turns is counted as if it had died; those are rare beside
 //! combat. A death after the seat's last turn of the game is counted only if
-//! the caller asks (`settle_last_orders`). On the live mirror the game is
-//! rebuilt every frame, so the cursor is reset whenever the log is shorter
-//! than it; that has not been checked against a live seat.
+//! the caller asks (`settle_last_orders`). On a fresh native board, carry
+//! prior orders by host identity and count only combat deaths the host
+//! confirmed. A transient model id or a predicted battle cannot prove loss.
 
 use super::*;
 
@@ -296,6 +296,8 @@ pub(super) struct UnitOrderBook {
     /// itself.
     naming: Option<OrderStep>,
     last: BTreeMap<u32, LastOrder>,
+    /// The bridge supplies losses from stable host ids on each fresh board.
+    native_receipts: bool,
     /// The unit of the ladder pass in progress and its owner read before the
     /// pass (`advanced/unit_owner.rs`).
     ladder: Option<(u32, Option<unit_owner::Owner>)>,
@@ -460,6 +462,14 @@ impl AdvancedAi {
     ) -> bool {
         self.credit_orders(g, OrderStep::Other);
         self.unit_orders.naming = None;
+        // `free-shot-is-taken`: a shooter whose rehearsed pass would leave a
+        // legal shot unfired takes it before the pass. `None` with the gene
+        // off. See `advanced/free_shot.rs`.
+        if let Some(acted) = self.free_shot_step(g, pid, uid, plan, decline_settlers) {
+            let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
+            self.credit_orders(g, step);
+            return acted;
+        }
         let owner = self.owner_of(g, pid, uid);
         self.unit_orders.ladder = Some((uid, owner));
         // `one-owner-per-unit`: a pass that would cross the claim is refused
@@ -530,6 +540,44 @@ impl AdvancedAi {
         self.unit_orders.last.get(&uid).map(|order| order.step)
     }
 
+    /// Carry the observation book to the next native request, without giving
+    /// old model ids to newly ordered units. During Shaka t106–109 Civ VI
+    /// still exported all five Crossbows at 100 HP while the fresh-board
+    /// decider logged several of their old model slots as losses.
+    pub fn reconcile_native_last_orders(
+        &mut self,
+        previous: &BTreeMap<u32, i64>,
+        carried: &BTreeMap<u32, u32>,
+        state: &crate::mirror::StateSnapshot,
+    ) {
+        self.unit_orders.native_receipts = true;
+        let orders = std::mem::take(&mut self.unit_orders.last);
+        if orders.is_empty() {
+            return;
+        }
+        let actor = usize::try_from(state.seat.local_player).ok();
+        let mut deaths: BTreeMap<i64, u32> = state
+            .confirmed_unit_deaths
+            .iter()
+            .filter(|death| Some(death.player) == actor && death.turn <= state.turn)
+            .map(|death| (death.unit, death.turn))
+            .collect();
+        // Even if a live row could not be planted in the mirror, its own
+        // host observation beats a missing model id and any stale receipt.
+        for unit in &state.units {
+            deaths.remove(&unit.id);
+        }
+        for (old, order) in orders {
+            if let Some(&next) = carried.get(&old) {
+                self.unit_orders.last.insert(next, order);
+            } else if let Some(&native) = previous.get(&old) {
+                if deaths.get(&native).is_some_and(|turn| *turn >= order.turn) {
+                    self.record_last_order_loss(native, order);
+                }
+            }
+        }
+    }
+
     /// The start of our unit pass: credit our orders since the last pass to
     /// `turn_start`, then count every unit on the book that is gone.
     pub(super) fn open_unit_orders(&mut self, g: &Game, pid: usize) {
@@ -537,6 +585,7 @@ impl AdvancedAi {
             self.unit_orders = UnitOrderBook {
                 seat: Some(pid),
                 cursor: g.log.len(),
+                native_receipts: self.unit_orders.native_receipts,
                 ..UnitOrderBook::default()
             };
         }
@@ -607,6 +656,9 @@ impl AdvancedAi {
     }
 
     fn count_the_dead(&mut self, g: &Game, pid: usize) {
+        if self.unit_orders.native_receipts {
+            return;
+        }
         let gone: Vec<u32> = self
             .unit_orders
             .last
@@ -618,14 +670,18 @@ impl AdvancedAi {
             let Some(order) = self.unit_orders.last.remove(&uid) else {
                 continue;
             };
-            self.census.last_orders.count(order.step, order.within_two);
-            let kind = order.kind.map_or("unit", |kind| kind.as_str());
-            think!(self.journal(), Military, Detail,
-                   "Lost {kind} {uid}: last ordered by `{}`", order.step.as_str();
-                   "on turn {}; it ended our last turn {} two tiles of a visible hostile",
-                   order.turn,
-                   if order.within_two { "within" } else { "beyond" });
+            self.record_last_order_loss(i64::from(uid), order);
         }
+    }
+
+    fn record_last_order_loss(&mut self, uid: i64, order: LastOrder) {
+        self.census.last_orders.count(order.step, order.within_two);
+        let kind = order.kind.map_or("unit", |kind| kind.as_str());
+        think!(self.journal(), Military, Detail,
+               "Lost {kind} {uid}: last ordered by `{}`", order.step.as_str();
+               "on turn {}; it ended our last turn {} two tiles of a visible hostile",
+               order.turn,
+               if order.within_two { "within" } else { "beyond" });
     }
 }
 
@@ -633,6 +689,67 @@ impl AdvancedAi {
 mod tests {
     use super::*;
     use crate::ai::advanced::{GrandStrategy, VictoryTarget};
+
+    #[test]
+    fn native_replans_carry_old_orders_and_only_count_a_confirmed_casualty() {
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let entry = LastOrder {
+            step: OrderStep::Coordinated,
+            turn: 106,
+            kind: Some(crate::name!("crossbowman")),
+            within_two: false,
+        };
+        ai.unit_orders
+            .last
+            .extend((46..=50).map(|uid| (uid, entry)));
+        let previous = BTreeMap::from([
+            (46, 4_390_915),
+            (47, 4_653_079),
+            (48, 4_718_618),
+            (49, 4_849_684),
+        ]);
+        let carried = BTreeMap::from([(46, 80)]);
+        let mut frame = crate::mirror::StateSnapshot {
+            turn: 107,
+            ..Default::default()
+        };
+        frame.seat.local_player = 3;
+        // This Crossbow is still present but was not planted by the mirror.
+        frame.units.push(crate::mirror::StateUnit {
+            id: 4_653_079,
+            ..Default::default()
+        });
+        frame.confirmed_unit_deaths = [
+            (3, 4_653_079, 107), // still alive in the chosen frame
+            (3, 4_718_618, 107), // absent and confirmed: attribute it once
+            (1, 4_849_684, 107), // the other seat's receipt cannot prove ours
+            (3, 4_849_684, 105), // older than its actual last order
+        ]
+        .into_iter()
+        .map(|(player, unit, turn)| crate::mirror::HostUnitDeath {
+            player,
+            unit,
+            turn,
+            opponent: None,
+        })
+        .collect();
+        ai.reconcile_native_last_orders(&previous, &carried, &frame);
+        assert_eq!(ai.last_order_step(80), Some(OrderStep::Coordinated));
+        assert_eq!(ai.unit_orders.last.len(), 1);
+        assert_eq!(ai.census.last_orders.of(OrderStep::Coordinated), [0, 1]);
+
+        // The planning world can omit a unit or predict that it dies. This
+        // must not bill the resident book without a matching host receipt.
+        ai.count_the_dead(&board(), 0);
+        assert_eq!(ai.last_order_step(80), Some(OrderStep::Coordinated));
+        ai.reconcile_native_last_orders(
+            &BTreeMap::from([(80, 4_390_915)]),
+            &BTreeMap::from([(80, 81)]),
+            &frame,
+        );
+        assert_eq!(ai.last_order_step(81), Some(OrderStep::Coordinated));
+        assert_eq!(ai.census.last_orders.of(OrderStep::Coordinated), [0, 1]);
+    }
 
     fn board() -> Game {
         let mut g = Game::new_full(2, 40, 24, 936302, 650, 0, false);

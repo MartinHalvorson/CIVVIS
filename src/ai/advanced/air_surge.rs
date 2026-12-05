@@ -308,6 +308,61 @@ pub(crate) struct AirSurgeCensus {
     pub(crate) aborts: std::collections::BTreeMap<&'static str, u32>,
 }
 
+/// Objective coverage for a single read-only search. Each aircraft can use
+/// the same set of bases, so an objective is covered precisely when its
+/// nearest base is within the launch wing's shortest required range.
+pub(super) struct AirSurgeCoverage {
+    bases: Vec<Pos>,
+    radius: Option<i32>,
+}
+
+impl AirSurgeCoverage {
+    fn launch_radius(g: &Game, pid: usize) -> Option<i32> {
+        let mut longest = [i32::MIN; AIR_SURGE_LAUNCH_BOMBERS];
+        let mut bombers = 0;
+        for unit in g.units.values() {
+            if unit.owner == pid && AdvancedAi::air_surge_is_bomber(g, unit.kind) {
+                bombers += 1;
+                let shortest = longest.iter_mut().min().expect("launch wing is nonempty");
+                *shortest = (*shortest).max(g.rules.units[unit.kind].range);
+            }
+        }
+        (bombers >= AIR_SURGE_LAUNCH_BOMBERS)
+            .then(|| *longest.iter().min().expect("launch wing is nonempty"))
+    }
+
+    fn with_radius(g: &Game, pid: usize, radius: Option<i32>) -> Self {
+        Self {
+            bases: if radius.is_some() {
+                AdvancedAi::air_surge_bases(g, pid)
+            } else {
+                Vec::new()
+            },
+            radius,
+        }
+    }
+
+    fn planning(g: &Game, pid: usize) -> Self {
+        // Below launch strength, keep pricing the generation the empire
+        // would train, even when its one existing Bomber is an older model.
+        let radius = Self::launch_radius(g, pid)
+            .or_else(|| AdvancedAi::air_surge_bomber(g, pid).map(|unit| g.rules.units[unit].range));
+        Self::with_radius(g, pid, radius)
+    }
+
+    pub(super) fn fielded(g: &Game, pid: usize) -> Option<Self> {
+        let radius = Self::launch_radius(g, pid)?;
+        Some(Self::with_radius(g, pid, Some(radius)))
+    }
+
+    pub(super) fn reaches(&self, g: &Game, objective: Pos) -> bool {
+        self.radius.is_some_and(|radius| {
+            self.bases
+                .iter()
+                .any(|base| g.wdist(*base, objective) <= radius)
+        })
+    }
+}
 impl AdvancedAi {
     /// One line of the surge's running census, for simulator probes outside
     /// the crate: appointments, breakthroughs, declarations, captures and the
@@ -537,25 +592,7 @@ impl AdvancedAi {
     /// aircraft stand, at least two must have range from one of our bases;
     /// one Jet Bomber cannot lend its range to an older partner.
     pub(super) fn air_surge_in_range(g: &Game, pid: usize, objective: Pos) -> bool {
-        let bases = Self::air_surge_bases(g, pid);
-        let reaches = |kind: Name| {
-            bases
-                .iter()
-                .any(|base| g.wdist(*base, objective) <= g.rules.units[kind].range)
-        };
-        let wing: Vec<_> = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && Self::air_surge_is_bomber(g, unit.kind))
-            .collect();
-        if wing.len() >= AIR_SURGE_LAUNCH_BOMBERS {
-            return wing.iter().filter(|unit| reaches(unit.kind)).count()
-                >= AIR_SURGE_LAUNCH_BOMBERS;
-        }
-        let Some(bomber) = Self::air_surge_bomber(g, pid) else {
-            return false;
-        };
-        reaches(bomber)
+        AirSurgeCoverage::planning(g, pid).reaches(g, objective)
     }
 
     /// The number of Bombers this economy can keep in the air. Four is the
@@ -1101,6 +1138,7 @@ impl AdvancedAi {
             .filter(|rival| fronts.contains(rival))
             .or_else(|| fronts.first().copied());
         let mut best: Option<(f64, usize, u32, AirSurge)> = None;
+        let mut coverage = None;
         for target in g.players.iter().filter(|player| {
             player.id != pid
                 && player.alive
@@ -1129,7 +1167,9 @@ impl AdvancedAi {
             for (score, city) in objectives {
                 // The wing has to be able to hit it from home, and the escort
                 // has to be able to walk to it. Either alone is half a surge.
-                if !Self::air_surge_in_range(g, pid, city.pos)
+                if !coverage
+                    .get_or_insert_with(|| AirSurgeCoverage::planning(g, pid))
+                    .reaches(g, city.pos)
                     || self
                         .war_staging_route(g, pid, target.id, city.pos)
                         .is_none()
@@ -1722,14 +1762,20 @@ impl AdvancedAi {
     /// supply fuel while at war or when its current catalogue offers none.
     /// Once the host has revealed the resource and explicitly read back no
     /// bank or income, an unfinished Bomber technology must not outrank useful
-    /// ground research unless there is a known non-enemy deposit. This does
-    /// not close the wing appointment or prevent ordinary research from
-    /// taking Advanced Flight.
+    /// ground research unless there is a known non-enemy deposit within
+    /// reach. A neutral deposit outside our Loyalty reach counts only if a
+    /// committed Settler is close to establishing access. This does not
+    /// close the wing appointment or forbid ordinary Advanced Flight research.
     ///
     /// France T9 t118: Radio was known, Aluminum bank and income were zero,
     /// all mapped plots lacked a revealed deposit, and the only rival was
     /// at war with us. The beeline vetoed the ground window and picked
     /// Advanced Flight. We never fielded a Bomber.
+    ///
+    /// Mongolia T9 20261203T004851Z, turn 128: the only neutral Aluminum
+    /// was 17 tiles from our nearest city with no Settler in the field.
+    /// The others belonged to our war opponent. The air goal still took
+    /// Advanced Flight over Ballistics, the standing army's path to Steel.
     fn native_duel_air_research_has_no_fuel(&self, g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
         if !self.air_surge_2
@@ -1771,10 +1817,35 @@ impl AdvancedAi {
         !g.map.tiles.iter().any(|(pos, tile)| {
             tile.resource == Some(metal)
                 && g.players[pid].explored.contains(pos)
-                && tile
-                    .owner_city
-                    .and_then(|id| g.cities.get(&id))
-                    .is_none_or(|city| !g.is_at_war(pid, city.owner))
+                && match tile.owner_city.and_then(|id| g.cities.get(&id)) {
+                    Some(city) => !g.is_at_war(pid, city.owner),
+                    None => {
+                        use super::FRONTIER_LOYALTY_RADIUS;
+                        !tile.flooded
+                            && !tile.submerged
+                            && !g.rules.is_water(tile)
+                            && g.rules.is_passable(tile)
+                            && (g.cities.values().any(|city| {
+                                city.owner == pid
+                                    && g.wdist_capped(city.pos, *pos, FRONTIER_LOYALTY_RADIUS)
+                                        <= FRONTIER_LOYALTY_RADIUS
+                            }) || self.settler_targets.iter().any(|(&uid, &site)| {
+                                g.wdist_capped(site, *pos, 3) <= 3
+                                    && g.units.get(&uid).is_some_and(|unit| {
+                                        unit.owner == pid
+                                            && unit.kind == "settler"
+                                            && g.wdist_capped(
+                                                unit.pos,
+                                                site,
+                                                FRONTIER_LOYALTY_RADIUS,
+                                            ) <= FRONTIER_LOYALTY_RADIUS
+                                    })
+                                    && g.route_distance(uid, site, 0).is_some_and(|steps| {
+                                        steps <= FRONTIER_LOYALTY_RADIUS as usize
+                                    })
+                            }))
+                    }
+                }
         })
     }
 
@@ -1997,6 +2068,50 @@ impl AdvancedAi {
             plan.target_city = Some(surge.objective_city);
             plan.rush = false;
         }
+    }
+
+    /// The short sortie window paid for by the wing's own declaration.
+    /// Recovery still runs the home army. This only identifies which walls
+    /// the local wing had assembled to open before the strategic overlay.
+    pub(super) fn declared_air_opening_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<u32> {
+        let surge = self.air_surge_plan.as_ref()?;
+        let declared = surge.declared_turn?;
+        if !self.air_surge_2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || surge.phase != AirSurgePhase::Exploit
+            || g.turn.saturating_sub(declared) >= 3
+            || g.turn < declared
+            || self.air_surge_status.denial_elsewhere
+            || !matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            )
+            || !g.is_at_war(pid, surge.target_player)
+        {
+            return None;
+        }
+        let city = g.city_at(surge.objective_pos)?;
+        if g.cities[&city].owner != surge.target_player {
+            return None;
+        }
+        if let Some(other) = plan.target_city.filter(|other| *other != city) {
+            if let Some(owner) = g.cities.get(&other).map(|other| other.owner) {
+                if owner != pid
+                    && (self.air_surge_suppression_city(g, pid, owner) == Some(other)
+                        || (g.cities[&other].is_capital
+                            && g.cities[&other].wall_hp <= 0
+                            && g.cities[&other].hp <= 40))
+                {
+                    return None;
+                }
+            }
+        }
+        Some(city)
     }
 
     /// The city whose capture stops `rival`'s victory (its Spaceport, holy
@@ -2564,8 +2679,21 @@ impl AdvancedAi {
         pid: usize,
         confirmed_defense_city: Option<u32>,
     ) -> bool {
+        if self.reserve_native_capital_fighter(g, pid, confirmed_defense_city)
+            || self.reserve_native_capital_ground_cover(g, pid, confirmed_defense_city)
+        {
+            return true;
+        }
+        let air_cover_queue = self.native_capital_air_cover_queue(g, pid);
+        if let Some(cid) = air_cover_queue {
+            self.expedite_held_native_capital_ground_cover(g, pid, cid);
+        }
         let Some(plan) = self.air_surge_plan.clone() else {
-            return self.domination_air_readiness_production(g, pid, confirmed_defense_city);
+            return self.domination_air_readiness_production(
+                g,
+                pid,
+                confirmed_defense_city.or(air_cover_queue),
+            );
         };
         let threatened = self.threatened_city(g, pid);
         // The pre-diplomacy defense selection owns its city even if a peace
@@ -2573,7 +2701,7 @@ impl AdvancedAi {
         // switched Bogotá from an outer-defense repair to an 18-turn Bomber
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
-        let held = [confirmed_defense_city, threatened];
+        let held = [confirmed_defense_city, threatened, air_cover_queue];
         // `surge-fields-the-bombers`: an airfield city buys a Bomber when the
         // treasury carries it, beside whatever the queues train.
         if self.surge_fields_the_bombers
@@ -2998,13 +3126,21 @@ impl AdvancedAi {
         {
             return true;
         }
-        let Some(action) = self.preferred_war_opening(g, pid, target) else {
+        let Some(action) = self.preferred_war_opening_ungated(g, pid, target) else {
             return true;
         };
         let declares = matches!(
             action,
             Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
         );
+        if declares
+            && self.declaration_lacks_a_capture(g, pid, target)
+            && !(status.metal_ready
+                && !status.denial_elsewhere
+                && self.air_surge_proves_capture(g, pid, &plan, &action))
+        {
+            return true;
+        }
         if g.apply(pid, &action).is_err() || !declares {
             return true;
         }
@@ -3091,3 +3227,5 @@ mod open_foothold_tests;
 
 #[cfg(test)]
 mod air_base_range_tests;
+
+mod declaration_capture;

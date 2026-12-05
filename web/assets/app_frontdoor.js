@@ -80,6 +80,18 @@ function fdSelectOptions(id) {
     .filter(option => !option.disabled && !option.hidden)
     .map(option => ({value: option.value, label: option.textContent, selected: option.selected}));
 }
+// A lobby select's markup for its mirror here, keeping the headings its
+// options are listed under (the Map menu has four).
+function fdMirrorMarkup(id) {
+  const usable = option => !option.disabled && !option.hidden;
+  const one = option =>
+    `<option value="${FD_ESCAPE(option.value)}"${option.selected ? " selected" : ""}>${FD_ESCAPE(option.textContent)}</option>`;
+  return [...(fdElement(id)?.children || [])].map(child => {
+    if (child.tagName !== "OPTGROUP") return usable(child) ? one(child) : "";
+    const inside = [...child.children].filter(usable).map(one).join("");
+    return inside ? `<optgroup label="${FD_ESCAPE(child.label)}">${inside}</optgroup>` : "";
+  }).join("");
+}
 function fdSet(id, value) {
   const select = fdElement(id);
   if (!select || select.value === String(value)) return;
@@ -143,8 +155,7 @@ function fdRenderOptions() {
   for (const [mirror, source] of [["fd-map", "maptype"], ["fd-size", "np"], ["fd-speed", "gamespeed"]]) {
     const select = fdElement(mirror);
     if (!select) continue;
-    select.innerHTML = fdSelectOptions(source).map(option =>
-      `<option value="${FD_ESCAPE(option.value)}"${option.selected ? " selected" : ""}>${FD_ESCAPE(option.label)}</option>`).join("");
+    select.innerHTML = fdMirrorMarkup(source);
   }
 }
 function fdRenderCreate() {

@@ -72,6 +72,18 @@ impl CityIndex {
         self.slots = std::sync::Arc::default();
         self.off_grid.clear();
     }
+
+    /// The ids by grid index that [`Self::get`] reads for every position the
+    /// grid indexes; past the end, and [`Self::NONE`], is no city. Shared, so
+    /// a reader holding a clone sees any later write as a new allocation.
+    pub(crate) fn slots(&self) -> &std::sync::Arc<Vec<u32>> {
+        &self.slots
+    }
+
+    /// Whether `slot` names a city, as [`Self::get`] would answer it.
+    pub(crate) fn names_a_city(slot: Option<&u32>) -> bool {
+        slot.is_some_and(|city| *city != Self::NONE)
+    }
 }
 
 /// The units standing on each tile, in the order they arrived, read through

@@ -16,6 +16,17 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use crate::shared_sort::SharedSort;
+
+/// How far beyond its own reach a changed tile still drops a kept ray. A
+/// globe's sight arc follows the nearest tiles of a great circle, which can
+/// step one tile wide of the straight path; two more keeps clear of that.
+pub(super) const RAY_KEEP_MARGIN: i32 = 2;
+
+/// Past this many changed tiles the ray cache is dropped whole, as on any
+/// other change: a wholesale write is rare, and checking every kept ray
+/// against it would cost more than casting them again.
+const RAY_KEEP_MAX_CHANGED: usize = 64;
 
 impl Game {
     /// A number that changes whenever anything a sweep reads could have
@@ -39,28 +50,90 @@ impl Game {
     /// resources, and ownership can all open the map for writing without
     /// changing a ray; the tile epoch is therefore just the memo's invalidator
     /// rather than part of the resulting geometry stamp.
-    fn map_vision_geometry_stamp(&self) -> u64 {
-        let epoch = self.map.tiles.epoch();
-        if let Some((cached_epoch, stamp)) = *self.vision_frames.map_geometry.borrow() {
-            if cached_epoch == epoch {
-                return stamp;
+    ///
+    /// Kept per tile and refolded only where the grid's write log says it was
+    /// written; see [`MapGeometry`]. The stamp is only ever compared with
+    /// another value of this function, so the per-tile sum in place of one
+    /// running fold changes no answer.
+    pub(super) fn map_vision_geometry_stamp(&self) -> u64 {
+        let grid = &self.map.tiles;
+        let (epoch, chain) = (grid.epoch(), grid.write_chain());
+        let mut kept = self.vision_frames.map_geometry.borrow_mut();
+        if let Some(geometry) = kept.as_mut() {
+            if geometry.chain == chain
+                && geometry.epoch == epoch
+                && geometry.tiles.len() == grid.len()
+            {
+                return Self::map_geometry_stamp(geometry);
+            }
+            if geometry.tiles.len() == grid.len() {
+                if let Some(written) = grid.writes_since(geometry.chain) {
+                    let tiles = grid.values().as_slice();
+                    let keys = Arc::make_mut(&mut geometry.tiles);
+                    let mut changed = Vec::new();
+                    for position in written {
+                        let Some(index) = grid.index_of(position) else {
+                            continue;
+                        };
+                        let fresh = Self::tile_geometry_key(&tiles[index]);
+                        if fresh == keys[index] {
+                            continue;
+                        }
+                        geometry.sum = geometry.sum.wrapping_sub(keys[index]).wrapping_add(fresh);
+                        keys[index] = fresh;
+                        changed.push((geometry.sum, position));
+                    }
+                    for (sum, position) in changed {
+                        geometry.note_change(sum, position);
+                    }
+                    geometry.epoch = epoch;
+                    geometry.chain = chain;
+                    return Self::map_geometry_stamp(geometry);
+                }
             }
         }
-        let mut stamp = vision_key(&[self.map.tiles.len() as u64]);
-        for tile in self.map.tiles.values() {
-            stamp = vision_key(&[
-                stamp,
-                tile.pos.0 as i64 as u64,
-                tile.pos.1 as i64 as u64,
-                tile.terrain.id() as u64,
-                tile.feature.map_or(u32::MAX, Name::id) as u64,
-                tile.hills as u64,
-                tile.district.map_or(u32::MAX, Name::id) as u64,
-                tile.owner_city.unwrap_or(u32::MAX) as u64,
-            ]);
-        }
-        *self.vision_frames.map_geometry.borrow_mut() = Some((epoch, stamp));
+        let keys: Vec<u64> = grid.values().map(Self::tile_geometry_key).collect();
+        let sum = keys.iter().fold(0u64, |sum, key| sum.wrapping_add(*key));
+        let geometry = MapGeometry {
+            epoch,
+            chain,
+            tiles: Arc::new(keys),
+            sum,
+            changes: Arc::default(),
+            changes_base: sum,
+        };
+        let stamp = Self::map_geometry_stamp(&geometry);
+        *kept = Some(geometry);
         stamp
+    }
+
+    /// One tile's sight fields, the terms [`Self::map_vision_geometry_stamp`]
+    /// sums. The position is part of the key, so two tiles trading contents
+    /// still move the sum.
+    fn tile_geometry_key(tile: &Tile) -> u64 {
+        vision_key(&[
+            tile.pos.0 as i64 as u64,
+            tile.pos.1 as i64 as u64,
+            tile.terrain.id() as u64,
+            tile.feature.map_or(u32::MAX, Name::id) as u64,
+            tile.hills as u64,
+            tile.district.map_or(u32::MAX, Name::id) as u64,
+            // ★ A tile's city only on a district tile: that is the one place a
+            // sight ray reads it (`district_viewpoint_bonus` asks the owning
+            // city whether the district stands and is unpillaged). Folded for
+            // every tile, each border a city grew moved this stamp, and with it
+            // every unit's kept ray in the world was cast again. Borders are
+            // read by sight only through `City::owned_tiles`, which the city
+            // stamps carry (`CityVisionStamps::owned`, `Cities::generation`).
+            tile.district
+                .map_or(u32::MAX, |_| tile.owner_city.unwrap_or(u32::MAX)) as u64,
+            // `district_viewpoint_bonus` reads a district tile's pillage.
+            (tile.district.is_some() && tile.pillaged) as u64,
+        ])
+    }
+
+    fn map_geometry_stamp(geometry: &MapGeometry) -> u64 {
+        vision_key(&[geometry.tiles.len() as u64, geometry.sum])
     }
 
     /// The part of [`Self::world_stamp`] that can alter a sight ray.  A turn
@@ -68,19 +141,23 @@ impl Game {
     /// unit's line of sight; keeping that clock out of this stamp is what lets
     /// the compact frame survive a turn when all sight sources stand still.
     pub(super) fn vision_geometry_stamp(&self) -> u64 {
+        let map = self.map_vision_geometry_stamp();
+        Self::compose_vision_geometry_stamp(map, &self.vision_geometry_rest())
+    }
+
+    /// Everything [`Self::vision_geometry_stamp`] folds besides the map's
+    /// tiles, in the order it folds them.
+    fn vision_geometry_rest(&self) -> [u64; 6] {
         let topology = match self.map.topology {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
+            // Below every solid's stamp and above any frequency a globe has.
+            crate::world::Topology::Mobius => 1 << 31,
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
+            crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
+                .wrapping_mul(1 << 32)
+                .wrapping_add(frequency as i64 as u64),
         };
-        let stamp = vision_key(&[
-            self.map_vision_geometry_stamp(),
-            self.map.width as i64 as u64,
-            self.map.height as i64 as u64,
-            topology,
-            self.is_arena() as u64,
-            self.tactics.fog as u64,
-        ]);
         // `see_from_level` reads exactly these city facts in addition to the
         // map.  Keep the geometry stamp in lockstep with the unit-ray cache's
         // existing world stamp, but leave the turn counter out as explained
@@ -88,7 +165,143 @@ impl Game {
         // after a city has been exposed mutably; every sight ask used to pay
         // for it, districts included, and iterating `&city.districts`
         // allocated a `Vec` per city per ask on the way.
-        vision_key(&[stamp, self.cities.vision_stamps().geometry])
+        [
+            self.map.width as i64 as u64,
+            self.map.height as i64 as u64,
+            topology,
+            self.is_arena() as u64,
+            self.tactics.fog as u64,
+            self.cities.vision_stamps().geometry,
+        ]
+    }
+
+    fn compose_vision_geometry_stamp(map: u64, rest: &[u64; 6]) -> u64 {
+        let stamp = vision_key(&[map, rest[0], rest[1], rest[2], rest[3], rest[4]]);
+        vision_key(&[stamp, rest[5]])
+    }
+
+    /// Bring the ray cache to `stamp` before it is read under it.
+    ///
+    /// ★★ A NEW STAMP DROPPED EVERY RAY IN THE WORLD. Any tile's sight
+    /// fields — one Woods cleared for a Farm, one district placed — move the
+    /// stamp, and the cache then cast every unit's sight again. Over a
+    /// 250-turn site game (seed 7) that was 2,573 resets, and 105,745 of the
+    /// 243,181 rays cast came out identical to one a reset had just dropped
+    /// (1,064 differed).
+    ///
+    /// A ray reads the sight fields of the tiles within its reach of where it
+    /// was cast and nothing farther: the sweep walks the disk of `radius`, a
+    /// flat map's corridor runs between the origin and a tile of that disk,
+    /// and a globe's arc keeps to the nearest tiles of the great circle
+    /// between them. A city is read only through the tiles it stands on.
+    /// So when tiles or cities changed, the rays cast at least
+    /// [`RAY_KEEP_MARGIN`] beyond reach of every changed tile, and of every
+    /// tile of a changed city, are kept. A change to anything else the stamp
+    /// folds (the map's size or shape, arena, fog) drops every ray, as
+    /// before, and so does one plain reset in between (`VisionCache::reset`).
+    pub(super) fn rebase_ray_cache(&self, stamp: u64) {
+        if self.vision.borrow().stamp == stamp {
+            return;
+        }
+        // A caller can hold a stamp across a write to the board; the parts of
+        // that stamp are then gone, and the cache is left for the plain reset.
+        let map = self.map_vision_geometry_stamp();
+        let rest = self.vision_geometry_rest();
+        if Self::compose_vision_geometry_stamp(map, &rest) != stamp {
+            return;
+        }
+        let Some(sum) = self
+            .vision_frames
+            .map_geometry
+            .borrow()
+            .as_ref()
+            .map(|kept| kept.sum)
+        else {
+            return;
+        };
+        let kept = self.vision.borrow().ray_geometry();
+        let cities = match &kept {
+            Some(kept) if kept.rest[5] == rest[5] => Arc::clone(&kept.cities),
+            _ => self.city_sight_spots(),
+        };
+        let changed = kept
+            .as_ref()
+            .filter(|kept| kept.rest[..5] == rest[..5])
+            .and_then(|kept| {
+                let mut changed = self
+                    .vision_frames
+                    .map_geometry
+                    .borrow()
+                    .as_ref()?
+                    .changed_since(kept.map)?;
+                if !Arc::ptr_eq(&kept.cities, &cities) {
+                    changed_city_spots(&kept.cities, &cities, &mut changed);
+                }
+                Some(changed)
+            })
+            .filter(|changed| changed.len() <= RAY_KEEP_MAX_CHANGED);
+        let keep = |origin: &Pos, radius: i32| {
+            let reach = radius.saturating_add(RAY_KEEP_MARGIN);
+            changed.as_ref().is_some_and(|changed| {
+                changed
+                    .iter()
+                    .all(|tile| self.wdist_capped(*origin, *tile, reach) > reach)
+            })
+        };
+        let keep: Option<KeepRay<'_>> = changed.is_some().then_some(&keep);
+        let geometry = SightGeometry {
+            map: sum,
+            rest,
+            cities,
+        };
+        self.vision.borrow_mut().rebase(stamp, geometry, keep);
+    }
+
+    /// What the cities' sight stamp folds, city by city, with the tiles each
+    /// city's facts stand on. A ray reads a city only through
+    /// `Game::district_viewpoint_bonus` of a tile it crosses, and that reads
+    /// the city founded there and the district placed there, its kind, and
+    /// whether it is pillaged (the encampment's flag or the defended
+    /// district's). A city's wonders are left out: no sight line reads them.
+    fn city_sight_spots(&self) -> Arc<Vec<CitySightSpots>> {
+        let mut spots: Vec<CitySightSpots> = self
+            .cities
+            .values()
+            .map(|city| {
+                let mut key = vision_key(&[
+                    city.id as u64,
+                    city.pos.0 as i64 as u64,
+                    city.pos.1 as i64 as u64,
+                    city.encampment_pillaged as u64,
+                ]);
+                let mut tiles = vec![city.pos];
+                for state in &city.defending_districts {
+                    key = vision_key(&[
+                        key,
+                        state.pos.0 as i64 as u64,
+                        state.pos.1 as i64 as u64,
+                        state.pillaged as u64,
+                    ]);
+                    tiles.push(state.pos);
+                }
+                for (district, position) in city.districts.iter() {
+                    key = vision_key(&[
+                        key,
+                        district.id() as u64,
+                        position.0 as i64 as u64,
+                        position.1 as i64 as u64,
+                    ]);
+                    tiles.push(*position);
+                }
+                CitySightSpots {
+                    city: city.id,
+                    key,
+                    tiles,
+                }
+            })
+            .collect();
+        spots.sort_unstable_by_key_shared(|spots| spots.city);
+        Arc::new(spots)
     }
 
     /// Hash one viewer's sight sources into a compact, position-independent
@@ -139,16 +352,22 @@ impl Game {
         stamp
     }
 
+    /// Every viewer's unit-source stamp: each unit's sight fields mixed into a
+    /// key of its own, summed per owner, then mixed with the owner.
+    ///
+    /// ★ ONE CHAIN THROUGH THE WHOLE ROSTER. The keys used to be folded one
+    /// into the next, so every unit waited on the multiply before it, and the
+    /// walk ran at the latency of a multiply chain as long as the army. The
+    /// unit's id is in its own key, so the sum names the same set of units
+    /// as the chain did; the stamp is only ever compared with another value
+    /// of this function.
     fn collect_unit_vision_input_stamps(&self) -> Vec<u64> {
-        let mut stamps: Vec<u64> = (0..self.players.len())
-            .map(|viewer| vision_key(&[viewer as u64]))
-            .collect();
+        let mut sums = vec![0u64; self.players.len()];
         for unit in self.units.values() {
-            let Some(stamp) = stamps.get_mut(unit.owner) else {
+            let Some(sum) = sums.get_mut(unit.owner) else {
                 continue;
             };
-            *stamp = vision_key(&[
-                *stamp,
+            let mut key = vision_key(&[
                 1,
                 unit.id as u64,
                 unit.kind.id() as u64,
@@ -163,10 +382,14 @@ impl Game {
                     .unwrap_or_default(),
             ]);
             for promotion in &unit.promotions {
-                *stamp = vision_key(&[*stamp, 2, promotion.id() as u64]);
+                key = vision_key(&[key, 2, promotion.id() as u64]);
             }
+            *sum = sum.wrapping_add(key);
         }
-        stamps
+        sums.into_iter()
+            .enumerate()
+            .map(|(viewer, sum)| vision_key(&[viewer as u64, sum]))
+            .collect()
     }
 
     /// Reuse the all-viewer unit stamp fan-out until any unit has been
@@ -476,5 +699,33 @@ impl Game {
             *self.query_memo.suzerain.borrow_mut() = None;
         }
         result
+    }
+}
+
+/// Add to `changed` the tiles of every city whose sight facts differ between
+/// `was` and `now` (both by city id): where they stood and where they stand,
+/// and every tile of a city founded or gone.
+fn changed_city_spots(was: &[CitySightSpots], now: &[CitySightSpots], changed: &mut Vec<Pos>) {
+    let (mut was, mut now) = (was.iter().peekable(), now.iter().peekable());
+    loop {
+        match (was.peek(), now.peek()) {
+            (Some(old), Some(new)) if old.city == new.city => {
+                if old.key != new.key {
+                    changed.extend_from_slice(&old.tiles);
+                    changed.extend_from_slice(&new.tiles);
+                }
+                was.next();
+                now.next();
+            }
+            (Some(old), new) if new.is_none_or(|new| old.city < new.city) => {
+                changed.extend_from_slice(&old.tiles);
+                was.next();
+            }
+            (_, Some(new)) => {
+                changed.extend_from_slice(&new.tiles);
+                now.next();
+            }
+            _ => return,
+        }
     }
 }

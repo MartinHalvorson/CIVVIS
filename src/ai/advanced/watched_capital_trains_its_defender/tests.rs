@@ -102,6 +102,259 @@ fn is_land_soldier(game: &Game, item: &Option<Item>) -> bool {
             && spec.promotion_class != "recon"))
 }
 
+fn line_infantry() -> Item {
+    Item::Unit {
+        unit: crate::name!("line_infantry"),
+    }
+}
+
+fn native_truce() -> (Game, u32, u32, AdvancedAi) {
+    let (mut game, capital) = watched().unwrap();
+    game.difficulty = "deity".into();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map_script = crate::setup::MapScript::Pangaea;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    game.turn = 140;
+    game.players[0].gold_per_turn = 45.0;
+    game.players[0].techs.extend([
+        crate::name!("military_science"),
+        crate::name!("metal_casting"),
+    ]);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 6.0);
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    power(&mut game, 0, 553.0);
+    power(&mut game, 1, 1409.0);
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.wall_hp = 300;
+    city.buildings.push(crate::name!("walls"));
+    city.production = 0.0;
+    city.queue = vec![Item::Building {
+        building: crate::name!("amphitheater"),
+    }];
+    let enemy_tile = ground(&game, capital, 5);
+    let digger = game.spawn_test_unit("digger", 1, enemy_tile);
+    for (unit, distance) in [("line_infantry", 1), ("musketman", 1), ("bombard", 2)] {
+        let at = ground(&game, capital, distance);
+        game.spawn_test_unit(unit, 0, at);
+    }
+    let quotes = Arc::make_mut(&mut game.host_buildable)
+        .entry(capital)
+        .or_default();
+    for (item, price, turns) in [
+        (line_infantry(), 160.0, 2.0),
+        (
+            Item::Unit {
+                unit: crate::name!("pike_and_shot"),
+            },
+            120.0,
+            1.0,
+        ),
+    ] {
+        quotes.insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: Some(price),
+                turns: Some(turns),
+            },
+        );
+    }
+    game.replace_host_unit_resource_prices(BTreeMap::from([(
+        capital,
+        BTreeMap::from([("unit:line_infantry".into(), 2.0)]),
+    )]));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_capital_walls_before_the_surprise();
+    ai.remember_capital_watch_sightings(&game, 0);
+    (game, capital, digger, ai)
+}
+
+#[test]
+fn native_tomyris_rearms_a_walled_capital_during_the_truce() {
+    let (mut g, capital, _, ai) = native_truce();
+    assert!(!g.is_at_war(0, 1));
+    assert!(!ai.watched_capital_trains_its_defender);
+    assert!(g.can_produce(0, capital, &line_infantry()));
+    ai.claim_watched_capital_defender(&mut g, 0);
+    assert_eq!(head(&g, capital), Some(line_infantry()));
+}
+
+#[test]
+fn native_truce_claim_leaves_paid_work_and_requires_a_live_modern_threat_and_quote() {
+    let (fixture, capital, digger, ai) = native_truce();
+    for control in [
+        "paid museum",
+        "already defending",
+        "second modern guard",
+        "not visible",
+        "friendly",
+        "war",
+        "not deity",
+        "weak rival",
+        "missing quote",
+        "slow quote",
+        "materials absent",
+    ] {
+        let mut g = fixture.clone();
+        let key = Game::production_block_key(&line_infantry());
+        match control {
+            "paid museum" => {
+                let city = g.cities.get_mut(&capital).unwrap();
+                city.queue = vec![Item::Building {
+                    building: crate::name!("archaeological_museum"),
+                }];
+                city.production = 40.0;
+            }
+            "already defending" => {
+                g.cities.get_mut(&capital).unwrap().queue = vec![Item::Building {
+                    building: crate::name!("medieval_walls"),
+                }];
+            }
+            "second modern guard" => {
+                let at = ground(&g, capital, 1);
+                g.spawn_test_unit("line_infantry", 0, at);
+            }
+            "not visible" => g.remove_unit(digger),
+            "friendly" => {
+                g.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "FRIENDLY".into());
+            }
+            "war" => {
+                g.at_war.insert((0, 1));
+            }
+            "not deity" => g.difficulty = "immortal".into(),
+            "weak rival" => power(&mut g, 1, 1000.0),
+            "missing quote" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&capital)
+                    .unwrap()
+                    .remove(&key);
+            }
+            "slow quote" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&capital)
+                    .unwrap()
+                    .get_mut(&key)
+                    .unwrap()
+                    .turns = Some(4.0);
+            }
+            "materials absent" => {
+                g.players[0].strategic_resources.clear();
+            }
+            _ => unreachable!(),
+        }
+        let before = head(&g, capital);
+        ai.claim_watched_capital_defender(&mut g, 0);
+        assert_eq!(head(&g, capital), before, "{control}");
+    }
+}
+
+fn anti_tank_crew() -> Item {
+    Item::Unit {
+        unit: crate::name!("at_crew"),
+    }
+}
+
+fn native_armored_truce() -> (Game, u32, u32, AdvancedAi) {
+    let (mut g, capital, digger, ai) = native_truce();
+    g.remove_unit(digger);
+    let home = g.cities[&capital].pos;
+    for pos in g.wdisk(home, 7) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+        }
+    }
+    for tech in g.rules.tech_ancestors["chemistry"].clone() {
+        g.players[0].techs.insert(Name::new(&tech));
+    }
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    power(&mut g, 0, 1140.0);
+    power(&mut g, 1, 1930.0);
+    Arc::make_mut(&mut g.observed_city_strength).insert(capital, 77.0);
+    let near = ground(&g, capital, 5);
+    let tank = g.spawn_test_unit("tank", 1, near);
+    g.units.get_mut(&tank).unwrap().formation = 2;
+    assert!(g.unit_strength(&g.units[&tank], false) >= 100.0);
+    let farther = ground(&g, capital, 6);
+    let armor = g.spawn_test_unit("modern_armor", 1, farther);
+    g.cities.get_mut(&capital).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("builder"),
+    }];
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&capital)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&anti_tank_crew()),
+            crate::game::HostMenuEntry {
+                cost: Some(200.0),
+                turns: Some(3.0),
+            },
+        );
+    (g, capital, armor, ai)
+}
+
+#[test]
+fn native_amanitore_trains_a_quoted_counter_before_armor_reaches_its_wall() {
+    let (mut g, cid, _, ai) = native_armored_truce();
+    assert!(!g.is_at_war(0, 1));
+    assert!(ai.capital_watched_major_power(&g, 0).is_none());
+    assert!(g.can_produce(0, cid, &anti_tank_crew()));
+    ai.claim_watched_capital_defender(&mut g, 0);
+    assert_eq!(head(&g, cid), Some(anti_tank_crew()));
+}
+
+#[test]
+fn native_armored_truce_keeps_paid_work_and_does_not_respond_to_an_isolated_tank() {
+    let (fixture, cid, armor, ai) = native_armored_truce();
+    for control in [
+        "one tank",
+        "water barrier",
+        "paid builder",
+        "counter already there",
+        "slow quote",
+        "friendly",
+    ] {
+        let mut g = fixture.clone();
+        match control {
+            "one tank" => g.remove_unit(armor),
+            "water barrier" => {
+                for pos in g.nbrs(g.cities[&cid].pos) {
+                    if let Some(tile) = g.map.tiles.get_mut(&pos) {
+                        tile.terrain = crate::name!("coast");
+                    }
+                }
+            }
+            "paid builder" => g.cities.get_mut(&cid).unwrap().production = 24.0,
+            "counter already there" => {
+                let at = ground(&g, cid, 1);
+                g.spawn_test_unit("at_crew", 0, at);
+            }
+            "slow quote" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .get_mut(&Game::production_block_key(&anti_tank_crew()))
+                    .unwrap()
+                    .turns = Some(4.0);
+            }
+            "friendly" => {
+                g.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "FRIENDLY".into());
+            }
+            _ => unreachable!(),
+        }
+        let before = head(&g, cid);
+        ai.claim_watched_capital_defender(&mut g, 0);
+        assert_eq!(head(&g, cid), before, "{control}");
+    }
+}
+
 /// A 3x neighbour's Warrior seven tiles from the unwalled, ungarrisoned
 /// capital and 10 Gold in the bank (no defender to buy): off, the Builder
 /// keeps the queue; on, the capital trains a land defender and journals it.

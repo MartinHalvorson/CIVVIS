@@ -18,7 +18,7 @@
     // the others can be civvis.ai/debugger and civvis.ai/doctor-strange"):
     // the address names it, or an old link's `?mode=` does. The same table
     // is in beta/shim.js and beta/_worker.js (`SIMULATOR_PAGES`).
-    const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts"};
+    const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
@@ -310,6 +310,7 @@
       linear-gradient(118deg, #192b27f5 0%, #101e1be8 70%, #0c1715f2 100%);
     box-shadow: inset 0 -1px #07100db8;
   }
+  #side .side-head:has(> .brand > .head-links:not([hidden])) { padding-block: 4px; }
   .side-head::after {
     content: ""; position: absolute; right: 11px; bottom: -1px; width: 76px; height: 1px;
     background: linear-gradient(90deg, transparent, #d7b66a8c);
@@ -432,15 +433,38 @@
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."). */
   .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }
-  .head-links > #civ6betalink { grid-column: 1 / -1; white-space: pre; text-transform: none; }
+  /* Battle CIVVIS AI is two lines, its name over where it is fought, a
+     sword each side (operator, 2026-12-04: "fix the spacing and make this
+     2 lines please. battle civvis AI on top please. (swords) in Civ 6
+     swords on bottom please"). It was three from 2026-12-03, the swords
+     alone on a line between "in" and "Civ 6". The two lines sit closer
+     than the list's 1.56, so they read as one name. The link is a block,
+     not the list's grid, so the swords stay in their line (a grid would
+     make each of them an item of its own), and it centres the two lines
+     with align-content as the grid did. Each sword stands in a box 1em
+     wide: Apple's emoji draws them at the left of a glyph 1.27em wide, and
+     the 3px left over made the gap after the first sword twice the gap
+     before the second (7px against 4px at 11px type) and pushed the line
+     off centre. Its type is a size above the other names' (operator,
+     2026-12-04: "this text size can be slightly larger than the other
+     buttons"): 13px against their 10.5px here, 12px against 9.5px in the
+     column. */
+  .head-links > #civ6betalink {
+    display: block; align-content: center;
+    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;
+    font-size: 13px; font-weight: 750; line-height: 1.3;
+  }
+  #civ6betalink .sword { display: inline-block; width: 1em; }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
      takes two lines, a word to each, and the link beside it in a row is as
      tall with its name centred. A single word too wide for its box is cut
-     at the edge, as it always was. */
+     at the edge, as it always was. The names are a pixel above the
+     caption size, 10.5px (operator, 2026-12-04: "the other buttons can be
+     slightly larger than they are now"; 9.5px until then). */
   .home-link {
-    display: grid; align-content: center; min-width: 0; padding: 2px 5px 3px; overflow: hidden;
-    color: var(--muted); font-size: var(--type-caption); font-weight: 650; line-height: 1.3;
+    display: grid; align-content: center; min-width: 0; padding: 2.7px 5px 3.7px; overflow: hidden;
+    color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650; line-height: 1.56;
     letter-spacing: .04em; text-transform: uppercase; text-decoration: none;
     border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
   }
@@ -466,19 +490,30 @@
     background: linear-gradient(90deg, #1a44c2 35%, #47bfff) border-box;
   }
   #civ6link:hover { color: #fff; border-color: #fff; background: linear-gradient(90deg, #2352d6 35%, #73cfff) border-box; }
+  /* The way to play the agents in Civilization VI itself is a call to
+     battle (operator, 2026-12-03: "Change button wording to: Battle
+     CIVVIS AI in Civ 6 (swords emoji). Change the color on the button to
+     whatever you think best"), in the battle red the pages' lists give
+     it: crimson under the name running to a brighter red, edged in the
+     steel of the swords, under Civ 6's Steam blue. */
+  #civ6betalink {
+    color: #fff3e8; border-color: #c9d1d8;
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
+    box-shadow: 0 0 6px rgba(225, 50, 55, 0.5);
+  }
+  #civ6betalink:hover { color: #fff; border-color: #fff; background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }
   /* AI Debugger ends in a little green bug (operator, 2026-11-26: "maybe
      add a green little bug to the end of ai debugger if theres space"), the
      same bug as on the pages. It is drawn here rather than written in the
      link, so the link's name is still "AI Debugger" to a screen reader and
      to whatever reads the list. The link is a grid, so the bug is a second
      column beside the name. */
-  /* 30% taller than a one-line link (its 1.3em line, 5px of padding and
-     2px of border; border-box), with the bug grown to fill it (operator,
-     2026-11-26: "make the debugger button 30% taller. make the bug bigger
-     too"). */
+  /* Still 30% taller than the other one-line links after the menu's 20%
+     height increase. The baseline includes 1.56em of type and 8.4px of
+     padding and border. */
   #playlink {
     grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .3em;
-    min-height: calc((1.3em + 7px) * 1.3);
+    min-height: calc((1.56em + 8.4px) * 1.3);
   }
   #playlink::after {
     content: ""; width: 1.6em; height: 1.6em;
@@ -528,6 +563,15 @@
     box-shadow: 0 0 6px rgba(240, 120, 70, 0.45);
   }
   #frontslink:hover { color: #fff; border-color: #e6cb8a; background: linear-gradient(135deg, #3c4a27 35%, #c03c24) border-box; box-shadow: 0 0 10px rgba(250, 140, 80, 0.75); }
+  /* CIVVIS: At World's End, which opens this page too, in a sea chart's
+     colours, the same on every page that lists it: deep water into the
+     shallows' teal, ringed in a compass's brass. */
+  #worldsendlink {
+    color: #eefaf4; border-color: #d8c27a;
+    background: linear-gradient(135deg, #0c2740 35%, #1c7f86) border-box;
+    box-shadow: 0 0 6px rgba(90, 210, 220, 0.45);
+  }
+  #worldsendlink:hover { color: #fff; border-color: #efe0a4; background: linear-gradient(135deg, #123452 35%, #25a0a6) border-box; box-shadow: 0 0 10px rgba(120, 230, 235, 0.75); }
   /* The page on screen keeps the colour of what it is and is ringed in
      white, as on the pages. It was gold until 2026-11-24, when gold
      became CIVVIS's own. This page is four of them:
@@ -539,16 +583,18 @@
      Which of them is known once the first observation arrives
      (`seat-known`); until then none is lit. */
   html:not(.fronts) body.watching-sim #watchlink,
-  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,
+  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,
   html.seat-known.strange body:not(.watching-sim) #strangelink,
   html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,
   html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,
+  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,
   html.seat-known.fronts #frontslink {
     border-color: #fff; box-shadow: inset 0 0 0 1px #fff;
   }
   html.seat-known.strange body:not(.watching-sim) #strangelink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 138, 30, 0.6); }
   html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 120, 40, 0.5); }
   html.seat-known.moneyball body:not(.watching-sim) #moneyballlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(150, 230, 140, 0.45); }
+  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(90, 210, 220, 0.45); }
   /* CIVVIS: Three Fronts is a simulation being watched, so it is its own
      link that is lit there, not CIVVIS's. */
   html.seat-known.fronts #frontslink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(240, 120, 70, 0.45); }
@@ -563,9 +609,8 @@
      list keeps it open on the pointer's way down to it. The list drops
      inside this panel, which cuts off anything wider than itself, and over
      the sections under the masthead: they lie over the masthead otherwise
-     (`#side > .side-scroll`, and the search band at the panel's foot one
-     higher), so the masthead is lifted over both for as long as the list
-     is down. */
+     (`#side > .side-scroll`), so the masthead is lifted over the deck for
+     as long as the list is down. */
   .home-folder { position: relative; display: grid; min-width: 0; }
   #gameslink { grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .4em; }
   #gameslink::after { content: "\25BE"; }
@@ -583,7 +628,7 @@
   /* A game on screen rings its folder as well as itself, as a page of
      Charts/ rings Charts/ on the pages, so the list says where this page is
      with the folder shut. */
-  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
   html.seat-known.fronts #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
   /* With 233px or more across the band the links leave the lockup's foot and
      stand in a column on its left, at the box's left edge (operator,
@@ -624,11 +669,11 @@
     }
     #side .brand:has(> .head-links:not([hidden])) .head-links {
       grid-column: 1; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr);
-      align-content: center; justify-self: stretch; margin-top: 0;
+      align-content: stretch; align-self: stretch; justify-self: stretch; margin-top: 0;
     }
     /* Seven to the column from 2026-11-28, when the three games went into
-       Minigames/ (nine before), and one line per name except for the Civ 6
-       beta. AI DEBUGGER fits without its CIVVIS, and the games' longer names are in
+       Minigames/ (nine before), and one line per name except for Battle
+       CIVVIS AI. AI DEBUGGER fits without its CIVVIS, and the games' longer names are in
        the list Minigames/ drops down, which is as wide as the longest of
        them. The column keeps the 100px it was given for those names
        (operator, 2026-11-26: "make the vertical rows of buttons (home...
@@ -638,14 +683,20 @@
        widths at which the lockup changes shape have not moved: the wordmark
        and tagline beside the column are 8px narrower and fitted to it. Each
        link is one track here, wherever it stands two by two. */
-    /* AI Debugger's 30%, against this column's one-line link: 1px and 2px
-       of padding here. */
-    #side .brand:has(> .head-links:not([hidden])) #playlink { min-height: calc((1.3em + 5px) * 1.3); }
+    /* Here the taller one-line links have 6px of padding and border. The
+       names are 9.5px in the column, a pixel up on the 8.5px they were
+       until 2026-12-04 (operator: "the other buttons can be slightly
+       larger than they are now"), and Battle CIVVIS AI's 12px, up from
+       11px, stays a size above them ("this text size can be slightly
+       larger than the other buttons"). AI DEBUGGER and its bug, the
+       widest of the one-line names, still fit the 100px column on one
+       line, and Battle CIVVIS AI keeps 6px of its 94px spare. */
+    #side .brand:has(> .head-links:not([hidden])) #playlink { min-height: calc((1.56em + 6px) * 1.3); }
     #side .brand:has(> .head-links:not([hidden])) #civ6betalink {
-      font-family: Arial, sans-serif; font-weight: 600; letter-spacing: -.04em;
+      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;
     }
     #side .brand:has(> .head-links:not([hidden])) .home-link {
-      grid-column: auto; padding: 1px 2px 2px; font-size: 8.5px; letter-spacing: .02em;
+      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;
     }
   }
   /* From 246px the tagline's two lines fit beside the column too, under the
@@ -700,16 +751,14 @@
        stopped scrolling and the whole band read as fixed. The card carries
        those twelve pixels as its own margin instead, which puts it in the
        same place at rest and flush with the edge once it sticks. */
-    flex: 1; min-height: 0; padding: 0 11px 22px; overflow-y: auto; overflow-anchor: none;
+    flex: 1; min-height: 0; padding: 0 11px max(10px, env(safe-area-inset-bottom));
+    overflow-y: auto; overflow-anchor: none;
     display: flex; flex-direction: column;
     -webkit-overflow-scrolling: touch;
     scrollbar-color: #385148 transparent; scrollbar-width: thin; scrollbar-gutter: stable;
     background: linear-gradient(90deg, #ffffff02, transparent 14%, transparent 86%, #0002);
   }
-  /* The bottom dock's drawers (map lenses, keyboard shortcuts) open upward
-     over this scroller. The deck keeps its own layer above the closed dock
-     strips; an open drawer raises its whole <details> above every band —
-     see the dock rules below. */
+  /* The menu and its pages share one scrolling region below the masthead. */
   #side > .side-scroll { position: relative; z-index: 4; }
   #side::-webkit-scrollbar, .side-scroll::-webkit-scrollbar { width: 7px; }
   #side::-webkit-scrollbar-thumb, .side-scroll::-webkit-scrollbar-thumb { background: #385148; border-radius: 9px; }
@@ -735,7 +784,7 @@
     letter-spacing: .12em; text-transform: uppercase;
   }
   .sidebar-section { flex: 0 0 auto; margin: 0 0 10px; }
-  /* The labels are the deck's menu: six ways into the game, one click each.
+  /* The labels are the deck's menu: one click into each section.
      A section long enough to scroll used to take the menu with it — open Game
      setup and the four sections under it left the deck entirely, so reaching
      the war log meant scrolling a form you were not reading. The labels hold
@@ -890,6 +939,7 @@
      deck with no way back. The game shows AI strategy and Government with an
      inline `display: block`, which only `!important` outranks. */
   #side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > .sidebar-section:not([open]) { display: none !important; }
+  #side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > #map-search { display: none; }
   .section-back { display: none; }
   .sidebar-section[open] > .section-label > .section-back {
     width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center;
@@ -970,66 +1020,7 @@
   .settings-sec h2 { margin-bottom: 7px; }
   .observer-settings { display: none; }
   .setting-row[hidden] { display: none; }
-  .shortcut-panel {
-    position: relative; z-index: 3; flex: 0 0 auto; margin: 0;
-    border-top: 1px solid #343a3e; background: linear-gradient(180deg, #0f1113, #070809);
-    box-shadow: 0 -10px 28px #0005;
-  }
-  .shortcut-panel summary {
-    min-height: 43px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
-    color: var(--muted); cursor: pointer; list-style: none;
-    font-size: var(--type-small); font-weight: 800; letter-spacing: .11em; text-transform: uppercase;
-  }
-  .shortcut-panel summary::-webkit-details-marker { display: none; }
-  .shortcut-panel summary::after { content: "+"; float: right; color: var(--gold); font-size: var(--type-body); line-height: 1; }
-  .shortcut-panel[open] summary::after { content: "−"; }
-  /* While a drawer is expanded its whole section outranks the search band
-     (z-index 5) and the scroller (4), so the floating body is never trapped
-     behind a higher dock strip. */
-  .shortcut-panel[open], #maplensessec[open] { z-index: 6; }
-  .shortcut-panel[open] > .utility-body {
-    position: absolute; left: 8px; right: 8px; bottom: calc(100% + 8px);
-    max-height: min(420px, calc(100vh - 180px)); overflow-y: auto;
-    border: 1px solid #343a3e; border-radius: 10px;
-    background: linear-gradient(145deg, #15181afa, #080a0bfc);
-    box-shadow: 0 -12px 32px #0008;
-  }
-  /* The deck's fixed lower-left stack: map lenses, map search, and
-     keyboard shortcuts, docked in that order at the bottom of the screen so
-     the map-reading tools never scroll away with the command sections. */
-  #maplensessec {
-    position: relative; z-index: 3; flex: 0 0 auto; margin: 0;
-    border-top: 1px solid #355047; background: linear-gradient(180deg, #101d1a, #091310);
-    box-shadow: 0 -10px 28px #0005;
-  }
-  #maplensessec > summary {
-    min-height: 40px; padding: 11px 14px;
-    color: var(--muted); cursor: pointer; list-style: none;
-    font-size: var(--type-small); font-weight: 800; letter-spacing: .11em; text-transform: uppercase;
-  }
-  #maplensessec > summary::-webkit-details-marker { display: none; }
-  #maplensessec > summary::after { content: "+"; float: right; color: var(--gold); font-size: var(--type-body); line-height: 1; }
-  #maplensessec[open] > summary::after { content: "−"; }
-  /* Like the shortcut legend, the lens grid opens upward as a floating
-     drawer while its header stays docked in place, so expanding it never
-     reflows the scroller or pushes the search band around. It caps itself
-     and scrolls inside rather than covering the whole column. */
-  .lens-dock-body { padding: 0 10px 10px; }
-  #maplensessec[open] .lens-dock-body {
-    position: absolute; left: 8px; right: 8px; bottom: calc(100% + 8px);
-    max-height: min(430px, 46vh); overflow-y: auto; scrollbar-width: thin;
-    padding: 10px; border: 1px solid #355047; border-radius: 10px;
-    background: linear-gradient(145deg, #12211dfa, #0a1512fc);
-    box-shadow: 0 -12px 32px #0008;
-  }
-  #map-utility-panel {
-    position: relative; z-index: 3; flex: 0 0 auto; padding: 8px 10px 10px;
-    border-top: 1px solid #41484c; background: #090b0de8;
-    box-shadow: 0 -10px 28px #0005;
-  }
-  #map-lenses {
-    min-width: 0; background: #090b0de8;
-  }
+  #map-lenses { min-width: 0; }
   .map-lens-head {
     display: flex; align-items: center; justify-content: flex-end;
     gap: 5px; min-height: 22px; margin-bottom: 6px;
@@ -1053,8 +1044,8 @@
   /* The lenses come in two sets — the global whole-map perspectives and the
      per-district adjacency forecasts — switched by this row of tabs beneath
      them. One set shows at a time; a dot on a tab marks the set holding the
-     active lens while the other set is displayed. The row sits at the foot of
-     the drawer, next to the dock header the lenses open from. */
+     active lens while the other set is displayed. The row sits below the
+     lens grid. */
   #map-lens-sets {
     display: flex; gap: 3px; margin-top: 6px; padding-top: 6px;
     border-top: 1px solid #ffffff0d;
@@ -1102,30 +1093,30 @@
   #map-lenses .map-lens-label {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  /* Take the spare room above search when the menu fits. On a shorter
+     screen the box scrolls with the menu, as its last item. */
   #map-search {
+    position: relative; flex: 0 0 auto; margin-top: auto;
     min-width: 0; padding: 6px 7px; border: 1px solid #41484c; border-radius: 11px;
     background: #090b0de8; box-shadow: inset 0 1px #ffffff08, 0 7px 18px #0004;
   }
-  /* The same search markup is also used by the map's lower instrument dock.
-     That dock positions its copy above the map, but this copy is a normal
-     child of the left-panel utility band. Keep the panel copy in flow so its
-     band holds its height rather than collapsing to a border-sized strip;
-     the lens and shortcut drawers float over it only while expanded. The
-     extra specificity intentionally outranks the map-dock positioning rule
-     below. */
-  #side > #map-utility-panel #map-search {
-    position: relative; left: auto; right: auto; bottom: auto;
-    width: auto; min-height: 0; display: block;
-    grid-template-columns: none; gap: normal; padding: 6px 7px;
-  }
-  #side > #map-utility-panel { z-index: 5; }
   #map-search:focus-within {
     border-color: #d7b66aa8; box-shadow: inset 0 1px #ffffff08, 0 0 0 2px #d7b66a24;
   }
   #map-search.no-match { border-color: #a6545080; }
   .map-search-entry {
-    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 5px;
+    display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center;
+    gap: 5px; padding-right: 28px;
   }
+  .map-search-filters > summary {
+    position: absolute; top: 6px; right: 7px; width: 24px; height: 28px;
+    display: grid; place-items: center; cursor: pointer; list-style: none;
+    border-radius: 6px; color: var(--muted);
+  }
+  .map-search-filters > summary::-webkit-details-marker { display: none; }
+  .map-search-filters > summary:hover,
+  .map-search-filters[open] > summary { background: #ffffff0d; color: var(--text); }
+  #map-search.has-filters .map-search-filters > summary { color: var(--gold-bright); }
   #map-search-icon { color: #e6c978; font-size: 16px; text-align: center; }
   #map-search-input {
     min-width: 0; width: 100%; height: 28px; padding: 0 2px; border: 0; outline: 0;
@@ -1157,10 +1148,10 @@
   }
   #map-search-exclude::placeholder { color: #718078; font-weight: 650; }
   #map-search-exclude:focus { border-color: #d7b66aa8; }
-  /* Opens upward: the search sits at the foot of the deck. */
+  /* Open toward the menu so suggestions stay inside its scroller. */
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
-    max-height: 264px; overflow-y: auto; padding: 4px; border: 1px solid #41484c;
+    max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; padding: 4px; border: 1px solid #41484c;
     border-radius: 11px; background: #090b0df5; box-shadow: 0 12px 26px #0008;
   }
   #map-search-suggestions[hidden] { display: none; }
@@ -1171,7 +1162,6 @@
   }
   .map-search-suggestion:hover,
   .map-search-suggestion[aria-selected="true"] { background: #d7b66a24; color: #ffe7a6; }
-  .utility-body { padding: 12px 13px 13px; }
   .utility-group + .utility-group { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line-soft); }
   #strategysec > .section-label { container-type: inline-size; }
   @container (max-width: 279px) { #strategyscope { display: none; } }
@@ -1901,6 +1891,40 @@
     pointer-events: auto;
   }
   #skynav[hidden] { display: none; }
+  /* In the command deck the dock is the deck's foot: under the scrolling
+     sections, never scrolled away with them, and as wide as the deck. The
+     primary row shares that width out among its buttons, so it stays one
+     row in the narrowest deck; the sky's worlds and route flow together onto
+     as many lines as they need, with the scale on a line of its own. The overrides
+     are scoped to the slot, so the dock over the map (the deck collapsed)
+     keeps every rule above unchanged. Above `.side-scroll`'s z-index so the
+     spin speed bar opens over the sections. */
+  #side-map-controls { position: relative; z-index: 6; flex: 0 0 auto; min-width: 0; }
+  #side-map-controls > #map-controls-dock {
+    position: static; display: block; min-width: 0;
+    padding: 7px 11px max(9px, env(safe-area-inset-bottom));
+    border-top: 1px solid #ffffff12; pointer-events: auto;
+  }
+  body.overlay-controls-hidden #side-map-controls { display: none; }
+  #side-map-controls #zoomctl { width: auto; max-width: none; align-items: stretch; pointer-events: auto; }
+  #side-map-controls #zoomctl-main { flex-wrap: nowrap; gap: 2px; box-shadow: none; backdrop-filter: none; }
+  #side-map-controls #zoomctl-main > button, #side-map-controls #spin-wrap { flex: 1 1 0; min-width: 24px; width: auto; }
+  #side-map-controls #spin { width: 100%; }
+  #side-map-controls #zoomctl:has(#skynav:not([hidden])) #zoomctl-main { border-radius: 13px 13px 0 0; }
+  #side-map-controls #skynav {
+    width: auto; max-width: none; align-self: stretch; gap: 2px; border-radius: 0 0 13px 13px;
+    box-shadow: none; backdrop-filter: none;
+  }
+  #side-map-controls .skynav-group:not([hidden]):not(.skynav-rungs) { display: contents; }
+  #side-map-controls #skynav button { flex: 1 1 auto; height: 30px; padding: 0 5px; }
+  #side-map-controls .skynav-rungs {
+    flex: 1 1 100%; flex-wrap: nowrap; margin-left: 0; padding: 3px 0 0; border-left: 0;
+    border-top: 1px solid #ffffff14;
+  }
+  #side-map-controls #skyladder { flex: 1 1 auto; width: auto; min-width: 80px; }
+  /* The deck has its own Map lenses section; the play-time picker is for a
+     deck that is shut. */
+  #side-map-controls #lenspicker-toggle { display: none; }
   #skynav::-webkit-scrollbar { display: none; }
   .skynav-group { display: flex; flex: 0 0 auto; align-items: center; gap: 0; min-width: 0; }
   .skynav-group[hidden] { display: none; }
@@ -2495,6 +2519,8 @@
   .save-entry button { margin: 0 0 0 auto; padding: 4px 8px; font-size: var(--type-small); }
   /* Leader and difficulty only mean anything with somebody at the keyboard. */
   body.spectating .human-setting { display: none; }
+  /* Who plays is no longer asked in the panel; the select is kept as state. */
+  .human-players-setting { display: none !important; }
   #setup-start { width: 100%; margin-top: 12px; }
   #setup-start[hidden] { display: none; }
   body.watching-sim #saves-group .save-row { display: none; }
@@ -2807,12 +2833,13 @@
     font-size: var(--type-control); line-height: 1.6; backdrop-filter: blur(14px);
   }
   #buildmark {
-    /* The authored World minimap owns the lower-right corner at z-index 6.
-       Keep provenance above map chrome so its commit link stays clickable.
-       Let the live minimap geometry put the badge immediately to its left.
-       The declarations here are the
-       fallback when the minimap is hidden or has been moved too far left to
-       leave the badge useful room. */
+    /* The build tag holds the lower-right corner of the screen, under the
+       World minimap (operator, 2026-12-03: "build tag stuff to lower right
+       of screen, below minimap now"). `syncBuildMarkerPosition` lines it up
+       with the map area's margin and publishes its height as
+       --buildmark-clearance, which lifts the minimap and the tracker above
+       it. Kept above map chrome so its commit link stays clickable. The
+       declarations here are the fallback before the first measurement. */
     position: fixed; z-index: 16;
     right: max(7px, env(safe-area-inset-right)); bottom: max(5px, env(safe-area-inset-bottom));
     max-width: calc(100vw - 14px); padding: 3px 6px;
@@ -2866,7 +2893,8 @@
   /* The world minimap is anchored in the lower-right corner. Its top is the
      seam where the victory tracker ends. */
   .minimap-frame {
-    position: absolute; z-index: 6; left: auto; right: var(--panel-edge); bottom: var(--panel-edge);
+    position: absolute; z-index: 6; left: auto; right: var(--panel-edge);
+    bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));
     width: var(--world-minimap-width); height: var(--minimap-height);
     display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 6px; border-radius: 12px;
     container-type: inline-size;
@@ -2910,6 +2938,12 @@
   .minimap-swap:active { transform: none; }
   .minimap-swap:focus-visible { outline: 2px solid #e1c56e; outline-offset: 2px; }
   .minimap-swap[hidden] { display: none; }
+  .minimap-tetra-net .minimap-swap {
+    min-height: 24px; padding: 4px 8px; font-size: clamp(8px, 5.5cqi, 10px);
+    color: #f3dfae; background: #0a1719ed; border: 1px solid #8d7a4f;
+  }
+  .minimap-tetra-net .minimap-swap:hover,
+  .minimap-tetra-net .minimap-swap[aria-pressed="true"] { border-color: #e1c56e; }
   #mini { width: 100%; height: 100%; min-height: 0; flex: 1; border-radius: 7px; background: #07110f; cursor: pointer; }
   #err {
     position: absolute; z-index: 20; left: 50%; bottom: 85px; transform: translateX(-50%);
@@ -4931,7 +4965,7 @@
     position: absolute; z-index: 7; right: 0; left: auto;
     right: var(--panel-edge);
     top: calc(var(--player-hud-top, var(--panel-edge)) + min(var(--player-hud-height, 106px), var(--player-hud-max-height)) + var(--panel-gap));
-    bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge));
+    bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge) + var(--buildmark-clearance, 0px));
     width: var(--victory-hud-width); height: auto;
     display: grid; grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--sim-stats-height, auto) minmax(0, 1fr);
@@ -4943,7 +4977,7 @@
   }
   /* With no world minimap, the tracker takes the full right edge. */
   body.overlay-minimap-hidden #victoryhud {
-    bottom: var(--panel-edge); height: auto;
+    bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px)); height: auto;
   }
   /* With no masthead across the top — hidden, or folded down to its turn
      box — the tracker climbs back to the corner. `:where` keeps this at the
@@ -7014,16 +7048,21 @@
            /experiments from 2026-11-25 to 2026-11-26) to go to
            (`beta/publish.sh` makes the three links lane-relative); the head
            script unhides the list on the hosts that serve them. Performance
-           is Charts' own page and is listed under it there, not here. -->
+           is Charts' own page and is listed under it there, not here.
+           Battle CIVVIS AI in Civ 6 is the site's setup page since
+           2026-12-03 (operator: "the online page should have instruction on
+           how to help setup visually ... this will be our canonical setup
+           instructions"), linked like Home; it opened the README on GitHub
+           until then. -->
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
         <a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>
-        <a class="home-link" id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>
+        <a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-        <a class="home-link" id="civ6betalink" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai
-Agents in Civ 6</a>
+        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
+<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
           <div class="home-menu">
@@ -7031,6 +7070,7 @@ Agents in Civ 6</a>
             <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
             <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball (concept)</a>
             <a class="home-link" id="frontslink" href="three-fronts" target="_top">CIVVIS: Three Fronts</a>
+            <a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">CIVVIS: At World's End</a>
           </div>
         </div>
       </nav>
@@ -7081,11 +7121,16 @@ Agents in Civ 6</a>
              2026-12-02: "2 pangaea duel (planet). All land. interesting
              lanes", "a 4P equally spaced planet map. all reflective sides.
              everyone plays the same map"): every seat opens on the same
-             ground, so the 2P world is the Duel Pangaea now. -->
+             ground, so the 2P world is the Duel Pangaea now. The same
+             request asked for the Tetrahedron, after the planets ("4p
+             tetrahedron (this can be after planets in the ordering)"; "4P
+             Triangular Pyramid map, sharp edges", "All 4 players get the
+             same board each time"). -->
         <div class="preset-games" id="preset-games" role="group" aria-label="New game on a set world">
           <button type="button" data-preset-players="2" data-preset-map="duel_pangaea" data-preset-shape="planet" title="Start a new game on a Duel Pangaea for 2 civilizations: a mirrored globe of solid ground, the same land for both sides, with a mountain line between them and a few passes through it. The other selected settings stay as they are"><span class="lbl">2P Pangaea Duel</span> <span class="sub">New Game</span></button>
           <button type="button" data-preset-players="4" data-preset-map="mirror_planet" data-preset-shape="planet" title="Start a new game on a Mirror Planet for 4 civilizations: a globe in four identical quarters, evenly spaced, every border a mirror drawn as mountains or sea with a few crossings. The other selected settings stay as they are"><span class="lbl">4P Mirror Planet</span> <span class="sub">New Game</span></button>
           <button type="button" data-preset-players="6" data-preset-map="continents" title="Start a new game on Continents for 6 civilizations (a Small world), with the other selected settings"><span class="lbl">6P Continents</span> <span class="sub">New Game</span></button>
+          <button type="button" data-preset-players="4" data-preset-map="tetrahedron" data-preset-shape="tetrahedron" title="Start a new game on a Tetrahedron for 4 civilizations: a four-sided world with flat faces and sharp edges, every face the same board, the edges drawn as mountains or as sea with a few crossings, with the other selected settings"><span class="lbl">4P Tetrahedron</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
           <button class="primary" id="specpause">⏸ Pause</button>
@@ -7141,195 +7186,6 @@ Agents in Civ 6</a>
          most one of them open: opening a section closes the one that was, and
          closing the open one leaves the column folded. `initSidebarSections`
          holds the same rule where the attribute is not understood yet. -->
-    <details class="sidebar-section" data-section="display-settings" name="deck-section">
-      <summary class="section-label" id="display-settings-header">
-        <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
-        <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
-      </summary>
-      <div class="sec settings-sec" id="display-settings">
-      <div class="utility-group">
-        <div class="observer-settings" id="observer-settings">
-          <div class="view-row"><span>Watch as</span>
-            <select id="viewplayer" aria-label="Observation perspective">
-              <option value="spectator">Spectator - Full Map Visablity</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice caps the turns per second">
-              <option value="0" selected>Max</option>
-              <option value="200">5 turns/s</option>
-              <option value="500">2 turns/s</option>
-              <option value="1000">1 turn/s</option>
-              <option value="2000">0.5 turns/s</option>
-              <option value="4000">0.25 turns/s</option>
-              <option value="10000">0.1 turns/s</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Unit Tail (Turns)</span>
-            <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit's walked tile route stays traced on the map — 0 draws no tail">
-              <option value="0">0 (no tail)</option>
-              <option value="1" selected>1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Between-game countdown</span>
-            <select id="between-game-countdown"
-                    title="How long to show a completed game before the next one begins"
-                    aria-label="Between-game countdown">
-              <option value="0">None</option>
-              <option value="3000">3s</option>
-              <option value="5000" selected>5s</option>
-              <option value="10000">10s</option>
-            </select>
-          </div>
-        </div>
-        <details class="display-settings-group" id="map-overlays-settings" data-advanced-settings="display-overlays">
-          <summary><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
-          <div class="display-settings-group-body">
-            <div class="overlay-options overlay-menus" role="group" aria-labelledby="overlay-options-title">
-              <h2 id="overlay-options-title">Overlays</h2>
-              <details class="overlay-menu" data-overlay-menu="players" data-advanced-settings="display-overlay-players">
-                <summary>
-                  <input type="checkbox" data-overlay="players" checked
-                         title="Show or hide the player standings" aria-label="Show the player standings overlay">
-                  <span class="overlay-menu-title">Player standings<small>Roster, ratings &amp; per-civ metrics</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window's width steps aside until there is room.</div>
-                  <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
-                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button">Reset columns, order &amp; widths</button>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="victory" data-advanced-settings="display-overlay-victory">
-                <summary>
-                  <input type="checkbox" data-overlay="victory" checked
-                         title="Show or hide the victory tracker" aria-label="Show the victory tracker overlay">
-                  <span class="overlay-menu-title">Victory tracker<small>Progress toward each victory path</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize; the layout saves automatically.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory">Reset position &amp; size</button>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="minimap" data-advanced-settings="display-overlay-minimap">
-                <summary>
-                  <input type="checkbox" data-overlay="minimap" checked
-                         title="Show or hide the world minimap" aria-label="Show the world minimap overlay">
-                  <span class="overlay-menu-title">World minimap<small>The whole world at a glance</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize. Render resolution under Performance options changes its sharpness.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap">Reset position &amp; size</button>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="controls" data-advanced-settings="display-overlay-controls">
-                <summary>
-                  <input type="checkbox" data-overlay="controls" checked
-                         title="Show or hide the map controls" aria-label="Show the map controls overlay">
-                  <span class="overlay-menu-title">Map controls<small>Zoom, bearing &amp; framing</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">The dock under the map with zoom, bearing and framing controls. Hide it here or with its ✕; keyboard shortcuts keep working either way.</div>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="lenses" data-advanced-settings="display-overlay-lenses">
-                <summary>
-                  <input type="checkbox" data-overlay="lenses" checked
-                         title="Show or hide the map lenses" aria-label="Show the map lenses overlay">
-                  <span class="overlay-menu-title">Map lenses<small>Specialised map readings</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Lens buttons recolor the map by a single reading — hiding this overlay also switches any active lens off.</div>
-                </div>
-              </details>
-              <div class="small overlay-layout-help">Drag a title bar to move an overlay, any edge or corner to resize; the layout saves automatically.</div>
-              <div class="small overlay-layout-help">In the standings, drag the thin bar between two column headings to rebalance them; double-click it to fit the column to its contents. ◉ locks a row in view, and locks carry into the next game.</div>
-              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button">Reset overlay positions, sizes &amp; columns</button>
-            </div>
-          </div>
-        </details>
-        <details class="display-settings-group" id="map-options-settings" data-advanced-settings="display-map">
-          <summary><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
-          <div class="display-settings-group-body">
-            <label class="setting-row"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
-            <div class="speed-row resource-display-setting">
-              <span>Resource mode</span>
-              <select id="resourcedisplay" aria-label="Resource display" title="Show each resource as a symbol and word, or as the existing symbol only">
-                <option value="symbol_word" selected>Symbol &amp; word</option>
-                <option value="symbol">Symbol</option>
-              </select>
-            </div>
-            <label class="setting-row"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
-          </div>
-        </details>
-        <details class="display-settings-group" id="performance-options-settings" data-advanced-settings="display-performance">
-          <summary><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
-          <div class="display-settings-group-body">
-            <div class="speed-row render-resolution-row"><span>Performance</span>
-              <select id="performancepreset" aria-label="Overall performance preset"
-                      title="One control for the quality-versus-speed trade; it picks the render resolution below">
-                <option value="quality" selected>High quality</option>
-                <option value="balanced">Balanced</option>
-                <option value="fast">Fast</option>
-                <option value="custom" disabled hidden>Custom</option>
-              </select>
-            </div>
-            <div class="speed-row render-resolution-row"><span>Render resolution</span>
-              <select id="renderresolution" aria-label="Map render resolution"
-                      title="Changes map and minimap sharpness; does not change simulation speed">
-                <option value="native" selected>Native · this display</option>
-                <option value="4320">8K · 4320p</option>
-                <option value="2160">4K UHD · 2160p</option>
-                <option value="1440">QHD · 1440p</option>
-                <option value="1080">FHD · 1080p</option>
-                <option value="720">HD · 720p</option>
-                <option value="480">SD · 480p</option>
-              </select>
-            </div>
-            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native.</div>
-            <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
-              <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
-              <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Last sim</span><output class="performance-stat-value" id="performance-lastsim-value">None finished yet</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Finished</span><output class="performance-stat-value" id="performance-simcount-value">None yet this session</output></div>
-              <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
-            </div>
-            <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
-              <summary><span class="advanced-settings-summary">Host telemetry<small>Native server only · optional context</small></span></summary>
-              <div class="machine-loads" id="machine-loads" aria-label="Host resource usage">
-                <div class="machine-load-row" id="cpu-load-row">
-                  <span class="machine-load-name" id="cpu-load-name" title="Host-wide CPU usage on the machine serving this viewer">CPU</span>
-                  <div class="machine-load-meter" id="cpu-load-meter" role="progressbar" aria-labelledby="cpu-load-name" aria-valuemin="0" aria-valuemax="100"><span id="cpu-load-fill"></span></div>
-                  <output class="machine-load-value" id="cpu-load-value">Sampling…</output>
-                  <label class="machine-load-cap"><span>Warn</span><select id="cpu-load-cap" aria-label="CPU usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
-                </div>
-                <div class="machine-load-row" id="memory-load-row">
-                  <span class="machine-load-name" id="memory-load-name" title="Host-wide memory usage on the machine serving this viewer">Memory</span>
-                  <div class="machine-load-meter" id="memory-load-meter" role="progressbar" aria-labelledby="memory-load-name" aria-valuemin="0" aria-valuemax="100"><span id="memory-load-fill"></span></div>
-                  <output class="machine-load-value" id="memory-load-value">Sampling…</output>
-                  <label class="machine-load-cap"><span>Warn</span><select id="memory-load-cap" aria-label="Memory usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
-                </div>
-                <div class="display-load-advice" id="display-load-advice" role="status" aria-live="polite">Sampling the machine serving this viewer…</div>
-              </div>
-            </details>
-          </div>
-        </details>
-      </div>
-      </div>
-    </details>
     <details class="sidebar-section" id="setupsec" data-section="game-settings" name="deck-section">
       <summary class="section-label">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚙</span><span>Game setup</span></span>
@@ -7347,7 +7203,13 @@ Agents in Civ 6</a>
           <option value="civ" selected>Civvis</option>
           <option value="tactics">Tactics</option>
         </select></label>
-        <label class="small">Human players<select id="humanplayers" style="margin-top:4px">
+        <!-- The Human players choice is gone from the panel (operator,
+             2026-12-03: "Remove the human players selectoin"). The select
+             stays, hidden, because it is still the page's record of who
+             plays the next game: it opens on the AI-only simulation, the
+             front door's Play and civvis.ai/debugger set the Sim debugger
+             from code, and the restart control reads it. -->
+        <label class="small human-players-setting" hidden>Human players<select id="humanplayers" style="margin-top:4px">
           <option value="ai_sim" selected>AI-only simulation</option>
           <option value="single">Sim debugger - WIP</option>
           <option value="civ6" hidden>Play Firaxis Civ 6 with computer control</option>
@@ -7377,24 +7239,45 @@ Agents in Civ 6</a>
         <label class="small civ6-hidden tactics-hidden">World shape<select id="mapshape" style="margin-top:4px">
           <option value="flat">Flat</option>
           <option value="planet" selected>Planet</option>
+          <option value="tetrahedron">Tetrahedron</option>
+          <option value="mobius">Möbius strip</option>
         </select></label>
+        <!-- The Map menu in four parts (operator, 2026-12-03: "lets add
+             another subcatoegires of menus to the maps option: original (ones
+             in the original civ 6 game), expanded (stuff like tennis ball),
+             Comp (balanced maps - 2P pangaea, 4P mirror planet, geometric (4P
+             Tetrahedron, Mobius strip)"; "a version of tennis ball can appear
+             in comp too. comp essentially is every player playing the exact
+             same map"). /rules refills it the same way, from each type's
+             `group` and the order of `map_groups`. -->
         <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px">
-          <option value="land_only">Land Only</option>
+          <optgroup label="Original" data-group="original">
           <option value="lakes">Lakes</option>
           <option value="inland_sea">Inland Sea</option>
-          <option value="tenins_ball" selected>Tennis Ball</option>
-          <option value="grand_canals">Grand Canals</option>
-          <option value="grand_canals_2">Grand Canals II</option>
           <option value="pangaea">Pangaea</option>
           <option value="earth">Earth</option>
           <option value="true_start_earth">True Start Earth</option>
           <option value="continents">Continents</option>
           <option value="small_continents">Small Continents</option>
-          <option value="fjords">Fjords</option>
           <option value="islands">Islands</option>
+          </optgroup>
+          <optgroup label="Expanded" data-group="expanded">
+          <option value="land_only">Land Only</option>
+          <option value="tenins_ball" selected>Tennis Ball</option>
+          <option value="grand_canals">Grand Canals</option>
+          <option value="grand_canals_2">Grand Canals II</option>
+          <option value="fjords">Fjords</option>
           <option value="water_world">Water World</option>
+          </optgroup>
+          <optgroup label="Comp" data-group="comp">
           <option value="duel_pangaea">Duel Pangaea</option>
           <option value="mirror_planet">Mirror Planet</option>
+          <option value="mirror_tennis_ball">Mirror Tennis Ball</option>
+          </optgroup>
+          <optgroup label="Geometric" data-group="geometric">
+          <option value="tetrahedron">Tetrahedron</option>
+          <option value="mobius_strip">Möbius Strip</option>
+          </optgroup>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">
           <option value="stone_age" disabled>Stone Age · later</option>
@@ -7780,92 +7663,317 @@ Agents in Civ 6</a>
       <div class="sec"><div id="gov"></div></div>
     </details>
 
-  </div>
-  <!-- The deck's fixed lower-left stack, in reading order: map lenses, then
-       the map search, then keyboard shortcuts. The lenses are docked
-       here rather than scrolled with the command sections so changing the
-       map's perspective is always one click from the bottom of the screen. -->
-  <details id="maplensessec" data-section="map-lenses">
-    <summary>Map lenses</summary>
-    <div class="lens-dock-body">
-      <div id="map-lenses" role="toolbar" aria-label="Map lenses">
-        <div class="map-lens-head">
-          <button id="map-lens-exit" type="button" hidden
-            title="Exit the active map lens" aria-label="Exit the active map lens">
-            <span class="map-lens-icon" aria-hidden="true">⊘</span>
-            <span class="map-lens-label">Clear</span>
-          </button>
-          <button class="overlay-close" type="button" data-overlay-close="lenses" aria-label="Hide map lenses; restore them in Display Settings" title="Hide map lenses · restore in Display Settings">✕</button>
+    <!-- Display Settings stands just above Map lenses (operator, 2026-12-03:
+         "move display settings down above map lenses"): the two map-facing
+         sections sit together near the foot of the deck, under the game's own
+         record. -->
+    <details class="sidebar-section" data-section="display-settings" name="deck-section">
+      <summary class="section-label" id="display-settings-header">
+        <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
+        <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
+      </summary>
+      <div class="sec settings-sec" id="display-settings">
+      <div class="utility-group">
+        <div class="observer-settings" id="observer-settings">
+          <div class="view-row"><span>Watch as</span>
+            <select id="viewplayer" aria-label="Observation perspective">
+              <option value="spectator">Spectator - Full Map Visablity</option>
+            </select>
+          </div>
+          <div class="speed-row"><span>Max Speed</span>
+            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice caps the turns per second">
+              <option value="0" selected>Max</option>
+              <option value="200">5 turns/s</option>
+              <option value="500">2 turns/s</option>
+              <option value="1000">1 turn/s</option>
+              <option value="2000">0.5 turns/s</option>
+              <option value="4000">0.25 turns/s</option>
+              <option value="10000">0.1 turns/s</option>
+            </select>
+          </div>
+          <div class="speed-row"><span>Unit Tail (Turns)</span>
+            <select id="unittail" aria-label="Unit tail turns"
+                    title="How many turns each unit's walked tile route stays traced on the map — 0 draws no tail">
+              <option value="0">0 (no tail)</option>
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </div>
+          <div class="speed-row"><span>Between-game countdown</span>
+            <select id="between-game-countdown"
+                    title="How long to show a completed game before the next one begins"
+                    aria-label="Between-game countdown">
+              <option value="0">None</option>
+              <option value="3000">3s</option>
+              <option value="5000" selected>5s</option>
+              <option value="10000">10s</option>
+            </select>
+          </div>
         </div>
-        <div id="map-lens-strip" role="none">
-          <button type="button" data-map-lens="continent" aria-pressed="false"
-            title="Continent lens — geographic continent regions">
-            <span class="map-lens-icon" aria-hidden="true">◒</span>
-            <span class="map-lens-label">Continent</span>
-          </button>
-          <button type="button" data-map-lens="political" aria-pressed="false"
-            title="Political lens — territory grouped by civilization">
-            <span class="map-lens-icon" aria-hidden="true">◩</span>
-            <span class="map-lens-label">Political</span>
-          </button>
-          <button type="button" data-map-lens="settler" aria-pressed="false"
-            title="Settler map — legal sites, quality, and water access (2)">
-            <span class="map-lens-icon" aria-hidden="true">⌂</span>
-            <span class="map-lens-label">Settler</span><kbd aria-hidden="true">2</kbd>
-          </button>
-          <button type="button" data-map-lens="empire" aria-pressed="false"
-            title="Empire lens — city borders, districts, adjacency, and wonders">
-            <span class="map-lens-icon" aria-hidden="true">◈</span>
-            <span class="map-lens-label">Empire</span>
-          </button>
-          <button type="button" data-map-lens="religion" aria-pressed="false"
-            title="Religion lens — majority faith and religious pressure">
-            <span class="map-lens-icon" aria-hidden="true">✦</span>
-            <span class="map-lens-label">Religion</span>
-          </button>
-          <button type="button" data-map-lens="government" aria-pressed="false"
-            title="Government lens — territory grouped by form of government">
-            <span class="map-lens-icon" aria-hidden="true">♜</span>
-            <span class="map-lens-label">Government</span>
-          </button>
-          <button type="button" data-map-lens="appeal" aria-pressed="false"
-            title="Appeal lens — Breathtaking through Disgusting tiles">
-            <span class="map-lens-icon" aria-hidden="true">❀</span>
-            <span class="map-lens-label">Appeal</span>
-          </button>
-          <button type="button" data-map-lens="tourism" aria-pressed="false"
-            title="Tourism lens — exact Tourism generated by each tile">
-            <span class="map-lens-icon" aria-hidden="true">♪</span>
-            <span class="map-lens-label">Tourism</span>
-          </button>
-          <button type="button" data-map-lens="loyalty" aria-pressed="false"
-            title="Loyalty lens — population pressure and city loyalty">
-            <span class="map-lens-icon" aria-hidden="true">⚑</span>
-            <span class="map-lens-label">Loyalty</span>
-          </button>
-          <button type="button" data-map-lens="power" aria-pressed="false"
-            title="Power lens — city generation, demand, and status">
-            <span class="map-lens-icon" aria-hidden="true">⚡</span>
-            <span class="map-lens-label">Power</span>
-          </button>
-        </div>
-        <div id="district-lens-list" role="group" aria-label="District adjacency lenses" hidden></div>
-        <div id="map-lens-sets" role="tablist" aria-label="Map lens sets" hidden>
-          <button id="lens-set-global" type="button" role="tab" aria-selected="true"
-            aria-controls="map-lens-strip" data-lens-set="global"
-            title="Global lenses — whole-map perspectives">
-            <span class="map-lens-label">Global</span>
-          </button>
-          <button id="lens-set-district" type="button" role="tab" aria-selected="false"
-            aria-controls="district-lens-list" data-lens-set="district"
-            title="District adjacency lenses — per-district yield forecasts">
-            <span class="map-lens-label">District adjacency</span>
-          </button>
+        <details class="display-settings-group" id="map-overlays-settings" data-advanced-settings="display-overlays">
+          <summary><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
+          <div class="display-settings-group-body">
+            <div class="overlay-options overlay-menus" role="group" aria-labelledby="overlay-options-title">
+              <h2 id="overlay-options-title">Overlays</h2>
+              <details class="overlay-menu" data-overlay-menu="players" data-advanced-settings="display-overlay-players">
+                <summary>
+                  <input type="checkbox" data-overlay="players" checked
+                         title="Show or hide the player standings" aria-label="Show the player standings overlay">
+                  <span class="overlay-menu-title">Player standings<small>Roster, ratings &amp; per-civ metrics</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window's width steps aside until there is room.</div>
+                  <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
+                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button">Reset columns, order &amp; widths</button>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="victory" data-advanced-settings="display-overlay-victory">
+                <summary>
+                  <input type="checkbox" data-overlay="victory" checked
+                         title="Show or hide the victory tracker" aria-label="Show the victory tracker overlay">
+                  <span class="overlay-menu-title">Victory tracker<small>Progress toward each victory path</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize; the layout saves automatically.</div>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory">Reset position &amp; size</button>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="minimap" data-advanced-settings="display-overlay-minimap">
+                <summary>
+                  <input type="checkbox" data-overlay="minimap" checked
+                         title="Show or hide the world minimap" aria-label="Show the world minimap overlay">
+                  <span class="overlay-menu-title">World minimap<small>The whole world at a glance</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize. Render resolution under Performance options changes its sharpness.</div>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap">Reset position &amp; size</button>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="controls" data-advanced-settings="display-overlay-controls">
+                <summary>
+                  <input type="checkbox" data-overlay="controls" checked
+                         title="Show or hide the map controls" aria-label="Show the map controls overlay">
+                  <span class="overlay-menu-title">Map controls<small>Zoom, bearing &amp; framing</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">The dock under the map with zoom, bearing and framing controls. Hide it here or with its ✕; keyboard shortcuts keep working either way.</div>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="lenses" data-advanced-settings="display-overlay-lenses">
+                <summary>
+                  <input type="checkbox" data-overlay="lenses" checked
+                         title="Show or hide the Map lenses menu item" aria-label="Show the Map lenses menu item">
+                  <span class="overlay-menu-title">Map lenses<small>Specialised map readings</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Map lenses recolor the map by a single reading. Hiding the menu item also switches any active lens off.</div>
+                </div>
+              </details>
+              <div class="small overlay-layout-help">Drag a title bar to move an overlay, any edge or corner to resize; the layout saves automatically.</div>
+              <div class="small overlay-layout-help">In the standings, drag the thin bar between two column headings to rebalance them; double-click it to fit the column to its contents. ◉ locks a row in view, and locks carry into the next game.</div>
+              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button">Reset overlay positions, sizes &amp; columns</button>
+            </div>
+          </div>
+        </details>
+        <details class="display-settings-group" id="map-options-settings" data-advanced-settings="display-map">
+          <summary><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
+          <div class="display-settings-group-body">
+            <label class="setting-row"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
+            <div class="speed-row resource-display-setting">
+              <span>Resource mode</span>
+              <select id="resourcedisplay" aria-label="Resource display" title="Show each resource as a symbol and word, or as the existing symbol only">
+                <option value="symbol_word" selected>Symbol &amp; word</option>
+                <option value="symbol">Symbol</option>
+              </select>
+            </div>
+            <label class="setting-row"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
+          </div>
+        </details>
+        <details class="display-settings-group" id="performance-options-settings" data-advanced-settings="display-performance">
+          <summary><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
+          <div class="display-settings-group-body">
+            <div class="speed-row render-resolution-row"><span>Performance</span>
+              <select id="performancepreset" aria-label="Overall performance preset"
+                      title="One control for the quality-versus-speed trade; it picks the render resolution below">
+                <option value="quality" selected>High quality</option>
+                <option value="balanced">Balanced</option>
+                <option value="fast">Fast</option>
+                <option value="custom" disabled hidden>Custom</option>
+              </select>
+            </div>
+            <div class="speed-row render-resolution-row"><span>Render resolution</span>
+              <select id="renderresolution" aria-label="Map render resolution"
+                      title="Changes map and minimap sharpness; does not change simulation speed">
+                <option value="native" selected>Native · this display</option>
+                <option value="4320">8K · 4320p</option>
+                <option value="2160">4K UHD · 2160p</option>
+                <option value="1440">QHD · 1440p</option>
+                <option value="1080">FHD · 1080p</option>
+                <option value="720">HD · 720p</option>
+                <option value="480">SD · 480p</option>
+              </select>
+            </div>
+            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native.</div>
+            <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
+              <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
+              <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Last sim</span><output class="performance-stat-value" id="performance-lastsim-value">None finished yet</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Finished</span><output class="performance-stat-value" id="performance-simcount-value">None yet this session</output></div>
+              <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
+            </div>
+            <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
+              <summary><span class="advanced-settings-summary">Host telemetry<small>Native server only · optional context</small></span></summary>
+              <div class="machine-loads" id="machine-loads" aria-label="Host resource usage">
+                <div class="machine-load-row" id="cpu-load-row">
+                  <span class="machine-load-name" id="cpu-load-name" title="Host-wide CPU usage on the machine serving this viewer">CPU</span>
+                  <div class="machine-load-meter" id="cpu-load-meter" role="progressbar" aria-labelledby="cpu-load-name" aria-valuemin="0" aria-valuemax="100"><span id="cpu-load-fill"></span></div>
+                  <output class="machine-load-value" id="cpu-load-value">Sampling…</output>
+                  <label class="machine-load-cap"><span>Warn</span><select id="cpu-load-cap" aria-label="CPU usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
+                </div>
+                <div class="machine-load-row" id="memory-load-row">
+                  <span class="machine-load-name" id="memory-load-name" title="Host-wide memory usage on the machine serving this viewer">Memory</span>
+                  <div class="machine-load-meter" id="memory-load-meter" role="progressbar" aria-labelledby="memory-load-name" aria-valuemin="0" aria-valuemax="100"><span id="memory-load-fill"></span></div>
+                  <output class="machine-load-value" id="memory-load-value">Sampling…</output>
+                  <label class="machine-load-cap"><span>Warn</span><select id="memory-load-cap" aria-label="Memory usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
+                </div>
+                <div class="display-load-advice" id="display-load-advice" role="status" aria-live="polite">Sampling the machine serving this viewer…</div>
+              </div>
+            </details>
+          </div>
+        </details>
+      </div>
+      </div>
+    </details>
+    <details class="sidebar-section" id="maplensessec" data-section="map-lenses" name="deck-section">
+      <summary class="section-label">
+        <span class="section-title"><span class="section-icon" aria-hidden="true">◎</span><span>Map lenses</span></span>
+        <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
+      </summary>
+      <div class="sec">
+        <div id="map-lenses" role="toolbar" aria-label="Map lenses">
+          <div class="map-lens-head">
+            <button id="map-lens-exit" type="button" hidden
+              title="Exit the active map lens" aria-label="Exit the active map lens">
+              <span class="map-lens-icon" aria-hidden="true">⊘</span>
+              <span class="map-lens-label">Clear</span>
+            </button>
+            <button class="overlay-close" type="button" data-overlay-close="lenses" aria-label="Hide map lenses; restore them in Display Settings" title="Hide map lenses · restore in Display Settings">✕</button>
+          </div>
+          <div id="map-lens-strip" role="none">
+            <button type="button" data-map-lens="continent" aria-pressed="false"
+              title="Continent lens — geographic continent regions">
+              <span class="map-lens-icon" aria-hidden="true">◒</span>
+              <span class="map-lens-label">Continent</span>
+            </button>
+            <button type="button" data-map-lens="political" aria-pressed="false"
+              title="Political lens — territory grouped by civilization">
+              <span class="map-lens-icon" aria-hidden="true">◩</span>
+              <span class="map-lens-label">Political</span>
+            </button>
+            <button type="button" data-map-lens="settler" aria-pressed="false"
+              title="Settler map — legal sites, quality, and water access (2)">
+              <span class="map-lens-icon" aria-hidden="true">⌂</span>
+              <span class="map-lens-label">Settler</span><kbd aria-hidden="true">2</kbd>
+            </button>
+            <button type="button" data-map-lens="empire" aria-pressed="false"
+              title="Empire lens — city borders, districts, adjacency, and wonders">
+              <span class="map-lens-icon" aria-hidden="true">◈</span>
+              <span class="map-lens-label">Empire</span>
+            </button>
+            <button type="button" data-map-lens="religion" aria-pressed="false"
+              title="Religion lens — majority faith and religious pressure">
+              <span class="map-lens-icon" aria-hidden="true">✦</span>
+              <span class="map-lens-label">Religion</span>
+            </button>
+            <button type="button" data-map-lens="government" aria-pressed="false"
+              title="Government lens — territory grouped by form of government">
+              <span class="map-lens-icon" aria-hidden="true">♜</span>
+              <span class="map-lens-label">Government</span>
+            </button>
+            <button type="button" data-map-lens="appeal" aria-pressed="false"
+              title="Appeal lens — Breathtaking through Disgusting tiles">
+              <span class="map-lens-icon" aria-hidden="true">❀</span>
+              <span class="map-lens-label">Appeal</span>
+            </button>
+            <button type="button" data-map-lens="tourism" aria-pressed="false"
+              title="Tourism lens — exact Tourism generated by each tile">
+              <span class="map-lens-icon" aria-hidden="true">♪</span>
+              <span class="map-lens-label">Tourism</span>
+            </button>
+            <button type="button" data-map-lens="loyalty" aria-pressed="false"
+              title="Loyalty lens — population pressure and city loyalty">
+              <span class="map-lens-icon" aria-hidden="true">⚑</span>
+              <span class="map-lens-label">Loyalty</span>
+            </button>
+            <button type="button" data-map-lens="power" aria-pressed="false"
+              title="Power lens — city generation, demand, and status">
+              <span class="map-lens-icon" aria-hidden="true">⚡</span>
+              <span class="map-lens-label">Power</span>
+            </button>
+          </div>
+          <div id="district-lens-list" role="group" aria-label="District adjacency lenses" hidden></div>
+          <div id="map-lens-sets" role="tablist" aria-label="Map lens sets" hidden>
+            <button id="lens-set-global" type="button" role="tab" aria-selected="true"
+              aria-controls="map-lens-strip" data-lens-set="global"
+              title="Global lenses — whole-map perspectives">
+              <span class="map-lens-label">Global</span>
+            </button>
+            <button id="lens-set-district" type="button" role="tab" aria-selected="false"
+              aria-controls="district-lens-list" data-lens-set="district"
+              title="District adjacency lenses — per-district yield forecasts">
+              <span class="map-lens-label">District adjacency</span>
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-  </details>
-  <div id="map-utility-panel" aria-label="Map tools">
+    </details>
+
+    <details class="sidebar-section" id="shortcutsec" data-section="keyboard-shortcuts" name="deck-section">
+      <summary class="section-label">
+        <span class="section-title"><span class="section-icon" aria-hidden="true">⌨</span><span>Keyboard shortcuts</span></span>
+        <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
+      </summary>
+      <!-- Civilization VI's own defaults, read out of that game's
+           InputSettings.json — see docs/CIV6_KEYBINDINGS.md for the whole table
+           and for the four places this map cannot be that game's. -->
+      <div class="sec shortcut-grid">
+        <span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span><span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>
+        <span><kbd>Space</kbd>Skip unit</span><span><kbd>Z</kbd>Sleep</span>
+        <span><kbd>F</kbd>Fortify</span><span><kbd>H</kbd>Fortify and heal</span>
+        <span><kbd>V</kbd>Alert</span><span><kbd>E</kbd>Explore</span>
+        <span><kbd>B</kbd>Found city</span><span><kbd>N</kbd>Next action</span>
+        <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
+        <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
+        <span><kbd>\</kbd>Capital</span><span><kbd>→</kbd><kbd>←</kbd>Next · previous city</span>
+        <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
+        <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
+        <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>
+        <span><kbd>F10</kbd>Governors</span><span><kbd>F2</kbd>City-States</span>
+        <span><kbd>F3</kbd>Espionage</span><span><kbd>F4</kbd>Trade</span>
+        <span><kbd>F8</kbd>Cities</span><span><kbd>F1</kbd>Rankings</span>
+        <span><kbd>F9</kbd>Civilopedia</span><span><kbd>Y</kbd>Tile yields</span>
+        <span><kbd>G</kbd>Grid</span><span><kbd>Q</kbd>Resources</span>
+        <span><kbd>End</kbd>Fullscreen map</span><span><kbd>Shift</kbd><kbd>A</kbd>Add a map tack</span>
+        <span><kbd>2</kbd>Continent lens</span><span><kbd>3</kbd>Appeal lens</span>
+        <span><kbd>4</kbd>Settler lens</span><span><kbd>5</kbd>Government lens</span>
+        <span><kbd>6</kbd>Political lens</span><span><kbd>7</kbd>Tourism lens</span>
+        <span><kbd>8</kbd>Loyalty lens</span><span><kbd>9</kbd>Empire lens</span>
+        <span><kbd>0</kbd>Power lens</span><span><kbd>Esc</kbd>Close · clear</span>
+      </div>
+    </details>
+
     <div id="map-search" role="search" aria-label="Search the map">
       <div id="map-search-suggestions" role="listbox" aria-label="Search suggestions" hidden></div>
       <div class="map-search-entry">
@@ -7876,51 +7984,36 @@ Agents in Civ 6</a>
           aria-autocomplete="list" aria-controls="map-search-suggestions" aria-expanded="false">
         <output id="map-search-status" aria-live="polite" hidden></output>
       </div>
-      <label class="map-search-civ-filter map-search-exclude-row"><span>Exclude</span>
-        <input id="map-search-exclude" type="search" autocomplete="off" spellcheck="false"
-          placeholder="Tiles with none of these" aria-label="Exclude tiles matching these terms"
-          role="combobox" aria-autocomplete="list" aria-controls="map-search-suggestions" aria-expanded="false">
-      </label>
-      <label class="map-search-civ-filter"><span>Civilization</span>
-        <select id="map-search-civ" aria-label="Filter map search by civilization">
-          <option value="">All civilizations</option>
-        </select>
-      </label>
+      <details class="map-search-filters">
+        <summary aria-label="Map search filters" title="Map search filters">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+            <path d="M2 3h12L9.5 8.5V13l-3-1.5v-3z"/>
+          </svg>
+        </summary>
+        <label class="map-search-civ-filter map-search-exclude-row"><span>Exclude</span>
+          <input id="map-search-exclude" type="search" autocomplete="off" spellcheck="false"
+            placeholder="Tiles with none of these" aria-label="Exclude tiles matching these terms"
+            role="combobox" aria-autocomplete="list" aria-controls="map-search-suggestions" aria-expanded="false">
+        </label>
+        <label class="map-search-civ-filter"><span>Civilization</span>
+          <select id="map-search-civ" aria-label="Filter map search by civilization">
+            <option value="">All civilizations</option>
+          </select>
+        </label>
+      </details>
     </div>
   </div>
-  <details class="shortcut-panel">
-    <summary>Keyboard shortcuts</summary>
-    <!-- Civilization VI's own defaults, read out of that game's
-         InputSettings.json — see docs/CIV6_KEYBINDINGS.md for the whole table
-         and for the four places this map cannot be that game's. -->
-    <div class="utility-body shortcut-grid">
-      <span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span><span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>
-      <span><kbd>Space</kbd>Skip unit</span><span><kbd>Z</kbd>Sleep</span>
-      <span><kbd>F</kbd>Fortify</span><span><kbd>H</kbd>Fortify and heal</span>
-      <span><kbd>V</kbd>Alert</span><span><kbd>E</kbd>Explore</span>
-      <span><kbd>B</kbd>Found city</span><span><kbd>N</kbd>Next action</span>
-      <span><kbd>.</kbd>Next unit</span><span><kbd>,</kbd>Previous unit</span>
-      <span><kbd>]</kbd>Next city</span><span><kbd>[</kbd>Previous city</span>
-      <span><kbd>\</kbd>Capital</span><span><kbd>→</kbd><kbd>←</kbd>Next · previous city</span>
-      <span><kbd>T</kbd>Tech tree</span><span><kbd>C</kbd>Civics tree</span>
-      <span><kbd>L</kbd>Religion</span><span><kbd>O</kbd>Great People</span>
-      <span><kbd>D</kbd>Quick Deals</span><span><kbd>F7</kbd>Government</span>
-      <span><kbd>F10</kbd>Governors</span><span><kbd>F2</kbd>City-States</span>
-      <span><kbd>F3</kbd>Espionage</span><span><kbd>F4</kbd>Trade</span>
-      <span><kbd>F8</kbd>Cities</span><span><kbd>F1</kbd>Rankings</span>
-      <span><kbd>F9</kbd>Civilopedia</span><span><kbd>Y</kbd>Tile yields</span>
-      <span><kbd>G</kbd>Grid</span><span><kbd>Q</kbd>Resources</span>
-      <span><kbd>End</kbd>Fullscreen map</span><span><kbd>Shift</kbd><kbd>A</kbd>Add a map tack</span>
-      <span><kbd>2</kbd>Continent lens</span><span><kbd>3</kbd>Appeal lens</span>
-      <span><kbd>4</kbd>Settler lens</span><span><kbd>5</kbd>Government lens</span>
-      <span><kbd>6</kbd>Political lens</span><span><kbd>7</kbd>Tourism lens</span>
-      <span><kbd>8</kbd>Loyalty lens</span><span><kbd>9</kbd>Empire lens</span>
-      <span><kbd>0</kbd>Power lens</span><span><kbd>Esc</kbd>Close · clear</span>
-    </div>
-  </details>
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
           title="Drag the command deck's right edge to resize · double-click to reset"></button>
+  <!-- The map controls' place while the command deck is open (operator,
+       2026-12-03: "lets move the map controls inside the left panel"). The
+       dock's markup stays in #maparea, which is where it goes while the deck
+       is collapsed, because the button that reopens the deck is one of them;
+       `placeMapControlsDock` in app.js moves the live nodes between the two.
+       After the resize handle, which is out of flow, so the slot is still
+       the deck's last row under `.side-scroll`. -->
+  <div id="side-map-controls"></div>
 </div>
 <div id="buildmark" hidden>
   <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
@@ -7931,6 +8024,8 @@ Agents in Civ 6</a>
 <script src="/assets/app_clock.js"></script>
 <script src="/assets/app_standings.js"></script>
 <script src="/assets/app_camera.js"></script>
+<script src="/assets/app_solid.js"></script>
+<script src="/assets/app_mobius.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/app_setup.js"></script>
 <script src="/assets/app_moments.js"></script>

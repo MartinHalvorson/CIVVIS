@@ -1,0 +1,60 @@
+//! Native levy observations must reach both mirror paths with mapped seats.
+
+use super::*;
+
+#[test]
+fn original_city_state_and_countdown_survive_rebuild_and_sync() {
+    let mut state = state_from_json(
+        r#"{"turn":102,"cities":[{"id":1,"name":"Bogota","x":1,"y":1,"pop":5}],
+        "minors":[{"player":42,"civ":"CIVILIZATION_KANDY","envoys":11,"suzerain":0,
+          "cities":[{"id":2,"name":"Kandy","x":5,"y":5,"pop":5}]}],
+        "units":[{"id":5046303,"kind":"UNIT_MUSKETMAN","x":4,"y":5,"hp":100,
+        "levy":{"from":42,"turns_left":8}}]}"#,
+    )
+    .unwrap();
+    assert!(state.schema_gaps.is_empty(), "{:?}", state.schema_gaps);
+    let plots = [(1, 1), (4, 5), (5, 5)]
+        .into_iter()
+        .map(|(x, y)| {
+            serde_json::from_value(serde_json::json!({"x":x,"y":y,"t":"TERRAIN_GRASS"})).unwrap()
+        })
+        .collect();
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: state.turn,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots,
+    }]);
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let kandy = mirror
+        .game
+        .players
+        .iter()
+        .find(|player| player.civ == "Kandy")
+        .unwrap()
+        .id;
+    let id = mirror.uid_of[&5046303];
+    assert_ne!(kandy, 42, "the source must be the modeled city-state seat");
+    assert_eq!(mirror.game.units[&id].levied_from, Some(kandy));
+    assert_eq!(mirror.game.units[&id].levied_until, 110);
+
+    state.turn = 103;
+    state.units[0].levy.as_mut().unwrap().turns_left = 0;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(mirror.game.units[&id].levied_from, Some(kandy));
+    assert_eq!(mirror.game.units[&id].levied_until, 103);
+
+    state.units[0].levy.as_mut().unwrap().from = 1;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(mirror.game.units[&id].levied_from, None);
+    assert_eq!(mirror.game.units[&id].levied_until, 0);
+
+    state.units[0].levy.as_mut().unwrap().from = 42;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(mirror.game.units[&id].levied_from, Some(kandy));
+    state.units[0].levy = None;
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(mirror.game.units[&id].levied_from, None);
+    assert_eq!(mirror.game.units[&id].levied_until, 0);
+}
