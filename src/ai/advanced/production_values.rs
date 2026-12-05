@@ -1376,6 +1376,13 @@ impl AdvancedAi {
             } else {
                 defence
             };
+            // `bombed-city-raises-its-anti-air`: in a city a hostile bomber
+            // reaches, with no anti-air of ours in range, the anti-air unit is
+            // the defence. `None` with the gene off. See
+            // `advanced/bombed_city_raises_its_anti_air.rs`.
+            let defence = self
+                .bombed_city_anti_air_defence(g, pid, city)
+                .unwrap_or(defence);
             let damage = CITY_MAX_HP.saturating_sub(g.cities[&city].hp);
             let wall_damage = g
                 .city_max_wall_hp(&g.cities[&city])
@@ -1417,6 +1424,7 @@ impl AdvancedAi {
                 });
             if let Some(item) = committed.as_ref().filter(|item| {
                 (Self::active_queue_answers_siege(g, item)
+                    || self.bombed_city_anti_air_holds(g, pid, city, item)
                     || finish_sortie
                     || finish_campus
                     || paused_finish.as_ref() == Some(*item))

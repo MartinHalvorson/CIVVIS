@@ -32,6 +32,9 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
+/// `bombed-city-raises-its-anti-air`: see
+/// `advanced/bombed_city_raises_its_anti_air.rs`.
+mod bombed_city_raises_its_anti_air;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
@@ -5216,6 +5219,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
+    /// and our original capital through a war with a major, keeps one ground
+    /// anti-air unit in range. See
+    /// `advanced/bombed_city_raises_its_anti_air.rs`. Off by default.
+    bombed_city_raises_its_anti_air: bool,
     /// `assault-forecast-is-read`: the train's every assessed siege gets a
     /// capture forecast and one journal line; no decision changes. See
     /// `advanced/assault_forecast.rs`. Off by default.
@@ -22589,6 +22597,11 @@ impl AdvancedAi {
             let statue_harbor_commitment = committed
                 .as_ref()
                 .is_some_and(|(_, item)| self.statue_harbor_holds(g, pid, cid, plan, item));
+            // `bombed-city-raises-its-anti-air`: the claimed anti-air unit
+            // finishes while its city stays uncovered.
+            let bombed_city_anti_air_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.bombed_city_anti_air_holds(g, pid, cid, item));
             // `trader-fills-the-idle-route`: the claimed Trader finishes while
             // its slot still stands empty.
             let idle_route_trader_commitment = committed
@@ -22681,6 +22694,7 @@ impl AdvancedAi {
                     || culture_monument_commitment
                     || statue_harbor_commitment
                     || idle_route_trader_commitment
+                    || bombed_city_anti_air_commitment
                     || naval_eye_commitment
                     || land_eye_commitment
                     || space_person_commitment
@@ -22712,6 +22726,7 @@ impl AdvancedAi {
                     || culture_monument_commitment
                     || statue_harbor_commitment
                     || idle_route_trader_commitment
+                    || bombed_city_anti_air_commitment
                     || naval_eye_commitment
                     || land_eye_commitment
                     || space_person_commitment
@@ -27143,8 +27158,12 @@ impl AdvancedAi {
             })
             .collect();
         let ground_air_cover = self.native_capital_ground_post(g, pid);
+        // `bombed-city-raises-its-anti-air`: a covering anti-air unit stays
+        // unlinked, so it does not leave with a soldier. Empty with the gene
+        // off.
+        let anti_air_posts = self.bombed_city_anti_air_posts(g, pid);
         for with in support {
-            if Some(with) == ground_air_cover {
+            if Some(with) == ground_air_cover || anti_air_posts.contains(&with) {
                 continue;
             }
             // `breaker-walks-under-a-shield`: the opening's breaker links only
