@@ -375,6 +375,10 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
+        /// war keeps its offensive through a threatened city while our army
+        /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+        duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -726,6 +730,11 @@ impl AdvancedAi {
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
         raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
+        /// Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps
+        /// its friends lets a racing rival's friendship lapse once our army
+        /// clears the lane's launcher edge against it; see
+        /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+        racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank

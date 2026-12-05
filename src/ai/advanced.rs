@@ -7206,6 +7206,12 @@ pub struct AdvancedAi {
     /// Expansion half once it holds its core of cities. See
     /// `advanced/culture_core_ends_expansion.rs`. Off by default.
     culture_core_ends_expansion: bool,
+    /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
+    /// threatened city puts a war into Recovery only while our army is short
+    /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
+    /// 1.4-2x for 100 turns and never besieged the capital). See
+    /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
+    duel_lead_keeps_the_offensive: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -10019,6 +10025,11 @@ pub struct AdvancedAi {
     /// `raided-city-builds-its-walls`: last turn barbarians struck our
     /// unwalled city, by city tile.
     raided_city_strikes: BTreeMap<Pos, u32>,
+    /// Opt-in gene `racer-friend-lapses-at-the-edge`: `score-seat-keeps-friends`
+    /// leaves a racing rival to `friendship-ends-at-the-race` once our army
+    /// clears the lane's launcher edge against it; see
+    /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+    racer_friend_lapses_at_the_edge: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -12108,6 +12119,9 @@ mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
+/// `racer-friend-lapses-at-the-edge`: see
+/// `advanced/racer_friend_lapses_at_the_edge.rs`.
+mod racer_friend_lapses_at_the_edge;
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
 mod wing_capital_spotting;
@@ -12287,6 +12301,10 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
+/// offensive through a threatened city while our army leads by a quarter.
+/// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
+mod duel_lead_keeps_the_offensive;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.

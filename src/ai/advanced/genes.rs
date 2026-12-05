@@ -5943,6 +5943,14 @@ pub const GENES: &[Gene] = &[
     // Culture lane follows its lane; settling is unchanged. Opt-in; see
     // `advanced/culture_core_ends_expansion.rs`.
     Gene { tag: "culture-core-ends-expansion", field: "culture_core_ends_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_core_ends_expansion, disable: AdvancedAi::disable_culture_core_ends_expansion },
+    // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
+    // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
+    // power (Australia: 2 cities and 68 power at t80 against our 480), held
+    // every Siege row home and lost Rome at t222. In a two-civilization world
+    // a threatened city pulls the war into Recovery only below 1.25x, not
+    // recovery-needs-the-deficit's 2.0. Opt-in; see
+    // `advanced/duel_lead_keeps_the_offensive.rs`.
+    Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6673,6 +6681,12 @@ pub const GENES: &[Gene] = &[
     // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
     // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
     Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
+    // `racer-friend-lapses-at-the-edge`: T11 civvis-t11-20261205T005236Z
+    // (Culture seat, the world's largest army t170-t188) renewed Babylon's
+    // friendship at t174 and t195 with three and four space projects landed,
+    // and both counters read "a declared friend" until Babylon won Science at
+    // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
+    Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
