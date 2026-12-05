@@ -144,6 +144,21 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn("App Management", panel("windows"))
         self.assertIn("Run anyway", panel("windows"))
 
+    def test_a_first_run_of_civ_6_is_one_press_of_continue(self):
+        """Civ 6 stops on its own start screen the first time it runs and after
+        an update of the game; the window says so in these words (#6584), and
+        the mod needs nothing started beforehand, on a Mac either."""
+        play = PAGE[PAGE.index('<section class="bt-play"'):]
+        play = play[:play.index("</section>")]
+        first = re.search(r'<p class="bt-after"><b>First time running Civ 6, or just updated it\?</b>(.*?)</p>',
+                          play, re.S).group(1)
+        said = re.search(r"<q>([^<]+)</q>", first).group(1)
+        window = (ROOT / "tools" / "civvis_play_app.py").read_text(encoding="utf-8")
+        self.assertIn(f'"{said}"', window, "the window's own title for that screen")
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', first), ["Continue"])
+        for os_name, _ in SYSTEMS:
+            self.assertNotIn("Start Civ 6 once", panel(os_name))
+
     def test_then_play_names_the_buttons_in_their_own_words(self):
         play = PAGE[PAGE.index('<section class="bt-play"'):]
         play = play[:play.index("</section>")]

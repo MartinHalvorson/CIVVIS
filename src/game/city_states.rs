@@ -233,7 +233,7 @@ impl Game {
         if self.players[pid].governor_roster.is_empty() {
             return none;
         }
-        let Some(city) = self.established_governor_city(pid, "amani") else {
+        let Some(city) = self.established_governor_city(pid, crate::name!("amani")) else {
             return none;
         };
         if self.cities.get(&city).map(|city| city.owner) != Some(minor) {

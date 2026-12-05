@@ -184,9 +184,17 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
+| `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `every-lane-fights-the-conversion` | off (unmeasured) | Opt-in gene `every-lane-fights-the-conversion`: the faith war, the heretic hunt and the religious interception answer on every victory lane, not the Domination lane alone; see `advanced/every_lane_fights_the_conversion.rs`. | 1 \| 1 |
 | `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
+| `idle-envoys-pay-the-confederation` | off (unmeasured) | Opt-in gene `idle-envoys-pay-the-confederation`; see `advanced/idle_envoys_pay_the_confederation.rs`. | 1 \| 1 |
+| `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
+| `racer-friend-lapses-at-the-edge` | off (unmeasured) | Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps its friends lets a racing rival's friendship lapse once our army clears the lane's launcher edge against it; see `advanced/racer_friend_lapses_at_the_edge.rs`. | 1 \| 1 |
+| `rocketry-before-the-landing` | off (unmeasured) | Opt-in gene `rocketry-before-the-landing`: a trailing Science seat opens the Rocketry beeline before any rival lands, ahead of a further army tier and the bombers; see `advanced/rocketry_before_the_landing.rs`. | 1 \| 1 |
 | `scout-scout-opening` | off (unmeasured) | `scout-scout-opening`: the capital's build after its first Scout is a second Scout. | 1 \| 1 |
+| `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
+| `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
