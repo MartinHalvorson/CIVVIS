@@ -1905,7 +1905,20 @@ impl AdvancedAi {
         pid: usize,
         actions: impl IntoIterator<Item = &'a Action>,
     ) -> bool {
-        if !self.unit_preservation && !self.doomed_blow_veto && !self.doomed_blow_veto_2 {
+        self.live_finishing_actions_survive_with_guards(before, pid, actions, &BTreeSet::new())
+    }
+
+    /// Apply the finishing forecast to the named capital guards without
+    /// enabling the wider survival policy for the rest of the army.
+    pub(crate) fn live_finishing_actions_survive_with_guards<'a>(
+        &self,
+        before: &Game,
+        pid: usize,
+        actions: impl IntoIterator<Item = &'a Action>,
+        capital_guards: &BTreeSet<u32>,
+    ) -> bool {
+        let check_all = self.doomed_blow_veto || self.doomed_blow_veto_2;
+        if !self.unit_preservation && !check_all && capital_guards.is_empty() {
             return true;
         }
         if self.unit_preservation {
@@ -1915,10 +1928,18 @@ impl AdvancedAi {
         let mut after = before.speculative_clone();
         let mut strikers = BTreeSet::new();
         for action in actions {
+            let protected = match action {
+                Action::Attack { unit, .. } | Action::Ranged { unit, .. }
+                    if check_all || capital_guards.contains(unit) =>
+                {
+                    Some(*unit)
+                }
+                _ => None,
+            };
             // A sampled melee exchange is not the health the host promises.
             // Reserve the upper roll before pricing the reply at the resulting
             // wounded strength. Do not spend uncertain post-kill healing here.
-            let health_floor = melee_health_floor(&after, pid, action);
+            let health_floor = protected.and_then(|_| melee_health_floor(&after, pid, action));
             if after.apply(pid, action).is_err() {
                 return false;
             }
@@ -1930,8 +1951,8 @@ impl AdvancedAi {
                     unit.hp = unit.hp.min(hp);
                 }
             }
-            if let Action::Attack { unit, .. } | Action::Ranged { unit, .. } = action {
-                strikers.insert(*unit);
+            if let Some(unit) = protected {
+                strikers.insert(unit);
             }
         }
         let mut field = DangerField::with_reach(&after, pid, self.strike_reach);
