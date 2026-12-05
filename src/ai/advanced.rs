@@ -11099,6 +11099,11 @@ pub struct AdvancedAi {
     /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
     stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `war-hold-keeps-the-front-queues`: under
+    /// `threatened-war-holds-the-claims`' hold, the culture slot claim and the
+    /// denial Spy claim take only cities away from the front; see
+    /// `advanced/war_hold_keeps_the_front_queues.rs`.
+    war_hold_keeps_the_front_queues: bool,
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
     /// for it. See `advanced/world_religion_condemns.rs`. Off by default.
@@ -12048,6 +12053,9 @@ mod walls_for_the_war_front;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
+/// `war-hold-keeps-the-front-queues`: see
+/// `advanced/war_hold_keeps_the_front_queues.rs`.
+mod war_hold_keeps_the_front_queues;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;

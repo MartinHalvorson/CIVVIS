@@ -904,6 +904,10 @@ impl AdvancedAi {
         /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
+        /// the culture slot claim and the denial Spy claim take only cities
+        /// away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`.
+        war_hold_keeps_the_front_queues => enable_war_hold_keeps_the_front_queues, disable_war_hold_keeps_the_front_queues;
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
         theology_fights_count_the_host_edge => enable_theology_fights_count_the_host_edge, disable_theology_fights_count_the_host_edge;
