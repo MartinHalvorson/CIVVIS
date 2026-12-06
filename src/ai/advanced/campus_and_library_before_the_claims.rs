@@ -340,7 +340,13 @@ impl AdvancedAi {
                     return wonder_waits.then(|| format!("the {}", Self::plain_item(item)));
                 }
                 match spec.replaces.unwrap_or(*building).as_str() {
-                    "granary" if economy => Some("the Granary".to_string()),
+                    // `claimed-granary-keeps-the-queue`: the bound claim's
+                    // Granary keeps the head. Always false with that gene off.
+                    "granary"
+                        if economy && !self.claimed_granary_holds(g, pid, cid, plan, item) =>
+                    {
+                        Some("the Granary".to_string())
+                    }
                     "market" => Some("the Market".to_string()),
                     // A Campus passes only a Shrine with nothing paid.
                     "shrine" if (library || invested <= 0.0) && !race_site() => {
