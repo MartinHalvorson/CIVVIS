@@ -477,9 +477,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     #: under way is sent at whatever this says now.
     engine_seconds = 0.0
 
+    #: How many of the bank's files have gone out as their brotli copies.
+    bank_copies_sent = 0
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def send_head(self):
+        """A file of the bank a first visit's world comes from goes out as
+        the site sends it (`BANKED` in beta/_worker.js): to a browser that
+        reads brotli, the file's text in brotli where the build has that
+        copy, as JSON the browser decodes on the way in. So the visits this
+        check makes read the bytes a visitor's browser is sent."""
+        path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if (re.search(r"/assets/openings/[^/]+\.json\.gz$", path)
+                and re.search(r"\bbr\b", self.headers.get("Accept-Encoding", ""))):
+            copy = pathlib.Path(self.translate_path(path)[:-len(".gz")] + ".br")
+            if copy.is_file():
+                source = copy.open("rb")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Encoding", "br")
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                self.end_headers()
+                Handler.bank_copies_sent += 1
+                return source
+        return super().send_head()
 
     def copyfile(self, source, outputfile):
         if "civvis.wasm" not in self.path:
@@ -1368,6 +1393,7 @@ def main(argv: list[str] | None = None) -> int:
 
     recorded_turns = False
     baked_mode = None
+    bank_copied = False
     # A first visit's world and its first turns, and the worlds the
     # simulator's other pages open on (beta/bake_openings.mjs): the shim's
     # bank and the files say the same thing, every file is the one its
@@ -1427,6 +1453,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"    {problem}", file=sys.stderr)
                 return 1
             named |= copies
+            bank_copied = True
         if named != on_disk:
             print("    the lane carries baked openings its shim does not name", file=sys.stderr)
             return 1
@@ -1728,6 +1755,10 @@ def main(argv: list[str] | None = None) -> int:
             if not recorded_problem:
                 print("    its world was drawn from the bank, and is the world the engine then made")
         Handler.engine_seconds = 0.0
+        if bank_copied and (recorded_turns or baked_mode):
+            print("    the bank's files went to this browser " + (
+                f"as their brotli copies ({Handler.bank_copies_sent}), as the site sends them"
+                if Handler.bank_copies_sent else "in gzip: it asked for no brotli"))
 
         dev.call("Page.stopScreencast", wait=False)
         dev.alive = False

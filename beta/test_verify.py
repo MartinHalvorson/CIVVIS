@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Focused contracts for the published browser verifier."""
 
+import gzip
 import json
 import os
 import pathlib
@@ -14,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from unittest import mock
 
 import verify
@@ -413,6 +415,80 @@ class TetherTests(unittest.TestCase):
                                start_new_session=True)
         dog.wait(timeout=10)
         self.assertTrue(alive(child.pid))
+
+
+class BankCopiesTests(unittest.TestCase):
+    """The bank a first visit's world comes from is gzip the page decodes
+    itself, and the site sends a browser that reads brotli each file's text
+    in brotli in its place. The check's own server does the same, so its
+    visits read what a visitor's browser is sent, and each copy is held to
+    its file's text."""
+
+    def setUp(self) -> None:
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="civvis-bank-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.bank = self.root / "assets" / "openings"
+        self.bank.mkdir(parents=True)
+        self.text = json.dumps({"state": {"seed": 7}, "rules": {}, "gene_program": {}}).encode()
+        (self.bank / "7.json.gz").write_bytes(gzip.compress(self.text))
+
+    def ask(self, port: int, path: str, accepts: str):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Accept-Encoding": accepts})
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.read(), answer.headers
+
+    def test_the_checks_server_sends_a_bank_file_as_the_site_does(self) -> None:
+        (self.bank / "7.json.br").write_bytes(b"the text, in brotli")
+        (self.bank / "8.json.gz").write_bytes(b"a file with no copy")
+        elsewhere = self.root / "assets" / "other"
+        elsewhere.mkdir()
+        (elsewhere / "7.json.gz").write_bytes(b"no file of the bank")
+        (elsewhere / "7.json.br").write_bytes(b"and no copy of one")
+        port = verify.free_port()
+        httpd = verify.serve(self.root, port)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        sent = verify.Handler.bank_copies_sent
+
+        body, headers = self.ask(port, "/assets/openings/7.json.gz?v=abc", "gzip, deflate, br")
+        self.assertEqual(body, b"the text, in brotli")
+        self.assertEqual(headers["Content-Encoding"], "br")
+        self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(headers["Vary"], "Accept-Encoding")
+        self.assertEqual(headers["Content-Length"], str(len(body)))
+        self.assertEqual(verify.Handler.bank_copies_sent, sent + 1)
+
+        for path, accepts, why in (
+                ("/assets/openings/7.json.gz?v=abc", "gzip, deflate", "a browser that reads no brotli"),
+                ("/assets/openings/7.json.gz", "brotli", "an encoding that is not br"),
+                ("/assets/openings/8.json.gz", "br", "a file with no copy"),
+                ("/assets/other/7.json.gz", "br", "a file that is not the bank's")):
+            body, headers = self.ask(port, path, accepts)
+            self.assertEqual(body, (self.root / path.split("?")[0].lstrip("/")).read_bytes(), why)
+            self.assertIsNone(headers["Content-Encoding"], why)
+        self.assertEqual(verify.Handler.bank_copies_sent, sent + 1)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node, which writes the copies")
+    def test_a_copy_is_held_to_its_files_text(self) -> None:
+        copy = lambda text: subprocess.run(
+            ["node", "-e", "process.stdout.write(require('node:zlib').brotliCompressSync(require('node:fs').readFileSync(0)))"],
+            input=text, capture_output=True, check=True).stdout
+        (self.bank / "7.turns.json.gz").write_bytes(gzip.compress(b'{"frames":[]}'))
+        names = ["7.json.gz", "7.turns.json.gz"]
+        (self.bank / "7.json.br").write_bytes(copy(self.text))
+        (self.bank / "7.turns.json.br").write_bytes(copy(b'{"frames":[]}'))
+        self.assertIsNone(verify.bank_copies_problem(self.bank, names))
+
+        (self.bank / "7.turns.json.br").write_bytes(copy(b'{"frames":[1]}'))
+        self.assertIn("7.turns.json.br is not the text", verify.bank_copies_problem(self.bank, names))
+        (self.bank / "7.turns.json.br").write_bytes(b"not brotli")
+        self.assertIn("7.turns.json.br is not the text", verify.bank_copies_problem(self.bank, names))
+        (self.bank / "7.turns.json.br").unlink()
+        self.assertIn("7.turns.json.br is not the text", verify.bank_copies_problem(self.bank, names))
+
+    def test_copies_cannot_be_read_without_node(self) -> None:
+        with mock.patch.object(verify.shutil, "which", return_value=None):
+            self.assertIn("without node", verify.bank_copies_problem(self.bank, ["7.json.gz"]))
 
 
 if __name__ == "__main__":

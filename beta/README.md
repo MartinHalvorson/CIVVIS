@@ -290,7 +290,10 @@ reads brotli is sent a file's text in brotli in its place
 there; `BANKED` in `_worker.js`), which it decodes on the way in, and the
 shim reads what arrives as gzip or as its text. Gzip sees 32 KB back and a
 world's file is 2.5 MB of text: in brotli it is 140 KB, and those 50 KB
-are a seventh of a second of a 3 Mbit/s line before the world is drawn. A visit that opens on the stock world, at the
+are a seventh of a second of a 3 Mbit/s line before the world is drawn.
+`verify.py` holds each copy to its file's text and a bank to all of them or
+none, and its own server sends them as the site does, so the first visits
+it makes read the bytes a visitor's browser is sent. A visit that opens on the stock world, at the
 pace and hold the bank was baked at, while this browser does not yet hold the
 build's engine (`civvis-engine-seen`), takes one of those seeds and draws its
 world from the baked answers. The engine is still asked every request in the
