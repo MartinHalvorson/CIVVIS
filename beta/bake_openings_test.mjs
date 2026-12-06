@@ -9,16 +9,22 @@
 // loop's requests is recorded, and the file reads back frame for frame as
 // what that engine answered; an engine that answers differently when the
 // page's other requests are mixed in is refused.
+//
+// And the simulator's other pages: the request each posts for its world is
+// read out of `shim.js` itself, and a world is baked only off an engine that
+// makes it, and opens it the same way for a page that waits and one that
+// does not.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { difference, firstTurns, patchReader, recording } from "./bake_openings.mjs";
+import { difference, firstTurns, modeOpening, modeRequests, patchReader, recording } from "./bake_openings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const patchedFrame = patchReader(fs.readFileSync(path.join(here, "shim.js"), "utf8"));
+const shimSource = fs.readFileSync(path.join(here, "shim.js"), "utf8");
+const patchedFrame = patchReader(shimSource);
 assert.equal(typeof patchedFrame, "function",
   "shim.js no longer has patchedFrame between the markers bake_openings.mjs reads it by");
 assert.equal(patchReader("const OPENING_BANK = null;\n"), null, "a shim that reads no recorded turns has no reader");
@@ -152,4 +158,59 @@ for (const change of [{ spectate: false }, { pace: 500 }, { paused: true }, { fi
   assert.deepEqual(firstTurns(engine.ask, 79, { ...engine.opening(), ...change }, 4, false), [], text(change));
 }
 
+// ------------------------------------------------------- the other pages
+
+// Every page of the simulator with an address of its own has a request, as
+// the text `shim.js` posts for it (`OPENING_PRESET` with nothing linked).
+const requests = modeRequests(shimSource);
+assert.deepEqual(Object.keys(requests).sort(), ["fronts", "moneyball", "play", "strange", "tomorrow", "worldsend"]);
+assert.equal(requests.play, '{"spectate":false,"map_topology":"flat","force":true}');
+assert.equal(requests.tomorrow,
+  '{"spectate":false,"num_players":2,"map_script":"continents","map_topology":"flat","force":true}');
+assert.equal(requests.moneyball, requests.strange, "pages that ask for the same world share its file");
+assert.equal(JSON.parse(requests.fronts).spectate, true);
+assert.equal(JSON.parse(requests.fronts).victory_conditions.domination, true);
+// A shim that does not say what its pages open on has none.
+assert.deepEqual(modeRequests("const OPENING_BANK = null;\n"), {});
+assert.deepEqual(modeRequests(shimSource.replace("// <mode-worlds>", "//")), {});
+
+// A stand-in engine with a world of its own once it is asked for one.
+// `refuses` answers the request with an error; `fickle` opens another world
+// when the page's reads come in the order of a page that does not wait.
+function pageEngine({ refuses = false, fickle = false } = {}) {
+  let made = null;
+  let ranEarly = false;
+  const asked = [];
+  const ask = (method, target, body, seed) => {
+    asked.push(`${method} ${target}`);
+    if (target === "/new") {
+      made = JSON.parse(body);
+      return Buffer.from(text(refuses ? { error: "no such map" } : { seed, turn: 1 }));
+    }
+    if (target === "/runtime" && made) ranEarly = true;
+    if (target.startsWith("/state")) {
+      return Buffer.from(text({ seed, turn: 1, spectate: made ? made.spectate : true, map: made && made.map_topology,
+        fickle: fickle && !ranEarly ? "another world" : undefined }));
+    }
+    if (target === "/rules") return Buffer.from(text({ rules: made && made.map_topology }));
+    if (target === "/gene-program") return Buffer.from(text({ genes: true }));
+    return Buffer.from("{}");
+  };
+  return { ask, asked };
+}
+const hold = { between_game_countdown_ms: 5000 };
+const first = pageEngine();
+const second = pageEngine();
+const world = modeOpening(first.ask, second.ask, 91, requests.play, hold);
+assert.deepEqual(JSON.parse(world.state.toString("utf8")), { seed: 91, turn: 1, spectate: false, map: "flat" });
+assert.deepEqual(JSON.parse(world.rules.toString("utf8")), { rules: "flat" });
+// The world is asked for before anything else, by both.
+assert.equal(first.asked[0], "POST /new");
+assert.equal(second.asked[0], "POST /new");
+assert.throws(() => modeOpening(pageEngine({ refuses: true }).ask, pageEngine().ask, 91, requests.play, hold),
+  /did not make the world/);
+assert.throws(() => modeOpening(pageEngine({ fickle: true }).ask, pageEngine({ fickle: true }).ask, 91, requests.play, hold),
+  /the same way twice/);
+
 console.log("opening turns: written, read back by shim.js, and recorded off an engine that plays them the same twice");
+console.log("the other pages' worlds: asked for as shim.js asks, and baked off an engine that opens them the same twice");
