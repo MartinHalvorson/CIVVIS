@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#171d25">
+<!-- The parts of this page are shown by the scripts at its foot, each from
+     its own slot, and not in the order they stand in: ELO Rankings, the
+     first part, is shown by the last script. A slow computer paints between
+     two of those scripts, so a part appeared and the next one shoved it a
+     screen down (2026-12-06, a 4 GB Snapdragon laptop: a layout shift of
+     0.20 to 0.25 on Home, Tournaments and ELO Rankings, in 10 of 33 loads
+     with the page's files cached and in all four cold loads of Home). So
+     the first paint waits for the mark after the last script,
+     `#slots-read`, the last element of the page. Chromium holds it; a
+     browser that does not know `rel="expect"` paints as it did.
+     `beta/page_jump_test.py` holds the two ends of it. -->
+<link rel="expect" href="#slots-read" blocking="render">
 <title>CIVVIS.ai</title>
 <meta name="description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <link rel="canonical" href="https://civvis.ai/home/">
@@ -1749,5 +1761,8 @@
     });
   })();
   </script>
+  <!-- Every script over this has run: the first paint was waiting for it
+       (the `rel="expect"` link in the head). Nothing goes under it. -->
+  <span id="slots-read" hidden></span>
 </body>
 </html>

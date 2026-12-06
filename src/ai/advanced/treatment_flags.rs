@@ -644,6 +644,9 @@ impl AdvancedAi {
         /// `advanced/losing_war_skips_expansion.rs`.
         losing_war_skips_expansion => enable_losing_war_skips_expansion, disable_losing_war_skips_expansion;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `praetorium-holds-until-loyal`; see
+        /// `advanced/praetorium_holds_until_loyal.rs`.
+        praetorium_holds_until_loyal => enable_praetorium_holds_until_loyal, disable_praetorium_holds_until_loyal;
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
         /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
