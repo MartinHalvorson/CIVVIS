@@ -9496,6 +9496,9 @@ def _play(args: argparse.Namespace) -> int:
         "last_turn": state["turn"],
         "last_score": state["score"],
         "seat": state["seat"],
+        # The rival AI mods the game itself said were active (`rival_mods_drift`
+        # read them off the seat); None when the seat did not report them.
+        "rival_mods_active": state.get("rival_mods"),
         "outcome": outcome or None,
         "game_stopped": game_stopped,
         # This is a native in-game acknowledgement, not an inferred loss:

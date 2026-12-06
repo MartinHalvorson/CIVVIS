@@ -72,6 +72,104 @@ class EventLogBridgeTest(unittest.TestCase):
             )
 
 
+class SeatBridgeTest(unittest.TestCase):
+    """Six bridges share one log: each decodes only what can be its own run's."""
+
+    TAG = "hotseat-20261205T030000Z"
+
+    def test_a_plain_tag_is_looked_for_in_its_quotes(self) -> None:
+        self.assertEqual(watch.run_needle(self.TAG), f'"{self.TAG}"')
+        self.assertEqual(watch.run_needle("live"), '"live"')
+
+    def test_a_tag_an_encoder_might_escape_gets_no_needle(self) -> None:
+        for tag in (None, "", 'a"b', "a\\b", "a/b", "a b", "été", "a\tb"):
+            with self.subTest(tag=tag):
+                self.assertIsNone(watch.run_needle(tag))
+
+    def _game(self, log: Path, step: int) -> None:
+        p2, p3, p4 = (f"{self.TAG}-p{n}" for n in (2, 3, 4))
+        compact = lambda event: PREFIX + json.dumps(event, separators=(",", ":")) + "\n"
+        with log.open("a", encoding="utf-8", newline="\n") as output:
+            if step == 1:
+                output.write(
+                    compact({"kind": "loaded", "run": self.TAG})
+                    + compact({"kind": "state", "run": p2, "turn": 1})
+                    + line({"kind": "state", "run": p3, "turn": 1})   # spaced, too
+                    + compact({"kind": "state", "run": p4, "turn": 1})
+                    + compact({"kind": "no_run"})
+                    + "[12.5] Lua: not a record at all\n"
+                    + compact({"kind": "orders", "run": p3, "turn": 1})
+                    # Another seat's record that names this one: decoded, not kept.
+                    + compact({"kind": "deal", "run": p2, "with": p3})
+                    # A whole record the game has not yet ended with a newline.
+                    + compact({"kind": "export_timing", "run": p3})[:-1])
+            else:
+                output.write("\n" + compact({"kind": "state", "run": p4, "turn": 2})
+                             + compact({"kind": "state", "run": p3, "turn": 2}))
+
+    def _relay(self, root: Path, tag: str, *, needle: bool) -> tuple[list[dict], list[str]]:
+        log = root / "Automation.log"
+        log.unlink(missing_ok=True)
+        log.touch()
+        decoded: list[str] = []
+        decode = watch.LogTail._decode
+
+        def counted(text: str):
+            decoded.append(text)
+            return decode(text)
+
+        run = root / f"{tag}-{needle}"
+        with patch.object(watch.LogTail, "_decode", staticmethod(counted)), \
+             patch.object(watch, "run_needle", watch.run_needle if needle else (lambda _t: None)):
+            bridge = EventLogBridge(run, tag=tag, log_path=log)
+            for step in (1, 2):
+                self._game(log, step)
+                bridge.pump()
+        relayed = [unstamped(json.loads(row)) for row in
+                   (run / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        return relayed, decoded
+
+    def test_each_bridge_relays_exactly_what_it_did_while_decoding_only_its_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for tag in [self.TAG] + [f"{self.TAG}-p{n}" for n in (2, 3, 4, 5)]:
+                with self.subTest(tag=tag):
+                    everything, all_decoded = self._relay(root, tag, needle=False)
+                    relayed, decoded = self._relay(root, tag, needle=True)
+                    self.assertEqual(relayed, everything)
+                    self.assertTrue(all(f'"{tag}"' in text for text in decoded))
+                    self.assertLess(len(decoded), len(all_decoded))
+            relayed, decoded = self._relay(root, f"{self.TAG}-p3", needle=True)
+            self.assertEqual([(e["kind"], e.get("turn")) for e in relayed],
+                             [("state", 1), ("orders", 1), ("export_timing", None),
+                              ("state", 2)])
+            # Its four records and the other seat's deal that names it; the held
+            # record is decoded once, not again when its newline arrives.
+            self.assertEqual(len(decoded), 5)
+            relayed, decoded = self._relay(root, self.TAG, needle=True)
+            self.assertEqual([e["kind"] for e in relayed], ["loaded"])
+            self.assertEqual(len(decoded), 1, "a seat's tag is not its game's")
+
+    def test_records_are_encoded_once_when_there_is_nothing_to_meet(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "Automation.log"
+            seen = {"kind": "state", "run": "live", "turn": 1}
+            log.write_text(line(seen))
+            (root / "run").mkdir()
+            (root / "run" / "events.jsonl").write_text(json.dumps(seen) + "\n")
+            bridge = EventLogBridge(root / "run", tag="live", log_path=log)
+            identity = watch._identity
+            asked: list[dict] = []
+            with patch.object(watch, "_identity",
+                              lambda event: (asked.append(event), identity(event))[1]):
+                self.assertEqual(bridge.pump(), 0, "its predecessor's copy is met")
+                with log.open("a") as output:
+                    output.write(line(seen) + line({"kind": "orders", "run": "live"}))
+                self.assertEqual(bridge.pump(), 2, "then every record is new")
+            self.assertEqual(len(asked), 1, "the identity is asked only while one is owed")
+
+
 class ReceiptStampTest(unittest.TestCase):
     """Every copied record says when it reached the relay (`RELAY_STAMP`)."""
 
@@ -351,18 +449,19 @@ class GameLivenessTest(unittest.TestCase):
             calls.append(clock["t"])
             return listings.pop(0) if listings else []
 
-        def kill(pid, signal):
+        def alive(pid):
+            # `env.pid_alive`'s answer: running, or another user's (the
+            # system refuses to open it, so it exists); gone otherwise.
             outcome = running.get(pid, ProcessLookupError)
-            if outcome is not True:
-                raise outcome()
+            return outcome is True or outcome is PermissionError
 
         live = watch.GameLiveness(relist_s=10.0, clock=lambda: clock["t"])
-        return live, clock, calls, game_pids, kill
+        return live, clock, calls, game_pids, alive
 
     def test_a_known_running_pid_needs_no_ps(self) -> None:
-        live, clock, calls, game_pids, kill = self._liveness([[4242], [4242]], {4242: True})
+        live, clock, calls, game_pids, alive = self._liveness([[4242], [4242]], {4242: True})
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             for step in range(44):
                 clock["t"] = step * 0.25
                 self.assertTrue(live.alive())
@@ -370,9 +469,9 @@ class GameLivenessTest(unittest.TestCase):
 
     def test_an_exit_is_confirmed_by_a_real_listing(self) -> None:
         running = {4242: True}
-        live, clock, calls, game_pids, kill = self._liveness([[4242], []], running)
+        live, clock, calls, game_pids, alive = self._liveness([[4242], []], running)
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             del running[4242]
             clock["t"] = 0.25
@@ -381,9 +480,9 @@ class GameLivenessTest(unittest.TestCase):
 
     def test_a_restarted_game_is_found_by_the_relisting(self) -> None:
         running = {4242: True}
-        live, clock, calls, game_pids, kill = self._liveness([[4242], [5151]], running)
+        live, clock, calls, game_pids, alive = self._liveness([[4242], [5151]], running)
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             del running[4242]; running[5151] = True
             clock["t"] = 0.25
@@ -393,9 +492,9 @@ class GameLivenessTest(unittest.TestCase):
         self.assertEqual(len(calls), 2, "the new pid is then checked by syscall")
 
     def test_a_pid_owned_by_another_user_is_running(self) -> None:
-        live, clock, calls, game_pids, kill = self._liveness([[7]], {7: PermissionError})
+        live, clock, calls, game_pids, alive = self._liveness([[7]], {7: PermissionError})
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             clock["t"] = 1.0
             self.assertTrue(live.alive())
@@ -404,12 +503,23 @@ class GameLivenessTest(unittest.TestCase):
     def test_a_timed_out_listing_keeps_the_last_answer(self) -> None:
         # env.game_pids returns the last known pids when `ps` times out; the
         # liveness check passes that through rather than calling it an exit.
-        live, clock, calls, game_pids, kill = self._liveness([[4242], [4242]], {})
+        live, clock, calls, game_pids, alive = self._liveness([[4242], [4242]], {})
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             clock["t"] = 0.25
             self.assertTrue(live.alive())
+
+    def test_the_game_is_never_sent_a_signal(self) -> None:
+        # On Windows `os.kill(pid, 0)` is a console Ctrl-C, not a probe.
+        live, clock, calls, game_pids, alive = self._liveness([[4242]], {4242: True})
+        with patch.object(watch.env, "game_pids", game_pids), \
+             patch.object(watch.env, "pid_alive", alive), \
+             patch.object(watch.os, "kill", side_effect=AssertionError("signalled")):
+            for step in range(8):
+                clock["t"] = step * 0.5
+                self.assertTrue(live.alive())
+        self.assertEqual(len(calls), 1, "one listing, then the syscall")
 
 
 class FollowTest(unittest.TestCase):
@@ -451,10 +561,12 @@ class RelayCadenceTest(unittest.TestCase):
         def each_poll():
             passes["calls"] += 1
 
+        # The listed game keeps running: pid 1 exists on POSIX, not on Windows.
         with patch.object(watch.time, "monotonic", lambda: now["t"]), \
              patch.object(watch.time, "sleep",
                           lambda s: now.__setitem__("t", now["t"] + s)), \
-             patch.object(watch.env, "game_pids", game_pids):
+             patch.object(watch.env, "game_pids", game_pids), \
+             patch.object(watch.env, "pid_alive", lambda pid: pid == 1):
             reason = watch.follow(tail, on_event=lambda _e: None,
                                   each_poll=each_poll, **kw)
         return reason, now["t"], passes["calls"]

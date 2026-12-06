@@ -2570,6 +2570,10 @@ def entry_from(summary: dict) -> dict:
         # How long the run took end to end, by the harness's own clock
         # (`civ6_play.RUN_CLOCK`): absent from every run before the clock.
         **{key: summary[key] for key in ("started_utc", "timing") if summary.get(key)},
+        # WHICH OPPONENT: the AI mods the rivals played with (`civ6_play
+        # --rival-mods`, Real Strategy for T12). Only on a row that had one, so
+        # every stock-AI row stays as it was.
+        **({"rival_mods": summary["rival_mods"]} if summary.get("rival_mods") else {}),
         "tag": summary.get("tag"),
         "utc": summary.get("finished_utc") or datetime.now(timezone.utc)
             .strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -3014,6 +3018,7 @@ def result_entry(summary: dict) -> dict:
     return {
         **{key: summary[key] for key in ("game_id", "seat") if key in summary},
         **{key: summary[key] for key in ("started_utc", "timing") if summary.get(key)},
+        **({"rival_mods": summary["rival_mods"]} if summary.get("rival_mods") else {}),
         "tag": summary.get("tag"),
         "utc": summary.get("finished_utc"),
         "difficulty": summary.get("difficulty"),

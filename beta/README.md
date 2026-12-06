@@ -232,8 +232,8 @@ to be movable.
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
-| `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers and the first 32 turns of 8 worlds, so a first visit draws and plays one while the engine downloads. `publish.sh` runs it; `CIVVIS_OPENINGS` and `CIVVIS_OPENING_TURNS` size the bank (`CIVVIS_OPENING_TURNS=0` records no turns). |
-| `beta/bake_openings_test.py` | Holds the recorded turns' form: every difference the bake writes is read back by the reader `shim.js` carries, and a recording is refused unless two engines play it alike. Needs node; no browser, no network. |
+| `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers and the first 32 turns of 8 worlds, and for the world each of the simulator's other pages opens on, so a first visit draws one (and plays the stock one) while the engine downloads. `publish.sh` runs it; `CIVVIS_OPENINGS` and `CIVVIS_OPENING_TURNS` size the bank (`CIVVIS_OPENING_TURNS=0` records no turns). |
+| `beta/bake_openings_test.py` | Holds the recorded turns' form: every difference the bake writes is read back by the reader `shim.js` carries, and a recording is refused unless two engines play it alike. Holds the other pages' worlds to the requests `shim.js` posts for them. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
@@ -325,6 +325,27 @@ to 2s before the sim starts"):
   engine is compiled as it streams in. `verify.py` holds the copy to the
   file beside it; `worker.js` is still published, for a shim from before
   there was a copy.
+- **The shim is the first thing the server sends.** The page's head names
+  the viewer's scripts in preload links, and Cloudflare reads those links and
+  sends them to a browser ahead of the page itself (Early Hints), so the
+  scripts are asked for 0.2 s before the page's first byte. The shim had only
+  its tag, so it was asked for when the page arrived, after all thirteen, and
+  a server sends equals in the order they were asked for: 34 KB of shim came
+  in behind 470 KB of scripts. Through the 3 Mbit/s line, three first visits
+  (2026-12-06), it was asked for at 0.33 to 0.42 s and in at 1.75 to 1.78 s,
+  and only then were the baked world's file and the engine asked for at all;
+  the world was drawn at 2.7 to 3.3 s. `publish.sh` now names the shim in a
+  preload link of its own, first in the head, `cache_bust.py` gives it the
+  tag's address so it is one request, and `verify.py` refuses a page whose
+  first preload is anything else.
+- **The first frame's icons are asked for ahead of the engine.** The unit
+  flags, flag plates, yield signs and wall shields are four sheets, 137 KB,
+  made in a script, which a browser asks for at low priority: the engine's.
+  A server was free to send 3.3 MB of engine before them, and the first
+  world stood in its stand-in signs meanwhile. `web/assets/app.js` asks for
+  the four at high priority. Three first visits of each through the same
+  line, alternating: in by 2.3 to 2.9 s where they had come at 2.9 to 7.7 s,
+  the world and its first move no later.
 - **The browser keeps the compiled engine.** It does so only for a module
   compiled from the network's own response. `worker.js` counts the
   download's bytes on a second reading of that response (`clone()`); from
@@ -397,6 +418,30 @@ to 2s before the sim starts"):
   fetches no recording unless the difference fails. `bake_openings_test.py`
   holds the form to the shim's own reader, cut out of `shim.js` between its
   markers; `shim_test.py` the hand-over.
+- **The simulator's other pages draw their world ahead of the engine too.**
+  `/debugger`, `/doctor-strange`, `/edge-of-tomorrow`, `/moneyball`,
+  `/three-fronts` and `/at-worlds-end` open on worlds of their own, made by
+  one `/new` request the shim posts before anything else, and every other
+  request waited for its answer: a curtain for as long as the engine took,
+  11.3 s for Doctor Strange through 3 Mbit/s. The world such a request
+  makes is as fixed by the build and the seed as the stock one, so
+  `bake_openings.mjs` reads each page's request out of the lane's own
+  `shim.js` (`modeWorld`, between its markers), asks the engine for it, and
+  bakes one world a request (about 100 KB for a played page, whose seat sees
+  little of the map at turn 1; `OPENING_BANK.modes`). A page whose link
+  names nothing of its own posts exactly that request, draws the baked
+  world, and sends its other requests on without waiting: the engine hears
+  them in the order they were posted, the world first. The page is then as
+  it would be with an engine that has not answered yet: the map, the tables
+  and the note of the download are up, and a played page keeps its controls
+  shut until the engine says whose turn it is. No turns are recorded for
+  these: most are played by the visitor, and Three Fronts writes to the
+  engine as it watches. The engine's own answer for the opening is held
+  against the world that was drawn (`window.__civvisBeta.opening`: the same
+  seed, turn and seat on a visit, the whole answer with `?played=check`),
+  and `verify.py` opens one such page with the engine held back and fails
+  the build if they differ. A link that names its own players, map or seed
+  has a world no build baked and waits for the engine, as before.
 - **Live time starts when the world is being played.** A baked world is a
   picture until a turn is played on it. The stopwatch ran from the picture,
   and had counted 7.0 s on a 3 Mbit/s line before the first turn. The shim
@@ -418,10 +463,9 @@ holds no engine of the site at all: 3.3 MB of brotli is about 9 s at
 3 Mbit/s, during which that first visit watches its world's first turns
 from the recording, at the recording's pace and not the engine's, with a
 progress note. A browser that holds one of the last builds' engines takes
-a difference in its place, about 0.7 s of the same line. The mode pages
-(`/debugger`, `/doctor-strange` and the rest) open on worlds of their own
-making and have no baked opening: they show their curtain until the engine
-is in. Time a start through `beta/slow_line.py`, a rate-limited
+a difference in its place, about 0.7 s of the same line. The simulator's
+other pages draw their world and wait for the engine to play it (below).
+Time a start through `beta/slow_line.py`, a rate-limited
 relay to the real site: a browser's own throttle meters each request after
 the server has sent it, and so shows nothing of the order things are sent
 in. The real line has to be the faster of the two while it runs: on the

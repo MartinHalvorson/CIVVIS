@@ -257,6 +257,90 @@ class EventJournalTailTest(unittest.TestCase):
             self.assertEqual([json.loads(line) for line in lines], [{"turn":8}, {"turn":9}])
             self.assertEqual(offset, path.stat().st_size)
 
+    def test_an_idle_poll_does_not_open_the_journal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events.jsonl"
+            path.write_bytes(b'{"turn":1}\n')
+            lines, offset = civ6_brain.read_event_lines(path, 0)
+            self.assertEqual(lines, ['{"turn":1}\n'])
+            with mock.patch.object(Path, "open", side_effect=AssertionError("opened")):
+                self.assertEqual(civ6_brain.read_event_lines(path, offset), ([], offset))
+            with path.open("ab") as stream:
+                stream.write(b'{"turn":2}\n')
+            lines, offset = civ6_brain.read_event_lines(path, offset)
+            self.assertEqual(lines, ['{"turn":2}\n'], "an append is read on the next poll")
+
+    def test_an_unfinished_line_is_read_again_once_it_grows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events.jsonl"
+            path.write_bytes(b'{"turn":1}\n{"tu')
+            lines, offset = civ6_brain.read_event_lines(path, 0)
+            self.assertEqual((lines, offset), (['{"turn":1}\n'], 11))
+            with mock.patch.object(Path, "open", side_effect=AssertionError("opened")):
+                self.assertEqual(civ6_brain.read_event_lines(path, offset), ([], offset),
+                                 "the same unfinished tail is not decoded again")
+            with path.open("ab") as stream:
+                stream.write(b'rn":2}\n')
+            lines, _ = civ6_brain.read_event_lines(path, offset)
+            self.assertEqual(lines, ['{"turn":2}\n'])
+
+    def test_a_peek_from_an_older_offset_still_reads(self):
+        # `still_needed` re-reads from the loop's offset without consuming.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events.jsonl"
+            path.write_bytes(b'{"turn":1}\n{"turn":2}\n')
+            _, end = civ6_brain.read_event_lines(path, 0)
+            lines, again = civ6_brain.read_event_lines(path, 0)
+            self.assertEqual((lines, again), (['{"turn":1}\n', '{"turn":2}\n'], end))
+
+
+class IdlePollTest(unittest.TestCase):
+    """A quiet journal is read less often; any new line restores the rate."""
+
+    def test_the_wait_grows_with_the_quiet_up_to_a_quarter_second(self):
+        wait = civ6_brain.idle_poll_seconds
+        self.assertEqual(wait(0.01, 0.0), 0.01)
+        self.assertEqual(wait(0.01, 0.99), 0.01, "a second of quiet first")
+        self.assertAlmostEqual(wait(0.01, 1.2), 0.15)
+        self.assertEqual(wait(0.01, 60.0), 0.25)
+        self.assertEqual(wait(0.5, 60.0), 0.5, "never shorter than the asked interval")
+
+    def test_the_loop_backs_off_on_a_quiet_journal_and_returns_on_a_line(self):
+        quiet = [[] for _ in range(120)]
+        pending = [[json.dumps(LOADED) + "\n"]] + quiet + [[json.dumps(LOADED) + "\n"], []]
+        clock = [0.0]
+        slept: list[float] = []
+
+        def scripted(events: Path, offset: int) -> tuple[list[str], int]:
+            if not pending:
+                raise _JournalRead
+            return pending.pop(0), offset + 1
+
+        def nap(seconds: float) -> None:
+            slept.append(seconds)
+            clock[0] += seconds
+
+        # The stub brain leaves orders.sqlite open, which Windows will not delete.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            run_dir = Path(temporary) / "live"
+            run_dir.mkdir()
+            (run_dir / "events.jsonl").touch()
+            argv = ["civ6_brain.py", "--run-dir", str(run_dir), "--mode", "stub",
+                    "--poll-seconds", "0.01"]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(civ6_brain, "read_event_lines", scripted), \
+                    mock.patch.object(civ6_brain.time, "sleep", nap), \
+                    mock.patch.object(civ6_brain.time, "monotonic", lambda: clock[0]), \
+                    mock.patch("sys.stdout", io.StringIO()):
+                try:
+                    civ6_brain.main()
+                except _JournalRead:
+                    pass
+        self.assertEqual(slept[:100], [0.01] * 100, "a second at the asked rate first")
+        self.assertEqual(slept[-3], 0.25, "then four reads a second, no fewer")
+        self.assertEqual(max(slept), 0.25)
+        self.assertEqual(slept[-2:], [0.01, 0.01], "a new line puts the rate back")
+
 
 class FakeProc:
     def __init__(self, lines: list[str]) -> None:

@@ -306,6 +306,35 @@ class PlayTest(unittest.TestCase):
             civ6_play.main(["--rival-mods", "smarter-ai", "--status"])
 
 
+class RecordTest(unittest.TestCase):
+    """The opponent reaches the run's summary and its ledger row."""
+
+    def test_every_summary_carries_the_request_and_the_games_answer(self) -> None:
+        """Both summary builders (`_play`'s and `attached_summary`): the first live T12
+        game, civvis-t12-20261206T030650Z, wrote `rival_mods_active: None` because only
+        the attach summary read the seat's answer."""
+        import ast
+        tree = ast.parse((HERE / "civ6_play.py").read_text())
+        summaries = [
+            {k.value for k in node.keys if isinstance(k, ast.Constant)}
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Dict)
+            and "victories_off" in {k.value for k in node.keys if isinstance(k, ast.Constant)}]
+        self.assertGreaterEqual(len(summaries), 2, "the summary builders moved; find them again")
+        for keys in summaries:
+            self.assertLessEqual({"rival_mods", "rival_mods_active"}, keys)
+
+    def test_a_modded_row_names_its_opponent_and_a_stock_row_is_unchanged(self) -> None:
+        import civ6_ladder
+        stock = {"tag": "civvis-t11-x", "last_turn": 250}
+        modded = {**stock, "tag": "civvis-t12-x", "rival_mods": ["real-strategy"]}
+        for build in (civ6_ladder.entry_from, civ6_ladder.result_entry):
+            with self.subTest(build=build.__name__):
+                self.assertNotIn("rival_mods", build(stock))
+                self.assertNotIn("rival_mods", build({**stock, "rival_mods": []}))
+                self.assertEqual(build(modded)["rival_mods"], ["real-strategy"])
+
+
 class ClimbTest(unittest.TestCase):
     def seat(self, text):
         with tempfile.TemporaryDirectory() as temporary:
