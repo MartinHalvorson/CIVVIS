@@ -128,14 +128,19 @@ impl AdvancedAi {
             })
             .filter(|(_, _, turns)| turns.ceil() < left as f64)
             .collect();
-        let fastest = |list: &[(u32, Item, f64)]| {
-            list.iter()
-                .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
-                .cloned()
-        };
-        // `first-ship-sails-from-open-water`: a city on open water first.
-        let lake_builder = fastest(&builders).map(|(city, _, _)| city);
-        let best = fastest(&self.first_ship_open_water_first(g, builders, |(city, ..)| *city));
+        let fastest =
+            |a: &(u32, Item, f64), b: &(u32, Item, f64)| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0));
+        let original = builders.iter().min_by(|a, b| fastest(a, b)).cloned();
+        // `first-ship-sails-from-open-water`: the fastest city on open water
+        // first, then the original pick if that city cannot start it.
+        let port = self.first_ship_port(
+            g,
+            &builders,
+            original.as_ref().map(|(city, ..)| *city),
+            |(city, ..)| *city,
+            fastest,
+        );
+        let best = port.clone().or_else(|| original.clone());
         if best
             .as_ref()
             .is_some_and(|(_, _, turns)| !Self::age_closer_window(left, *turns))
@@ -145,22 +150,36 @@ impl AdvancedAi {
         if best.is_none() && !Self::age_closer_buys_now(left) {
             return false;
         }
-        if let Some((city, item, turns)) = best {
-            if g.apply(
+        let port_city = port.as_ref().map(|(city, ..)| *city);
+        for (city, item, turns) in port.into_iter().chain(original.clone()) {
+            if !Self::age_closer_window(left, turns) {
+                continue;
+            }
+            match g.apply(
                 pid,
                 &Action::Produce {
                     city,
                     item: item.clone(),
                 },
-            )
-            .is_ok()
-            {
-                self.journal_first_ship_off_the_lake(g, city, lake_builder);
-                think!(self.journal(), Military, Decision,
-                    "{} builds the first ship to close the Age", g.cities[&city].name;
-                    "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age, \
-                     the first ship is worth 2; {turns:.0} turns against {left} left in the era");
-                return true;
+            ) {
+                Ok(_) => {
+                    if port_city == Some(city) {
+                        self.journal_first_ship_off_the_lake(
+                            g,
+                            city,
+                            original.as_ref().map(|(lake, ..)| *lake),
+                        );
+                    }
+                    think!(self.journal(), Military, Decision,
+                        "{} builds the first ship to close the Age", g.cities[&city].name;
+                        "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age, \
+                         the first ship is worth 2; {turns:.0} turns against {left} left in the era");
+                    return true;
+                }
+                Err(err) if port_city == Some(city) => {
+                    self.journal_first_ship_port_refused(g, city, &err.to_string());
+                }
+                Err(_) => {}
             }
         }
         let floor = self.purchase_upkeep_floor(g, pid, 0.0);
@@ -180,35 +199,48 @@ impl AdvancedAi {
             })
             .filter(|(_, _, price)| *price <= budget + 1e-9)
             .collect();
-        let cheapest = |list: &[(u32, Name, f64)]| {
-            list.iter()
-                .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
-                .copied()
-        };
-        let lake_buyer = cheapest(&buyable).map(|(city, _, _)| city);
-        let bought = cheapest(&self.first_ship_open_water_first(g, buyable, |(city, ..)| *city));
-        let Some((city, unit, price)) = bought else {
-            return false;
-        };
-        if g.apply(
-            pid,
-            &Action::Buy {
-                city,
-                unit,
-                formation: 0,
-                currency: "gold".into(),
-            },
-        )
-        .is_err()
-        {
-            return false;
+        let cheapest =
+            |a: &(u32, Name, f64), b: &(u32, Name, f64)| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0));
+        let original = buyable.iter().min_by(|a, b| cheapest(a, b)).copied();
+        let port = self.first_ship_port(
+            g,
+            &buyable,
+            original.map(|(city, ..)| city),
+            |(city, ..)| *city,
+            cheapest,
+        );
+        let port_city = port.map(|(city, ..)| city);
+        for (city, unit, price) in port.into_iter().chain(original) {
+            match g.apply(
+                pid,
+                &Action::Buy {
+                    city,
+                    unit,
+                    formation: 0,
+                    currency: "gold".into(),
+                },
+            ) {
+                Ok(_) => {
+                    if port_city == Some(city) {
+                        self.journal_first_ship_off_the_lake(
+                            g,
+                            city,
+                            original.map(|(lake, ..)| lake),
+                        );
+                    }
+                    think!(self.journal(), Military, Decision,
+                        "{} buys the first ship to close the Age", g.cities[&city].name;
+                        "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age with \
+                         {left} turns left; {price:.0} Gold, {floor:.0} kept");
+                    return true;
+                }
+                Err(err) if port_city == Some(city) => {
+                    self.journal_first_ship_port_refused(g, city, &err.to_string());
+                }
+                Err(_) => {}
+            }
         }
-        self.journal_first_ship_off_the_lake(g, city, lake_buyer);
-        think!(self.journal(), Military, Decision,
-            "{} buys the first ship to close the Age", g.cities[&city].name;
-            "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age with \
-             {left} turns left; {price:.0} Gold, {floor:.0} kept");
-        true
+        false
     }
 }
 

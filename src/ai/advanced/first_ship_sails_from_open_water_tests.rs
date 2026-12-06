@@ -12,14 +12,15 @@ fn first_ship_sails_from_open_water_is_opt_in() {
     });
 }
 
-/// An all-grassland board with Sailing known and two of our cities: the
+/// An all-grassland board (a second, idle major) with Sailing known and two
+/// of our cities: the
 /// lake city (founded first, so the lower id) whose only water is one lake
 /// tile, and the port with one coast tile. The lake city produces
 /// `lake_production` a turn, the port `port_production`; the seat is two
 /// Era Score short of a Normal Age of 8 and the era closes one turn after the
 /// port's Galley would be done. Returns the game, the lake city and the port.
 fn two_waters(lake_production: f64, port_production: f64) -> (Game, u32, u32) {
-    let mut g = Game::new_full(1, 24, 18, 39_980_001, 250, 0, false);
+    let mut g = Game::new_full(2, 24, 18, 39_980_001, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
@@ -156,4 +157,20 @@ fn a_port_already_chosen_is_left_alone() {
         assert!(heads_a_ship(&g, port), "gene {gene}");
         assert!(!heads_a_ship(&g, lake), "gene {gene}");
     }
+}
+
+/// The host refuses the port (live `civvis-t11-20261205T185601Z` t68:
+/// Calakmul "no space to place unit"): the original pick follows, so the Age
+/// still gets its ship.
+#[test]
+fn a_refused_port_falls_back_to_the_original_pick() {
+    let (mut g, lake, port) = two_waters(1.0, 1.0);
+    g.world_era_countdown_end = Some(g.turn + 1);
+    g.players[0].gold = 2_000.0;
+    g.spawn_test_unit("galley", 1, (17, 6));
+    // Meeting its owner books Moments; the seat is still two short.
+    g.players[0].era_score = 6;
+    assert!(seat(true).claim_first_ship_for_the_age(&mut g, 0));
+    assert_eq!(ships_of(&g, lake), 1, "the lake city buys it");
+    assert_eq!(ships_of(&g, port), 0, "the port's water is taken");
 }
