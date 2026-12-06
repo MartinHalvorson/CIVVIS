@@ -1107,7 +1107,14 @@ impl AdvancedAi {
             } else {
                 forced_goal
                     .and_then(|goal| {
-                        self.congress_cartography_beeline_step(g, pid, &available, goal)
+                        self.congress_cartography_beeline_step(
+                            g,
+                            pid,
+                            plan.strategy,
+                            &available,
+                            goal,
+                            goal_pick,
+                        )
                     })
                     .or(goal_pick)
             };

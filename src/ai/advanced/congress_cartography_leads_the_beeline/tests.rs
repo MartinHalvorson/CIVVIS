@@ -68,8 +68,20 @@ fn names(list: &[&str]) -> Vec<Name> {
     list.iter().map(|name| Name::new(name)).collect()
 }
 
-/// See the module: on a goal Cartography leads to, the cheapest step on the
-/// way to Cartography; on any other goal, and with either gene off, nothing.
+fn step(ai: &AdvancedAi, game: &Game, available: &[Name], goal: &str, pick: &str) -> Option<Name> {
+    ai.congress_cartography_beeline_step(
+        game,
+        0,
+        GrandStrategy::Science,
+        available,
+        goal,
+        Some(Name::new(pick)),
+    )
+}
+
+/// See the module: on a goal Cartography leads to, a pick off Cartography's
+/// branch gives way to the cheapest step on it; a pick on the branch, any
+/// other goal, and either gene off change nothing.
 #[test]
 fn the_rocketry_beeline_takes_the_cartography_branch_first() {
     let mut game = coast();
@@ -82,40 +94,76 @@ fn the_rocketry_beeline_takes_the_cartography_branch_first() {
     // to Cartography; Astrology leads to neither.
     let available = names(&["apprenticeship", "currency", "astrology", "education"]);
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(&on, &game, &available, "rocketry", "apprenticeship"),
         Some(Name::new("currency"))
     );
-    // Cartography itself, once it is the only step on its way.
+    // Cartography itself, once it is the only step on its way (034511Z t128).
     let last = names(&["education", "cartography", "apprenticeship"]);
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &last, "rocketry"),
+        step(&on, &game, &last, "rocketry", "education"),
         Some(Name::new("cartography"))
+    );
+    // A pick already on the way to Cartography stands.
+    let branch = names(&["shipbuilding", "mathematics", "education"]);
+    assert_eq!(step(&on, &game, &branch, "rocketry", "shipbuilding"), None);
+    // With goals ordered by value, the best step on the branch.
+    let mut by_value = seat(true, true);
+    by_value.enable_beeline_orders_by_value();
+    let pick = step(&by_value, &game, &branch, "rocketry", "education")
+        .expect("a step on Cartography's branch");
+    assert!(
+        by_value.tech_leads_to(&game, pick.as_str(), "cartography"),
+        "{pick:?}"
     );
     // A goal Cartography does not lead to: the goal's own pick stands.
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &available, "machinery"),
+        step(&on, &game, &available, "machinery", "apprenticeship"),
         None
     );
     // No step on the way to Cartography is available: nothing.
     let none = names(&["apprenticeship", "astrology"]);
-    assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &none, "rocketry"),
-        None
-    );
+    assert_eq!(step(&on, &game, &none, "rocketry", "apprenticeship"), None);
     // Either gene off: nothing.
     assert_eq!(
-        seat(true, false).congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(
+            &seat(true, false),
+            &game,
+            &available,
+            "rocketry",
+            "apprenticeship"
+        ),
         None
     );
     assert_eq!(
-        seat(false, true).congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(
+            &seat(false, true),
+            &game,
+            &available,
+            "rocketry",
+            "apprenticeship"
+        ),
         None
+    );
+
+    // A pick the Statue's road credits stands.
+    let mut statue = seat(true, true);
+    statue.enable_diplo_seat_statue_harbor();
+    statue.enable_science_seat_builds_the_statue();
+    statue.enable_statue_road_takes_celestial_navigation();
+    assert!(statue.statue_road_research_value(&game, 0, "astrology") > 0.0);
+    assert_eq!(
+        step(&statue, &game, &available, "rocketry", "astrology"),
+        None
+    );
+    assert_eq!(
+        step(&statue, &game, &available, "rocketry", "apprenticeship"),
+        Some(Name::new("currency"))
     );
 
     // Before the research turn: nothing.
     game.turn -= 1;
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(&on, &game, &available, "rocketry", "apprenticeship"),
         None
     );
     game.turn += 1;
@@ -123,7 +171,7 @@ fn the_rocketry_beeline_takes_the_cartography_branch_first() {
     // The Diplomatic victory off: nothing.
     game.victory_conditions.diplomatic = false;
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(&on, &game, &available, "rocketry", "apprenticeship"),
         None
     );
     game.victory_conditions.diplomatic = true;
@@ -131,7 +179,7 @@ fn the_rocketry_beeline_takes_the_cartography_branch_first() {
     // Cartography known: nothing left to lead.
     game.players[0].techs.insert(Name::new("cartography"));
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(&on, &game, &available, "rocketry", "apprenticeship"),
         None
     );
     game.players[0].techs.remove(&Name::new("cartography"));
@@ -140,7 +188,7 @@ fn the_rocketry_beeline_takes_the_cartography_branch_first() {
     game.players[0].met.insert(1);
     game.players[1].met.insert(0);
     assert_eq!(
-        on.congress_cartography_beeline_step(&game, 0, &available, "rocketry"),
+        step(&on, &game, &available, "rocketry", "apprenticeship"),
         None
     );
 }
