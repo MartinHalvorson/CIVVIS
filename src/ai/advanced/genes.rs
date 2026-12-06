@@ -5721,6 +5721,15 @@ pub const GENES: &[Gene] = &[
     // unmet winner. Three times the credit while a living major is unmet.
     // Opt-in; see `advanced/congress_cartography_outranks_the_plan.rs`.
     Gene { tag: "congress-cartography-outranks-the-plan", field: "congress_cartography_outranks_the_plan", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_cartography_outranks_the_plan, disable: AdvancedAi::disable_congress_cartography_outranks_the_plan },
+    // `congress-cartography-leads-the-beeline`: a research goal reads the
+    // Cartography credits only among its own steps (and not at all without
+    // `beeline-orders-by-value`), and the credit stands down while the
+    // Statue's road credits Celestial Navigation, which a Rocketry goal never
+    // leads to. While the Congress seat's charting credit is due and
+    // Cartography leads to the goal, a goal pick off Cartography's branch
+    // gives way to one on it: the same research to the goal, Cartography
+    // sooner. Opt-in; see `advanced/congress_cartography_leads_the_beeline.rs`.
+    Gene { tag: "congress-cartography-leads-the-beeline", field: "congress_cartography_leads_the_beeline", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_cartography_leads_the_beeline, disable: AdvancedAi::disable_congress_cartography_leads_the_beeline },
     // `domination-target-gets-its-breaker`: the Domination lane owns a Ram,
     // Tower or gun matched to its target's walls before it declares, and
     // keeps one with every siege. Opt-in; see
