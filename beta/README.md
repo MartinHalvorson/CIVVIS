@@ -405,9 +405,12 @@ to 2s before the sim starts"):
   download so the last is shown about as the engine comes level with it
   (`playedAhead`: 50 to 1200 ms a turn, so thirty-two turns last an engine
   that takes up to 38 s, a line of 0.7 Mbit/s; a turn every 0.4 s through a
-  download of 9 s; a turn is held at most twice as long as the one before
-  it, because a download's first report says it is forty seconds away and
-  held the turn after the first move 1.2 s). The recording is asked for
+  download of 9 s; a turn is held at most a quarter longer than the one
+  before it, because what a download says of its rate over a second is not
+  its rate: its first report says it is forty seconds away, and a dropped
+  packet holds back what was sent after it for a second or two, in which a
+  hold let double went 0.5, 1.0, 1.2 s in a world playing a turn every
+  0.3 s). The recording is asked for
   with the world, at low priority and before the engine's thread is asked
   for anything: a server sends what it was asked for first, and asked for
   once the world had arrived the recording came behind an engine already on
@@ -417,7 +420,21 @@ to 2s before the sim starts"):
   world over HTTP/2, and over HTTP/3 the first move at 3.2 s on average
   where it was 3.7 s. (Chrome reaches the site over HTTP/3, which
   `slow_line.py` does not carry; a slow line for it has to pass UDP, and
-  one visit over it is less like the next than over HTTP/2.) The
+  one visit over it is less like the next than over HTTP/2.) And the
+  engine is asked for once the recording's bytes are in, because asked for
+  first is not sent first on every line: over HTTP/3 two requests of one
+  priority are sent a piece of each in turn, so the recording had half the
+  line and megabytes of engine the other half, and the engine's bytes
+  stood in the line's queue ahead of the first frame's files too. Until
+  then the engine's thread is asked nothing, which is what begins its
+  download, and what the page asks of it is kept in order. Over HTTP/3 at
+  3 Mbit/s, thirteen visits each way: first move at 2.6 s on average where
+  it was 3.3 s (2.3 to 3.3 s where it was 2.8 to 4.0 s), the world at
+  2.3 s where it was 2.7 s, the engine in when it was (the line is as full
+  either way); over HTTP/2 nothing changes; on a fast line the engine is
+  asked for a tenth of a second later. The wait ends without the recording
+  if it fails, if the world's own file fails, 4 s after the world's file
+  is in, and 12 s into the visit. The
   engine is still asked every request in the same
   order. When it arrives it plays those turns again, which takes it about a
   second, and the first request it answers before the recording does is

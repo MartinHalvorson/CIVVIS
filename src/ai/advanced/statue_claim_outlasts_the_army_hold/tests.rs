@@ -116,17 +116,32 @@ fn the_wonder_claim_runs_through_the_outgrown_army_hold() {
 }
 
 /// The gate itself: no hold, always; a hold, only the outgrown-army one with
-/// the gene on.
+/// the gene on, the Diplomatic victory on and a seat a Statue claim serves.
 #[test]
 fn only_the_outgrown_army_hold_is_passed() {
+    let (game, _, _) = board();
+    assert!(game.victory_conditions.diplomatic, "fixture: Diplomatic on");
     let off = seat(false);
     let on = seat(true);
     for ai in [&off, &on] {
-        assert!(ai.statue_claims_run(false, false));
+        assert!(ai.statue_claims_run(&game, false, false));
     }
-    assert!(!off.statue_claims_run(true, true));
-    assert!(on.statue_claims_run(true, true));
+    assert!(!off.statue_claims_run(&game, true, true));
+    assert!(on.statue_claims_run(&game, true, true));
     // A threatening war's hold (not the outgrown one) holds them either way.
-    assert!(!off.statue_claims_run(true, false));
-    assert!(!on.statue_claims_run(true, false));
+    assert!(!off.statue_claims_run(&game, true, false));
+    assert!(!on.statue_claims_run(&game, true, false));
+
+    // Diplomatic victory off: held, as with the gene off.
+    let mut no_diplo = game.clone();
+    no_diplo.victory_conditions.diplomatic = false;
+    assert!(!on.statue_claims_run(&no_diplo, true, true));
+    assert!(on.statue_claims_run(&no_diplo, false, false));
+
+    // A seat neither Statue claim serves (a Domination seat): held.
+    let mut conquest = AdvancedAi::targeting(VictoryTarget::Domination);
+    conquest.enable_diplo_seat_wonder_claim();
+    conquest.enable_outgrown_army_holds_the_claims();
+    conquest.enable_statue_claim_outlasts_the_army_hold();
+    assert!(!conquest.statue_claims_run(&game, true, true));
 }

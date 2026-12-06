@@ -29,10 +29,21 @@ window.workerBodies = [];
 // Every file the page asks the network for, with the priority it names, and
 // every request put to an engine's thread, in the order they were made.
 window.askedInOrder = [];
+// `?hold=END` keeps a file whose name ends so from arriving until the test
+// calls `releaseFiles()`, as a slow line would, and `?lose=END` fails the
+// request for it.
+window.heldFiles = [];
+window.releaseFiles = () => window.heldFiles.splice(0).forEach((send) => send());
 const harnessFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const name = String(input instanceof Request ? input.url : input).split("?")[0].split("/").pop();
   window.askedInOrder.push(`file ${name}${init && init.priority ? " " + init.priority : ""}`);
+  const named = (how) => {
+    const end = new URL(location.href).searchParams.get(how);
+    return !!end && name.endsWith(end);
+  };
+  if (named("lose")) return Promise.reject(new TypeError(`${name} was lost`));
+  if (named("hold")) return new Promise((send) => window.heldFiles.push(() => send(harnessFetch(input, init))));
   return harnessFetch(input, init);
 };
 window.betweenGameCountdownMs = 10000;
@@ -598,6 +609,9 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
 
 RECORDED_SEED = 434343
 RECORDED_TURNS = 4
+#: Frames in the longer recording (`turns-long.html`): enough of them for a
+#: hold that grows a quarter at a time to reach the slowest pace.
+RECORDED_LONG = 9
 
 
 def recorded_frame(turn: int) -> dict:
@@ -619,7 +633,7 @@ def stage_recorded_turns(stage: pathlib.Path) -> None:
     one after as what changed), and an engine that plays that same world.
     `turns-wrong.html` is the same with a recording that is not that engine's:
     the same frames by number, each after the first with something in it the
-    engine does not say."""
+    engine does not say. `turns-long.html` is the first with more frames."""
     shim = (stage / "shim.js").read_text(encoding="utf-8")
     placeholder = "const OPENING_BANK = null;"
     assert shim.count(placeholder) == 1, "shim.js lost the bank placeholder bake_openings.mjs fills"
@@ -632,12 +646,14 @@ def stage_recorded_turns(stage: pathlib.Path) -> None:
         "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
     harness = HARNESS.replace("seed: 11,", f"seed: {RECORDED_SEED},").replace("have=11:", f"have={RECORDED_SEED}:")
     assert harness.count(str(RECORDED_SEED)) == 2, "the harness no longer names its world's seed where this reads it"
-    for name, wrong in (("turns", False), ("turns-wrong", True)):
+    for at, (name, wrong, count) in enumerate((
+            ("turns", False, RECORDED_TURNS), ("turns-wrong", True, RECORDED_TURNS),
+            ("turns-long", False, RECORDED_LONG))):
         # The bank's seed is the address of its files. The world in them,
-        # and the harness engine's, is the same in both stagings.
-        seed_file = RECORDED_SEED if not wrong else RECORDED_SEED + 1
+        # and the harness engine's, is the same in every staging.
+        seed_file = RECORDED_SEED + at
         frames = []
-        for turn in range(1, RECORDED_TURNS + 1):
+        for turn in range(1, count + 1):
             frame = recorded_frame(turn)
             entry = {"have": frame["asked"].split("have=")[1].split("&")[0],
                      "think": frame["asked"].split("think=")[1]}
@@ -668,12 +684,15 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
     arrives, and the first it answers before the recording is where it takes
     over. A pause ends the recording, and so does a request it did not hold."""
 
-    def open_page(name: str, visit: str) -> None:
+    def open_page(name: str, visit: str, more: str = "", world: bool = True) -> None:
+        """A first visit to the staging `name`, its engine not yet in, and
+        (`world`) the page handed its world from the bank. `more` is more of
+        the address: what the harness is to do with a file (`hold`, `lose`)."""
         dev.evaluate(
             "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
             ".forEach((key) => localStorage.removeItem(key)), true")
         dev.call("Page.navigate", {
-            "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&played=check&visit={visit}"})
+            "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&played=check&visit={visit}{more}"})
         deadline = time.time() + 15
         while time.time() < deadline:
             try:
@@ -685,6 +704,8 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
         dev.evaluate(
             "window.engineReadySeen = [], addEventListener('civvis-engine-ready', "
             "() => engineReadySeen.push(window.CIVVIS_ENGINE_AWAITED)), true")
+        if not world:
+            return
         opening = dev.evaluate("fetch('/state?painted=&viewer=watch&think=0&planet=1').then(r => r.json())")
         assert opening.get("turn") == 1 and opening.get("seed") == RECORDED_SEED, opening
 
@@ -710,15 +731,22 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
     # before the engine's thread was asked for anything, which is when the
     # engine's download begins. A server sends what it was asked for first,
     # and megabytes of engine asked for ahead of the recording are ahead of
-    # the first move. It is asked for once.
+    # the first move. It is asked for once. (The engine's thread is asked
+    # once the recording's bytes are in, which is a moment after the page
+    # has its world.)
+    deadline = time.time() + 5
+    while time.time() < deadline and not dev.evaluate("window.workerCalls.length"):
+        time.sleep(0.05)
     order = dev.evaluate("window.askedInOrder")
     world_at = order.index(f"file {RECORDED_SEED}.json.gz high")
     recording_at = order.index(f"file {RECORDED_SEED}.turns.json.gz low")
-    engine_at = next(at for at, what in enumerate(order) if what.startswith("engine "))
+    engine_at = next((at for at, what in enumerate(order) if what.startswith("engine ")), None)
+    assert engine_at is not None, f"the recording is in and the engine is not asked for: {order}"
     assert world_at < recording_at < engine_at, order
     began = time.time()
     first = next_frame(1)
     assert first and first["turn"] == 2 and first["asked"] == f"/state?have={RECORDED_SEED}:1:0:0&think=0", first
+    asked_by_the_first_move = dev.evaluate("window.workerCalls")
     # The world is being played, from here: the stopwatch is let go once.
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
     assert dev.evaluate("window.engineReadySeen") == [False]
@@ -753,6 +781,56 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
     assert dev.evaluate("window.engineReadySeen") == [False]
     order = dev.evaluate("window.askedInOrder")
     assert [what for what in order if ".turns.json.gz" in what] == [f"file {RECORDED_SEED}.turns.json.gz low"], order
+
+    # --- the engine is asked for once the recording is in. Its thread is
+    # asked nothing before, which is what begins its download: megabytes
+    # asked for while the recording is on the line are sent along with it,
+    # a piece of each in turn over HTTP/3, and the first move waits for half
+    # of what the line can carry. What the page asked meanwhile is put to the
+    # thread then, in the order it was asked.
+    calls = lambda: dev.evaluate("window.workerCalls")
+
+    def asked_within(seconds: float) -> list:
+        """What the engine's thread has been asked, once it has been asked
+        anything or `seconds` have gone by."""
+        deadline = time.time() + seconds
+        while time.time() < deadline and not calls():
+            time.sleep(0.05)
+        return calls()
+
+    open_page("turns", "held", more="&hold=.turns.json.gz")
+    assert dev.evaluate("window.workers.length") == 1
+    assert asked_within(0.5) == [], f"the engine was asked for ahead of the recording: {calls()}"
+    dev.evaluate("window.releaseFiles(), true")
+    assert next_frame(1)["turn"] == 2
+    held = calls()
+    same = min(len(held), len(asked_by_the_first_move))
+    assert same >= 3 and held[:same] == asked_by_the_first_move[:same], (held, asked_by_the_first_move)
+    dev.evaluate("window.releaseRuntime(), true")
+
+    # A recording that is not coming is not waited for: one that failed, and
+    # one whose world's own file failed, which leaves the engine the world to
+    # make.
+    open_page("turns", "lost", more="&lose=.turns.json.gz")
+    assert asked_within(3)[:1] == ["/runtime"], calls()
+    dev.evaluate("window.releaseRuntime(), true")
+    open_page("turns", "worldless", more=f"&hold=.turns.json.gz&lose={RECORDED_SEED}.json.gz", world=False)
+    assert asked_within(3)[:1] == ["/runtime"], calls()
+    dev.evaluate("window.releaseRuntime(), true")
+
+    # And a recording that is slow to come is waited for only so long after
+    # its world's file is in: the engine is asked for then, and the
+    # recording still plays the turns it has when it arrives ahead of it.
+    shim = (pathlib.Path(__file__).resolve().parent / "shim.js").read_text(encoding="utf-8")
+    waits = int(re.search(r"const ENGINE_WAITS_MS = (\d+);", shim).group(1)) / 1000
+    opened = time.time()
+    open_page("turns", "late", more="&hold=.turns.json.gz")
+    assert asked_within(waits + 3)[:1] == ["/runtime"], f"{time.time() - opened:.1f} s in the engine is not asked for"
+    took = time.time() - opened
+    assert took >= waits - 0.2, f"the engine was asked for {took:.1f} s in, its recording still to come"
+    dev.evaluate("window.releaseFiles(), true")
+    assert next_frame(1)["turn"] == 2
+    dev.evaluate("window.releaseRuntime(), true")
 
     # --- the engine arriving in the middle of it
     open_page("turns", "overtaken")
@@ -797,24 +875,26 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
             time.sleep(0.05)
         return held
 
-    open_page("turns", "slow")
-    # 200 KB a second of a 7 MB engine is 36 s to come, more than the three
-    # frames left can cover: they are held the slowest pace there is, which
-    # the hold reaches by doubling from what a download that has said nothing
-    # is given. One report of a slow line, such as the first of any download,
-    # costs half a second and not the whole of the slowest pace.
+    open_page("turns-long", "slow")
+    # 200 KB a second of a 7 MB engine is 36 s to come, more than the frames
+    # left can cover: they are held the slowest pace there is, which the
+    # hold reaches a quarter at a time from what a download that has said
+    # nothing is given. One report of a slow line, such as the first of any
+    # download, or a second in which a dropped packet held back what came
+    # after it, costs a sixteenth of a second and not a second.
     arriving(100_000, 200_000)
     assert next_frame(1)["turn"] == 2
-    assert every(500) == 500, every(500)
+    assert every(313) == 313, every(313)
     began = time.time()
     assert next_frame(2)["turn"] == 3
     took = time.time() - began
-    assert 0.4 <= took < 0.95, f"a frame held for 0.5 s was handed over after {took:.2f} s"
-    assert every(1000) == 1000, every(1000)
-    assert next_frame(3)["turn"] == 4
-    assert every(1200) == 1200, every(1200)
-    began = time.time()
-    assert next_frame(4)["turn"] == 5
+    assert 0.25 <= took < 0.7, f"a frame held for 0.31 s was handed over after {took:.2f} s"
+    climb = (391, 488, 610, 763, 954, 1192, 1200)
+    assert len(climb) == RECORDED_LONG - 2
+    for turn, held in enumerate(climb, start=3):
+        assert every(held) == held, (turn, every(held))
+        began = time.time()
+        assert next_frame(turn)["turn"] == turn + 1
     took = time.time() - began
     assert took >= 0.9, f"a frame held for 1.2 s was handed over after {took:.2f} s"
     dev.evaluate("window.releaseRuntime(), true")
@@ -824,18 +904,18 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
     # the engine takes to play four turns again that is 170 ms for each of
     # the three frames left. Three seconds later with nothing more arrived,
     # the same 4 MB took 3.5 s: 2450 ms to come, and the two frames left
-    # want the slowest pace, which they are given by doubling: 500 ms, then
-    # 1000. At the rate of the last report they would have been held 255 ms
-    # and run out with the engine two seconds away.
+    # want the slowest pace, which they are given a quarter at a time: 313 ms,
+    # then 391. At the rate of the last report they would have been held
+    # 255 ms.
     open_page("turns", "quiet")
     arriving(540_032, 4_540_032)
     assert next_frame(1)["turn"] == 2
     assert every(170) == 170, every(170)
     dev.evaluate("window.fakeNow = 4500, true")
     assert next_frame(2)["turn"] == 3
-    assert every(500) == 500, f"three quiet seconds on, the next frame is held {every(500)} ms"
+    assert every(313) == 313, f"three quiet seconds on, the next frame is held {every(313)} ms"
     assert next_frame(3)["turn"] == 4
-    assert every(1000) == 1000, f"and the one after it {every(1000)} ms"
+    assert every(391) == 391, f"and the one after it {every(391)} ms"
     dev.evaluate("window.releaseRuntime(), true")
     build.write_text(manifest, encoding="utf-8")
 

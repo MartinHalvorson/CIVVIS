@@ -32,18 +32,29 @@
 //! and the deterrent still trains in the other cities. A war that threatens a
 //! home city (`threatened-war-holds-the-claims`) holds them as before. Off,
 //! nothing changes.
+//!
+//! It acts (and journals) only in a game with the Diplomatic victory on, for a
+//! seat one of the two claims serves (`diplo-seat-statue-harbor`'s seat or
+//! `diplo-seat-wonder-claim`'s). Elsewhere both claims are no-ops anyway; the
+//! first live carrier, civvis-t12-20261206T111016Z (a conquest-and-score
+//! duel), journalled the line on every held pass from t64.
 
 use super::*;
 
 impl AdvancedAi {
     /// Whether the Statue's claims run this pass: always without a hold; under
-    /// the claims' hold only when the gene is on and that hold is the
-    /// outgrown-army one (`outgrown`). See the module.
-    pub(super) fn statue_claims_run(&self, war_holds: bool, outgrown: bool) -> bool {
+    /// the claims' hold only when the gene is on, that hold is the
+    /// outgrown-army one (`outgrown`), the Diplomatic victory is on and one of
+    /// the two claims serves this seat. See the module.
+    pub(super) fn statue_claims_run(&self, g: &Game, war_holds: bool, outgrown: bool) -> bool {
         if !war_holds {
             return true;
         }
-        if !(self.statue_claim_outlasts_the_army_hold && outgrown) {
+        if !(self.statue_claim_outlasts_the_army_hold
+            && outgrown
+            && g.victory_conditions.diplomatic
+            && (self.statue_harbor_seat(g) || self.diplo_wonder_claim_on(g)))
+        {
             return false;
         }
         think!(self.journal(), Cities, Detail,
