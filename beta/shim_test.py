@@ -269,6 +269,36 @@ def check_read_ahead(dev) -> None:
     # Nothing is read ahead while the world is held.
     settle(4)
 
+    # And the page's request for the turn after a held one is itself held, as
+    # a socket server holds it: for a second, or until the engine is asked for
+    # something that could change the answer, whichever is first. It was
+    # answered every 150 ms and the page drew the same turn again each time.
+    # (The stage's `performance.now` is a stand-in, so the wall clock times
+    # it; `have=held` names no frame, so the counts above and below stand.)
+    waiting = "/state?painted=3&viewer=watch&have=held&think=10"
+    waited = dev.evaluate(
+        "(async () => { const from = Date.now();"
+        f" await fetch({waiting!r}).then(r => r.json()); return Date.now() - from; }})()"
+    )
+    assert waited >= 900, waited
+    # A heartbeat that restates the pause is not kept (`keepsReadAhead`), and
+    # lets the held request go, as the resume does and by the same line. Told
+    # by the order the engine is asked in, not by the clock: 400 ms on, the
+    # engine has not been asked for the held turn (at 150 ms it had been), and
+    # it is asked for it after the heartbeat that let it go.
+    let_go = dev.evaluate(
+        "(async () => { const before = window.workerCalls.length;"
+        f" const held = fetch({waiting!r}).then(r => r.json());"
+        " await new Promise(done => setTimeout(done, 400));"
+        " const early = window.workerCalls.slice(before);"
+        " await fetch('/spectator-status', {method:'POST', body:JSON.stringify({paused:true})});"
+        " const answer = await held;"
+        " return {early, asked: window.workerCalls.slice(before), paused: answer.paused}; })()"
+    )
+    assert let_go["early"] == [] and let_go["paused"] is True, let_go
+    assert let_go["asked"] == ["/spectator-status", waiting], let_go
+    settle(4)
+
     # Resumed, the page asks for the next frame and the read-ahead resumes.
     post("/pace", "{paused:false}")
     resumed = read("/state?painted=4&viewer=watch&have=11:4:0:3&think=15")
@@ -1124,8 +1154,11 @@ def main() -> int:
                     f"http://127.0.0.1:{debug_port}/json", timeout=2
                 )
             )
+            # The stage's own page: a browser may list another beside it (Edge
+            # opens a sign-in page of its own in a fresh profile).
             current_url = next(
-                (page.get("url", "") for page in pages if page.get("type") == "page"),
+                (page.get("url", "") for page in pages if page.get("type") == "page"
+                 and page.get("url", "").startswith(f"http://127.0.0.1:{port}/")),
                 "",
             )
             if "build=fresh" in current_url:

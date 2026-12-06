@@ -428,6 +428,25 @@ in. The real line has to be the faster of the two while it runs: on the
 afternoon of these numbers it fell to 0.3 Mbit/s for minutes at a time, and
 a run it slowed during is a run of the real line.
 
+**A slow computer gets a lean page.** The viewer leaves out what a slow
+graphics processor pays for on every frame and a reader barely sees: the
+blur behind each panel and the grain over the window (`html.lean-fx` in
+`web/index.html`), and on such a page the minimap follows a turning world
+once a second instead of four times and a unit's flag is stamped from a
+picture of it instead of drawn in four parts. The page's head script decides before
+anything is drawn (a computer that reports 4 GB of memory or less, a system
+that asks for less transparency, or a visit within a week of this browser
+measuring the page as slow), and `web/assets/app_setup.js` measures: two
+3 s stretches running with a median frame slower than 40 a second. `?fx=full`
+keeps the full page on any computer and `?fx=lean` gives the lean one;
+Display Settings, Performance options, says which it is and why. On the
+4 GB laptop it was measured on (2026-12-05) the exhibition went from 6-10
+frames a second to 16-21, and its first world from 12-15 s to under 8:
+`docs/VIEWER_SMOOTHNESS.md`, "A slow computer". The home page keeps to the
+same kind of computer in its own way: a video tile that leaves the screen
+takes its picture back (`landing.html`). Tests: `beta/lean_page_test.py`,
+`beta/home_videos_test.py`.
+
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that
 world instead of the stock exhibition, and every world after it stays on

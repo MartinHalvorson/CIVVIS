@@ -65,6 +65,12 @@ CHROME_CANDIDATES = [
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    # Edge is the same browser underneath and is on every Windows machine,
+    # which Chrome is not: a laptop that has only Edge runs these checks too
+    # (2026-12-05, the Windows on ARM laptop the lean page was measured on).
+    # After every Chrome, so a machine that has both is checked as before.
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
 
 
