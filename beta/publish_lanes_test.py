@@ -278,7 +278,12 @@ class Lanes(unittest.TestCase):
         (beta / "_worker.js").write_text(f"// shell of {revision}\n", encoding="utf-8")
         (beta / "404.html").write_text(f"<!-- shell of {revision} -->\n", encoding="utf-8")
         # What a lane is.
-        (beta / "shim.js").write_text(SHIM.format(revision=revision), encoding="utf-8")
+        # Main's shim can make a build's engine out of the one a browser
+        # holds (`ENGINE_DELTAS`, beta/engine_delta.mjs); a revision promoted
+        # before that cannot.
+        (beta / "shim.js").write_text(
+            SHIM.format(revision=revision) + ("const ENGINE_DELTAS = null;\n" if revision == "main" else ""),
+            encoding="utf-8")
         (beta / "worker.js").write_text(f"// worker of {revision}\n", encoding="utf-8")
         addresses, home = addresses or {}, home or {}
         (web / "index.html").write_text(
@@ -519,6 +524,23 @@ class Lanes(unittest.TestCase):
                 self.assertIn(f"of {revision}", text, relative)
                 self.assertNotIn(f"of {other}", text, relative)
 
+    def test_only_a_lane_that_cannot_patch_its_engine_has_the_page_ask_for_it(self):
+        # The page asking for the whole engine is what a visit that makes
+        # the engine from the one its browser holds must not do, so a lane
+        # whose shim can do that has no such request; a revision from before
+        # keeps the one it was published with, at low priority.
+        preload = ('<link rel="preload" href="civvis.wasm?v={}" as="fetch" '
+                   'type="application/wasm" crossorigin fetchpriority="low">')
+        engine = lambda lane: hashlib.sha256((lane / "civvis.wasm").read_bytes()).hexdigest()  # noqa: E731
+        self.assertIn(preload.format(engine(self.stable)), self.read(self.stable, "index.html"))
+        self.assertNotIn('href="civvis.wasm', self.read(self.test, "index.html"))
+        # Both start the shim first, by an address made from its bytes.
+        for lane in (self.stable, self.test):
+            shim = hashlib.sha256((lane / "shim.js").read_bytes()).hexdigest()
+            self.assertIn(f'<head>\n<script src="shim.js?v={shim}"></script>'
+                          if lane == self.test else f'<script src="shim.js?v={shim}"></script>',
+                          self.read(lane, "index.html"))
+
     def test_a_lanes_links_stay_inside_it(self):
         # Each viewer links its own revision's pages, at that revision's
         # addresses, from the lane's root.
@@ -581,6 +603,7 @@ class Script(unittest.TestCase):
                 "beta/bake_openings.mjs",
                 "beta/cache_bust.py",
                 "beta/dist",
+                "beta/engine_delta.mjs",
                 "tools/site_wasm_symbols.py",
                 "tools/wasm_gene_prune.py",
             ],

@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import base64
 import functools
+import gzip
 import hashlib
 import http.server
 import json
@@ -1030,7 +1031,17 @@ def main(argv: list[str] | None = None) -> int:
 
     wasm_version = digest("civvis.wasm")
     shim_version = digest("shim.js")
-    if not check_version(
+    shim = (dist / lane / "shim.js").read_text(encoding="utf-8")
+    # A lane whose shim can make this build's engine out of the one a browser
+    # holds has no page-level request for the engine: it would download the
+    # whole of it on the very visits that are spared it (beta/publish.sh,
+    # "The page itself no longer asks for the engine"). A revision from
+    # before that asks at low priority, as it was published.
+    if "ENGINE_DELTAS" in shim:
+        if re.search(r'<link rel="preload" href="civvis\.wasm', page):
+            print("    the published viewer asks for the whole engine on every visit", file=sys.stderr)
+            return 1
+    elif not check_version(
         page,
         r'<link rel="preload" href="civvis\.wasm\?v=([0-9a-f]{64})" as="fetch" '
         r'type="application/wasm" crossorigin fetchpriority="low">',
@@ -1046,7 +1057,6 @@ def main(argv: list[str] | None = None) -> int:
     ):
         return 1
 
-    shim = (dist / lane / "shim.js").read_text(encoding="utf-8")
     if not check_version(
         shim,
         r'new URL\("civvis\.wasm\?v=([0-9a-f]{64})", here\)\.href',
@@ -1071,6 +1081,40 @@ def main(argv: list[str] | None = None) -> int:
         if len(carried) != 1 or carried[0] == "null" or json.loads(carried[0]) != worker_text:
             print("    the published shim does not carry the worker.js beside it", file=sys.stderr)
             return 1
+    # The engine's differences (beta/engine_delta.mjs): the shim's table, the
+    # files and the index the next build reads say the same thing, and every
+    # file is the one its address names. A lane published without them (the
+    # step failed, or no engine the site serves differs) has the table empty
+    # or still `null`, and no files.
+    if "ENGINE_DELTAS" in shim:
+        told = re.findall(r"^  const ENGINE_DELTAS = (.*);$", shim, re.M)
+        if len(told) != 1:
+            print("    the published shim does not state its engine differences once", file=sys.stderr)
+            return 1
+        table = json.loads(told[0]) or {}
+        folder = dist / lane / "assets" / "engine-deltas"
+        on_disk = {path.name for path in folder.glob("*.bin.gz")} if folder.is_dir() else set()
+        named = set()
+        for held, address in table.items():
+            found = re.fullmatch(r"assets/engine-deltas/([0-9a-f]{16})\.bin\.gz\?v=([0-9a-f]{16})", address)
+            file = folder / f"{held[:16]}.bin.gz"
+            if (not re.fullmatch(r"[0-9a-f]{64}", held) or not found or found.group(1) != held[:16]
+                    or not file.is_file()):
+                print(f"    the engine difference from {held[:16]} is not where the shim says", file=sys.stderr)
+                return 1
+            packed = file.read_bytes()
+            if hashlib.sha256(packed).hexdigest()[:16] != found.group(2) or gzip.decompress(packed)[:4] != b"CVD1":
+                print(f"    the engine difference from {held[:16]} is not the file its address names", file=sys.stderr)
+                return 1
+            named.add(file.name)
+        if named != on_disk:
+            print("    the lane carries engine differences its shim does not name", file=sys.stderr)
+            return 1
+        if table:
+            index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+            if index.get("engine") != wasm_version or set(index.get("deltas", {})) != set(table):
+                print("    the engine differences' index is not this lane's", file=sys.stderr)
+                return 1
 
     asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', page)
     if not asset_urls:
