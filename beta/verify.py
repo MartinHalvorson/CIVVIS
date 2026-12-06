@@ -986,6 +986,140 @@ def map_delivery_problems(
     return problems
 
 
+_JS_NUMBER = re.compile(r"-?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)")
+_JS_NAME = re.compile(r"[A-Za-z_$][\w$]*")
+_JS_WORDS = {"true": True, "false": False, "null": None, "!0": True, "!1": False}
+_JS_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "0": "\0"}
+
+
+def read_js_literal(text: str, at: int) -> tuple:
+    """The value of the JavaScript literal that starts at `text[at]`, and
+    where it ends.
+
+    The tables a published shim carries are written into it as JSON
+    (`bake_openings.mjs`, `engine_delta.mjs`, `cache_bust.py`), and the
+    publish then prints the whole file again without its comments and
+    whitespace (`esbuild --minify-whitespace`, beta/publish.sh). What comes
+    out is the same value and no longer JSON: a string with double quotes in
+    it is written between single quotes, 5000 is `5e3`, 0.5 is `.5`. On
+    2026-12-06 the gate read the bank with a JSON reader, met a mode page's
+    `'{"spectate":false,…}'`, and every publish failed at "Check the test
+    lane plays" until this read what a browser reads.
+
+    Read here: objects, arrays, strings in any of the three quotes, numbers
+    as JavaScript writes them, `true`, `false`, `null` (and `!0`, `!1`). A
+    whole number comes back an `int` however it was written, as it would from
+    the JSON files it is compared with. Anything else (a name, a call, a
+    template with a value in it) is not a table and raises `ValueError`
+    saying where."""
+
+    def refuse(i: int, what: str):
+        raise ValueError(f"{what} at character {i}: {text[i:i + 40]!r}")
+
+    def skip(i: int) -> int:
+        while text[i:i + 1].isspace():
+            i += 1
+        return i
+
+    def string(i: int) -> tuple:
+        quote, out, paired = text[i], [], False
+        i += 1
+        while True:
+            c = text[i:i + 1]
+            if c == quote:
+                break
+            if not c or (c == "\n" and quote != "`"):
+                refuse(i, "a string with no end")
+            if quote == "`" and text.startswith("${", i):
+                refuse(i, "a template with a value in it")
+            if c != "\\":
+                out.append(c)
+                i += 1
+                continue
+            escape = text[i + 1:i + 2]
+            try:
+                if escape == "u" and text[i + 2:i + 3] == "{":
+                    close = text.index("}", i)
+                    out.append(chr(int(text[i + 3:close], 16)))
+                    i = close + 1
+                elif escape in ("u", "x"):
+                    width = 4 if escape == "u" else 2
+                    digits = text[i + 2:i + 2 + width]
+                    if len(digits) != width:
+                        raise ValueError
+                    out.append(chr(int(digits, 16)))
+                    paired = paired or escape == "u"
+                    i += 2 + width
+                elif not escape:
+                    raise ValueError
+                else:
+                    # A line end after a backslash is no character at all.
+                    out.append("" if escape == "\n" else _JS_ESCAPES.get(escape, escape))
+                    i += 2
+            except ValueError:
+                refuse(i, "an escape that names no character")
+        made = "".join(out)
+        if paired:
+            # Two `\u` escapes that are one character between them (JSON
+            # writes anything past U+FFFF that way) are one character here.
+            made = made.encode("utf-16", "surrogatepass").decode("utf-16", "surrogatepass")
+        return made, i + 1
+
+    def value(i: int) -> tuple:
+        i = skip(i)
+        c = text[i:i + 1]
+        if c and c in "\"'`":
+            return string(i)
+        if c == "{" or c == "[":
+            close = "}" if c == "{" else "]"
+            made = {} if c == "{" else []
+            i = skip(i + 1)
+            while text[i:i + 1] != close:
+                if c == "{":
+                    if text[i:i + 1] and text[i] in "\"'`":
+                        key, i = string(i)
+                    else:
+                        name = _JS_NAME.match(text, i) or _JS_NUMBER.match(text, i)
+                        if not name:
+                            refuse(i, "no name for a value")
+                        key, i = name.group(), name.end()
+                    i = skip(i)
+                    if text[i:i + 1] != ":":
+                        refuse(i, "a name with no value")
+                    made[key], i = value(i + 1)
+                else:
+                    item, i = value(i)
+                    made.append(item)
+                i = skip(i)
+                if text[i:i + 1] == ",":
+                    i = skip(i + 1)
+                elif text[i:i + 1] != close:
+                    refuse(i, f"no {close} to end with")
+            return made, i + 1
+        for word, meant in _JS_WORDS.items():
+            if text.startswith(word, i) and not _JS_NAME.match(text, i + len(word)):
+                return meant, i + len(word)
+        number = _JS_NUMBER.match(text, i)
+        if number and not _JS_NAME.match(text, number.end()):
+            written = number.group()
+            if re.fullmatch(r"-?\d+", written):
+                return int(written), number.end()
+            if "x" in written.lower():
+                return int(written, 16), number.end()
+            read = float(written)
+            return (int(read) if read.is_integer() and abs(read) < 2 ** 53 else read), number.end()
+        refuse(i, "not a value written out")
+
+    return value(at)
+
+
+def shim_constants(shim: str, name: str) -> list:
+    """Every value `shim` declares `const name` to be: one, in a shim that
+    states it once. The declaration is read as JavaScript (`read_js_literal`),
+    which is what it is once the publish has printed the file again."""
+    return [read_js_literal(shim, match.end())[0] for match in re.finditer(rf"\bconst {name}\s*=\s*", shim)]
+
+
 def main(argv: list[str] | None = None) -> int:
     here = pathlib.Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1143,12 +1277,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     def read_shim_json_const(name: str) -> list:
-        decoder = json.JSONDecoder()
-        values = []
-        for match in re.finditer(rf"\bconst {name}\s*=\s*", shim):
-            val, _ = decoder.raw_decode(shim, match.end())
-            values.append(val)
-        return values
+        """What the shim says `name` is, or nothing where that cannot be
+        read: the caller then says which of the shim's tables is wrong."""
+        try:
+            return shim_constants(shim, name)
+        except ValueError as unread:
+            print(f"    the published shim's {name} is not a table written out: {unread}", file=sys.stderr)
+            return []
 
     # A shim that starts its worker from a copy of worker.js carries exactly
     # the file beside it (`carry_worker` in beta/cache_bust.py). One with the
