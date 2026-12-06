@@ -374,14 +374,18 @@ it. On a globe turning west to east every cell of the right half faces the
 viewer less than it did a frame ago, so its depth is the greater and it
 lost, and the ocean showed through the ground in blocks. The left half's
 cells are turning towards the viewer and passed, which is why it was the
-right half and never the left. A frame of it lasted one frame.
+right half and never the left. A frame of it lasted one frame. The coarse
+copy outliving the clear is the reading that fits what was seen (blocks
+eight pixels square, one half only, the half the turn takes away, and gone
+once a frame writes its own floor); it was not observed directly.
 
 **How it was found.** A screenshot of the page showed it and scored badly:
 the units, labels and the game itself change every frame too. So the ink
 canvas was put out of sight, one frame was drawn without the ground (the
 backdrop alone), and each of a burst of captured frames was compared with
-that picture: a sound frame shows none of the backdrop in the right half of
-the disc and a torn one shows it in a tenth to a fifth of it.
+that picture: a sound frame shows the backdrop in a few hundredths of
+either half of the disc (ocean tiles of its own colour) and a torn one
+shows it in about half of the right half.
 
 | | frames torn |
 |---|---|
@@ -389,12 +393,28 @@ the disc and a torn one shows it in a tenth to a fifth of it.
 | the same, the ocean's pass made to write its depth from the console | 0 of 210 |
 | the build of 2026-12-06 (`2ee164a`, a lean page), in play | 24 of 140 |
 | the same with the painter as it is now | 0 of 140 |
+| civvis.ai itself before the change reached it (`3f46983`), in play | 10 of 70 |
+| civvis.ai/test with it (`e99cdaa`), in play | 0 of 140 |
 
-Every torn frame was torn in the right half; the left half's share of
-backdrop moved by a point or two at most. With the ground's test passing
-always there were none either. Reading the canvas back with `readPixels`
-after each frame was tried first and misled: a strip through the middle
-counted ocean tiles of the backdrop's own colour, turning or not.
+The first four rows, taken through a relay of the site before the change
+merged, were scored inside a circle that was not where the globe was. A
+capture's pixels are CSS pixels times the device's 1.25 times the clip's
+scale, and the circle was placed by the clip's scale alone: it sat up and
+to the left of the disc, smaller than it, and never saw the globe's right
+edge. A torn frame showed in it all the same, which is why those counts
+tell the two painters apart, but the "tenth to a fifth" first written here
+was that circle's share and not the globe's. The last two rows are the
+deployed site with the circle on the disc: a torn frame shows the backdrop
+in 43-53% of the right half and 1-7% of the left, and with the change no
+half of any frame showed more than 3.9%, as much on the left as on the
+right.
+
+With the ground's test passing always there were none either. Reading the
+canvas back with `readPixels` after each frame was tried first and misled
+twice over: a strip through the middle counted ocean tiles of the
+backdrop's own colour, turning or not, and reading a frame back hides the
+fault. On the page that tore 10 of 70 captured frames, one frame in 108
+read back with more than a twentieth of the strip missing.
 
 **What changed.** The ocean's pass is drawn with the depth test on and
 passing always, so it writes its own far depth (0.999, behind every cell,
@@ -406,11 +426,23 @@ under it too. A sound frame is pixel for pixel what it was.
 `beta/globe_depth_test.py` holds the order of the painter's commands and
 the depths its shaders write.
 
-**Not measured.** The narrow surface painter (`drawPlanetGpuSurface`: a
-hundred-seat world, and any world under `?map=canvas`) has the same shape, a
-clear and then a tested draw, and no ocean's pass to stand on. The Canvas
-painter takes most of its frames in play, so this comparison does not score
-it, and no world of that size was run here.
+**The narrow surface painter does not tear.** `drawPlanetGpuSurface` (a
+hundred-seat world, and any world under `?map=canvas` once the view is
+drawn back to a scale of .30 or less) has the same shape, a clear and then
+a tested draw, and no ocean's pass to stand on. In play the Canvas painter
+takes most of its frames (with units moving, 17 of 197 were its own), so it
+was scored where it draws every frame: `?map=canvas` on civvis.ai/test
+(`e99cdaa`), the view at a scale of .28, the game paused and the world's
+own spin turning the globe. It drew 697 of 703 frames and none of 70
+captures was torn. In a second run the game resumed: 20 of the 70 captures
+had no GPU layer showing and were left out, and none of the other 50 was
+torn. No half of any frame showed more than 0.1% of the cleared black, so
+the painter is left as it is. Why it holds where the other did not was not
+looked into; one difference is that it clears only the globe's box on a
+turn, by a scissor, where the whole-globe painter clears the canvas. No
+hundred-seat world was run here: the commands are the same at any size,
+with more triangles.
 
 The capture is `flash.py --ocean` beside the rest of the rig
-(`~/tools/civvis-web-perf` on the laptop).
+(`~/tools/civvis-web-perf` on the laptop); `--live` points it at the site
+itself, and `surface_spin.js` beside it sets up the narrow painter's run.
