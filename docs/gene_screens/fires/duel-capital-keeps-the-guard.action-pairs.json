@@ -1,0 +1,30 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "duel-capital-keeps-the-guard",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (69102b7a6b), run on 19 boards of 16 live T11 games of 2026-12-05 (Lv 8): 14 boards are two-player Domination and Score games the rival won by Conquest, each the turn two before the rival declared, at peace, in games where one soldier of ours or none stood within two tiles of our original capital on the declaration turn; 3 are the turn after the declaration in three of them (134848Z t121, 201943Z t137, 224033Z t156); two controls: civvis-t11-20261205T212503Z t70 (a duel at peace in which we fielded about five times the rival's power) and 20261205T185601Z t100 (a six-player Science seat). Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with duel-capital-keeps-the-guard. 19 of 19 boards complete in both arms; orders differ on 13 of the 17 duel boards. On the peace boards the capital's Defend row opens and ranks first (force of 2 to 5) and 1 to 5 of its members walk home from 3 to 13 tiles out (journal 'A guard keeps to the original capital'), e.g. 201943Z t134 Beijing's guard from 11 to 13 tiles, 220742Z t105 five guards from 3 to 5, 032112Z t161 four from 3 to 8; at war the urgent row draws differently (121908Z t113, 201943Z t137, 224033Z t156). Unchanged: 064131Z t109 (Xi'an already had a pressured Defend row), 134848Z t118 (the guard already stood home), 192041Z t144 (we out-powered the rival at peace, no row), 134848Z t121 (the at-war row already led). Both controls are unchanged. An earlier build without the peacetime post step changed 6 of the 17: the unit pass reads the board's forces only at war.",
+  "archive": {
+    "path": "docs/eval/2026-12-05-duel-capital-keeps-the-guard.native-queries.tar.xz",
+    "sha256": "8b41dd476422c9a7e05d96aac76029b55508a212e62d533cb58eab8da032ba7e"
+  },
+  "members": [
+    "native-queries/0000/result.json",
+    "native-queries/0001/result.json",
+    "native-queries/0002/result.json",
+    "native-queries/0003/result.json",
+    "native-queries/0004/result.json",
+    "native-queries/0005/result.json",
+    "native-queries/0006/result.json",
+    "native-queries/0007/result.json",
+    "native-queries/0008/result.json",
+    "native-queries/0009/result.json",
+    "native-queries/0010/result.json",
+    "native-queries/0011/result.json",
+    "native-queries/0012/result.json",
+    "native-queries/0013/result.json",
+    "native-queries/0014/result.json",
+    "native-queries/0015/result.json",
+    "native-queries/0016/result.json",
+    "native-queries/0017/result.json",
+    "native-queries/0018/result.json"
+  ]
+}

@@ -125,5 +125,97 @@ class HandicapSQLTest(unittest.TestCase):
                                     "WHERE ModifierId = ?", (traits[0],)).fetchone(), ("AI",))
 
 
+class HandicapReadbackTest(unittest.TestCase):
+    """What the bonus script did reaches the person (`hotseat_handicap`,
+    relayed by CivvisControlAutoClose.lua; hotseat_handicap_relay_test.lua)."""
+
+    def monitor(self, levels, lines):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        monitor = hotseat.Monitor(Path(temp.name), "hs", [1, 2],
+                                  game_args(players=3, agents=["holy", "jack"],
+                                            agent_cheat_level=levels), lines.append)
+        self.addCleanup(monitor.close)
+        return monitor
+
+    def first_round(self, monitor):
+        for player, turn in ((0, 1), (1, 1), (2, 1), (0, 2)):
+            monitor.note_turn(player, turn)
+
+    def test_the_summary_is_the_tested_ladder(self):
+        self.assertEqual(hotseat.cheat_summary(4),
+                         "Deity: +32% Science, Culture and Faith, +80% Production and Gold, "
+                         "+40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and "
+                         "2 Settlers in its first city")
+        # The sentence joins yields the ladder must keep equal.
+        ladders = json.loads((Path(hotseat.HERE).parent / "data/difficulties.json").read_text())
+        for level, name in enumerate(hotseat.CHEAT_PRESETS[1:], 1):
+            pct = ladders[name.lower()]["ai_yield_pct"]
+            self.assertEqual(pct["science"], pct["culture"])
+            self.assertEqual(pct["science"], pct["faith"])
+            self.assertEqual(pct["production"], pct["gold"])
+            self.assertTrue(hotseat.cheat_summary(level).startswith(f"{name}: +{pct['science']}%"))
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(hotseat, "HERE", Path(temp) / "tools"):
+            self.assertEqual(hotseat.cheat_summary(2), "Emperor")
+
+    def test_each_seat_is_said_once_in_the_persons_words(self):
+        lines = []
+        monitor = self.monitor([4, 1], lines)
+        for event in (
+                {"player": 1, "status": "applied", "level": 4, "attachments": 9},
+                {"player": 1, "status": "warriors", "added": 4, "pending": 0},
+                {"player": 2, "status": "applied", "level": 1, "attachments": 8},
+                {"player": 2, "status": "warriors", "added": 0, "pending": 1},
+                {"player": 2, "status": "warriors", "added": 1, "pending": 0}):
+            monitor.on_base({"kind": "hotseat_handicap", **event})
+        self.assertEqual(lines[0], "CIVVIS HolyRoller (seat 1): AI bonuses on (9 effects), "
+                                   + hotseat.cheat_summary(4))
+        self.assertEqual(lines[1], "CIVVIS HolyRoller (seat 1): 4 extra Warriors placed")
+        self.assertTrue(lines[2].startswith("CIVVIS JackOfAllTrades (seat 2): AI bonuses on (8 effects), King: +8%"),
+                        lines[2])
+        self.assertEqual(lines[3:], ["CIVVIS JackOfAllTrades (seat 2): 1 more once it has a capital",
+                                     "CIVVIS JackOfAllTrades (seat 2): 1 extra Warrior placed"])
+        self.first_round(monitor)
+        self.assertFalse([line for line in lines if "said nothing" in line])
+
+    def test_a_refusal_or_a_kept_level_is_a_warning(self):
+        lines = []
+        monitor = self.monitor([4, 4], lines)
+        monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "refused", "level": 4,
+                         "why": "the AI bonuses currently need an Ancient Era start"})
+        monitor.on_base({"kind": "hotseat_handicap", "player": 2, "status": "kept",
+                         "saved": 1, "requested": 4})
+        monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "carried", "level": 4})
+        self.assertEqual(lines, [
+            "⚠ CIVVIS HolyRoller (seat 1): AI bonuses NOT on: the AI bonuses currently need an "
+            "Ancient Era start",
+            "⚠ CIVVIS JackOfAllTrades (seat 2): the save already gives it AI bonuses at level 1; "
+            "level 4 is not given (levels are fixed when a game starts)",
+            "CIVVIS HolyRoller (seat 1): AI bonuses at " + hotseat.cheat_summary(4)
+            + ", carried by the save"])
+
+    def test_silence_by_the_end_of_the_first_round_is_said(self):
+        lines = []
+        monitor = self.monitor([0, 4], lines)
+        monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "warriors",
+                         "added": 0, "pending": 0})
+        self.first_round(monitor)
+        quiet = [line for line in lines if "said nothing" in line]
+        self.assertEqual(len(quiet), 1, lines)
+        self.assertTrue(quiet[0].startswith("⚠ row 3: AI bonuses were asked for"), quiet[0])
+        self.assertIn("end of turn 1", quiet[0])
+        # A table without bonuses, and a whole-table refusal already said, stay quiet.
+        for levels, events in (([0], []), ([4], [{"player": -1, "status": "refused",
+                                                  "why": "no gameplay turn hook"}])):
+            lines = []
+            monitor = self.monitor(levels, lines)
+            for event in events:
+                monitor.on_base({"kind": "hotseat_handicap", **event})
+            self.first_round(monitor)
+            self.assertFalse([line for line in lines if "said nothing" in line], lines)
+        self.assertEqual(lines[0], "⚠ every CIVVIS seat: AI bonuses NOT on: no gameplay turn hook")
+
+
 if __name__ == "__main__":
     unittest.main()
