@@ -43,6 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
+from civ6_control import rival_mods  # noqa: E402
 
 MOD_SOURCE = Path(__file__).resolve().parent / "mod"
 MOD_NAME = "CivvisControl"
@@ -1061,6 +1062,9 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     leave the game two mods with one id.
     """
     target = install_dir(config)
+    rivals = rival_mods.parse_names(config.get("RivalMods"))
+    if rivals and person_facing(config):
+        raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
     for other in _copies(target)[1:]:
         if other.is_dir():
             _remove(other)
@@ -1084,15 +1088,37 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
             ) from direct_error
         finally:
             shutil.rmtree(staging, ignore_errors=True)
-    if drop_index and _indexed_by_mtime(target):
+    rivals_reindex = sync_rival_mods(target, rivals)
+    if drop_index and (_indexed_by_mtime(target) or rivals_reindex):
         _drop_mod_index()
     return target
 
 
+def sync_rival_mods(target: Path, names: list[str]) -> bool:
+    """The rival AI mods (`rival_mods.py`) beside `target`: exactly `names`.
+
+    A copy sits beside CIVVIS Control with `EnabledByDefault`, so it is in every
+    game the next launch hosts; beside the other location (`_copies`) there is
+    none, or a person's game would inherit an unattended run's opponent. True
+    when a folder the game indexes by mtime changed, so the index must go.
+    """
+    reindex = False
+    for place in _copies(target):
+        changed = rival_mods.sync(place.parent, names if place == target else [])
+        reindex = reindex or (changed and _indexed_by_mtime(place))
+    return reindex
+
+
 def uninstall() -> bool:
-    """Remove the mod wherever it is; False when it was nowhere."""
+    """Remove the mod wherever it is; False when it was nowhere.
+
+    Every rival AI mod copy goes with it: one left behind would play the next
+    game, whoever starts it.
+    """
     removed = False
     for target in _copies(install_dir()):
+        if rival_mods.sync(target.parent, []) and _indexed_by_mtime(target):
+            _drop_mod_index()
         if not target.is_dir():
             continue
         _remove(target)

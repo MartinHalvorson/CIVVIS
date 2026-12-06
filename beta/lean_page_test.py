@@ -1,0 +1,492 @@
+#!/usr/bin/env python3
+"""A slow computer's page: what it leaves out, when it decides to, and the first world it no longer draws twice.
+
+Operator, 2026-12-05, on a 4 GB Snapdragon laptop (Edge, Adreno graphics,
+1536x960 at 1.25): "help optimize www.civvis.ai and related pages for slower
+computers like this one." Measured there that day through a caching relay of
+`/test` (the method of `docs/VIEWER_SMOOTHNESS.md`), the exhibition ran at
+6 to 10 frames a second and showed its first world 12 to 15 s after the page.
+The page's own thread was a third idle. The browser's graphics process was
+not: its one thread was 95% busy, and nothing the page times is spent there.
+
+  * The grain over the window and the blur behind each panel are drawn again
+    on every frame the map under them moves. `html.lean-fx` leaves them out
+    (`web/index.html`); the head script sets it on a computer that says it
+    is small, and `web/assets/app_setup.js`, "A page that cannot hold its
+    frame rate", sets it on one it measures as slow.
+  * The corner chart followed the turning globe four times a second, every
+    cell of it filled again. On a lean page it follows once a second
+    (`miniTurningPaintInterval` in `web/assets/app.js`).
+  * A unit's flag was four drawings, every frame, for every unit. On a lean
+    page it is painted once onto one sheet of pictures and stamped from
+    there ("On a lean page a unit's flag is stamped from one sheet").
+  * `render` painted a new world twice, the first time from a map-area refit
+    on its way to placing the camera: a whole globe baked at 2048 texels a
+    face with a 3456-texel atlas, then thrown away for the one the stage
+    shows. `refreshMapArea` now leaves that paint to `render`.
+
+Each rule is cut out of the script as it ships and run in node on stand-ins
+for the browser, so what is checked is the page's own code.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
+ASSETS = WEB / "assets"
+
+LEAN = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
+AFTER_LEAN = "// ---- On a lean page a unit's flag is stamped from one sheet of pictures"
+FLAGS = AFTER_LEAN
+AFTER_FLAGS = "// ── deferred cross-file init"
+NODE = shutil.which("node")
+
+
+def text(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def cut(script: str, begin: str, end: str) -> str:
+    source = text(ASSETS / script)
+    start = source.index(begin)
+    return source[start:source.index(end, start)]
+
+
+def function(script: str, name: str) -> str:
+    source = text(ASSETS / script)
+    start = source.index(f"function {name}(")
+    return source[start:source.index("\n}\n", start) + 3]
+
+
+def node(script: str):
+    out = subprocess.run([NODE, "-e", script], check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    return json.loads(out)
+
+
+def head_rule() -> str:
+    """The head script's block that decides whether the page opens lean."""
+    index = text(WEB / "index.html")
+    start = index.index("      let asked = null, measured = 0, lessTransparency = false;")
+    end = index.index('document.documentElement.classList.add("lean-fx");', start)
+    return index[start:index.index("\n", end)]
+
+
+HEAD_STAND_INS = """
+const classes = new Set();
+const document = {documentElement: {classList: {add: name => classes.add(name)}}};
+const window = {};
+function opened({search = "", memory, stored = null, storage = true, lessSeeThrough = false, now = 1e12} = {}) {
+  classes.clear();
+  delete window.CIVVIS_LEAN_FX;
+  const location = {search};
+  const navigator = memory === undefined ? {} : {deviceMemory: memory};
+  const localStorage = {getItem() { if (!storage) throw new Error("no storage"); return stored; }};
+  const matchMedia = query => ({matches: lessSeeThrough && query === "(prefers-reduced-transparency: reduce)"});
+  const Date = {now: () => now};
+  { RULE }
+  return [classes.has("lean-fx"), window.CIVVIS_LEAN_FX];
+}
+"""
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class ThePageOpensLeanOnASmallComputer(unittest.TestCase):
+    def opened(self, cases: str):
+        return node(HEAD_STAND_INS.replace("RULE", head_rule()) + f"console.log(JSON.stringify([{cases}]));")
+
+    def test_four_gigabytes_or_less_is_a_small_computer(self):
+        self.assertEqual(self.opened("opened({memory: 4}), opened({memory: 2}), opened({memory: 8}), opened({})"),
+                         [[True, "memory"], [True, "memory"], [False, ""], [False, ""]])
+
+    def test_a_system_that_asks_for_less_transparency_gets_less(self):
+        self.assertEqual(self.opened("opened({memory: 8, lessSeeThrough: true})"), [[True, "transparency"]])
+
+    def test_a_slow_measurement_is_kept_for_a_week(self):
+        day = 86400e3
+        self.assertEqual(
+            self.opened(f"opened({{memory: 8, stored: String(1e12 - 3 * {day})}}),"
+                        f" opened({{memory: 8, stored: String(1e12 - 8 * {day})}}),"
+                        " opened({memory: 8, stored: 'nonsense'})"),
+            [[True, "measured"], [False, ""], [False, ""]])
+
+    def test_the_address_decides_for_any_computer(self):
+        self.assertEqual(
+            self.opened("opened({search: '?fx=full', memory: 2, lessSeeThrough: true, stored: String(1e12)}),"
+                        " opened({search: '?game=7&fx=lean', memory: 16})"),
+            [[False, "full"], [True, "asked"]])
+
+    def test_a_browser_that_keeps_nothing_still_gets_an_answer(self):
+        self.assertEqual(self.opened("opened({memory: 4, storage: false}), opened({memory: 8, storage: false})"),
+                         [[True, "memory"], [False, ""]])
+
+
+class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
+    def test_the_grain_and_every_blur(self):
+        index = text(WEB / "index.html")
+        self.assertIn("html.lean-fx body::after { display: none; }", index)
+        self.assertIn("html.lean-fx *, html.lean-fx *::before, html.lean-fx *::after "
+                      "{ backdrop-filter: none !important; }", index)
+        # The grain is still the page's `body::after`, the one blend over the whole window.
+        grain = index[index.index("  body::after {"):]
+        self.assertIn("mix-blend-mode: soft-light", grain[:grain.index("}")])
+        # A blur the lean rule could not undo would be one marked important itself.
+        blurs = re.findall(r"backdrop-filter:\s*([^;]+);", index)
+        self.assertGreater(len(blurs), 20)
+        self.assertEqual([blur for blur in blurs if "!important" in blur], ["none !important"])
+
+    def test_display_settings_says_which_it_is(self):
+        index = text(WEB / "index.html")
+        slow = index.index('id="performance-slow-value"')
+        effects = index.index('id="performance-effects-value"')
+        self.assertLess(slow, effects)
+        self.assertLess(effects, index.index('id="performance-simulation-value"'))
+        words = cut("app_setup.js", "const LEAN_FX_WORDS = {", "};")
+        for why in ('""', "full", "asked", "memory", "transparency", "measured"):
+            self.assertIn(f"  {why}: ", words)
+
+
+WATCH_STAND_INS = """
+const classes = new Set(START_CLASSES);
+const readout = {textContent: "untouched"};
+const listeners = {};
+const document = {
+  documentElement: {classList: {contains: name => classes.has(name), add: name => classes.add(name)}},
+  getElementById: id => id === "performance-effects-value" ? readout : null,
+  addEventListener: (name, heard) => { listeners[name] = heard; },
+};
+const window = {CIVVIS_LEAN_FX: START_WHY};
+const stored = {};
+const localStorage = {setItem: (key, value) => { stored[key] = value; }};
+const Date = {now: () => 1765000000000};
+const ticked = [];
+let state = null;
+const firstTick = function (now) { ticked.push(now); };
+let animTick = firstTick;
+"""
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class ASlowPageGoesLean(unittest.TestCase):
+    def section(self) -> str:
+        return cut("app_setup.js", LEAN, AFTER_LEAN)
+
+    def watched(self, steps: str, classes: str = "[]", why: str = '""'):
+        stand_ins = WATCH_STAND_INS.replace("START_CLASSES", classes).replace("START_WHY", why)
+        return node(stand_ins + self.section() + "\n" + steps)
+
+    def test_a_stretch_is_slow_by_its_median_frame(self):
+        said = node(self.section().split("\n{\n  const page = document.documentElement;")[0] + """
+console.log(JSON.stringify([
+  leanFxWindowSlow(Array(180).fill(16.7)),
+  leanFxWindowSlow(Array(30).fill(100)),
+  // One long frame a turn on a page that is otherwise on time.
+  leanFxWindowSlow([...Array(160).fill(16.7), 300, 300, 300]),
+  // Just under and just over forty frames a second.
+  leanFxWindowSlow(Array(100).fill(24)), leanFxWindowSlow(Array(100).fill(26)),
+  // Too few frames to say anything.
+  leanFxWindowSlow([400, 400]), leanFxWindowSlow([]),
+]));""")
+        self.assertEqual(said, [False, True, False, False, True, False, False])
+
+    def frames(self, interval: float, seconds: float, start: float = 0.0) -> str:
+        """Script lines that feed the watcher frames `interval` ms apart and note when it answers."""
+        return (f"for (let now = {start}; now <= {start} + {seconds} * 1000; now += {interval})"
+                " if (watcher.frame(now)) answered.push(Math.round(now));")
+
+    def test_two_slow_stretches_after_the_load_s_own(self):
+        said = self.watched("const watcher = leanFxWatcher(), answered = [];"
+                            + self.frames(100, 20) + "console.log(JSON.stringify(answered));")
+        # The first three seconds are the load's; the next two stretches are slow; it answers once more per stretch
+        # after that, and the page stops asking at the first.
+        self.assertEqual(said[0], 9000)
+
+    def test_a_page_on_time_is_never_slow(self):
+        said = self.watched("const watcher = leanFxWatcher(), answered = [];"
+                            + self.frames(16.7, 60) + "console.log(JSON.stringify(answered));")
+        self.assertEqual(said, [])
+
+    def test_a_hidden_tab_or_a_frame_over_a_second_is_not_a_measurement(self):
+        said = self.watched(
+            "const watcher = leanFxWatcher(), answered = [];"
+            # Slow from the start, and hidden once in the second stretch and once in the fourth.
+            "for (let now = 0; now <= 16000; now += 100) {"
+            " if (now === 4000 || now === 10000) watcher.spoil();"
+            " if (watcher.frame(now)) answered.push(now); }"
+            "const sleeper = leanFxWatcher(), woke = [];"
+            # A computer that slept for a minute in every stretch, 60 frames a second otherwise.
+            "let at = 0; for (let i = 0; i < 2000; i++) { at += i % 150 === 149 ? 60000 : 16.7;"
+            " if (sleeper.frame(at)) woke.push(at); }"
+            "console.log(JSON.stringify([answered, woke]));")
+        # Stretches end at 3, 6, 9, 12 and 15 s: the load's, spoiled, slow, spoiled, slow, so the count of two
+        # running slow stretches is never reached by 15 s, and is at 18 s had it gone on.
+        self.assertEqual(said, [[], []])
+
+    def test_the_page_goes_lean_once_and_writes_the_day_down(self):
+        said = self.watched(
+            "const before = animTick === firstTick;"
+            # Frames before the first world are not counted, however slow.
+            "for (let now = 0; now < 30000; now += 100) animTick(now);"
+            "const early = classes.has('lean-fx');"
+            "state = {turn: 1};"
+            "for (let now = 30000; now <= 50000; now += 100) animTick(now);"
+            "console.log(JSON.stringify({before, early, lean: classes.has('lean-fx'), why: window.CIVVIS_LEAN_FX,"
+            " stored, said: readout.textContent, ticked: ticked.length, heard: Object.keys(listeners)}));")
+        self.assertEqual(said["before"], False)  # the page's tick is wrapped
+        self.assertEqual(said["early"], False)
+        self.assertEqual(said["lean"], True)
+        self.assertEqual(said["why"], "measured")
+        self.assertEqual(said["stored"], {"civvis-lean-fx": "1765000000000"})
+        self.assertEqual(said["said"], "Lean · slow frames were measured here")
+        self.assertEqual(said["ticked"], 501)  # every frame still reaches the page's own tick
+        self.assertEqual(said["heard"], ["visibilitychange"])
+
+    def test_a_page_told_to_keep_its_effects_or_already_lean_is_not_watched(self):
+        kept = self.watched("console.log(JSON.stringify([animTick === firstTick, readout.textContent]));",
+                            why='"full"')
+        self.assertEqual(kept, [True, "Full · kept by ?fx=full"])
+        small = self.watched("console.log(JSON.stringify([animTick === firstTick, readout.textContent]));",
+                             classes='["lean-fx"]', why='"memory"')
+        self.assertEqual(small, [True, "Lean · a computer with 4 GB of memory or less"])
+        full = self.watched("console.log(JSON.stringify([animTick === firstTick, readout.textContent]));")
+        self.assertEqual(full, [False, "Full"])
+
+    def test_the_week_is_the_head_script_s_and_the_key_is_one_key(self):
+        self.assertIn('const LEAN_FX_KEY = "civvis-lean-fx";', self.section())
+        self.assertIn('localStorage.getItem("civvis-lean-fx")', head_rule())
+        self.assertIn("7 * 86400e3", head_rule())
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class TheChartFollowsALeanPageOnceASecond(unittest.TestCase):
+    def painted(self, why: str, dragged: str) -> int:
+        source = text(ASSETS / "app.js")
+        constants = source[source.index("const MINI_TURNING_PAINT_MS = 100;"):
+                           source.index("function miniTurningPaintInterval()")]
+        return node(
+            f"const window = {{CIVVIS_LEAN_FX: {why}}};\n"
+            "let lastMiniDraw = 0, paints = 0;\n"
+            "const performance = {now: () => 0};\n"
+            "function drawMini() { paints++; }\n"
+            + function("app.js", "leanEffects") + constants
+            + function("app.js", "miniTurningPaintInterval") + function("app.js", "paintMiniWithCamera")
+            # Ten seconds of a turning world at sixty frames a second.
+            + f"for (let now = 1000; now < 11000; now += 1000 / 60) paintMiniWithCamera(now, {dragged});\n"
+            "console.log(JSON.stringify(paints));")
+
+    def test_once_a_second_while_the_world_turns_by_itself(self):
+        self.assertEqual(self.painted('"memory"', "false"), 10)
+        self.assertEqual(self.painted('"measured"', "false"), 10)
+
+    def test_a_hand_on_the_camera_gets_it_thirty_times_a_second(self):
+        # Every second frame at sixty a second, or every third where the two fall a hair short of the interval.
+        self.assertIn(self.painted('"memory"', "true"), range(200, 302))
+
+    def test_a_page_that_is_not_lean_is_as_it_was(self):
+        for why in ('""', '"full"', "undefined"):
+            self.assertIn(self.painted(why, "false"), range(85, 101))
+
+
+FLAG_STAND_INS = """
+const window = {CIVVIS_LEAN_FX: __WHY__};
+let DPR = 1.25, CIV6_FLAG_PLATE_REACH = 0.8, sel = null;
+const canvases = [], painted = [];
+const context = (label) => ({label, globalAlpha: 1, stamped: [], did: [], transform: null,
+  save() { this.did.push("save"); }, restore() { this.did.push("restore"); },
+  beginPath() {}, rect(...box) { this.did.push(["rect", ...box]); }, clip() { this.did.push("clip"); },
+  clearRect(...box) { this.did.push(["clear", ...box]); },
+  setTransform(...matrix) { this.transform = matrix; },
+  drawImage(...what) { this.stamped.push(what); }});
+const map = context("map");
+let cx = map;
+const document = {createElement: () => {
+  const canvas = {width: 0, height: 0, context: context("sheet"), getContext() { return this.context; }};
+  canvases.push(canvas);
+  return canvas;
+}};
+// The painters as the page has them: whatever context is current gets the flag, where its transform puts it.
+let drawPlanetUnitFlag = function (unit, x, y, r, outline) {
+  painted.push([cx.label, unit.type, x, y, Math.round(r * 1e4) / 1e4, outline, sel?.id === unit.id,
+                cx.transform ? cx.transform.slice() : null]);
+  return "style of " + unit.type;
+};
+const civ6UnitFlagStyle = (unit) => "style of " + unit.type;
+const pcol = (owner) => "fill " + owner, unitTokenInk = (owner) => "ink " + owner;
+const art = {shape: true, plate: true, icon: true};
+const civ6FlagPlateShape = () => art.shape ? {} : null;
+const civ6UnitFlagPlate = () => art.plate ? {} : null;
+const civ6UnitIconSprite = () => art.icon ? {} : null;
+const warrior = {id: 1, type: "warrior", owner: 0}, scout = {id: 2, type: "scout", owner: 0};
+const theirs = {id: 3, type: "warrior", owner: 1};
+const rounded = (values) => values.map(v => typeof v === "number" ? Math.round(v * 1e3) / 1e3 : v);
+"""
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's code")
+class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
+    def flags(self, steps: str, why: str = '"memory"'):
+        return node(FLAG_STAND_INS.replace("__WHY__", why) + function("app.js", "leanEffects")
+                    + cut("app_setup.js", FLAGS, AFTER_FLAGS) + "\n" + steps)
+
+    @staticmethod
+    def half(made: float, outline: float = 1.2, reach: float = 0.8, dpr: float = 1.25) -> int:
+        """Half a picture's side in device pixels: the plate's box, the outline and a pixel of room."""
+        return math.ceil((max(1, 1 / reach) * made + outline + 1) * dpr)
+
+    def test_a_page_that_is_not_lean_paints_every_flag_as_it_did(self):
+        for why in ('""', '"full"', "undefined"):
+            said = self.flags("const styles = [drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2), drawPlanetUnitFlag(warrior, 11, 20, 8, 1.2)];"
+                              "console.log(JSON.stringify({styles, painted, canvases: canvases.length, stamped: map.stamped.length}));",
+                              why)
+            self.assertEqual(said, {"styles": ["style of warrior", "style of warrior"],
+                                    "painted": [["map", "warrior", 10, 20, 8, 1.2, False, None],
+                                                ["map", "warrior", 11, 20, 8, 1.2, False, None]],
+                                    "canvases": 0, "stamped": 0}, why)
+
+    def test_a_flag_is_painted_once_by_the_page_s_painters_and_stamped_after(self):
+        said = self.flags(
+            "const styles = [drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2), drawPlanetUnitFlag(warrior, 300, 70, 7.6, 1.2)];"
+            "const made = unitFlagPictureRadius(8, DPR), sheet = canvases[0];"
+            "console.log(JSON.stringify({styles, painted, made, canvases: canvases.map(c => [c.width, c.height]),"
+            " did: sheet.context.did, stamped: map.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...rounded(where)]),"
+            " back: cx === map, places: unitFlagSheet.places.size}));")
+        made, half = said["made"], self.half(said["made"])
+        self.assertEqual(said["styles"], ["style of warrior", "style of warrior"])
+        # One sheet, and the flag painted on it once: at its place's centre, at the picture's radius, in device pixels.
+        self.assertEqual(said["canvases"], [[2048, 2048]])
+        self.assertEqual(said["painted"], [["sheet", "warrior", 0, 0, round(made, 4), 1.2, False, [1.25, 0, 0, 1.25, half, half]]])
+        # Nothing of it can land on a neighbour's place.
+        self.assertEqual(said["did"], ["save", ["rect", 0, 0, half * 2, half * 2], "clip", "restore"])
+        first, second = (half / 1.25) * 8 / made, (half / 1.25) * 7.6 / made
+        self.assertEqual(said["stamped"], [
+            [0, 0, 0, half * 2, half * 2, round(100 - first, 3), round(50 - first, 3), round(first * 2, 3), round(first * 2, 3)],
+            [0, 0, 0, half * 2, half * 2, round(300 - second, 3), round(70 - second, 3), round(second * 2, 3), round(second * 2, 3)],
+        ])
+        self.assertEqual([said["back"], said["places"]], [True, 1])
+
+    def test_a_picture_is_made_at_the_next_size_up_a_ladder_and_only_stamped_smaller(self):
+        said = self.flags(
+            "const out = [];"
+            "for (const dpr of [1, 1.25, 2]) for (let r = 2; r <= 24; r += 0.37) {"
+            " const made = unitFlagPictureRadius(r, dpr); out.push([made >= r - 1e-9, made < r * UNIT_FLAG_PICTURE_STEP + 1e-9]); }"
+            "const rungs = new Set(); for (let r = 4; r <= 16; r += 0.01) rungs.add(unitFlagPictureRadius(r, 1.25));"
+            "console.log(JSON.stringify({held: out.every(([up, near]) => up && near), rungs: rungs.size,"
+            " exact: unitFlagPictureRadius(UNIT_FLAG_PICTURE_STEP ** 9 / 1.25, 1.25) === UNIT_FLAG_PICTURE_STEP ** 9 / 1.25}));")
+        self.assertEqual(said["held"], True)
+        # A fourfold range of radii is seven sizes of picture, not twelve hundred.
+        self.assertIn(said["rungs"], (7, 8))
+        self.assertEqual(said["exact"], True)
+
+    def test_everything_the_painters_read_has_its_own_place(self):
+        said = self.flags(
+            "const count = () => unitFlagSheet.places.size, seen = [];"
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count());"
+            "drawPlanetUnitFlag(scout, 0, 0, 8, 1.2); seen.push(count());"       # another kind of unit
+            "drawPlanetUnitFlag(theirs, 0, 0, 8, 1.2); seen.push(count());"      # another owner
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 2.3); seen.push(count());"     # the selected outline's width
+            "sel = {id: 1}; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); sel = null;"
+            "drawPlanetUnitFlag(warrior, 0, 0, 12, 1.2); seen.push(count());"    # another rung of the ladder
+            "DPR = 2; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); DPR = 1.25;"
+            # Art that arrives after a flag was painted without it: the sheet's reach, its shapes, the plate, the icon.
+            "CIV6_FLAG_PLATE_REACH = 0.7; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); CIV6_FLAG_PLATE_REACH = 0.8;"
+            "for (const piece of ['shape', 'plate', 'icon']) { art[piece] = false; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); art[piece] = true; }"
+            "drawPlanetUnitFlag(warrior, 5, 5, 8, 1.2); seen.push(count());"     # and the first again: nothing new
+            "console.log(JSON.stringify({seen, selected: painted.filter(p => p[6]).length, canvases: canvases.length}));")
+        self.assertEqual(said["seen"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11])
+        self.assertEqual(said["selected"], 1)   # the selected flag was painted while it was the selection
+        self.assertEqual(said["canvases"], 1)   # and all of them are on the one sheet
+
+    def test_places_stand_along_shelves_by_size_and_never_overlap(self):
+        said = self.flags(
+            "const sides = [40, 40, 64, 40, 64, 900, 900, 900, 40];"
+            "const places = sides.map(side => ({side, ...unitFlagSheetPlace(side)}));"
+            "const overlap = (a, b) => a.x < b.x + b.side && b.x < a.x + a.side && a.y < b.y + b.side && b.y < a.y + a.side;"
+            "let clash = 0; for (let i = 0; i < places.length; i++) for (let j = 0; j < i; j++) if (overlap(places[i], places[j])) clash++;"
+            "console.log(JSON.stringify({places: places.map(p => [p.side, p.x, p.y]), clash,"
+            " inside: places.every(p => p.x >= 0 && p.y >= 0 && p.x + p.side <= UNIT_FLAG_SHEET_SIDE && p.y + p.side <= UNIT_FLAG_SHEET_SIDE),"
+            " tooBig: unitFlagSheetPlace(UNIT_FLAG_SHEET_SIDE + 1)}));")
+        self.assertEqual(said["places"], [
+            [40, 0, 0], [40, 40, 0], [64, 0, 40], [40, 80, 0], [64, 64, 40],
+            [900, 0, 104], [900, 900, 104],             # two to a shelf of the sheet's width
+            [900, 0, 1004],                             # the third begins a shelf of its own
+            [40, 120, 0],                               # and the small ones go on where they were
+        ])
+        self.assertEqual([said["clash"], said["inside"], said["tooBig"]], [0, True, None])
+
+    def test_a_full_sheet_is_wiped_and_begun_again(self):
+        # Flags 250 px in radius are places 834 px square: two to a shelf, two shelves to the sheet.
+        said = self.flags(
+            "const out = [];"
+            "for (let owner = 0; owner < 6; owner++) {"
+            " drawPlanetUnitFlag({id: 9, type: 'warrior', owner}, 0, 0, 250, 1.2);"
+            " out.push([unitFlagSheet.places.size, unitFlagSheet.wiped]); }"
+            "const side = map.stamped[0][3];"
+            "const cleared = canvases[0].context.did.filter(d => Array.isArray(d) && d[0] === 'clear');"
+            "console.log(JSON.stringify({out, side, stamped: map.stamped.length, cleared, canvases: canvases.length}));")
+        self.assertEqual(said["side"], 834)
+        self.assertEqual(said["out"], [[1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 1]])
+        self.assertEqual(said["cleared"], [["clear", 0, 0, 2048, 2048]])
+        self.assertEqual([said["stamped"], said["canvases"]], [6, 1])  # every flag was still drawn, from the same sheet
+
+    def test_a_flag_drawn_through_or_too_large_for_the_sheet_is_left_to_the_painters(self):
+        said = self.flags("cx.globalAlpha = 0.45; drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2); cx.globalAlpha = 1;"
+                          "drawPlanetUnitFlag(warrior, 10, 20, 0, 1.2);"
+                          "drawPlanetUnitFlag(warrior, 10, 20, 900, 1.2);"
+                          "console.log(JSON.stringify({painted: painted.map(p => p.slice(0, 5)), stamped: map.stamped.length,"
+                          " places: unitFlagSheet.places.size}));")
+        self.assertEqual(said, {"painted": [["map", "warrior", 10, 20, 8], ["map", "warrior", 10, 20, 0], ["map", "warrior", 10, 20, 900]],
+                                "stamped": 0, "places": 0})
+
+    def test_the_globe_and_the_solid_ask_for_a_flag_by_this_name(self):
+        self.assertIn("const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);", text(ASSETS / "app.js"))
+        self.assertIn("drawPlanetUnitFlag(unit, point.x + offset.x, point.y + offset.y, offset.r, outline);",
+                      text(ASSETS / "app_solid.js"))
+
+
+class RenderPaintsANewWorldOnce(unittest.TestCase):
+    def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
+        refresh = function("app.js", "refreshMapArea")
+        self.assertIn("if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }", refresh)
+        # The viewport is still laid out, so the camera is placed for the right stage.
+        self.assertLess(refresh.index("const changed = syncMapViewport();"), refresh.index("renderOwesMapPaint"))
+
+    def test_render_owes_the_paint_from_taking_the_state_to_painting_it(self):
+        render = function("app.js", "render")
+        taken = render.index("  state = st;\n")
+        owed = render.index("  renderOwesMapPaint = true;\n")
+        cleared = render.index("  renderOwesMapPaint = false;\n  draw(); drawSide(newWorld); drawMini();")
+        self.assertLess(taken, owed)
+        self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
+        self.assertLess(owed, cleared)
+        # Nothing may leave `render` in between, or the refits after it would never paint. A `return` in a
+        # callback written there later is harmless: teach this test to tell the two apart then.
+        self.assertIsNone(re.search(r"\breturn\b", render[owed:cleared]))
+        # A render that threw on the way leaves nothing owed to the next one.
+        opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
+        self.assertIn("renderOwesMapPaint = false;", opening)
+
+    @unittest.skipUnless(NODE, "needs node to run the page's code")
+    def test_the_refit_paints_only_when_nothing_is_owed(self):
+        said = node(
+            "let renderOwesMapPaint = false, state = {}, changes = true;\n"
+            "const did = [];\n"
+            "function syncMapViewport() { did.push('viewport'); return changes; }\n"
+            "function draw() { did.push('map'); }\n"
+            "function drawMini() { did.push('chart'); }\n"
+            + function("app.js", "refreshMapArea") +
+            "const out = [];\n"
+            "out.push([refreshMapArea(), did.splice(0)]);\n"
+            "renderOwesMapPaint = true; out.push([refreshMapArea(), did.splice(0)]);\n"
+            "renderOwesMapPaint = false; changes = false; out.push([refreshMapArea(), did.splice(0)]);\n"
+            "console.log(JSON.stringify(out));")
+        self.assertEqual(said, [[True, ["viewport", "map", "chart"]], [True, ["viewport"]], [False, ["viewport"]]])
+
+
+if __name__ == "__main__":
+    unittest.main()

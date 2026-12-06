@@ -1858,12 +1858,21 @@ function syncMapViewport() {
 // path; this is for the smaller moves that change nothing else.
 function refreshMapArea() {
   const changed = syncMapViewport();
-  if (changed) { draw(); if (state) drawMini(); }
+  // A snapshot on its way through `render` gets its map and chart from
+  // `render` itself, once the camera has been placed for it. A refit on the
+  // way there (the build tag takes its place before the camera does) painted
+  // the same snapshot first, from wherever the camera happened to stand: on a
+  // first visit that was a whole second globe, baked at three times the size
+  // the stage shows, and most of the wait for the first world.
+  if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }
   return changed;
 }
 // Panels and overlays moved. A fitted map area follows them; one that was set
 // by hand stays where it was put, which is the whole point of setting it.
 let mapAreaRefitDepth = 0;
+// True from the moment `render` takes a snapshot as the state until it paints
+// the map for it (`refreshMapArea`).
+let renderOwesMapPaint = false;
 function refitMapAreaToChrome() {
   if (!MAP_AREA.auto || mapAreaRefitDepth) return false;
   mapAreaRefitDepth++;
@@ -6093,6 +6102,13 @@ function performanceCanvasText() {
   return `${Math.round(width)}×${Math.round(height)} @ ${dpr.toFixed(1)}× · ${megapixels.toFixed(megapixels >= 10 ? 0 : 1)}M px` +
     (gpuActive ? " · GPU globe" : "");
 }
+// Whether this page runs lean: index.html's head script says so for a small
+// computer and app_setup.js for one it measures as slow ("A page that cannot
+// hold its frame rate"). `?fx=full` keeps it off.
+function leanEffects() {
+  const why = window.CIVVIS_LEAN_FX;
+  return !!why && why !== "full";
+}
 function performanceRecommendation(frameAverage, frameP95, renderP95, sampleCount) {
   if (sampleCount < 8) return "Measuring viewer performance…";
   const fps = frameAverage > 0 ? 1000 / frameAverage : 0;
@@ -8712,6 +8728,8 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
+  // A render that threw on its way to its paint owes nothing to this one.
+  renderOwesMapPaint = false;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -8817,6 +8835,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     cameraFlight = null; cameraZoom = null; clearCameraInertia();
   }
   state = st;
+  // Nothing below returns before the paint that clears this.
+  renderOwesMapPaint = true;
   updatePerformanceState(st);
   syncDefaultMinimapGeometry();
   updateBuildMarker(st);
@@ -9163,6 +9183,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
   drawSoloHud();
+  renderOwesMapPaint = false;
   draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   // That was a complete paint, so the animation loop's clocks start from it:
@@ -39536,9 +39557,20 @@ let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = fal
 const MINI_TURNING_PAINT_MS = 100;
 const MINI_DRAGGED_PAINT_MS = 1000 / 30;
 const MAX_MINI_PAINT_SHARE = .05;
+// On a page running lean the chart follows a world that turns by itself once
+// a second. What it costs here is the script's few milliseconds; what it
+// costs the browser's graphics process, which fills every cell of it again,
+// this page cannot time. On the 4 GB laptop lean effects were measured on
+// (index.html), the chart following a turning world four times a second
+// took the frame rate of the map beside it from 33-37 to 26. A hand on the
+// camera still gets the chart thirty times a second, and every turn its own.
+const MINI_TURNING_LEAN_PAINT_MS = 1000;
 let miniPaintCost = 0, miniBehindCamera = false;
+function miniTurningPaintInterval() {
+  return leanEffects() ? MINI_TURNING_LEAN_PAINT_MS : MINI_TURNING_PAINT_MS;
+}
 function paintMiniWithCamera(now, dragged) {
-  const wait = Math.max(dragged ? MINI_DRAGGED_PAINT_MS : MINI_TURNING_PAINT_MS,
+  const wait = Math.max(dragged ? MINI_DRAGGED_PAINT_MS : miniTurningPaintInterval(),
                         miniPaintCost / MAX_MINI_PAINT_SHARE);
   if (now - lastMiniDraw < wait) { miniBehindCamera = true; return; }
   const t0 = performance.now();
