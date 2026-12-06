@@ -1628,6 +1628,14 @@ def write_settler_capture_dossiers(tag: str) -> Path | None:
         return None
 
 
+def reached_a_turn(record: dict) -> bool:
+    """Whether a run's row shows a game turn. `None` (no turn event) and the
+    `-1` that `civ6_play` writes for a game refused before its first turn both
+    mean no; a bool is not a turn."""
+    turn = record.get("last_turn")
+    return isinstance(turn, int) and not isinstance(turn, bool) and turn >= 0
+
+
 def outcome_of(tag: str) -> dict:
     """The run's own summary, MERGED with what its event stream says.
 
@@ -2386,6 +2394,9 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
          "--leader", resolve_live_leader(getattr(args, "leader", None))]
         + (["--players", str(args.players)] if getattr(args, "players", None) else [])
         + (["--rival-mods", ",".join(args.rival_mods)] if getattr(args, "rival_mods", None) else [])
+        # Read once per attempt (main); a reload must not read the NEXT game's.
+        + ([f"--victories-off={','.join(args.victories_off)}"]
+           if getattr(args, "victories_off", None) is not None else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -4248,6 +4259,12 @@ def _main(resources: ExitStack) -> int:
             print(f"diagnostic {args.diagnostic_label!r}: "
                   f"input sha256={diagnostic['input_sha256']}", flush=True)
 
+        # This game's victory switches, read once here and handed to the attempt
+        # and to every `-contN` reload of it (`play_command`). A tournament
+        # conductor deals the NEXT game's switches as soon as this one launches,
+        # so a reload that read the policy itself refused its own saved game
+        # (`civ6_play.requested_victories_off`).
+        args.victories_off = victories_off_policy()
         play_log = (logs / f"{tag}-play.log").open("w")
         # ⚠ No `<tag>-brain.log` any more, and its absence is the point: an empty
         # file next to a real one reads as "the decider said nothing". The single
@@ -4409,11 +4426,17 @@ def _main(resources: ExitStack) -> int:
 
         if not record:
             record = outcome_of(run_tag)
-        if resumes and record.get("last_turn") is None:
+        if resumes and not reached_a_turn(record):
             # ⚠ THE RELOAD NEVER REACHED A TURN (the Load Game flow refused, the
             # save would not open, the game did not come back). The attempt is
             # the frozen game as it stood, not a hole: keep its row and say the
             # resume failed, so nothing that was played is lost from the ledger.
+            #
+            # ⚠ A REFUSED RELOAD READS TURN -1, NOT None: `civ6_play` starts its
+            # state at `turn: -1` and writes that into the summary when the seat
+            # check refuses the game before a turn. `is None` let seven 12-05..06
+            # rows through as `wrong_game_victories, last_turn -1` in place of the
+            # game that had been played to turn 66-171 (`reached_a_turn`).
             failed = record.get("blocked") or tail_of(logs / f"{run_tag}-play.log")
             record = before_resume
             record["reason"] = "attempt frozen; resume failed"

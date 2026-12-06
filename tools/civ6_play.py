@@ -2389,6 +2389,29 @@ def victories_off_policy(path: Path | None = None) -> list[str]:
     return parse_victories_off(read_policy_value(VICTORIES_OFF_POLICY_KEY, path))
 
 
+def requested_victories_off(args: argparse.Namespace, path: Path | None = None) -> list[str]:
+    """This game's victory types to switch off: `--victories-off` when the climb
+    passed it (even empty: every victory on), else the policy file.
+
+    ⚠ A RELOAD IS THE SAME GAME, NOT THE NEXT ONE. The climb reads the policy
+    when an attempt launches and passes that one list to the attempt and to
+    every `-contN` reload of it (`civ6_civvis_climb.play_command`). Before, the
+    reload read the policy itself, and a tournament conductor deals the NEXT
+    game's switches as soon as a game launches. So the reload asked for the
+    next game's switches, read the save's own, and refused its own game with
+    `wrong_game_victories` at turn -1: 5 of 8 T11 reloads 12-05..06 (e.g.
+    civvis-t11-20261205T132753Z, Diplomatic off, reloaded asking four types
+    off) and both T12 freezes (civvis-t12-20261206T055855Z, all on, reloaded
+    asking Diplomatic off).
+    """
+    passed = getattr(args, "victories_off", None)
+    if passed is None:
+        return victories_off_policy(path)
+    if isinstance(passed, str):
+        return parse_victories_off(passed)
+    return [victory for victory in VICTORY_TYPES if victory in set(passed)]
+
+
 def victory_switch_drift(event: dict, args: argparse.Namespace) -> list[str]:
     """Reject an unverifiable custom victory policy as well as a wrong one.
 
@@ -7253,9 +7276,12 @@ def play(args: argparse.Namespace) -> int:
                   "rival's techs or more: a level game plays on", flush=True)
     # Lane rule 2026-11-17: see `science_out_of_reach_reading`. Off unless the
     # host policy file names a share; `_play` reads both from `args`.
-    args.victories_off = victories_off_policy()
+    passed_victories = getattr(args, "victories_off", None) is not None
+    args.victories_off = requested_victories_off(args)
     if args.victories_off:
-        print(f"[policy] victory types requested off: {', '.join(args.victories_off)}",
+        print(f"[policy] victory types requested off: {', '.join(args.victories_off)}"
+              + (" (as the climb read them when this attempt launched)"
+                 if passed_victories else ""),
               flush=True)
     science_behind = science_behind_policy()
     science_behind_from = science_behind_from_turn_policy()
@@ -10028,6 +10054,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="comma-separated AI mods the rival civilizations play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py")
+    ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
+                    help="victory types this game switches off (empty: every one on); "
+                         "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "
+                         "passes the list it read at launch, so a -contN reload asks "
+                         "for its own game's switches (requested_victories_off)")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE")
     ap.add_argument("--seed", type=int, default=424242,
                     help="candidate map/game seed, written only with --seed-probe")
