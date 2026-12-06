@@ -6517,6 +6517,9 @@ pub const GENES: &[Gene] = &[
     // holds and we stand below 0.8 of its power, the claims stand aside for
     // the deterrent. Opt-in; see `advanced/outgrown_army_holds_the_claims.rs`.
     Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
+    // A stale Recovery does not hand a losing major war to Expansion. See
+    // `advanced/losing_war_skips_expansion.rs`.
+    Gene { tag: "losing-war-skips-expansion", field: "losing_war_skips_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_losing_war_skips_expansion, disable: AdvancedAi::disable_losing_war_skips_expansion },
     // ---- append: p-r ------------------------------------------------
     // `praetorium-holds-until-loyal`: live T11/T12 Lv 8 2026-12-05/06 took
     // Praetorium out of the deck 21 times while a governed city stood at or

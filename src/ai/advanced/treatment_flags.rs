@@ -640,6 +640,9 @@ impl AdvancedAi {
         /// outgrowing our army holds the economy's claims for the deterrent;
         /// see `advanced/outgrown_army_holds_the_claims.rs`.
         outgrown_army_holds_the_claims => enable_outgrown_army_holds_the_claims, disable_outgrown_army_holds_the_claims;
+        /// `losing-war-skips-expansion`: see
+        /// `advanced/losing_war_skips_expansion.rs`.
+        losing_war_skips_expansion => enable_losing_war_skips_expansion, disable_losing_war_skips_expansion;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `praetorium-holds-until-loyal`; see
         /// `advanced/praetorium_holds_until_loyal.rs`.

@@ -875,6 +875,17 @@ impl AdvancedAi {
         } else {
             (victory.strategy, "its best available victory lane")
         };
+        // `losing-war-skips-expansion`: a major war we trail by the power-gap
+        // ratio does not hand the plan to Expansion once Recovery goes stale.
+        // Unchanged with the gene off. See
+        // `advanced/losing_war_skips_expansion.rs`.
+        let (strategy, because) = self.losing_war_skips_expansion_for(
+            strategy,
+            because,
+            !wartime_majors.is_empty() && !raid_only_war,
+            my_power,
+            recovery_opponent_power,
+        );
         think!(self.journal(), Strategy, Strategy,
                "Grand strategy: {}", strategy.as_str();
                "{because} — {} cities of {desired_cities} wanted, power {my_power:.0} \

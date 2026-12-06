@@ -9379,6 +9379,11 @@ pub struct AdvancedAi {
     /// of 8 and nothing answered. See
     /// `advanced/outgrown_army_holds_the_claims.rs`. Off by default.
     outgrown_army_holds_the_claims: bool,
+    /// `losing-war-skips-expansion`: an assessment that lands on Expansion
+    /// while a major war we trail by the power-gap ratio is running holds
+    /// Recovery instead. See `advanced/losing_war_skips_expansion.rs`. Off by
+    /// default.
+    losing_war_skips_expansion: bool,
     // ---- append: p-r ------------------------------------------------
     /// `praetorium-holds-until-loyal`: a slotted Praetorium keeps its seat
     /// while a city of ours with an established Governor stands at or below
@@ -12651,6 +12656,8 @@ mod first_capital_defense;
 mod lane_delegates_production;
 /// `lane-once-taken-holds`: see `advanced/lane_once_taken_holds.rs`.
 mod lane_once_taken_holds;
+/// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
+mod losing_war_skips_expansion;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
 /// at our border. Opt-in gene `military-alliance-shield`; see
 /// `advanced/military_alliance_shield.rs`.
