@@ -1,0 +1,56 @@
+-- The `turn` record's `rival_ai`: what Real Strategy chose for each major
+-- (`ExposedMembers.RST.Data`, RealStrategy.lua:51), every 5th turn.
+--
+-- Operator 2026-12-06: "please get real strategy working correctly so we can
+-- playtest this." The seat's `rival_mods` proves only that the mod LOADED;
+-- this proves its script is choosing. It must be nil, not an empty object, in
+-- a game without the mod (so a stock game's turn records are unchanged), it
+-- must never throw into the turn record, and a field the mod did not set is
+-- absent, never invented.
+--
+-- Run: lua5.1 tools/civ6_control/mod/rival_ai_readback_test.lua
+local here = arg[0]:match("(.*)/[^/]*$") or "."
+local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
+local source = file:read("*a"); file:close()
+local body = assert(source:match("\n(CivvisRivalAi = function%(turn%).-\nend;)\n"))
+local _, sites = source:gsub("rival_ai = CivvisRivalAi%(turn%),\n%s*major_production = CivvisMajorProduction%(%),", "")
+assert(sites == 2, "both turn records carry it: " .. sites)
+
+local alive = { 0, 1, 2 }
+local env = setmetatable({
+	try = function(fn, fallback) local ok, v = pcall(fn); if ok then return v end; return fallback end,
+	PlayerManager = { GetAliveMajorIDs = function() return alive end },
+	ExposedMembers = {},
+}, { __index = _G })
+local chunk = assert(loadstring(body)); setfenv(chunk, env); chunk()
+local read = env.CivvisRivalAi
+
+assert(read(10) == nil, "a game without Real Strategy reports nothing")
+env.ExposedMembers.RST = {}
+assert(read(10) == nil, "Real Strategy's UI half alone (no Data) reports nothing")
+env.ExposedMembers.RST.Data = {}
+assert(read(10) == nil, "an empty table reports nothing: no major was ever refreshed")
+
+env.ExposedMembers.RST.Data = {
+	[0] = { ActiveStrategy = "NONE", TurnRefreshStrategy = -1 },
+	[1] = { ActiveStrategy = "SCIENCE", TurnRefreshStrategy = 7, Priorities = { 1, 2 } },
+	[2] = { ActiveStrategy = 4, TurnRefreshStrategy = "x" },
+	[3] = { ActiveStrategy = "CONQUEST", TurnRefreshStrategy = 9 },
+}
+local got = read(10)
+assert(got["1"].strategy == "SCIENCE" and got["1"].refreshed == 7, "a chosen strategy and its turn")
+assert(got["1"].Priorities == nil, "only the strategy and its turn go on the wire")
+assert(got["0"].strategy == "NONE" and got["0"].refreshed == -1, "the not-yet-chosen state is reported as is")
+assert(got["2"].strategy == nil and got["2"].refreshed == nil, "a field of the wrong type is absent")
+assert(got["3"] == nil, "a major that is not alive is not reported")
+assert(got[1] == nil, "keys are strings, so the wire object never becomes an array")
+assert(read(11) == nil and read(12) == nil, "only every 5th turn")
+assert(read(nil) == nil, "no turn, no reading")
+
+env.PlayerManager = { GetAliveMajorIDs = function() error("no player manager") end }
+assert(read(15) == nil, "a call that throws reads as no reading")
+env.PlayerManager = { GetAliveMajorIDs = function() return alive end }
+env.ExposedMembers = setmetatable({}, { __index = function() error("locked") end })
+assert(read(15) == nil, "an ExposedMembers that throws reads as no reading")
+
+print("rival ai readback checks passed")
