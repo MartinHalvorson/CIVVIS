@@ -183,6 +183,9 @@ impl AdvancedAi {
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
+        /// `diplo-wonder-takes-skyscrapers`: see
+        /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
+        diplo_wonder_takes_skyscrapers => enable_diplo_wonder_takes_skyscrapers, disable_diplo_wonder_takes_skyscrapers;
         /// Opt-in gene `duel-capital-keeps-the-guard`; see
         /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
         duel_capital_keeps_the_guard => enable_duel_capital_keeps_the_guard, disable_duel_capital_keeps_the_guard;

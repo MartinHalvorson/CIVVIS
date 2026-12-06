@@ -5553,6 +5553,10 @@ pub const GENES: &[Gene] = &[
     // from 10 tiles. See `ai/retainers_garrison.rs`.
     Gene { tag: "bleeding-city-garrisons-for-limitanei", field: "bleeding_city_garrisons_for_limitanei", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_garrisons_for_limitanei, disable: AdvancedAi::disable_bleeding_city_garrisons_for_limitanei },
     // ---- append: c-d ------------------------------------------------
+    // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
+    // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
+    // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
+    Gene { tag: "diplo-wonder-takes-skyscrapers", field: "diplo_wonder_takes_skyscrapers", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_skyscrapers, disable: AdvancedAi::disable_diplo_wonder_takes_skyscrapers },
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
     // rival is at war with us or fields at least our power. See
