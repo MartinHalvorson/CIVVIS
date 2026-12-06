@@ -1984,37 +1984,71 @@ function leanFxWatcher() {
   }
 }
 
-// ---- On a lean page a unit's flag is one picture, not four drawings a frame
+// ---- On a lean page a unit's flag is stamped from one sheet of pictures
 //
 // A flag on the globe is its silhouette filled, the plate's art, the
 // silhouette stroked and the unit's icon (`drawPlanetUnitFlag`): four
-// drawings a flag, every frame the globe turns, and the same four for every
-// unit of one kind and owner. The script issues them in microseconds. The
-// browser's graphics process, which the page cannot time, is what pays: on
-// the 4 GB laptop lean effects were measured on (index.html), with 136 units
-// on a turning globe, a frame cost it 31-39 ms with the flags drawn that way
-// and 26-28 with each flag one picture: 25-33 frames a second against 37-44.
+// drawings a flag, each under the flag's own clip, every frame the globe
+// turns. The script issues them in microseconds. The browser's graphics
+// process, which the page cannot time, is what pays, and it pays by the
+// drawing: on the 4 GB laptop lean effects were measured on (index.html),
+// in play at turns 88-116 with 161-189 units, a frame cost it 75-106 ms with
+// the flags painted that way and 42-51 with each flag one stamp (8-12 frames
+// a second against 15-25), and paused with 202 units 39-51 ms against 28-34
+// (19-28 frames a second against 32-39), three alternating pairs of each.
 //
 // So on a lean page a flag is painted once, by the same painters, into a
-// picture of its own, and stamped from then on. A picture is made at the next
-// size up a ladder `UNIT_FLAG_PICTURE_STEP` apart, because a flag's radius
-// follows its cell's as the globe turns and a picture per radius would never
-// be drawn twice; it is drawn at the flag's own radius, so only ever smaller,
-// by a fifth at most. Its key is everything the painters read, the art that
-// has arrived so far included, so a flag painted before its sheet loaded is
-// painted again after. A flag drawn through (the settler lens) is left to the
-// painters: a picture would fade as one piece where they fade four.
+// place of its own on one sheet (`UNIT_FLAG_SHEET_SIDE` device pixels
+// square, the places on shelves by size), and stamped from there. One sheet
+// and not a picture apiece: a world in play has some 1,600 kinds of flag by
+// its 117th turn (which fill a seventh of the sheet), and a canvas for each
+// was a texture for each, fifteen more of them a second in play. A flag is
+// painted at the next size up a ladder `UNIT_FLAG_PICTURE_STEP` apart,
+// because its radius follows its cell's as the globe turns and a picture per
+// radius would never be stamped twice; it is stamped at the flag's own
+// radius, so only ever smaller, by a fifth at most. Its key is everything
+// the painters read, the art that has arrived so far included, so a flag
+// painted before its sheet of art loaded is painted again after. A sheet
+// with no room left is wiped and begun again. A flag drawn through (the
+// settler lens) is left to the painters: a stamp would fade as one piece
+// where they fade four, and so is one too large for the sheet.
 const UNIT_FLAG_PICTURE_STEP = 1.25;
-const UNIT_FLAG_PICTURES_MOST = 1200;
-const unitFlagPictures = new Map();
+const UNIT_FLAG_SHEET_SIDE = 2048;
+const unitFlagSheet = {canvas: null, context: null, places: new Map(), shelves: new Map(), below: 0, wiped: 0};
 function unitFlagPictureRadius(r, dpr) {
   const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(UNIT_FLAG_PICTURE_STEP) - 1e-9);
   return UNIT_FLAG_PICTURE_STEP ** step / dpr;
+}
+// A square of `side` device pixels on the sheet: the next along the shelf of
+// that size, or the first of a new shelf under the others; null when the
+// sheet has no room for it.
+function unitFlagSheetPlace(side) {
+  const sheet = unitFlagSheet;
+  let shelf = sheet.shelves.get(side);
+  if (!shelf || shelf.x + side > UNIT_FLAG_SHEET_SIDE) {
+    if (side > UNIT_FLAG_SHEET_SIDE || sheet.below + side > UNIT_FLAG_SHEET_SIDE) return null;
+    shelf = {x: 0, y: sheet.below};
+    sheet.below += side;
+    sheet.shelves.set(side, shelf);
+  }
+  const place = {x: shelf.x, y: shelf.y};
+  shelf.x += side;
+  return place;
+}
+function wipeUnitFlagSheet() {
+  const sheet = unitFlagSheet;
+  sheet.places.clear();
+  sheet.shelves.clear();
+  sheet.below = 0;
+  sheet.wiped++;
+  sheet.context.setTransform(1, 0, 0, 1, 0, 0);
+  sheet.context.clearRect(0, 0, UNIT_FLAG_SHEET_SIDE, UNIT_FLAG_SHEET_SIDE);
 }
 {
   const paint = drawPlanetUnitFlag;
   drawPlanetUnitFlag = function (unit, x, y, r, outline) {
     if (!leanEffects() || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
+    const sheet = unitFlagSheet;
     const style = civ6UnitFlagStyle(unit);
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
@@ -2022,23 +2056,31 @@ function unitFlagPictureRadius(r, dpr) {
     const key = [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
                  !!civ6FlagPlateShape(style), !!civ6UnitFlagPlate(style, fill),
                  !!civ6UnitIconSprite(unit.type, tokenInk)].join("|");
-    let picture = unitFlagPictures.get(key);
+    let picture = sheet.places.get(key);
     if (!picture) {
-      if (unitFlagPictures.size >= UNIT_FLAG_PICTURES_MOST) unitFlagPictures.clear();
+      if (!sheet.canvas) {
+        sheet.canvas = document.createElement("canvas");
+        sheet.canvas.width = sheet.canvas.height = UNIT_FLAG_SHEET_SIDE;
+        sheet.context = sheet.canvas.getContext("2d");
+      }
       // The plate's art reaches furthest: its box is the radius over the reach.
       const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = half * 2;
-      const g = canvas.getContext("2d");
-      g.setTransform(DPR, 0, 0, DPR, half, half);
-      const page = cx;
+      let place = unitFlagSheetPlace(half * 2);
+      if (!place && half * 2 <= UNIT_FLAG_SHEET_SIDE) { wipeUnitFlagSheet(); place = unitFlagSheetPlace(half * 2); }
+      if (!place) return paint(unit, x, y, r, outline);
+      const g = sheet.context, page = cx;
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.beginPath(); g.rect(place.x, place.y, half * 2, half * 2); g.clip();
+      g.setTransform(DPR, 0, 0, DPR, place.x + half, place.y + half);
       cx = g;
-      try { paint(unit, 0, 0, made, outline); } finally { cx = page; }
-      picture = {canvas, half: half / DPR, made};
-      unitFlagPictures.set(key, picture);
+      try { paint(unit, 0, 0, made, outline); } finally { cx = page; g.restore(); }
+      picture = {x: place.x, y: place.y, side: half * 2, half: half / DPR, made};
+      sheet.places.set(key, picture);
     }
     const half = picture.half * r / picture.made;
-    cx.drawImage(picture.canvas, x - half, y - half, half * 2, half * 2);
+    cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
+                 x - half, y - half, half * 2, half * 2);
     return style;
   };
 }

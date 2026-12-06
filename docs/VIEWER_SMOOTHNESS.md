@@ -228,16 +228,20 @@ Every budget the viewer keeps (`drawCost`, `miniPaintCost`,
   map beside it with the chart following, 33-37 without. A hand on the
   camera still gets it thirty times a second, and every turn still gets its
   own from `render`, so the complete-frame rule is as it was.
-- **On a lean page a unit's flag is one picture** (`app_setup.js`, "On a
-  lean page a unit's flag is one picture"). A flag was its silhouette
-  filled, the plate, the silhouette stroked and the icon: four drawings a
-  flag a frame, the largest single layer of the ink (the table below). The
-  same painters now paint it once into a picture of its own, made at the
-  next size up a ladder a factor of 1.25 apart and drawn at the flag's
-  radius. With 136 units on a turning globe, four alternating pairs: 31-39
-  ms a frame with the painters and 26-28 with pictures, 25-33 frames a
-  second against 37-44. At three times the size the two are not told apart
-  by eye. A page that is not lean paints its flags as it did.
+- **On a lean page a unit's flag is stamped from one sheet of pictures**
+  (`app_setup.js`, under that heading). A flag was its silhouette filled,
+  the plate, the silhouette stroked and the icon: four drawings a flag a
+  frame, each under the flag's own clip, the largest single layer of the ink
+  (the table below). The same painters now paint it once into a place of
+  its own on one 2048-pixel sheet, at the next size up a ladder a factor of
+  1.25 apart, and it is stamped from there at the flag's radius. In play at
+  turns 88-116 with 161-189 units, three alternating pairs: 75-106 ms a
+  frame with the painters and 42-51 with the sheet, 8-12 frames a second
+  against 15-25; paused with 202 units, 39-51 ms against 28-34 and 19-28
+  frames a second against 32-39. At three times the size the two are not
+  told apart by eye. A page that is not lean paints its flags as it did.
+  What the cost turned out to be is the *image* drawn, not the path: see
+  the three that did not pay, below.
 - **A new world was painted twice.** `render` takes the state, then
   `updateBuildMarker` moves the build tag, which refits the map area
   (`refreshMapArea`), which painted the map: before the camera had been
@@ -266,12 +270,12 @@ request in `beta/shim_test.py`.
 ### What a frame still costs here
 
 Lean, paused and turning, at turn 75 (129 units, 43 cities), the graphics
-process spent about 36 ms on a frame before the flags became pictures (about
-27 since), found by leaving one layer out at a time:
+process spent about 36 ms on a frame before the flags were stamped from the
+sheet, found by leaving one layer out at a time:
 
 | layer | ms a frame |
 |---|---|
-| unit flags, as four drawings each (`drawPlanetUnitFlag`); as pictures they are what is left of this after the 7 to 10 ms saved | ~12 |
+| unit flags, as four drawings each (`drawPlanetUnitFlag`); the sheet takes most of this | ~12 |
 | movement tails | ~7 |
 | city icons | ~3 |
 | empire labels | ~1 |
@@ -296,7 +300,17 @@ Tried on this laptop and left, with what each measured:
 - **A cached picture per flag at the flag's own radius**: 34, 31 and 34 ms
   against 33, 38 and 31. A flag's radius follows its cell's as the globe
   turns, so no picture is drawn twice and the page makes some 80 a second
-  for good. The ladder of sizes is what made pictures pay (above).
+  for good. Hence the ladder of sizes.
+- **A canvas of its own for each flag's picture**, on the ladder: paused
+  and filled, 26-28 ms a frame against 31-39. But a world in play has 1,000
+  kinds of flag by its hundredth turn, each canvas is a texture, and a trace
+  in play showed fifteen new ones a second (`OnCreateSharedImage`, 4 ms
+  each, and a raster apiece). Hence one sheet.
+- **A picture of the counter alone** (silhouette, plate, outline), the icon
+  drawn over it as before, so that a picture does not depend on the unit's
+  kind: 32, 33, 31 and 32 ms against 31, 33, 29 and 30. Nothing: two images
+  a flag cost what two images and two paths did. The paths are not the
+  cost; each image drawn under its own clip is.
 - **No clip around a lone unit's flag**: 1.4 ms of 26.
 - **Ink that lags the ground** (set aside on 2026-11-29 for the shimmer; the
   measurement is here for whoever returns to it): with the ink drawn ten to

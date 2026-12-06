@@ -18,8 +18,8 @@ not: its one thread was 95% busy, and nothing the page times is spent there.
     cell of it filled again. On a lean page it follows once a second
     (`miniTurningPaintInterval` in `web/assets/app.js`).
   * A unit's flag was four drawings, every frame, for every unit. On a lean
-    page it is painted once into a picture of its own and stamped after that
-    ("On a lean page a unit's flag is one picture").
+    page it is painted once onto one sheet of pictures and stamped from
+    there ("On a lean page a unit's flag is stamped from one sheet").
   * `render` painted a new world twice, the first time from a map-area refit
     on its way to placing the camera: a whole globe baked at 2048 texels a
     face with a 3456-texel atlas, then thrown away for the one the stage
@@ -32,6 +32,7 @@ for the browser, so what is checked is the page's own code.
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import re
 import shutil
@@ -42,7 +43,7 @@ WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 ASSETS = WEB / "assets"
 
 LEAN = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
-AFTER_LEAN = "// ---- On a lean page a unit's flag is one picture, not four drawings a frame"
+AFTER_LEAN = "// ---- On a lean page a unit's flag is stamped from one sheet of pictures"
 FLAGS = AFTER_LEAN
 AFTER_FLAGS = "// ── deferred cross-file init"
 NODE = shutil.which("node")
@@ -296,19 +297,23 @@ FLAG_STAND_INS = """
 const window = {CIVVIS_LEAN_FX: __WHY__};
 let DPR = 1.25, CIV6_FLAG_PLATE_REACH = 0.8, sel = null;
 const canvases = [], painted = [];
-const context = (label) => ({label, globalAlpha: 1, stamped: [], transform: null,
+const context = (label) => ({label, globalAlpha: 1, stamped: [], did: [], transform: null,
+  save() { this.did.push("save"); }, restore() { this.did.push("restore"); },
+  beginPath() {}, rect(...box) { this.did.push(["rect", ...box]); }, clip() { this.did.push("clip"); },
+  clearRect(...box) { this.did.push(["clear", ...box]); },
   setTransform(...matrix) { this.transform = matrix; },
   drawImage(...what) { this.stamped.push(what); }});
 const map = context("map");
 let cx = map;
 const document = {createElement: () => {
-  const canvas = {width: 0, height: 0, context: context("picture"), getContext() { return this.context; }};
+  const canvas = {width: 0, height: 0, context: context("sheet"), getContext() { return this.context; }};
   canvases.push(canvas);
   return canvas;
 }};
-// The painters as the page has them: whatever context is current gets the flag.
+// The painters as the page has them: whatever context is current gets the flag, where its transform puts it.
 let drawPlanetUnitFlag = function (unit, x, y, r, outline) {
-  painted.push([cx.label, unit.type, x, y, Math.round(r * 1e4) / 1e4, outline, sel?.id === unit.id]);
+  painted.push([cx.label, unit.type, x, y, Math.round(r * 1e4) / 1e4, outline, sel?.id === unit.id,
+                cx.transform ? cx.transform.slice() : null]);
   return "style of " + unit.type;
 };
 const civ6UnitFlagStyle = (unit) => "style of " + unit.type;
@@ -319,14 +324,20 @@ const civ6UnitFlagPlate = () => art.plate ? {} : null;
 const civ6UnitIconSprite = () => art.icon ? {} : null;
 const warrior = {id: 1, type: "warrior", owner: 0}, scout = {id: 2, type: "scout", owner: 0};
 const theirs = {id: 3, type: "warrior", owner: 1};
+const rounded = (values) => values.map(v => typeof v === "number" ? Math.round(v * 1e3) / 1e3 : v);
 """
 
 
 @unittest.skipUnless(NODE, "needs node to run the page's code")
-class AFlagIsOnePictureOnALeanPage(unittest.TestCase):
+class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
     def flags(self, steps: str, why: str = '"memory"'):
         return node(FLAG_STAND_INS.replace("__WHY__", why) + function("app.js", "leanEffects")
                     + cut("app_setup.js", FLAGS, AFTER_FLAGS) + "\n" + steps)
+
+    @staticmethod
+    def half(made: float, outline: float = 1.2, reach: float = 0.8, dpr: float = 1.25) -> int:
+        """Half a picture's side in device pixels: the plate's box, the outline and a pixel of room."""
+        return math.ceil((max(1, 1 / reach) * made + outline + 1) * dpr)
 
     def test_a_page_that_is_not_lean_paints_every_flag_as_it_did(self):
         for why in ('""', '"full"', "undefined"):
@@ -334,30 +345,32 @@ class AFlagIsOnePictureOnALeanPage(unittest.TestCase):
                               "console.log(JSON.stringify({styles, painted, canvases: canvases.length, stamped: map.stamped.length}));",
                               why)
             self.assertEqual(said, {"styles": ["style of warrior", "style of warrior"],
-                                    "painted": [["map", "warrior", 10, 20, 8, 1.2, False], ["map", "warrior", 11, 20, 8, 1.2, False]],
+                                    "painted": [["map", "warrior", 10, 20, 8, 1.2, False, None],
+                                                ["map", "warrior", 11, 20, 8, 1.2, False, None]],
                                     "canvases": 0, "stamped": 0}, why)
 
     def test_a_flag_is_painted_once_by_the_page_s_painters_and_stamped_after(self):
         said = self.flags(
             "const styles = [drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2), drawPlanetUnitFlag(warrior, 300, 70, 7.6, 1.2)];"
-            "const made = unitFlagPictureRadius(8, DPR);"
-            "console.log(JSON.stringify({styles, painted, made, canvases: canvases.map(c => [c.width, c.height, c.context.transform]),"
-            " stamped: map.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...where.map(v => Math.round(v * 1e3) / 1e3)]),"
-            " back: cx === map, pictures: unitFlagPictures.size}));")
-        made = said["made"]
-        # The plate's art reaches 1 / 0.8 of the radius; the outline and a pixel of room are added, in device pixels.
-        half = -(-(1.25 * made + 1.2 + 1) * 1.25 // 1)
+            "const made = unitFlagPictureRadius(8, DPR), sheet = canvases[0];"
+            "console.log(JSON.stringify({styles, painted, made, canvases: canvases.map(c => [c.width, c.height]),"
+            " did: sheet.context.did, stamped: map.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...rounded(where)]),"
+            " back: cx === map, places: unitFlagSheet.places.size}));")
+        made, half = said["made"], self.half(said["made"])
         self.assertEqual(said["styles"], ["style of warrior", "style of warrior"])
-        self.assertEqual(said["painted"], [["picture", "warrior", 0, 0, round(made, 4), 1.2, False]])
-        self.assertEqual(said["canvases"], [[half * 2, half * 2, [1.25, 0, 0, 1.25, half, half]]])
+        # One sheet, and the flag painted on it once: at its place's centre, at the picture's radius, in device pixels.
+        self.assertEqual(said["canvases"], [[2048, 2048]])
+        self.assertEqual(said["painted"], [["sheet", "warrior", 0, 0, round(made, 4), 1.2, False, [1.25, 0, 0, 1.25, half, half]]])
+        # Nothing of it can land on a neighbour's place.
+        self.assertEqual(said["did"], ["save", ["rect", 0, 0, half * 2, half * 2], "clip", "restore"])
         first, second = (half / 1.25) * 8 / made, (half / 1.25) * 7.6 / made
         self.assertEqual(said["stamped"], [
-            [0, round(100 - first, 3), round(50 - first, 3), round(first * 2, 3), round(first * 2, 3)],
-            [0, round(300 - second, 3), round(70 - second, 3), round(second * 2, 3), round(second * 2, 3)],
+            [0, 0, 0, half * 2, half * 2, round(100 - first, 3), round(50 - first, 3), round(first * 2, 3), round(first * 2, 3)],
+            [0, 0, 0, half * 2, half * 2, round(300 - second, 3), round(70 - second, 3), round(second * 2, 3), round(second * 2, 3)],
         ])
-        self.assertEqual([said["back"], said["pictures"]], [True, 1])
+        self.assertEqual([said["back"], said["places"]], [True, 1])
 
-    def test_a_picture_is_made_at_the_next_size_up_a_ladder_and_only_drawn_smaller(self):
+    def test_a_picture_is_made_at_the_next_size_up_a_ladder_and_only_stamped_smaller(self):
         said = self.flags(
             "const out = [];"
             "for (const dpr of [1, 1.25, 2]) for (let r = 2; r <= 24; r += 0.37) {"
@@ -370,9 +383,9 @@ class AFlagIsOnePictureOnALeanPage(unittest.TestCase):
         self.assertIn(said["rungs"], (7, 8))
         self.assertEqual(said["exact"], True)
 
-    def test_everything_the_painters_read_makes_its_own_picture(self):
+    def test_everything_the_painters_read_has_its_own_place(self):
         said = self.flags(
-            "const count = () => unitFlagPictures.size, seen = [];"
+            "const count = () => unitFlagSheet.places.size, seen = [];"
             "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count());"
             "drawPlanetUnitFlag(scout, 0, 0, 8, 1.2); seen.push(count());"       # another kind of unit
             "drawPlanetUnitFlag(theirs, 0, 0, 8, 1.2); seen.push(count());"      # another owner
@@ -384,26 +397,51 @@ class AFlagIsOnePictureOnALeanPage(unittest.TestCase):
             "CIV6_FLAG_PLATE_REACH = 0.7; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); CIV6_FLAG_PLATE_REACH = 0.8;"
             "for (const piece of ['shape', 'plate', 'icon']) { art[piece] = false; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); art[piece] = true; }"
             "drawPlanetUnitFlag(warrior, 5, 5, 8, 1.2); seen.push(count());"     # and the first again: nothing new
-            "console.log(JSON.stringify({seen, selected: painted.filter(p => p[6]).length}));")
+            "console.log(JSON.stringify({seen, selected: painted.filter(p => p[6]).length, canvases: canvases.length}));")
         self.assertEqual(said["seen"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11])
-        self.assertEqual(said["selected"], 1)  # the selected flag's picture was painted while it was the selection
+        self.assertEqual(said["selected"], 1)   # the selected flag was painted while it was the selection
+        self.assertEqual(said["canvases"], 1)   # and all of them are on the one sheet
 
-    def test_a_flag_drawn_through_is_left_to_the_painters(self):
+    def test_places_stand_along_shelves_by_size_and_never_overlap(self):
+        said = self.flags(
+            "const sides = [40, 40, 64, 40, 64, 900, 900, 900, 40];"
+            "const places = sides.map(side => ({side, ...unitFlagSheetPlace(side)}));"
+            "const overlap = (a, b) => a.x < b.x + b.side && b.x < a.x + a.side && a.y < b.y + b.side && b.y < a.y + a.side;"
+            "let clash = 0; for (let i = 0; i < places.length; i++) for (let j = 0; j < i; j++) if (overlap(places[i], places[j])) clash++;"
+            "console.log(JSON.stringify({places: places.map(p => [p.side, p.x, p.y]), clash,"
+            " inside: places.every(p => p.x >= 0 && p.y >= 0 && p.x + p.side <= UNIT_FLAG_SHEET_SIDE && p.y + p.side <= UNIT_FLAG_SHEET_SIDE),"
+            " tooBig: unitFlagSheetPlace(UNIT_FLAG_SHEET_SIDE + 1)}));")
+        self.assertEqual(said["places"], [
+            [40, 0, 0], [40, 40, 0], [64, 0, 40], [40, 80, 0], [64, 64, 40],
+            [900, 0, 104], [900, 900, 104],             # two to a shelf of the sheet's width
+            [900, 0, 1004],                             # the third begins a shelf of its own
+            [40, 120, 0],                               # and the small ones go on where they were
+        ])
+        self.assertEqual([said["clash"], said["inside"], said["tooBig"]], [0, True, None])
+
+    def test_a_full_sheet_is_wiped_and_begun_again(self):
+        # Flags 250 px in radius are places 834 px square: two to a shelf, two shelves to the sheet.
+        said = self.flags(
+            "const out = [];"
+            "for (let owner = 0; owner < 6; owner++) {"
+            " drawPlanetUnitFlag({id: 9, type: 'warrior', owner}, 0, 0, 250, 1.2);"
+            " out.push([unitFlagSheet.places.size, unitFlagSheet.wiped]); }"
+            "const side = map.stamped[0][3];"
+            "const cleared = canvases[0].context.did.filter(d => Array.isArray(d) && d[0] === 'clear');"
+            "console.log(JSON.stringify({out, side, stamped: map.stamped.length, cleared, canvases: canvases.length}));")
+        self.assertEqual(said["side"], 834)
+        self.assertEqual(said["out"], [[1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 1]])
+        self.assertEqual(said["cleared"], [["clear", 0, 0, 2048, 2048]])
+        self.assertEqual([said["stamped"], said["canvases"]], [6, 1])  # every flag was still drawn, from the same sheet
+
+    def test_a_flag_drawn_through_or_too_large_for_the_sheet_is_left_to_the_painters(self):
         said = self.flags("cx.globalAlpha = 0.45; drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2); cx.globalAlpha = 1;"
                           "drawPlanetUnitFlag(warrior, 10, 20, 0, 1.2);"
-                          "console.log(JSON.stringify({painted, canvases: canvases.length, stamped: map.stamped.length}));")
-        self.assertEqual(said, {"painted": [["map", "warrior", 10, 20, 8, 1.2, False], ["map", "warrior", 10, 20, 0, 1.2, False]],
-                                "canvases": 0, "stamped": 0})
-
-    def test_the_pictures_kept_are_bounded(self):
-        said = self.flags(
-            "let most = 0;"
-            "for (let owner = 0; owner < UNIT_FLAG_PICTURES_MOST + 50; owner++) {"
-            " drawPlanetUnitFlag({id: 9, type: 'warrior', owner}, 0, 0, 8, 1.2); most = Math.max(most, unitFlagPictures.size); }"
-            "console.log(JSON.stringify({most, cap: UNIT_FLAG_PICTURES_MOST, now: unitFlagPictures.size, stamped: map.stamped.length}));")
-        self.assertEqual(said["most"], said["cap"])
-        self.assertEqual(said["now"], 50)
-        self.assertEqual(said["stamped"], said["cap"] + 50)  # every flag was still drawn
+                          "drawPlanetUnitFlag(warrior, 10, 20, 900, 1.2);"
+                          "console.log(JSON.stringify({painted: painted.map(p => p.slice(0, 5)), stamped: map.stamped.length,"
+                          " places: unitFlagSheet.places.size}));")
+        self.assertEqual(said, {"painted": [["map", "warrior", 10, 20, 8], ["map", "warrior", 10, 20, 0], ["map", "warrior", 10, 20, 900]],
+                                "stamped": 0, "places": 0})
 
     def test_the_globe_and_the_solid_ask_for_a_flag_by_this_name(self):
         self.assertIn("const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);", text(ASSETS / "app.js"))
