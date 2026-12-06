@@ -1,8 +1,8 @@
 "use strict";
 // CIVVIS Arena Stats: the record that persists between simulations, carved out of
 // app.js. The ledger in the viewer's own browser, the three views of it
-// (civilizations, player strategies, victory types) and the section of the
-// victory panel that prints whichever view was chosen last.
+// (victory types, player strategies, civilizations) and the section of the
+// victory panel, under the tracker, that prints whichever view was chosen last.
 //
 // ⚠ THIS SCRIPT IS LOADED BEFORE app.js, for the reason app_palette.js gives
 // at length: every script the page loads shares one global scope, and a name
@@ -38,11 +38,13 @@
 // prints none rather than a guess.
 const SIMULATION_STATS_KEY = "civvis-simulation-stats-v1";
 const SIM_STATS_VIEW_KEY = "civvis-sim-stats-view-v1";
+// In the order the buttons stand, on one line (operator, 2026-12-06: "have
+// victory types, strategies, civs all on the same line in that order").
 const SIM_STATS_VIEWS = {
-  civs: {label: "Civs", title: "Win–loss record by civilization"},
+  victories: {label: "Victory types", title: "Wins by victory type"},
   strategies: {label: "Strategies", table: "agents",
     title: "Win–loss record by player strategy: each Civ AI Agent, and anyone who sat down to play"},
-  victories: {label: "Victory types", title: "Wins by victory type"},
+  civs: {label: "Civs", title: "Win–loss record by civilization"},
 };
 let simulationStats = (() => {
   try {
@@ -144,17 +146,22 @@ function compareSimulationRecords([aName, a], [bName, b]) {
     || a.l - b.l
     || aName.localeCompare(bName);
 }
-// The day a record began, on the viewer's own calendar: `{short: "11-21",
-// full: "2026-11-21"}`, or null for a record that never saved one.
+// The day a record began, on the viewer's own calendar: `{short: "Dec 4",
+// full: "Dec 4, 2026"}`, or null for a record that never saved one. The month
+// is a word (operator, 2026-12-06: "change arena start to Dec 4 format. so it
+// doesn't look like a record"): "12-04 start" read as twelve wins and four
+// losses beside a ledger of win–loss records. Spelled from a fixed list, not
+// the browser's locale, so every viewer reads the same three letters.
+const SIM_STATS_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function simulationStatsStart(since) {
   const stamp = Number(since);
   if (!Number.isFinite(stamp) || stamp <= 0) return null;
   const day = new Date(stamp);
   if (Number.isNaN(day.getTime())) return null;
-  const short = `${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  return {short, full: `${day.getFullYear()}-${short}`};
+  const short = `${SIM_STATS_MONTHS[day.getMonth()]} ${day.getDate()}`;
+  return {short, full: `${short}, ${day.getFullYear()}`};
 }
-// The persistent record above the victory tracker: the day this mode's record
+// The persistent record under the victory tracker: the day this mode's record
 // began, its games and average length, then the win–loss ledger by
 // civilization or by player strategy, or its wins by victory type — whichever
 // view was chosen last.
@@ -223,7 +230,7 @@ function simulationStatsSection() {
     // A ledger with nothing in it has no views to choose between, and the panel
     // gives the whole section up until the first game finishes (`sim-stats-none`).
     (games ? `<div class="sim-stats-controls" role="group" aria-label="CIVVIS Arena Stats record view">` +
-      viewButton("civs") + viewButton("strategies") + viewButton("victories") +
+      viewButton("victories") + viewButton("strategies") + viewButton("civs") +
       `</div>` +
       // Games on record and no player strategy among them: every one was
       // played by the house fleet, whose seats are nobody's record.

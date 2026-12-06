@@ -3611,6 +3611,11 @@ const RESPONSIVE_TEXT_RULES = [
   // "CIVVIS Arena Stats" is fitted at most widths, where a shorter heading
   // never was, so its run is measured where it lands and not by the ratio.
   {selector:"#sim-stats-title > span", min:8.5, max:12, parentWidth:true, exact:true},
+  // The three views stand on one line at every width the panel takes, so the
+  // row is fitted as one piece against the section: its buttons are sized in
+  // em from it and never shrink or wrap, and the row is as wide as they are.
+  // The slack is the six borders' pixels, which do not scale.
+  {selector:"#victoryhud .sim-stats-controls", min:7, max:11, slack:8, parentWidth:true},
   {selector:".dossier-window .dossier-title", min:11, max:18},
   {selector:".dossier-window .dossier-tag", min:9, max:11},
   {selector:".dossier-window .dossier-btn", min:10, max:14},
@@ -5808,11 +5813,13 @@ function hudFoldButton(name, label, extraClass = "") {
 // script. What stays here is the section's seam and its pointer handling,
 // which belong to the panel the section sits in.
 // -------------------------------------------------- simulation stats seam
-// The divider between the simulation stats and the victory tracker: the turn
-// plate's seam turned on its side. Without a preference the top section takes
-// its content height (capped by the stylesheet) and the tracker keeps the
-// rest; a dragged height is a small local preference like the plate's.
-const SIM_STATS_HEIGHT_KEY = "civvis-sim-stats-height-v1";
+// The divider between the victory tracker and the simulation stats under it:
+// the turn plate's seam turned on its side. Without a preference the stats take
+// the bottom third of the panel and the tracker the top two; a dragged height
+// is a small local preference like the plate's. The seam is the stats' top
+// edge, so dragging it up makes them taller. (The key moved on with the stats:
+// a height kept as v1 was dragged for the section above the tracker.)
+const SIM_STATS_HEIGHT_KEY = "civvis-sim-stats-height-v2";
 const SIM_STATS_MIN_HEIGHT = 56;
 let simStatsHeight = (() => {
   try {
@@ -5875,7 +5882,7 @@ function moveSimStatsSeamGesture(event) {
   event.preventDefault();
   const dy = event.clientY - gesture.startY;
   if (Math.abs(dy) > 1) gesture.moved = true;
-  if (gesture.moved) applySimStatsHeight(gesture.startHeight + dy, false);
+  if (gesture.moved) applySimStatsHeight(gesture.startHeight - dy, false);
 }
 function finishSimStatsSeamGesture(event) {
   const gesture = simStatsSeamGesture;
@@ -5935,8 +5942,8 @@ function runHudFoldPress(event) {
       ?? hud.querySelector(".sim-stats-region")?.getBoundingClientRect().height
       ?? SIM_STATS_MIN_HEIGHT;
     let next = null;
-    if (event.key === "ArrowUp") next = current - step;
-    if (event.key === "ArrowDown") next = current + step;
+    if (event.key === "ArrowUp") next = current + step;
+    if (event.key === "ArrowDown") next = current - step;
     if (event.key === "Home") next = SIM_STATS_MIN_HEIGHT;
     if (event.key === "End") next = simStatsMaxHeight();
     if (next === null) return;
@@ -27876,11 +27883,6 @@ function chooseVictoryLayout({width, height, count, total, focusRank, fixedRows}
 // no contenders yet, or a folded tracker, which keeps the fit it had.
 function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   const rail = victoryHud.querySelector(".hud-rail");
-  // A long Arena Stats ledger is worth a share of the panel, not the panel.
-  // It scrolls inside that share, and a dragged seam still overrides it.
-  const statsCap = `${Math.round(Math.min(168, victoryHud.clientHeight * .2))}px`;
-  if (victoryHud.style.getPropertyValue("--sim-stats-cap") !== statsCap)
-    victoryHud.style.setProperty("--sim-stats-cap", statsCap);
   const total = tracks[0].querySelectorAll(".victory-entry").length;
   if (!total) return {rows:0, type:null};
   if (!rail?.clientHeight)
@@ -28241,10 +28243,10 @@ function playerHudOverview() {
   const victoryMinWidth = victoryCount * VICTORY_BAND_MIN_WIDTH + Math.max(0, victoryCount - 1) * 2;
   const overview =
     `<button class="overlay-close" type="button" data-overlay-close="victory" aria-label="Hide victory tracker; restore it in Display Settings" title="Hide victory tracker · restore in Display Settings">✕</button>` +
-    simulationStatsSection() +
-    `<button class="sim-stats-seam" type="button" data-sim-stats-seam role="separator" ` +
-    `aria-orientation="horizontal" aria-label="Simulation stats height; drag or use arrow keys, double-click resets" ` +
-    `title="Drag to divide the panel · double-click resets"></button>` +
+    // The tracker stands on top and the Arena Stats under it (operator,
+    // 2026-12-06: "lest put arena stats below victory tracker. bottom third
+    // for arena stats. top two thirds for victory tracker"), in that order in
+    // the markup too, so the keyboard and a screen reader meet them as drawn.
     `<section class="hud-region victory-region" data-key="victory" aria-labelledby="victory-tracker-title">` +
     turnGauge() +
     `<div class="hud-region-bar">` +
@@ -28256,7 +28258,11 @@ function playerHudOverview() {
     `<div class="hud-rail" tabindex="0" aria-label="Victory paths; scroll vertically for every path">` +
     `<div class="victory-ribbon" style="--victory-rows:${victoryCount};` +
     `--victory-min-width:${victoryMinWidth}px">` +
-    `${victoryBody}</div></div></section>` + hudResizeHandles("victory tracker");
+    `${victoryBody}</div></div></section>` +
+    `<button class="sim-stats-seam" type="button" data-sim-stats-seam role="separator" ` +
+    `aria-orientation="horizontal" aria-label="Simulation stats height; drag or use arrow keys, double-click resets" ` +
+    `title="Drag to divide the panel · double-click resets"></button>` +
+    simulationStatsSection() + hudResizeHandles("victory tracker");
 
   return overview;
 }

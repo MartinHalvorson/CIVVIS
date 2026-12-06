@@ -7923,13 +7923,16 @@ fn browser_orders_controls_interface_setup_and_logs() {
         // And the title stands on two lines there, fitted by its real run.
         "@container sim-stats-bar (max-width: 157px) {",
         "{selector:\"#sim-stats-title > span\", min:8.5, max:12, parentWidth:true, exact:true},",
-        "#victoryhud > .sim-stats-region .hud-region-bar { margin-right: 27px; }",
+        // The tracker stands on top, under the panel's close control, and
+        // the stats take the bottom third.
+        "#victoryhud > .victory-region .hud-region-bar { margin-right: 27px; }",
+        "grid-template-rows: minmax(0, 2fr) var(--sim-stats-height, minmax(0, 1fr));",
         "#victoryhud > .sim-stats-region .hud-region-bar > .hud-section-heading { width: auto; }",
         "victories: {label: \"Victory types\", title: \"Wins by victory type\"},",
         "bucket.victories ??= {};",
         "function bumpSimulationVictory(table, victory) {",
         "bumpSimulationVictory(bucket.victories, victoryVerdict(st.victory_type, st.victory_label));",
-        "viewButton(\"civs\") + viewButton(\"strategies\") + viewButton(\"victories\")",
+        "viewButton(\"victories\") + viewButton(\"strategies\") + viewButton(\"civs\")",
         // Best record first: win rate, then the most wins at that rate.
         ".sort(compareSimulationRecords)",
         "return b.w * aGames - a.w * bGames\n    || b.w - a.w\n",
