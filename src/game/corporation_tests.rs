@@ -297,3 +297,98 @@ fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     game.map.tiles.get_mut(&rival_copy).unwrap().resource = None;
     assert_eq!(game.monopoly_bonuses(0).0, 25.0, "three of three is 100%");
 }
+
+#[test]
+fn monopoly_context_tracks_epochs_and_skips_redundant_world_scans() {
+    let (mut game, cid, positions) = industry_game();
+    // Leave only one controlled silk copy so a single tile edit flips the monopoly.
+    game.map.tiles.get_mut(&positions[1]).unwrap().resource = None;
+    game.map.tiles.get_mut(&positions[2]).unwrap().resource = None;
+    let tile_pos = positions[0];
+
+    // Repeated monopoly_bonuses calls share the epoch-stamped context.
+    assert_eq!(game.monopoly_bonuses(0).0, 25.0);
+    let first_ctx = game
+        .query_memo
+        .monopoly_context
+        .borrow()
+        .as_ref()
+        .cloned()
+        .expect("monopoly_context populated");
+    let first_world = game
+        .query_memo
+        .world_luxury_counts
+        .borrow()
+        .as_ref()
+        .map(|(_, counts)| Arc::clone(counts))
+        .expect("world_luxury_counts populated");
+    assert_eq!(game.monopoly_bonuses(0).0, 25.0);
+    assert!(Arc::ptr_eq(
+        &first_ctx,
+        game.query_memo.monopoly_context.borrow().as_ref().unwrap()
+    ));
+
+    // A non-district Produce bumps cities.generation() (queue change) without
+    // changing tile epochs, so world_luxury_counts is reused without a map scan.
+    assert!(game
+        .apply(
+            0,
+            &Action::Produce {
+                city: cid,
+                item: Item::Unit {
+                    unit: crate::name!("warrior"),
+                },
+            },
+        )
+        .is_ok());
+    assert_eq!(game.monopoly_bonuses(0).0, 25.0);
+    let after_produce_world = game
+        .query_memo
+        .world_luxury_counts
+        .borrow()
+        .as_ref()
+        .map(|(_, counts)| Arc::clone(counts))
+        .unwrap();
+    assert!(Arc::ptr_eq(&first_world, &after_produce_world));
+
+    // Direct tile edit advances the tile epoch so both world_luxury_counts and
+    // monopoly_bonuses reflect the change immediately without Game::apply.
+    game.map.tiles.get_mut(&tile_pos).unwrap().resource = None;
+    assert_eq!(game.monopoly_bonuses(0), (0.0, 0.0));
+}
+
+#[test]
+fn planning_world_inherits_skipped_end_turn_monopoly_check() {
+    let (mut game, _cid, positions) = industry_game();
+    // Strip silk first so seat 0 does not hold a monopoly yet.
+    for pos in &positions {
+        game.map.tiles.get_mut(pos).unwrap().resource = None;
+    }
+    let mut rolling = game.clone();
+    rolling.set_planning_role(PlanningRole::Rolling);
+    // Grant a monopoly right before a rolling planning world's EndTurn, which
+    // intentionally skips the close-of-turn monopoly sweep.
+    rolling.map.tiles.get_mut(&positions[0]).unwrap().resource = Some(crate::name!("silk"));
+    assert!(rolling.apply(0, &Action::EndTurn).is_ok());
+    assert!(
+        !rolling.players[0]
+            .counters
+            .contains_key("historic_moment:first_luxury_monopoly"),
+        "rolling EndTurn skips the close-of-turn sweep"
+    );
+
+    // A seat world cloned from the rolling prepare world must still award the
+    // pending moment on its first mid-turn action, even a non-resource pick.
+    let mut seat_world = rolling.clone();
+    seat_world.set_planning_role(PlanningRole::Seat);
+    let tech = seat_world.available_techs(0).into_iter().next().unwrap();
+    assert!(seat_world
+        .apply(seat_world.current_player, &Action::Research { tech })
+        .is_ok());
+    assert!(
+        seat_world.players[0]
+            .counters
+            .contains_key("historic_moment:first_luxury_monopoly"),
+        "first mid-turn action after a skipped EndTurn must run the pending sweep"
+    );
+}

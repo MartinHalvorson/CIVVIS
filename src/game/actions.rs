@@ -626,61 +626,61 @@ impl Game {
         if self.is_arena() && action.off_the_battlefield() {
             return Err("not on a battlefield: an arena is decided by the fighting".into());
         }
-        // An ordinary unit step cannot alter connected resources, ownership,
-        // resource-reveal prerequisites, or Suzerain status. A tribal village
-        // is the exception: its reward may complete a technology and reveal a
-        // luxury. Epic Quest makes a cleared Barbarian Outpost grant the same
-        // reward, so remember either site before `do_move` removes it.
-        let monopoly_control_may_change = match action {
+        // `note_first_monopoly_moments` reads only world luxury counts,
+        // connected luxury tiles, suzerainty, and resource-reveal tech.
+        // Ordinary unit moves (excluding tribal villages / barbarian camps),
+        // non-foundation production queue edits, policy/research/civic picks,
+        // non-capturing unit combat, and non-binding diplomatic proposals
+        // cannot alter any of those. Everything else — including religious
+        // spreads (Religious Unity envoys), trade routes, air strikes, deals,
+        // wars, improvements, and EndTurn — still runs the check, and
+        // `MonopolyContext` itself is epoch-stamped so it can never go stale.
+        let action_cannot_create_monopoly = matches!(
+            action,
+            Action::Produce { item, .. }
+                if !matches!(item, Item::District { .. } | Item::Wonder { .. })
+        ) || match action {
             Action::Move { to, .. } => {
-                self.barb_camps.contains_key(to)
-                    || self.map.get(*to).is_some_and(|tile| {
+                !self.barb_camps.contains_key(to)
+                    && !self.map.get(*to).is_some_and(|tile| {
                         matches!(
                             tile.improvement.as_deref(),
                             Some("goody_hut" | "meteor_goody" | "barbarian_camp")
                         )
                     })
             }
-            _ => true,
+            Action::Swap { .. }
+            | Action::Ranged { .. }
+            | Action::CityStrike { .. }
+            | Action::EncampmentStrike { .. }
+            | Action::DistrictStrike { .. }
+            | Action::AirRebase { .. }
+            | Action::AirPatrol { .. }
+            | Action::PriorityTarget { .. }
+            | Action::Research { .. }
+            | Action::Civic { .. }
+            | Action::Government { .. }
+            | Action::SlotPolicy { .. }
+            | Action::UnslotPolicy { .. }
+            | Action::UpgradeUnit { .. }
+            | Action::DisbandUnit { .. }
+            | Action::Fortify { .. }
+            | Action::Promote { .. }
+            | Action::Upgrade { .. }
+            | Action::CombineUnits { .. }
+            | Action::LinkUnits { .. }
+            | Action::UnlinkUnits { .. }
+            | Action::MoveProduct { .. }
+            | Action::AimMassDriver { .. }
+            | Action::Denounce { .. }
+            | Action::SendDelegation { .. }
+            | Action::SendEmbassy { .. }
+            | Action::ProposeDefensivePact { .. }
+            | Action::ProposeDeal { .. }
+            | Action::RejectDeal { .. }
+            | Action::ChooseDedication { .. } => true,
+            _ => false,
         };
-        // The first-monopoly detector still runs after actions that can alter
-        // research visibility, but its expensive census only needs rebuilding
-        // when the connected/world holdings or suzerainty can change. In a
-        // long game most successful actions are ordinary unit orders.
-        let monopoly_context_may_change = !matches!(
-            action,
-            Action::Move { .. }
-                | Action::MoveTo { .. }
-                | Action::Ranged { .. }
-                | Action::AirRebase { .. }
-                | Action::AirStrike { .. }
-                | Action::AirPatrol { .. }
-                | Action::ContributeProject { .. }
-                | Action::PerformConcert { .. }
-                | Action::UpgradeUnit { .. }
-                | Action::Fortify { .. }
-                | Action::Promote { .. }
-                | Action::Upgrade { .. }
-                | Action::CombineUnits { .. }
-                | Action::LinkUnits { .. }
-                | Action::UnlinkUnits { .. }
-                | Action::TradeRoute { .. }
-                | Action::BuildRailroad { .. }
-                | Action::Spread { .. }
-                | Action::TheologicalAttack { .. }
-                | Action::CondemnHeretic { .. }
-                | Action::HealReligious { .. }
-                | Action::RemoveHeresy { .. }
-                | Action::LaunchInquisition { .. }
-                | Action::EvangelizeBelief { .. }
-                | Action::ConvertBarbarians { .. }
-                | Action::CityStrike { .. }
-                | Action::EncampmentStrike { .. }
-                | Action::DistrictStrike { .. }
-        );
-        if monopoly_context_may_change {
-            self.query_memo.monopoly_context.borrow_mut().take();
-        }
         let blocked_unit = match action {
             Action::Move { unit, .. }
             | Action::MoveTo { unit, .. }
@@ -944,8 +944,16 @@ impl Game {
             // own world while deliberating.
             let discarded_close =
                 matches!(action, Action::EndTurn) && self.planning_role != PlanningRole::Off;
-            if monopoly_control_may_change && !discarded_close {
-                self.note_first_monopoly_moments();
+            if !action_cannot_create_monopoly {
+                self.monopoly_moments_checked = None;
+            }
+            if !discarded_close {
+                let stamp = (self.map.tiles.epoch(), self.cities.generation());
+                if self.monopoly_moments_checked != Some(stamp) {
+                    self.note_first_monopoly_moments();
+                    self.monopoly_moments_checked =
+                        Some((self.map.tiles.epoch(), self.cities.generation()));
+                }
             }
             // The war infobox is live during a turn, not only after End Turn.
             // Refresh after actions that can damage, create, transfer, upgrade,

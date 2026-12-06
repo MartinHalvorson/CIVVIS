@@ -1791,13 +1791,19 @@ impl Clone for VisionCache {
 /// resource's world count, connected ownership, or city-state patronage.
 #[derive(Clone)]
 struct MonopolyContext {
-    /// Every resource's count on the map. Only ever asked by resource, so
-    /// hashed (as `connected` is).
-    world_counts: crate::fast_map::FastMap<Name, i32>,
+    /// Luxury resources present on the map, in `rules.resources` order, with
+    /// their non-submerged tile counts.
+    world_counts: Arc<Vec<(Name, i32)>>,
+    /// Each player's connected luxury holdings, by resource.
+    connected: Arc<Vec<crate::fast_map::FastMap<Name, i32>>>,
     /// Each player's suzerained city-states, whose holdings count as theirs.
     minors: Vec<Vec<usize>>,
-    /// Each player's connected holdings, by resource.
-    connected: Vec<crate::fast_map::FastMap<Name, i32>>,
+    /// Tile-grid epoch the census was derived at.
+    tiles_epoch: u64,
+    /// City-roster generation the connected holdings were derived at.
+    cities_generation: u64,
+    /// Suzerainty stamp `(players.epoch(), cities.generation(), turn)`.
+    suzerain_stamp: SuzerainStamp,
 }
 
 /// Memoized answers to expensive read-only queries.
@@ -2292,7 +2298,24 @@ pub struct QueryCache {
     // resource, or suzerainty changes, so retain the expensive census across
     // ordinary movement/combat-free actions instead of walking a Ludicrous
     // map once per action.
+    // `monopoly_context` is stamped on `(tiles_epoch, cities_generation,
+    // suzerain_stamp)`, so it stays valid across read-only sweeps and
+    // non-mutating actions while automatically invalidating on any tile, city,
+    // envoy, or turn mutation (even direct field edits in tests).
     monopoly_context: std::cell::RefCell<Option<Arc<MonopolyContext>>>,
+    /// World luxury counts keyed on `map.tiles.epoch()`. A map's luxury
+    /// distribution changes only on tile writes, so rebuilding `MonopolyContext`
+    /// after envoy/suzerainty/city-owner changes need not rescan every tile.
+    world_luxury_counts: std::cell::RefCell<Option<(u64, Arc<Vec<(Name, i32)>>)>>,
+    /// Per-player connected luxury counts keyed on
+    /// `(map.tiles.epoch(), cities.generation(), players.len())`, so envoy or
+    /// player-only changes need not rescan every city's owned tiles.
+    connected_luxury_census: std::cell::RefCell<
+        Option<(
+            (u64, u64, usize),
+            Arc<Vec<crate::fast_map::FastMap<Name, i32>>>,
+        )>,
+    >,
     // A city production menu walks every unit, building, wonder, project and
     // district in the ruleset. Several city governors ask for that same menu
     // more than once before they commit an action (repairs, products, and
@@ -8751,6 +8774,15 @@ pub struct Game {
     /// reach an authoritative byte; see the `do_end_turn` branches.
     #[serde(skip)]
     planning_role: PlanningRole,
+    /// `(map.tiles.epoch(), cities.generation())` at the last completed
+    /// `note_first_monopoly_moments` sweep, or `None` when a potentially
+    /// monopoly-changing action (such as an envoy send, war/peace, deal, or
+    /// an `EndTurn` skipped on a planning world) occurred since then. Lives on
+    /// `Game` rather than `QueryCache` so a seat world cloned from a rolling
+    /// prepare world inherits a skipped `EndTurn` check and awards the moment
+    /// on its first mid-turn action, matching an unconditional sweep.
+    #[serde(skip)]
+    monopoly_moments_checked: Option<(u64, u64)>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -9460,6 +9492,7 @@ impl From<GameSer> for Game {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            monopoly_moments_checked: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -10291,6 +10324,7 @@ impl Game {
             track_fog_memory: true,
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
+            monopoly_moments_checked: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,

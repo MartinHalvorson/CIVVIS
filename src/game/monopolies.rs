@@ -184,24 +184,51 @@ impl Game {
         self.connected_resource_count_unchecked(pid, res)
     }
 
-    /// The interned-name form used by the retained monopoly context. Keeping
-    /// this separate preserves the borrowed census API used by luxury and
-    /// strategic-resource callers while letting the long-lived cache own its
-    /// keys safely.
-    fn connected_resource_census_owned(&self, pid: usize) -> crate::fast_map::FastMap<Name, i32> {
-        let mut counts = crate::fast_map::FastMap::default();
-        for city in self.cities.values().filter(|city| city.owner == pid) {
+    /// Connected luxury copies per player in one pass over `self.cities`,
+    /// cached by `(map.tiles.epoch(), cities.generation(), players.len())`.
+    ///
+    /// Monopolies read only luxury resources (`spec.class == "luxury"`). Walking
+    /// every city once instead of once per seat removes the `players × cities`
+    /// scan and skips bonus/strategic resources.
+    fn connected_luxury_census(&self) -> Arc<Vec<crate::fast_map::FastMap<Name, i32>>> {
+        let key = (
+            self.map.tiles.epoch(),
+            self.cities.generation(),
+            self.players.len(),
+        );
+        if let Some((cached_key, census)) =
+            self.query_memo.connected_luxury_census.borrow().as_ref()
+        {
+            if *cached_key == key {
+                return Arc::clone(census);
+            }
+        }
+        let mut connected = vec![crate::fast_map::FastMap::default(); self.players.len()];
+        for city in self.cities.values() {
+            let Some(counts) = connected.get_mut(city.owner) else {
+                continue;
+            };
             for position in &city.owned_tiles {
                 let tile = &self.map.tiles[position];
                 let Some(resource) = tile.resource else {
                     continue;
                 };
+                if !self
+                    .rules
+                    .resources
+                    .get(&resource)
+                    .is_some_and(|spec| spec.class == "luxury")
+                {
+                    continue;
+                }
                 if self.tile_connects_resource(tile, resource, *position == city.pos) {
                     *counts.entry(resource).or_insert(0) += 1;
                 }
             }
         }
-        counts
+        let census = Arc::new(connected);
+        *self.query_memo.connected_luxury_census.borrow_mut() = Some((key, Arc::clone(&census)));
+        census
     }
 
     pub(super) fn connected_resource_count_unchecked(&self, pid: usize, res: &str) -> i32 {
@@ -251,17 +278,47 @@ impl Game {
             .sum::<i32>()
     }
 
-    /// How many copies of every resource the world holds, in one pass.
-    fn world_resource_counts(&self) -> crate::fast_map::FastMap<Name, i32> {
-        let mut counts = crate::fast_map::FastMap::default();
+    /// How many non-submerged copies of each luxury resource exist on the map,
+    /// in `rules.resources` order, cached by the tile grid's epoch.
+    fn world_luxury_counts(&self) -> Arc<Vec<(Name, i32)>> {
+        let epoch = self.map.tiles.epoch();
+        if let Some((cached_epoch, counts)) = self.query_memo.world_luxury_counts.borrow().as_ref()
+        {
+            if *cached_epoch == epoch {
+                return Arc::clone(counts);
+            }
+        }
+        let mut raw = crate::fast_map::FastMap::default();
         for tile in self.map.tiles.values() {
             if tile.submerged {
                 continue;
             }
-            if let Some(resource) = tile.resource {
-                *counts.entry(resource).or_default() += 1;
+            let Some(resource) = tile.resource else {
+                continue;
+            };
+            if self
+                .rules
+                .resources
+                .get(&resource)
+                .is_some_and(|spec| spec.class == "luxury")
+            {
+                *raw.entry(resource).or_insert(0) += 1;
             }
         }
+        let ordered: Vec<(Name, i32)> = self
+            .rules
+            .resources
+            .iter()
+            .filter(|(_, spec)| spec.class == "luxury")
+            .filter_map(|(&resource, _)| {
+                raw.get(&resource)
+                    .copied()
+                    .filter(|&total| total > 0)
+                    .map(|total| (resource, total))
+            })
+            .collect();
+        let counts = Arc::new(ordered);
+        *self.query_memo.world_luxury_counts.borrow_mut() = Some((epoch, Arc::clone(&counts)));
         counts
     }
 
@@ -378,21 +435,7 @@ impl Game {
     /// Monopolies. The percentage follows Civ VI's 1% per controlled copy and
     /// foreign non-controller, or 3% after establishing an Industry/Corporation.
     pub fn monopoly_bonuses(&self, pid: usize) -> (f64, f64) {
-        // A standalone query must remain a faithful snapshot even for
-        // callers that assemble a test/scenario board by editing fields
-        // directly. The retained form is populated by the action boundary;
-        // without one, build a one-shot context and do not retain it.
-        let cached = self
-            .query_memo
-            .monopoly_context
-            .borrow()
-            .as_ref()
-            .filter(|context| {
-                context.connected.len() == self.players.len()
-                    && context.minors.len() == self.players.len()
-            })
-            .cloned();
-        let context = cached.unwrap_or_else(|| Arc::new(self.build_monopoly_context()));
+        let context = self.monopoly_context();
         self.monopoly_bonuses_with(&context, pid)
     }
 
@@ -401,17 +444,25 @@ impl Game {
     /// None of them depends on which player is asking, and together they are
     /// nearly all of the cost: the world census walks every tile on the map,
     /// and the connected census walks every owned tile of every city in the
-    /// game. Separating them lets a caller that asks about several players
-    /// pay once — `note_first_monopoly_moments` asks about every seat after
-    /// most actions, which made that scan quadratic in the number of seats.
+    /// game. Each part is stamped on the exact engine epochs it reads
+    /// (`map.tiles.epoch()`, `cities.generation()`, and the suzerainty stamp
+    /// `(players.epoch(), cities.generation(), turn)`), so a standalone query
+    /// stays exact even after direct field edits while repeated callers share
+    /// one build.
     pub(super) fn monopoly_context(&self) -> Arc<MonopolyContext> {
+        let tiles_epoch = self.map.tiles.epoch();
+        let cities_generation = self.cities.generation();
+        let suzerain_stamp = (self.players.epoch(), cities_generation, self.turn);
         if let Some(context) =
             self.query_memo
                 .monopoly_context
                 .borrow()
                 .as_ref()
                 .filter(|context| {
-                    context.connected.len() == self.players.len()
+                    context.tiles_epoch == tiles_epoch
+                        && context.cities_generation == cities_generation
+                        && context.suzerain_stamp == suzerain_stamp
+                        && context.connected.len() == self.players.len()
                         && context.minors.len() == self.players.len()
                 })
         {
@@ -439,16 +490,16 @@ impl Game {
                 }
             }
         }
-        // Resource control is queried for every luxury below. Build each
-        // player's connected holdings once rather than walking all of their
-        // city tiles again for every resource and every foreign player.
-        let connected: Vec<crate::fast_map::FastMap<Name, i32>> = (0..self.players.len())
-            .map(|player| self.connected_resource_census_owned(player))
-            .collect();
+        let tiles_epoch = self.map.tiles.epoch();
+        let cities_generation = self.cities.generation();
+        let suzerain_stamp = (self.players.epoch(), cities_generation, self.turn);
         MonopolyContext {
-            world_counts: self.world_resource_counts(),
+            world_counts: self.world_luxury_counts(),
+            connected: self.connected_luxury_census(),
             minors,
-            connected,
+            tiles_epoch,
+            cities_generation,
+            suzerain_stamp,
         }
     }
 
@@ -456,7 +507,6 @@ impl Game {
         let mut gold = 0.0;
         let mut tourism_percent = 0.0;
         let mut monopolies = 0usize;
-        let world_counts = &context.world_counts;
         let minors = &context.minors;
         let connected = &context.connected;
         let controlled = |player: usize, resource: Name| {
@@ -477,12 +527,8 @@ impl Game {
                     })
                     .sum::<i32>()
         };
-        for (resource, spec) in &self.rules.resources {
-            if spec.class != "luxury" {
-                continue;
-            }
-            let total = world_counts.get(resource).copied().unwrap_or_default();
-            let player_controlled = controlled(pid, *resource);
+        for &(resource, total) in context.world_counts.iter() {
+            let player_controlled = controlled(pid, resource);
             if total <= 0 || player_controlled * 100 < total * 60 {
                 continue;
             }
@@ -502,14 +548,14 @@ impl Game {
                         && player.alive
                         && !player.is_minor
                         && !player.is_barbarian
-                        && controlled(player.id, *resource) == 0
+                        && controlled(player.id, resource) == 0
                 })
                 .count() as f64;
             let developed = self.cities.values().any(|city| {
                 city.owner == pid
                     && city.owned_tiles.iter().any(|position| {
                         let tile = &self.map.tiles[position];
-                        tile.resource == Some(*resource)
+                        tile.resource == Some(resource)
                             && matches!(
                                 tile.improvement.as_deref(),
                                 Some("industry" | "corporation")
