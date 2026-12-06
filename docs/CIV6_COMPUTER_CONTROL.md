@@ -927,8 +927,16 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   `ExposedMembers` by a gameplay script installed only with the see-through wait
   (`CivvisHotseatObserver.lua`). Fog, minimap and unit flags follow it at once.
   The engine makes the next seat the observer at every seat change (by the time
-  `LocalPlayerTurnEnd` is raised) and it then holds for that seat's turn, so the
-  cover sets it back at every turn end, seat change and turn begin.
+  `LocalPlayerTurnEnd` is raised) and it then holds for that seat's turn. So the
+  gameplay script is told whose fog to keep (`hold`, from the start of the
+  person's own turn to the end of the wait) and puts that seat back itself at
+  every moment of a turn it hears, on its own side, before the UI is told of
+  the seat change; the cover sets it back too, at every turn end, seat change
+  and turn begin, at every other turn moment the UI hears, and on any frame
+  that reads another seat. Until 2026-12-05 only the cover did, at the three
+  turn events and four times a second, and what the engine drew in between
+  was a CIVVIS seat's map (the owner, playing: "during not my turn i can
+  sometimes see the actions of the other civs through the map").
   `AutoplayManager.SetObserveAsPlayer` does nothing outside autoplay, and the
   UI's `Game.GetLocalObserver()` answers the local player throughout.
 - *Whose camera.* The game moves it to every unit a turn auto-selects
@@ -956,13 +964,26 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   ribbon, the banners and flags (built for the local player) and the shipped
   hotseat backdrop's image are kept hidden, checked every frame, and shown as
   the cover comes down; the top bar stays under the cover's own bar, because
-  CIVVIS's clock ticks in its context. A screen a CIVVIS seat queues is moved
+  CIVVIS's clock ticks in its context. So is every other layer of
+  `WorldViewControls` (InGame.xml:17-32): the resource and improvement icons
+  (WorldViewIconsManager.lua:369-370 rebuilds them at every seat change for the
+  UI side's observer, which is the local player), the district icons, the plot
+  buttons, the tourism banners and the map pins. Left showing, they stood on
+  every plot the CIVVIS seat had revealed, over the person's fog. They are
+  named one by one, because a closing screen's `BulkHide(false)` shows the
+  groups again (InGame.lua:168-169); for the frame that takes to undo, the
+  three hidden groups are also drawn far below the window (`GLASS_OFFSTAGE`). A screen a CIVVIS seat queues is moved
   far below the window as it is queued (`CivvisCoverQueue.stage`: a context
-  drawn off the window still ticks, so it is closed as ever); a leader screen,
-  which nothing queues, makes the cover opaque while it is up.
+  drawn off the window still ticks, so it is closed as ever); a screen that
+  nothing queues (the leader screens and the leader's own scene, an artifact
+  to choose, a caught spy's escape) makes the cover opaque while it is up.
 
 One `hotseat_see_through` record opens and closes every such wait (what the
-person's hands did, how often the observer was set). `hotseat_see_through_test.lua`,
+person's hands did, how often the observer was set; and, for whose map was
+drawn: `observer_kept`, how often the gameplay side put the person back
+itself, `observer_heard` and `observer_frames`, how often the cover found
+another seat's fog at a turn moment or on a frame, and `camera_frames`, the
+frames that began with the camera off the plot it is held on). `hotseat_see_through_test.lua`,
 `hotseat_cover_queue_test.lua` 3. ⚠ Seen live in six gated games as it was
 built (2026-11-28: every CIVVIS seat played every turn, no seat's turn begun
 twice, no `again:true`), and the camera hold as it stands now (settling on the
