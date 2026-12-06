@@ -114,8 +114,49 @@ REAL_STRATEGY = RivalMod(
     digest="0a5d09a0e174087d04651a4e74897e8259a5067be8da8b444dd930501013e11a",
 )
 
-#: WORKSHOP PINS GO HERE (`inspect <item>` prints a stanza).
-WORKSHOP_MODS: tuple[RivalMod, ...] = ()
+#: The other top AI mods, pinned from the Steam Workshop 2026-12-06 (operator:
+#: "and all other top mods. we want to run benchmarking on everything"). Each was
+#: downloaded through Steam (`steam_workshop`), read (`inspect`), and pinned by
+#: its content digest and the item's time_updated. `kind` "ai" changes how the
+#: AI plays; "difficulty" changes what the AI gets at a difficulty level.
+#: Considered and left out: [GS] Mental AI Boost (1993159964) acts only under
+#: its own game mode, which a benchmark game does not turn on; Dynamic Diplomacy
+#: (870914411) and Real Balanced Pantheons (1714560048) change agendas and
+#: pantheons for every player, not the AI.
+WORKSHOP_MODS: tuple[RivalMod, ...] = (
+    RivalMod(name="ai-plus", title="AI+", kind="ai",
+             mod_id="70c9b163-18cb-46bf-a326-e8369666d722", modinfo="AI+.modinfo",
+             digest="ce1bd74e9e3d5e463e491a39b0562176ecb387ea772850970b5a2b93475970fa",
+             release="Workshop 2019-03-15", workshop_id=878717347, workshop_updated=1552646154),
+    RivalMod(name="rhai", title="RomanHoliday's AI Rework (RHAI)", kind="ai",
+             mod_id="2501be3e-9780-4e9f-9506-4ff71cf076cb", modinfo="RH_AI.modinfo",
+             digest="17915325f94f42030903816765149cc84be59cef5a4353c9ea3c85b12ab29e15",
+             release="Workshop 2024-03-12", workshop_id=3019772473, workshop_updated=1710250960),
+    RivalMod(name="dootoon-ai-2024", title="Dootoon's AI 2024", kind="ai",
+             mod_id="5d668ab2-38fd-400a-8784-7f1e3072c06f", modinfo="dootoon_AI_2024.modinfo",
+             digest="7d48539c3fcabf393e935db382a804a3237dba762364a392beb7c04d47ae65ca",
+             release="Workshop 2024-05-19", workshop_id=3247180142, workshop_updated=1716133301),
+    RivalMod(name="ai-booster", title="AI Booster", kind="ai",
+             mod_id="48cb516a-7d18-473a-b6ab-9a3ed075a8ef", modinfo="AIBooster.modinfo",
+             digest="fb268d85c840eab2bd21891b248ac0694fa176b6f34f27378591608147661ad8",
+             release="Workshop 2022-05-15", workshop_id=2382497774, workshop_updated=1652648201),
+    RivalMod(name="late-game-ai", title="Late Game AI", kind="difficulty",
+             mod_id="f9102cb6-564f-4812-b31e-2a67830fe382", modinfo="Late Game AI.modinfo",
+             digest="5cb16aec854075ea4717cbeda02d85d3d02663531a8398ba499cfc469cbbd42d",
+             release="Workshop 2026-10-22", workshop_id=2939752243, workshop_updated=1792684957),
+    RivalMod(name="deity-plus-plus", title="Deity ++", kind="difficulty",
+             mod_id="8a6be682-92e6-4a00-8ab8-e5df53b670e8", modinfo="DeityPlusPlusAgain.modinfo",
+             digest="22185c3288febe86dc22663badccab8a16dc948de9b8957e3c90157c5bd80325",
+             release="Workshop 2026-08-30", workshop_id=2868168019, workshop_updated=1788065766),
+    RivalMod(name="another-smooth-difficulty", title="Another Smooth Difficulty Mod", kind="difficulty",
+             mod_id="2db2701a-4a43-4cae-ad2e-6b47f66debaa", modinfo="My own Smooth Difficulty Mod.modinfo",
+             digest="c71a0a0fa78bc4761556e61a8a4a54840b8d45908a4ccafe5d26e56cbc7ed579",
+             release="Workshop 2021-12-28", workshop_id=2203758374, workshop_updated=1640735691),
+    RivalMod(name="smoother-difficulty", title="Smoother Difficulty 2.0", kind="difficulty",
+             mod_id="294387ac-3590-4fa6-9678-22452d6666f8", modinfo="SmootherDifficulty.modinfo",
+             digest="0bf933b755dc7b3052871fa52956ebce9d870b39ed833294f94abbeadf9adddb",
+             release="Workshop 2019-03-07", workshop_id=1673479392, workshop_updated=1551983583),
+)
 
 REGISTRY: dict[str, RivalMod] = {mod.name: mod for mod in (REAL_STRATEGY, *WORKSHOP_MODS)}
 
