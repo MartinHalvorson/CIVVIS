@@ -112,6 +112,29 @@ fn the_congress_seat_pays_three_times_for_the_way_to_cartography() {
     );
     game.victory_conditions.diplomatic = true;
 
+    // The Statue's road first: while it still credits Celestial Navigation
+    // the charting credit stays at its own size.
+    let mut statue = seat(true, true);
+    statue.enable_diplo_seat_statue_harbor();
+    statue.enable_science_seat_builds_the_statue();
+    statue.enable_statue_road_takes_celestial_navigation();
+    assert!(statue.statue_road_research_value(&game, 0, "celestial_navigation") > 0.0);
+    assert_eq!(statue.congress_cartography_credit(&game, 0), None);
+    assert_eq!(
+        statue.religion_seat_cartography_value(&game, 0, "cartography"),
+        CARTOGRAPHY_VALUE
+    );
+    game.players[0]
+        .techs
+        .insert(Name::new("celestial_navigation"));
+    assert_eq!(
+        statue.congress_cartography_credit(&game, 0),
+        Some(CONGRESS_CARTOGRAPHY_VALUE)
+    );
+    game.players[0]
+        .techs
+        .remove(&Name::new("celestial_navigation"));
+
     // Met: the credit ends with the gap.
     game.players[0].met.insert(1);
     game.players[1].met.insert(0);
