@@ -289,6 +289,9 @@ impl AdvancedAi {
         /// `congress-seat-charts-the-rivals`: see
         /// `advanced/congress_seat_charts_the_rivals.rs`.
         congress_seat_charts_the_rivals => enable_congress_seat_charts_the_rivals, disable_congress_seat_charts_the_rivals;
+        /// `congress-cartography-outranks-the-plan`: see
+        /// `advanced/congress_cartography_outranks_the_plan.rs`.
+        congress_cartography_outranks_the_plan => enable_congress_cartography_outranks_the_plan, disable_congress_cartography_outranks_the_plan;
         /// `domination-target-gets-its-breaker`: see
         /// `advanced/domination_target_gets_its_breaker.rs`.
         domination_target_gets_its_breaker => enable_domination_target_gets_its_breaker, disable_domination_target_gets_its_breaker;

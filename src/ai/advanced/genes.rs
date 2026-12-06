@@ -5700,6 +5700,15 @@ pub const GENES: &[Gene] = &[
     // met every living major, so its Congress ballot can name each of them.
     // Opt-in; see `advanced/congress_seat_charts_the_rivals.rs`.
     Gene { tag: "congress-seat-charts-the-rivals", field: "congress_seat_charts_the_rivals", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_seat_charts_the_rivals, disable: AdvancedAi::disable_congress_seat_charts_the_rivals },
+    // `congress-cartography-outranks-the-plan`: the Congress seat's
+    // Cartography credit (300) moved no research frame: research divides a
+    // value by the square root of the technology's cost, so it was worth 12
+    // on 600-cost Cartography and lost to the lane plan's picks. Live Deity
+    // 234131Z took Education over Cartography 31 to 29 at t111, met its last
+    // major at t161 and lost on 19 points with one Congress miss for an
+    // unmet winner. Three times the credit while a living major is unmet.
+    // Opt-in; see `advanced/congress_cartography_outranks_the_plan.rs`.
+    Gene { tag: "congress-cartography-outranks-the-plan", field: "congress_cartography_outranks_the_plan", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_cartography_outranks_the_plan, disable: AdvancedAi::disable_congress_cartography_outranks_the_plan },
     // `domination-target-gets-its-breaker`: the Domination lane owns a Ram,
     // Tower or gun matched to its target's walls before it declares, and
     // keeps one with every siege. Opt-in; see
