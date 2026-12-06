@@ -272,7 +272,8 @@
   // (`baked`, below), which are random seeds too, drawn when the build was.
   // The build's baked openings: `null` until beta/bake_openings.mjs writes
   // `{settings, engine_pace, seeds: {<seed>: <content hash>}, turns: {…},
-  // modes: {<mode>: {preset, at, seeds: {…}}}}` here.
+  // modes: {<mode>: {preset, at, seeds: {…}}}}` here, a mode's world with
+  // `view` and `turns: {…}` as well on a page `modeEyes` names.
   const OPENING_BANK = null;
   let OPENING_SEED = (() => {
     const asked = Number(new URL(window.location.href).searchParams.get("game"));
@@ -344,6 +345,16 @@
       if (!(setting in payload)) payload[setting] = value;
     }
     return payload;
+  }
+  // Whether a page watches its world as its first civilization sees it,
+  // and not from above. CIVVIS: Three Fronts does: the page asks for that
+  // view once its first frame is in (`frontsRead` in
+  // web/assets/app_debugger.js: the first major civilization of the
+  // world). `bake_openings.mjs` reads this too, bakes such a page's world
+  // as that civilization sees it, and records its first turns so
+  // (`OPENING_BANK.modes.<mode>.view`).
+  function modeEyes(mode) {
+    return mode === "fronts";
   }
   // </mode-worlds>
 
@@ -455,6 +466,15 @@
           openingPresetSettled = true;
           return null;
         });
+      // A page that watches through one civilization's eyes drew its baked
+      // world so, and its recording was made so: the engine is told whose
+      // before any read of the page's reaches it, which is where
+      // `bake_openings.mjs` told its own. The page finds the view it would
+      // have asked for already taken and asks for none. The answer is a
+      // whole state nobody reads.
+      if (baked && baked.view !== null) {
+        ask("POST", "/view", JSON.stringify({ player: baked.view }), true).catch(() => {});
+      }
     }
     return openingPresetStarted;
   }
@@ -1130,7 +1150,9 @@
   // by the request that page posts, and a page that posts exactly that
   // request, its link naming nothing of its own, draws it. What the page
   // shows on it meanwhile is its own to decide: a played page keeps its
-  // controls shut until the engine has said whose turn it is.
+  // controls shut until the engine has said whose turn it is. A watched
+  // page has nobody to wait for, and its first turns are recorded as the
+  // stock world's are (CIVVIS: Three Fronts, seen as `modeEyes` says).
   let baked = (() => {
     if (!OPENING_BANK || PANE !== null) return null;
     let world = null;
@@ -1162,7 +1184,7 @@
     const read = bakedFile(url)
       .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
       .catch(() => null);
-    // The content hash of this world's recorded first turns, if the build
+    // The address of this world's recorded first turns, if the build
     // recorded them (`playRecorded`), and the recording itself, asked for
     // here: with the world, at low priority, and before the engine's thread
     // is first asked for anything (the last lines of this file), which is
@@ -1192,14 +1214,17 @@
     //
     // And the engine is not asked for until the recording's bytes are in
     // (below, "A first visit's engine is asked for once").
-    const turns = (world.turns && world.turns[seed]) || null;
+    const version = (world.turns && world.turns[seed]) || null;
+    const turns = version
+      ? new URL(`assets/openings/${world.at || ""}${seed}.turns.json.gz?v=${version}`, here).href : null;
     let recorded = null;
     if (turns && !ENGINE_FROM) {
       if (worker) engineUnasked = [];
-      recorded = bakedFile(
-        new URL(`assets/openings/${seed}.turns.json.gz?v=${turns}`, here).href, "low", askEngineNow).catch(() => null);
+      recorded = bakedFile(turns, "low", askEngineNow).catch(() => null);
     }
-    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), turns, recorded };
+    // Whose eyes the world was baked through, on a page that watches so.
+    const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
+    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), turns, recorded, view };
   })();
   // A first visit's engine is asked for once its recorded turns are in.
   //
@@ -1456,11 +1481,10 @@
   }
   // </opening-turns-patch>
 
-  // Called as the baked world is handed to the page, with the content hash
-  // of that world's recording.
-  function playRecorded(version, early) {
-    const seed = OPENING_SEED;
-    if (!version || report.ready || played) return;
+  // Called as the baked world is handed to the page, with the address of
+  // that world's recording.
+  function playRecorded(url, early) {
+    if (!url || report.ready || played) return;
     let begin = null;
     let asked = false;
     const mine = {
@@ -1473,7 +1497,6 @@
       fetch() {
         if (asked) return;
         asked = true;
-        const url = new URL(`assets/openings/${seed}.turns.json.gz?v=${version}`, here).href;
         begin((early || bakedFile(url))
           .then((turns) => (turns && Array.isArray(turns.frames) && turns.frames.length ? turns : null))
           .catch(() => null));

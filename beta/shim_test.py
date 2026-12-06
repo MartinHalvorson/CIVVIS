@@ -964,6 +964,111 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
         "differed": RECORDED_TURNS - 1}, played()
 
 
+#: The one request CIVVIS: Three Fronts posts when its link names nothing
+#: else, and the name its world's files go by in a bank.
+EYES_REQUEST = (
+    '{"spectate":true,"num_players":4,"map_script":"pangaea","map_topology":"planet","rival_strategy":"siege",'
+    '"victory_conditions":{"science":false,"culture":false,"religious":false,"diplomatic":false,'
+    '"domination":true,"score":true},"force":true}')
+EYES_AT = "0e1f2a3b4c5d-"
+
+
+def stage_a_watched_pages_recording(stage: pathlib.Path) -> None:
+    """A copy of the harness as a lane leaves a page that watches its world
+    as its first civilization sees it (`eyes.html`): its bank holds that
+    page's world, baked through that civilization's eyes, and the world's
+    first turns, as `bake_openings.mjs` writes them. The engine plays the
+    world `stage_recorded_turns` stages."""
+    shim = (stage / "shim.js").read_text(encoding="utf-8")
+    openings = stage / "assets" / "openings"
+    openings.mkdir(parents=True, exist_ok=True)
+    opening = {
+        "state": {"seed": RECORDED_SEED, "turn": 1, "frame_sequence": 0, "spectate": True, "paused": False,
+                  "pace": 0, "winner": None, "finished": False, "frame_budget_ms": 0, "view_player": 0,
+                  "ai_reasoning": {"cursor": 0, "thoughts": []}},
+        "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+    frames = []
+    for turn in range(1, RECORDED_TURNS + 1):
+        frame = recorded_frame(turn)
+        frames.append({"have": frame["asked"].split("have=")[1].split("&")[0],
+                       "think": frame["asked"].split("think=")[1], "frame": frame})
+    (openings / f"{EYES_AT}{RECORDED_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
+    (openings / f"{EYES_AT}{RECORDED_SEED}.turns.json.gz").write_bytes(
+        gzip.compress(json.dumps({"frames": frames}).encode()))
+    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500, "seeds": {},
+            "modes": {"fronts": {"preset": EYES_REQUEST, "at": EYES_AT, "view": 0,
+                                 "seeds": {str(RECORDED_SEED): "0123456789abcdef"},
+                                 "turns": {str(RECORDED_SEED): "fedcba9876543210"}}}}
+    (stage / "shim-eyes.js").write_text(
+        shim.replace("const OPENING_BANK = null;", f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
+    harness = HARNESS.replace("seed: 11,", f"seed: {RECORDED_SEED},").replace("have=11:", f"have={RECORDED_SEED}:")
+    (stage / "eyes.html").write_text(
+        harness.replace('<script src="shim.js">', '<script src="shim-eyes.js">'), encoding="utf-8")
+
+
+def check_a_watched_page_plays_its_recording(dev, port: int) -> None:
+    """CIVVIS: Three Fronts watches its world as its first civilization sees
+    it. The world it draws from the bank is that view, the engine is told
+    whose eyes straight after the request that makes the world and before
+    any read of the page's, and the world's first turns play from the
+    build's recording while the engine is on its way, as the stock world's
+    do. A page that plays, or watches from above, is told nothing of eyes
+    (`check_a_mode_page_draws_its_baked_world`: its second request is the
+    opening settings)."""
+    dev.evaluate(
+        "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
+        ".forEach((key) => localStorage.removeItem(key)), true")
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/eyes.html?site=1&cold=1&mode=fronts&visit=eyes"})
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            if dev.evaluate("location.href.includes('visit=eyes') && !!window.__civvisBeta"):
+                break
+        except Exception:
+            pass
+        time.sleep(0.1)
+    opening = dev.evaluate("fetch('/state?painted=&viewer=watch&think=0&planet=1').then(r => r.json())")
+    assert opening.get("seed") == RECORDED_SEED and opening.get("turn") == 1 and opening.get("view_player") == 0, opening
+    # The recording is asked for with the world and by that world's name, and
+    # the engine once its bytes are in: the world first, then whose eyes.
+    deadline = time.time() + 5
+    while time.time() < deadline and len(dev.evaluate("window.workerBodies")) < 2:
+        time.sleep(0.05)
+    order = dev.evaluate("window.askedInOrder")
+    world_at = order.index(f"file {EYES_AT}{RECORDED_SEED}.json.gz high")
+    recording_at = order.index(f"file {EYES_AT}{RECORDED_SEED}.turns.json.gz low")
+    engine_at = next((at for at, what in enumerate(order) if what.startswith("engine ")), None)
+    assert engine_at is not None and world_at < recording_at < engine_at, order
+    bodies = dev.evaluate("window.workerBodies")
+    assert bodies[0] == ["/new", EYES_REQUEST] and bodies[1] == ["/view", '{"player":0}'], bodies[:3]
+    assert [path for path, _ in bodies].count("/view") == 1, bodies
+
+    def next_frame(turn: int, wait_ms: int = 3000):
+        return dev.evaluate(
+            f"Promise.race([fetch('/state?painted={turn}&world={RECORDED_SEED}&finished=0&frame={turn - 1}"
+            f"&viewer=watch&have={RECORDED_SEED}:{turn}:0:{turn - 1}&think={5 * (turn - 1)}').then(r => r.json()), "
+            f"new Promise((resolve) => setTimeout(() => resolve(null), {wait_ms}))])")
+
+    for turn in range(1, RECORDED_TURNS + 1):
+        frame = next_frame(turn)
+        assert frame and frame["turn"] == turn + 1, (turn, frame)
+    assert not dev.evaluate("window.__civvisBeta.ready")
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
+    played = dev.evaluate("window.__civvisBeta.played")
+    assert played == {"frames": RECORDED_TURNS, "turns": RECORDED_TURNS, "checked": 0, "differed": 0}, played
+    # The engine arrives, has every turn that was shown to play again, and
+    # played the same ones.
+    dev.evaluate("window.releaseRuntime(), true")
+    deadline = time.time() + 10
+    while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
+        time.sleep(0.1)
+    after = next_frame(RECORDED_TURNS + 1)
+    assert after and after["turn"] == RECORDED_TURNS + 2, after
+    played = dev.evaluate("window.__civvisBeta.played")
+    assert played == {"frames": RECORDED_TURNS, "turns": RECORDED_TURNS, "checked": RECORDED_TURNS, "differed": 0}, played
+    assert [path for path, _ in dev.evaluate("window.workerBodies")].count("/view") == 1
+
+
 #: An engine of an earlier build, by the version in its address.
 OLDER_ENGINE = "5e" * 32
 OLDER_DELTA = f"assets/engine-deltas/{OLDER_ENGINE[:16]}.bin.gz?v=0123456789abcdef"
@@ -1178,6 +1283,7 @@ def main() -> int:
     stage_a_baked_opening(stage)
     stage_a_modes_baked_world(stage)
     stage_recorded_turns(stage)
+    stage_a_watched_pages_recording(stage)
     stage_engine_differences(stage)
 
     port = free_port()
@@ -1473,6 +1579,7 @@ def main() -> int:
         check_a_first_visit_draws_a_baked_opening(dev, port)
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_first_visits_opening_turns_play_from_the_recording(dev, port, build)
+        check_a_watched_page_plays_its_recording(dev, port)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
@@ -1480,7 +1587,8 @@ def main() -> int:
             "the WASM clock reads one frame ahead and never two, sends the viewer's "
             "opening settings first, honors selected holds, opens an installed "
             "successor build, draws a first visit's baked opening and a simulator page's own, and shows "
-            "a watched world's first turns from the build's recording until the engine is level with them."
+            "a watched world's first turns from the build's recording until the engine is level with them, "
+            "on the stock page and on the page that watches through a civilization's eyes."
         )
         return 0
     finally:
