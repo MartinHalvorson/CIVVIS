@@ -135,6 +135,10 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+/// `stranded-scientist-passes-the-claim`: pass on an offered Great Scientist
+/// the seat cannot use instead of letting the host claim them.
+#[path = "civvis_orders/stranded_scientist_passes_the_claim.rs"]
+mod stranded_scientist_passes_the_claim;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
@@ -6521,6 +6525,19 @@ fn decide(
         }
     }
 
+    // `stranded-scientist-passes-the-claim`: an offered scientist the seat
+    // cannot use is passed, not recruited or bought. `None` with the gene off.
+    let (stranded_dropped, stranded_passed) = stranded_scientist_passes_the_claim::apply(
+        ai.stranded_scientist_to_pass(&mirror_state.game, 0),
+        &mut orders,
+    );
+    if stranded_dropped > 0 || stranded_passed {
+        note_bits.push(format!(
+            "stranded_scientist_dropped={stranded_dropped},passed={}",
+            u8::from(stranded_passed)
+        ));
+    }
+
     // `palace-makes-room-for-the-music`: a slot-starved Musician gets the
     // Palace slot. See `civvis_orders/palace_makes_room_for_the_music.rs`.
     if ai.palace_makes_room_for_the_music_on() {
@@ -8723,6 +8740,12 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
     (
         "preview",
         "answered by the host's `preview` event at issue time; nothing changes on the frame",
+    ),    // `stranded-scientist-passes-the-claim`: a pass changes nothing the frame
+    // exports. The person stays on offer (now to the rivals) and our points
+    // drop only by the host's reject cost, which banked accrual hides.
+    (
+        "gp_pass",
+        "the frame carries no passed-over list; the person stays on offer and points keep accruing",
     ),
 ];
 

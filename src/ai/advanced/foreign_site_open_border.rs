@@ -255,6 +255,16 @@ impl AdvancedAi {
         }
     }
 
+    /// `stranded-scientist-passes-the-claim`: Margaret Mead has foreign
+    /// Campuses on the map but none she can reach, and no major at peace
+    /// holds one to sell passage to (`SiteSurvey::NoSeller`).
+    pub(super) fn foreign_campus_has_no_seller(g: &Game, pid: usize) -> bool {
+        matches!(
+            Self::survey_foreign_sites(g, pid, ForeignSite::ForeignCampus, None),
+            SiteSurvey::NoSeller(_)
+        )
+    }
+
     /// Whether a site is known and open, and else every met, living,
     /// not-at-war major holding one, with its site's distance from our
     /// nearest city.
