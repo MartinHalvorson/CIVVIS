@@ -8223,6 +8223,11 @@ pub struct AdvancedAi {
     /// legal shot on an at-war unit takes the shot first. See
     /// `advanced/free_shot.rs`. Off by default.
     free_shot_is_taken: bool,
+    /// `first-ship-sails-from-open-water`: the age closer's first ship comes
+    /// from a city on open water whenever one can deliver it, not from a
+    /// lake. See `advanced/first_ship_sails_from_open_water.rs`. Off by
+    /// default.
+    first_ship_sails_from_open_water: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
     /// only when it launches the sea scout within 15 turns. See
@@ -13464,6 +13469,10 @@ mod emptied_camp_is_taken;
 /// `first-ship-closes-the-dark-age`: see
 /// `advanced/first_ship_closes_the_age.rs`.
 mod first_ship_closes_the_age;
+/// `first-ship-sails-from-open-water`: see the module.
+mod first_ship_sails_from_open_water;
+#[cfg(test)]
+mod first_ship_sails_from_open_water_tests;
 /// `fresh-war-holds-the-home`: see `advanced/fresh_war_holds_the_home.rs`.
 mod fresh_war_holds_the_home;
 /// `person-units-threaten-civilians`: see
@@ -14251,6 +14260,7 @@ impl AdvancedAi {
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
+            first_ship_sails_from_open_water: false,
             // ---- append: g-k ----------------------------------------
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
