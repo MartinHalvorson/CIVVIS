@@ -217,8 +217,12 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                (!spec.wonder && spec.replaces.unwrap_or(*building) == "granary")
-                    .then(|| "the Granary".to_string())
+                // `claimed-granary-keeps-the-queue`: the bound claim's Granary
+                // keeps the head. Always false with that gene off.
+                (!spec.wonder
+                    && spec.replaces.unwrap_or(*building) == "granary"
+                    && !self.claimed_granary_holds(g, pid, cid, plan, item))
+                .then(|| "the Granary".to_string())
             }
             Item::District { district, .. } => {
                 (g.district_family(*district) == "aqueduct").then(|| "the Aqueduct".to_string())

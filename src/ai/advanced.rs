@@ -7287,6 +7287,11 @@ pub struct AdvancedAi {
     /// at 1.3-2.3x while the rival out-settled us). See
     /// `advanced/duel_lead_hands_over_the_lane.rs`. Off by default.
     duel_lead_hands_over_the_lane: bool,
+    /// `claimed-granary-keeps-the-queue`: the Granary the bound claim put at
+    /// the head of a housing-bound city keeps it against the first Campus,
+    /// Library and University, the Domination Monument and the Science Plaza.
+    /// See `advanced/claimed_granary_keeps_the_queue.rs`. Off by default.
+    claimed_granary_keeps_the_queue: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -13089,6 +13094,10 @@ mod captives_come_home;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
+/// `claimed-granary-keeps-the-queue`: see the module.
+mod claimed_granary_keeps_the_queue;
+#[cfg(test)]
+mod claimed_granary_keeps_the_queue_tests;
 mod culture_denial_heist;
 mod domination_joins_the_race;
 mod dvp_leader_front;
@@ -14228,6 +14237,7 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            claimed_granary_keeps_the_queue: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,

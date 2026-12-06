@@ -188,6 +188,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `bombed-city-raises-its-anti-air` | off (unmeasured) | Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range. | 1 \| 1 |
 | `border-cities-wall-against-the-stronger` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled city within nine tiles of a stronger major's city starts its Walls before the declaration. | 1 \| 1 |
 | `capped-city-leans-on-production` | off (unmeasured) | Opt-in gene `capped-city-leans-on-production`; see `advanced/capped_city_leans_on_production.rs`. | 1 \| 1 |
+| `claimed-granary-keeps-the-queue` | off (unmeasured) | Opt-in gene `claimed-granary-keeps-the-queue`; see `advanced/claimed_granary_keeps_the_queue.rs`. | 1 \| 1 |
 | `congress-cartography-leads-the-beeline` | off (unmeasured) | `congress-cartography-leads-the-beeline`: see `advanced/congress_cartography_leads_the_beeline.rs`. | 1 \| 1 |
 | `congress-cartography-outranks-the-plan` | off (unmeasured) | `congress-cartography-outranks-the-plan`: see `advanced/congress_cartography_outranks_the_plan.rs`. | 1 \| 1 |
 | `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
