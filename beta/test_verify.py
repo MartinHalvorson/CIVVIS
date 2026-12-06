@@ -4,6 +4,7 @@
 import os
 import pathlib
 import queue
+import re
 import socket
 import subprocess
 import sys
@@ -13,6 +14,47 @@ import unittest
 from unittest import mock
 
 import verify
+
+
+class WorkflowScriptsTests(unittest.TestCase):
+    """A workflow step that runs `./beta/verify.py` runs the file itself, so
+    the file has to be executable in the tree the runner checks out. On
+    2026-12-06 a change to `verify.py` was written to a new file and moved
+    over the old one, which left it 0644: every publish failed at "Check the
+    stable lane plays" with `Permission denied`, and no pull request's
+    checks had run that step to see it."""
+
+    ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+    def committed_mode(self, path: str) -> str:
+        """The mode git holds for `path`, which is what a runner checks out;
+        the file's own where this is not a checkout."""
+        try:
+            listed = subprocess.run(
+                ["git", "ls-files", "--stage", "--", path],
+                cwd=self.ROOT, capture_output=True, text=True, timeout=30, check=True,
+            ).stdout.split()
+        except (OSError, subprocess.SubprocessError):
+            listed = []
+        if listed:
+            return listed[0]
+        return "100755" if os.access(self.ROOT / path, os.X_OK) else "100644"
+
+    def test_every_script_a_workflow_runs_by_its_path_is_executable(self):
+        named = set()
+        for workflow in sorted((self.ROOT / ".github" / "workflows").glob("*.yml")):
+            named.update(re.findall(
+                r"(?<![\w./])\./((?:beta|tools)/[\w./-]+\.(?:py|sh|mjs))",
+                workflow.read_text(encoding="utf-8"),
+            ))
+        self.assertIn("beta/verify.py", named, "the publish workflows no longer run ./beta/verify.py by its path")
+        self.assertIn("beta/publish.sh", named)
+        for path in sorted(named):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.committed_mode(path), "100755",
+                    f"a workflow runs ./{path}, and the file is not executable",
+                )
 
 
 class DevtoolsTransportTests(unittest.TestCase):
