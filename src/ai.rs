@@ -417,6 +417,7 @@ mod barbarians;
 /// Builders: what a Builder improves next and which city trains the next one.
 /// See `ai/builders.rs`.
 mod builders;
+mod due_settler_holds_only_its_city;
 mod campus_buildings;
 mod capital_keeps_its_governor;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
@@ -1950,6 +1951,14 @@ pub struct BasicAi {
     /// Set from `AdvancedAi` by the opt-in gene
     /// `the-worked-backlog-gets-its-builder-first`.
     pub(crate) the_worked_backlog_gets_its_builder_first: bool,
+    /// With `builders_cover_the_worked_backlog`, a due Settler keeps only the
+    /// queue of the city that trains it or would finish it first; the other
+    /// cities' backlog Builder passes the Settler gate. See
+    /// `ai/due_settler_holds_only_its_city.rs`.
+    ///
+    /// Set from `AdvancedAi` by the opt-in gene
+    /// `due-settler-holds-only-its-city`.
+    pub(crate) due_settler_holds_only_its_city: bool,
     /// From turn 90 standard (t60 Online), ahead of the military floor: the
     /// Market of a standing Commercial Hub, then a Trader while the empire's
     /// routes and Traders leave a route slot open, then a Commercial Hub on
@@ -4497,6 +4506,7 @@ impl BasicAi {
             builders_cover_the_worked_backlog: false,
             prod_tiles_call_the_builders: false,
             the_worked_backlog_gets_its_builder_first: false,
+            due_settler_holds_only_its_city: false,
             commercial_hub_and_traders: false,
             plan_threatened_city: None,
             industry_before_the_army: false,

@@ -178,6 +178,10 @@ impl AdvancedAi {
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `due-settler-holds-only-its-city`: a due Settler keeps
+        /// only the queue of the city that trains it or would finish it first;
+        /// see `ai/due_settler_holds_only_its_city.rs`.
+        base.due_settler_holds_only_its_city => enable_due_settler_holds_only_its_city, disable_due_settler_holds_only_its_city;
         /// Opt-in gene `duel-capital-keeps-the-guard`; see
         /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
         duel_capital_keeps_the_guard => enable_duel_capital_keeps_the_guard, disable_duel_capital_keeps_the_guard;

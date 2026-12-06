@@ -190,7 +190,8 @@ impl BasicAi {
         if ((at_major_war || alarm) && military < n_cities.max(1))
             || self.besieged_city_item(g, pid, cid).is_some()
             || self.barbarian_defense_item(g, pid, cid).is_some()
-            || self.settler_due(g, pid, cid, n_cities, settlers)
+            || (self.settler_due(g, pid, cid, n_cities, settlers)
+                && !self.due_settler_spares_the_city(g, pid, cid, n_cities, settlers))
         {
             return None;
         }

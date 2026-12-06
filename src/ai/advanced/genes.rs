@@ -5539,6 +5539,12 @@ pub const GENES: &[Gene] = &[
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
+    // `due-settler-holds-only-its-city`: a due Settler holds the backlog
+    // Builder out of only the city that trains it or would finish it first.
+    // Live T11 Deity 2026-12-05/06: no Builder with a charge on 52% of
+    // turns t15-29, and a Settler "due" in every city on 6 of 20 refused
+    // backlog-Builder claims. See `ai/due_settler_holds_only_its_city.rs`.
+    Gene { tag: "due-settler-holds-only-its-city", field: "due_settler_holds_only_its_city", kind: Kind::OptIn, enable: AdvancedAi::enable_due_settler_holds_only_its_city, disable: AdvancedAi::disable_due_settler_holds_only_its_city },
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
     // rival is at war with us or fields at least our power. See
