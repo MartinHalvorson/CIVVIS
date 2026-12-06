@@ -102,7 +102,9 @@ class SetupPage(unittest.TestCase):
     def test_there_is_no_linux_panel(self):
         self.assertNotIn('id="bt-linux"', PAGE)
         self.assertNotIn('data-os="linux"', PAGE)
-        self.assertIn("No Intel Mac or Linux version of CIVVIS.", said(PAGE))
+        # What Linux can do (2026-12-05): CIVVIS runs there and Civ 6 has a
+        # Linux version, but the download that plays inside Civ 6 does not.
+        self.assertIn("Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now.", said(PAGE))
 
     def test_each_system_has_three_steps_steam_civvis_and_play(self):
         for os, _ in SYSTEMS:
