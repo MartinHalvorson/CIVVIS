@@ -31,6 +31,7 @@
 //! so the later defence handoffs keep the last word.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 pub(super) const BORDER_TILES: i32 = 9;
 pub(super) const BORDER_RATIO: f64 = 1.0;
@@ -145,7 +146,7 @@ impl AdvancedAi {
                 uncapped,
             });
         }
-        picks.sort_by_key(|pick| pick.order);
+        picks.sort_by_key_shared(|pick| pick.order);
         for BorderPick {
             order: (distance, _, cid),
             rival,
