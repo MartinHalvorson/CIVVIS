@@ -1247,9 +1247,12 @@ function CivvisHotseatCover.observeHold(pid)
 end
 -- How often it had to put the seat back, and at which moment last.
 function CivvisHotseatCover.observeKept()
-	local count, last = nil, nil;
-	pcall(function() count, last = ExposedMembers.CivvisObserver.kept(); end);
-	return tonumber(count) or 0, last;
+	local count, last, heard, refreshed, marks, echoes, capped = nil, nil, nil, nil, nil, nil, nil;
+	pcall(function()
+		count, last, heard, refreshed, marks, echoes, capped = ExposedMembers.CivvisObserver.kept();
+	end);
+	return tonumber(count) or 0, last, tonumber(refreshed) or 0, tonumber(marks) or 0,
+		tonumber(echoes) or 0, tonumber(capped) or 0;
 end
 -- ★ WHOSE FOG THE GAMEPLAY SIDE KEEPS, AND FROM WHEN. The engine makes the
 -- next seat the observer the moment a turn ends on ITS side, and the UI hears
@@ -1391,6 +1394,9 @@ function CivvisHotseatCover.glassUp(seat)
 	-- turn it hears (CivvisHotseatObserver.lua `hold`): it is told of a seat
 	-- change before any frame is drawn for it, this side after. Held since
 	-- their own turn began (`holdSync`); here for a wait joined without one.
+	g.requeued = c.requeued;
+	local _, _, refreshed, marks, echoes, capped = c.observeKept();
+	g.refreshed, g.marks, g.echoes, g.capped = refreshed, marks, echoes, capped;
 	g.kept = c.observeKept();
 	g.hold = c.holdSync() == seat;
 	-- The engine has made the next seat the observer by now (seen live: the
@@ -1427,7 +1433,7 @@ function CivvisHotseatCover.glassDown(reason)
 	end
 	-- The gameplay side's own count, before the hold is looked at again
 	-- (kept on into the person's turn, let go over anyone else's: `holdSync`).
-	local kept, keptAt = c.observeKept();
+	local kept, keptAt, refreshed, marks, echoes, capped = c.observeKept();
 	c.holdSync();
 	pcall(function() Controls.Glass:SetHide(true); end);
 	pcall(function() Controls.Lines:SetHide(false); end);
@@ -1447,7 +1453,15 @@ function CivvisHotseatCover.glassDown(reason)
 		-- frame the person may have seen.
 		{ "observer_hold", g.hold == true }, { "observer_kept", kept - (g.kept or 0) },
 		{ "observer_kept_at", keptAt }, { "observer_heard", g.slips.heard },
+		-- Which units: another seat's units the game began to draw where the
+		-- person sees nothing, and how often it was told afresh for them.
+		-- (`units_echoed`: units shown again by a refresh itself, not news;
+		-- `units_capped`: refreshes not made, a seat's count spent.)
+		{ "units_marked", marks - (g.marks or 0) }, { "units_refreshed", refreshed - (g.refreshed or 0) },
+		{ "units_echoed", echoes - (g.echoes or 0) }, { "units_capped", capped - (g.capped or 0) },
 		{ "observer_frames", g.slips.frame }, { "camera_frames", g.astray or 0 },
+		-- A leader screen had turned the popup queue off (the cover with it).
+		{ "queue_on", c.requeued - (g.requeued or 0) },
 		{ "shown", shown }, { "unstaged", unstaged }, { "at", c.clock() } });
 	return g;
 end
@@ -1478,9 +1492,6 @@ function CivvisHotseatCover.glassSettle()
 		pcall(function()
 			local wx, wy = UI.GridToWorld(px, py);
 			if type(wx) == "number" and type(wy) == "number" then g.wx, g.wy = wx, wy; end
-			-- (One plot across, in world units: what "off its plot" means below.)
-			local nx = UI.GridToWorld(px + 1, py);
-			if type(nx) == "number" and type(wx) == "number" and nx ~= wx then g.span = math.abs(nx - wx); end
 		end);
 	end
 	g.snaps = g.snaps + 1;
@@ -1632,6 +1643,41 @@ function CivvisHotseatCover.glassCheck(where)
 	g.slips[where] = (g.slips[where] or 0) + 1;
 	return c.glassSeat(true);
 end
+-- ★ A LEADER SCREEN TURNS THE POPUP QUEUE OFF, AND THE COVER IS A POPUP. The
+-- leader's scene does it as it opens (LeaderScene.lua:131-133 `if (m_isTutorial
+-- == false and not liteMode) then UIManager:DisablePopupQueue( true );`) and
+-- puts it back as it closes (:141), and with the queue off no queued popup is
+-- drawn: the cover is gone, bar and all, for as long as the scene is up. So a
+-- CIVVIS seat that met another seat stood on the person's screen with the
+-- leader it met and its intel report, exactly where the cover was to be
+-- opaque (`GLASS_OPAQUE`). Seen live 2026-12-05, st-bench-20261206h turn 18:
+-- two meetings in one wait, 12 frames and 8 frames, the leader drawn between
+-- a first and a last frame of the opaque cover; and st-bench-20261206i, seven
+-- leader screens opened each way: the leader in every frame with nothing
+-- done, the opaque cover in every frame with the queue put back on (showing
+-- this context again, `ContextPtr:SetHide(false)`, does nothing while the
+-- queue is off). The queue's switch is a plain one, not a count
+-- (`UIManager:IsPopupQueueDisabled()` after on, on, off reads off), so the
+-- scene's own "on again" as it closes changes nothing. While the cover is up the queue is put back on
+-- at once: from the scene's own signal (DiplomacyActionView.lua:2905
+-- `LuaEvents.DiploScene_SceneOpened(ms_SelectedPlayerID, m_LiteMode);`; this
+-- context loads after the scene's, so it answers after the scene's own call,
+-- before a frame is drawn), and looked at again on every frame and at every
+-- turn moment the cover hears. Nothing is lost by it: the queue is off to
+-- keep popups from a diplomacy screen, a CIVVIS seat's popups are drawn below
+-- the window while the cover is up (CivvisControlAutoClose.lua), and the
+-- cover is never up over a screen of the person's own.
+CivvisHotseatCover.requeued = 0;
+function CivvisHotseatCover.queueOn(where)
+	local c = CivvisHotseatCover;
+	if not c.up then return false; end
+	local off = false;
+	pcall(function() off = UIManager:IsPopupQueueDisabled() == true; end);
+	if not off then return false; end
+	pcall(function() UIManager:DisablePopupQueue(false); end);
+	c.requeued = c.requeued + 1;
+	return true;
+end
 -- The camera moved, or the hand-over's frame ran: on their plot again, unless
 -- their hands are on it. (`holding`: the hold itself moves the camera.)
 function CivvisHotseatCover.glassHold()
@@ -1654,11 +1700,20 @@ function CivvisHotseatCover.glassTick(dt)
 	c.glassCheck("frame");
 	-- For the record: a frame that began with the camera more than a plot off
 	-- the plot it is held on (the game moved it since the last frame's hold).
-	if not g.exact and g.px ~= nil and g.drag == nil and g.span ~= nil then
+	-- By plots, not world units: on a map that wraps, the world point of a
+	-- plot beside the seam reads a whole map away (seen live 2026-12-05, a
+	-- camera held on x 4: every frame counted).
+	if not g.exact and g.px ~= nil and g.drag == nil then
 		local ax, ay = c.lookAt();
-		if ax ~= nil and g.wx ~= nil
-				and (math.abs(ax - g.wx) > g.span or math.abs(ay - g.wy) > g.span) then
-			g.astray = (g.astray or 0) + 1;
+		local qx, qy, wide = nil, nil, nil;
+		if ax ~= nil then
+			pcall(function() qx, qy = UI.GetPlotCoordFromWorld(ax, ay); end);
+			pcall(function() wide = Map.GetGridSize(); end);
+		end
+		if type(qx) == "number" and type(qy) == "number" then
+			local dx = math.abs(qx - g.px);
+			if type(wide) == "number" and wide > 0 then dx = math.min(dx % wide, wide - dx % wide); end
+			if dx > 1 or math.abs(qy - g.py) > 1 then g.astray = (g.astray or 0) + 1; end
 		end
 	end
 	local blocked = c.glassBlocked();
@@ -1976,6 +2031,7 @@ function CivvisHotseatCover.tick(dt)
 	-- Real seconds (see `scale`).
 	dt = math.min(math.max(tonumber(dt) or 0, 0), 3) / c.scale();
 	if not c.up then return; end
+	c.queueOn("frame");
 	if c.scaleHeld ~= nil then c.scaleHeld = c.scaleHeld + dt; end
 	-- See-through: their fog, their camera, nothing of a CIVVIS seat's drawn.
 	if c.glass ~= nil then pcall(c.glassTick, dt); end
@@ -2157,7 +2213,10 @@ function CivvisHotseatCover.arm()
 		-- (`glassCheck`), without waiting for the frame.
 		for _, name in ipairs({ "PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin",
 				"RemotePlayerTurnEnd", "TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" }) do
-			pcall(function() Events[name].Add(guarded(function() c.glassCheck("heard"); end)); end);
+			pcall(function() Events[name].Add(guarded(function()
+				c.queueOn("heard");
+				c.glassCheck("heard");
+			end)); end);
 		end
 		-- The hand-over's own frame (CivvisControlAutoClose.lua
 		-- `CivvisHotseatScreen.frame`) and every camera update while nobody's
@@ -2174,6 +2233,8 @@ function CivvisHotseatCover.arm()
 			end);
 		end);
 	end
+	-- A leader screen opening over the cover (see-through or not): `queueOn`.
+	pcall(function() LuaEvents.DiploScene_SceneOpened.Add(guarded(function() c.queueOn("scene"); end)); end);
 	pcall(function() ContextPtr:SetUpdate(guarded(c.tick)); end);
 	-- A context that goes away muted puts the volumes back (PausePanel.lua:75
 	-- registers its own the same way).

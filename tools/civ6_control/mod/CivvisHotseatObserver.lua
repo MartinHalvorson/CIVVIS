@@ -27,8 +27,60 @@
 -- comes down) and this side puts that seat back itself, at every moment of a
 -- turn it is told of (`MOMENTS`), without waiting for the UI to ask. `kept`
 -- says how often it had to, and at which moment last, for the cover's record.
+--
+-- ★ AND WHICH UNITS (`refresh`). Whose fog is drawn is the observer's; which
+-- units are drawn is not only that. The game shows a unit the moment the seat
+-- that is PLAYING comes to see it, whoever the observer is: the unit a CIVVIS
+-- seat's city finishes as its turn ends, a barbarian that rides up to that
+-- seat's land and attacks while the round turns over (the last seat is still
+-- the local player then). And nothing takes it off the screen again until the
+-- observer changes. With the fog held on the person that was a seat change
+-- later, or their own next turn or the one after: the unit stood, walked and
+-- fought on their unexplored map. Seen live 2026-12-05 with the camera of the
+-- wait parked on the last CIVVIS seat's capital (all fog to the person):
+-- st-bench-20261206h, each of the three units that seat built in 20 turns
+-- drawn on the parchment from the end of its turn to the person's next turn
+-- (waits 10, 14, 17; 29 to 44 frames each); st-bench-20261206i, barbarian
+-- riders and their fights there in most waits from turn 8, still standing in
+-- the person's own turn. So a unit that comes into view, or onto the map, on
+-- a plot the held seat does not see marks the picture stale, and at this
+-- side's next publish the observer is made the seat that is playing and the
+-- held seat again, in one step: the game then tells the screen afresh what
+-- the held seat sees, and the unit is gone. On this side and in one step, so
+-- the two changes reach the screen together: asked from the UI side between
+-- two frames, the other seat's map was drawn for a frame (st-bench-20261206f,
+-- turns 4 and 13).
+--
+-- ★ ITS OWN ECHO IS NOT NEWS (`told`). Making the playing seat the observer
+-- for that step makes the game tell the screen afresh of every unit that seat
+-- sees, and those come back here as units shown where the held seat sees
+-- nothing. Taken as news, each refresh asked for the next: seen live
+-- 2026-12-05, st-bench-20261206j, in every wait with the refresh on 8,150 to
+-- 9,875 refreshes in 92 to 98 s (one a publish), marks growing with the game
+-- (9,016 to 52,950); the round did not turn over until the cover stood aside
+-- (`yield_between`, against 2-12 s waits without it), and every change of
+-- observer moved the camera, which the cover put back the next frame: the
+-- parked view jumped on the operator's screen for as long ("upper left
+-- screen flicker"). So a unit marks the picture stale only where it was not already
+-- marked: `told` keeps the plot each unit stood on when it last did, by owner
+-- and id. A unit that moves on, or that walks back out of the held seat's
+-- sight, is news again; a change of observer that puts the held seat back
+-- (`keep`, `hold`) tells the screen afresh and forgets them all. By plot, not
+-- by time: the game tells the screen of it inside the call or a publish later,
+-- and either way it is the same units on the same plots. Seen live with it
+-- (st-bench-20261206k, 24 turns, the refresh on in odd turns): 4 to 12
+-- refreshes a wait, none capped, no stall; something over the fog in 1.0% of
+-- the frames (one unit, for 0.17 s) against 8.6% with it off (units for up to
+-- 0.72 s, and on into the person's turn). ⚠ Its cost: a single frame with one
+-- of the parchment's own drawings out of place just after a seat change, at
+-- 14 of 36 seat changes against 7 of 36 with it off (docs/CIV6_COMPUTER_CONTROL.md).
+-- And it is the wait's: nothing is marked while the held seat itself plays.
 local held = nil;
 local kept = { count = 0, last = "" };
+local stale = false;     -- a unit is drawn that the held seat does not see
+local playing = nil;     -- the last seat that played and is not the held one
+local refreshed = { count = 0, marks = 0, echoes = 0, capped = 0 };
+local told = {};         -- "owner:unit" -> the plot it stood on when it last marked
 local function set(pid)
 	local done, why = pcall(function() PlayerManager.SetLocalObserverTo(pid); end);
 	return done, done and "" or tostring(why);
@@ -47,13 +99,81 @@ local function keep(moment)
 	if not set(held) then return false; end
 	kept.count = kept.count + 1;
 	kept.last = tostring(moment);
+	-- (The change itself tells the screen afresh.)
+	stale = false;
+	told = {};
 	return true;
 end
 local function hold(pid)
 	held = pid;
+	stale = false;
+	told = {};
 	if pid == nil then return true; end
+	if playing == pid then playing = nil; end
 	keep("hold");
 	return get() == pid;
+end
+-- A unit of another seat's came into view (`state` VISIBLE) or onto the map
+-- (`state` nil): on a plot the held seat sees it is theirs to see too.
+local VISIBLE = 2;
+pcall(function() if RevealedState.VISIBLE ~= nil then VISIBLE = RevealedState.VISIBLE; end end);
+local function shown(owner, unitID, state)
+	if held == nil or owner == held then return false; end
+	if state ~= nil and state ~= VISIBLE then return false; end
+	-- The held seat's own turn: what the game shows now it shows to them, and
+	-- nothing holds their camera then (a change of observer moves it; while
+	-- the cover is up the cover puts it back).
+	local _, player = get();
+	if player == held then return false; end
+	local seen, at = true, nil;
+	pcall(function()
+		local unit = UnitManager.GetUnit(owner, unitID);
+		if unit == nil then return; end
+		at = tostring(unit:GetX()) .. "," .. tostring(unit:GetY());
+		seen = PlayersVisibility[held]:IsVisible(unit:GetX(), unit:GetY()) == true;
+	end);
+	local key = tostring(owner) .. ":" .. tostring(unitID);
+	if seen then told[key] = nil; return false; end
+	-- Where it stood when it last marked: a refresh's own echo (`told`).
+	if at ~= nil and told[key] == at then
+		refreshed.echoes = refreshed.echoes + 1;
+		return false;
+	end
+	told[key] = at;
+	stale = true;
+	refreshed.marks = refreshed.marks + 1;
+	return true;
+end
+-- The observer another seat's and the held seat's again, when the picture is
+-- stale and the fog is the held seat's (a seat change the engine has just
+-- made is `keep`'s, and is a fresh telling by itself).
+-- ...and never more than `REFRESH_CAP` times while one seat is the local
+-- player (its turn and what follows it): whatever a game does that `told`
+-- does not know of, a refresh that asks for the next ends there, and the
+-- units it leaves drawn go at the next seat change (`refreshed.capped`).
+local REFRESH_CAP = 24;
+local spent = { seat = nil, count = 0 };
+local function refresh()
+	local observer, player = get();
+	if type(player) == "number" and player >= 0 and player ~= held then playing = player; end
+	if spent.seat ~= player then spent.seat, spent.count = player, 0; end
+	if held == nil or not stale then return false; end
+	if observer ~= held or playing == nil then
+		-- (A picture left stale as the held seat's own turn begins has this
+		-- one publish, before their hand-over is pressed: not a later one.)
+		if player == held then stale = false; end
+		return false;
+	end
+	stale = false;
+	if spent.count >= REFRESH_CAP then
+		refreshed.capped = refreshed.capped + 1;
+		return false;
+	end
+	spent.count = spent.count + 1;
+	if not set(playing) then return false; end
+	set(held);
+	refreshed.count = refreshed.count + 1;
+	return true;
 end
 -- Every moment of a turn this side can hear, by either table a gameplay script
 -- is given. A name this build does not raise is skipped (the pcall), and a
@@ -70,15 +190,27 @@ local function listen(source, names)
 	if type(source) ~= "table" and type(source) ~= "userdata" then return; end
 	for _, name in ipairs(names) do
 		local added = pcall(function()
-			source[name].Add(function() pcall(keep, name); end);
+			source[name].Add(function()
+				pcall(keep, name);
+				if name == "GameCoreEventPublishComplete" then pcall(refresh); end
+			end);
 		end);
 		if added then heard = heard + 1; end
 	end
 end
 pcall(function() listen(GameEvents, MOMENTS.GameEvents); end);
 pcall(function() listen(Events, MOMENTS.Events); end);
+pcall(function() Events.UnitVisibilityChanged.Add(function(owner, unitID, state)
+	pcall(shown, owner, unitID, state);
+end); end);
+pcall(function() Events.UnitAddedToMap.Add(function(owner, unitID) pcall(shown, owner, unitID, nil); end); end);
 ExposedMembers.CivvisObserver = {
 	set = set, get = get, hold = hold, keep = keep,
-	kept = function() return kept.count, kept.last, heard; end,
+	-- (...and how often the units were told afresh, of how many units marked.)
+	-- (...and how many shown units were a refresh's own echo: `told`.)
+	-- (...and how often a refresh was not made, the seat's count spent.)
+	kept = function()
+		return kept.count, kept.last, heard, refreshed.count, refreshed.marks, refreshed.echoes, refreshed.capped;
+	end,
 };
 print("CivvisHotseatObserver: ready");

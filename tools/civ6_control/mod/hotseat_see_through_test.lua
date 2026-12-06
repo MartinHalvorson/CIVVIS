@@ -193,7 +193,8 @@ local function load(config, prepare)
 	end
 	for _, name in ipairs({ "PlayerChange_Close", "EndGameMenu_Shown", "EndGameMenu_OneMoreTurn",
 			"EndGameMenu_Closed", "PlayerChange_OpenInGameOptionsMenu", "CivvisHotseatStartTurn",
-			"CivvisCoverGlass", "CivvisFastAnimations", "CivvisCoverGlassHold" }) do
+			"CivvisCoverGlass", "CivvisFastAnimations", "CivvisCoverGlassHold",
+			"DiploScene_SceneOpened" }) do
 		env.LuaEvents[name] = event(name)
 	end
 	env.ContextPtr = {
@@ -635,6 +636,99 @@ do
 	assert(last(did, "hotseat_view"):find('"camera":"held"', 1, true))
 end
 
+-- The frames the camera was off its plot are counted by plots, and across the
+-- seam of a map that wraps (seen live 2026-12-05: a camera held on x 4 of a
+-- wrapping map counted every frame by world units).
+do
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true }), function(env)
+		env.Map = { GetGridSize = function() return 44, 26 end }
+	end)
+	world.camX, world.camY = 0, 192
+	start(handlers, world)
+	personEnds(handlers, world)
+	seatBegins(handlers, world, 1)
+	handlers.update(0.016)
+	assert(cover.glass.px == 0 and cover.glass.py == 3 and (cover.glass.astray or 0) == 0)
+	world.camX = 43 * 64
+	handlers.update(0.016)
+	assert((cover.glass.astray or 0) == 0, "the far column is the plot beside it")
+	world.camX = 40 * 64
+	handlers.update(0.016)
+	assert(cover.glass.astray == 1 and world.camX == 0, "four plots off: counted, and put back")
+	world.camY = 5 * 64
+	handlers.update(0.016)
+	assert(cover.glass.astray == 2, "and by rows")
+end
+
+-- A leader screen turns the popup queue off (LeaderScene.lua:131-133), and the
+-- cover is a queued popup: a CIVVIS seat's meeting stood on the person's
+-- screen in the cover's place (seen live 2026-12-05). While the cover is up
+-- the queue is on again at the scene's own signal, on a frame and at a turn
+-- moment; over the person's own turn it is the game's.
+do
+	local queue = { off = false, on = 0 }
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true }), function(env)
+		env.UIManager.IsPopupQueueDisabled = function() return queue.off end
+		env.UIManager.DisablePopupQueue = function(self, off)
+			queue.off = off
+			if not off then queue.on = queue.on + 1 end
+		end
+	end)
+	start(handlers, world)
+	queue.off = true
+	handlers.DiploScene_SceneOpened(1, false)
+	handlers.GameCoreEventPublishComplete()
+	assert(queue.off == true and queue.on == 0, "the person's own leader screen keeps its queue off")
+	queue.off = false
+	personEnds(handlers, world)
+	seatBegins(handlers, world, 1)
+	queue.off = true
+	handlers.DiploScene_SceneOpened(2, false)
+	assert(queue.off == false and queue.on == 1, "on again at the scene's own signal")
+	handlers.DiploScene_SceneOpened(2, false)
+	handlers.update(0.016)
+	assert(queue.on == 1, "nothing asked of a queue that is on")
+	queue.off = true
+	handlers.update(0.016)
+	assert(queue.off == false and queue.on == 2, "and on a frame")
+	queue.off = true
+	handlers.GameCoreEventPublishComplete()
+	assert(queue.off == false and queue.on == 3, "and at a turn moment")
+	cover.glassDown("test")
+	assert(last(did, "hotseat_see_through"):find('"queue_on":3', 1, true), last(did, "hotseat_see_through"))
+end
+-- ...and the same under the cover that is not see-through.
+do
+	local queue = { off = false, on = 0 }
+	local cover, world, did, handlers = load(config({}), function(env)
+		env.UIManager.IsPopupQueueDisabled = function() return queue.off end
+		env.UIManager.DisablePopupQueue = function(self, off)
+			queue.off = off
+			if not off then queue.on = queue.on + 1 end
+		end
+	end)
+	start(handlers, world)
+	personEnds(handlers, world)
+	seatBegins(handlers, world, 1)
+	assert(cover.up and cover.glass == nil)
+	queue.off = true
+	handlers.DiploScene_SceneOpened(2, false)
+	assert(queue.off == false and queue.on == 1, "the opaque cover stays up over a CIVVIS seat's leader screen")
+end
+-- A build without the reading asks nothing.
+do
+	local asked = 0
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true }), function(env)
+		env.UIManager.DisablePopupQueue = function() asked = asked + 1 end
+	end)
+	start(handlers, world)
+	personEnds(handlers, world)
+	seatBegins(handlers, world, 1)
+	handlers.DiploScene_SceneOpened(2, false)
+	handlers.update(0.016)
+	assert(asked == 0)
+end
+
 -- 3. Never a trap: a stand-aside shows the seat's game as it is. -------------
 do
 	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true, HotseatCoverQuietSeconds = 2 }))
@@ -843,6 +937,259 @@ do
 	assert(o.hold(0) == false and observer == 1)
 	heard["Events.TurnBegin"]()
 	assert(observer == 1 and select(1, o.kept()) == 3)
+end
+-- Which units: a unit the game begins to draw where the held seat sees nothing
+-- (it came into the playing seat's view, or onto the map) is taken off the
+-- screen again at this side's next publish, by making the observer the seat
+-- that is playing and the held seat again in one step.
+do
+	local observer, player, set, heard = 0, 0, {}, {}
+	local units = { [1] = { [11] = { 30, 30 }, [12] = { 5, 5 } }, [0] = { [1] = { 5, 6 } }, [63] = { [7] = { 31, 30 } } }
+	local sees = { ["5,5"] = true, ["5,6"] = true }
+	local function source(prefix)
+		return setmetatable({}, { __index = function(_, name)
+			return { Add = function(f) heard[prefix .. name] = f end }
+		end })
+	end
+	local env = { pcall = pcall, tostring = tostring, type = type, ipairs = ipairs, print = function() end,
+		ExposedMembers = {}, RevealedState = { HIDDEN = 0, REVEALED = 1, VISIBLE = 2 },
+		PlayerManager = { SetLocalObserverTo = function(pid) set[#set + 1] = pid; observer = pid end },
+		Game = { GetLocalObserver = function() return observer end, GetLocalPlayer = function() return player end },
+		UnitManager = { GetUnit = function(owner, id)
+			local at = units[owner] and units[owner][id]
+			if at == nil then return nil end
+			return { GetX = function() return at[1] end, GetY = function() return at[2] end }
+		end },
+		PlayersVisibility = { [0] = { IsVisible = function(self, x, y) return sees[x .. "," .. y] == true end } },
+		GameEvents = source("GameEvents."), Events = source("Events.") }
+	local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
+	setfenv(chunk, env)
+	chunk()
+	local o = env.ExposedMembers.CivvisObserver
+	local publish = heard["Events.GameCoreEventPublishComplete"]
+	local function told() return select(4, o.kept()), select(5, o.kept()) end
+	-- Nothing held: nothing is anybody's to hide.
+	player = 1
+	heard["Events.UnitAddedToMap"](1, 11, 30, 30)
+	publish()
+	assert(#set == 0 and told() == 0)
+	-- Held on the person; seat 1 plays.
+	assert(o.hold(0) == true and #set == 0)
+	publish()
+	assert(#set == 0, "nothing stale: nothing asked")
+	-- Its city finishes a unit where the person sees nothing: told afresh at
+	-- the next publish, seat 1 and the person again in one step.
+	heard["Events.UnitAddedToMap"](1, 11, 30, 30)
+	assert(#set == 0, "not from inside the event")
+	publish()
+	assert(#set == 2 and set[1] == 1 and set[2] == 0 and observer == 0, "the playing seat, and the person again")
+	local count, marks = told()
+	assert(count == 1 and marks == 1)
+	publish()
+	assert(#set == 2, "once")
+	-- A unit that comes into its view where the person sees it too, the
+	-- person's own unit, and one that goes out of view: nothing to hide.
+	heard["Events.UnitVisibilityChanged"](1, 12, 2)
+	heard["Events.UnitVisibilityChanged"](0, 1, 2)
+	heard["Events.UnitVisibilityChanged"](63, 7, 0)
+	heard["Events.UnitAddedToMap"](1, 99, 0, 0)
+	publish()
+	assert(#set == 2 and select(2, told()) == 1)
+	-- The round turns over: the last seat is still the local player while a
+	-- barbarian rides into its view.
+	player = 3
+	publish()
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	publish()
+	assert(#set == 4 and set[3] == 3 and set[4] == 0 and observer == 0)
+	-- A seat change the engine has just made is put back first, and that is a
+	-- fresh telling by itself.
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	observer = 2
+	publish()
+	assert(#set == 5 and set[5] == 0 and select(1, told()) == 2, "kept, not told twice")
+	publish()
+	assert(#set == 5)
+	-- Stale as the person's own turn begins: told once more, by the seat that
+	-- played last, at that turn's first publish...
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	player = 0
+	publish()
+	assert(#set == 7 and set[6] == 3 and set[7] == 0 and observer == 0)
+	-- ...and nothing shown during their own turn asks again: it is shown to
+	-- them, and nothing holds their camera then.
+	local before = select(2, told())
+	units[63][8] = { 40, 40 }
+	heard["Events.UnitAddedToMap"](63, 8, 40, 40)
+	heard["Events.UnitVisibilityChanged"](63, 8, 2)
+	publish()
+	publish()
+	assert(#set == 7 and select(2, told()) == before, "their own turn: " .. #set .. " " .. select(2, told()))
+	player = 1
+	publish()
+	assert(#set == 7, "and nothing is left over for the next seat")
+	-- Let go: nothing more is asked.
+	o.hold(nil)
+	heard["Events.UnitVisibilityChanged"](63, 7, 2)
+	publish()
+	assert(#set == 7)
+end
+-- Its own echo is not news. Making the playing seat the observer, for the
+-- refresh, makes the game tell the screen afresh of every unit that seat sees,
+-- and those come back as units shown where the held seat sees nothing. Taken
+-- as news, every publish refreshed again for as long as the seat played (seen
+-- live 2026-12-05, st-bench-20261206j: ~8,500 refreshes a wait, the round held
+-- until the cover stood aside, the camera off the person's plot every frame).
+-- The game here tells the screen of the new observer's units at the next
+-- publish (`sync` false) or inside the call itself (`sync` true).
+do
+	local function game(sync)
+		local g = { observer = 0, player = 3, set = {}, heard = {}, queue = {} }
+		g.units = { [3] = { [1] = { 40, 20 }, [2] = { 41, 21 } }, [0] = { [1] = { 5, 6 } } }
+		g.sight = { [0] = { ["5,6"] = true, ["5,5"] = true },
+			[3] = { ["40,20"] = true, ["41,21"] = true, ["42,21"] = true, ["43,21"] = true, ["5,5"] = true } }
+		local function deliver(list)
+			for _, e in ipairs(list) do g.heard[e[1]](e[2], e[3], e[4]) end
+		end
+		function g.tell(pid)
+			local list = {}
+			for owner, mine in pairs(g.units) do
+				for id, at in pairs(mine) do
+					if g.sight[pid] and g.sight[pid][at[1] .. "," .. at[2]] then
+						list[#list + 1] = { "Events.UnitVisibilityChanged", owner, id, 2 }
+					end
+				end
+			end
+			if sync then deliver(list) else for _, e in ipairs(list) do g.queue[#g.queue + 1] = e end end
+		end
+		local function source(prefix)
+			return setmetatable({}, { __index = function(_, name)
+				return { Add = function(f) g.heard[prefix .. name] = f end }
+			end })
+		end
+		local env = { pcall = pcall, tostring = tostring, type = type, ipairs = ipairs, print = function() end,
+			ExposedMembers = {}, RevealedState = { HIDDEN = 0, REVEALED = 1, VISIBLE = 2 },
+			PlayerManager = { SetLocalObserverTo = function(pid)
+				g.set[#g.set + 1] = pid; g.observer = pid; g.tell(pid)
+			end },
+			Game = { GetLocalObserver = function() return g.observer end, GetLocalPlayer = function() return g.player end },
+			UnitManager = { GetUnit = function(owner, id)
+				local at = g.units[owner] and g.units[owner][id]
+				if at == nil then return nil end
+				return { GetX = function() return at[1] end, GetY = function() return at[2] end }
+			end },
+			PlayersVisibility = { [0] = { IsVisible = function(self, x, y) return g.sight[0][x .. "," .. y] == true end } },
+			GameEvents = source("GameEvents."), Events = source("Events.") }
+		local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
+		setfenv(chunk, env)
+		chunk()
+		g.o = env.ExposedMembers.CivvisObserver
+		function g.publish(n)
+			for _ = 1, n or 1 do
+				local list = g.queue
+				g.queue = {}
+				deliver(list)
+				g.heard["Events.GameCoreEventPublishComplete"]()
+			end
+		end
+		function g.refreshes() return select(4, g.o.kept()) end
+		return g
+	end
+	for _, sync in ipairs({ false, true }) do
+		local g = game(sync)
+		local name = sync and "told inside the call" or "told at the next publish"
+		-- Held on the person; the last CIVVIS seat (3) is still the local
+		-- player while the round turns over.
+		assert(g.o.hold(0) == true)
+		g.publish(3)
+		assert(g.refreshes() == 0, name)
+		-- Its city finishes a unit where the person sees nothing.
+		g.units[3][3] = { 42, 21 }
+		g.heard["Events.UnitAddedToMap"](3, 3, 42, 21)
+		g.publish(60)
+		local after = g.refreshes()
+		assert(after >= 1 and after <= 2, name .. ": refreshed " .. after .. " times in 60 publishes")
+		g.publish(60)
+		assert(g.refreshes() == after, name .. ": still refreshing: " .. g.refreshes())
+		assert(g.observer == 0, name)
+		-- A unit that moves on, still where the person sees nothing: once more.
+		g.units[3][1] = { 43, 21 }
+		g.heard["Events.UnitVisibilityChanged"](3, 1, 2)
+		g.publish(60)
+		assert(g.refreshes() == after + 1, name .. ": a move: " .. g.refreshes())
+		-- One that walks into the person's sight is theirs to see; walking back
+		-- out to where it stood before is news again.
+		g.units[3][2] = { 5, 5 }
+		g.heard["Events.UnitVisibilityChanged"](3, 2, 2)
+		g.publish(10)
+		assert(g.refreshes() == after + 1, name)
+		g.units[3][2] = { 41, 21 }
+		g.heard["Events.UnitVisibilityChanged"](3, 2, 2)
+		g.publish(60)
+		assert(g.refreshes() == after + 2, name .. ": back out: " .. g.refreshes())
+		-- A seat change the engine makes is a fresh telling: what it shows
+		-- next is news again, and it settles the same way.
+		g.observer = 2
+		g.tell(2)
+		g.publish(60)
+		local settled = g.refreshes()
+		-- (The first refresh after it learns the seat's units from its echo:
+		-- one more at most, then quiet.)
+		g.heard["Events.UnitVisibilityChanged"](3, 1, 2)
+		g.publish(60)
+		local again = g.refreshes()
+		assert(again >= settled + 1 and again <= settled + 2, name .. ": after a kept seat change: " .. again)
+		g.publish(60)
+		assert(g.refreshes() == again, name)
+		assert(select(6, g.o.kept()) > 0, name .. ": the echoes are counted")
+	end
+end
+-- ...and whatever a game does that `told` does not know of, a refresh that
+-- asks for the next ends: here every change of observer shows a unit on a
+-- plot it never stood on. Twenty-four for one seat, and again for the next.
+do
+	local observer, player, set, heard, step = 0, 1, {}, {}, 0
+	local units = { [1] = { [11] = { 30, 30 } } }
+	local function source(prefix)
+		return setmetatable({}, { __index = function(_, name)
+			return { Add = function(f) heard[prefix .. name] = f end }
+		end })
+	end
+	local env = { pcall = pcall, tostring = tostring, type = type, ipairs = ipairs, print = function() end,
+		ExposedMembers = {}, RevealedState = { HIDDEN = 0, REVEALED = 1, VISIBLE = 2 },
+		PlayerManager = { SetLocalObserverTo = function(pid)
+			set[#set + 1] = pid
+			observer = pid
+			if pid ~= 0 then
+				step = step + 1
+				units[1][11] = { 30 + step, 30 }
+				heard["Events.UnitVisibilityChanged"](1, 11, 2)
+			end
+		end },
+		Game = { GetLocalObserver = function() return observer end, GetLocalPlayer = function() return player end },
+		UnitManager = { GetUnit = function(owner, id)
+			local at = units[owner] and units[owner][id]
+			if at == nil then return nil end
+			return { GetX = function() return at[1] end, GetY = function() return at[2] end }
+		end },
+		PlayersVisibility = { [0] = { IsVisible = function() return false end } },
+		GameEvents = source("GameEvents."), Events = source("Events.") }
+	local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
+	setfenv(chunk, env)
+	chunk()
+	local o = env.ExposedMembers.CivvisObserver
+	local publish = heard["Events.GameCoreEventPublishComplete"]
+	assert(o.hold(0) == true)
+	heard["Events.UnitAddedToMap"](1, 11, 30, 30)
+	for _ = 1, 500 do publish() end
+	assert(select(4, o.kept()) == 24 and select(7, o.kept()) == 1 and observer == 0,
+		"one seat's count: " .. select(4, o.kept()) .. " " .. select(7, o.kept()))
+	-- The next seat's turn has its own.
+	player = 2
+	units[1][11] = { 99, 99 }
+	heard["Events.UnitVisibilityChanged"](1, 11, 2)
+	for _ = 1, 500 do publish() end
+	assert(select(4, o.kept()) == 48 and select(7, o.kept()) == 2 and observer == 0)
 end
 -- A gameplay side given neither table still offers the calls.
 do
