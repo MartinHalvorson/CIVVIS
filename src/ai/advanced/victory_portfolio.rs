@@ -3,7 +3,8 @@
 //! Forecasts describe a feasible continuation of today's observed capacity;
 //! they are estimates, not win probabilities or permission to issue an order.
 //! The planner decides on today's pace. The clocks published to the standings
-//! also expect that pace to keep rising (`YieldGrowth::EXPECTED`).
+//! also expect that pace to keep rising, and are calibrated against how
+//! recorded games really ended (`YieldGrowth::EXPECTED`).
 //! Missing capacity stays visible as a bottleneck. In particular, progress
 //! percentages from different victory conditions are never compared as clocks.
 
@@ -22,7 +23,8 @@ const TRACE_LIMIT: usize = 96;
 /// here instead of on turn one.
 const GROWTH_ORIGIN_SHARE: f64 = 0.1;
 
-/// How the clocks expect an empire's income to keep rising.
+/// How the clocks expect an empire's income to keep rising, and how each
+/// published clock is calibrated against how recorded games really ended.
 ///
 /// Income follows a power of the turn number: `income(turn) = today ×
 /// (turn / now)^k`. Zero is today's pace held to the end of the game, which is
@@ -35,36 +37,88 @@ struct YieldGrowth {
     /// Science and production, which grow alike in recorded host games.
     economy: f64,
     tourism: f64,
-    /// Share of an expedition's distance-over-speed clock it will really take.
-    /// Laser stations raise its speed in flight.
-    flight: f64,
+    /// Share of the base trip (the points still needed at one a turn) an
+    /// expedition not yet launched will take: Laser stations and Lagrange
+    /// lasers raise its speed once it flies.
+    flight_unlaunched: f64,
+    /// Share of distance over current speed a flight in progress will take.
+    flight_in_progress: f64,
+    /// A science clock longer than the pivot is bent toward it
+    /// (`pivot × (remaining / pivot)^bend`); a shorter one is left alone. The
+    /// raw clock prices one launch city at a steady rate of growth, and the
+    /// further out it reaches the more it overstates what is left. One is no
+    /// bend.
+    science_bend: f64,
+    /// Multipliers on the remaining turns of the Domination and Religious
+    /// clocks. One is the clock as the planner prices it.
+    domination_scale: f64,
+    religious_scale: f64,
+    /// Diplomatic Victory Points earned so far, read as a power of the turn:
+    /// `points(turn) ∝ turn^p`. `None` gives no Diplomatic clock without an
+    /// observed pace, which is what the planner decides on.
+    diplomacy_power: Option<f64>,
 }
 
 impl YieldGrowth {
     const FLAT: Self = Self::uniform(0.0);
 
-    /// What a published clock assumes, deliberately short of what recorded
-    /// games did so that a clock errs late. Across 66 audited Deity host games
-    /// science and production rose with a power of about 1.7 of the turn, with
-    /// a quarter of seats under 1.1. In 43 Science wins, flights in progress
-    /// took about 0.63 of distance over current speed.
+    /// What a published clock assumes: the growth recorded games really
+    /// showed, and the calibration that made the clocks match how those games
+    /// ended (`docs/eval/2026-12-06-victory-clock-fit.md`, 151 Deity, Immortal
+    /// and Emperor Online host games, the newest 61 held out of the fit).
     ///
-    /// Faith has no curve. A Religious clock is bound by the conversions still
-    /// to make, and it already reads short of simulated Religious wins before
-    /// any growth is added.
+    /// - Economy 1.5 and tourism 2.5 are the exponents that predicted, without
+    ///   bias, what every seat earned over the next 25 to 75 turns.
+    /// - Flights not yet launched took a median 0.48 of their base trip in 59
+    ///   Science wins; flights in progress took 0.88 of distance over speed.
+    /// - The science bend, the Domination and Religious multipliers and the
+    ///   Diplomatic power were fitted to the soonest clock's error against the
+    ///   real end of the game. A Science winner's own clock then reads
+    ///   unbiased (median actual over clock 0.98, from 0.78), and its mean
+    ///   error falls from 34 turns to 13.
     const EXPECTED: Self = Self {
-        economy: 1.25,
-        tourism: 1.25,
-        flight: 0.7,
+        economy: 1.5,
+        tourism: 2.5,
+        flight_unlaunched: 0.5,
+        flight_in_progress: 0.85,
+        science_bend: 0.5,
+        domination_scale: 3.0,
+        religious_scale: 1.3,
+        diplomacy_power: Some(2.0),
     };
 
+    /// Income rising by the power `k`, with no calibration: what the replay
+    /// audit grids over.
     const fn uniform(k: f64) -> Self {
         Self {
             economy: k,
             tourism: k,
-            flight: 1.0,
+            flight_unlaunched: 1.0,
+            flight_in_progress: 1.0,
+            science_bend: 1.0,
+            domination_scale: 1.0,
+            religious_scale: 1.0,
+            diplomacy_power: None,
         }
     }
+}
+
+/// Further off than this a road has no clock, however it is calibrated.
+const MAX_CLOCK_TURNS: f64 = 10_000.0;
+
+/// The science clock's pivot as a share of the speed's stock clock: 75 turns
+/// on Online.
+const SCIENCE_BEND_PIVOT_SHARE: f64 = 0.3;
+
+/// `remaining` past the pivot, bent toward it by `bend`. A clock inside the
+/// pivot, or a bend of one, is left alone, and so is one too far off to be a
+/// clock at all (`VictoryEstimate::finish` refuses it).
+fn bent_turns(g: &Game, remaining: f64, bend: f64) -> f64 {
+    let pivot = f64::from(g.game_speed.turn_limit()) * SCIENCE_BEND_PIVOT_SHARE;
+    if bend == 1.0 || !remaining.is_finite() || remaining <= pivot || remaining > MAX_CLOCK_TURNS {
+        return remaining;
+    }
+    pivot * libm::pow(remaining / pivot, bend)
 }
 
 /// The turn the growth curve is measured from.
@@ -124,7 +178,7 @@ impl VictoryEstimate {
     }
 
     fn finish(&mut self, turn: u32, remaining: f64, confidence: f64) {
-        if remaining.is_finite() && (0.0..=10_000.0).contains(&remaining) {
+        if remaining.is_finite() && (0.0..=MAX_CLOCK_TURNS).contains(&remaining) {
             self.finish_turn = Some(f64::from(turn) + remaining);
             self.optimistic_finish_turn = Some(f64::from(turn) + remaining * 0.8);
             self.confidence = confidence.clamp(0.0, 1.0);
@@ -348,9 +402,9 @@ impl AdvancedAi {
             result.push(match target {
                 VictoryTarget::Science => Self::forecast_science(g, pid, yields, old, growth),
                 VictoryTarget::Culture => Self::forecast_culture(g, pid, yields, old, growth),
-                VictoryTarget::Religion => Self::forecast_religion(g, pid, yields),
-                VictoryTarget::Diplomacy => Self::forecast_diplomacy(g, pid, old),
-                VictoryTarget::Domination => Self::forecast_domination(g, pid),
+                VictoryTarget::Religion => Self::forecast_religion(g, pid, yields, growth),
+                VictoryTarget::Diplomacy => Self::forecast_diplomacy(g, pid, old, growth),
+                VictoryTarget::Domination => Self::forecast_domination(g, pid, growth),
                 VictoryTarget::Score => Self::forecast_score(g, pid),
             });
         }
@@ -430,7 +484,15 @@ impl AdvancedAi {
             forecast.committed = true;
             forecast.bottleneck = "expedition_speed".into();
             if speed > 0.0 {
-                forecast.finish(g.turn, distance / speed * growth.flight, 0.95);
+                forecast.finish(
+                    g.turn,
+                    bent_turns(
+                        g,
+                        distance / speed * growth.flight_in_progress,
+                        growth.science_bend,
+                    ),
+                    0.95,
+                );
             }
             return forecast;
         }
@@ -527,7 +589,11 @@ impl AdvancedAi {
         // budget can fund; the central clock assumes the base flight speed.
         forecast.finish(
             g.turn,
-            production_ready + g.science_victory_points_needed(pid) * growth.flight,
+            bent_turns(
+                g,
+                production_ready + g.science_victory_points_needed(pid) * growth.flight_unlaunched,
+                growth.science_bend,
+            ),
             0.6,
         );
         forecast.optimistic_finish_turn = Some(
@@ -612,7 +678,12 @@ impl AdvancedAi {
         forecast
     }
 
-    fn forecast_religion(g: &Game, pid: usize, yields: Yields) -> VictoryEstimate {
+    fn forecast_religion(
+        g: &Game,
+        pid: usize,
+        yields: Yields,
+        growth: YieldGrowth,
+    ) -> VictoryEstimate {
         let mut forecast =
             VictoryEstimate::new(VictoryTarget::Religion, 0.0, "religion_foundation");
         let Some(faith) = g.players[pid].religion.as_deref() else {
@@ -691,13 +762,19 @@ impl AdvancedAi {
         forecast.preparation_turns = funding / yields.faith.max(1.0);
         forecast.finish(
             g.turn,
-            forecast.preparation_turns + f64::from(farthest) / 2.0 + missing_cities as f64 * 3.0,
+            (forecast.preparation_turns + f64::from(farthest) / 2.0 + missing_cities as f64 * 3.0)
+                * growth.religious_scale,
             0.35,
         );
         forecast
     }
 
-    fn forecast_diplomacy(g: &Game, pid: usize, old: Option<&Pace>) -> VictoryEstimate {
+    fn forecast_diplomacy(
+        g: &Game,
+        pid: usize,
+        old: Option<&Pace>,
+        growth: YieldGrowth,
+    ) -> VictoryEstimate {
         let points = g.players[pid].dvp.max(0);
         let required = crate::game::DIPLOMATIC_VICTORY_POINTS;
         let mut forecast = VictoryEstimate::new(
@@ -711,6 +788,20 @@ impl AdvancedAi {
             return forecast;
         }
         let Some(before) = old.filter(|before| points > before.dvp) else {
+            // With no observed pace, a published clock reads the points earned
+            // so far as a power of the turn: Congress sessions, competitions
+            // and wonders all pay more as the game goes on.
+            if let Some(power) = growth.diplomacy_power.filter(|_| points > 0) {
+                let turn = f64::from(g.turn.max(1));
+                let share = points as f64 / required as f64;
+                forecast.bottleneck = "congress_and_competitions".into();
+                forecast.committed = points >= required / 2;
+                forecast.finish(
+                    g.turn,
+                    turn * (libm::pow(1.0 / share, 1.0 / power) - 1.0),
+                    0.4,
+                );
+            }
             return forecast;
         };
         let period = f64::from(g.standard_duration(30).max(1));
@@ -729,7 +820,7 @@ impl AdvancedAi {
         forecast
     }
 
-    fn forecast_domination(g: &Game, pid: usize) -> VictoryEstimate {
+    fn forecast_domination(g: &Game, pid: usize, growth: YieldGrowth) -> VictoryEstimate {
         let capitals: Vec<_> = g
             .cities
             .values()
@@ -805,7 +896,8 @@ impl AdvancedAi {
         forecast.preparation_turns = travel;
         forecast.finish(
             g.turn,
-            travel + remaining as f64 * f64::from(g.standard_duration(20).max(5)),
+            (travel + remaining as f64 * f64::from(g.standard_duration(20).max(5)))
+                * growth.domination_scale,
             0.3,
         );
         forecast

@@ -1182,6 +1182,49 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         self.assertIn("victory fit checks passed", done.stdout)
 
 
+VICTORY_ROAD_TURNS_SCENARIOS = r"""
+__BLOCK__
+const victoryMetric = (player, road) => player.victories[road] || {progress:0};
+const reportedTurn = () => 100;
+const near = (actual, wanted, note) => {
+  if (!(Math.abs(actual - wanted) < 1e-9) && actual !== wanted)
+    throw new Error(`${note}: got ${actual}, wanted ${wanted}`);
+};
+const seat = (road, progress, eta) => ({victories:{[road]:{progress}}, victory_eta:eta});
+// The server's clock wins whenever it has one.
+near(victoryRoadTurns(seat("science", 90, [["science", 12]]), "science"), 12, "priced road");
+// Below three quarters the meter says nothing: a duel starts at half the
+// Domination meter.
+near(victoryRoadTurns(seat("domination", 50), "domination"), Infinity, "a duel's own capital");
+near(victoryRoadTurns(seat("religious", 74), "religious"), Infinity, "under the floor");
+// Past it, the pace that got the seat there, straight for most roads...
+near(victoryRoadTurns(seat("domination", 80), "domination"), 25, "linear meter");
+// ...and on the square of the turn for Diplomatic points.
+near(victoryRoadTurns(seat("diplomatic", 80), "diplomatic"), 100 * (Math.sqrt(1.25) - 1), "points on the square");
+near(victoryRoadTurns(seat("diplomatic", 100), "diplomatic"), 0, "a full meter");
+near(victoryRoadTurns(seat("score", 99), "score"), Infinity, "score is the turn limit");
+console.log("victory road turns checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheVictoryTrackerReadsAMeterOnlyNearTheEnd(unittest.TestCase):
+    """The tracker orders its roads by the soonest finish. Where the server has
+    no clock, the page reads the public meter; 151 recorded host games fixed
+    when that is worth reading and how fast Diplomatic points come in."""
+
+    def test_the_meter_fallback(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = source.index("const VICTORY_METER_READ_FROM = ")
+        end = source.index("\n}\n", source.index("function victoryRoadTurns(")) + 3
+        done = subprocess.run(
+            [NODE, "-e", VICTORY_ROAD_TURNS_SCENARIOS.replace("__BLOCK__", source[start:end])],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("victory road turns checks passed", done.stdout)
+
+
 CULTURE_RANK_SCENARIOS = r"""
 __FIGURES__
 __COMPACT__
