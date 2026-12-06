@@ -82,6 +82,17 @@ impl AdvancedAi {
     /// host's last city may use an already free window rather than spending
     /// it on ordinary cards while the observed revolt would end the game.
     pub(super) fn loyalty_policy_needed(&self, g: &Game, pid: usize) -> bool {
+        // `bleeding-city-garrisons-for-limitanei`: a governed city flipping
+        // within its runway calls Praetorium too, rate alarm or not.
+        if self.bleeding_city_garrisons_for_limitanei
+            && self
+                .base
+                .bleeding_city_ids(g, pid)
+                .into_iter()
+                .any(|city| g.governor_effect(pid, city, "loyalty") > 0.0)
+        {
+            return true;
+        }
         if self.base.loyalty_rate_alarm {
             return g.player_city_ids(pid).into_iter().any(|city| {
                 self.base
@@ -453,6 +464,14 @@ impl AdvancedAi {
         // `bleeding-capital-loyalty`: Limitanei's +2 with the garrison while a
         // captured original capital bleeds. See `one_war::bleeding_capital`.
         if self.bleeding_capital_loyalty && self.bleeding_capital(g, pid).is_some() {
+            desired.insert(0, "limitanei");
+        }
+        // `bleeding-city-garrisons-for-limitanei`: Limitanei's +2 in any
+        // garrisoned city while one of ours bleeds toward a flip; the idle
+        // soldier walks in from `retainers_garrison_step`.
+        if self.bleeding_city_garrisons_for_limitanei
+            && !self.base.bleeding_city_ids(g, pid).is_empty()
+        {
             desired.insert(0, "limitanei");
         }
 

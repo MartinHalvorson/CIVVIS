@@ -14,6 +14,40 @@
 use super::*;
 
 impl Game {
+    /// The policy slot a host leader's own ability adds to every government,
+    /// read from the leader the host reports for the seat: Frederick
+    /// Barbarossa's Holy Roman Emperor adds a Military slot, Kublai Khan's
+    /// Gerege (as China's or Mongolia's leader) an Economic one.
+    ///
+    /// Live T11/T12, 2026-12-05/06: the host gave every Barbarossa seat one
+    /// more Military slot than the government (Chiefdom read Military,
+    /// Economic, Military) and every Kublai Khan seat one more Economic slot,
+    /// while the deck we sent was sized by the government alone: 4 cards for
+    /// 5 slots, 6 for 7. The extra slot stood empty at every policy window,
+    /// nearly all game (156 to 244 slot-turns in the five full-length runs of
+    /// 163 to 251 turns); at t27 of `civvis-t12-20261206T100951Z` the request
+    /// took Survey out of it. Ludwig, Qin, Yongle and Wu Zetian seats matched
+    /// their governments.
+    ///
+    /// Only an observed host leader counts. The historical simulator's
+    /// Germany keeps the base slots, as stock Mali keeps its Markets
+    /// (`native_market_writing_slots`).
+    pub(crate) fn native_leader_policy_slots(leader: &str) -> crate::rules::PolicySlots {
+        match leader {
+            "LEADER_BARBAROSSA" => crate::rules::PolicySlots {
+                military: 1,
+                ..Default::default()
+            },
+            "LEADER_KUBLAI_KHAN_CHINA" | "LEADER_KUBLAI_KHAN_MONGOLIA" => {
+                crate::rules::PolicySlots {
+                    economic: 1,
+                    ..Default::default()
+                }
+            }
+            _ => Default::default(),
+        }
+    }
+
     pub fn gov_slots(&self, pid: usize) -> crate::rules::PolicySlots {
         // Anarchy has no slots of its own, and none a wonder can lend it.
         if self.in_anarchy(pid) {
@@ -31,6 +65,13 @@ impl Game {
         let any = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
         if any > 0 && self.has_ability(pid, "platos_republic") {
             slots.wildcard += 1; // Greece: Plato's Republic
+        }
+        if any > 0 {
+            if let Some(leader) = self.observed_leader_types.get(&pid) {
+                let extra = Self::native_leader_policy_slots(leader);
+                slots.military += extra.military;
+                slots.economic += extra.economic;
+            }
         }
         slots.military +=
             self.empire_wonder_effect(pid, crate::name!("military_policy_slots")) as i64;
@@ -141,3 +182,7 @@ impl Game {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "leader_policy_slots_tests.rs"]
+mod leader_policy_slots_tests;
