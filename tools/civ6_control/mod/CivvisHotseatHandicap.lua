@@ -14,13 +14,42 @@ local required = {
 };
 local optional = { "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS" };
 
-local function report(pid, text)
-	local line = "CIVVIS_HOTSEAT_HANDICAP seat=" .. tostring(pid) .. " " .. text;
+-- What this script did, read back by the harness (`hotseat_handicap`). A
+-- gameplay script's `print` reaches no file on this build (no Lua.log) and its
+-- Automation may be missing, so each entry also goes into ExposedMembers, the
+-- table the UI contexts share with this side (CivvisHotseatObserver.lua does
+-- the same); the hand-over screen's context passes every new entry on as an
+-- event (CivvisControlAutoClose.lua, `CivvisHotseatScreen.relayHandicap`).
+-- `fields` is a list of {name, value} pairs so the printed line keeps its order.
+-- One entry per seat and load for the statuses that would otherwise repeat on
+-- every turn (`said`): applied, carried, kept, refused.
+local said = {};
+local function report(pid, status, fields)
+	local entry = { seat = pid, status = status };
+	local text = "";
+	for _, pair in ipairs(fields or {}) do
+		entry[pair[1]] = pair[2];
+		text = text .. " " .. pair[1] .. "=" .. tostring(pair[2]);
+	end
+	local line = "CIVVIS_HOTSEAT_HANDICAP seat=" .. tostring(pid) .. " " .. status .. text;
 	print(line);
 	pcall(function()
 		Automation.Log(line .. "\n");
 		Automation.Log("CIVVIS_HOTSEAT_HANDICAP .\n");
 	end);
+	pcall(function()
+		local shared = ExposedMembers.CivvisHandicapReports;
+		if type(shared) ~= "table" then
+			shared = {};
+			ExposedMembers.CivvisHandicapReports = shared;
+		end
+		shared[#shared + 1] = entry;
+	end);
+end
+local function reportOnce(pid, status, fields)
+	if said[pid] then return; end
+	said[pid] = true;
+	report(pid, status, fields);
 end
 
 local function apply(pid, player, level)
@@ -30,7 +59,7 @@ local function apply(pid, player, level)
 	if level >= 2 then modifiers[#modifiers + 1] = prefix .. "RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER"; end
 	for _, id in ipairs(modifiers) do
 		if GameInfo.Modifiers[id] == nil then
-			report(pid, "not applied: missing " .. id);
+			reportOnce(pid, "refused", { { "level", level }, { "why", "missing " .. id } });
 			return false;
 		end
 	end
@@ -46,7 +75,9 @@ local function apply(pid, player, level)
 		end
 	end
 	player:SetProperty(pendingKey, level);
-	report(pid, "level=" .. tostring(player:GetProperty(levelKey)) .. " attachments=" .. #modifiers);
+	said[pid] = true;
+	report(pid, "applied", { { "level", tonumber(player:GetProperty(levelKey)) or level },
+		{ "attachments", #modifiers } });
 	return true;
 end
 
@@ -64,27 +95,40 @@ local function place(pid, player, opening)
 		added = added + 1;
 		player:SetProperty(pendingKey, pending - added);
 	end
-	report(pid, "warriors_added=" .. added .. " pending=" .. (pending - added));
+	report(pid, "warriors", { { "added", added }, { "pending", pending - added } });
 end
 
 local function turnStarted(pid)
 	local level = tonumber(levels[tostring(pid)]);
 	if level == nil or level < 1 or level > 4 or level % 1 ~= 0 then return; end
 	local player = Players[pid];
-	if player == nil or not player:IsHuman() then return; end
+	if player == nil then return; end
+	if not player:IsHuman() then
+		reportOnce(pid, "refused", { { "level", level },
+			{ "why", "the row is not a Hot Seat human, so Civ VI's own AI plays it" } });
+		return;
+	end
 	local opening = Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
 	local saved = player:GetProperty(levelKey);
 	if saved == nil then
-		if not opening or cfg.HotseatAgentCheatNewGame ~= true then return; end
+		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
+			reportOnce(pid, "refused", { { "level", level },
+				{ "why", "this save has no AI bonuses; they are only given on a new game's first turn" } });
+			return;
+		end
 		local era = GameInfo.Eras[GameConfiguration.GetStartEra()];
 		if era == nil or era.EraType ~= "ERA_ANCIENT" then
-			report(pid, "not applied: the AI bonus currently requires an Ancient Era start");
+			reportOnce(pid, "refused", { { "level", level },
+				{ "why", "the AI bonuses currently need an Ancient Era start" } });
 			return;
 		end
 		if not apply(pid, player, level) then return; end
 	elseif saved ~= level then
-		report(pid, "not changed: saved level=" .. tostring(saved) .. " requested=" .. tostring(level));
+		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
 		return;
+	else
+		-- A loaded save: the bonuses came with it (attached modifiers are saved).
+		reportOnce(pid, "carried", { { "level", level } });
 	end
 	place(pid, player, opening);
 end
@@ -93,10 +137,10 @@ if not GameConfiguration.IsHotseat() then return; end
 -- GameEvents belongs to the gameplay context, unlike the UI's Events.
 -- Report an unavailable hook rather than letting the script die at load.
 if GameEvents == nil or GameEvents.PlayerTurnStarted == nil then
-	report("all", "not applied: no gameplay turn hook");
+	report(-1, "refused", { { "why", "no gameplay turn hook" } });
 	return;
 end
 GameEvents.PlayerTurnStarted.Add(function(pid)
 	local ok, problem = pcall(turnStarted, pid);
-	if not ok then report(pid, "failed: " .. tostring(problem)); end
+	if not ok then report(pid, "failed", { { "why", tostring(problem) } }); end
 end);
