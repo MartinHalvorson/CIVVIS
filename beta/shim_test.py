@@ -55,8 +55,13 @@ window.releaseRuntime = () => {
 window.engineFromTold = [];
 window.engineSays = new URL(location.href).searchParams.has("patched")
   ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
+// What an engine still arriving says of its download: the test reports how
+// many of its bytes are in, and each thread hears it as its own.
+window.workers = [];
+window.engineLoads = (bytes) => window.workers.forEach((worker) =>
+  worker.onmessage && worker.onmessage({ target: worker, data: { loading: { attempt: 0, bytes } } }));
 window.Worker = class {
-  constructor() { this.onmessage = null; this.onerror = null; }
+  constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
     workerCalls.push(message.path);
@@ -645,7 +650,7 @@ def stage_recorded_turns(stage: pathlib.Path) -> None:
             harness.replace('<script src="shim.js">', f'<script src="shim-{name}.js">'), encoding="utf-8")
 
 
-def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int) -> None:
+def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, build: pathlib.Path) -> None:
     """While the engine is on its way the watching loop's first requests are
     answered from the build's recording, paced, with the stopwatch running
     from the first of them; the engine is asked every one all the same, its
@@ -742,6 +747,61 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int) -
         frame = next_frame(turn)
         assert frame and frame["turn"] == turn + 1, (turn, frame)
     assert json.loads(played()) == {"frames": RECORDED_TURNS, "turns": 2, "checked": 2, "differed": 0}, played()
+
+    # --- held to the engine's arrival. Its download says how fast it is
+    # coming, and the frames left are spread over the wait, none held longer
+    # than the slowest pace. The page has to know how large the engine is,
+    # which the build's manifest says.
+    manifest = build.read_text(encoding="utf-8")
+    build.write_text(BUILD_MANIFEST, encoding="utf-8")
+
+    def arriving(first: int, then: int) -> None:
+        """The engine's download reports `first` bytes in and, half a second
+        later by the page's clock (the harness's stand-in), `then`, to a page
+        that knows how large the engine is."""
+        dev.evaluate("fetch('build.json').then((r) => r.json())"
+                     ".then(() => new Promise((done) => setTimeout(done, 50)))")
+        dev.evaluate(f"window.fakeNow = 1000, window.engineLoads({first}), true")
+        dev.evaluate(f"window.fakeNow = 1500, window.engineLoads({then}), true")
+
+    def every(wanted: int) -> int:
+        """What the next recorded frame is held for, read once it is `wanted`
+        (it is decided as the frame before it is handed over)."""
+        deadline = time.time() + 2
+        held = None
+        while time.time() < deadline and held != wanted:
+            held = dev.evaluate("window.__civvisBeta.playedEvery")
+            time.sleep(0.05)
+        return held
+
+    open_page("turns", "slow")
+    # 200 KB a second of a 7 MB engine is 36 s to come, more than the three
+    # frames left can cover: each is held the slowest pace there is.
+    arriving(100_000, 200_000)
+    assert next_frame(1)["turn"] == 2
+    assert every(1200) == 1200, every(1200)
+    began = time.time()
+    assert next_frame(2)["turn"] == 3
+    took = time.time() - began
+    assert took >= 0.9, f"a frame held for 1.2 s was handed over after {took:.2f} s"
+    dev.evaluate("window.releaseRuntime(), true")
+
+    # A line that has gone quiet is a slower line with every moment. 4 MB in
+    # half a second with 2.8 MB to come is 350 ms away, and with the 160 ms
+    # the engine takes to play four turns again that is 170 ms for each of
+    # the three frames left. Three seconds later with nothing more arrived,
+    # the same 4 MB took 3.5 s: 2450 ms to come, and the two frames left are
+    # held the slowest pace. At the rate of the last report they would have
+    # been held 255 ms and run out with the engine two seconds away.
+    open_page("turns", "quiet")
+    arriving(540_032, 4_540_032)
+    assert next_frame(1)["turn"] == 2
+    assert every(170) == 170, every(170)
+    dev.evaluate("window.fakeNow = 4500, true")
+    assert next_frame(2)["turn"] == 3
+    assert every(1200) == 1200, f"three quiet seconds on, the next frame is held {every(1200)} ms"
+    dev.evaluate("window.releaseRuntime(), true")
+    build.write_text(manifest, encoding="utf-8")
 
     # --- a pause ends it: what the engine would answer is no longer known
     open_page("turns", "paused")
@@ -1287,7 +1347,7 @@ def main() -> int:
         assert not [path for path in calls if "have=11:" in path], calls
         check_a_first_visit_draws_a_baked_opening(dev, port)
         check_a_mode_page_draws_its_baked_world(dev, port)
-        check_a_first_visits_opening_turns_play_from_the_recording(dev, port)
+        check_a_first_visits_opening_turns_play_from_the_recording(dev, port, build)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)

@@ -28,10 +28,15 @@ def content_version(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-#: Where shim.js keeps its own copy of worker.js, empty in the tree. A shim
-#: without the line is a revision from before it had one, and starts its
-#: worker from the file, as it always did.
-WORKER_SOURCE_SLOT = "const WORKER_SOURCE = null;"
+def replace_regex_once(text: str, pattern: str, replacement: str, label: str) -> str:
+    matches = list(re.finditer(pattern, text))
+    if len(matches) != 1:
+        raise ValueError(f"expected exactly one unversioned {label}; found {len(matches)}")
+    m = matches[0]
+    return text[:m.start()] + replacement + text[m.end():]
+
+
+WORKER_SOURCE_RE = re.compile(r"const WORKER_SOURCE\s*=\s*null;")
 
 
 def carry_worker(shim: str, worker: str) -> str:
@@ -43,10 +48,14 @@ def carry_worker(shim: str, worker: str) -> str:
     the engine's thread starts when the shim runs. `json.dumps` writes a
     JavaScript string literal (every character outside ASCII escaped), and
     `</script` cannot occur in a file served as a script of its own."""
-    if WORKER_SOURCE_SLOT not in shim:
+    if not WORKER_SOURCE_RE.search(shim):
         return shim
-    return replace_once(
-        shim, WORKER_SOURCE_SLOT, f"const WORKER_SOURCE = {json.dumps(worker)};", "worker source slot in shim.js")
+    return replace_regex_once(
+        shim,
+        WORKER_SOURCE_RE.pattern,
+        f"const WORKER_SOURCE = {json.dumps(worker)};",
+        "worker source slot in shim.js",
+    )
 
 
 def replace_once(text: str, needle: str, replacement: str, label: str) -> str:
@@ -107,15 +116,15 @@ def version_lane(lane: pathlib.Path) -> None:
     # dependencies. Including those dependency hashes in the generated shim
     # also changes the shim's hash whenever either dependency changes.
     shim = shim_path.read_text(encoding="utf-8")
-    shim = replace_once(
+    shim = replace_regex_once(
         shim,
-        'const WASM_URL = new URL("civvis.wasm", here).href;',
+        r'const WASM_URL\s*=\s*new URL\("civvis\.wasm",\s*here\)\.href;',
         f'const WASM_URL = new URL("civvis.wasm?v={wasm_version}", here).href;',
         "WASM URL in shim.js",
     )
-    shim = replace_once(
+    shim = replace_regex_once(
         shim,
-        'const WORKER_URL = new URL("worker.js", here).href;',
+        r'const WORKER_URL\s*=\s*new URL\("worker\.js",\s*here\)\.href;',
         f'const WORKER_URL = new URL("worker.js?v={worker_version}", here).href;',
         "worker URL in shim.js",
     )

@@ -3592,7 +3592,7 @@ const APP_JS_TAG: &str = r#"<script src="/assets/app.js"></script>"#;
 const APP_SETUP_JS_TAG: &str = r#"<script src="/assets/app_setup.js"></script>"#;
 const APP_FRONTDOOR_JS_TAG: &str = r#"<script src="/assets/app_frontdoor.js"></script>"#;
 const APP_MOMENTS_JS_TAG: &str = r#"<script src="/assets/app_moments.js"></script>"#;
-const APP_DEBUGGER_JS_TAG: &str = r#"<script src="/assets/app_debugger.js"></script>"#;
+const APP_DEBUGGER_JS_TAG: &str = r#"data-lazy-script="/assets/app_debugger.js""#;
 
 /// Give each native server's application scripts a new URL.
 ///
@@ -3620,8 +3620,7 @@ fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
         format!(r#"<script src="/assets/app_frontdoor.js?instance={instance}"></script>"#);
     let moments_tag =
         format!(r#"<script src="/assets/app_moments.js?instance={instance}"></script>"#);
-    let debugger_tag =
-        format!(r#"<script src="/assets/app_debugger.js?instance={instance}"></script>"#);
+    let debugger_tag = format!(r#"data-lazy-script="/assets/app_debugger.js?instance={instance}""#);
     page.replacen(APP_PALETTE_JS_TAG, &palette_tag, 1)
         .replacen(APP_ARENA_JS_TAG, &arena_tag, 1)
         .replacen(APP_LAUNCHES_JS_TAG, &launches_tag, 1)

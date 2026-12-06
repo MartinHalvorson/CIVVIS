@@ -10797,6 +10797,10 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         .find(r#"<script src="/assets/app_mobius.js?instance=7"></script>"#)
         .expect("the strip script is served under the instance");
     assert!(mobius < renderer, "app_mobius.js loads before app.js");
+    // The debugger/modes bundle is lazy-loaded so the watched front door skips
+    // downloading and parsing it, while the native server still stamps its URL.
+    assert!(served.contains(r#"data-lazy-script="/assets/app_debugger.js?instance=7""#));
+    assert!(!served.contains(r#"<script src="/assets/app_debugger.js"#));
     for id in [
         "moments",
         "fd-pause",

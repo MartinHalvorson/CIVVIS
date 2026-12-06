@@ -803,6 +803,9 @@ impl AdvancedAi {
         /// Opt-in gene `racer-seat-claims-the-competition`; see
         /// `advanced/diplo_competition_claim.rs`.
         racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
+        /// Opt-in gene `reserve-marches-to-the-short-defence`; see
+        /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
+        reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city

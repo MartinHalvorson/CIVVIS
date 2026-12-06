@@ -155,6 +155,7 @@
     aheadHits: 0,   // frames the page was handed from the read-ahead
     aheadMisses: 0, // read-ahead frames the page turned out not to ask for
     played: null,   // a first visit's recorded opening turns (`playedAhead`)
+    playedEvery: null, // ms a recorded frame is held for, as last decided (`playedWait`)
     lastTurn: null,
     seenTurns: new Set(),
     fullMapFrames: 0,
@@ -1284,8 +1285,17 @@
   // as the one before it is handed over, and it stops where the read-ahead
   // drops its guess: a pause, a pace, a new game, a request that is not the
   // one recorded. From there the engine's answers are the only ones.
+  //
+  // The slowest pace is what decides how slow a line the recording covers:
+  // thirty-two frames at PLAYED_MAX_MS each. It was 600 ms, 19 s of playing,
+  // and on a line whose engine took 16 s where 12 was expected the last
+  // frames were held at that and still ran out 2.6 s before the engine's
+  // first new turn (2026-12-06, the real line sagging during a visit
+  // through the 3 Mbit/s relay). At 1200 ms the same frames reach 38 s,
+  // which is an engine arriving at 0.7 Mbit/s, and a turn a second on such a
+  // line is a world still being played.
   const PLAYED_MIN_MS = 50;
-  const PLAYED_MAX_MS = 600;
+  const PLAYED_MAX_MS = 1200;
   // Before the engine's download says how fast it is arriving.
   const PLAYED_UNKNOWN_MS = 250;
   // What the engine takes to play a recorded turn again: 25 to 50 ms in the
@@ -1440,6 +1450,7 @@
     const gap = arrives === null ? PLAYED_UNKNOWN_MS
       : (arrives + PLAYED_AGAIN_MS * (mine.at + left)) / left;
     const held = Math.max(PLAYED_MIN_MS, Math.min(PLAYED_MAX_MS, gap));
+    report.playedEvery = Math.round(held);
     return Math.max(0, held - (performance.now() - mine.lastAt));
   }
 
@@ -2066,7 +2077,12 @@
     const first = engineArrivals[0];
     const last = engineArrivals[engineArrivals.length - 1];
     if (last.at - first.at < 400 || last.bytes <= first.bytes) return null;
-    return Math.max(0, (engineBytes - last.bytes) * (last.at - first.at) / (last.bytes - first.bytes));
+    // The time since the last bytes counts as time they took: a line gone
+    // quiet is arriving more slowly with every moment, and a rate that
+    // stopped at its last report would go on promising the engine at the
+    // pace of the line before it went quiet.
+    const over = Math.max(last.at, performance.now()) - first.at;
+    return Math.max(0, (engineBytes - last.bytes) * over / (last.bytes - first.bytes));
   }
   // This build's engine is in the browser's cache, whole, under its own
   // address: the next visit has nothing to download and nothing to patch.

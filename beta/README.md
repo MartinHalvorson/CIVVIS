@@ -403,7 +403,8 @@ to 2s before the sim starts"):
   155 KB: the first frame whole, each one after as what changed), and the
   shim hands them to the page as its loop asks, paced by the engine's own
   download so the last is shown about as the engine comes level with it
-  (`playedAhead`: 50 to 600 ms a turn; a turn every 0.4 s through a
+  (`playedAhead`: 50 to 1200 ms a turn, so thirty-two turns last an engine
+  that takes up to 38 s, a line of 0.7 Mbit/s; a turn every 0.4 s through a
   download of 9 s). The engine is still asked every request in the same
   order. When it arrives it plays those turns again, which takes it about a
   second, and the first request it answers before the recording does is

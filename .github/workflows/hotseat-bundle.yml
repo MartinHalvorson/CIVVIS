@@ -44,6 +44,8 @@ name: hotseat-bundle
 # address never changes:
 #   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip
 #   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip
+#   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-arm64.zip
+#     (when the experimental windows-arm64 leg passed)
 # The release is a prerelease and never "latest": civvis.ai/download links
 # `releases/latest/download/<asset>` for the engine (release.yml), and a hot
 # seat release that became latest would break every one of those links.
@@ -94,12 +96,29 @@ jobs:
           # `program` takes every command; `window` is what a player opens.
           - os: macos-latest
             name: macos-arm64
+            python-arch: arm64
             program: CIVVIS.app/Contents/MacOS/civvis-hotseat
             window: CIVVIS.app/Contents/MacOS/civvis-hotseat
           - os: windows-latest
             name: windows-x86_64
+            python-arch: x64
             program: civvis-hotseat/civvis-hotseat.exe
             window: civvis-hotseat/CIVVIS.exe
+          # Snapdragon Windows laptops ran the x86-64 download under Prism
+          # emulation, the decider and all five frozen workers with it. On a
+          # Snapdragon X with 4 GB (2026-12-05, docs/CIV6_HOTSEAT_RELEASE.md):
+          # the x86-64 bundle passes `selfcheck` 11 of 11 there, but a turn-200
+          # decision costs 20 s cold and 4.2 s warm, and a decider freshly
+          # copied into a run directory first starts in 9 s against 1.6 s.
+          # Experimental until its first green run: a failing leg here must
+          # not keep the other two archives off the release.
+          - os: windows-11-arm
+            name: windows-arm64
+            python-arch: arm64
+            experimental: true
+            program: civvis-hotseat/civvis-hotseat.exe
+            window: civvis-hotseat/CIVVIS.exe
+    continue-on-error: ${{ matrix.experimental == true }}
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -113,9 +132,12 @@ jobs:
         run: |
           echo "CARGO_PROFILE_RELEASE_LTO=false" >> "$GITHUB_ENV"
           echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
+      # PyInstaller freezes the interpreter that runs it, so the bundle's
+      # architecture is this Python's: pinned per leg, never left to a default.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          architecture: ${{ matrix.python-arch }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/cache@v4
         with:
@@ -356,6 +378,14 @@ jobs:
           ls -l archives
           test -f archives/civvis-hotseat-macos-arm64.zip
           test -f archives/civvis-hotseat-windows-x86_64.zip
+          # The Windows ARM64 leg is experimental: its archive goes up when it
+          # passed, and the release says so either way.
+          if [ -f archives/civvis-hotseat-windows-arm64.zip ]; then
+            WINDOWS_ARM64=present
+          else
+            WINDOWS_ARM64=absent
+            echo "::warning title=No Windows ARM64 archive::the windows-arm64 leg did not pass; Snapdragon PCs keep the x86-64 archive under emulation"
+          fi
           (cd archives && sha256sum civvis-hotseat-*.zip) | tee archives/SHA256SUMS.txt
           {
             echo "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS."
@@ -371,6 +401,9 @@ jobs:
               echo "Windows: signed. Untested with the game."
             else
               echo "Windows: not signed, so SmartScreen warns on first open. Untested with the game."
+            fi
+            if [ "$WINDOWS_ARM64" = "present" ]; then
+              echo "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip, which runs natively; the x86-64 archive also works there, more slowly, under emulation."
             fi
             echo
             echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
