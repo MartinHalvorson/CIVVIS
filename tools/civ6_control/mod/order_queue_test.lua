@@ -2169,7 +2169,7 @@ host.paths = nil
 -- moves, held to the 30-tick grace (6.9 s). A unit that has spent movement,
 -- one in an operation, one whose activity cannot be read, and the same walk
 -- outside hotseat or without the switch all wait as before.
-local function awakeRun(config)
+local function awakeRun(config, resolution)
 	CivvisControlConfig = config
 	local chunk = assert(loadfile(here .. "/CivvisControlAgent.lua"))
 	local ok, err = pcall(chunk)
@@ -2179,28 +2179,65 @@ local function awakeRun(config)
 	host.units, host.ops, host.commands, host.refuse, host.contacts = {}, {}, {}, {}, {}
 	host.governor_requests, host.cities = {}, {}
 	Game.GetLocalPlayer = function() return PID end
+	local oldBusy, oldAwake, oldSentry = UI.IsGameCoreBusy, ActivityTypes.ACTIVITY_AWAKE, ActivityTypes.ACTIVITY_SENTRY
+	local oldActivity = UnitManager.GetActivityType
+	local busyReads, activityReads = 0, 0
+	UI.IsGameCoreBusy = function()
+		busyReads = busyReads + 1
+		if resolution == "unknown_core" then return nil end
+		return false
+	end
+	UnitManager.GetActivityType = function(unit)
+		activityReads = activityReads + 1
+		return oldActivity(unit)
+	end
+	ActivityTypes.ACTIVITY_AWAKE, ActivityTypes.ACTIVITY_SENTRY = "awake", "sentry"
 	q.reset(7)
 	LOG = {}
 	host.paths = { [170] = 4, [171] = 4, [172] = 4, [173] = 4 }
 	Map.GetPlotIndex = function(x, y) return y * 100 + x end
-	UnitManager.GetMoveToPathEx = function(unit)
+	UnitManager.GetMoveToPathEx = function(unit, dest)
 		local n = host.paths[unit.GetID()];
 		if n == nil then return nil end
 		local plots = {};
 		for i = 1, n do plots[i] = i end
+		if resolution ~= "wrong_endpoint" then plots[n] = dest end
 		return { plots = plots, turns = { 0, 1 } };
 	end
 	host.units[170] = { id = 170, kind = "UNIT_SCOUT", x = 1, y = 1, moves = 3, activity = "awake" }
 	host.units[171] = { id = 171, kind = "UNIT_SCOUT", x = 4, y = 4, moves = 3, activity = "awake" }
 	host.units[172] = { id = 172, kind = "UNIT_SCOUT", x = 7, y = 7, moves = 3 }
-	apply(player, PID, 7, { row(170, "MOVE_TO", 2, 1), row(171, "MOVE_TO", 5, 4), row(172, "MOVE_TO", 8, 7) })
+	if resolution == "sentry" then host.units[170].activity = "sentry" end
+	local candidateOrder = row(170, "MOVE_TO", 2, 1)
+	candidateOrder.frame = 3
+	apply(player, PID, 7, { candidateOrder, row(171, "MOVE_TO", 5, 4), row(172, "MOVE_TO", 8, 7) })
 	-- 171 has spent a move since its order: it is walking, not dropped.
 	host.units[171].moves = 2
 	for _ = 1, 7 do q.drain(player, PID, 7) end
 	local before = q.pending[170] ~= nil
+	busyReads, activityReads = 0, 0
 	q.drain(player, PID, 7)
 	local out = { before = before, after = q.pending[170] ~= nil, spent = q.pending[171] ~= nil,
-		unread = q.pending[172] ~= nil, noop = lastEvent("move_noop") or "", probe = lastEvent("stall_probe") or "" }
+		unread = q.pending[172] ~= nil, noop = lastEvent("move_noop") or "", probe = lastEvent("stall_probe") or "",
+		busy_reads = busyReads, activity_reads = activityReads }
+	if resolution == "stepped" then host.units[170].x = 2 end
+	if resolution == "spent" then host.units[170].moves = 2 end
+	if resolution ~= nil then
+		for _ = 9, 30 do q.drain(player, PID, 7) end
+	end
+	out.observed = 0
+	for _, line in ipairs(LOG) do
+		local kind = field(line, "kind")
+		if kind == "native_idle_move_probe" then
+			out.observed = out.observed + 1
+			out.native_probe = line
+		elseif field(line, "unit") == 170 then
+			if kind == "native_idle_move_probe_resolved" then out.resolved = line end
+			if kind == "move_noop" then out.native_noop = line end
+		end
+	end
+	UI.IsGameCoreBusy, ActivityTypes.ACTIVITY_AWAKE, ActivityTypes.ACTIVITY_SENTRY = oldBusy, oldAwake, oldSentry
+	UnitManager.GetActivityType = oldActivity
 	UnitManager.GetMoveToPathEx, Map.GetPlotIndex, host.paths = nil, nil, nil
 	return out
 end
@@ -2217,6 +2254,38 @@ local ladder = awakeRun({ StalledOperationRelease = true })
 check("awake, outside hotseat (the ladder): still waits for the grace", ladder.after, true)
 local stock = awakeRun({ Hotseat = true })
 check("awake, hotseat without the switch: still waits for the grace", stock.after, true)
+check("awake, hotseat release is not a native diagnostic", awake.observed, 0)
+check("awake, ordinary ladder play is not a native diagnostic", ladder.observed, 0)
+local native = awakeRun({ CivvisDecides = true }, "timeout")
+check("awake, native diagnostic: only the unchanged unit with readable idle activity qualifies", native.observed, 1)
+check("awake, native diagnostic: records the unit, issuing frame and original probe tick",
+	field(native.native_probe, "unit") == 170 and field(native.native_probe, "frame") == 3
+		and field(native.native_probe, "tick") == 8, true)
+check("awake, native diagnostic: records the host activity", field(native.native_probe, "activity"), "awake")
+check("awake, native diagnostic: records that the watch was not released",
+	(native.native_probe or ""):find('"released":false', 1, true) ~= nil, true)
+check("awake, native diagnostic: leaves the watch pending", native.after, true)
+check("awake, native diagnostic: pairs the eventual tick-30 no-op with the original probe",
+	field(native.native_noop, "ticks") == 30 and field(native.native_noop, "native_idle_probe") == 8
+		and field(native.native_noop, "issued_frame") == 3, true)
+check("awake, native diagnostic: does not report a timeout as activity", native.resolved, nil)
+local nativeStep = awakeRun({ CivvisDecides = true }, "stepped")
+check("awake, native diagnostic: later step resolves the tick-8 probe at tick 9",
+	field(nativeStep.resolved, "outcome") == "stepped" and field(nativeStep.resolved, "tick") == 9
+		and field(nativeStep.resolved, "probe_tick") == 8 and field(nativeStep.resolved, "frame") == 3, true)
+check("awake, native diagnostic: a completed walk has no no-op", nativeStep.native_noop, nil)
+local nativeSpend = awakeRun({ CivvisDecides = true }, "spent")
+check("awake, native diagnostic: later spend resolves the probe even without a step",
+	field(nativeSpend.resolved, "outcome"), "spent")
+local nativeOther = awakeRun({ CivvisDecides = true }, "wrong_endpoint")
+check("awake, native diagnostic: a path to a different plot is not a candidate", nativeOther.observed, 0)
+check("awake, native diagnostic: consumes no additional host idle or activity reads",
+	native.busy_reads == nativeOther.busy_reads and native.activity_reads == nativeOther.activity_reads, true)
+local nativeUnknown = awakeRun({ CivvisDecides = true }, "unknown_core")
+check("awake, native diagnostic: unknown core state does not make an observation", nativeUnknown.observed, 0)
+check("awake, native diagnostic: unknown core state retains the existing watch", nativeUnknown.after, true)
+local nativeSentry = awakeRun({ CivvisDecides = true }, "sentry")
+check("awake, native diagnostic: recognizes native sentry activity", field(nativeSentry.native_probe, "activity"), "sentry")
 
 do
 	local apply = rawget(_G, "CivvisApplyOrder")

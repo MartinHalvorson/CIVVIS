@@ -306,10 +306,8 @@ impl Game {
         // (`EspionageChooser.lua:196-213`), as CIVVIS mission kinds. A mission
         // the host would not let it start is not offered, whatever the
         // board's model of the city says.
-        let host_menu = self
-            .host_unit_facts
-            .get(&spy.id)
-            .and_then(|facts| facts.spy_missions.as_ref());
+        let host_facts = self.host_unit_facts.get(&spy.id);
+        let host_menu = host_facts.and_then(|facts| facts.spy_missions.as_ref());
         let mut add = |mission: &str, target: Pos| {
             if !host_menu.is_some_and(|menu| !menu.contains(mission))
                 && !self.congress_effect_active("espionage_pact", "B", mission)
@@ -361,17 +359,41 @@ impl Game {
             let host_lists_heist = mission == "great_work_heist"
                 && self.heist_reads_the_host_menu
                 && host_menu.is_some_and(|menu| menu.contains(mission));
-            let Some(target) = self
-                .active_spy_target_position(city, Name::new(family))
+            let host_target = || {
+                host_facts
+                    .and_then(|facts| facts.spy_targets.as_ref())
+                    .and_then(|targets| targets.get(mission))
+                    .map(|target| target.pos)
+            };
+            // A native mission permission is for this agent at its actual
+            // posting. When it also names a standing pad we can identify, the
+            // City's guessed district filing must not redirect that mission.
+            // Preserve the generic fallback for old or incomplete exports.
+            let native_pad = (mission == "disrupt_rocketry"
+                && spy.owner == MIRRORED_SEAT
+                && host_menu.is_some_and(|menu| menu.contains(mission)))
+            .then(host_target)
+            .flatten()
+            .filter(|pos| {
+                self.host_observed.contains(pos)
+                    && self.map.get(*pos).is_some_and(|tile| {
+                        !tile.pillaged
+                            && tile.district_foundation.is_none()
+                            && tile.district.is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("spaceport"))
+                            })
+                            && tile.owner_city.is_some_and(|owner| {
+                                self.cities
+                                    .get(&owner)
+                                    .is_some_and(|owner| owner.owner == city.owner)
+                            })
+                    })
+            });
+            let Some(target) = native_pad
+                .or_else(|| self.active_spy_target_position(city, Name::new(family)))
                 .or_else(|| {
                     (self.spy_targets_read_the_host || host_lists_heist)
-                        .then(|| {
-                            self.host_unit_facts
-                                .get(&spy.id)
-                                .and_then(|facts| facts.spy_targets.as_ref())
-                                .and_then(|targets| targets.get(mission))
-                                .map(|target| target.pos)
-                        })
+                        .then(host_target)
                         .flatten()
                 })
             else {
@@ -1038,3 +1060,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod native_rocket_target_tests;

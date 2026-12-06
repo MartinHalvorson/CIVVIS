@@ -41,6 +41,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
 import civ6_env as env  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
+from civ6_control import rival_mods  # noqa: E402
+from civ6_control import intro_probe_artifacts  # noqa: E402
 from civ6_control import operator_presence  # noqa: E402
 from civ6_control import (capture_budget, gamelock, host_health, launcher,
                           macos_capture, macos_input, macos_ocr, macos_window,
@@ -49,8 +51,9 @@ from civ6_control import (capture_budget, gamelock, host_health, launcher,
 from civ6_control import live_pause, mirror_sync  # noqa: E402
 from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
                                  request_retire, reset_orders_db,
-                                 set_mirror_turn, set_operator_pace,
+                                 set_operator_pace,
                                  set_operator_pause)
+from civ6_control import create_game_stall  # noqa: E402
 # The mod's sentinel for a readback it could not resolve, imported rather than
 # repeated: this harness and the ledger have to agree on what "unreadable"
 # looks like, and a second copy of that fact is a second place for it to rot.
@@ -326,13 +329,6 @@ def firaxis_self_play_summary(reading: dict, *, load_start, load_end,
         "load_end": load_end,
         "majors": majors or None,
     }
-
-#: The CIVVIS page this many turns behind the game has stopped keeping up (the
-#: mod capped a wait on it): turns stop waiting for it until it is back within
-#: one. See `sync_mirror_turn`.
-MIRROR_GIVE_UP_TURNS = 2
-#: How often the painted turn is carried to the mod (`mirror_sync_beat`).
-MIRROR_SYNC_SECONDS = 0.05
 
 #: How long a finished run keeps its screenshots. Its `events.jsonl`, `why.log`
 #: and `brain.log` are kept forever — they are what every census reads.
@@ -2466,6 +2462,13 @@ def build_config(args: argparse.Namespace) -> dict:
         # `--players`: majors on the map, us included (None = the size's own
         # default). install.py renders it as the size's DefaultPlayers.
         "MajorPlayers": getattr(args, "players", None),
+        # `--rival-mods`: the AI mods the rivals play with (rival_mods.py).
+        # install.py puts a copy of each beside this mod, switched on by
+        # default, and takes every other copy away; the seat reports which of
+        # ALL the known ones are active (`RivalModIds`), so a stock-AI game
+        # with one left on is caught as surely as a modded game without it.
+        "RivalMods": list(getattr(args, "rival_mods", None) or []),
+        "RivalModIds": rival_mods.known_ids(),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -2803,6 +2806,25 @@ def build_config(args: argparse.Namespace) -> dict:
         # the last winning yield (`CivvisWcJoinPlurality`; the reading is
         # always recorded as `wc_ballot_context.wc_prediction`). Off unless set.
         "WcJoinPlurality": bool(getattr(args, "wc_join_plurality", False)),
+        # Every regular resolution: where the review already shows the rivals'
+        # cast votes, our vote moves onto the option and target they carry with
+        # it (same outcome, fewest of our votes), for the point a matching vote
+        # earns (`CivvisWcJoinCast`; the reading is always recorded as
+        # `wc_ballot_context.wc_cast_join`). Off unless set.
+        "WcJoinCast": bool(getattr(args, "wc_join_cast", False)),
+        # The Diplomatic Victory resolution joins the same way (its +/-2 left
+        # where it goes; `CivvisWcJoinCast` with `dv`). Off unless set.
+        "DvJoinCast": bool(getattr(args, "dv_join_cast", False)),
+        # A regular resolution our own target ties for the most votes buys the
+        # one vote that carries it (`CivvisWcJoinCast`, `carry`). Off unless set.
+        "WcCarryTie": bool(getattr(args, "wc_carry_tie", False)),
+        # The Diplomatic Victory resolution claims A on us with the fewest
+        # votes the rivals' cast votes leave winning, when the bank pays it
+        # (`CivvisWcJoinCast`, `claim`). Off unless set.
+        "DvClaimCast": bool(getattr(args, "dv_claim_cast", False)),
+        # In a two-major game, Military Advisory takes 5 from the rival's own
+        # class, or gives 5 to ours (`CivvisWcJoinCast`, `edge`). Off unless set.
+        "WcMilitaryEdge": bool(getattr(args, "wc_military_edge", False)),
         # ⚠ The victory/defeat screen is the only one that states the OUTCOME, and
         # it had no clock of its own — so it took the general announcement one,
         # which the climb sets to 0.05s so popups never sit on the map the operator
@@ -4501,7 +4523,7 @@ def _leader_intro_button_ocr(path: Path,
         )
         crop = image.crop(rect)
         crop = crop.resize((crop.width * 8, crop.height * 8))
-        crop_path = path.with_name(path.stem + "-begin-game-crop.png")
+        crop_path = intro_probe_artifacts.button_crop(path)
         crop.save(crop_path)
         observations = macos_ocr.recognize(crop_path)
     except (ImportError, OSError, ValueError):
@@ -4528,7 +4550,8 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                          leader: str | None, run_dir: Path, attempt: int,
                          *, retries: int = 4, poll_s: float = 1.0,
                          board_ready=None, relay_s: float | None = None,
-                         defer_s: float = 0.0, alive=None) -> bool:
+                         defer_s: float = 0.0, alive=None,
+                         recover_create_game=None) -> bool:
     """Click the leader card's Begin Game control after visual confirmation.
 
     ``board_ready`` decides only after the screen has failed the exact intro
@@ -4548,6 +4571,7 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
     the screen to fail the intro proof.
     """
     x, y, w, h = bounds
+    artifacts = intro_probe_artifacts.IntroProbeArtifacts(run_dir, attempt)
     lock = threading.Lock()
     seen = [False]
     stop = threading.Event()
@@ -4608,9 +4632,10 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
             # gone, so stop and let the caller's startup failure path run.
             if exited_during_load():
                 return False
-            shot = run_dir / f"leader-intro-attempt{attempt}-{retry}.png"
-            screenshot(shot)
-            if _leader_intro_visible(shot, bounds, leader):
+            with artifacts.probe(retry) as shot:
+                screenshot(shot)
+                intro_visible = _leader_intro_visible(shot, bounds, leader)
+            if intro_visible:
                 click_at(int(x + w * LEADER_INTRO_BEGIN[0]),
                          int(y + h * LEADER_INTRO_BEGIN[1]))
                 print(f"[setup] verified {leader_display_name(leader or '')} intro; "
@@ -4620,12 +4645,16 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                 print("[setup] live board arrived before a leader intro was visible; "
                       "stopping redundant intro probes", flush=True)
                 return False
+            if (recover_create_game is not None and board_ready is not None
+                    and recover_create_game(shot, ready_now)):
+                return False
             time.sleep(poll_s)
         return False
     finally:
         if pump is not None:
             stop.set()
             pump.join(timeout=2.0)
+        artifacts.close()
 
 
 def read_leader_hint(hint_dir: Path | None, leader: str | None) -> int:
@@ -5560,26 +5589,100 @@ def _settled_main_menu_point(path: Path, bounds: tuple[int, int, int, int]
     return None
 
 
+def _create_game_stall_controls(
+    path: Path, bounds: tuple[int, int, int, int],
+) -> create_game_stall.Controls | None:
+    """Read the exact heading and action in separate bands of the same frame."""
+    desktop = desktop_size()
+    if desktop is None:
+        return None
+
+    def exact_points(observations, label, band):
+        points = set()
+        for observation in observations:
+            if _normalized_label(str(observation.get("text", ""))) != label:
+                continue
+            raw = _observation_point(observation)
+            if raw is not None:
+                at = (int(raw[0] * desktop[0]), int(raw[1] * desktop[1]))
+                if create_game_stall.in_band(at, bounds, band):
+                    points.add(at)
+        return points
+
+    try:
+        # The OCR fallback can write an enlarged crop. This extra probe must
+        # not leave additional crops in the run's intro screenshot archive.
+        with tempfile.TemporaryDirectory(prefix="civvis-create-game-proof-") as scratch:
+            copied = Path(scratch) / path.name
+            shutil.copyfile(path, copied)
+            observations = _menu_ocr_observations(copied, bounds)
+            headings = exact_points(observations, "creategame", create_game_stall.CREATE_GAME_HEADING)
+            if not headings:
+                headings = exact_points(_menu_crop_ocr(copied, bounds), "creategame",
+                                        create_game_stall.CREATE_GAME_HEADING)
+            if len(headings) != 1:
+                return None
+            buttons = exact_points(observations, "startgame", START_GAME_STRIP)
+            if not buttons:
+                buttons = exact_points(_menu_crop_ocr(copied, bounds, strip=START_GAME_STRIP,
+                                                      tag="stranded-start"), "startgame", START_GAME_STRIP)
+            return (next(iter(headings)), next(iter(buttons))) if len(buttons) == 1 else None
+    except (OSError, ValueError, macos_ocr.OCRUnavailable):
+        return None
+
+
 def return_to_main_menu(bounds: tuple[int, int, int, int], run_dir: Path,
-                        attempt: int) -> bool:
+                        attempt: int, *, allow_initial_back=None) -> bool | None:
     """Back out of setup dialogs and prove the main menu is visible.
 
     A setup failure may leave the leader list, map picker, or Create Game page
     open. Retrying the main-menu coordinates from any of those screens changes
     an unrelated setting. Only a screenshot showing the main menu inside the
     game window licenses another bootstrap attempt.
+
+    Early recovery uses a fresh first frame. If its guard rejects that frame,
+    return None without a click and let the ordinary startup wait continue.
     """
     x, y, w, h = bounds
     for depth in range(4):
         shot = run_dir / f"recover-attempt{attempt}-{depth}.png"
-        screenshot(shot)
+        captured = screenshot(shot)
+        if depth == 0 and allow_initial_back is not None and not captured:
+            return None
         if _main_menu_visible(shot, bounds):
             return True
+        if depth == 0 and allow_initial_back is not None and not allow_initial_back(shot):
+            return None
         click_at(int(x + w * BACK[0]), int(y + h * BACK[1]))
         time.sleep(1.5)
     shot = run_dir / f"recover-attempt{attempt}-final.png"
     screenshot(shot)
     return _main_menu_visible(shot, bounds)
+
+
+def _recover_stalled_create_game(
+    path: Path, bounds: tuple[int, int, int, int], run_dir: Path, attempt: int,
+    watcher: create_game_stall.CreateGameStall, board_ready,
+) -> bool | None:
+    """Retry only when a fresh frame still agrees immediately before Back."""
+    now = time.monotonic()
+    if not watcher.due(now) or not watcher.observe(now, _create_game_stall_controls(path, bounds)):
+        return None
+    if board_ready() or not env.game_pids():
+        watcher.reset()
+        return None
+
+    def allow_initial_back(fresh: Path) -> bool:
+        matched = watcher.agrees(_create_game_stall_controls(fresh, bounds))
+        return matched and not board_ready() and bool(env.game_pids())
+
+    recovered = return_to_main_menu(bounds, run_dir, attempt, allow_initial_back=allow_initial_back)
+    watcher.reset()
+    if recovered is not None:
+        print(f"attempt {attempt}: confirmed a stuck Create Game page during "
+              "intro polling; checked the usual route back to the main menu",
+              file=sys.stderr, flush=True)
+    return recovered
 
 
 def _loading_probe(run_dir: Path, attempt: int, patience: dict, grant: float,
@@ -6081,10 +6184,20 @@ def bootstrap_game(tail: watch.LogTail, on_event, run_dir: Path,
         # board's arrival ends the probe, and a slower poll was seconds of
         # every new game spent after the game was already there.
         intro_retries = max(8, min(120, int(verify_s)))
+        stall_watch = create_game_stall.CreateGameStall(time.monotonic())
+        recovered_early = None
+
+        def recover_during_intro(shot: Path, confirmed_board) -> bool:
+            nonlocal recovered_early
+            recovered_early = _recover_stalled_create_game(
+                shot, bounds, run_dir, attempt, stall_watch, confirmed_board)
+            return recovered_early is not None or board_seen["value"]
+
         advance_leader_intro(bounds, args.leader, run_dir, attempt,
                              retries=intro_retries, poll_s=1.0,
                              board_ready=board_is_ready, relay_s=0.05,
                              defer_s=float(getattr(args, "leader_intro_defer", 0.0) or 0.0),
+                             recover_create_game=recover_during_intro,
                              alive=lambda: bool(env.game_pids()))
         if board_seen["value"]:
             # A direct host transition can open the board without ever drawing
@@ -6094,6 +6207,12 @@ def bootstrap_game(tail: watch.LogTail, on_event, run_dir: Path,
             return True
         if not env.game_pids():
             print("the game exited while loading", file=sys.stderr)
+            return False
+        if recovered_early is not None:
+            if recovered_early:
+                continue
+            print("start recovery could not verify the main menu; refusing "
+                  "unsafe coordinate retries", file=sys.stderr)
             return False
         if started(verify_s, still_loading=_loading_probe(run_dir, attempt,
                                                           patience, verify_s,
@@ -7255,6 +7374,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # Attaching cannot change this board. Verify the policy recorded by the
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
+    args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
 
     binary = Path(args.civvis_bin).expanduser() if args.civvis_bin else (
         REPO_ROOT / "target" / "release" / "civvis_orders"
@@ -7460,7 +7580,11 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     last_heartbeat = 0.0
     last_focus = 0.0
     core_missing_since: float | None = None
+    stop_mirror_sync = None
     try:
+        # The prior supervisor can leave a mirror ack in this same live DB.
+        stop_mirror_sync = mirror_sync.start_relay(args.tag, orders_db,
+                                                   lambda: state.get("turn"))
         while not terminal:
             copied = bridge.pump()
             if copied:
@@ -7489,6 +7613,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                       flush=True)
             time.sleep(0.1)
     finally:
+        if stop_mirror_sync is not None:
+            stop_mirror_sync()
         stop_brain()
         brain_log.close()
 
@@ -7577,6 +7703,27 @@ def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
     return drift
 
 
+def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
+    """How the rival AI mods the game says are active differ from `--rival-mods`.
+
+    The seat reports which of the known rival AI mods (`rival_mods.REGISTRY`)
+    are active, by id (`Modding.IsModActive`, the shipped
+    `Base/Assets/UI/Civ6Common.lua:765` check). A game against a different
+    opponent is a different measurement in both directions: Real Strategy
+    missing from a game filed under it, or left on in a stock-AI game. An
+    older mod that reports nothing is unverified, not wrong, the rule
+    `setup_drift` follows.
+    """
+    reported = event.get("rival_mods")
+    if not isinstance(reported, list):
+        return []
+    have = rival_mods.names_for_ids(reported)
+    want = sorted(getattr(args, "rival_mods", None) or [])
+    if have != want:
+        return [f"rival AI mods {have or 'none'} != requested {want or 'none'}"]
+    return []
+
+
 def seat_matches_requested(
     event: dict, args: argparse.Namespace
 ) -> tuple[bool, bool, bool | None]:
@@ -7629,6 +7776,7 @@ def seat_matches_requested(
         and event.get("speed") == args.speed
         and event.get("map") == args.map
         and not setup_drift(event, args)
+        and not rival_mods_drift(event, args)
         and not victory_switch_drift(event, args)
         and not order_queue_timing_drift(event, args)
         and (args.leader is None or event.get("leader") == args.leader)
@@ -7792,6 +7940,9 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         "last_score": state.get("score"),
         "seat": state.get("seat"),
         "victories_off": config.get("VictoriesOff") or [],
+        # The rivals' AI mods asked for, and the ones the game said were active.
+        "rival_mods": config.get("RivalMods") or [],
+        "rival_mods_active": state.get("rival_mods"),
         "outcome": outcome,
         "operator_retire": (state.get("operator_retired")
                              or state.get("operator_retire_event")),
@@ -7837,6 +7988,11 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
+            "WcJoinCast": getattr(args, "wc_join_cast", False),
+            "DvJoinCast": getattr(args, "dv_join_cast", False),
+            "WcCarryTie": getattr(args, "wc_carry_tie", False),
+            "DvClaimCast": getattr(args, "dv_claim_cast", False),
+            "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         "city_two_turn": (sorted(state.get("founds") or [])[1]
@@ -8471,6 +8627,13 @@ def _play(args: argparse.Namespace) -> int:
                 print(f"[agent] setup drift: {'; '.join(drift)} for "
                       f"{event.get('size')} -- refusing to play a different game",
                       file=sys.stderr)
+            reported_rivals = event.get("rival_mods")
+            state["rival_mods"] = (rival_mods.names_for_ids(reported_rivals)
+                                   if isinstance(reported_rivals, list) else None)
+            rival_drift = rival_mods_drift(event, args)
+            if rival_drift:
+                print(f"[agent] {'; '.join(rival_drift)} -- refusing to play "
+                      f"against a different opponent", file=sys.stderr)
             if ruleset_match is False:
                 print(f"[agent] ruleset is {event.get('ruleset')}, "
                       f"asked for {args.ruleset} -- CIVVIS models Gathering Storm "
@@ -8823,66 +8986,6 @@ def _play(args: argparse.Namespace) -> int:
             return True
         return False
 
-    # ★ THE MIRROR KEEPS UP. Operator 2026-10-30: the
-    # Firaxis game and the CIVVIS page must never be more than one turn
-    # apart. `tools/follow.py` reports the turn the page has painted
-    # (`mirror_sync`); it becomes a `mirror` row, and the mod does not end a
-    # played turn until that turn is on the page. A page that falls two turns
-    # behind anyway (a wait the mod capped: hidden, frozen, restarting) is let
-    # go -- no row, no wait -- until it is back within one, so it costs the
-    # lane one capped wait rather than one per turn.
-    mirror_flow = {"synced": None, "attempt_at": 0.0, "failed": False,
-                   "given_up": False}
-    # ★ On its own 50 ms beat, not the pause poll's. A played turn is waiting
-    # on this hop: the pause poll runs once per `watch.follow` pass (0.25 s
-    # plus the focus keeper's upkeep), which was a third of the mirror wait's
-    # polling latency (first live game, 10-31: median wait 0.64 s a turn). The
-    # beat reads one small host file and writes a row only when it changes.
-    mirror_beat = threading.Event()
-
-    def mirror_sync_beat() -> None:
-        said = None
-        while not mirror_beat.wait(MIRROR_SYNC_SECONDS):
-            try:
-                sync_mirror_turn(time.monotonic())
-            except Exception as error:  # a broken beat must not end the run
-                if str(error) != said:
-                    said = str(error)
-                    print(f"[mirror] sync failed: {error}", flush=True)
-
-    def sync_mirror_turn(now: float) -> None:
-        shown = mirror_sync.shown_turn(args.tag)
-        turn = state.get("turn")
-        if shown is not None and isinstance(turn, int) and turn >= 0:
-            behind = turn - shown
-            if behind >= MIRROR_GIVE_UP_TURNS and not mirror_flow["given_up"]:
-                mirror_flow["given_up"] = True
-                print(f"[mirror] the page shows turn {shown} with the game at {turn}; "
-                      "playing on without it until it catches up", flush=True)
-            elif behind <= 1 and mirror_flow["given_up"]:
-                mirror_flow["given_up"] = False
-                print(f"[mirror] the page caught up (turn {shown}); "
-                      "turns wait for it again", flush=True)
-        wanted = None if mirror_flow["given_up"] else shown
-        if wanted == mirror_flow["synced"]:
-            return
-        # A turn the page has painted is news at once; dropping the row
-        # (nothing to wait for) is not urgent, and a failed write (a busy
-        # channel, or one the brain has not created yet) retries shortly.
-        retry = 1.0 if wanted is None else 0.25 if mirror_flow["failed"] else 0.0
-        if now - mirror_flow["attempt_at"] < retry:
-            return
-        mirror_flow["attempt_at"] = now
-        written = set_mirror_turn(orders_db_path(run_dir, args.orders_db), args.tag, wanted)
-        mirror_flow["failed"] = not written
-        if written:
-            if (wanted is None) != (mirror_flow["synced"] is None):
-                print("[mirror] turns end once the CIVVIS page shows them"
-                      if wanted is not None
-                      else "[mirror] no page to wait for; turns end at once",
-                      flush=True)
-            mirror_flow["synced"] = wanted
-
     # ★ STARTED BEFORE THE SETUP, not with the follow loop. The control mod
     # plays the opening on its own while this process is still probing for
     # leader intros ("live board arrived before a leader intro was visible";
@@ -8892,8 +8995,8 @@ def _play(args: argparse.Namespace) -> int:
     # to turn 4. Operator 11-02: "2, 3, 4 should all be present. no turns
     # skipped." The setup feeds `record` too, so `state` is live from here;
     # a channel the brain has not created yet is retried on the beat.
-    threading.Thread(target=mirror_sync_beat, name="mirror-sync",
-                     daemon=True).start()
+    stop_mirror_sync = mirror_sync.start_relay(args.tag, orders_db,
+                                               lambda: state.get("turn"))
 
     if args.load_save:
         bootstrapped = bootstrap_saved_game(tail, record, run_dir, args,
@@ -8908,13 +9011,13 @@ def _play(args: argparse.Namespace) -> int:
             print("[restart] falling back to stopping Civilization VI and "
                   "launching it afresh", flush=True)
             if not launcher.stop():
-                mirror_beat.set()
+                stop_mirror_sync()
                 stop_brain()
                 print("could not stop the game the restart left", file=sys.stderr)
                 return 3
             modinstall.install(config)
             if not launch_to_menu():
-                mirror_beat.set()
+                stop_mirror_sync()
                 stop_brain()
                 print("the game did not reach the main menu", file=sys.stderr)
                 return 3
@@ -8922,7 +9025,7 @@ def _play(args: argparse.Namespace) -> int:
     else:
         bootstrapped = bootstrap_game(tail, record, run_dir, args)
     if not bootstrapped:
-        mirror_beat.set()
+        stop_mirror_sync()
         stop_brain()
         print("could not load the saved game" if args.load_save else
               "could not start a game from the main menu", file=sys.stderr)
@@ -9156,7 +9259,7 @@ def _play(args: argparse.Namespace) -> int:
     ceiling_s = (args.timeout_ceiling if args.timeout_ceiling is not None
                  else args.timeout * 1.5)
     if refused_at_seat:
-        mirror_beat.set()
+        stop_mirror_sync()
     reason = "stopped" if refused_at_seat else watch.follow(
         tail, args.timeout, record, stop_when=finished,
         each_poll=keep_foreground, poll_s=poll_s,
@@ -9242,7 +9345,7 @@ def _play(args: argparse.Namespace) -> int:
         if not reason.startswith("stalled"):
             print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
             consecutive = 0
-    mirror_beat.set()
+    stop_mirror_sync()
     if reason == "game exited":
         crash = native_crash_row(events_path, watch_began_wall)
         if crash is None:
@@ -9363,6 +9466,8 @@ def _play(args: argparse.Namespace) -> int:
         # An UNREADABLE ruleset is neither -- see `summary_reason`.
         "reason": summary_reason(state, reason),
         "victories_off": config["VictoriesOff"],
+        # The rivals' AI mods (`--rival-mods`); [] is Firaxis' own AI.
+        "rival_mods": config.get("RivalMods") or [],
         # Historical rows can carry a former score-cutoff verdict. New
         # verification runs never set this: a score gap is telemetry, not an
         # automatic retirement reason.
@@ -9391,6 +9496,9 @@ def _play(args: argparse.Namespace) -> int:
         "last_turn": state["turn"],
         "last_score": state["score"],
         "seat": state["seat"],
+        # The rival AI mods the game itself said were active (`rival_mods_drift`
+        # read them off the seat); None when the seat did not report them.
+        "rival_mods_active": state.get("rival_mods"),
         "outcome": outcome or None,
         "game_stopped": game_stopped,
         # This is a native in-game acknowledgement, not an inferred loss:
@@ -9483,6 +9591,11 @@ def _play(args: argparse.Namespace) -> int:
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
+            "WcJoinCast": getattr(args, "wc_join_cast", False),
+            "DvJoinCast": getattr(args, "dv_join_cast", False),
+            "WcCarryTie": getattr(args, "wc_carry_tie", False),
+            "DvClaimCast": getattr(args, "dv_claim_cast", False),
+            "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         # See `state["founds"]`: the opening tempo, recorded per run so the
@@ -9849,6 +9962,14 @@ def main(argv: list[str] | None = None) -> int:
         order_queue_timing_config(args)
     except ValueError as exc:
         ap.error(str(exc))
+    try:
+        args.rival_mods = rival_mods.parse_names(args.rival_mods)
+    except ValueError as exc:
+        ap.error(str(exc))
+    for name in args.rival_mods:
+        why = rival_mods.problem(name)
+        if why and not args.status:
+            ap.error(why)
     if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
         ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
                  f"for {args.map_size} (MapSizes.xml MaxPlayers)")
@@ -9901,6 +10022,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--players", type=int, default=None,
                     help="major civilizations in the game, us included (default: the map "
                          "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
+    # Operator 2026-12-06: "we should test our top strategies against the
+    # existing mods too. real strategy or whatever else is best."
+    ap.add_argument("--rival-mods", default=None,
+                    help="comma-separated AI mods the rival civilizations play with "
+                         f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
+                         "Firaxis' own AI); fetched first with civ6_control/rival_mods.py")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE")
     ap.add_argument("--seed", type=int, default=424242,
                     help="candidate map/game seed, written only with --seed-probe")
@@ -10304,6 +10431,22 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", action="store_true",
                     help="on the Migration Treaty, World Ideology and Mercenary Companies "
                          "resolutions, vote with the block predicted to carry them (opt-in)")
+    ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", action="store_true",
+                    help="a regular resolution our own target ties for the most votes buys "
+                         "the one vote that carries it (opt-in)")
+    ap.add_argument("--wc-military-edge", dest="wc_military_edge", action="store_true",
+                    help="in a two-major game, Military Advisory votes B on the rival's own "
+                         "class (or A on ours) with the votes that carry it (opt-in)")
+    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast", action="store_true",
+                    help="the Diplomatic Victory resolution claims option A on us with the "
+                         "fewest votes the rivals' cast votes leave winning, when the bank "
+                         "pays it (opt-in)")
+    ap.add_argument("--dv-join-cast", dest="dv_join_cast", action="store_true",
+                    help="the Diplomatic Victory resolution moves our vote onto the option "
+                         "and target the rivals' cast votes already carry (opt-in)")
+    ap.add_argument("--wc-join-cast", dest="wc_join_cast", action="store_true",
+                    help="on every regular resolution, move our vote onto the option and "
+                         "target the rivals' cast votes already carry (opt-in)")
     # Eligible wins finish the native movie regardless of this minimum.
     ap.add_argument("--end-game-seconds", type=float, default=10.0,
                     help="minimum end-of-game presentation time; wins normally finish "

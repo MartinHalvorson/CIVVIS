@@ -23,6 +23,66 @@ pub(super) const CAPITAL_PUMP_UNTIL: u32 = 60;
 /// `src/ai/advanced/settler_pump_leans_on_production.rs`.
 pub(super) const SETTLER_PUMP_MIN_FOOD: f64 = 4.0;
 pub(super) const SETTLER_PUMP_MAX_PRODUCTION: f64 = 5.0;
+/// `space-city-leans-on-production`: the launch site and the launches, by
+/// their host type names: the Spaceport district, every launch project (the
+/// base game's three Mars parts and Gathering Storm's Mars base included) and
+/// the Gathering Storm laser stations that speed the Exoplanet Expedition. The
+/// control mod holds the same list (`CivvisProductionFocus.SPACE_BUILDS`).
+pub(super) const SPACE_BUILDS: [&str; 10] = [
+    "DISTRICT_SPACEPORT",
+    "PROJECT_LAUNCH_EARTH_SATELLITE",
+    "PROJECT_LAUNCH_MOON_LANDING",
+    "PROJECT_LAUNCH_MARS_BASE",
+    "PROJECT_LAUNCH_MARS_REACTOR",
+    "PROJECT_LAUNCH_MARS_HABITATION",
+    "PROJECT_LAUNCH_MARS_HYDROPONICS",
+    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION",
+    "PROJECT_TERRESTRIAL_LASER",
+    "PROJECT_ORBITAL_LASER",
+];
+/// `space-city-leans-on-production`: the smallest Food surplus at which a
+/// city building one of [`SPACE_BUILDS`] asks for a Production focus. See
+/// `src/ai/advanced/space_city_leans_on_production.rs`.
+pub(super) const SPACE_CITY_MIN_FOOD: f64 = 2.0;
+/// `diplo-wonder-leans-on-production`: the wonders that pay Diplomatic
+/// Victory points (Statue of Liberty 4, Mahabodhi Temple 2, Potala Palace 1),
+/// by their host `BuildingType`, and the smallest Food surplus at which a
+/// city building one asks for a Production focus. The control mod holds the
+/// same list (`CivvisProductionFocus.DIPLO_WONDERS`). See
+/// `src/ai/advanced/diplo_wonder_leans_on_production.rs`.
+pub(super) const DIPLO_WONDERS: [&str; 3] = [
+    "BUILDING_STATUE_LIBERTY",
+    "BUILDING_MAHABODHI_TEMPLE",
+    "BUILDING_POTALA_PALACE",
+];
+pub(super) const DIPLO_WONDER_MIN_FOOD: f64 = 2.0;
+/// `capped-city-leans-on-production`: the smallest Food surplus at which a
+/// city with no Housing to spare (citizens at or over Housing, growth at a
+/// quarter) asks for a Production focus, and the Housing room at which that
+/// focus is released, where growth runs at full speed again. See
+/// `src/ai/advanced/capped_city_leans_on_production.rs`.
+pub(super) const CAPPED_CITY_MIN_FOOD: f64 = 4.0;
+pub(super) const CAPPED_CITY_RELEASE_ROOM: f64 = 2.0;
+
+/// Which Production focus rules are on, one per gene.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ProductionLeans {
+    /// `settler-pump-leans-on-production`.
+    pub settler_pump: bool,
+    /// `space-city-leans-on-production`.
+    pub space_city: bool,
+    /// `diplo-wonder-leans-on-production`.
+    pub diplo_wonder: bool,
+    /// `capped-city-leans-on-production`.
+    pub capped_city: bool,
+}
+
+impl ProductionLeans {
+    /// Whether any Production focus rule is on.
+    pub(super) fn any(self) -> bool {
+        self.settler_pump || self.space_city || self.diplo_wonder || self.capped_city
+    }
+}
 
 pub(super) struct Choice {
     pub city: i64,
@@ -138,15 +198,52 @@ pub(super) fn choices(
     choices
 }
 
-/// `settler-pump-leans-on-production`: the Production focus requests for
-/// this frame. A city whose queue head is a Settler, on a Food surplus of at
-/// least [`SETTLER_PUMP_MIN_FOOD`] and a Production of at most
-/// [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food preference and no
-/// Production preference, asks for `FAVOR_PRODUCTION`. A Production
-/// preference the export says is ours is kept while the Settler trains and
-/// the city does not starve, then released. Older hosts export no
-/// Production preference and receive no request for it.
-pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice> {
+/// `space-city-leans-on-production`: whether a host queue head is one of
+/// [`SPACE_BUILDS`].
+pub(super) fn is_space_build(producing: Option<&str>) -> bool {
+    producing.is_some_and(|item| SPACE_BUILDS.contains(&item))
+}
+
+/// The Production focus requests for this frame.
+///
+/// `settler_pump` (`settler-pump-leans-on-production`): a city whose queue
+/// head is a Settler, on a Food surplus of at least [`SETTLER_PUMP_MIN_FOOD`]
+/// and a Production of at most [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food
+/// preference and no Production preference, asks for `FAVOR_PRODUCTION`.
+///
+/// `space_city` (`space-city-leans-on-production`): a city whose queue head
+/// is a Spaceport or a launch ([`is_space_build`]), undamaged, on a Food
+/// surplus of at least [`SPACE_CITY_MIN_FOOD`], with no Food preference and
+/// no Production preference, asks for `FAVOR_PRODUCTION`, whatever its
+/// Production.
+///
+/// `diplo_wonder` (`diplo-wonder-leans-on-production`): a city whose queue
+/// head is one of [`DIPLO_WONDERS`], on a Food surplus of at least
+/// [`DIPLO_WONDER_MIN_FOOD`], with no Food preference and no Production
+/// preference, asks for `FAVOR_PRODUCTION_WONDER`.
+///
+/// `capped_city` (`capped-city-leans-on-production`): a city with no Housing
+/// to spare (citizens at or over its Housing) on a Food surplus of at least
+/// [`CAPPED_CITY_MIN_FOOD`], with no Food preference and no Production
+/// preference, asks for `FAVOR_PRODUCTION_CAPPED`, whatever it builds. It
+/// keeps the focus until its Housing room reaches
+/// [`CAPPED_CITY_RELEASE_ROOM`].
+///
+/// A Production preference the export says is ours is kept while any on
+/// rule still holds (its build heads the queue, or the city is still
+/// capped) and the city does not starve, then released. Older hosts export
+/// no Production preference and receive no request for it. With only
+/// `settler_pump` on this is the settler pump's rule unchanged.
+pub(super) fn production_focus_choices(
+    state: &mirror::StateSnapshot,
+    leans: ProductionLeans,
+) -> Vec<Choice> {
+    let ProductionLeans {
+        settler_pump,
+        space_city,
+        diplo_wonder,
+        capped_city,
+    } = leans;
     let mut choices = Vec::new();
     for city in &state.cities {
         let (Some(favored), Some(disfavored), Some(managed)) = (
@@ -156,23 +253,62 @@ pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice>
         ) else {
             continue;
         };
-        let settler = city.producing.as_deref() == Some("UNIT_SETTLER");
+        let settler = settler_pump && city.producing.as_deref() == Some("UNIT_SETTLER");
+        let space = space_city && is_space_build(city.producing.as_deref());
+        let wonder = diplo_wonder
+            && city
+                .producing
+                .as_deref()
+                .is_some_and(|head| DIPLO_WONDERS.contains(&head));
+        // `capped-city-leans-on-production`: the city's Housing room, when
+        // the export reads it.
+        let room = city
+            .housing
+            .filter(|housing| housing.is_finite() && *housing >= 0.0)
+            .map(|housing| housing - f64::from(city.pop));
+        let capped = capped_city && room.is_some_and(|room| room < CAPPED_CITY_RELEASE_ROOM);
         let verb = if managed && favored && !disfavored {
             let starving = city.food_surplus.is_finite() && city.food_surplus < 0.0;
-            (!settler || starving).then_some("RELEASE_PRODUCTION")
+            (!(settler || space || wonder || capped) || starving).then_some("RELEASE_PRODUCTION")
         } else {
-            (settler
+            let unset = city.food_favored == Some(false)
+                && city.food_disfavored == Some(false)
+                && !favored
+                && !disfavored
+                && !managed;
+            let pump = settler
                 && city.food_surplus.is_finite()
                 && city.food_surplus >= SETTLER_PUMP_MIN_FOOD
                 && city.production.is_finite()
                 && city.production >= 0.0
-                && city.production <= SETTLER_PUMP_MAX_PRODUCTION
-                && city.food_favored == Some(false)
-                && city.food_disfavored == Some(false)
-                && !favored
-                && !disfavored
-                && !managed)
-                .then_some("FAVOR_PRODUCTION")
+                && city.production <= SETTLER_PUMP_MAX_PRODUCTION;
+            // A launch site or a launch converts spare Food into Production:
+            // the race is decided by the build, not by the next citizen.
+            let launch = space
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= SPACE_CITY_MIN_FOOD
+                && city.damage == 0.0;
+            let lean_wonder = wonder
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= DIPLO_WONDER_MIN_FOOD;
+            // A city at its Housing grows at a quarter of its Food: the spare
+            // Food buys almost nothing, the Production it could work instead
+            // builds now.
+            let lean_capped = capped
+                && room.is_some_and(|room| room <= 0.0)
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= CAPPED_CITY_MIN_FOOD;
+            if !unset {
+                None
+            } else if pump || launch {
+                Some("FAVOR_PRODUCTION")
+            } else if lean_wonder {
+                Some("FAVOR_PRODUCTION_WONDER")
+            } else if lean_capped {
+                Some("FAVOR_PRODUCTION_CAPPED")
+            } else {
+                None
+            }
         };
         if let Some(verb) = verb {
             choices.push(Choice {
@@ -196,16 +332,25 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
     // from its own pair. An export without it comes from a mod that takes
     // no Production focus, which refused the order: a failure, so the
     // three-strike rule withholds the ask instead of repeating it every turn.
-    if let Some(verb @ ("FAVOR_PRODUCTION" | "RELEASE_PRODUCTION")) = order.verb.as_deref() {
+    if let Some(
+        verb @ ("FAVOR_PRODUCTION"
+        | "FAVOR_PRODUCTION_WONDER"
+        | "FAVOR_PRODUCTION_CAPPED"
+        | "RELEASE_PRODUCTION"),
+    ) = order.verb.as_deref()
+    {
         let (Some(favored), Some(managed)) =
             (city.production_favored, city.production_focus_managed)
         else {
             return Verdict::Failed("production_focus_not_exported".into());
         };
         return match (verb, favored, managed) {
-            ("FAVOR_PRODUCTION", true, true) | ("RELEASE_PRODUCTION", false, false) => {
-                Verdict::Verified
-            }
+            (
+                "FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER" | "FAVOR_PRODUCTION_CAPPED",
+                true,
+                true,
+            )
+            | ("RELEASE_PRODUCTION", false, false) => Verdict::Verified,
             _ => Verdict::Failed("production_focus_unchanged".into()),
         };
     }

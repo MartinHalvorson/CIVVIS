@@ -121,6 +121,21 @@ def elo_record(ledger: bool = True) -> dict:
         "continents6_science": fit(agents(1300, 1400), 120, 6, []),
         "pangaea2": fit(agents(1200, None), 120, 2, []),
     }
+    # The two categories with no setup of their own (`elo_page.CONTROL`),
+    # each from its own games against the nearest fit: Deity never beaten
+    # with the Religious victory off as well, and the duels, one AI a game,
+    # which the Domination lane's strategy played.
+    record["control"] = {
+        "continents6_no_diplo_religion": {"fit": "continents6_no_diplo", "firaxis": {
+            "days": 7, "games": 22, "rivals": 5, "to": "2026-11-27T09:00:00Z", "agents": [],
+            "levels": [{"level": 8, "name": "Deity", "now": rated(2050, 300, 20, 0, bound="lower")}]}},
+        "pangaea2_domination": {"fit": "pangaea2_no_religion", "firaxis": {
+            "days": 7, "games": 50, "rivals": 1, "to": "2026-11-27T11:00:00Z",
+            "levels": [{"level": 8, "name": "Deity", "now": rated(1800, 160, 40, 2)},
+                       {"level": 5, "name": "King", "now": rated(1050, 220, 10, 8)}],
+            "agents": [{"id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", "now": rated(1300, 200, 50, 10),
+                        "levels": [[8, 40, 2], [5, 10, 8]]}]}},
+    } if ledger else {}
     return record
 
 
@@ -228,7 +243,22 @@ class Copies(unittest.TestCase):
             ("pangaea4_no_diplo", "Diplo off", "FOUR"), ("pangaea4", "Diplo on", "FOUR"),
             ("pangaea2_no_religion", "Religion off", "TWO"), ("pangaea2", "Religion on", "TWO")])
         self.assertIn('const SIX = "6P Continents Online", FOUR = "4P Pangaea", TWO = "2P Pangaea";', SCRIPT)
-        self.assertIn('const CONTROL = [["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX]];', SCRIPT)
+        # Civilization VI's columns are a category each, the four tables of
+        # win rates (operator 2026-12-05: "games from this tourney should
+        # update the respective cateorgy for our elo scoring and win rates"):
+        # Diplo off first, as the table opens, then Diplo on, then the two
+        # with no setup of their own, the record's `control`.
+        control = re.findall(r'\["(\w+)", "([\w +]+)", (SIX|FOUR|TWO)\]', cut(SCRIPT, "const CONTROL = [", "];"))
+        self.assertEqual(control, [
+            ("continents6_no_diplo", "Diplo off", "SIX"), ("continents6", "Diplo on", "SIX"),
+            ("continents6_no_diplo_religion", "Diplo + Religion off", "SIX"), ("pangaea2_domination", "Domination", "TWO")])
+        self.assertEqual([key for key, _, _ in control[2:]], list(elo_page.CONTROL))
+        self.assertEqual([key for key, _, _ in control[:2]], [key for key, on in elo_page.SETUPS.items() if on is not None])
+        # Each is read against a fit the table has a self-play column for.
+        self.assertLessEqual({setup for _, setup in elo_page.CONTROL.values()}, {key for key, _, _ in columns})
+        self.assertEqual(sorted(table for table, _ in elo_page.CONTROL.values()) + sorted(elo_page.TABLES.values()),
+                         ["duel", "religion_off", "off", "on"])
+        self.assertIn("const controlView = (key) => setups[key] || APART[key] || FOUR_PLAYER[STANDS[key]] || null;", SCRIPT)
         # Each six-player column is a fit the record names, and the
         # four-player two are the record itself and its `off`.
         self.assertEqual({key for key, _, game in columns if game == "SIX"} | {key for key, _, game in columns if game == "TWO"},
@@ -381,18 +411,19 @@ class Drawn(unittest.TestCase):
         # the columns.
         self.assertEqual((drawn["tables"], drawn["panes"]), (1, 1))
         self.assertEqual(drawn["heads"][0], [["", 1, 3], ["Player", 1, 3], ["Scale of Cheating", 1, 3],
-                                             ["Civilization VI · computer control", 2, 1], ["CIVVIS self-play", 12, 1]])
-        self.assertEqual(drawn["heads"][1], [["6P Continents Online", 2, 1], ["6P Continents Online", 8, 1], ["4P Pangaea", 2, 1],
-                                             ["2P Pangaea", 2, 1]])
+                                             ["Civilization VI · computer control", 4, 1], ["CIVVIS self-play", 12, 1]])
+        self.assertEqual(drawn["heads"][1], [["6P Continents Online", 3, 1], ["2P Pangaea", 1, 1],
+                                             ["6P Continents Online", 8, 1], ["4P Pangaea", 2, 1], ["2P Pangaea", 2, 1]])
         self.assertEqual(drawn["heads"][2], [[name, 1, 1] for name in (
-            "Diplo off", "Diplo on",
+            "Diplo off", "Diplo on", "Diplo + Religion off", "Domination",
             "Diplo off", "Diplo on", "Science", "Culture", "Religion", "Diplomacy", "Domination", "Score", "Diplo off", "Diplo on",
             "Religion off", "Religion on")])
-        self.assertEqual(drawn["sides"], ["", "", ""] + ["control"] * 2 + ["self"] * 12)
+        self.assertEqual(drawn["sides"], ["", "", ""] + ["control"] * 4 + ["self"] * 12)
         # "have civ 6 computer control be just over the 2 columns it
         # represents, not the first col with the player strategies":
-        # Civilization VI's name stands over its two columns exactly, clear of
-        # the player's and the scale's, and CIVVIS self-play's over its twelve.
+        # Civilization VI's name stands over its own columns exactly (four,
+        # a category each, since 2026-12-05), clear of the player's and the
+        # scale's, and CIVVIS self-play's over its twelve.
         self.assertEqual(drawn["over"]["control"], drawn["under"]["control"])
         self.assertEqual(drawn["over"]["self"], drawn["under"]["self"])
         self.assertEqual(drawn["over"]["player"], drawn["under"]["player"])
@@ -409,23 +440,26 @@ class Drawn(unittest.TestCase):
         # from the benchmark games their lanes played ("we should also have
         # data on the player strategies playing firaxis civ 6"), a strategy
         # with no such game a dash, and the person from their hot seat games.
-        self.assertEqual([row[:5] for row in drawn["rows"]], [
-            ["1", "HolyRoller", "0", "1700", "1500"],
-            ["2", "Lv 8 Deity", "4", "1830", "1402"],
-            ["3", "JackOfAllTrades", "0", dash, dash],
-            ["4", "dev", "0", "1100", "1210"],
-            ["5", "Lv 5 King", "1", "1064", "978"],
-            ["6", "Lv 4 Prince", "0", dash, dash],
-            ["7", "MoonshotMaven", "0", dash, "1250"],
-            ["", "Lv 7 Immortal", "3", dash, dash],
-            ["", "Lv 6 Emperor", "2", dash, dash],
-            ["", "Mods", dash, dash, dash],
+        # A game rates its own category: the Religious-off games and the
+        # duels have a column each, and no figure of theirs is in Diplo off.
+        # Deity, never beaten with the Religious victory off, is "at least".
+        self.assertEqual([row[:7] for row in drawn["rows"]], [
+            ["1", "HolyRoller", "0", "1700", "1500", dash, dash],
+            ["2", "Lv 8 Deity", "4", "1830", "1402", "2050+", "1800"],
+            ["3", "JackOfAllTrades", "0", dash, dash, dash, "1300"],
+            ["4", "dev", "0", "1100", "1210", dash, dash],
+            ["5", "Lv 5 King", "1", "1064", "978", dash, "1050"],
+            ["6", "Lv 4 Prince", "0", dash, dash, dash, dash],
+            ["7", "MoonshotMaven", "0", dash, "1250", dash, dash],
+            ["", "Lv 7 Immortal", "3", dash, dash, dash, dash],
+            ["", "Lv 6 Emperor", "2", dash, dash, dash, dash],
+            ["", "Mods", dash, dash, dash, dash, dash],
         ])
         # Self-play: the agents in every fit that rated them; a level's
         # stand-in where the fit rated one (the six-player fits seat only the
         # Prince anchor); nothing for a person, for a strategy no fit rates or
         # for the mods; a dash for a setup not yet rated.
-        self.assertEqual([row[5:] for row in drawn["rows"]], [
+        self.assertEqual([row[7:] for row in drawn["rows"]], [
             ["1837", "1920", "1300", dash, dash, dash, dash, dash, "1543", "1547", dash, "1200"],
             [dash] * 8 + ["1940", "1955", dash, dash],
             ["1351", "1412", "1400", dash, dash, dash, dash, dash, "1191", "1155", dash, dash],
@@ -459,18 +493,35 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["cells"][6][4], "Civilization VI, 6P Continents Online, Diplo on: won 2 of 12 benchmark games, each against five "
                                                "of the classic Firaxis AI (Lv 8: 2 of 12), rated against the levels’ figures in this column; "
                                                "95% interval 1110–1390")
-        self.assertEqual(drawn["cells"][1][13], "CIVVIS self-play, 4P Pangaea, Diplo off: the simulator’s stand-in for it, our agent with "
+        self.assertEqual(drawn["cells"][1][15], "CIVVIS self-play, 4P Pangaea, Diplo off: the simulator’s stand-in for it, our agent with "
                                                 "the level’s handicap (Deity), rated at these tables; 95% interval 1894–1986")
-        self.assertEqual(drawn["cells"][0][7], "CIVVIS self-play, 6P Continents Online, Science: won 250 of 400 rated tables; 95% interval 1270–1330")
+        self.assertEqual(drawn["cells"][0][9], "CIVVIS self-play, 6P Continents Online, Science: won 250 of 400 rated tables; 95% interval 1270–1330")
+        # The two categories with no setup of their own say the fit our seat
+        # is read at, and a duel that it is one AI a game.
+        self.assertEqual(drawn["cells"][1][5], "Civilization VI, 6P Continents Online, Diplo + Religion off: our seat won 0 of 20 benchmark games "
+                                               "against five of it (read against the 6P Continents Online Diplo off self-play fit); "
+                                               "95% interval 1750–2350")
+        self.assertEqual(drawn["cells"][1][6], "Civilization VI, 2P Pangaea, Domination: our seat won 2 of 40 benchmark games against one of it "
+                                               "(read against the 2P Pangaea Religion off self-play fit); 95% interval 1640–1960")
+        self.assertEqual(drawn["cells"][2][6], "Civilization VI, 2P Pangaea, Domination: won 10 of 50 benchmark games, each against one of the "
+                                               "classic Firaxis AI (Lv 8: 2 of 40, Lv 5: 8 of 10), rated against the levels’ figures in this "
+                                               "column; 95% interval 1100–1500")
         # How it is counted: each fit's tables, what is not yet rated, and
         # whose games a strategy's figure in Civilization VI is.
         self.assertIn("6P Continents Online Diplo off 480, 6P Continents Online Diplo on 480, 6P Continents Online Science 120, "
                       "4P Pangaea Diplo off 9,000, 4P Pangaea Diplo on 9,000, 2P Pangaea Religion on 120.", drawn["note"])
         self.assertIn("Not yet rated: 6P Continents Online Culture, 6P Continents Online Religion, 6P Continents Online Diplomacy, "
                       "6P Continents Online Domination, 6P Continents Online Score, 2P Pangaea Religion off.", drawn["note"])
-        self.assertIn("40 Diplo off and 40 Diplo on.", drawn["note"])
-        self.assertIn("A CIVVIS AI in Civilization VI (HolyRoller, MoonshotMaven): the same games, those its victory lane played, each "
-                      "against five of the classic Firaxis AI at the level’s figure here.", drawn["note"])
+        self.assertIn("The classic Firaxis AI in Civilization VI: benchmark games of the last 7 days through Nov 27, each game in the "
+                      "column of its own category, 6P Continents Online 40 Diplo off, 40 Diplo on and 22 Diplo + Religion off; "
+                      "2P Pangaea 50 Domination.", drawn["note"])
+        self.assertIn("6P Continents Online Diplo + Religion off (the Diplomatic and the Religious victory both off) and 2P Pangaea "
+                      "Domination (duels for Domination and Score alone, one classic Firaxis AI against our seat) have no self-play "
+                      "setup of their own: our seat is read there at its 6P Continents Online Diplo off and 2P Pangaea Religion off "
+                      "figures.", drawn["note"])
+        self.assertIn("A CIVVIS AI in Civilization VI (HolyRoller, MoonshotMaven, JackOfAllTrades): the same games, those its victory "
+                      "lane played, each against the classic Firaxis AI at the level’s figure in that column, five of it at six "
+                      "players and one in a duel.", drawn["note"])
         self.assertFalse(drawn["wide"])
         # Any head sorts the table: Science puts those rated there first, and
         # the rest in the Diplo off ranking.
@@ -480,7 +531,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual([row[1] for row in again["rows"]],
                          ["JackOfAllTrades", "HolyRoller", "Lv 8 Deity", "dev", "Lv 5 King", "Lv 4 Prince", "MoonshotMaven", "Lv 7 Immortal",
                           "Lv 6 Emperor", "Mods"])
-        self.assertEqual(again["rows"][0][7], "1400")
+        self.assertEqual(again["rows"][0][9], "1400")
         # Civilization VI's Diplo on ranks the strategies among the levels
         # and the person by what each did there.
         self.dev.evaluate("document.querySelector('.elo-table [data-sort=\"control:continents6\"]').click(), true")
@@ -490,7 +541,14 @@ class Drawn(unittest.TestCase):
                          ["HolyRoller", "Lv 8 Deity", "MoonshotMaven", "dev", "Lv 5 King", "JackOfAllTrades", "Lv 4 Prince", "Lv 7 Immortal",
                           "Lv 6 Emperor", "Mods"])
         self.assertEqual([row[4] for row in again["rows"]][:5], ["1500", "1402", "1250", "1210", "978"])
-        self.assertEqual(again["rows"][0][6], "1920")
+        self.assertEqual(again["rows"][0][8], "1920")
+        # The duels' column ranks the players by what each did in a duel:
+        # the level, the strategy that played them, then the rest.
+        self.dev.evaluate("document.querySelector('.elo-table [data-sort=\"control:pangaea2_domination\"]').click(), true")
+        again = self.dev.evaluate(self.READ)
+        self.assertEqual(again["pressed"], ["control:pangaea2_domination"])
+        self.assertEqual([(row[1], row[6]) for row in again["rows"]][:3],
+                         [("Lv 8 Deity", "1800"), ("JackOfAllTrades", "1300"), ("Lv 5 King", "1050")])
         self.assertEqual(self.dev.console, [])
 
     def test_each_figure_stands_in_a_box_of_its_own(self):
@@ -509,7 +567,7 @@ class Drawn(unittest.TestCase):
               margin: !!cell.querySelector('.elo-box small'), small: cell.querySelectorAll('small').length};
           }))""")
         cells = [cell for row in boxes for cell in row]
-        self.assertEqual(len(cells), 10 * 14)
+        self.assertEqual(len(cells), 10 * 16)
         for cell in cells:
             self.assertEqual(cell["count"], 1, cell)
             self.assertTrue(all(side >= 2 for side in cell["inset"]), cell)
@@ -560,8 +618,8 @@ class Drawn(unittest.TestCase):
         self.assertEqual([row[:3] for row in drawn["rows"]], [
             ["1", "HolyRoller", "0"], ["2", "JackOfAllTrades", "0"], ["3", "Lv 4 Prince", "0"], ["4", "Lv 8 Deity", "4"],
             ["", "Lv 7 Immortal", "3"], ["", "Lv 6 Emperor", "2"], ["", "Lv 5 King", "1"], ["", "Mods", dash]])
-        self.assertTrue(all(row[3:5] == [dash, dash] for row in drawn["rows"]))
-        self.assertEqual(drawn["rows"][3][5:], [dash] * 8 + ["1940", "1955", dash, dash])
+        self.assertTrue(all(row[3:7] == [dash] * 4 for row in drawn["rows"]))
+        self.assertEqual(drawn["rows"][3][7:], [dash] * 8 + ["1940", "1955", dash, dash])
         self.assertNotIn("A CIVVIS AI in Civilization VI", drawn["note"])
         self.assertEqual(self.dev.console, [])
 

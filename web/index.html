@@ -27,6 +27,26 @@
     // app_setup.js), so the page does not jump when that world arrives.
     if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts")
       document.documentElement.classList.add("exhibition-boot");
+    // Lean effects (`html.lean-fx` below, and "A page that cannot hold its
+    // frame rate" in app_setup.js): a computer known to be a small one, or
+    // one this page measured as slow within the last week, opens without the
+    // panels' blur and the grain, so its first frames are not the slow ones.
+    // `?fx=full` keeps them and `?fx=lean` drops them, whatever the computer.
+    // `CIVVIS_LEAN_FX` says why the page is lean ("" when it is not, "full"
+    // when it was told not to be), for the scripts and for Display Settings.
+    {
+      let asked = null, measured = 0, lessTransparency = false;
+      try { asked = new URLSearchParams(location.search).get("fx"); } catch (_) {}
+      try { measured = Number(localStorage.getItem("civvis-lean-fx")); } catch (_) {}
+      try { lessTransparency = matchMedia("(prefers-reduced-transparency: reduce)").matches; } catch (_) {}
+      const why = asked === "lean" ? "asked"
+        : asked === "full" ? "full"
+        : navigator.deviceMemory <= 4 ? "memory"
+        : lessTransparency ? "transparency"
+        : measured > 0 && Date.now() - measured < 7 * 86400e3 ? "measured" : "";
+      window.CIVVIS_LEAN_FX = why;
+      if (why && why !== "full") document.documentElement.classList.add("lean-fx");
+    }
     if (window.CIVVIS_PUBLISHED_SITE) {
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
@@ -85,6 +105,19 @@
     opacity: .035; mix-blend-mode: soft-light;
     background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");
   }
+  /* Lean effects. Two things on this page are paid for on every frame the map
+     under them moves, and the map moves on every frame of a turning world:
+     the grain above (one blend of the whole window, at 3.5%) and the blur
+     behind each panel (a second drawing of everything under it, blurred;
+     the standings and the tracker are nine tenths opaque themselves, so
+     little of it shows). Measured 2026-12-05 on a 4 GB Snapdragon laptop in
+     Edge, the exhibition paused and turning: the browser's graphics process
+     spent 60 ms on a frame with them and 31-35 without, 12-16 frames a
+     second against 28-35. The page's head script sets `lean-fx` on a small
+     computer and app_setup.js sets it on one it measures as slow;
+     `?fx=full` keeps the effects. */
+  html.lean-fx body::after { display: none; }
+  html.lean-fx *, html.lean-fx *::before, html.lean-fx *::after { backdrop-filter: none !important; }
   /* A supervised restart crosses a process boundary, so the old page and its
      replacement both show this same veil until the replacement has painted
      one complete world frame. Ordinary page loads render the interface
@@ -1891,40 +1924,6 @@
     pointer-events: auto;
   }
   #skynav[hidden] { display: none; }
-  /* In the command deck the dock is the deck's foot: under the scrolling
-     sections, never scrolled away with them, and as wide as the deck. The
-     primary row shares that width out among its buttons, so it stays one
-     row in the narrowest deck; the sky's worlds and route flow together onto
-     as many lines as they need, with the scale on a line of its own. The overrides
-     are scoped to the slot, so the dock over the map (the deck collapsed)
-     keeps every rule above unchanged. Above `.side-scroll`'s z-index so the
-     spin speed bar opens over the sections. */
-  #side-map-controls { position: relative; z-index: 6; flex: 0 0 auto; min-width: 0; }
-  #side-map-controls > #map-controls-dock {
-    position: static; display: block; min-width: 0;
-    padding: 7px 11px max(9px, env(safe-area-inset-bottom));
-    border-top: 1px solid #ffffff12; pointer-events: auto;
-  }
-  body.overlay-controls-hidden #side-map-controls { display: none; }
-  #side-map-controls #zoomctl { width: auto; max-width: none; align-items: stretch; pointer-events: auto; }
-  #side-map-controls #zoomctl-main { flex-wrap: nowrap; gap: 2px; box-shadow: none; backdrop-filter: none; }
-  #side-map-controls #zoomctl-main > button, #side-map-controls #spin-wrap { flex: 1 1 0; min-width: 24px; width: auto; }
-  #side-map-controls #spin { width: 100%; }
-  #side-map-controls #zoomctl:has(#skynav:not([hidden])) #zoomctl-main { border-radius: 13px 13px 0 0; }
-  #side-map-controls #skynav {
-    width: auto; max-width: none; align-self: stretch; gap: 2px; border-radius: 0 0 13px 13px;
-    box-shadow: none; backdrop-filter: none;
-  }
-  #side-map-controls .skynav-group:not([hidden]):not(.skynav-rungs) { display: contents; }
-  #side-map-controls #skynav button { flex: 1 1 auto; height: 30px; padding: 0 5px; }
-  #side-map-controls .skynav-rungs {
-    flex: 1 1 100%; flex-wrap: nowrap; margin-left: 0; padding: 3px 0 0; border-left: 0;
-    border-top: 1px solid #ffffff14;
-  }
-  #side-map-controls #skyladder { flex: 1 1 auto; width: auto; min-width: 80px; }
-  /* The deck has its own Map lenses section; the play-time picker is for a
-     deck that is shut. */
-  #side-map-controls #lenspicker-toggle { display: none; }
   #skynav::-webkit-scrollbar { display: none; }
   .skynav-group { display: flex; flex: 0 0 auto; align-items: center; gap: 0; min-width: 0; }
   .skynav-group[hidden] { display: none; }
@@ -7061,7 +7060,7 @@
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
+        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
@@ -7826,6 +7825,7 @@
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels and the grain over the page, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit's flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
               <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
@@ -8006,14 +8006,6 @@
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
           title="Drag the command deck's right edge to resize · double-click to reset"></button>
-  <!-- The map controls' place while the command deck is open (operator,
-       2026-12-03: "lets move the map controls inside the left panel"). The
-       dock's markup stays in #maparea, which is where it goes while the deck
-       is collapsed, because the button that reopens the deck is one of them;
-       `placeMapControlsDock` in app.js moves the live nodes between the two.
-       After the resize handle, which is out of flow, so the slot is still
-       the deck's last row under `.side-scroll`. -->
-  <div id="side-map-controls"></div>
 </div>
 <div id="buildmark" hidden>
   <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>

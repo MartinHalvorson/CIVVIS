@@ -8,7 +8,11 @@ use std::sync::Arc;
 /// Two majors on grassland, our two cities at (4, 4) and (12, 4), 420 Gold:
 /// the live t192 treasury.
 fn fixture() -> (Game, u32, u32) {
-    let mut g = Game::new_full(2, 24, 18, 59_010_625, 250, 0, false);
+    fixture_at_size(24, 18)
+}
+
+fn fixture_at_size(width: i32, height: i32) -> (Game, u32, u32) {
+    let mut g = Game::new_full(2, width, height, 59_010_625, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
@@ -138,4 +142,49 @@ fn each_city_is_tested_on_its_own_quote() {
     assert!(arm(true).buy_gold_unit(&mut on, 0, &[first, second], "builder", 162.0));
     assert_eq!(bought(&on), vec![(second, crate::name!("builder"))]);
     assert_eq!(on.players[0].gold, 170.0);
+}
+
+fn native_t9() -> (Game, u32, u32) {
+    let (mut g, capital, second) = fixture_at_size(44, 26);
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    let capital_pos = g.cities[&capital].pos;
+    Arc::make_mut(&mut g.host_observed).insert(capital_pos);
+    g.players[0].civics.insert(crate::name!("foreign_trade"));
+    (g, capital, second)
+}
+
+#[test]
+fn native_t9_keeps_the_reserve_at_romes_host_trader_price_without_opt_in() {
+    let (mut g, capital, _) = native_t9();
+    g.players[0].gold = 268.0;
+    menu(&mut g, capital, &[("trader", 260.0)]);
+    assert_eq!(
+        g.unit_purchase_cost(0, capital, "trader", "gold"),
+        Some(260.0)
+    );
+
+    let mut regular_profile = g.clone();
+    regular_profile.victory_conditions.science = true;
+    assert!(arm(false).buy_gold_unit(&mut regular_profile, 0, &[capital], "trader", 100.0));
+    assert_eq!(regular_profile.players[0].gold, 8.0);
+
+    assert!(!arm(false).buy_gold_unit(&mut g, 0, &[capital], "trader", 100.0));
+    assert!(bought(&g).is_empty());
+    assert_eq!(g.players[0].gold, 268.0);
+}
+
+#[test]
+fn native_t9_still_buys_a_civilian_where_the_actual_quote_fits() {
+    let (mut g, capital, second) = native_t9();
+    g.players[0].gold = 228.0;
+    menu(&mut g, capital, &[("trader", 260.0)]);
+    menu(&mut g, second, &[("trader", 120.0)]);
+
+    // Below the list price plus reserve, but inside the second city's quote.
+    assert!(arm(false).buy_gold_unit(&mut g, 0, &[capital, second], "trader", 100.0));
+    assert_eq!(bought(&g), vec![(second, crate::name!("trader"))]);
+    assert_eq!(g.players[0].gold, 108.0);
 }

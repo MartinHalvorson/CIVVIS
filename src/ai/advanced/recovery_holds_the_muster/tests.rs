@@ -279,3 +279,185 @@ fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
     );
     assert_eq!(g.cities[&home].queue.first(), Some(&archer));
 }
+
+/// Athens had paid 25 of 45 for its Crossbowman and the host quoted one
+/// turn. A fresh economy pass replaced it with a six-turn Industrial Zone.
+#[test]
+fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    let builder = Item::Unit {
+        unit: name!("builder"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    let attacker = g.spawn_test_unit("warrior", 1, at(6, 10));
+    let key = Game::production_block_key(&archer);
+    let quote = |g: &mut Game, turns| {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(home)
+            .or_default()
+            .insert(
+                key.clone(),
+                crate::game::HostMenuEntry {
+                    cost: Some(25.0),
+                    turns,
+                },
+            );
+    };
+    quote(&mut g, Some(1.0));
+    let city = g.cities.get_mut(&home).unwrap();
+    city.queue.push(archer.clone());
+    let on = ai(true);
+    let claim = |g: &mut Game| on.claim_recovery_breach_defender(g, 0, &recovery, Some(home));
+    assert!(claim(&mut g).is_none(), "unpaid is ordinary work");
+    g.cities.get_mut(&home).unwrap().production = 15.0;
+    quote(&mut g, None);
+    assert!(claim(&mut g).is_none(), "unquoted work is not protected");
+    quote(&mut g, Some(2.0));
+    assert!(
+        claim(&mut g).is_none(),
+        "the paid exception is one turn only"
+    );
+    quote(&mut g, Some(1.0));
+    let confirmation = claim(&mut g);
+    assert_eq!(confirmation, Some((home, archer.clone())));
+    assert_eq!(g.item_invested_production(home, &archer), 15.0);
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&home)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&builder),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+    g.apply(
+        0,
+        &Action::Produce {
+            city: home,
+            item: builder.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(g.cities[&home].queue.first(), Some(&builder));
+    on.reapply_confirmed_defense_queue(&mut g, 0, confirmation.as_ref());
+    assert_eq!(g.cities[&home].queue.first(), Some(&archer));
+    assert_eq!(g.item_invested_production(home, &archer), 15.0);
+    g.remove_unit(attacker);
+    assert!(claim(&mut g).is_none(), "a safe queue is free to change");
+}
+
+/// At Angkor Thom t93 the host had an empty queue, a three-turn defender
+/// and 195 center/25 wall HP after losing 35 in one turn. The preceding
+/// damage remained observable while an enemy stood within two tiles.
+#[test]
+fn a_three_turn_native_capital_defender_needs_measured_runway() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let mut recovery = plan(&g, target, GrandStrategy::Recovery);
+    recovery.threatened_city = Some(home);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(home, 100);
+    g.players[0].techs.insert(name!("archery"));
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    let key = Game::production_block_key(&archer);
+    let quote = |g: &mut Game, turns| {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(home)
+            .or_default()
+            .insert(
+                key.clone(),
+                crate::game::HostMenuEntry {
+                    cost: Some(25.0),
+                    turns: Some(turns),
+                },
+            );
+    };
+    let city = g.cities.get_mut(&home).unwrap();
+    city.hp = 200;
+    city.wall_hp = 55;
+    city.buildings.push(name!("walls"));
+    let attacker = g.spawn_test_unit("warrior", 1, at(6, 10));
+    let second = g.found_city_for(0, at(13, 10), None);
+    g.spawn_test_unit("warrior", 1, at(13, 12));
+    let rear = g.cities.get_mut(&second).unwrap();
+    rear.queue.push(archer.clone());
+    rear.production = 15.0;
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(second)
+        .or_default()
+        .insert(
+            key.clone(),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(1.0),
+            },
+        );
+    let mut on = ai(true);
+    on.enable_city_under_fire_ranks_first();
+    on.rebuild_force_groups(&g, 0, &recovery);
+    let claim = |on: &AdvancedAi, g: &mut Game| {
+        on.claim_recovery_breach_defender(g, 0, &recovery, Some(home))
+    };
+    quote(&mut g, 3.0);
+    assert!(
+        claim(&on, &mut g).is_none(),
+        "same-turn snapshot is not history"
+    );
+    g.turn += 1;
+    assert!(
+        claim(&on, &mut g).is_none(),
+        "a quiet city gets no extension"
+    );
+    {
+        let mut breached = g.speculative_clone();
+        let city = breached.cities.get_mut(&home).unwrap();
+        city.hp = 90;
+        city.wall_hp = 0;
+        assert!(claim(&on, &mut breached).is_none(), "too late to start");
+    }
+    let city = g.cities.get_mut(&home).unwrap();
+    city.hp = 195;
+    city.wall_hp = 25;
+    quote(&mut g, 4.0);
+    assert!(claim(&on, &mut g).is_none(), "admit at most one extra turn");
+    quote(&mut g, 3.0);
+    let paid = on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert_eq!(paid, Some((second, archer.clone())));
+    let confirmation =
+        on.claim_recovery_capital_beside_a_defender(&mut g, 0, &recovery, paid.as_ref());
+    assert_eq!(confirmation, Some((home, archer.clone())));
+    assert_eq!(g.cities[&second].queue.first(), Some(&archer));
+
+    let repair = Item::Project {
+        project: name!("repair_outer_defenses"),
+    };
+    g.cities.get_mut(&home).unwrap().queue[0] = repair.clone();
+    on.reapply_confirmed_defense_queue(&mut g, 0, confirmation.as_ref());
+    assert_eq!(g.cities[&home].queue.first(), Some(&repair), "repairs stay");
+
+    let city = g.cities.get_mut(&home).unwrap();
+    city.queue[0] = archer.clone();
+    city.production = 10.0;
+    on.rebuild_force_groups(&g, 0, &recovery);
+    g.turn += 1;
+    let city = g.cities.get_mut(&home).unwrap();
+    city.hp = 173;
+    city.wall_hp = 0;
+    quote(&mut g, 2.0);
+    assert_eq!(claim(&on, &mut g), Some((home, archer)));
+    g.remove_unit(attacker);
+    assert!(
+        claim(&on, &mut g).is_none(),
+        "local contact must still be real"
+    );
+}

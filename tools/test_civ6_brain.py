@@ -78,6 +78,44 @@ def played_turn(turn: int, frames: int = 1) -> list[dict]:
 LOADED = {"kind": "loaded", "ctx": "agent", "run": "live"}
 
 
+class FinalScoreboardTest(unittest.TestCase):
+    final = {"kind": "state", "ctx": "agent", "run": "live", "turn": 251,
+             "frame": 0, "terminal_snapshot": True}
+    victory = {"kind": "victory", "ctx": "agent", "run": "live", "turn": 251,
+               "victory_type": "VICTORY_SCORE", "turns_played": 250}
+
+    def test_scoreboard_before_the_later_result_is_never_answered(self) -> None:
+        ordinary = {"kind": "state", "run": "live", "turn": 250, "frame": 1}
+        answers, _ = run_brain_over([played_turn(249), [ordinary], [self.final], [self.victory]])
+        self.assertEqual([(t, f) for t, f, _ in answers], [(250, 1)])
+
+    def test_restarting_on_the_final_board_does_not_write_an_answer(self) -> None:
+        for ending in ([self.final], [self.final, self.victory]):
+            with self.subTest(ending=ending):
+                answers, _ = run_brain_over([played_turn(250) + ending])
+                self.assertEqual(answers, [])
+
+    def test_terminal_board_supersedes_same_poll_requests_not_a_later_live_board(self) -> None:
+        board = {"kind": "state", "run": "live", "turn": 250, "frame": 2}
+        old = {**board, "frame": 1}
+        final_here = {**self.final, "turn": 250}
+        answers, _ = run_brain_over([played_turn(249), [old, board, final_here], [board]])
+        self.assertEqual([(t, f) for t, f, _ in answers], [(250, 2)])
+
+    def test_other_seats_and_unmarked_boards_do_not_close_our_request(self) -> None:
+        for final in ({**self.final, "run": "other"}, {**self.final, "ctx": "observer"}):
+            with self.subTest(final=final):
+                board = {"kind": "state", "run": "live", "turn": 251, "frame": 1}
+                answers, _ = run_brain_over([played_turn(250), [board, final]])
+                self.assertEqual([(t, f) for t, f, _ in answers], [(251, 1)])
+                self.assertTrue(civ6_brain.pending_frame_needed([json.dumps(final)], "live", 250, 1))
+
+    def test_final_scoreboard_stops_a_pending_publish_on_the_same_frame(self) -> None:
+        self.assertFalse(civ6_brain.pending_frame_needed([json.dumps(self.final)], "live", 251, 0))
+        normal = {**self.final, "terminal_snapshot": False}
+        self.assertTrue(civ6_brain.pending_frame_needed([json.dumps(normal)], "live", 251, 0))
+
+
 class PollTest(unittest.TestCase):
     """How often the journal is read: 25 ms, and a hotseat `--fast-turns`
     game's 10 ms (`--poll-seconds`); never under 5 ms."""
@@ -218,6 +256,90 @@ class EventJournalTailTest(unittest.TestCase):
             lines, offset = civ6_brain.read_event_lines(path, offset)
             self.assertEqual([json.loads(line) for line in lines], [{"turn":8}, {"turn":9}])
             self.assertEqual(offset, path.stat().st_size)
+
+    def test_an_idle_poll_does_not_open_the_journal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events.jsonl"
+            path.write_bytes(b'{"turn":1}\n')
+            lines, offset = civ6_brain.read_event_lines(path, 0)
+            self.assertEqual(lines, ['{"turn":1}\n'])
+            with mock.patch.object(Path, "open", side_effect=AssertionError("opened")):
+                self.assertEqual(civ6_brain.read_event_lines(path, offset), ([], offset))
+            with path.open("ab") as stream:
+                stream.write(b'{"turn":2}\n')
+            lines, offset = civ6_brain.read_event_lines(path, offset)
+            self.assertEqual(lines, ['{"turn":2}\n'], "an append is read on the next poll")
+
+    def test_an_unfinished_line_is_read_again_once_it_grows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events.jsonl"
+            path.write_bytes(b'{"turn":1}\n{"tu')
+            lines, offset = civ6_brain.read_event_lines(path, 0)
+            self.assertEqual((lines, offset), (['{"turn":1}\n'], 11))
+            with mock.patch.object(Path, "open", side_effect=AssertionError("opened")):
+                self.assertEqual(civ6_brain.read_event_lines(path, offset), ([], offset),
+                                 "the same unfinished tail is not decoded again")
+            with path.open("ab") as stream:
+                stream.write(b'rn":2}\n')
+            lines, _ = civ6_brain.read_event_lines(path, offset)
+            self.assertEqual(lines, ['{"turn":2}\n'])
+
+    def test_a_peek_from_an_older_offset_still_reads(self):
+        # `still_needed` re-reads from the loop's offset without consuming.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "events.jsonl"
+            path.write_bytes(b'{"turn":1}\n{"turn":2}\n')
+            _, end = civ6_brain.read_event_lines(path, 0)
+            lines, again = civ6_brain.read_event_lines(path, 0)
+            self.assertEqual((lines, again), (['{"turn":1}\n', '{"turn":2}\n'], end))
+
+
+class IdlePollTest(unittest.TestCase):
+    """A quiet journal is read less often; any new line restores the rate."""
+
+    def test_the_wait_grows_with_the_quiet_up_to_a_quarter_second(self):
+        wait = civ6_brain.idle_poll_seconds
+        self.assertEqual(wait(0.01, 0.0), 0.01)
+        self.assertEqual(wait(0.01, 0.99), 0.01, "a second of quiet first")
+        self.assertAlmostEqual(wait(0.01, 1.2), 0.15)
+        self.assertEqual(wait(0.01, 60.0), 0.25)
+        self.assertEqual(wait(0.5, 60.0), 0.5, "never shorter than the asked interval")
+
+    def test_the_loop_backs_off_on_a_quiet_journal_and_returns_on_a_line(self):
+        quiet = [[] for _ in range(120)]
+        pending = [[json.dumps(LOADED) + "\n"]] + quiet + [[json.dumps(LOADED) + "\n"], []]
+        clock = [0.0]
+        slept: list[float] = []
+
+        def scripted(events: Path, offset: int) -> tuple[list[str], int]:
+            if not pending:
+                raise _JournalRead
+            return pending.pop(0), offset + 1
+
+        def nap(seconds: float) -> None:
+            slept.append(seconds)
+            clock[0] += seconds
+
+        # The stub brain leaves orders.sqlite open, which Windows will not delete.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            run_dir = Path(temporary) / "live"
+            run_dir.mkdir()
+            (run_dir / "events.jsonl").touch()
+            argv = ["civ6_brain.py", "--run-dir", str(run_dir), "--mode", "stub",
+                    "--poll-seconds", "0.01"]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(civ6_brain, "read_event_lines", scripted), \
+                    mock.patch.object(civ6_brain.time, "sleep", nap), \
+                    mock.patch.object(civ6_brain.time, "monotonic", lambda: clock[0]), \
+                    mock.patch("sys.stdout", io.StringIO()):
+                try:
+                    civ6_brain.main()
+                except _JournalRead:
+                    pass
+        self.assertEqual(slept[:100], [0.01] * 100, "a second at the asked rate first")
+        self.assertEqual(slept[-3], 0.25, "then four reads a second, no fewer")
+        self.assertEqual(max(slept), 0.25)
+        self.assertEqual(slept[-2:], [0.01, 0.01], "a new line puts the rate back")
 
 
 class FakeProc:

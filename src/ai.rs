@@ -464,6 +464,10 @@ mod production_choice;
 /// local bodies, not four. See `ai/raid_yields_to_a_due_settler.rs`.
 mod raid_yields_to_a_due_settler;
 mod retainers_garrison;
+/// `retainers-prices-the-coming-garrisons`: the policy review prices
+/// Retainers on the board its garrisons will make. See
+/// `ai/retainers_prices_the_coming_garrisons.rs`.
+mod retainers_prices_the_coming_garrisons;
 mod scout_first;
 mod scout_inference;
 /// `scout-scout-opening`: the capital's second build is a second Scout.
@@ -1827,6 +1831,25 @@ pub struct BasicAi {
     pub(crate) activation_keeps_its_building: bool,
     /// Native activation opt-in: an empty Museum needs a digger, not another Museum.
     pub(crate) artifact_before_more_museums: bool,
+    /// `stranded-scientist-frees-the-queue`: no activation path is built or
+    /// resumed for a held Great Scientist that our own production cannot
+    /// serve. Margaret Mead activates only on a FOREIGN Campus, so a Campus of
+    /// ours is never her prerequisite; Mary Leakey pays once, 350 Science per
+    /// Artifact in her city, so outside the Culture lane her Theater Square,
+    /// Amphitheater, Archaeological Museum and Archaeologist chain costs more
+    /// than it returns. Five 2026-12-05 T11 Lv 8 duels (082826Z, 084246Z,
+    /// 111421Z, 122756Z, 124248Z) held one of them idle for 18-100 turns of
+    /// the space race while that chain held a city's queue (084246Z: t152-t250
+    /// amphitheater and museum, never finished; 124248Z: a Campus "for Mead"
+    /// t222-t246). Any person whose site already exists activates on its own.
+    ///
+    /// Set from `AdvancedAi` by the opt-in gene
+    /// `stranded-scientist-frees-the-queue`.
+    pub(crate) stranded_scientist_frees_the_queue: bool,
+    /// Stamped every turn by `AdvancedAi`: the seat's active victory target is
+    /// Culture, so Mary Leakey's Artifact tourism serves the lane and her
+    /// path stays open under `stranded_scientist_frees_the_queue`.
+    pub(crate) activation_serves_the_culture_lane: bool,
     /// `granary_before_the_army`, behind the Campus step and the Builder
     /// backlog instead of ahead of them, so the housing reserve displaces
     /// only the military floor. Version 1 stood ahead of
@@ -3008,6 +3031,11 @@ pub struct BasicAi {
     /// Runtime state for `retainers_garrison_the_short_cities`: the city each
     /// claiming soldier holds.
     pub(crate) retainers_garrison_claims: BTreeMap<u32, u32>,
+    /// `retainers-prices-the-coming-garrisons`: the policy review prices
+    /// Retainers on the board the garrison walk will make. See
+    /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
+    /// gene; off by default.
+    pub(crate) retainers_prices_the_coming_garrisons: bool,
     /// `garrison-before-the-surprise`: a stronger major's soldier near a city
     /// with no soldier drafts the nearest idle one home. See
     /// `garrison_before_the_surprise.rs`. Set by the Advanced gene; off by
@@ -4226,6 +4254,16 @@ impl BasicAi {
         self.retainers_garrison_the_short_cities = false;
     }
 
+    /// See `retainers_prices_the_coming_garrisons`.
+    pub(crate) fn enable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = true;
+    }
+
+    /// The twin of `enable_retainers_prices_the_coming_garrisons`.
+    pub(crate) fn disable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = false;
+    }
+
     /// See `garrison_before_the_surprise`.
     pub(crate) fn enable_garrison_before_the_surprise(&mut self) {
         self.garrison_before_the_surprise = true;
@@ -4450,6 +4488,8 @@ impl BasicAi {
             front_weighted_floor_2: false,
             activation_resume_waits: false,
             activation_keeps_its_building: false,
+            stranded_scientist_frees_the_queue: false,
+            activation_serves_the_culture_lane: false,
             artifact_before_more_museums: false,
             granary_before_the_army_2: false,
             housing_bound_city_builds_its_granary: false,
@@ -4562,6 +4602,7 @@ impl BasicAi {
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
+            retainers_prices_the_coming_garrisons: false,
             garrison_before_the_surprise: false,
             garrison_call_cache: None,
             four_faces_bars_the_surprise: false,

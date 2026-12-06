@@ -94,20 +94,32 @@ impl AdvancedAi {
 
     /// Whether a lane's charting gene acts for this seat this turn and keeps
     /// the contact gap open (`BasicAi::lane_charting_gap`): this gene's seat,
-    /// or `denial-charts-the-racer`'s (`advanced/denial_charts_the_racer.rs`).
+    /// `denial-charts-the-racer`'s (`advanced/denial_charts_the_racer.rs`),
+    /// or `congress-seat-charts-the-rivals`'s
+    /// (`advanced/congress_seat_charts_the_rivals.rs`).
     pub(super) fn lane_charts_the_water(&self, g: &Game, pid: usize) -> bool {
-        self.domination_charts_every_capital_active(g, pid) || self.denial_racer(g, pid).is_some()
+        self.domination_charts_every_capital_active(g, pid)
+            || self.denial_racer(g, pid).is_some()
+            || self.congress_seat_charts_the_rivals_active(g, pid)
     }
 
     /// What a lane charting gene adds to a technology on the way to
     /// Cartography (the caller checks the road, the coast and Cartography
     /// itself): `CARTOGRAPHY_VALUE` while this gene acts and turn
-    /// [`CHARTING_RESEARCH_FROM_STANDARD`] has come, or while
-    /// `denial-charts-the-racer` charts a racer, else zero.
+    /// [`CHARTING_RESEARCH_FROM_STANDARD`] has come, while
+    /// `denial-charts-the-racer` charts a racer, or once
+    /// `congress-seat-charts-the-rivals`'s own research turn has come, else
+    /// zero.
     pub(super) fn lane_cartography_value(&self, g: &Game, pid: usize) -> f64 {
+        // `congress-cartography-outranks-the-plan`: the Congress seat's
+        // credit, three times the charting one. `None` with the gene off.
+        if let Some(credit) = self.congress_cartography_credit(g, pid) {
+            return credit;
+        }
         if (self.domination_charts_every_capital_active(g, pid)
             && g.turn >= g.standard_duration(CHARTING_RESEARCH_FROM_STANDARD))
             || self.denial_racer(g, pid).is_some()
+            || self.congress_seat_charting_research_due(g, pid)
         {
             super::religion_seat_charts_the_rivals::CARTOGRAPHY_VALUE
         } else {

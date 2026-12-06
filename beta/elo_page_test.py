@@ -184,6 +184,48 @@ class Benchmark(unittest.TestCase):
         games = elo_page.benchmark_games(self.source(rows), rows, switch)
         self.assertEqual([g["diplo"] for g in games], [True, False, None])
         self.assertIn("civvis-t7-20261122T030000Z", asked)
+        # Told its switch alone, a game is the six-player game of that switch.
+        self.assertEqual([g["table"] for g in games], ["on", "off", None])
+
+    def test_each_game_carries_the_category_it_was_played_in(self):
+        # Operator 2026-12-05: "games from this tourney should update the
+        # respective cateorgy for our elo scoring and win rates". A game's
+        # category is its table of win rates, as its run says it; a duel and
+        # a game with the Religious victory off both have the Diplomatic
+        # victory off, and neither is a 6P Continents Diplo off game.
+        tags = [f"civvis-t7-202611{day}T010000Z" for day in ("21", "22", "23", "24", "25")]
+        rows = [self.row(tag.removeprefix("civvis-t7-"), "DIFFICULTY_DEITY", "defeat",
+                         players=2 if tag == tags[3] else 3 if tag == tags[4] else 6) for tag in tags]
+        root = self.source(rows)
+        (root / "data" / "tournaments.json").write_text(json.dumps({"tournaments": [
+            {"name": "bench", "indefinite": True, "start": "civvis-t7-", "match": {}},
+        ]}), encoding="utf-8")
+        said = dict(zip(tags, ["on", "off", "religion_off", "duel"]))  # the three-player game stands in no table
+        games = elo_page.benchmark_games(root, rows, lambda asked: {tag: tag == tags[0] for tag in asked},
+                                         lambda asked: {tag: said[tag] for tag in asked if tag in said})
+        self.assertEqual([(g["table"], g["diplo"], g["rivals"]) for g in games], [
+            ("on", True, 5), ("off", False, 5), ("religion_off", False, 5), ("duel", False, 1), (None, False, 2)])
+
+    def test_a_category_told_apart_by_its_switches_is_held_by_its_tags(self):
+        # The benchmark's duels are a category naming its victories, and the
+        # result lines do not say them: asked with no switches, as Win
+        # Analytics asks, the category holds its games and each stands in
+        # the table its run names. Read with the switches enforced and none
+        # given, every duel was left out of the ratings.
+        duel = {"conquest": True, "score": True, "diplomatic": False, "religious": False}
+        rows = [self.row("20261122T010000Z", "DIFFICULTY_DEITY", "win"),
+                {**self.row("20261122T020000Z", "DIFFICULTY_DEITY", "defeat", target="domination", players=2),
+                 "tag": "civvis-t9-20261201T020000Z", "game": "civvis-t9-20261201T020000Z"}]
+        root = self.source(rows)
+        (root / "data" / "tournaments.json").write_text(json.dumps({"tournaments": [
+            {"name": "bench", "indefinite": True, "start": "civvis-t7-", "end": "civvis-t8-", "match": {"players": 6},
+             "victories": {"religious": True}, "categories": [
+                 {"name": "duels", "indefinite": True, "start": "civvis-t9-", "prefix": "civvis-t9-",
+                  "match": {"players": 2}, "victories": duel}]},
+        ]}), encoding="utf-8")
+        games = elo_page.benchmark_games(root, rows, lambda asked: {tag: "t9" not in tag for tag in asked},
+                                         lambda asked: {tag: "duel" if "t9" in tag else "on" for tag in asked})
+        self.assertEqual([(g["table"], g["twin"], g["rivals"]) for g in games], [("on", "moonshot", 5), ("duel", "siege", 1)])
 
     def test_each_level_is_rated_now_and_a_point_a_day_over_its_window(self):
         points = [point("2026-11-01T00:00:00Z", moonshot=(1000, 0, ""), jack=(1000, 0, ""))]
@@ -347,12 +389,15 @@ class Readings(unittest.TestCase):
         return root
 
     @staticmethod
-    def games(diplo) -> list[dict]:
-        # Six Deity games a day for three days, our seat winning one in six:
-        # level with the twin.
+    def games(diplo, table: str | None = "", rivals: int = 5) -> list[dict]:
+        # Games a day for three days at Deity, our seat winning its share of
+        # the table (one in six against five, one in two against one): level
+        # with the twin. A game is the six-player game of its switch unless
+        # `table` names another category.
         start = at("2026-11-21T00:00:00Z")
+        table = elo_page.TABLES.get(diplo) if table == "" else table
         return [{"at": start + datetime.timedelta(days=d, hours=k), "level": 8, "won": k == 0, "twin": "jack",
-                 "diplo": diplo} for d in range(3) for k in range(6)]
+                 "diplo": diplo, "table": table, "rivals": rivals} for d in range(3) for k in range(rivals + 1)]
 
     def record(self, root: pathlib.Path, games: list[dict]) -> dict:
         real = elo_page.benchmark_games
@@ -376,7 +421,55 @@ class Readings(unittest.TestCase):
         self.assertEqual([r["elo"] for r in record["off"]["strategies"]["rows"]], [1300.0])
         self.assertEqual(record["off"]["agents"][0]["series"], [["2026-11-20T00:00:00Z", 1300.0, 20, ""]])
         # The diplo-off reading carries every field the stock one does.
-        self.assertEqual(set(record["off"]), set(record) - {"off", "unswitched", "setups"})
+        self.assertEqual(set(record["off"]), set(record) - {"off", "unswitched", "setups", "control"})
+
+    def test_a_game_rates_the_levels_in_its_own_category_and_no_other(self):
+        # Operator 2026-12-05: "games from this tourney should update the
+        # respective cateorgy for our elo scoring and win rates". T11 plays
+        # four kinds of game. Read by the Diplomatic switch alone, its duels
+        # and its Religious-off games all stood in the 6P Continents Diplo
+        # off reading; each kind is a reading of its own.
+        self.assertEqual(elo_page.CONTROL, {
+            "continents6_no_diplo_religion": ("religion_off", "continents6_no_diplo"),
+            "pangaea2_domination": ("duel", "pangaea2_no_religion"),
+        })
+        root = self.tree(1000.0, 1300.0)
+        for name, jack in (("continents6", 1100.0), ("continents6_no_diplo", 1400.0), ("pangaea2_no_religion", 1250.0)):
+            (root / f"data/strategy_elo_{name}.json").write_text(json.dumps({"tables": 60, "setup": name, "ratings": {
+                "jack": {"elo": jack, "sd": 10.0, "margin95": 20.0, "games": 60, "wins": 10}}}), encoding="utf-8")
+            (root / f"data/strategy_elo_{name}_history.json").write_text(
+                json.dumps({"points": [point("2026-11-20T00:00:00Z", jack=(jack, 20, ""))]}), encoding="utf-8")
+        third = [dict(game, won=False) for game in self.games(False, "religion_off")]  # never won: a bound
+        games = sorted(self.games(True) + self.games(False) + third + self.games(False, "duel", rivals=1)
+                       + self.games(False, None, rivals=2), key=lambda g: g["at"])
+        record = self.record(root, games)
+        on, off = record["setups"]["continents6"]["firaxis"], record["setups"]["continents6_no_diplo"]["firaxis"]
+        # The two six-player readings hold their own 18 games each, as
+        # before the other kinds were played.
+        self.assertEqual((on["games"], off["games"], on["rivals"], off["rivals"]), (18, 18, 5, 5))
+        self.assertAlmostEqual(on["levels"][0]["now"]["elo"], 1100.0, delta=0.5)
+        self.assertAlmostEqual(off["levels"][0]["now"]["elo"], 1400.0, delta=0.5)
+        self.assertEqual((record["firaxis"]["games"], record["off"]["firaxis"]["games"]), (18, 18))
+        self.assertEqual(list(record["control"]), ["continents6_no_diplo_religion", "pangaea2_domination"])
+        # Diplomatic and Religious off: its own games, our seat read at the
+        # six-player Diplomatic-off fit, the nearest one published.
+        religion = record["control"]["continents6_no_diplo_religion"]
+        self.assertEqual((religion["fit"], religion["firaxis"]["games"], religion["firaxis"]["rivals"]), ("continents6_no_diplo", 18, 5))
+        now = religion["firaxis"]["levels"][0]["now"]
+        self.assertEqual((now["wins"], now["bound"]), (0, "lower"))
+        self.assertGreater(now["elo"], 1400.0)
+        # The duels: one AI a game, our seat read at the two-player
+        # Religion-off fit; winning one game in two is level with it.
+        duel = record["control"]["pangaea2_domination"]
+        self.assertEqual((duel["fit"], duel["firaxis"]["games"], duel["firaxis"]["rivals"]), ("pangaea2_no_religion", 6, 1))
+        self.assertAlmostEqual(duel["firaxis"]["levels"][0]["now"]["elo"], 1250.0, delta=0.5)
+        (jack,) = duel["firaxis"]["agents"]
+        self.assertEqual((jack["id"], jack["levels"]), ("jack", [[8, 6, 3]]))
+        # The three-player games are in no reading, and every game said its switch.
+        self.assertEqual(record["unswitched"], 0)
+        # A kind nobody has played, or whose nearest fit is not published, has no reading.
+        self.assertEqual(self.record(self.tree(1000.0, 1300.0), games)["control"], {})
+        self.assertEqual(self.record(root, self.games(True))["control"], {})
 
     def test_each_published_setup_is_a_reading_of_its_own(self):
         # Operator 2026-11-27: "6p Continents Online (Diplo off, Diplo on,

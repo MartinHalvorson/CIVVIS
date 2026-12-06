@@ -815,25 +815,34 @@ impl AdvancedAi {
         // score production buys — fifteen points and an era-score
         // moment — and the guards below were written for the
         // ordinary race, not for a bargain.
-        let bargain_race = score_race_allowed
-            && self.cheapest_wonder_first
+        // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
+        // two-player game at peace takes the same bargain, and only the
+        // bargain, with or without `cheapest-wonder-first`, and an older
+        // wonder when the host's own build menu offers it in this city. See
+        // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+        let duel_bargain = !score_race_allowed && self.duel_peace_bargain_wonders(g, pid);
+        let bargain_race = (score_race_allowed || duel_bargain)
+            && (self.cheapest_wonder_first || duel_bargain)
             && self.live_wonder_race
             && !lane_opens
             && plan.strategy != GrandStrategy::Recovery
             && turns <= CHEAPEST_WONDER_TURNS
-            && wonder_era + 2 >= g.world_era
+            && (wonder_era + 2 >= g.world_era
+                || (duel_bargain && g.host_production_turns(cid, item).is_some()))
             && wonders_in_flight < Self::live_wonder_race_lanes(city_count).max(1)
             && self.wonder_bargain_city(g, pid, cid);
-        let live_race_opens = score_race_allowed
-            && (bargain_race
-                || (self.live_wonder_race
-                    && !lane_opens
-                    && plan.strategy != GrandStrategy::Recovery
-                    && city_count >= 3
-                    && city.buildings.len() >= 3
-                    && wonder_era + 2 >= g.world_era
-                    && wonders_in_flight < Self::live_wonder_race_lanes(city_count)
-                    && (!self.cheapest_wonder_first || turns <= CHEAPEST_WONDER_LANE_MAX_TURNS)));
+        let live_race_opens = (duel_bargain && bargain_race)
+            || (score_race_allowed
+                && (bargain_race
+                    || (self.live_wonder_race
+                        && !lane_opens
+                        && plan.strategy != GrandStrategy::Recovery
+                        && city_count >= 3
+                        && city.buildings.len() >= 3
+                        && wonder_era + 2 >= g.world_era
+                        && wonders_in_flight < Self::live_wonder_race_lanes(city_count)
+                        && (!self.cheapest_wonder_first
+                            || turns <= CHEAPEST_WONDER_LANE_MAX_TURNS))));
         // See `strategic_wonder_value`. The lane the agent is actually
         // trying to win is its target when it has one, and its plan's
         // strategy when it does not — a targeted agent whose plan has

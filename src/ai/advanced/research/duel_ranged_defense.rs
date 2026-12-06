@@ -29,7 +29,9 @@ impl AdvancedAi {
         {
             return None;
         }
-        let from = crate::name!("archer");
+        // Price and count the same Archer line the capital upgrade watch
+        // uses. Nubia fields Pitati Archers, not the generic unit.
+        let from = Self::native_duel_archer_kind(g, pid);
         let target = g.player_unit_replacement(pid, crate::name!("crossbowman"));
         let target_spec = g.rules.units.get(target.as_str())?;
         let tech = Name::new(target_spec.tech.as_deref()?);

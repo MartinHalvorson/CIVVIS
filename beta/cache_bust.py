@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import pathlib
 import re
 
@@ -25,6 +26,27 @@ ASSET_REFERENCE = re.compile(r'(["\'])(assets/[^"\'?#]+)(?:\?v=[0-9a-f]+)?\1')
 
 def content_version(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+#: Where shim.js keeps its own copy of worker.js, empty in the tree. A shim
+#: without the line is a revision from before it had one, and starts its
+#: worker from the file, as it always did.
+WORKER_SOURCE_SLOT = "const WORKER_SOURCE = null;"
+
+
+def carry_worker(shim: str, worker: str) -> str:
+    """Write worker.js into the shim that starts it, as a string of its text.
+
+    A browser asks for a worker's script at its lowest priority, so on the
+    site it was the last file of the page to arrive, after the engine it
+    exists to compile. Carried in the shim there is nothing to ask for:
+    the engine's thread starts when the shim runs. `json.dumps` writes a
+    JavaScript string literal (every character outside ASCII escaped), and
+    `</script` cannot occur in a file served as a script of its own."""
+    if WORKER_SOURCE_SLOT not in shim:
+        return shim
+    return replace_once(
+        shim, WORKER_SOURCE_SLOT, f"const WORKER_SOURCE = {json.dumps(worker)};", "worker source slot in shim.js")
 
 
 def replace_once(text: str, needle: str, replacement: str, label: str) -> str:
@@ -97,22 +119,38 @@ def version_lane(lane: pathlib.Path) -> None:
         f'const WORKER_URL = new URL("worker.js?v={worker_version}", here).href;',
         "worker URL in shim.js",
     )
+    shim = carry_worker(shim, worker_path.read_text(encoding="utf-8"))
     shim_path.write_text(shim, encoding="utf-8")
     shim_version = content_version(shim_path)
 
     page = page_path.read_text(encoding="utf-8")
-    page = replace_once(
-        page,
-        'href="civvis.wasm"',
-        f'href="civvis.wasm?v={wasm_version}"',
-        "WASM preload in index.html",
-    )
+    # Only a revision from before its shim could make the engine out of the
+    # one a browser holds has the page ask for the engine itself
+    # (beta/publish.sh, "The page itself no longer asks for the engine").
+    if 'href="civvis.wasm"' in page:
+        page = replace_once(
+            page,
+            'href="civvis.wasm"',
+            f'href="civvis.wasm?v={wasm_version}"',
+            "WASM preload in index.html",
+        )
     page = replace_once(
         page,
         'src="shim.js"',
         f'src="shim.js?v={shim_version}"',
         "shim script in index.html",
     )
+    # publish.sh names the shim in a preload link too, so that a server
+    # sending the page's preloads ahead of the page sends the shim first
+    # ("The shim is named to the server as well"). The link and the tag are
+    # one address, or a browser fetches the shim twice.
+    if 'href="shim.js"' in page:
+        page = replace_once(
+            page,
+            'href="shim.js"',
+            f'href="shim.js?v={shim_version}"',
+            "shim preload in index.html",
+        )
     page_path.write_text(page, encoding="utf-8")
 
     # The viewer's scripts carry the atlas references now. Version them inside

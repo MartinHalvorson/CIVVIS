@@ -539,3 +539,190 @@ fn visible_slower_pad_still_takes_a_spare_spy_or_one_without_a_legal_search() {
     launch_leader_search_seat().advanced_spies(&mut launched, 0, &religion_plan());
     assert_eq!(launched.spies[&agent].city, Some(slower_pad));
 }
+
+#[test]
+fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer() {
+    let (mut g, moon_home, moon_pad, mars_pad) = board();
+    give_pad(&mut g, moon_pad);
+    give_pad(&mut g, mars_pad);
+    land(&mut g, 1, 2);
+    land(&mut g, 2, 3);
+    let home = g.player_city_ids(0)[0];
+    g.host_observed = Arc::new([g.cities[&home].pos].into());
+    let agent = spy(&mut g, home, true);
+    let racers = [
+        SeenPadRacer {
+            racer: 1,
+            pads: BTreeSet::from([moon_pad]),
+        },
+        SeenPadRacer {
+            racer: 2,
+            pads: BTreeSet::from([mars_pad]),
+        },
+    ];
+    let legal = [
+        Action::AssignSpy {
+            spy: agent,
+            city: moon_pad,
+        },
+        Action::AssignSpy {
+            spy: agent,
+            city: mars_pad,
+        },
+    ];
+    let pick = |g: &Game, legal: &[Action], cover: &[usize]| {
+        AdvancedAi::seen_pad_post(
+            g,
+            0,
+            agent,
+            Some(home),
+            &racers,
+            &BTreeSet::new(),
+            legal,
+            0,
+            cover,
+        )
+    };
+    let stock = Some((moon_pad, 1));
+    assert_eq!(
+        pick(&g, &legal, &[2, 1]),
+        stock,
+        "first Moon operative still matters"
+    );
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(moon_home);
+    assert_eq!(pick(&g, &legal, &[2, 1]), Some((mars_pad, 2)));
+    assert_eq!(pick(&g, &legal, &[]), stock, "coverage off");
+    assert_eq!(pick(&g, &legal[..1], &[2, 1]), stock, "no legal Mars pad");
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(mars_pad);
+    assert_eq!(pick(&g, &legal, &[2, 1]), stock, "leader covered");
+    Arc::make_mut(&mut g.host_inbound_spy_posts).remove(&mars_pad);
+    land(&mut g, 2, 4);
+    assert_eq!(
+        pick(&g, &legal, &[2, 1]),
+        stock,
+        "too late to stop the launch"
+    );
+}
+
+fn foundation_spy_fixture(
+    parented: bool,
+    sources_success: f64,
+) -> (Game, u32, u32, StrategicPlan, AdvancedAi) {
+    let (mut g, _, city, _) = board();
+    if parented {
+        Arc::make_mut(&mut g.host_visible_spaceport_foundations).insert(city);
+    }
+    let agent = spy(&mut g, city, false);
+    g.spies.get_mut(&agent).unwrap().level = 2;
+    g.spies.get_mut(&agent).unwrap().promotions = ["linguist", "quartermaster"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let centre = g.cities[&city].pos;
+    let campus = g.nbrs(centre)[0];
+    let facts = HostUnitFacts {
+        spy_missions: Some(
+            ["steal_tech_boost", "gain_sources"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        ),
+        spy_targets: Some(
+            [
+                ("gain_sources", centre, sources_success),
+                ("steal_tech_boost", campus, 0.90),
+            ]
+            .into_iter()
+            .map(|(name, pos, success)| {
+                (
+                    name.to_owned(),
+                    crate::game::HostSpyTarget {
+                        pos,
+                        success: Some(success),
+                        fail: Some(0.0),
+                    },
+                )
+            })
+            .collect(),
+        ),
+        ..Default::default()
+    };
+    Arc::make_mut(&mut g.host_unit_facts).insert(agent, facts);
+    let mut plan = religion_plan();
+    plan.strategy = GrandStrategy::Science;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_seen_pad_starts_the_denial();
+    ai.enable_spies_steal_the_lead();
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_space_denial_spies_from_rocketry();
+    (g, city, agent, plan, ai)
+}
+
+#[test]
+fn a_posted_science_spy_prepares_in_the_visible_prelaunch_window() {
+    let (mut g, city, agent, plan, mut ai) = foundation_spy_fixture(true, 1.0);
+    assert!(!g.cities[&city]
+        .districts
+        .contains_key(crate::name!("spaceport")));
+    ai.advanced_spies(&mut g, 0, &plan);
+    assert_eq!(g.spies[&agent].city, Some(city));
+    assert_eq!(mission(&g, agent).as_deref(), Some("gain_sources"));
+    assert_eq!(
+        g.players[0].counters.get("seen_foundation_preparation"),
+        Some(&1)
+    );
+}
+
+#[test]
+fn no_visible_parent_or_no_sure_quote_preserves_the_steal() {
+    for (parent, sure) in [(false, 1.0), (true, 0.95)] {
+        let (mut g, _, agent, plan, mut ai) = foundation_spy_fixture(parent, sure);
+        ai.advanced_spies(&mut g, 0, &plan);
+        assert_eq!(mission(&g, agent).as_deref(), Some("steal_tech_boost"));
+        assert!(!g.players[0]
+            .counters
+            .contains_key("seen_foundation_preparation"));
+    }
+}
+
+#[test]
+fn an_active_rocket_target_or_busy_spy_takes_no_foundation_preparation() {
+    let (mut g, city, agent, _, ai) = foundation_spy_fixture(true, 1.0);
+    let centre = g.cities[&city].pos;
+    let gain = Action::SpyMission {
+        spy: agent,
+        mission: "gain_sources".to_owned(),
+        target: centre,
+    };
+    let disrupt = Action::SpyMission {
+        spy: agent,
+        mission: "disrupt_rocketry".to_owned(),
+        target: centre,
+    };
+    assert!(ai
+        .visible_pad_foundation_preparation(&g, 0, agent, &[gain.clone(), disrupt])
+        .is_none());
+    g.spies.get_mut(&agent).unwrap().ready_turn = g.turn + 1;
+    assert!(ai
+        .visible_pad_foundation_preparation(&g, 0, agent, &[gain])
+        .is_none());
+}
+
+#[test]
+fn no_foundation_preparation_after_satellite_or_when_we_lead() {
+    let (mut g, city, agent, _, ai) = foundation_spy_fixture(true, 1.0);
+    let gain = Action::SpyMission {
+        spy: agent,
+        mission: "gain_sources".to_owned(),
+        target: g.cities[&city].pos,
+    };
+    land(&mut g, 1, 1);
+    assert!(ai
+        .visible_pad_foundation_preparation(&g, 0, agent, std::slice::from_ref(&gain))
+        .is_none());
+    g.players[1].science_projects.clear();
+    set_science(&mut g, 0, 400.0);
+    assert!(ai
+        .visible_pad_foundation_preparation(&g, 0, agent, &[gain])
+        .is_none());
+}

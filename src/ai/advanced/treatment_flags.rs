@@ -80,6 +80,16 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled
+        /// city within nine tiles of a stronger major's city starts its Walls
+        /// before the declaration. See
+        /// `advanced/border_cities_wall_against_the_stronger.rs`.
+        border_cities_wall_against_the_stronger => enable_border_cities_wall_against_the_stronger, disable_border_cities_wall_against_the_stronger;
+        /// Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile
+        /// bomber reaches, and the original capital at war with a major, keeps
+        /// one ground anti-air unit in range. See
+        /// `advanced/bombed_city_raises_its_anti_air.rs`.
+        bombed_city_raises_its_anti_air => enable_bombed_city_raises_its_anti_air, disable_bombed_city_raises_its_anti_air;
         /// Opt-in gene `assault-forecast-is-read`: a capture forecast and one
         /// journal line for every siege the train assesses; no decision
         /// changes. See `advanced/assault_forecast.rs`.
@@ -167,7 +177,26 @@ impl AdvancedAi {
         /// host once a turn for one unit at one plot, not once a frame; see
         /// `advanced/attack_goes_once_a_turn.rs`.
         attack_goes_once_a_turn => enable_attack_goes_once_a_turn, disable_attack_goes_once_a_turn;
+        /// Opt-in gene `stranded-scientist-frees-the-queue`: no activation
+        /// path is built or resumed for Margaret Mead (foreign Campus only) or,
+        /// outside the Culture lane, Mary Leakey; see
+        /// `BasicAi::stranded_scientist_frees_the_queue`.
+        base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `duel-capital-keeps-the-guard`; see
+        /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
+        duel_capital_keeps_the_guard => enable_duel_capital_keeps_the_guard, disable_duel_capital_keeps_the_guard;
+        /// Opt-in gene `duel-peace-takes-the-bargain-wonders`; see
+        /// `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+        duel_peace_takes_the_bargain_wonders => enable_duel_peace_takes_the_bargain_wonders, disable_duel_peace_takes_the_bargain_wonders;
+        /// Opt-in gene `capped-city-leans-on-production`; see
+        /// `advanced/capped_city_leans_on_production.rs`.
+        capped_city_leans_on_production => enable_capped_city_leans_on_production,
+            disable_capped_city_leans_on_production;
+        /// Opt-in gene `diplo-wonder-leans-on-production`; see
+        /// `advanced/diplo_wonder_leans_on_production.rs`.
+        diplo_wonder_leans_on_production => enable_diplo_wonder_leans_on_production,
+            disable_diplo_wonder_leans_on_production;
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
         culture_and_religion_build_the_statue => enable_culture_and_religion_build_the_statue,
@@ -265,6 +294,15 @@ impl AdvancedAi {
         /// `denial-charts-the-racer`: see
         /// `advanced/denial_charts_the_racer.rs`.
         denial_charts_the_racer => enable_denial_charts_the_racer, disable_denial_charts_the_racer;
+        /// `congress-seat-charts-the-rivals`: see
+        /// `advanced/congress_seat_charts_the_rivals.rs`.
+        congress_seat_charts_the_rivals => enable_congress_seat_charts_the_rivals, disable_congress_seat_charts_the_rivals;
+        /// `congress-cartography-outranks-the-plan`: see
+        /// `advanced/congress_cartography_outranks_the_plan.rs`.
+        congress_cartography_outranks_the_plan => enable_congress_cartography_outranks_the_plan, disable_congress_cartography_outranks_the_plan;
+        /// `congress-cartography-leads-the-beeline`: see
+        /// `advanced/congress_cartography_leads_the_beeline.rs`.
+        congress_cartography_leads_the_beeline => enable_congress_cartography_leads_the_beeline, disable_congress_cartography_leads_the_beeline;
         /// `domination-target-gets-its-breaker`: see
         /// `advanced/domination_target_gets_its_breaker.rs`.
         domination_target_gets_its_breaker => enable_domination_target_gets_its_breaker, disable_domination_target_gets_its_breaker;
@@ -375,6 +413,19 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the
+        /// Congress on Diplomatic Victory Points while its lane trails takes
+        /// the Diplomatic lane; see
+        /// `advanced/diplomatic_lead_takes_the_lane.rs`.
+        diplomatic_lead_takes_the_lane => enable_diplomatic_lead_takes_the_lane, disable_diplomatic_lead_takes_the_lane;
+        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
+        /// war keeps its offensive through a threatened city while our army
+        /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+        duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
+        /// Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization
+        /// Domination seat leaves Expansion for its lane once our army leads
+        /// by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.
+        duel_lead_hands_over_the_lane => enable_duel_lead_hands_over_the_lane, disable_duel_lead_hands_over_the_lane;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -484,6 +535,9 @@ impl AdvancedAi {
         /// `advanced/free_shot.rs`.
         free_shot_is_taken => enable_free_shot_is_taken, disable_free_shot_is_taken;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `idle-sea-scout-within-reach`; see
+        /// `advanced/idle_sea_scout_within_reach.rs`.
+        idle_sea_scout_within_reach => enable_idle_sea_scout_within_reach, disable_idle_sea_scout_within_reach;
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
         /// 30-turn peak, at 1.5 times what it has left. See
@@ -516,6 +570,9 @@ impl AdvancedAi {
         /// `advanced/hidden_goal_opens_the_tree.rs`.
         hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
+        /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
+        opening_builder_keeps_the_defender_gold => enable_opening_builder_keeps_the_defender_gold, disable_opening_builder_keeps_the_defender_gold;
         /// Opt-in gene `lane-once-taken-holds`; see
         /// `advanced/lane_once_taken_holds.rs`.
         lane_once_taken_holds => enable_lane_once_taken_holds, disable_lane_once_taken_holds;
@@ -579,6 +636,10 @@ impl AdvancedAi {
         /// deterrent against a near neighbour outgrowing our army only; see
         /// `advanced/near_rival_deterrence_holds_late_2.rs`.
         near_rival_deterrence_holds_late_2 => enable_near_rival_deterrence_holds_late_2, disable_near_rival_deterrence_holds_late_2;
+        /// Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour
+        /// outgrowing our army holds the economy's claims for the deterrent;
+        /// see `advanced/outgrown_army_holds_the_claims.rs`.
+        outgrown_army_holds_the_claims => enable_outgrown_army_holds_the_claims, disable_outgrown_army_holds_the_claims;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
@@ -722,11 +783,31 @@ impl AdvancedAi {
         /// further army tier and the bombers; see
         /// `advanced/rocketry_before_the_landing.rs`.
         rocketry_before_the_landing => enable_rocketry_before_the_landing, disable_rocketry_before_the_landing;
+        /// Opt-in gene `racer-chart-buys-the-passage`: while the racer chart
+        /// hunts an unseen Science racer, the passage gate's military hold is
+        /// waived; see `advanced/racer_chart_buys_the_passage.rs`.
+        racer_chart_buys_the_passage => enable_racer_chart_buys_the_passage, disable_racer_chart_buys_the_passage;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
         raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
+        /// Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps
+        /// its friends lets a racing rival's friendship lapse once our army
+        /// clears the lane's launcher edge against it; see
+        /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+        racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
+        /// Opt-in gene `plaza-keeps-the-campus-slot`: the Science Plaza
+        /// leaves a city's first Campus its slot and its tier buildings wait
+        /// for the Campus; see `advanced/plaza_keeps_the_campus_slot.rs`.
+        plaza_keeps_the_campus_slot => enable_plaza_keeps_the_campus_slot, disable_plaza_keeps_the_campus_slot;
+        /// Opt-in gene `racer-seat-claims-the-competition`; see
+        /// `advanced/diplo_competition_claim.rs`.
+        racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
+        /// trails a rival, the Statue of Liberty goes back to the head of a city
+        /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
+        statue_outranks_the_lost_race => enable_statue_outranks_the_lost_race, disable_statue_outranks_the_lost_race;
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
         /// by value x P / expected turns; implies the reading. See
@@ -903,7 +984,34 @@ impl AdvancedAi {
         /// Market or Harbor's Lighthouse takes its queue back after the
         /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
+        /// Opt-in gene `space-city-leans-on-production`: a city building a
+        /// Spaceport or a launch asks the host for a Production focus; see
+        /// `advanced/space_city_leans_on_production.rs`.
+        space_city_leans_on_production => enable_space_city_leans_on_production, disable_space_city_leans_on_production;
+        /// Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is
+        /// placed toward the city-state whose next paying step is nearest;
+        /// see `advanced/saved_envoys_work_the_takeover.rs`.
+        saved_envoys_work_the_takeover => enable_saved_envoys_work_the_takeover, disable_saved_envoys_work_the_takeover;
+        /// Opt-in gene `stacked-great-people-step-apart`; see
+        /// `advanced/stacked_great_people_step_apart.rs`.
+        stacked_great_people_step_apart => enable_stacked_great_people_step_apart, disable_stacked_great_people_step_apart;
+        /// `statue-road-takes-celestial-navigation`: see
+        /// `advanced/statue_road_takes_celestial_navigation.rs`.
+        statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
+        /// Opt-in gene `stranded-scientist-passes-the-claim`; see
+        /// `advanced/stranded_scientist_passes_the_claim.rs`.
+        stranded_scientist_passes_the_claim => enable_stranded_scientist_passes_the_claim, disable_stranded_scientist_passes_the_claim;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `unbreachable-capital-yields-the-front`; see
+        /// `advanced/unbreachable_capital_yields_the_front.rs`.
+        unbreachable_capital_yields_the_front => enable_unbreachable_capital_yields_the_front, disable_unbreachable_capital_yields_the_front;
+        /// Opt-in gene `war-front-walls-climb-the-tiers`; see
+        /// `advanced/war_front_walls_climb.rs`.
+        war_front_walls_climb_the_tiers => enable_war_front_walls_climb_the_tiers, disable_war_front_walls_climb_the_tiers;
+        /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
+        /// the culture slot claim and the denial Spy claim take only cities
+        /// away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`.
+        war_hold_keeps_the_front_queues => enable_war_hold_keeps_the_front_queues, disable_war_hold_keeps_the_front_queues;
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
         theology_fights_count_the_host_edge => enable_theology_fights_count_the_host_edge, disable_theology_fights_count_the_host_edge;
@@ -5959,6 +6067,19 @@ impl AdvancedAi {
     pub fn disable_retainers_garrison_the_short_cities(&mut self) {
         self.retainers_garrison_the_short_cities = false;
         self.base.disable_retainers_garrison_the_short_cities();
+    }
+
+    /// Opt-in gene `retainers-prices-the-coming-garrisons`; see
+    /// `BasicAi::retainers_coming_garrison_bonus`.
+    pub fn enable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = true;
+        self.base.enable_retainers_prices_the_coming_garrisons();
+    }
+
+    /// The twin of `enable_retainers_prices_the_coming_garrisons`.
+    pub fn disable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = false;
+        self.base.disable_retainers_prices_the_coming_garrisons();
     }
 
     /// Turn on `culture-keeps-every-border-open-2`. See

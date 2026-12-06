@@ -131,7 +131,7 @@ impl Game {
             faith: 0.90,
         };
         weights.food += player.citizen_food_bias;
-        let mut focus = "balanced".to_string();
+        let mut focus = std::borrow::Cow::Borrowed("balanced");
 
         // Existing districts make cities lean into their established role.
         // This is intentionally based on the district's actual ruleset yields
@@ -160,7 +160,7 @@ impl Game {
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(b.1)))
         {
             if amount > 0.0 {
-                focus = name.to_string();
+                focus = std::borrow::Cow::Borrowed(name);
             }
         }
 
@@ -169,7 +169,7 @@ impl Game {
         if let Some(item) = city.queue.first() {
             match item {
                 Item::Unit { unit } if unit == "settler" => {
-                    focus = "expansion".to_string();
+                    focus = std::borrow::Cow::Borrowed("expansion");
                     // A population-consuming Settler gets an exact food budget
                     // below. Provision Settlers do not shrink their city and
                     // retain the ordinary growth appetite.
@@ -179,21 +179,21 @@ impl Game {
                     weights.production += 1.15;
                 }
                 Item::Unit { unit } | Item::Formation { unit, .. } => {
-                    focus = if self.rules.units[unit].class == "military" {
-                        "military".to_string()
+                    let is_military = self.rules.units[unit].class == "military";
+                    focus = std::borrow::Cow::Borrowed(if is_military {
+                        "military"
                     } else {
-                        "development".to_string()
-                    };
-                    weights.production += if focus == "military" { 1.35 } else { 0.85 };
+                        "development"
+                    });
+                    weights.production += if is_military { 1.35 } else { 0.85 };
                 }
                 Item::Building { building } => {
                     let spec = &self.rules.buildings[building];
-                    focus = if spec.wonder {
+                    focus = std::borrow::Cow::Borrowed(if spec.wonder {
                         "wonder"
                     } else {
                         "infrastructure"
-                    }
-                    .to_string();
+                    });
                     weights.production += if spec.wonder { 1.75 } else { 0.80 };
                     weights.food += spec.yields.food * 0.10;
                     weights.gold += spec.yields.gold * 0.15;
@@ -202,7 +202,7 @@ impl Game {
                     weights.faith += spec.yields.faith * 0.22;
                 }
                 Item::District { district, pos } => {
-                    focus = district.replace('_', " ");
+                    focus = std::borrow::Cow::Owned(district.replace('_', " "));
                     weights.production += 1.00;
                     let dy = self.district_yields(district, *pos);
                     weights.gold += dy.gold * 0.16;
@@ -212,7 +212,7 @@ impl Game {
                 }
                 Item::Wonder { wonder, .. } => {
                     let spec = &self.rules.wonders[wonder];
-                    focus = "wonder".to_string();
+                    focus = std::borrow::Cow::Borrowed("wonder");
                     weights.production += 1.75;
                     weights.gold += spec.yields.gold * 0.15;
                     weights.science += spec.yields.science * 0.22;
@@ -220,16 +220,16 @@ impl Game {
                     weights.faith += spec.yields.faith * 0.22;
                 }
                 Item::Repair { .. } => {
-                    focus = "repair".to_string();
+                    focus = std::borrow::Cow::Borrowed("repair");
                     weights.production += 1.25;
                 }
                 Item::Project { .. } => {
-                    focus = "space race".to_string();
+                    focus = std::borrow::Cow::Borrowed("space race");
                     weights.production += 1.75;
                     weights.science += 0.60;
                 }
                 Item::Product { product } => {
-                    focus = format!("{product} product");
+                    focus = std::borrow::Cow::Owned(format!("{product} product"));
                     weights.production += 1.25;
                     weights.gold += 0.40;
                     weights.culture += 0.25;
@@ -291,7 +291,7 @@ impl Game {
         if at_war {
             weights.production += 1.00;
             if city.queue.is_empty() {
-                focus = "wartime".to_string();
+                focus = std::borrow::Cow::Borrowed("wartime");
             }
         }
 
@@ -318,7 +318,7 @@ impl Game {
                 // Double down on whatever this city already earns most of,
                 // reusing the specialty vector measured above rather than
                 // guessing a second time.
-                CityRole::Specialist => match focus.as_str() {
+                CityRole::Specialist => match focus.as_ref() {
                     "production" => weights.production += 0.55,
                     "commerce" => weights.gold += 0.55,
                     "science" => weights.science += 0.55,
@@ -329,7 +329,7 @@ impl Game {
                 CityRole::Bastion => {
                     weights.production += 0.90;
                     if city.queue.is_empty() {
-                        focus = "besieged".to_string();
+                        focus = std::borrow::Cow::Borrowed("besieged");
                     }
                 }
             }
@@ -347,8 +347,8 @@ impl Game {
                 weights.food *= 0.70;
                 growth_ceiling = 0.0;
             }
-            if directive.role != CityRole::Balanced && focus == "balanced" {
-                focus = directive.role.as_str().to_string();
+            if directive.role != CityRole::Balanced && focus.as_ref() == "balanced" {
+                focus = std::borrow::Cow::Borrowed(directive.role.as_str());
             }
         }
 
@@ -381,7 +381,7 @@ impl Game {
         }
         let food_target = 2.0 * city.pop as f64 + growth_surplus.min(growth_ceiling);
         CitizenStrategy {
-            focus,
+            focus: focus.into_owned(),
             weights,
             food_target,
         }
@@ -401,64 +401,64 @@ impl Game {
     /// buildings improve every citizen in that district, and every worship
     /// building adds the standard +1 Faith specialist bonus.
     pub(in crate::game) fn city_specialist_jobs(&self, city: &City) -> Vec<(String, Yields)> {
-        let mut districts = std::collections::BTreeMap::<String, Yields>::new();
+        if city.districts.is_empty() || city.buildings.is_empty() {
+            return Vec::new();
+        }
+        let encampment = crate::name!("encampment");
+        let mut districts = Vec::<(Name, Yields)>::new();
         for (district, position) in &city.districts {
             if self.map.tiles[position].pillaged
-                || (self.district_is_family(district, crate::name!("encampment"))
-                    && city.encampment_pillaged)
+                || (city.encampment_pillaged && self.district_is_family(district, encampment))
             {
                 continue;
             }
-            let family = self.district_family(*district).to_string();
+            let family = self.district_family(*district);
             let base = self
                 .rules
                 .districts
-                .get(&family)
-                .or_else(|| self.rules.districts.get(district.as_str()))
+                .get_interned(family)
+                .or_else(|| self.rules.districts.get_interned(*district))
                 .map(|spec| spec.citizen_yields)
                 .unwrap_or_default();
-            if base != Yields::default() {
-                districts.entry(family).or_insert(base);
+            if base != Yields::default()
+                && !districts.iter().any(|(existing, _)| *existing == family)
+            {
+                districts.push((family, base));
             }
         }
+        if districts.is_empty() {
+            return Vec::new();
+        }
+        // Preserve the lexical ordering of the old BTreeMap<String, Yields>.
+        districts.sort_by_key_shared(|(family, _)| *family);
+
+        let citizen_food = crate::name!("citizen_food");
+        let citizen_production = crate::name!("citizen_production");
+        let citizen_gold = crate::name!("citizen_gold");
+        let citizen_science = crate::name!("citizen_science");
+        let citizen_culture = crate::name!("citizen_culture");
 
         let mut jobs = Vec::new();
         for (family, mut yields) in districts {
             let mut slots = 0;
             for building_name in &city.buildings {
-                if city.pillaged_buildings.contains(building_name)
-                    || (city.encampment_pillaged
-                        && self.rules.buildings[building_name]
-                            .district
-                            .is_some_and(|district| self.district_family(district) == "encampment"))
-                {
-                    continue;
-                }
                 let building = &self.rules.buildings[building_name];
-                if building
-                    .district
-                    .is_none_or(|district| self.district_family(district) != family)
+                let Some(building_district) = building.district else {
+                    continue;
+                };
+                let building_family = self.district_family(building_district);
+                if building_family != family
+                    || city.pillaged_buildings.contains(building_name)
+                    || (city.encampment_pillaged && building_family == encampment)
                 {
                     continue;
                 }
                 slots += building.citizen_slots.max(0) as usize;
-                yields.food += building.effects.get("citizen_food").copied().unwrap_or(0.0);
-                yields.production += building
-                    .effects
-                    .get("citizen_production")
-                    .copied()
-                    .unwrap_or(0.0);
-                yields.gold += building.effects.get("citizen_gold").copied().unwrap_or(0.0);
-                yields.science += building
-                    .effects
-                    .get("citizen_science")
-                    .copied()
-                    .unwrap_or(0.0);
-                yields.culture += building
-                    .effects
-                    .get("citizen_culture")
-                    .copied()
-                    .unwrap_or(0.0);
+                yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
+                yields.production += building.effects.get_name(citizen_production).unwrap_or(0.0);
+                yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
+                yields.science += building.effects.get_name(citizen_science).unwrap_or(0.0);
+                yields.culture += building.effects.get_name(citizen_culture).unwrap_or(0.0);
                 yields.faith += building
                     .effects
                     .get("citizen_faith")
@@ -468,7 +468,10 @@ impl Game {
                     yields.faith += 1.0;
                 }
             }
-            jobs.extend((0..slots).map(|_| (family.clone(), yields)));
+            if slots > 0 {
+                let label = family.to_string();
+                jobs.extend((0..slots).map(|_| (label.clone(), yields)));
+            }
         }
         jobs
     }
@@ -595,7 +598,7 @@ impl Game {
                 {
                     return None;
                 }
-                if tile.improvement.as_deref().is_some_and(|improvement| {
+                if tile.improvement.is_some_and(|improvement| {
                     self.rules.improvements[improvement]
                         .effects
                         .get("unworkable")
@@ -734,6 +737,7 @@ impl Game {
         // Meet nutrition through the smallest strategic-value sacrifice per
         // useful food. The loop is bounded by the candidate count because
         // every accepted swap strictly raises collected food.
+        let mut nutrition_swapped = false;
         for _ in 0..cands.len() {
             if food + 1e-9 >= strategy.food_target {
                 break;
@@ -774,49 +778,56 @@ impl Game {
                     selected[out] = false;
                     selected[inside] = true;
                     food += cands[inside].yields.food - cands[out].yields.food;
+                    nutrition_swapped = true;
                 }
                 None => break,
             }
         }
 
-        // One-swap local optimum under the nutrition constraint.
-        for _ in 0..cands.len() {
-            let mut best: Option<(f64, &CitizenJobKey, &CitizenJobKey, usize, usize)> = None;
-            for (out, a) in cands
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| selected[*i] && !is_locked(*i))
-            {
-                for (inside, b) in cands.iter().enumerate().filter(|(i, _)| !selected[*i]) {
-                    if b.fallback_tier > a.fallback_tier {
-                        continue;
-                    }
-                    let value_gain = b.value - a.value;
-                    let next_food = food + b.yields.food - a.yields.food;
-                    if value_gain <= 1e-9 || next_food + 1e-9 < strategy.food_target {
-                        continue;
-                    }
-                    let candidate = (value_gain, &a.key, &b.key, out, inside);
-                    if best
-                        .as_ref()
-                        .map(|old| {
-                            candidate.0 > old.0 + 1e-9
-                                || ((candidate.0 - old.0).abs() < 1e-9
-                                    && (candidate.1, candidate.2) < (old.1, old.2))
-                        })
-                        .unwrap_or(true)
-                    {
-                        best = Some(candidate);
+        // One-swap local optimum under the nutrition constraint. When nothing
+        // is hand-locked and no nutrition swap ran, `selected` is the exact
+        // prefix of `cands` sorted by `(fallback_tier ASC, value DESC)`, so no
+        // swap with `b.fallback_tier <= a.fallback_tier` can have positive
+        // `value_gain`.
+        if nutrition_swapped || !locked.is_empty() {
+            for _ in 0..cands.len() {
+                let mut best: Option<(f64, &CitizenJobKey, &CitizenJobKey, usize, usize)> = None;
+                for (out, a) in cands
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| selected[*i] && !is_locked(*i))
+                {
+                    for (inside, b) in cands.iter().enumerate().filter(|(i, _)| !selected[*i]) {
+                        if b.fallback_tier > a.fallback_tier {
+                            continue;
+                        }
+                        let value_gain = b.value - a.value;
+                        let next_food = food + b.yields.food - a.yields.food;
+                        if value_gain <= 1e-9 || next_food + 1e-9 < strategy.food_target {
+                            continue;
+                        }
+                        let candidate = (value_gain, &a.key, &b.key, out, inside);
+                        if best
+                            .as_ref()
+                            .map(|old| {
+                                candidate.0 > old.0 + 1e-9
+                                    || ((candidate.0 - old.0).abs() < 1e-9
+                                        && (candidate.1, candidate.2) < (old.1, old.2))
+                            })
+                            .unwrap_or(true)
+                        {
+                            best = Some(candidate);
+                        }
                     }
                 }
-            }
-            match best {
-                Some((_, _, _, out, inside)) => {
-                    selected[out] = false;
-                    selected[inside] = true;
-                    food += cands[inside].yields.food - cands[out].yields.food;
+                match best {
+                    Some((_, _, _, out, inside)) => {
+                        selected[out] = false;
+                        selected[inside] = true;
+                        food += cands[inside].yields.food - cands[out].yields.food;
+                    }
+                    None => break,
                 }
-                None => break,
             }
         }
 

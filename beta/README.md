@@ -21,7 +21,7 @@ civvis.ai/charts/civvis-performance   CIVVIS Performance: the fastest game on vi
 civvis.ai/charts/unreviewed-gen-ai-charts     Unreviewed Gen AI Charts: the charts an agent added to the other pages on its own, each under the page it came from
 civvis.ai/charts/project-chronology           Project Chronology, the last under Charts/: the project's milestones along a timeline, by category
 civvis.ai/tournaments                 Tournaments: series of verification games, running, scheduled and finished
-civvis.ai/battle-civvis-ai-in-civ-6    Battle CIVVIS AI in Civ 6: THE setup steps for playing the agents in your own Civ 6, Windows / Mac / Linux, three steps each
+civvis.ai/battle-civvis-ai-in-civ-6    Battle CIVVIS AI in Civ 6: THE setup steps for playing the agents in your own Civ 6, Windows / Mac, three steps each
 civvis.ai/download                    its native-binaries page, from the latest GitHub release
 civvis.ai/test                        the HEAD lane — latest main, republished automatically
 civvis.ai/test/home                   head's landing page
@@ -209,7 +209,7 @@ to be movable.
 | `beta/random.html` | `civvis.ai/charts/unreviewed-gen-ai-charts` (and `/test/charts/unreviewed-gen-ai-charts`) — Unreviewed Gen AI Charts, the sixth page under Charts/, and the last until Project Chronology was put after it on 2026-11-28 (operator 2026-11-26: "please add another chart to the end of charts/ called random ai charts. please move all the ai generated charts that i havent approved of or we have discussed to here"). The charts an agent added to the other pages of Charts/ on its own, beside or beyond what the operator asked for, each under the name of the page it came from, in the order of Charts/: from Civ Analytics, Victory aimed for (its decision stays in that page's timeline, with a link here); from Win Analytics, each victory's timing and the figures; from ELO Rankings, the Firaxis levels' Elo by level; from CIVVIS Performance, where the steps are, the games by how long they took, and game time batch by batch. A chart moved with its markup, its rules (each page's held to its own group by the group's class, `.rnd-civs` and so on, so two pages' rules for one class cannot meet) and its script, unchanged, and reads what it read there: the page carries the slots of the pages its charts came from (`civ-data`, `research-data`, `elo-data`, `performance-data`), and `publish.sh` fills them with the same scripts. A group whose record did not arrive stays folded away. A chart the operator asks for goes back to its page, or to the page he names; a chart he discusses is his and goes back too. Tests: `beta/random_page_test.py`. |
 | `beta/chronology.html` | `civvis.ai/charts/project-chronology` (and `/test/charts/project-chronology`) — Project Chronology, the seventh and last page under Charts/ (operator 2026-11-28: "add a project chronology to charts/ at the end for now. post the important milestones along a timeline. show the progress we've made. ai capability, simulator performance, new features, other"). A row of figures, each a reading now over the reading it is set against; one row of switches (a category, and the order of the list); a timeline with a row for each category and a dot for each milestone, the few major ones named on it; and under it every milestone in words, a month a heading, each with its day, its category, a sentence or two and where to check it. A dot opens its line of the list. Three hues and the page's grey: no four hues stay apart for every common colour-vision type, so Other wears the grey, and no colour stands alone (rows, chips and figures are named in words). |
 | `beta/chronology_page.py` | That page's record. `publish.sh` runs it and writes the result into the page's `chronology-data` slot from the lane's own `data/chronology.json`, the list of milestones somebody keeps by hand: the day, the category, the title, the detail and the sources of each, with `major` and a short `label` on the few the timeline names. It holds every line to its shape and words each source (a pull request, a commit, a release and a file open on GitHub, a video on YouTube; a game on the ledger is printed as its tag). Nothing is read off the ledger at publish. `beta/chronology_page_test.py` holds the file to the same shape and checks the milestones that restate a file of this repository against that file. To add a milestone, add a line to `data/chronology.json`. |
-| `beta/battle.html` | `civvis.ai/battle-civvis-ai-in-civ-6` (and `/test/battle-civvis-ai-in-civ-6`) — Battle CIVVIS AI in Civ 6, the setup steps for a Hot Seat game against the CIVVIS AI agents in your own Civilization VI (operator 2026-12-03: "the online page should have instruction on how to help setup visually. at top, Windows, Mac, Linux. each has 3 instructions - whatever steam game to buy in col 1, civvis download, mod in steam in col 3. this will be our canonical setup instructions. github readme should reference the website version for setup"). Tabs for the three systems (the visitor's own picked when it opens, or `#windows`, `#mac`, `#linux`), three numbered columns under each (Civ VI and Gathering Storm on Steam; the CIVVIS download from the `hotseat` release; the CIVVIS mod, whose Steam Workshop button says "coming soon" until an item is published, see `docs/CIV6_WORKSHOP.md`), then the game itself: Play, and the quick game that follows without another press (the window's own words, held to `tools/civvis_play_app.py` by the test; the player's own setup keeps Confirm Settings and Start Game). The README links here and keeps no steps of its own: a change to how a player sets up is made on this page. Every page's site list links it (the battle red rule reads its address), and so does the simulator's `#civ6betalink`. Nothing is filled in. Held by `beta/battle_page_test.py`. |
+| `beta/battle.html` | `civvis.ai/battle-civvis-ai-in-civ-6` (and `/test/battle-civvis-ai-in-civ-6`) — Battle CIVVIS AI in Civ 6, the setup steps for a Hot Seat game against the CIVVIS AI agents in your own Civilization VI (operator 2026-12-03: "the online page should have instruction on how to help setup visually. at top, Windows, Mac, Linux. each has 3 instructions - whatever steam game to buy in col 1, civvis download, mod in steam in col 3. this will be our canonical setup instructions. github readme should reference the website version for setup"). Operator 2026-12-05: Mac and Windows only, no Linux, the bare minimum steps. Tabs for the two systems (the visitor's own picked when it opens, or `#windows`, `#mac`), three numbered columns under each (Civ VI and Gathering Storm on Steam; the CIVVIS download from the `hotseat` release; Play, with the quick game that follows without another press, the download adding the mod itself), then what to do when it doesn't go like that (the window's own words, held to `tools/civvis_play_app.py` by the test; the player's own setup keeps Confirm Settings and Start Game). The README links here and keeps no steps of its own: a change to how a player sets up is made on this page. Every page's site list links it (the battle red rule reads its address), and so does the simulator's `#civ6betalink`. Nothing is filled in. Held by `beta/battle_page_test.py`. |
 | `beta/insights_page.py` | The record of AI Insights' chart, on Unreviewed Gen AI Charts since 2026-12-04 (operator: "move ai inishgt chart into unreviewed gen ai charts. scra the title and notes"): `publish.sh` runs it and writes the result into that page's `insights-data` slot, and into AI Insights' own in a lane pinned to a revision from before, which still has `beta/insights.html` at `/charts/ai-insights`; main has no such page, and its lane answers 404 there. Under `speed`, the games against Civilization VI's AI at Lv 5, 6, 7 and 8 (`LEVELS`, the switch's order): each level's every counted game, CIVVIS's wins among them, its days, the count on each turn per victory type, and `median`, the turn half of them were over by. The games are Win Analytics' own, counted by its functions (`research_page.level_groups`, `research_page.window`) off `results.jsonl` on the ledger branch, so the two pages draw the same games. |
 | `beta/interpretability.html` | `civvis.ai/charts/civ-ai-interpretability` (and `/test/charts/civ-ai-interpretability`; `/interpretability` until 2026-11-23, `/charts/ai-interpretability` until it was named Civ AI Interpretability on 2026-11-24, operator: "please change AI interpretability to "Civ AI Interpretability"") — Civ AI Interpretability, the first page under Charts/ and the one Charts/ opens, again since 2026-12-04, when AI Insights, put over it on 2026-11-24, left the list; it was the first earlier that day too (operator: "move ai interpretablity to the top of the charts/ then civ analytics, win analytics. elo rankings.. civvis performanc"; it was the last from 2026-11-22, operator: "Add a new chart to the bottom of Charts/ called AI Interpretablity"), listed under Charts/ on its six pages and on no other. How a CIVVIS AI agent decides, read from both ends. Top down: the steps of one turn as a strip of squares in source order, sorted into five kinds by what a step's name says it does (read the board and plan, research and govern, spend, fill the city queues, order the units); then the plan through a game, as the seats of the newest finished tournament batch wrote it down: the share of seats in each posture per span of turns, the bottleneck they name for their victory, what each kind of seat aims for against what it wins by, and the middle seat's cities, science, culture and military at every 25th turn. One control picks the kind of seat (every seat, its own choice, or one of the six victories) for all of them. Bottom up: every screenable gene as a dot, by its on-less-off win rate and how sure the estimate is that it helps, with the eight best and the eight worst as tables. |
 | `beta/interpretability_page.py` | That page's record. `publish.sh` runs it and writes the result into the page's `interpretability-data` slot (from the lane's own commit). The turn's steps come from `tools/codemap.py`'s reading of `take_turn_inner`, each sorted by its name (`KINDS`), with the size of the shipping Rust under `src/ai`; the genes from `GENE_HEURISTIC_RANKING.md`; the plans from the snapshot `data/interpretability/self_play_plans.json`, which `interpretability_page.py --self-play <state dir>/batches data/interpretability/self_play_plans.json` rebuilds from the newest finished gene-screen batch's rows on the machine that plays them (each seat's `victory_portfolio.trace`, `player_target`, `trajectory` and result). The postures are counted twice: by turn, `SPAN` turns a column, and by how far through its game each turn is (`through`, `THROUGH` parts of every game, each seat one in every part it played through: operator 2026-11-27, "produce another the plan through a game chart where the x axis is % through the game"); a snapshot without the second is rebuilt, not read. What it cannot read costs the page that section, never the publish. |
@@ -232,6 +232,12 @@ to be movable.
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
+| `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers and the first 32 turns of 8 worlds, and for the world each of the simulator's other pages opens on, so a first visit draws one (and plays the stock one) while the engine downloads. `publish.sh` runs it; `CIVVIS_OPENINGS` and `CIVVIS_OPENING_TURNS` size the bank (`CIVVIS_OPENING_TURNS=0` records no turns). |
+| `beta/bake_openings_test.py` | Holds the recorded turns' form: every difference the bake writes is read back by the reader `shim.js` carries, and a recording is refused unless two engines play it alike. Holds the other pages' worlds to the requests `shim.js` posts for them. Needs node; no browser, no network. |
+| `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
+| `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
+| `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
+| `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
 
 Nothing under `web/` is edited to suit the web build, and none of `src/wasm.rs`
 compiles for a native target. The whole footprint on the desktop program is two
@@ -284,6 +290,206 @@ same order, so the world it builds is the one on screen, and the next turn is
 its own. So a first visit after each publish shows one of that build's 8
 worlds; once the engine is in the browser's cache, which a returning visit
 loads in well under a second anyway, every world is new again.
+
+**What a start waits for, and in what order.** The engine is four fifths of
+a first visit's bytes and the first frame needs none of it, so the rest is
+sent first and nothing on the way waits for something it does not need.
+Each of these was a mistake until 2026-12-05 (operator: "civvis appears to
+stall a bit on slow internet loading the simulation ... clock sometimes runs
+to 2s before the sim starts"):
+
+- **The engine is sent last, and asked for once.** `worker.js` asks for it
+  at low priority. The page used to ask for it too, with a preload at the
+  top of its head, at high priority: the same as the scripts and the opening
+  the first frame needs, and ahead of them, so a server that honours
+  priorities sent it with them or before them. Through a 3 Mbit/s line over
+  HTTP/2 (`beta/slow_line.py`), with the page itself in hand, the world was
+  on screen 10.7 to 11.3 s after it at high priority, once the whole engine
+  was down, and 2.6 to 2.7 s after it at low, three runs of each; over
+  HTTP/3, which shares a line between equals instead of queueing them, 2.7
+  to 3.2 s against 2.6. The engine arrived at 11 s either way, the line
+  being one line. The preload itself is gone now: a browser holds a
+  low-priority request back until the head's scripts are in, by which time
+  the shim has started the engine's thread and that has asked, so with it
+  and without it the world was drawn at 2.5 to 2.6 s and the engine answered
+  at 11.1 to 11.2 s (three first visits of each through the same line), and
+  it asked for the whole engine on every visit, the ones that no longer need
+  it included. A revision from before that keeps the preload it was
+  published with, at low priority.
+- **The engine's thread starts with the shim.** A browser asks for a
+  worker's script at its lowest priority, so `worker.js` arrived after the
+  engine it exists to compile: the engine was compiled only once all of it
+  was down, and the page heard nothing of the download until it was over.
+  `cache_bust.py` writes `worker.js` into the published `shim.js`
+  (`WORKER_SOURCE`), the shim starts its workers from that copy, and the
+  engine is compiled as it streams in. `verify.py` holds the copy to the
+  file beside it; `worker.js` is still published, for a shim from before
+  there was a copy.
+- **The shim is the first thing the server sends.** The page's head names
+  the viewer's scripts in preload links, and Cloudflare reads those links and
+  sends them to a browser ahead of the page itself (Early Hints), so the
+  scripts are asked for 0.2 s before the page's first byte. The shim had only
+  its tag, so it was asked for when the page arrived, after all thirteen, and
+  a server sends equals in the order they were asked for: 34 KB of shim came
+  in behind 470 KB of scripts. Through the 3 Mbit/s line, three first visits
+  (2026-12-06), it was asked for at 0.33 to 0.42 s and in at 1.75 to 1.78 s,
+  and only then were the baked world's file and the engine asked for at all;
+  the world was drawn at 2.7 to 3.3 s. `publish.sh` now names the shim in a
+  preload link of its own, first in the head, `cache_bust.py` gives it the
+  tag's address so it is one request, and `verify.py` refuses a page whose
+  first preload is anything else.
+- **The first frame's icons are asked for ahead of the engine.** The unit
+  flags, flag plates, yield signs and wall shields are four sheets, 137 KB,
+  made in a script, which a browser asks for at low priority: the engine's.
+  A server was free to send 3.3 MB of engine before them, and the first
+  world stood in its stand-in signs meanwhile. `web/assets/app.js` asks for
+  the four at high priority. Three first visits of each through the same
+  line, alternating: in by 2.3 to 2.9 s where they had come at 2.9 to 7.7 s,
+  the world and its first move no later.
+- **The browser keeps the compiled engine.** It does so only for a module
+  compiled from the network's own response. `worker.js` counts the
+  download's bytes on a second reading of that response (`clone()`); from
+  2026-11-27 it had counted them on a stream of its own in between, so every
+  visit compiled all 15 MB again. `engine_download_test.py` holds the
+  compiler to the response.
+- **A returning visit downloads what changed in the engine, not the
+  engine.** The engine changes with nearly every build and its address
+  changes with it, so a browser that held one build's engine downloaded the
+  next build's whole: 3.3 MB for a file that is the one it holds with a few
+  functions changed and the numbers of the rest moved along.
+  `engine_delta.mjs` writes, at publish, what turns each engine the site has
+  lately served into the lane's own (`assets/engine-deltas/`, 205 to 290 KB
+  gzipped between engines of the site hours apart, measured 2026-12-05), and
+  the table of them into `shim.js` (`ENGINE_DELTAS`). The shim knows which
+  engine the browser holds (`civvis-engine-seen`, the address noted when one
+  last arrived whole) and tells the engine's thread before its first
+  request; `worker.js` reads that engine out of the browser's cache (never
+  the network), fetches the difference, applies it, and runs the result only
+  if its SHA-256 is the one in this build's engine address. In Chrome on the
+  machine these were measured on: 9 ms to read the old engine back, 17 ms to
+  apply, 10 ms to check. Anything short of that (the old engine gone from
+  the cache, the difference not there, a result that is not this build's)
+  and the whole engine is downloaded as before. The world is drawn from a
+  baked opening meanwhile, as on a first visit. Afterwards the whole engine
+  is fetched once the page is idle, at the browser's lowest priority, so the
+  visit after finds it in the cache with its compiled code; until it has,
+  a visit patches again from files it already has. The publisher learns the
+  older engines from the site alone: a difference carries the bytes of the
+  old engine it does not use, so the live engine and a difference give the
+  old engine back, and each build takes its differences from the last eight
+  engines of each lane, within 4 MB. `engine_delta_test.py` holds the format
+  and the carrying from build to build; `engine_download_test.py` the
+  browser's half; `verify.py` that the table, the files and the index agree.
+- **A download that had to be retried is kept.** A second try for the engine
+  went round the browser's cache both ways (`no-store`), so what it brought
+  back was not in the cache, while the shim noted the engine as held the
+  moment it answered: the next visit drew no baked opening and downloaded
+  the whole engine again behind a curtain. A second try now replaces the
+  cache's copy (`reload`), and the engine is noted as held when `worker.js`
+  says the whole of it arrived by its address.
+- **No answer waits for `build.json`.** It is the one file of the page that
+  is never kept, so it is a round trip on every visit, and every engine
+  answer used to wait for it, the first frame's among them. The shim now
+  attaches the build's size and hour to the answers made after the manifest
+  has arrived, and the build marker fills in then.
+- **A first visit's first turns play while the engine is on its way.** The
+  baked world was a still picture for as long as the engine took: about 9 s
+  of a 3 Mbit/s line with nothing moving. A watched world's turns are fixed
+  by the build and the seed just as its opening is (the same frames, byte
+  for byte, whatever else the page asks in between; the bake plays each
+  world on two engines and refuses a build where they differ), so
+  `bake_openings.mjs` also records the first 32 answers of the watching loop
+  for each baked seed (`assets/openings/<seed>.turns.json.gz`, about 140 to
+  155 KB: the first frame whole, each one after as what changed), and the
+  shim hands them to the page as its loop asks, paced by the engine's own
+  download so the last is shown about as the engine comes level with it
+  (`playedAhead`: 50 to 600 ms a turn; a turn every 0.4 s through a
+  download of 9 s). The engine is still asked every request in the same
+  order. When it arrives it plays those turns again, which takes it about a
+  second, and the first request it answers before the recording does is
+  where it takes over, at its own pace. Its answers for the turns already
+  shown are compared with them (`window.__civvisBeta.played`), by turn and
+  frame number on a visit and whole with `?played=check`, which is how
+  `verify.py` holds every published recording to its engine: it makes a
+  first visit with the engine held back and fails the build if a shown turn
+  is not the turn the engine then plays. A pause, a new game, anything the
+  recording did not see, ends it and the engine's answer is waited for as
+  before. A browser taking a difference is level in under a second and
+  fetches no recording unless the difference fails. `bake_openings_test.py`
+  holds the form to the shim's own reader, cut out of `shim.js` between its
+  markers; `shim_test.py` the hand-over.
+- **The simulator's other pages draw their world ahead of the engine too.**
+  `/debugger`, `/doctor-strange`, `/edge-of-tomorrow`, `/moneyball`,
+  `/three-fronts` and `/at-worlds-end` open on worlds of their own, made by
+  one `/new` request the shim posts before anything else, and every other
+  request waited for its answer: a curtain for as long as the engine took,
+  11.3 s for Doctor Strange through 3 Mbit/s. The world such a request
+  makes is as fixed by the build and the seed as the stock one, so
+  `bake_openings.mjs` reads each page's request out of the lane's own
+  `shim.js` (`modeWorld`, between its markers), asks the engine for it, and
+  bakes one world a request (about 100 KB for a played page, whose seat sees
+  little of the map at turn 1; `OPENING_BANK.modes`). A page whose link
+  names nothing of its own posts exactly that request, draws the baked
+  world, and sends its other requests on without waiting: the engine hears
+  them in the order they were posted, the world first. The page is then as
+  it would be with an engine that has not answered yet: the map, the tables
+  and the note of the download are up, and a played page keeps its controls
+  shut until the engine says whose turn it is. No turns are recorded for
+  these: most are played by the visitor, and Three Fronts writes to the
+  engine as it watches. The engine's own answer for the opening is held
+  against the world that was drawn (`window.__civvisBeta.opening`: the same
+  seed, turn and seat on a visit, the whole answer with `?played=check`),
+  and `verify.py` opens one such page with the engine held back and fails
+  the build if they differ. A link that names its own players, map or seed
+  has a world no build baked and waits for the engine, as before.
+- **Live time starts when the world is being played.** A baked world is a
+  picture until a turn is played on it. The stopwatch ran from the picture,
+  and had counted 7.0 s on a 3 Mbit/s line before the first turn. The shim
+  says the engine is awaited (`CIVVIS_ENGINE_AWAITED`) and when the world
+  is being played (`civvis-engine-ready`: the page has been handed its first
+  recorded turn, or the engine has answered), and
+  `web/assets/app_clock.js` holds the clock at zero until then.
+
+The whole of it on civvis.ai, a first visit through a 3 Mbit/s line over
+HTTP/2 with the page on the line too, three runs before and three after
+(2026-12-05): the world on screen at 4.6 to 4.9 s before and 2.8 to 3.5 s
+after; live time reading 7.1 to 7.8 s at the first move before and 0.21 to
+0.24 s after; the engine answering at 11.6 s before and 11.7 to 11.8 s
+after. On a fast line the first visit's live time read 1.85 s at the first
+move before and 0.25 s after.
+
+What is left on a slow line is the engine's own size, for a browser that
+holds no engine of the site at all: 3.3 MB of brotli is about 9 s at
+3 Mbit/s, during which that first visit watches its world's first turns
+from the recording, at the recording's pace and not the engine's, with a
+progress note. A browser that holds one of the last builds' engines takes
+a difference in its place, about 0.7 s of the same line. The simulator's
+other pages draw their world and wait for the engine to play it (below).
+Time a start through `beta/slow_line.py`, a rate-limited
+relay to the real site: a browser's own throttle meters each request after
+the server has sent it, and so shows nothing of the order things are sent
+in. The real line has to be the faster of the two while it runs: on the
+afternoon of these numbers it fell to 0.3 Mbit/s for minutes at a time, and
+a run it slowed during is a run of the real line.
+
+**A slow computer gets a lean page.** The viewer leaves out what a slow
+graphics processor pays for on every frame and a reader barely sees: the
+blur behind each panel and the grain over the window (`html.lean-fx` in
+`web/index.html`), and on such a page the minimap follows a turning world
+once a second instead of four times and a unit's flag is stamped from a
+picture of it instead of drawn in four parts. The page's head script decides before
+anything is drawn (a computer that reports 4 GB of memory or less, a system
+that asks for less transparency, or a visit within a week of this browser
+measuring the page as slow), and `web/assets/app_setup.js` measures: two
+3 s stretches running with a median frame slower than 40 a second. `?fx=full`
+keeps the full page on any computer and `?fx=lean` gives the lean one;
+Display Settings, Performance options, says which it is and why. On the
+4 GB laptop it was measured on (2026-12-05) the exhibition went from 6-10
+frames a second to 16-21, and its first world from 12-15 s to under 8:
+`docs/VIEWER_SMOOTHNESS.md`, "A slow computer". The home page keeps to the
+same kind of computer in its own way: a video tile that leaves the screen
+takes its picture back (`landing.html`). Tests: `beta/lean_page_test.py`,
+`beta/home_videos_test.py`.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that

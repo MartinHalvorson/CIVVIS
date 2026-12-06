@@ -76,6 +76,9 @@
 //!    launches past the Moon split their first Spies before an already
 //!    covered rival gets another. This needs a seen, legal, vacant pad at
 //!    the uncovered co-leader; it never leaves a standing pad to do it.
+//!    The same native handoff keeps an agent on the leading uncovered Mars
+//!    rival's legal vacant pad instead of adding another agent at a slower
+//!    Moon rival already covered. It does not turn on the broad pad search.
 //! 2. **Release.** A Spy whose order is still running (`spy-mission-patience`)
 //!    gives way to the post when that order is only a Listening Post or Gain
 //!    Sources, the operations `racer-keeps-the-spies` already lets go.
@@ -116,6 +119,70 @@ pub(crate) struct SeenPadRacer {
 }
 
 impl AdvancedAi {
+    /// When the existing Science spy would steal instead of preparing, use
+    /// the already posted Spy on a known, unfinished first rival Spaceport.
+    /// This is a native-only observation and a legal Gain Sources order, not
+    /// an early Disrupt or new posting. All standing pads keep priority.
+    pub(super) fn visible_pad_foundation_preparation(
+        &self,
+        g: &Game,
+        pid: usize,
+        spy: u32,
+        legal: &[Action],
+    ) -> Option<Action> {
+        if !self.seen_pad_starts_the_denial
+            || !g.victory_conditions.science
+            || g.host_visible_spaceport_foundations.is_empty()
+            || Self::racer_spy_disrupt_offered(g, spy, legal)
+        {
+            return None;
+        }
+        let agent = g.spies.get(&spy)?;
+        let city = g.cities.get(&agent.city?)?;
+        let rival = city.owner;
+        if agent.owner != pid
+            || agent.captured_by.is_some()
+            || agent.mission.is_some()
+            || agent.ready_turn > g.turn
+            || (agent.sources_city == Some(city.id) && agent.sources_until > g.turn)
+            || rival == pid
+            || !g.players[rival].alive
+            || g.players[rival].is_minor
+            || g.players[rival].is_barbarian
+            || g.players[rival].is_free_city
+            || g.same_team(pid, rival)
+            || !g.has_met(pid, rival)
+            || !g.host_visible_spaceport_foundations.contains(&city.id)
+            || Self::science_denial_stages(g, rival) != 0
+            || Self::seen_pad_we_lead(g, pid, rival)
+        {
+            return None;
+        }
+        let facts = g.host_unit_facts.get(&spy)?;
+        if facts
+            .spy_operation_ends
+            .is_some_and(|ends| ends > g.turn && facts.spy_operation.is_some())
+            || !facts.spy_missions.as_ref()?.contains("gain_sources")
+        {
+            return None;
+        }
+        let quote = facts.spy_targets.as_ref()?.get("gain_sources")?;
+        if quote.pos != city.pos
+            || !quote
+                .success
+                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
+        {
+            return None;
+        }
+        legal
+            .iter()
+            .find(|action| {
+                matches!(action, Action::SpyMission { spy: id, mission, target }
+                if *id == spy && mission == "gain_sources" && *target == city.pos)
+            })
+            .cloned()
+    }
+
     /// Whether this seat leads the space race against `racer`: more space
     /// progress (`racer_space_progress`: projects landed plus the share of a
     /// launched expedition's trip), or as much and at least its Science a turn.
@@ -307,6 +374,29 @@ impl AdvancedAi {
         {
             let stages = Self::science_denial_stages(g, stock.1);
             if stages >= 2 && Self::racer_cover_spies(g, pid, spy, stock.1) != 0 {
+                // A science-output edge can put a Moon racer ahead in the
+                // seen-pad order even after its rival has landed on Mars.
+                // Keep a free Spy off a covered rival when the actual
+                // progress leader has a legal open pad and has not launched.
+                let leader = co_leaders[0];
+                if leader != stock.1
+                    && Self::science_denial_stages(g, leader) > stages
+                    && g.players[leader]
+                        .science_projects
+                        .contains("launch_mars_colony")
+                    && !g.players[leader]
+                        .science_projects
+                        .contains("exoplanet_expedition")
+                    && Self::racer_cover_spies(g, pid, spy, leader) == 0
+                {
+                    if let Some(uncovered) = racers
+                        .iter()
+                        .find(|entry| entry.racer == leader)
+                        .and_then(post)
+                    {
+                        return Some(uncovered);
+                    }
+                }
                 if let Some(uncovered) = racers
                     .iter()
                     .filter(|entry| {

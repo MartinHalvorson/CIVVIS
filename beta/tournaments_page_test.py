@@ -689,7 +689,7 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
             'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
             '      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" '
-            'title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.">'
+            'title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">'
             'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
             '      <div class="site-folder game-folder">\n'
             '        <a class="site-link" href="../edge-of-tomorrow" '
@@ -1231,9 +1231,11 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["names"][:2], ["Lv 8 Deity", "dev"])
         self.assertEqual(drawn["names"][-1], "Mods")
         # One table: every row runs from the player through Civilization
-        # VI's two columns and the twelve of CIVVIS self-play.
+        # VI's four columns, a category each (operator 2026-12-05: "games
+        # from this tourney should update the respective cateorgy for our elo
+        # scoring and win rates"), and the twelve of CIVVIS self-play.
         self.assertEqual(drawn["tables"], 1)
-        self.assertEqual(set(drawn["widths"]), {3 + 2 + 12})
+        self.assertEqual(set(drawn["widths"]), {3 + 4 + 12})
         self.assertEqual(self.dev.console, [])
 
     def test_the_elo_table_scrolls_sideways_inside_its_card(self):

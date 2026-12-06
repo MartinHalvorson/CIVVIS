@@ -31,6 +31,10 @@
 //! `find-the-capital`, `siege-buys-the-passage`). The trade slot goes to the
 //! next deal the ordinary filters allow. Each withheld purchase journals one
 //! line naming the rival, the turn and the reason. Off, nothing changes.
+//!
+//! `racer-chart-buys-the-passage` waives the military clause (not the
+//! opening) while `denial-charts-the-racer` hunts a Science racer whose
+//! cities we have not all seen; see `advanced/racer_chart_buys_the_passage.rs`.
 use super::city_state_harvest::harvest_floor;
 use super::AdvancedAi;
 use crate::game::{Game, QuickDeal};
@@ -92,6 +96,18 @@ impl AdvancedAi {
         if g.turn < until {
             return Some(PassageHold::Opening { until });
         }
+        let hold = Self::military_passage_hold(g, pid, partner)?;
+        // `racer-chart-buys-the-passage`: the military clause is waived while
+        // `denial-charts-the-racer` hunts a racer whose cities are unseen.
+        if self.racer_chart_waiver(g, pid).is_some() {
+            return None;
+        }
+        Some(hold)
+    }
+
+    /// The gate's military clause alone: `partner` fields more than
+    /// [`PASSAGE_RIVAL_MILITARY_RATIO`] times our military.
+    fn military_passage_hold(g: &Game, pid: usize, partner: usize) -> Option<PassageHold> {
         let ours = g.military_power(pid).max(0.0);
         let theirs = g.military_power(partner).max(0.0);
         (theirs > PASSAGE_RIVAL_MILITARY_RATIO * ours)
@@ -104,7 +120,7 @@ impl AdvancedAi {
         if !self.passage_waits_past_the_opening {
             return BTreeMap::new();
         }
-        (0..g.players.len())
+        let rivals: Vec<usize> = (0..g.players.len())
             .filter(|&rival| {
                 let player = &g.players[rival];
                 rival != pid
@@ -113,6 +129,24 @@ impl AdvancedAi {
                     && !player.is_barbarian
                     && g.has_met(pid, rival)
             })
+            .collect();
+        // `racer-chart-buys-the-passage`: on the seat's six-turn trade slot,
+        // name the rivals whose military hold the racer chart waives (none
+        // inside the opening).
+        if let Some(racer) = self.racer_chart_waiver(g, pid) {
+            if g.turn % 6 == pid as u32 % 6
+                && g.turn >= harvest_floor(g, PASSAGE_OPENING_ONLINE_TURNS)
+            {
+                let waived: Vec<usize> = rivals
+                    .iter()
+                    .copied()
+                    .filter(|&rival| Self::military_passage_hold(g, pid, rival).is_some())
+                    .collect();
+                self.journal_racer_chart_waiver(g, racer, &waived);
+            }
+        }
+        rivals
+            .into_iter()
             .filter_map(|rival| self.passage_hold(g, pid, rival).map(|hold| (rival, hold)))
             .collect()
     }

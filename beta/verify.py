@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import base64
 import functools
+import gzip
 import hashlib
 import http.server
 import json
@@ -64,6 +65,12 @@ CHROME_CANDIDATES = [
     "/usr/bin/google-chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
+    # Edge is the same browser underneath and is on every Windows machine,
+    # which Chrome is not: a laptop that has only Edge runs these checks too
+    # (2026-12-05, the Windows on ARM laptop the lean page was measured on).
+    # After every Chrome, so a machine that has both is checked as before.
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
 
 
@@ -234,7 +241,7 @@ PAGES = {
     # is known by its own record of where each chart came from instead.
     "charts/unreviewed-gen-ai-charts": b'id="random-moved"',
     "charts/project-chronology": b'id="chronology-data"',
-    # The setup steps: its tabs, Windows, Mac and Linux, by the row's own name.
+    # The setup steps: its tabs, Windows and Mac, by the row's own name.
     "battle-civvis-ai-in-civ-6": b'aria-label="Your computer"',
     "download": b"releases/latest/download/",
 }
@@ -442,6 +449,15 @@ def required(mount: str, pages=None) -> list:
     ]
 
 
+#: The visit that checks a first visit's recorded opening turns: the pace its
+#: engine is held back to (the seconds the whole of it would take), and how
+#: many turns the page must show from the recording before the engine is let
+#: go. Held to turns shown and not to a time, so a slow runner waits longer
+#: and fails nothing.
+RECORDED_ENGINE_SECONDS = 90.0
+RECORDED_TURNS_WANTED = 6
+
+
 # --------------------------------------------------------------- the server
 
 
@@ -454,12 +470,49 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         ".webp": "image/webp",
     }
 
+    #: How many seconds the engine is sent over. Zero is as fast as it is
+    #: read. The visit that checks a first visit's recorded opening turns
+    #: holds the engine back, as a slow line would, and lets go of it once
+    #: the page has shown what it was held back for (`main`): a download
+    #: under way is sent at whatever this says now.
+    engine_seconds = 0.0
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def copyfile(self, source, outputfile):
+        if "civvis.wasm" not in self.path:
+            super().copyfile(source, outputfile)
+            return
+        step = 65536
+        steps = max(1, os.fstat(source.fileno()).st_size / step)
+        while True:
+            chunk = source.read(step)
+            if not chunk:
+                return
+            outputfile.write(chunk)
+            if Handler.engine_seconds:
+                outputfile.flush()
+                time.sleep(Handler.engine_seconds / steps)
+
     def log_message(self, fmt, *args):
         pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    """Each request on a thread of its own, as a host serves them: an engine
+    being held back must not hold back the files beside it."""
+
+    allow_reuse_address = True
+    daemon_threads = True
+    #: Connections the system holds while they wait to be accepted. A page
+    #: asks for some twenty files at once, each on a connection of its own,
+    #: and with the default of 5 a later page of the same browser had one
+    #: or two of them reset (`net::ERR_CONNECTION_RESET`, four gate runs in
+    #: fourteen on macOS, 2026-12-06): a script that never ran, or a first
+    #: visit with no world to draw.
+    request_queue_size = 128
 
 
 def free_port() -> int:
@@ -469,8 +522,7 @@ def free_port() -> int:
 
 
 def serve(root: pathlib.Path, port: int) -> socketserver.TCPServer:
-    socketserver.TCPServer.allow_reuse_address = True
-    httpd = socketserver.TCPServer(
+    httpd = Server(
         ("127.0.0.1", port), functools.partial(Handler, directory=str(root))
     )
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -1030,10 +1082,20 @@ def main(argv: list[str] | None = None) -> int:
 
     wasm_version = digest("civvis.wasm")
     shim_version = digest("shim.js")
-    if not check_version(
+    shim = (dist / lane / "shim.js").read_text(encoding="utf-8")
+    # A lane whose shim can make this build's engine out of the one a browser
+    # holds has no page-level request for the engine: it would download the
+    # whole of it on the very visits that are spared it (beta/publish.sh,
+    # "The page itself no longer asks for the engine"). A revision from
+    # before that asks at low priority, as it was published.
+    if "ENGINE_DELTAS" in shim:
+        if re.search(r'<link rel="preload" href="civvis\.wasm', page):
+            print("    the published viewer asks for the whole engine on every visit", file=sys.stderr)
+            return 1
+    elif not check_version(
         page,
         r'<link rel="preload" href="civvis\.wasm\?v=([0-9a-f]{64})" as="fetch" '
-        r'type="application/wasm" crossorigin fetchpriority="high">',
+        r'type="application/wasm" crossorigin fetchpriority="low">',
         wasm_version,
         "WASM preload",
     ):
@@ -1045,8 +1107,26 @@ def main(argv: list[str] | None = None) -> int:
         "shim script",
     ):
         return 1
+    # The shim is the first thing the page names to the server, by the
+    # address its tag asks for: named after the viewer's scripts, or not at
+    # all, a server that sends preloads ahead of the page sends it after all
+    # of them, and the world's file and the engine wait for it
+    # (beta/publish.sh, "The shim is named to the server as well").
+    if not check_version(
+        page,
+        r'<link rel="preload" href="shim\.js\?v=([0-9a-f]{64})" as="script">',
+        shim_version,
+        "shim preload",
+    ):
+        return 1
+    first_named = re.search(r'<link rel="preload" href="([^"?]+)', page)
+    if first_named.group(1) != "shim.js":
+        print(
+            f"    the published viewer names {first_named.group(1)} to the server before its shim",
+            file=sys.stderr,
+        )
+        return 1
 
-    shim = (dist / lane / "shim.js").read_text(encoding="utf-8")
     if not check_version(
         shim,
         r'new URL\("civvis\.wasm\?v=([0-9a-f]{64})", here\)\.href',
@@ -1061,6 +1141,106 @@ def main(argv: list[str] | None = None) -> int:
         "worker URL in shim.js",
     ):
         return 1
+    # A shim that starts its worker from a copy of worker.js carries exactly
+    # the file beside it (`carry_worker` in beta/cache_bust.py). One with the
+    # slot still empty would fetch the file at the browser's lowest priority
+    # again; one from before there was a slot has nothing to hold to.
+    if "WORKER_SOURCE" in shim:
+        carried = re.findall(r"^  const WORKER_SOURCE = (.*);$", shim, re.M)
+        worker_text = (dist / lane / "worker.js").read_text(encoding="utf-8")
+        if len(carried) != 1 or carried[0] == "null" or json.loads(carried[0]) != worker_text:
+            print("    the published shim does not carry the worker.js beside it", file=sys.stderr)
+            return 1
+    # The engine's differences (beta/engine_delta.mjs): the shim's table, the
+    # files and the index the next build reads say the same thing, and every
+    # file is the one its address names. A lane published without them (the
+    # step failed, or no engine the site serves differs) has the table empty
+    # or still `null`, and no files.
+    if "ENGINE_DELTAS" in shim:
+        told = re.findall(r"^  const ENGINE_DELTAS = (.*);$", shim, re.M)
+        if len(told) != 1:
+            print("    the published shim does not state its engine differences once", file=sys.stderr)
+            return 1
+        table = json.loads(told[0]) or {}
+        folder = dist / lane / "assets" / "engine-deltas"
+        on_disk = {path.name for path in folder.glob("*.bin.gz")} if folder.is_dir() else set()
+        named = set()
+        for held, address in table.items():
+            found = re.fullmatch(r"assets/engine-deltas/([0-9a-f]{16})\.bin\.gz\?v=([0-9a-f]{16})", address)
+            file = folder / f"{held[:16]}.bin.gz"
+            if (not re.fullmatch(r"[0-9a-f]{64}", held) or not found or found.group(1) != held[:16]
+                    or not file.is_file()):
+                print(f"    the engine difference from {held[:16]} is not where the shim says", file=sys.stderr)
+                return 1
+            packed = file.read_bytes()
+            if hashlib.sha256(packed).hexdigest()[:16] != found.group(2) or gzip.decompress(packed)[:4] != b"CVD1":
+                print(f"    the engine difference from {held[:16]} is not the file its address names", file=sys.stderr)
+                return 1
+            named.add(file.name)
+        if named != on_disk:
+            print("    the lane carries engine differences its shim does not name", file=sys.stderr)
+            return 1
+        if table:
+            index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+            if index.get("engine") != wasm_version or set(index.get("deltas", {})) != set(table):
+                print("    the engine differences' index is not this lane's", file=sys.stderr)
+                return 1
+
+    recorded_turns = False
+    baked_mode = None
+    # A first visit's world and its first turns, and the worlds the
+    # simulator's other pages open on (beta/bake_openings.mjs): the shim's
+    # bank and the files say the same thing, every file is the one its
+    # address names, and a recording is one the shim can hand over: its
+    # frames in order, each a request and its answer, the first one whole. A
+    # lane published without them (the step failed) has the bank still
+    # `null` and no files.
+    if "OPENING_BANK" in shim:
+        told = re.findall(r"^  const OPENING_BANK = (.*);$", shim, re.M)
+        if len(told) != 1:
+            print("    the published shim does not state its baked openings once", file=sys.stderr)
+            return 1
+        bank = json.loads(told[0]) or {}
+        folder = dist / lane / "assets" / "openings"
+        on_disk = {path.name for path in folder.glob("*")} if folder.is_dir() else set()
+        named = set()
+        if not set(bank.get("turns", {})) <= set(bank.get("seeds", {})):
+            print("    the published shim records the first turns of a world it has no opening for", file=sys.stderr)
+            return 1
+        worlds = [("seeds", "", ".json.gz", bank.get("seeds", {})), ("turns", "", ".turns.json.gz", bank.get("turns", {}))]
+        for mode, world in bank.get("modes", {}).items():
+            request = json.loads(world.get("preset", "null"))
+            if (not isinstance(request, dict) or request.get("force") is not True
+                    or not re.fullmatch(r"[0-9a-f]{12}-", world.get("at", "")) or not world.get("seeds")):
+                print(f"    the published shim's world for its {mode} page is not one it can ask for", file=sys.stderr)
+                return 1
+            worlds.append(("seeds", world["at"], ".json.gz", world["seeds"]))
+        for kind, prefix, suffix, files in worlds:
+            for seed, version in files.items():
+                file = folder / f"{prefix}{seed}{suffix}"
+                if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()[:16] != version:
+                    print(f"    the baked {file.name} is not the file the shim asks for", file=sys.stderr)
+                    return 1
+                named.add(file.name)
+                baked = json.loads(gzip.decompress(file.read_bytes()))
+                if kind == "seeds":
+                    well_formed = all(isinstance(baked.get(part), dict) for part in ("state", "rules", "gene_program"))
+                else:
+                    frames = baked.get("frames")
+                    well_formed = (
+                        isinstance(frames, list) and bool(frames) and "frame" in frames[0]
+                        and all(isinstance(frame.get("have"), str) and isinstance(frame.get("think"), str)
+                                and ("frame" in frame) != ("patch" in frame) for frame in frames)
+                        and frames[0]["have"].startswith(f"{seed}:"))
+                well_formed = well_formed and (kind != "seeds" or baked["state"].get("seed") == int(seed))
+                if not well_formed:
+                    print(f"    the baked {file.name} is not what the shim reads", file=sys.stderr)
+                    return 1
+        if named != on_disk:
+            print("    the lane carries baked openings its shim does not name", file=sys.stderr)
+            return 1
+        recorded_turns = bool(bank.get("turns"))
+        baked_mode = next(iter(bank.get("modes", {})), None)
 
     asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', page)
     if not asset_urls:
@@ -1248,6 +1428,116 @@ def main(argv: list[str] | None = None) -> int:
             "document.getElementById('buildmark')?.textContent || ''"
         )
 
+        # A first visit's opening turns, shown from the build's recording
+        # while the engine is on its way (beta/bake_openings.mjs, and
+        # `playedAhead` in beta/shim.js). Here the engine arrives before the
+        # world is drawn and a recording would never be shown, so the visit
+        # is made again as a browser that holds no engine, with the engine
+        # held back as a slow line holds it until the page has shown turns
+        # from the recording. With `played=check` the page then holds every
+        # frame the engine plays again against the recorded one, whole: one
+        # that differs is a recording of another world than the engine's.
+        recorded_problem = None
+
+        def held_back_visit(query: str, marker: str, done) -> dict:
+            """The report of a visit by a browser that holds no engine, with
+            the engine held back, once `done` holds of it or the page has
+            failed; the last one read if neither comes in time. The visit is
+            begun when `query` is given, and read on when it is `None`."""
+            if query is not None:
+                Handler.engine_seconds = RECORDED_ENGINE_SECONDS
+                dev.call("Page.navigate", {"url": f"{url}?{query}"})
+            seen = {}
+            deadline = time.time() + args.seconds
+            while time.time() < deadline:
+                try:
+                    seen = dev.evaluate(
+                        f"(() => {{ const r = location.search.includes('{marker}') && window.__civvisBeta; "
+                        "return r ? {ready: r.ready, error: r.error, played: r.played || {}, "
+                        "opening: r.opening || {}, presetError: r.presetError || null} : null; })()"
+                    ) or {}
+                except Exception:
+                    seen = {}
+                if seen.get("error") or (seen and done(seen)):
+                    break
+                time.sleep(0.2)
+            return seen
+
+        # A shim from before 2026-12-06 draws a baked world and says nothing
+        # of whether the engine then made the same one.
+        checks_opening = "report.opening.checked" in shim
+
+        def opening_checked(seen: dict) -> bool:
+            return not checks_opening or bool(seen["opening"].get("checked"))
+
+        def drawn_problem(seen: dict, what: str) -> str | None:
+            """Why the world a visit drew from the bank is not its engine's,
+            or `None`: with `played=check` the page holds the engine's own
+            opening answer against the baked one, whole."""
+            opening = seen.get("opening") or {}
+            if seen.get("error") or seen.get("presetError") or not seen.get("ready"):
+                return f"with its engine held back {what} never started ({seen.get('error') or seen.get('presetError')})"
+            if not opening.get("baked"):
+                return f"with its engine held back {what} drew no world from the build's bank"
+            if checks_opening and (not opening.get("checked") or opening.get("differed")):
+                return f"the world {what} draws from the build's bank is not the world its engine makes"
+            return None
+
+        # A browser that holds no engine: the visit above noted this build's
+        # as held, and a page that finds the note draws nothing from the
+        # bank. The note is taken away in each new page itself, before its
+        # scripts run, so no visit depends on what the page before it was
+        # doing when it was left.
+        if recorded_turns or baked_mode:
+            dev.call("Page.addScriptToEvaluateOnNewDocument", {
+                "source": "try { localStorage.removeItem('civvis-engine-seen'); } catch (_) {}"})
+        if recorded_turns:
+            print("==> a first visit again, its engine held back")
+            before = held_back_visit(
+                "played=check", "played=check",
+                lambda seen: seen["ready"] or seen["played"].get("turns", 0) >= RECORDED_TURNS_WANTED)
+            Handler.engine_seconds = 0.0
+            after = held_back_visit(
+                None, "played=check",
+                lambda seen: seen["ready"] and opening_checked(seen)
+                and seen["played"].get("checked", 0) >= seen["played"].get("turns", 0))
+            waited = (before.get("played") or {}).get("turns", 0)
+            played = after.get("played") or {}
+            print(
+                f"    {waited} turns shown from the recording with the engine held back, "
+                f"{played.get('turns', 0)} of {played.get('frames', 0)} before it was level; "
+                f"{played.get('checked', 0)} played again by the engine, {played.get('differed', 0)} differently"
+            )
+            recorded_problem = drawn_problem(after, "a first visit")
+            if recorded_problem:
+                pass
+            elif waited < RECORDED_TURNS_WANTED:
+                recorded_problem = (
+                    f"with its engine held back the page showed {waited} turns from the build's recording, "
+                    f"not the {RECORDED_TURNS_WANTED} it was given time for"
+                )
+            elif played.get("differed") or played.get("checked", 0) < played.get("turns", 0):
+                recorded_problem = (
+                    f"{played.get('differed', 0)} of the {played.get('turns', 0)} opening turns shown from the "
+                    f"build's recording are not the turns its engine plays ({played.get('checked', 0)} compared)"
+                )
+
+        # One of the simulator's other pages, the same way. It opens on a
+        # world of its own, made by a request it posts before anything else,
+        # and draws that world from the bank while the engine is held back;
+        # the engine then has to have made the same world. Reached by the
+        # old link's `mode=`, which a static server can serve.
+        if baked_mode and not recorded_problem:
+            print(f"==> the {baked_mode} page, its engine held back")
+            marker = f"mode={baked_mode}&played=check"
+            held_back_visit(marker, marker, lambda seen: seen["ready"] or seen["opening"].get("baked"))
+            Handler.engine_seconds = 0.0
+            after = held_back_visit(None, marker, lambda seen: seen["ready"] and opening_checked(seen))
+            recorded_problem = drawn_problem(after, f"the {baked_mode} page")
+            if not recorded_problem:
+                print("    its world was drawn from the bank, and is the world the engine then made")
+        Handler.engine_seconds = 0.0
+
         dev.call("Page.stopScreencast", wait=False)
         dev.alive = False
 
@@ -1270,6 +1560,8 @@ def main(argv: list[str] | None = None) -> int:
         patch_tiles = report.get("patchTiles", 0)
         full_bytes = report.get("fullMapBytes", 0)
         patch_bytes = report.get("patchBytes", 0)
+        if recorded_problem:
+            problems.append(recorded_problem)
         if boot_failed:
             problems.append("the page reported 'CIVVIS boot failed'")
         if isinstance(painted, int) and painted < 8:

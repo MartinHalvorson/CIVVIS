@@ -774,3 +774,140 @@ fn the_extra_purchase_needs_the_native_offer_and_the_exact_duel_warning() {
     occupied.spawn_unit("janissary", 0, near);
     assert!(!ai.capital_garrison_purchase(&mut occupied, 0));
 }
+
+fn native_robot_purchase_window() -> (Game, AdvancedAi, u32) {
+    let (mut game, ai, capital, _) = native_wartime_wall_window();
+    game.turn = 169;
+    game.players[0].gold = 573.0;
+    game.players[0]
+        .techs
+        .extend([crate::name!("castles"), crate::name!("chemistry")]);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 25.0);
+    Arc::make_mut(&mut game.observed_city_strength).insert(capital, 89.0);
+    Arc::make_mut(&mut game.host_buildable).insert(
+        capital,
+        BTreeMap::from([
+            (
+                "unit:courser".into(),
+                crate::game::HostMenuEntry {
+                    cost: Some(100.0),
+                    turns: Some(3.0),
+                },
+            ),
+            (
+                "unit:at_crew".into(),
+                crate::game::HostMenuEntry {
+                    cost: Some(200.0),
+                    turns: Some(3.0),
+                },
+            ),
+        ]),
+    );
+    Arc::make_mut(&mut game.host_purchasable).insert(
+        capital,
+        BTreeMap::from([(
+            "unit:courser".into(),
+            crate::game::HostPurchaseEntry {
+                gold: Some(400.0),
+                faith: None,
+            },
+        )]),
+    );
+    for gap in [1, 2, 6] {
+        let at = ground(&game, capital, gap);
+        game.spawn_unit("giant_death_robot", 1, at);
+    }
+    (game, ai, capital)
+}
+
+#[test]
+fn uruk_keeps_its_gold_when_the_quoted_courser_is_below_its_wartime_line() {
+    let (late, ai, capital) = native_robot_purchase_window();
+    for (turn, defense, train_turns, cash) in [(165, 75.0, 4.0, 738.0), (169, 89.0, 3.0, 573.0)] {
+        let mut game = late.clone();
+        game.turn = turn;
+        game.players[0].gold = cash;
+        Arc::make_mut(&mut game.observed_city_strength).insert(capital, defense);
+        Arc::make_mut(&mut game.host_buildable)
+            .get_mut(&capital)
+            .unwrap()
+            .get_mut("unit:at_crew")
+            .unwrap()
+            .turns = Some(train_turns);
+        assert!(ai.capital_door_threat(&game, 0, capital).is_some());
+        assert_eq!(
+            AdvancedAi::capital_defender_for_sale(&game, 0, capital, 0.0, 0.0),
+            Some((400.0, crate::name!("courser"))),
+            "without the local floor the original host quote is admissible"
+        );
+        assert_eq!(
+            ai.native_capital_purchase_power_floor(&game, 0, capital, 1),
+            Some(if turn == 165 { 50.0 } else { 60.0 })
+        );
+        assert!(!ai.capital_garrison_purchase(&mut game, 0));
+        assert_eq!(game.players[0].gold, cash);
+        assert!(game.player_unit_ids(0).is_empty());
+    }
+}
+
+#[test]
+fn uruk_still_buys_a_payable_contemporary_quote() {
+    let (mut game, ai, capital) = native_robot_purchase_window();
+    game.players[0].gold = 800.0;
+    Arc::make_mut(&mut game.host_purchasable)
+        .get_mut(&capital)
+        .unwrap()
+        .insert(
+            "unit:at_crew".into(),
+            crate::game::HostPurchaseEntry {
+                gold: Some(530.0),
+                faith: None,
+            },
+        );
+    assert!(ai.capital_garrison_purchase(&mut game, 0));
+    assert_eq!(game.units[&game.player_unit_ids(0)[0]].kind, "at_crew");
+    assert_eq!(game.players[0].gold, 270.0);
+}
+
+#[test]
+fn the_wartime_floor_does_not_block_the_only_known_defender_without_its_native_evidence() {
+    let (original, ai, capital) = native_robot_purchase_window();
+    let variants: [fn(&mut Game, u32); 6] = [
+        |g, _| g.at_war.clear(),
+        |g, _| g.victory_conditions.science = true,
+        |g, _| g.host_observed = Arc::default(),
+        |g, cap| {
+            Arc::make_mut(&mut g.observed_city_strength).remove(&cap);
+        },
+        |g, cap| {
+            Arc::make_mut(&mut g.host_buildable)
+                .get_mut(&cap)
+                .unwrap()
+                .remove("unit:at_crew");
+        },
+        |g, cap| {
+            Arc::make_mut(&mut g.host_buildable)
+                .get_mut(&cap)
+                .unwrap()
+                .get_mut("unit:at_crew")
+                .unwrap()
+                .turns = Some(5.0);
+        },
+    ];
+    for (i, vary) in variants.into_iter().enumerate() {
+        let mut game = original.clone();
+        vary(&mut game, capital);
+        assert_eq!(
+            ai.native_capital_purchase_power_floor(&game, 0, capital, 1),
+            None,
+            "variant {i}"
+        );
+        assert!(
+            ai.capital_garrison_purchase(&mut game, 0),
+            "variant {i} keeps the current fallback"
+        );
+        assert_eq!(game.units[&game.player_unit_ids(0)[0]].kind, "courser");
+    }
+}

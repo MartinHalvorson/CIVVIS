@@ -317,11 +317,33 @@ impl BasicAi {
         )
     }
 
+    /// `stranded-scientist-frees-the-queue`: whether our own production can
+    /// never pay for this person's activation. Margaret Mead needs a foreign
+    /// Campus (`ActionRequiresOwnedTile="false"`; ours never qualify, see
+    /// `advanced/foreign_site_open_border.rs`); Mary Leakey grants 350 Science
+    /// per Artifact once (`GREATPERSON_ARTIFACT_SCIENCE`) plus Artifact
+    /// tourism, which only the Culture lane wants.
+    pub(super) fn stranded_scientist(
+        need: &crate::game::LiveGreatPersonActivationNeed,
+        culture_lane: bool,
+    ) -> bool {
+        match need.individual.as_deref() {
+            Some("margaret_mead") => true,
+            Some("mary_leakey") => !culture_lane,
+            _ => false,
+        }
+    }
+
     /// Keep the targeted governor's production limits on live-person paths.
     fn live_great_person_activation_path_allowed(
         &self,
         need: &crate::game::LiveGreatPersonActivationNeed,
     ) -> bool {
+        if self.stranded_scientist_frees_the_queue
+            && Self::stranded_scientist(need, self.activation_serves_the_culture_lane)
+        {
+            return false;
+        }
         !self.exclude_space_race || Self::live_great_person_district(need) != Some("spaceport")
     }
 

@@ -1,0 +1,23 @@
+{
+ "kind": "captured_native_action_pairs_v1",
+ "tag": "war-front-walls-climb-the-tiers",
+ "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (edcf58bb85), run on 12 boards of 12 finished live T11 games of 2026-12-04..05 (Lv 7-8, 6P and duel) on which the turn's first state row shows us at war with a major, a city of ours behind Ancient Walls only with BUILDING_CASTLE on its host menu, and a soldier of that major within eight tiles. Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with war-front-walls-climb-the-tiers. 12 of 12 boards complete in both arms; orders differ on 7, and every difference is a wall-tier produce order (14 BUILDING_CASTLE, 1 BUILDING_STAR_FORT) or the head it replaced in the same city: civvis-t11-20261205T004609Z t162 (Byzantium 4.1x: Mecca, Baghdad; Damascus fell t166), -T040726Z t153 (Hungary 9.4x: Thebes; Akhetaten fell t153, Sena t159), -T043953Z t113 (Russia 2.3x: Medina, Hattin; Homs fell t133, Hattin t138, Baghdad t141), -T052529Z t115 (Poland 2.0x: Puteoli, Antium, Mediolanum, Arpinum, Ravenna; Mediolanum fell t123), -T065406Z t100 (Korea 1.03x: Ostia; capital taken t108), -T071211Z t164 (Gran Colombia 5.0x: Braga, Viseu, Ponta Delgada; capital taken t189), -T073425Z t145 (Japan 1.7x: Constantinople, Renaissance Walls). Unchanged: -T000832Z t150 (Canada 0.59x) and -T033921Z t100 (Byzantium 0.56x), under the 1.0x climb bar; civvis-t11-20261204T230639Z t140 (Australia 0.70x) and -T025257Z t141 (Maori 0.29x), likewise; -T031637Z t116 (Australia 6.0x): Niani's Castle quoted 16 turns at 6 Production (over the 8-turn cap) and Segu's Castle already at its head.",
+ "archive": {
+  "path": "docs/eval/2026-12-05-war-front-walls-climb-the-tiers.native-queries.tar.xz",
+  "sha256": "194c53c46bc00022c3aedee3ae9524098b1803be84262a1b173169f5bd22acb0"
+ },
+ "members": [
+  "native-queries/0000/result.json",
+  "native-queries/0001/result.json",
+  "native-queries/0002/result.json",
+  "native-queries/0003/result.json",
+  "native-queries/0004/result.json",
+  "native-queries/0005/result.json",
+  "native-queries/0006/result.json",
+  "native-queries/0007/result.json",
+  "native-queries/0008/result.json",
+  "native-queries/0009/result.json",
+  "native-queries/0010/result.json",
+  "native-queries/0011/result.json"
+ ]
+}

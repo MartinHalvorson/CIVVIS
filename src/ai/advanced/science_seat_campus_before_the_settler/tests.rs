@@ -182,3 +182,122 @@ fn the_committed_campus_keeps_its_queue_against_the_floor() {
     install_test_district(&mut g, other, "campus");
     assert!(!ai.first_campus_holds_the_settler(&g, 0, cid, &plan));
 }
+
+fn paid_campus_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
+    let (mut g, ai, cid, plan, campus) = board();
+    let fourth_city = crate::hex::offset_to_axial(31, 14);
+    assert!(g.map.tiles.contains_key(&fourth_city));
+    g.found_city_for(0, fourth_city, None);
+    let Item::District { district, pos } = campus else {
+        unreachable!("fixture is a Campus");
+    };
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
+    assert_eq!(tile.owner_city, Some(cid));
+    tile.district_foundation = Some(crate::world::DistrictFoundation {
+        district,
+        cost: 56.0,
+    });
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&campus), 9.0);
+    quote(&mut g, cid, &settler(), 6.0, 85.0);
+    assert!(AdvancedAi::empire_has_a_campus(&g, 0));
+    assert_eq!(g.item_invested_production(cid, &campus), 9.0);
+    (g, ai, cid, plan, campus)
+}
+
+#[test]
+fn a_shorter_paid_first_campus_resumes_after_the_deterrent() {
+    let (mut g, ai, cid, plan, campus) = paid_campus_board();
+    assert!(ai.first_campus_precedes_the_settler(&g, 0, cid, &plan, &campus, 5.0));
+    ai.claim_free_slot_campus(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
+    assert_eq!(g.item_invested_production(cid, &campus), 9.0);
+    assert_eq!(g.item_invested_production(cid, &settler()), 20.0);
+    assert!(ai.first_campus_holds_the_settler(&g, 0, cid, &plan));
+}
+
+#[test]
+fn a_paused_first_campus_does_not_override_defense_growth_or_a_host_refusal() {
+    for case in [
+        "off",
+        "short",
+        "tie",
+        "unpaid",
+        "host",
+        "war",
+        "danger",
+        "settler-head",
+        "complete",
+    ] {
+        let (mut g, mut ai, cid, mut plan, campus) = paid_campus_board();
+        match case {
+            "off" => ai.disable_science_seat_campus_before_the_settler(),
+            "short" => quote(&mut g, cid, &settler(), 2.0, 85.0),
+            "tie" => quote(&mut g, cid, &settler(), 5.0, 85.0),
+            "unpaid" => {
+                g.cities.get_mut(&cid).unwrap().production_progress.clear();
+            }
+            "host" => {
+                g.host_observed = Arc::new(g.wdisk((5, 5), 4).into_iter().collect());
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .remove(&Game::production_block_key(&campus));
+            }
+            "war" => {
+                g.at_war.insert((0, 1));
+            }
+            "danger" => plan.threatened_city = Some(cid),
+            "settler-head" => {
+                g.cities.get_mut(&cid).unwrap().queue = vec![Item::Unit {
+                    unit: crate::name!("archer"),
+                }];
+            }
+            "complete" => {
+                let other = other_city(&g, cid);
+                install_test_district(&mut g, other, "campus");
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !ai.first_campus_precedes_the_settler(&g, 0, cid, &plan, &campus, 5.0),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_simulated_city_uses_its_own_paid_progress_without_a_host_quote() {
+    let (mut g, ai, cid, plan, campus) = paid_campus_board();
+    g.host_buildable = Default::default();
+    // Founding a city directly does not train a Settler or raise its unit
+    // cost. Give this model-only fixture an explicit production rate so the
+    // comparison cannot collapse into a tie on the unscaled early Settler.
+    let settler = settler();
+    let present_rate = g.city_yields(cid).production;
+    let settler_mult = g.item_prod_mult(0, cid, Some(&settler));
+    let settler_cost = g.item_cost_for_city(0, cid, &settler);
+    let city_rate = settler_cost / (5.5 * settler_mult);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .get_mut(&cid)
+        .unwrap()
+        .production += city_rate - present_rate;
+    let rate = g.city_yields(cid).production * g.item_prod_mult(0, cid, Some(&campus));
+    let paid = (g.item_cost_for_city(0, cid, &campus) - rate * 2.5).max(1.0);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.production = 0.0;
+    city.production_progress
+        .insert(Game::item_progress_key(&campus), paid);
+    assert_eq!(g.host_production_turns(cid, &campus), None);
+    assert_eq!(
+        (settler_cost / (g.city_yields(cid).production * settler_mult)).ceil(),
+        6.0
+    );
+    assert!(ai.science_seat_resumes_the_first_campus(&g, 0, cid, &campus));
+    ai.claim_free_slot_campus(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
+    assert_eq!(g.item_invested_production(cid, &campus), paid);
+}

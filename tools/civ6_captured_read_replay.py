@@ -31,6 +31,7 @@ import threading
 import termios
 import time
 
+from civ6_decision_trace import read_snapshot_prefix
 from civ6_decision_trace import captured_input, exact_fact, validate_input_capture
 from native_city_route_replay import actionable_orders, control_payload, frame_key, request_identity_errors
 
@@ -128,7 +129,7 @@ def read_sha256(reads):
 
 
 class FifoReads:
-    """Serve one immutable byte string per open, with a distinct next inode."""
+    """Serve one immutable byte string per consuming read, then advance the inode."""
 
     def __init__(self, path, reads, timeout, terminal_snapshot=None):
         if not reads or any(not data for data in reads):
@@ -187,7 +188,6 @@ class FifoReads:
                         following.write_bytes(self.terminal_snapshot)
                     else:
                         os.mkfifo(following)
-                    os.replace(following, self.path)
                     self.phase = "writing"
                     remaining = memoryview(data)
                     while remaining:
@@ -208,6 +208,11 @@ class FifoReads:
                         if queued[0] == 0:
                             break
                         self.cancelled.wait(0.001)
+                    # A transient open can rendezvous with the writer and
+                    # close without reading. Keep those queued bytes at the
+                    # current path until a reader consumes them. Publish the
+                    # next inode before closing the writer and exposing EOF.
+                    os.replace(following, self.path)
                     self.prefix_served += 1
                     self.phase = "closing"
                 finally:
@@ -351,7 +356,11 @@ def seal_captures(records, out):
     captures = {}
     for record in records:
         capture = record["input_capture"]
-        expanded_reads(capture)
+        validate_input_capture(capture)
+        if not capture["complete"] or not capture["reads"]:
+            raise ValueError("request has no complete captured read sequence")
+        if any("snapshot_id" not in read for read in capture["reads"]):
+            raise ValueError("recorded read errors are unsupported")
         source = capture["directory"]
         maximum = max(r["snapshot_id"] for r in capture["reads"])
         captures[source] = max(captures.get(source, -1), maximum)
@@ -360,17 +369,18 @@ def seal_captures(records, out):
         original = Path(source)
         destination = out / f"source-capture-{number}"
         destination.mkdir()
-        rows, end = [], None
+        lines = []
         with (original / "snapshots.jsonl").open("rb") as index:
-            for line in index:
-                row = json.loads(line)
-                rows.append(line)
-                if row["id"] == maximum:
-                    end = row["offset"] + row["append_bytes"]
-                    break
-        if end is None:
-            raise ValueError("required source capture index is missing")
-        index_bytes = b"".join(rows)
+            def remember_lines():
+                for line in index:
+                    lines.append(line)
+                    yield line
+
+            # Every ancestry link points backward into this checked prefix.
+            # Copying all its bytes proves the spans exist without assembling
+            # each read just to discard it here. Controls still compare reads.
+            _, end = read_snapshot_prefix(remember_lines(), maximum)
+        index_bytes = b"".join(lines)
         with (original / "bytes.bin").open("rb") as archive:
             archive_bytes = archive.read(end)
         if len(archive_bytes) != end:

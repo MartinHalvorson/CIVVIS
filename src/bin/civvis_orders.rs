@@ -115,12 +115,16 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_band_passage.rs"]
+mod native_band_passage;
 #[path = "civvis_orders/native_district_high_ground.rs"]
 mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
 mod native_laser_power;
+#[path = "civvis_orders/native_launch_peace.rs"]
+mod native_launch_peace;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -135,6 +139,15 @@ mod rear_trade_route;
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
 mod spy_travel_posts;
+/// `stacked-great-people-step-apart`: one Great Person stays on a shared
+/// open-slot tile, the others step off. See
+/// `civvis_orders/stacked_great_people_step_apart.rs`.
+#[path = "civvis_orders/stacked_great_people_step_apart.rs"]
+mod stacked_great_people_step_apart;
+/// `stranded-scientist-passes-the-claim`: pass on an offered Great Scientist
+/// the seat cannot use instead of letting the host claim them.
+#[path = "civvis_orders/stranded_scientist_passes_the_claim.rs"]
+mod stranded_scientist_passes_the_claim;
 #[path = "civvis_orders/unit_identity.rs"]
 mod unit_identity;
 #[path = "civvis_orders/verification.rs"]
@@ -612,14 +625,16 @@ fn append_citizen_growth_orders(
     snapshot: &mirror::Snapshot,
     state: &mirror::StateSnapshot,
     widened: bool,
-    settler_pump: bool,
+    leans: citizen_growth::ProductionLeans,
     orders: &mut Vec<Order>,
 ) -> usize {
     let mut choices = citizen_growth::choices(snapshot, state, widened);
-    // `settler-pump-leans-on-production`: see
-    // `citizen_growth::settler_pump_choices`. Nothing with the gene off.
-    if settler_pump {
-        choices.extend(citizen_growth::settler_pump_choices(state));
+    // `settler-pump-leans-on-production`, `space-city-leans-on-production`,
+    // `diplo-wonder-leans-on-production` and
+    // `capped-city-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`. Nothing with all four off.
+    if leans.any() {
+        choices.extend(citizen_growth::production_focus_choices(state, leans));
     }
     let count = choices.len();
     orders.extend(choices.into_iter().map(|choice| Order {
@@ -2143,9 +2158,9 @@ const RANSOM_FAVOR_RESERVE: i64 = 30;
 const RANSOM_FAVOR_CAP: i64 = 150;
 /// Below this no Favor is offered (the ask falls back to Gold alone).
 const RANSOM_FAVOR_MIN: i64 = 20;
-/// While the bank is held for Congress (`favor_banked_for_votes`: a rival at
-/// [`FAVOR_HOLD_DVP`] or more, which on the live Deity lane is every turn
-/// past 100), this much Favor stays for the votes.
+/// While the bank is held for Congress (`favor_banked_for_votes`: a rival or
+/// the seat itself at [`FAVOR_HOLD_DVP`] or more, which on the live Deity lane
+/// is every turn past 100), this much Favor stays for the votes.
 const RANSOM_FAVOR_VOTE_RESERVE: i64 = 120;
 /// A rival this near a Diplomatic Victory keeps the whole bank for Congress.
 const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
@@ -3525,19 +3540,35 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
         == Some(false)
 }
 
-/// Whether the bank is held for the World Congress: a met rival has reached
-/// [`FAVOR_HOLD_DVP`], on a table where those points can win
-/// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the old
-/// sale.
+/// Whether the bank is held for the World Congress: a met rival, or the seat
+/// itself, has reached [`FAVOR_HOLD_DVP`], on a table where those points can
+/// win ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
+/// old sale.
+///
+/// ★ THE SEAT LEADING THE RACE SOLD ITS OWN CLAIMS. The hold read only the
+/// rivals' points, so a seat that reached four first — every rival still on
+/// two or three — kept selling the Favor its own ballot spends. From the
+/// Modern era the agent's ballot buys our Diplomatic Victory claim with that
+/// bank (`CivvisDvClaimCast`: the fewest votes that win the row, priced at
+/// 2k(k+1) Favor), and Favor is what runs out: in 31 of 56 Deity Diplomatic
+/// Victory sessions of 2026-12-02..05 the claim was short of Favor, 13 of
+/// them by under 100. Live Deity, Diplomatic on, 2026-12-04/05, 13 games: two
+/// sold, both while leading on our own points. civvis-t11-20261204T234201Z
+/// sold 77 at t81 and t87 on 4 points against a best rival's 2 (152 and 165
+/// banked) and lost on 16; civvis-t11-20261205T135816Z sold 74 at t90 and
+/// t104 on 4 and 5 against 2 and 3, and won at t172 with its last claim. A
+/// seat at four of its own holds the bank exactly as a rival at four makes it
+/// hold; the drained-treasury and conquest exceptions stand.
 fn favor_banked_for_votes(state: &civvis::mirror::StateSnapshot) -> bool {
     let sell_anyway = std::env::var("CIVVIS_SELL_IDLE_FAVOR")
         .is_ok_and(|value| !value.is_empty() && value != "0");
     !sell_anyway
         && !diplomatic_victory_off(state)
-        && state
-            .rivals
-            .iter()
-            .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP)
+        && (state.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP
+            || state
+                .rivals
+                .iter()
+                .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP))
 }
 /// Turns of negative income the treasury must cover before the favor bank is
 /// let go for it. Ten: the planner starts disbanding units inside one to
@@ -3700,7 +3731,8 @@ fn drop_off_lane_alliances(
 }
 
 /// Drop the planner's own favor sales when the plan means to cast that favor,
-/// or once a rival's DVP makes the bank votes ([`favor_banked_for_votes`]),
+/// or once a rival's DVP or our own makes the bank votes
+/// ([`favor_banked_for_votes`]),
 /// unless the treasury is drained or the plan is a conquest
 /// ([`drain_sells_the_bank`], [`conquest_sells_the_bank`]).
 /// `Game::quick_deals` quotes a ten-favor block to any partner two DVP richer,
@@ -4691,6 +4723,8 @@ impl Order {
     }
 }
 
+#[path = "civvis_orders/native_contact_hull.rs"]
+mod native_contact_hull;
 #[path = "civvis_orders/production_hints.rs"]
 mod production_hints;
 
@@ -5479,13 +5513,20 @@ fn decide(
         note_bits.push(format!("builder_operations_held={builder_operations_held}"));
     }
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
-    // `settler-pump-leans-on-production`: see
-    // `citizen_growth::settler_pump_choices`.
+    // `settler-pump-leans-on-production`, `space-city-leans-on-production`,
+    // `diplo-wonder-leans-on-production` and
+    // `capped-city-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`.
     let citizen_growth_orders = append_citizen_growth_orders(
         snapshot,
         state,
         ai.food_focus_grows_the_small_city(),
-        ai.settler_pump_leans_on_production(),
+        citizen_growth::ProductionLeans {
+            settler_pump: ai.settler_pump_leans_on_production(),
+            space_city: ai.space_city_leans_on_production(),
+            diplo_wonder: ai.diplo_wonder_leans_on_production(),
+            capped_city: ai.capped_city_leans_on_production(),
+        },
         &mut orders,
     );
     if citizen_growth_orders > 0 {
@@ -5549,6 +5590,8 @@ fn decide(
     // See `walk_steps`: a one-order walk crosses with the steps it took.
     let mut walk_reader = walk_steps::Reader::default();
     let mut bound_work = builder_work_sites::BoundSites::default();
+    let paid_contact_hull = native_contact_hull::paid_scout(ai, mirror_state, state);
+    let mut scout_queue_held = false;
     for (index, (seat, action)) in
         (ai_actions_begin..).zip(planned_game.log.since(ai_actions_begin))
     {
@@ -5586,6 +5629,18 @@ fn decide(
                 // tell our own plan from the ladder's. Keyed on the Civilization VI
                 // city id, which `translate` has already resolved.
                 if value.kind == "produce" {
+                    if let Some((city, head)) = paid_contact_hull.filter(|(city, _)| {
+                        Some(city.id) == value.subject
+                            && value.verb.as_deref().is_some_and(|next| {
+                                native_contact_hull::routine_work_can_wait(city, next)
+                            })
+                            && matches!(action, Action::Produce { item, .. }
+                                if civvis::ai::AdvancedAi::routine_contact_hull_displacement(&mirror_state.game, item))
+                    }) {
+                        ours.insert(city.id, head.to_string());
+                        scout_queue_held = true;
+                        continue;
+                    }
                     if let (Some(civ6), Some(name)) = (value.subject, value.verb.clone()) {
                         ours.insert(civ6, name);
                     }
@@ -5680,6 +5735,10 @@ fn decide(
                 deferred.join(",")
             ));
         }
+    }
+
+    if scout_queue_held {
+        note_bits.push("native_paid_contact_hull_kept=1".to_string());
     }
 
     let production_hints =
@@ -5812,20 +5871,48 @@ fn decide(
             )
         });
     }
-    match append_border_buy_order(
-        &mirror_state.game.sealed_border_owners,
-        &exploration_targets,
-        state,
-        &mut orders,
-        &passage_value,
-    ) {
-        None => note_bits.push("border_buy=1".to_string()),
-        Some(why) => {
-            // Only the holds that mean something is wrong on the ground: a
-            // seal standing while the treasury cannot meet the minimum ask,
-            // or while another deal holds the same rival's working deal.
-            if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
-                note_bits.push(why.to_string());
+    let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
+        && mirror_state.game.victory_conditions.culture
+        && !plan
+            .as_ref()
+            .and_then(|report| report.war.as_ref())
+            .is_some_and(|war| war.active)
+    {
+        native_band_passage::append_order(
+            snapshot,
+            state,
+            &mut orders,
+            mirror_state.game.passage_gold_value(0),
+            |host| {
+                mirror::host_major_seat_map(
+                    state,
+                    mirror::modeled_major_player_count(&mirror_state.game),
+                )
+                .get(&host)
+                .is_some_and(|seat| ai.passage_hold(&mirror_state.game, 0, *seat).is_none())
+            },
+        )
+    } else {
+        None
+    };
+    if let Some(host) = band_passage {
+        note_bits.push(format!("band_passage={host}"));
+    } else {
+        match append_border_buy_order(
+            &mirror_state.game.sealed_border_owners,
+            &exploration_targets,
+            state,
+            &mut orders,
+            &passage_value,
+        ) {
+            None => note_bits.push("border_buy=1".to_string()),
+            Some(why) => {
+                // Only the holds that mean something is wrong on the ground: a
+                // seal standing while the treasury cannot meet the minimum ask,
+                // or while another deal holds the same rival's working deal.
+                if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
+                    note_bits.push(why.to_string());
+                }
             }
         }
     }
@@ -6233,6 +6320,15 @@ fn decide(
             note_bits.push(format!("kristina_theme_retargets={retargeted}"));
         }
     }
+    // `stacked-great-people-step-apart`: the host refuses Activate to every
+    // Great Person on a shared tile, so one stays on the open slot and the
+    // rest step off. See `civvis_orders/stacked_great_people_step_apart.rs`.
+    if ai.stacked_great_people_step_apart_on() {
+        let stepped = stacked_great_people_step_apart::step_apart(state, &mut person_orders);
+        if stepped > 0 {
+            note_bits.push(format!("stacked_people_stepped_apart={stepped}"));
+        }
+    }
     if great_person_stall.generals_leading > 0 {
         note_bits.push(format!(
             "generals_leading={}",
@@ -6427,6 +6523,19 @@ fn decide(
                 pos: Some((destination, slot)),
             });
         }
+    }
+
+    // `stranded-scientist-passes-the-claim`: an offered scientist the seat
+    // cannot use is passed, not recruited or bought. `None` with the gene off.
+    let (stranded_dropped, stranded_passed) = stranded_scientist_passes_the_claim::apply(
+        ai.stranded_scientist_to_pass(&mirror_state.game, 0),
+        &mut orders,
+    );
+    if stranded_dropped > 0 || stranded_passed {
+        note_bits.push(format!(
+            "stranded_scientist_dropped={stranded_dropped},passed={}",
+            u8::from(stranded_passed)
+        ));
     }
 
     // `palace-makes-room-for-the-music`: a slot-starved Musician gets the
@@ -6627,6 +6736,17 @@ fn decide(
         let missions_held = friendship_asks_alone(&mut orders);
         if missions_held > 0 {
             note_bits.push(format!("mission_held_for_friendship={missions_held}"));
+        }
+    }
+    if mirror_state.game.victory_conditions.science {
+        host_peace_retries.observe(state);
+        if let Some((target, cap)) = native_launch_peace::price_retry(
+            &mut orders,
+            state,
+            host_peace_retries,
+            host_order_refusals,
+        ) {
+            note_bits.push(format!("launch_peace_retry={target} cap={cap}"));
         }
     }
     let (mut orders, refused_before, friendship_spared) =
@@ -8620,6 +8740,12 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
     (
         "preview",
         "answered by the host's `preview` event at issue time; nothing changes on the frame",
+    ),    // `stranded-scientist-passes-the-claim`: a pass changes nothing the frame
+    // exports. The person stays on offer (now to the rivals) and our points
+    // drop only by the host's reject cost, which banked accrual hides.
+    (
+        "gp_pass",
+        "the frame carries no passed-over list; the person stays on offer and points keep accruing",
     ),
 ];
 

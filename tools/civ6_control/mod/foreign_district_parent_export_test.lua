@@ -44,6 +44,7 @@ local function fixture()
    [0] = { DistrictType = "DISTRICT_CITY_CENTER" },
    [1] = { DistrictType = "DISTRICT_ENCAMPMENT", AttackRange = 2 },
    [2] = { DistrictType = "DISTRICT_CAMPUS" },
+   [3] = { DistrictType = "DISTRICT_SPACEPORT" },
   } },
   plotRevealed = function() return true end,
   visibleResourceName = function() return nil end,
@@ -72,6 +73,36 @@ test("visible completed district names its known parent", function()
  local _, sweep = fixture(); local fresh, row = sweep()
  assert(fresh == 1 and row.d == "DISTRICT_ENCAMPMENT" and row.dc == true)
  assert(row.oc == 31, "actual district parent must cross with the plot")
+end)
+test("visible Spaceport foundation reports the native parent without caching it", function()
+ local s, sweep = fixture(); s.kind = 3; s.complete = false
+ local _, row = sweep()
+ assert(row.dc == false and row.oc == 31)
+ local before = s.reads
+ s.visible = false; s.parent = 32
+ local _, fog = sweep()
+ assert(fog.oc == nil and before == s.reads)
+ s.visible = true
+ local _, revealed = sweep(); assert(revealed.dc == false and revealed.oc == 32)
+end)
+test("a Spaceport foundation does not expose an unrevealed or wrong-owner parent", function()
+ local s, sweep = fixture(); s.kind = 3; s.complete = false; s.parent_known = false
+ local _, row = sweep(); assert(row.oc == nil)
+ s.parent_known = true; s.parent_owner = 3
+ local _, wrong = sweep(); assert(wrong == nil or wrong.oc == nil)
+ s.parent_owner = 2
+ local _, seen = sweep(); assert(seen.dc == false and seen.oc == 31)
+ s.no_city = true
+ local _, no_api = sweep(); assert(no_api.oc == nil)
+end)
+test("finished Spaceport parent keeps the existing fog cache", function()
+ local s, sweep = fixture(); s.kind = 3; s.complete = false
+ local _, foundation = sweep(); assert(foundation.oc == 31 and foundation.dc == false)
+ s.complete = true; s.parent = 32
+ local _, complete = sweep(); assert(complete.oc == 32 and complete.dc == true)
+ s.visible = false; s.parent = 33
+ local _, fog = sweep()
+ assert(fog == nil or fog.oc == 32)
 end)
 test("parent alone triggers a delta", function()
  local s, sweep = fixture(); sweep(); s.parent = 32

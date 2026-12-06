@@ -113,13 +113,29 @@ class LiveRuntime:
     brain: Path
 
 
+#: Per journal path: the offset `read_event_lines` last returned and the file's
+#: size taken just before that read. See `read_event_lines`.
+_JOURNAL_SEEN: dict[str, tuple[int, int]] = {}
+
+
 def read_event_lines(events: Path, offset: int) -> tuple[list[str], int]:
     """Consume only newline-terminated records from the append-only journal.
 
     A poll can race a large board write. Leave its unfinished tail at the
     previous byte offset, including any split UTF-8 character, for the next
     poll; otherwise the JSON parser discards the board and the game waits.
+
+    An idle poll costs one stat, not an open, a text decoder and a seek. The
+    size is taken BEFORE the read, so a byte appended during the read changes
+    it and the next poll reads again; equal sizes at the same offset can only
+    mean nothing was appended since. Five workers each polling every 10 ms
+    (`--fast-turns`) spent a third of a core on empty reads on a Snapdragon
+    laptop (tools/civ6_brain.py idle measurements, 2026-12-05).
     """
+    key = str(events)
+    size = events.stat().st_size
+    if _JOURNAL_SEEN.get(key) == (offset, size):
+        return [], offset
     with events.open("r", encoding="utf-8", errors="replace") as handle:
         handle.seek(offset)
         fresh = handle.readlines()
@@ -130,7 +146,9 @@ def read_event_lines(events: Path, offset: int) -> tuple[list[str], int]:
             handle.seek(offset)
             for _ in fresh:
                 handle.readline()
-        return fresh, handle.tell()
+        consumed = handle.tell()
+    _JOURNAL_SEEN[key] = (consumed, size)
+    return fresh, consumed
 
 
 def board_age_seconds(event: dict, now: datetime | None = None) -> float | None:
@@ -863,6 +881,12 @@ def sqlite_disk_full(exc: sqlite3.OperationalError) -> bool:
     return str(exc) == "database or disk is full"
 
 
+def final_scoreboard_for(event: dict, run: str) -> bool:
+    """The native victory callback exports final counters, not another board request."""
+    return (event.get("kind") == "state" and event.get("ctx") == "agent"
+            and event.get("run") == run and event.get("terminal_snapshot") is True)
+
+
 def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int) -> bool:
     """An unanswered board is retryable only while it is still the host's board."""
     for raw in raw_events:
@@ -873,6 +897,10 @@ def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int)
         if not isinstance(event, dict) or event.get("run") not in (None, run):
             continue
         kind = event.get("kind")
+        if kind == "state" and event.get("terminal_snapshot") is True:
+            if final_scoreboard_for(event, run):
+                return False
+            continue
         if kind == "loaded" and event.get("ctx") in (None, "agent"):
             return False
         if kind in ("victory", "retire", "fatal", "game_over"):
@@ -1018,6 +1046,12 @@ class TurnLedger:
             self.frames.add((turn, frame))
         else:
             self.served.add(turn)
+
+    def unmark(self, turn: int, frame: int) -> None:
+        if frame > 0:
+            self.frames.discard((turn, frame))
+        else:
+            self.served.discard(turn)
 
 
 def board_frame(event: dict) -> int:
@@ -1235,6 +1269,24 @@ class OperatorHoldClock:
 #: 10 ms (`tools/civ6_hotseat.py`, `FAST_POLL_S`), five workers at once.
 POLL_S = 0.025
 MIN_POLL_S = 0.005
+#: A quiet journal is read less often: after `IDLE_AFTER_S` with nothing new,
+#: the wait is an eighth of the quiet so far, up to `IDLE_POLL_MAX_S`, and the
+#: first new byte puts it back to the poll interval. A hotseat game's journals
+#: stay quiet through every human turn, and five workers polling them every
+#: 10 ms cost a third of a core on a Snapdragon laptop doing nothing. The price
+#: is at most a quarter of a second, and at most an eighth of the quiet before
+#: it, on a board that ends a quiet spell; in a recorded 200-turn game 99% of
+#: boards came within a second of the line before them, so they see none.
+IDLE_AFTER_S = 1.0
+IDLE_POLL_MAX_S = 0.25
+
+
+def idle_poll_seconds(poll_s: float, quiet_s: float) -> float:
+    """The wait before the next journal read, `quiet_s` after the last new
+    line or answered board. Never shorter than the asked interval."""
+    if quiet_s < IDLE_AFTER_S:
+        return poll_s
+    return max(poll_s, min(IDLE_POLL_MAX_S, quiet_s / 8))
 
 
 def main() -> int:
@@ -1454,11 +1506,16 @@ def main() -> int:
     # a reloaded game then found a previous incarnation's orders.
     replaying = True
     clock = OperatorHoldClock(deadline)
+    # When the journal last grew or a board was last answered: how long it has
+    # been quiet sets the next wait (`idle_poll_seconds`).
+    active_at = time.monotonic()
     while clock.running(time.time()):
         if not events.exists():
             time.sleep(0.5)
             continue
         fresh, offset = read_event_lines(events, offset)
+        if fresh:
+            active_at = time.monotonic()
         boards: list[tuple[dict, int, int]] = []
         for raw in fresh:
             try:
@@ -1471,6 +1528,16 @@ def main() -> int:
                 seat_civ = str(event.get("civ") or "").strip() or None
                 if decider is not None:
                     decider.set_civ(seat_civ)
+                continue
+            if event.get("kind") == "state" and event.get("terminal_snapshot") is True:
+                if final_scoreboard_for(event, run_tag):
+                    # Nothing gathered earlier in this poll is still waiting.
+                    # These marks never reached SQLite, so don't let them
+                    # suppress a later real board after a load or one more turn.
+                    if not replaying:
+                        for _, turn, frame in boards:
+                            ledger.unmark(turn, frame)
+                    boards.clear()
                 continue
             reopened = ledger.note(event)
             if reopened is not None:
@@ -1617,10 +1684,13 @@ def main() -> int:
                   f"{time.time() - started:.2f}s at {answered:%H:%M:%S.%f}"[:-3] + "Z"
                   + (f", board received {age:.1f}s earlier" if age is not None else ""),
                   flush=True)
-        # The journal is read incrementally, so an idle pass is one open and
-        # one seek. At 0.1 s this wait was a quarter of the board-to-orders
-        # time once the decider answered in 0.17 s (G61, t170-215).
-        time.sleep(poll_s)
+        # The journal is read incrementally, so an idle pass is one stat. At
+        # 0.1 s this wait was a quarter of the board-to-orders time once the
+        # decider answered in 0.17 s (G61, t170-215), which is why an active
+        # journal keeps the full rate and only a quiet one backs off.
+        if boards:
+            active_at = time.monotonic()
+        time.sleep(idle_poll_seconds(poll_s, time.monotonic() - active_at))
     if decider is not None:
         decider.stop()
     if updater is not None:

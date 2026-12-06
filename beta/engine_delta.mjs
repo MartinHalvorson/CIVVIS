@@ -1,0 +1,483 @@
+#!/usr/bin/env node
+// A returning visit's engine: the difference from the engine its browser holds.
+//
+// The engine changes with nearly every build, and its address changes with
+// it (cache_bust.py), so a browser that had downloaded one build's engine
+// downloaded the next build's whole: 3.3 MB over the wire, about 9 s at
+// 3 Mbit/s, for a file that is the one it already holds with a few functions
+// changed and the numbers of the rest moved along. This writes, for each
+// engine the site served lately, what turns it into this build's: about
+// 200-250 KB gzipped (measured 2026-12-05 on three engines of the site, hours
+// apart). `worker.js` (`applyEngineDelta`) reads the old engine out of the
+// browser's cache, applies the difference, checks the result is this build's
+// engine byte for byte, and runs it.
+//
+// The format (`CVD1`) is bsdiff's idea with the parts kept apart. The new
+// file is a run of steps; each step is some bytes of its own (`extra`) and
+// then a stretch of the old file with a difference added to every byte
+// (`add`). Where the two files agree the difference is zero, and almost all
+// of it is: it is written as runs, (zeros, changed bytes), with the changed
+// bytes in a stream of their own. All numbers are unsigned LEB128.
+//
+//   "CVD1" new_size old_size steps ctrl_len runs_len data_len extra_len gaps_len
+//   ctrl   per step: extra bytes, add bytes, where in the old file the add
+//          starts, as a signed distance from where the last one ended
+//   runs   (zeros, changed) pairs over all the adds laid end to end
+//   data   the changed differences
+//   extra  the new file's own bytes
+//   gaps   the old file's bytes that no add reads
+//
+// `gaps` is what makes a difference work both ways: with it and the new file
+// the old one can be written back out (`invert`). A build has only the site
+// to learn the old engines from, and the site keeps one engine a lane, so
+// each build rebuilds the older engines from the live one and the
+// differences beside it, and takes its own differences from those.
+//
+// usage: node beta/engine_delta.mjs <lane> [site]
+//
+// <lane> is a lane as publish.sh has assembled it, before cache_bust.py;
+// [site] is the published site to learn the old engines from
+// (`CIVVIS_SITE`, default https://civvis.ai/). The differences go to
+// `<lane>/assets/engine-deltas/`, with an `index.json` for the next build,
+// and the `ENGINE_DELTAS = null` placeholder in `shim.js` becomes the table
+// of them. Nothing is written unless every difference was applied by the
+// lane's own `worker.js` here and gave back this engine.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+
+export const MAGIC = "CVD1";
+export const FOLDER = "assets/engine-deltas";
+export const PLACEHOLDER = "const ENGINE_DELTAS = null;";
+
+// ------------------------------------------------------------------- bytes
+
+class Bytes {
+  constructor(room) { this.bytes = new Uint8Array(Math.max(16, room)); this.length = 0; }
+  push(value) {
+    if (this.length === this.bytes.length) {
+      const grown = new Uint8Array(this.length * 2);
+      grown.set(this.bytes);
+      this.bytes = grown;
+    }
+    this.bytes[this.length++] = value;
+  }
+  varint(value) {
+    while (value >= 0x80) { this.push((value & 0x7f) | 0x80); value = Math.floor(value / 128); }
+    this.push(value);
+  }
+  append(part) { for (let at = 0; at < part.length; at++) this.push(part[at]); }
+  done() { return this.bytes.subarray(0, this.length); }
+}
+
+/// A difference's parts, as views of it.
+function parts(delta) {
+  for (let at = 0; at < MAGIC.length; at++) {
+    if (delta[at] !== MAGIC.charCodeAt(at)) throw new Error("not an engine difference");
+  }
+  let at = MAGIC.length;
+  const varint = () => {
+    let value = 0, scale = 1;
+    for (;;) {
+      const byte = delta[at++];
+      value += (byte & 0x7f) * scale;
+      if (byte < 0x80) return value;
+      scale *= 128;
+    }
+  };
+  const [newSize, oldSize, steps, ctrlLen, runsLen, dataLen, extraLen, gapsLen] =
+    Array.from({ length: 8 }, varint);
+  const cut = (length) => { const part = delta.subarray(at, at + length); at += length; return part; };
+  const found = {
+    newSize, oldSize, steps,
+    ctrl: cut(ctrlLen), runs: cut(runsLen), data: cut(dataLen), extra: cut(extraLen), gaps: cut(gapsLen),
+  };
+  if (at !== delta.length) throw new Error("an engine difference of the wrong length");
+  return found;
+}
+
+function reader(bytes) {
+  let at = 0;
+  return {
+    varint() {
+      let value = 0, scale = 1;
+      for (;;) {
+        const byte = bytes[at++];
+        value += (byte & 0x7f) * scale;
+        if (byte < 0x80) return value;
+        scale *= 128;
+      }
+    },
+    done: () => at >= bytes.length,
+  };
+}
+
+/// The stretches of `[0, size)` that none of `spans` covers, in order.
+function uncovered(spans, size) {
+  const sorted = spans.slice().sort((a, b) => a[0] - b[0]);
+  const open = [];
+  let reached = 0;
+  for (const [from, to] of sorted) {
+    if (from > reached) open.push([reached, from]);
+    if (to > reached) reached = to;
+  }
+  if (reached < size) open.push([reached, size]);
+  return open;
+}
+
+// -------------------------------------------------------------------- make
+
+const HASH_BITS = 24;
+const ANCHOR = 8;
+// A match found by its first eight bytes somewhere other than where the last
+// stretch left off is taken only if it runs this long: shorter, and the step
+// costs more than the bytes it saves.
+const SEEK_WORTH = 12;
+// A stretch goes on through bytes that differ while most of what follows
+// still agrees: an engine's code after an inserted function is the same code
+// with its function numbers moved along.
+const AHEAD = 32;
+const AGREE = 16;
+
+function hashAt(bytes, at) {
+  const low = bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24);
+  const high = bytes[at + 4] | (bytes[at + 5] << 8) | (bytes[at + 6] << 16) | (bytes[at + 7] << 24);
+  return (Math.imul(low, 0x9e3779b1) ^ Math.imul((high + 0x7f4a7c15) | 0, 0x85ebca77)) >>> (32 - HASH_BITS);
+}
+
+function anchored(a, i, b, j) {
+  for (let at = 0; at < ANCHOR; at++) if (a[i + at] !== b[j + at]) return false;
+  return true;
+}
+
+/// What turns `old` into `neu`. The same two files always give the same bytes.
+export function make(old, neu) {
+  // Where each eight bytes of the old file first and last begin.
+  const first = new Int32Array(1 << HASH_BITS).fill(-1);
+  const last = new Int32Array(1 << HASH_BITS).fill(-1);
+  for (let at = old.length - ANCHOR; at >= 0; at--) {
+    const hash = hashAt(old, at);
+    first[hash] = at;
+    if (last[hash] < 0) last[hash] = at;
+  }
+
+  const ctrl = new Bytes(1 << 12), runs = new Bytes(1 << 16), data = new Bytes(1 << 16);
+  const extra = new Bytes(1 << 12);
+  const spans = [];
+  let steps = 0, zeros = 0, changed = 0, lastEnd = 0;
+  const step = (extraFrom, extraTo, from, start, length) => {
+    ctrl.varint(extraTo - extraFrom);
+    ctrl.varint(length);
+    const seek = from - lastEnd;
+    ctrl.varint(seek < 0 ? -seek * 2 - 1 : seek * 2);
+    for (let at = extraFrom; at < extraTo; at++) extra.push(neu[at]);
+    for (let at = 0; at < length; at++) {
+      const difference = (neu[start + at] - old[from + at]) & 255;
+      if (difference === 0) {
+        if (changed > 0) { runs.varint(zeros); runs.varint(changed); zeros = 0; changed = 0; }
+        zeros += 1;
+      } else {
+        changed += 1;
+        data.push(difference);
+      }
+    }
+    if (length > 0) spans.push([from, from + length]);
+    lastEnd = from + length;
+    steps += 1;
+  };
+
+  const end = neu.length;
+  let at = 0, pending = 0, expected = 0;
+  while (at < end) {
+    let match = -1;
+    if (at + ANCHOR <= end) {
+      if (expected >= 0 && expected + ANCHOR <= old.length && anchored(neu, at, old, expected)) {
+        match = expected;
+      } else {
+        const hash = hashAt(neu, at);
+        const a = first[hash], b = last[hash];
+        // Of the two, the one nearer to where the last stretch left off.
+        let near = -1;
+        if (a >= 0 && anchored(neu, at, old, a)) near = a;
+        if (b >= 0 && b !== a && anchored(neu, at, old, b) &&
+            (near < 0 || Math.abs(b - expected) < Math.abs(near - expected))) near = b;
+        if (near >= 0) {
+          let run = ANCHOR;
+          while (run < SEEK_WORTH && at + run < end && near + run < old.length &&
+                 neu[at + run] === old[near + run]) run++;
+          if (run >= SEEK_WORTH) match = near;
+        }
+      }
+    }
+    if (match < 0) { at++; expected++; continue; }
+    // Back over the bytes waiting to be written as the new file's own.
+    let back = 0;
+    while (back < at - pending && match - back > 0 && neu[at - back - 1] === old[match - back - 1]) back++;
+    const start = at - back, from = match - back;
+    let length = back + ANCHOR;
+    for (;;) {
+      while (start + length < end && from + length < old.length &&
+             neu[start + length] === old[from + length]) length++;
+      if (start + length >= end || from + length >= old.length) break;
+      const span = Math.min(AHEAD, end - start - length, old.length - from - length);
+      let agree = 0;
+      for (let ahead = 1; ahead < span; ahead++) {
+        if (neu[start + length + ahead] === old[from + length + ahead]) agree++;
+      }
+      if (span < 4 || agree < AGREE * (span - 1) / (AHEAD - 1)) break;
+      length++;
+    }
+    // A stretch ends on bytes that agree.
+    while (length > 0 && neu[start + length - 1] !== old[from + length - 1]) length--;
+    step(pending, start, from, start, length);
+    at = start + length;
+    pending = at;
+    expected = from + length;
+  }
+  if (pending < end) step(pending, end, lastEnd, end, 0);
+  if (zeros > 0 || changed > 0) { runs.varint(zeros); runs.varint(changed); }
+
+  const gaps = new Bytes(1 << 12);
+  for (const [from, to] of uncovered(spans, old.length)) gaps.append(old.subarray(from, to));
+
+  const out = new Bytes(64 + ctrl.length + runs.length + data.length + extra.length + gaps.length);
+  for (const letter of MAGIC) out.push(letter.charCodeAt(0));
+  for (const number of [neu.length, old.length, steps, ctrl.length, runs.length, data.length, extra.length, gaps.length]) {
+    out.varint(number);
+  }
+  for (const part of [ctrl, runs, data, extra, gaps]) out.append(part.done());
+  return out.done();
+}
+
+// ------------------------------------------------------------------ invert
+
+/// The old file, from the new one and what turned the old into it.
+export function invert(neu, delta) {
+  const { newSize, oldSize, steps, ctrl, runs, data, gaps } = parts(delta);
+  if (neu.length !== newSize) throw new Error("that difference does not end at this engine");
+  const old = new Uint8Array(oldSize);
+  const control = reader(ctrl), run = reader(runs);
+  const spans = [];
+  let out = 0, from = 0, zeros = 0, changed = 0, dataAt = 0;
+  for (let n = 0; n < steps; n++) {
+    const extraBytes = control.varint(), length = control.varint(), seek = control.varint();
+    from += seek % 2 ? -((seek + 1) / 2) : seek / 2;
+    out += extraBytes;
+    if (from < 0 || from + length > oldSize || out + length > newSize) {
+      throw new Error("an engine difference that reads outside its engines");
+    }
+    old.set(neu.subarray(out, out + length), from);
+    for (let left = length, at = from; left > 0;) {
+      if (zeros === 0 && changed === 0) { zeros = run.varint(); changed = run.varint(); }
+      if (zeros > 0) {
+        const skip = Math.min(zeros, left);
+        zeros -= skip; at += skip; left -= skip;
+        continue;
+      }
+      const count = Math.min(changed, left);
+      for (let t = 0; t < count; t++) old[at + t] -= data[dataAt + t];
+      changed -= count; at += count; left -= count; dataAt += count;
+    }
+    if (length > 0) spans.push([from, from + length]);
+    out += length;
+    from += length;
+  }
+  let gapAt = 0;
+  for (const [start, stop] of uncovered(spans, oldSize)) {
+    old.set(gaps.subarray(gapAt, gapAt + (stop - start)), start);
+    gapAt += stop - start;
+  }
+  if (out !== newSize || gapAt !== gaps.length) throw new Error("an engine difference that does not fill its engine");
+  return old;
+}
+
+// ------------------------------------------------------------- the worker's
+
+/// `applyEngineDelta` as a lane's own `worker.js` has it, or null if that
+/// revision has none. A difference is published only once the code that
+/// will read it has read it here.
+export function workersApply(workerSource) {
+  if (!/\bfunction applyEngineDelta\(/.test(workerSource)) return null;
+  const self = { postMessage() {}, addEventListener() {} };
+  const context = vm.createContext({
+    self, performance, setTimeout, clearTimeout, TextEncoder, TextDecoder, URL, console, WebAssembly,
+  });
+  vm.runInContext(workerSource, context, { filename: "worker.js" });
+  return typeof context.applyEngineDelta === "function" ? context.applyEngineDelta : null;
+}
+
+// ----------------------------------------------------------------- publish
+
+const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+const isEngine = (bytes) => bytes.length > 8 && bytes[0] === 0 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
+const isVersion = (text) => typeof text === "string" && /^[0-9a-f]{64}$/.test(text);
+
+// The site's two lanes, as the addresses under it. A browser's engine came
+// from one of them, and one browser visits both, so every build carries
+// differences from the engines of both.
+const LANES = ["", "test/"];
+
+async function fetched(url) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(90000), cache: "no-store" });
+      if (!response.ok) return null;
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      if (attempt >= 2) throw new Error(`${url}: ${error.message}`);
+      await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+    }
+  }
+}
+
+/// What one lane of the site serves now: its engine, and the differences
+/// that end at it. A site from before this has neither file where it is
+/// looked for, and answers with its front page.
+async function live(site, lane) {
+  const engine = await fetched(new URL(`${lane}civvis.wasm`, site));
+  if (!engine || !isEngine(engine)) return null;
+  const version = sha256(engine);
+  let index = null;
+  try {
+    const bytes = await fetched(new URL(`${lane}${FOLDER}/index.json`, site));
+    index = bytes ? JSON.parse(Buffer.from(bytes).toString("utf8")) : null;
+  } catch (_) {
+    index = null;
+  }
+  if (!index || index.format !== MAGIC || index.engine !== version ||
+      typeof index.deltas !== "object" || index.deltas === null) index = null;
+  return { lane, engine, version, index };
+}
+
+/// The engines of a lane, newest first: what it serves now, then what the
+/// site last wrote down as that lane's past.
+function past(lane, lanes, keep) {
+  const versions = [];
+  const own = lanes.find((found) => found.lane === lane);
+  if (own) versions.push(own.version);
+  for (const found of [own, ...lanes]) {
+    const told = found?.index?.history?.[lane];
+    for (const version of Array.isArray(told) ? told : []) {
+      if (isVersion(version) && !versions.includes(version)) versions.push(version);
+    }
+  }
+  return versions.slice(0, keep);
+}
+
+export async function publish(lanePath, site, options = {}) {
+  const keep = options.keep ?? 8;
+  const budget = options.budget ?? 4 * 1048576;
+  const ceiling = options.ceiling ?? null;
+  const say = options.say ?? (() => {});
+  const shimPath = path.join(lanePath, "shim.js");
+  const shim = fs.readFileSync(shimPath, "utf8");
+  const folder = path.join(lanePath, FOLDER);
+  fs.rmSync(folder, { recursive: true, force: true });
+  if (!shim.includes(PLACEHOLDER)) {
+    say("this revision's shim.js takes no engine differences");
+    return null;
+  }
+  const apply = workersApply(fs.readFileSync(path.join(lanePath, "worker.js"), "utf8"));
+  if (!apply) {
+    say("this revision's worker.js applies no engine differences");
+    return null;
+  }
+  const engine = new Uint8Array(fs.readFileSync(path.join(lanePath, "civvis.wasm")));
+  const version = sha256(engine);
+
+  const lanes = (await Promise.all(LANES.map((lane) => live(site, lane)))).filter(Boolean);
+  // An old engine's bytes: the live engine itself, or the live engine with
+  // one of its differences run backwards.
+  const rebuilt = new Map();
+  const bytesOf = async (wanted) => {
+    if (rebuilt.has(wanted)) return rebuilt.get(wanted);
+    let bytes = null;
+    for (const found of lanes) {
+      if (found.version === wanted) { bytes = found.engine; break; }
+      const entry = found.index?.deltas?.[wanted];
+      if (!entry || typeof entry.file !== "string" || !/^[0-9a-f]+\.bin\.gz$/.test(entry.file)) continue;
+      try {
+        const packed = await fetched(new URL(`${found.lane}${FOLDER}/${entry.file}?v=${entry.v}`, site));
+        const old = packed && invert(found.engine, new Uint8Array(zlib.gunzipSync(packed)));
+        if (old && sha256(old) === wanted) { bytes = old; break; }
+      } catch (_) {
+        // The other lane may still have it.
+      }
+    }
+    rebuilt.set(wanted, bytes);
+    return bytes;
+  };
+
+  // Newest of each lane first, a lane at a time by turns, so that what the
+  // budget leaves out is the oldest of both.
+  const history = Object.fromEntries(LANES.map((lane) => [lane, past(lane, lanes, keep)]));
+  const wanted = [];
+  for (let depth = 0; depth < keep; depth++) {
+    for (const lane of LANES) {
+      const from = history[lane][depth];
+      if (from && from !== version && !wanted.includes(from)) wanted.push(from);
+    }
+  }
+
+  const deltas = {};
+  let spent = 0;
+  for (const from of wanted) {
+    const old = await bytesOf(from);
+    if (!old) { say(`   ${from.slice(0, 16)}: its engine could not be had from the site`); continue; }
+    const delta = make(old, engine);
+    if (sha256(apply(old, delta)) !== version) {
+      throw new Error(`worker.js does not make this engine from ${from.slice(0, 16)} and its difference`);
+    }
+    if (sha256(invert(engine, delta)) !== from) {
+      throw new Error(`the difference from ${from.slice(0, 16)} does not run backwards`);
+    }
+    const packed = zlib.gzipSync(delta, { level: 9 });
+    // Past a twelfth of the engine a difference saves too little to be
+    // worth a file; past the budget, the older engines go without.
+    if (packed.length > (ceiling ?? engine.length / 12) || spent + packed.length > budget) {
+      say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes, left out`);
+      continue;
+    }
+    spent += packed.length;
+    const file = `${from.slice(0, 16)}.bin.gz`;
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, file), packed);
+    deltas[from] = { file, v: sha256(packed).slice(0, 16), bytes: packed.length };
+    say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes`);
+  }
+
+  // An engine the next build could not rebuild is no longer part of the past.
+  for (const lane of LANES) {
+    history[lane] = history[lane].filter((from) => from === version || Object.hasOwn(deltas, from));
+  }
+  if (!Object.keys(deltas).length) {
+    say("no engine the site serves differs from this one: no differences to carry");
+  }
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "index.json"),
+    JSON.stringify({ format: MAGIC, engine: version, deltas, history }, null, 1) + "\n");
+  const table = Object.fromEntries(Object.entries(deltas)
+    .map(([from, entry]) => [from, `${FOLDER}/${entry.file}?v=${entry.v}`]));
+  fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, `const ENGINE_DELTAS = ${JSON.stringify(table)};`));
+  return { version, deltas, history, bytes: spent };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [lanePath, siteArg] = process.argv.slice(2);
+  if (!lanePath) {
+    console.error("usage: engine_delta.mjs <lane> [site]");
+    process.exit(2);
+  }
+  const site = new URL(siteArg || process.env.CIVVIS_SITE || "https://civvis.ai/");
+  const began = Date.now();
+  const made = await publish(lanePath, site, { say: (line) => console.log(line) });
+  if (made) {
+    const count = Object.keys(made.deltas).length;
+    console.log(`   ${count} engine difference${count === 1 ? "" : "s"}, ` +
+      `${made.bytes.toLocaleString("en-US")} bytes in all, in ${((Date.now() - began) / 1000).toFixed(1)} s`);
+  }
+}

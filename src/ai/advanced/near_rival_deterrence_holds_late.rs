@@ -103,15 +103,25 @@ impl AdvancedAi {
         let end = g.standard_duration(DETERRENCE_END_STANDARD);
         // `near-rival-deterrence-opens-early`: the window opens at live turn
         // 10. See `advanced/near_rival_deterrence_opens_early.rs`.
-        if self.near_rival_deterrence && g.turn >= self.deterrence_window_start(g) && g.turn < end {
+        // `outgrown-army-holds-the-claims`: a buildup read opens it earlier
+        // still. See `advanced/outgrown_army_holds_the_claims.rs`.
+        if self.near_rival_deterrence
+            && (g.turn >= self.deterrence_window_start(g) || self.outgrown_latch_held(g))
+            && g.turn < end
+        {
             return Some(DeterrencePhase::Opening);
         }
         // `near-rival-deterrence-holds-late-2`: the same late claim, against
         // a buildup only (see `deterrence_threat`). See
         // `advanced/near_rival_deterrence_holds_late_2.rs`.
-        ((self.near_rival_deterrence_holds_late || self.near_rival_deterrence_holds_late_2)
+        // `outgrown-army-holds-the-claims`: that buildup-only claim, on a
+        // Domination seat too. See `advanced/outgrown_army_holds_the_claims.rs`.
+        ((self.near_rival_deterrence_holds_late
+            || self.near_rival_deterrence_holds_late_2
+            || self.outgrown_army_holds_the_claims)
             && g.turn >= end
-            && self.victory_target != Some(VictoryTarget::Domination))
+            && (self.victory_target != Some(VictoryTarget::Domination)
+                || (self.outgrown_army_holds_the_claims && self.late_deterrence_needs_a_buildup())))
         .then_some(DeterrencePhase::Late)
     }
 

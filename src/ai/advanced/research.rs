@@ -1098,6 +1098,26 @@ impl AdvancedAi {
                 });
                 self.science_road_tech_step(g, pid, &available, goal_pick, road_goal, plan.strategy)
             };
+            // `congress-cartography-leads-the-beeline`: a goal Cartography
+            // leads to takes its Cartography branch first while a Congress
+            // seat has a major unmet. `None` with the gene off. See
+            // `advanced/congress_cartography_leads_the_beeline.rs`.
+            let goal_pick = if direct_pick.is_some() || hidden_goal.is_some() {
+                goal_pick
+            } else {
+                forced_goal
+                    .and_then(|goal| {
+                        self.congress_cartography_beeline_step(
+                            g,
+                            pid,
+                            plan.strategy,
+                            &available,
+                            goal,
+                            goal_pick,
+                        )
+                    })
+                    .or(goal_pick)
+            };
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
                 goal_pick.as_ref(),
@@ -2252,6 +2272,9 @@ impl AdvancedAi {
         // See `advanced/religion_seat_charts_the_rivals.rs`: the way to
         // Cartography while a rival is unmet or under-charted. Zero off.
         value += self.religion_seat_cartography_value(g, pid, tech);
+        // See `advanced/statue_road_takes_celestial_navigation.rs`: the way
+        // to the Statue's Harbor while the Statue is open. Zero off.
+        value += self.statue_road_research_value(g, pid, tech);
         // See `advanced/early_archers.rs`: the node that unlocks the
         // shooter, and every node on the way, while the empire lacks it.
         // Zero with the gene off.

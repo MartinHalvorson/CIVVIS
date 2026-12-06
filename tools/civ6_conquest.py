@@ -18,7 +18,7 @@ import tempfile
 from civ6_race_audit import event_path, events
 
 
-def conquest_totals(path: Path) -> dict | None:
+def conquest_totals(path: Path, *, rows=None) -> dict | None:
     """Keep major cities, original capitals and minor cities separate.
 
     The native exporter walks major IDs into ``rivals`` and minor IDs into
@@ -29,7 +29,7 @@ def conquest_totals(path: Path) -> dict | None:
     ``war`` reports a successfully issued request, not an applied declaration;
     only the state's ``at_war`` reading proves observed war exposure.
     """
-    return _conquest_totals(events(path))
+    return _conquest_totals(events(path) if rows is None else rows)
 
 
 def _conquest_totals(rows) -> dict | None:

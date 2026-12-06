@@ -1,0 +1,18 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "diplo-wonder-leans-on-production",
+  "scope": "One frozen ci-profile civvis_orders built from this branch (df19ef8f42), run on live tourney events.jsonl from civvis-t11-20261205T032806Z (Lv 8 Deity Portugal, Science lane; Porto t135, t140, t150), civvis-t11-20261205T003134Z (Lv 8, Religious lane; Jenne t165, t175) and civvis-t7-20261204T134549Z (Lv 8, Religious lane; Cherson t140, t150), each cut after the turn's first state row (frame 0) on which that city has the Statue of Liberty at the head on a Food surplus of 2 or more with no citizen preference, with the run's own forced tags, its own victory lane and --resumed; the on arm adds only this tag. On changes all 7 reads by exactly one added order, a city_focus FAVOR_PRODUCTION_WONDER for the Statue city (Porto 131073, Jenne 393221, Cherson 458757); off proposes no city_focus order there and every other order is identical. Proposed actions only; no host execution or strength claim.",
+  "archive": {
+    "path": "docs/eval/2026-12-05-diplo-wonder-leans-on-production.native-queries.tar.xz",
+    "sha256": "af1ca338aa605b2aaccaf3c6ee7666de888543270f9305cb21afe7633800f52f"
+  },
+  "members": [
+    "native-queries/0000/result.json",
+    "native-queries/0001/result.json",
+    "native-queries/0002/result.json",
+    "native-queries/0003/result.json",
+    "native-queries/0004/result.json",
+    "native-queries/0005/result.json",
+    "native-queries/0006/result.json"
+  ]
+}

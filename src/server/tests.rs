@@ -2510,7 +2510,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-        "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\" ",
+        "against CIVVIS AI agents: the setup steps for Mac and Windows.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
@@ -3162,7 +3162,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "      <a class=\"site-link\" ",
             "href=\"../battle-civvis-ai-in-civ-6/\" ",
             "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
+            "against CIVVIS AI agents: the setup steps for Mac and Windows.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the
@@ -17143,46 +17143,37 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
     assert!(!body_of("function resetAnim()").contains("SKY_SETTLED_SITES"));
 }
 
-/// Gearing the wheel made fourteen orders of magnitude *reachable*; it did
-/// not make them navigable. Sixty-five notches is a distance nobody
-/// scrolls, and every one of them has to be aimed over empty space. So the
-/// sky carries its own way about: the places the gearing already calls
-/// arrivals, the shots that hold a whole scale, and the zoom laid out end
-/// to end as a ladder — one complete route inside the map controls, up
-/// The map controls ride at the foot of the command deck while it is open
-/// (operator, 2026-12-03: "lets move the map controls inside the left
-/// panel"), and over the map's corner only while the deck is collapsed,
-/// because the button that reopens the deck is one of them. The markup
-/// keeps the dock in `#maparea`; the page moves the live nodes, and a dock
-/// in the deck holds no strip of the map's bottom edge.
+/// The map controls stand over the map's lower-left corner, outside the
+/// command deck, whether the deck is open or collapsed (operator,
+/// 2026-12-05: "please move the map controls back outside trhe left
+/// poanel"). From 2026-12-03 to 2026-12-05 they rode at the open deck's
+/// foot ("lets move the map controls inside the left panel"); the slot, the
+/// page's move of the live nodes and the checks of where the dock stood are
+/// gone with it, and the dock holds its strip of the map's bottom edge
+/// again. The build tag keeps the screen's lower-right corner.
 #[test]
-fn the_map_controls_ride_in_the_open_deck() {
-    let deck_foot = EMBEDDED_INDEX
-        .split_once("<button id=\"side-resize-handle\"")
-        .expect("the deck's resize handle")
-        .1
-        .split_once("<div id=\"buildmark\"")
-        .expect("the end of the deck")
-        .0;
-    assert!(deck_foot.contains("<div id=\"side-map-controls\"></div>"));
-    let place = EMBEDDED_INDEX
-        .split_once("function placeMapControlsDock() {")
-        .expect("the dock's placement")
-        .1
-        .split_once("\nfunction ")
-        .expect("the end of the dock's placement")
-        .0;
-    for piece in [
-        "const inDeck = !document.body.classList.contains(\"sidebar-hidden\");",
-        "if (inDeck) slot.appendChild(dock);",
-        "else area.insertBefore(dock, document.getElementById(\"map-area-editor\"));",
-        "new MutationObserver(() => { if (placeMapControlsDock()) resize(); })",
+fn the_map_controls_stand_over_the_map_outside_the_deck() {
+    for gone in [
+        "side-map-controls",
+        "placeMapControlsDock",
+        "mapControlsOverMap",
+        "buildMarkClearance",
     ] {
         assert!(
-            place.contains(piece),
-            "the dock placement is missing {piece}"
+            !EMBEDDED_INDEX.contains(gone),
+            "the page still moves the map controls into the deck: {gone}"
         );
     }
+    let map_area = EMBEDDED_INDEX
+        .split_once("<div id=\"maparea\">")
+        .expect("the map area")
+        .1
+        .split_once("<div id=\"map-area-editor\"")
+        .expect("the map-area editor")
+        .0;
+    assert!(map_area.contains("<div id=\"map-controls-dock\">"));
+    assert!(EMBEDDED_INDEX.contains("  const controlClearance = edge + controlHeight + gap;\n"));
+    assert!(EMBEDDED_INDEX.contains("  const clearance = edge + height + gap;\n"));
     let toggle = EMBEDDED_INDEX
         .split_once("function togglePanel(force, persist = true) {")
         .expect("the deck toggle")
@@ -17190,29 +17181,15 @@ fn the_map_controls_ride_in_the_open_deck() {
         .split_once("\n}")
         .expect("the end of the deck toggle")
         .0;
-    let class_at = toggle
-        .find("document.body.classList.toggle(\"sidebar-hidden\", hide);")
-        .expect("the deck class");
-    let placed_at = toggle
-        .find("placeMapControlsDock();")
-        .expect("the toggle places the dock");
-    let measured_at = toggle
-        .find("syncSidebarGeometry();")
-        .expect("the deck geometry");
-    assert!(class_at < placed_at && placed_at < measured_at);
-    assert!(EMBEDDED_INDEX
-        .contains("const controlClearance = controlsOverMap ? edge + controlHeight + gap : edge + buildMarkClearance();"));
-    assert!(EMBEDDED_INDEX.contains(
-        "const clearance = overMap ? edge + height + gap : edge + buildMarkClearance();"
-    ));
-    assert!(EMBEDDED_INDEX.contains("  if (!mapControlsOverMap()) return 0;"));
-    assert!(EMBEDDED_INDEX.contains("if (!controls || !mapControlsOverMap()) return null;"));
-    assert!(
-        EMBEDDED_INDEX.contains("#side-map-controls > #map-controls-dock {\n    position: static;")
-    );
-    assert!(EMBEDDED_INDEX.contains("#side-map-controls #zoomctl-main { flex-wrap: nowrap;"));
+    assert!(toggle.contains("document.body.classList.toggle(\"sidebar-hidden\", hide);"));
 }
 
+/// Gearing the wheel made fourteen orders of magnitude *reachable*; it did
+/// not make them navigable. Sixty-five notches is a distance nobody
+/// scrolls, and every one of them has to be aimed over empty space. So the
+/// sky carries its own way about: the places the gearing already calls
+/// arrivals, the shots that hold a whole scale, and the zoom laid out end
+/// to end as a ladder — one complete route inside the map controls, up
 /// only while there is a sky to cross.
 #[test]
 fn the_sky_carries_its_own_way_about() {
