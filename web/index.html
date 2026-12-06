@@ -8022,6 +8022,51 @@
 <script src="/assets/app_setup.js"></script>
 <script src="/assets/app_moments.js"></script>
 <script src="/assets/app_frontdoor.js"></script>
-<script src="/assets/app_debugger.js"></script>
+<script data-lazy-script="/assets/app_debugger.js">
+(() => {
+  const src = document.currentScript.getAttribute("data-lazy-script");
+  if (!src) return;
+  let loading = null;
+  function loadDebugger() {
+    if (loading) return loading;
+    loading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = false;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.body.appendChild(script);
+    });
+    return loading;
+  }
+  window.CIVVIS_LOAD_DEBUGGER = loadDebugger;
+  let qs;
+  try { qs = new URLSearchParams(location.search); } catch (_) { qs = new URLSearchParams(); }
+  const mode = window.CIVVIS_PAGE_MODE;
+  const immediate = Boolean(
+    (mode && mode !== "watch") ||
+    qs.has("pane") ||
+    qs.has("tracks") ||
+    qs.has("memory")
+  );
+  if (immediate) {
+    // Keep synchronous parse-order execution on /debugger, /doctor-strange,
+    // /edge-of-tomorrow, /moneyball, /three-fronts, /at-worlds-end, and split
+    // pane frames so every hook mounts before the opening snapshot arrives.
+    document.write('<script src="' + src.replace(/"/g, "&quot;") + '"></scr' + "ipt>");
+    loading = Promise.resolve();
+  } else if (typeof render === "function") {
+    // On the watched front door (`/`), skip preloading, downloading, and
+    // parsing app_debugger.js (~113 KB brotli / 481 KB minified JS) until a
+    // played game (`state.debug`) actually opens.
+    const baseRender = render;
+    render = function (st, ...rest) {
+      const out = baseRender(st, ...rest);
+      if (!loading && st && !SPEC && st.debug) loadDebugger();
+      return out;
+    };
+  }
+})();
+</script>
 </body>
 </html>

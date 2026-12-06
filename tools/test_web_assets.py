@@ -57,9 +57,9 @@ FATAL_KINDS = re.compile(r"^(?:const|let|class)\s+([A-Za-z_$][\w$]*)")
 
 
 def page_scripts() -> list[str]:
-    """`/assets/*.js` sources the page loads, in load order."""
+    """`/assets/*.js` sources the page loads (eager or lazy), in load order."""
     html = INDEX.read_text(encoding="utf-8")
-    return re.findall(r'<script src="/assets/([A-Za-z0-9_.-]+\.js)"', html)
+    return re.findall(r'<script (?:src|data-lazy-script)="/assets/([A-Za-z0-9_.-]+\.js)"', html)
 
 
 def embedded_scripts() -> set[str]:
@@ -111,6 +111,11 @@ class TheScriptChainAgrees(unittest.TestCase):
             f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
             f"paints without them.",
         )
+
+    def test_the_debugger_bundle_is_lazy_loaded_on_the_front_door(self):
+        html = INDEX.read_text(encoding="utf-8")
+        self.assertIn('data-lazy-script="/assets/app_debugger.js"', html)
+        self.assertNotIn('<script src="/assets/app_debugger.js"', html)
 
     def test_nothing_is_embedded_that_the_page_never_loads(self):
         # Dead weight in the binary, and a sign a script was removed from the

@@ -755,7 +755,7 @@ PY
 # Optional like Pillow: a machine without Node publishes the scripts as
 # written. The version is pinned so every build strips the same way.
 ESBUILD="esbuild@0.24.0"
-if command -v npx >/dev/null && compgen -G "$out/assets/*.js" >/dev/null; then
+if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null && compgen -G "$out/assets/*.js" >/dev/null; then
   minified="$(mktemp -d)"
   scripts_before=$(cat "$out"/assets/*.js | wc -c | tr -d ' ')
   npx --yes "$ESBUILD" "$out"/assets/*.js --minify-whitespace --charset=utf8 \
@@ -913,10 +913,37 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   rm -f "$out/shim.js.before-deltas"
 fi
 
+# Strip comments and whitespace from shim.js and worker.js right before
+# cache_bust.py carries worker.js into shim.js and versions both. Both files
+# are ~40-47% comments in source, and shim.js is the first render-blocking
+# <head> script every visitor waits on. Done after bake_openings.mjs and
+# engine_delta.mjs so their source markers remain intact when they run.
+if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
+  shim_min="$(mktemp -d)"
+  shim_before=$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')
+  npx --yes "$ESBUILD" "$out/shim.js" "$out/worker.js" --minify-whitespace --charset=utf8 \
+    --legal-comments=none --log-level=warning --outdir="$shim_min"
+  for script in shim.js worker.js; do
+    [ -s "$shim_min/$script" ] \
+      || { echo "esbuild wrote nothing for $script" >&2; exit 1; }
+    mv "$shim_min/$script" "$out/$script"
+  done
+  rmdir "$shim_min"
+  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes without comments"
+fi
+
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
 # atlas dependency a URL derived from its actual bytes, so fresh HTML always
 # asks for fresh content while unchanged files remain reusable across builds.
 python3 "$repo_root/beta/cache_bust.py" "$out"
+
+# Strip comments and redundant whitespace from every published HTML page
+# (index.html and every static page under the lane), including inline <style>
+# and inline JS <script> blocks. Runs after cache_bust.py so asset URLs are
+# versioned first, and before brotli/download_bytes are measured.
+if [ "${CIVVIS_MINIFY:-1}" != "0" ]; then
+  python3 "$repo_root/beta/minify_html.py" "$out"
+fi
 
 # Every compressible file of the game page but the page itself, at brotli's
 # slowest setting. `_worker.js` serves the `.br` beside a file when the

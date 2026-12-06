@@ -478,7 +478,7 @@ class HomeRankings(unittest.TestCase):
             r"<figcaption><b>([^<]+(?:<span data-watch-time>[^<]+</span>)?)</b> (?:<span data-watch-title>([^<]+)</span> )?<a [^>]+>(?:<svg [^>]+><path [^>]+/></svg>)?[^<]+</a></figcaption>\s*"
             r'<a class="watch-poster" href="([^"]+)"((?: target="_blank" rel="noreferrer")?)>\s*'
             r'<img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" '
-            r'src="https://i\.ytimg\.com/vi_webp/([\w-]{11})/hq720\.webp">',
+            r'src="https://i\.ytimg\.com/vi_webp/([\w-]{11})/hq720\.webp" loading="lazy">',
             LANDING,
         )
         # Two columns, so document order reads left then right, row by

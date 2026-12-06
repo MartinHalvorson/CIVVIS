@@ -154,5 +154,14 @@ class TheTilesOfTheHomePage(unittest.TestCase):
             self.assertEqual(said, {"seen": ["loud player", "picture", "picture"], "watching": False})
 
 
+    def test_video_poster_images_lazy_load(self):
+        import re
+        page = PAGE.read_text(encoding="utf-8")
+        imgs = re.findall(r"<img\b[^>]*i\.ytimg\.com[^>]*>", page)
+        self.assertEqual(len(imgs), 6)
+        for img in imgs:
+            self.assertIn('loading="lazy"', img)
+
+
 if __name__ == "__main__":
     unittest.main()
