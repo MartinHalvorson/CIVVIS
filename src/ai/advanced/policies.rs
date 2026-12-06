@@ -861,6 +861,14 @@ impl AdvancedAi {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);
         }
+        // `diplo-wonder-takes-skyscrapers`: Skyscrapers first while a city
+        // builds a wonder worth Diplomatic Victory points. `None` with the
+        // gene off. See `advanced/diplo_wonder_takes_skyscrapers.rs`.
+        let wonder_card = self.diplo_wonder_card(g, pid);
+        if let Some(card) = wonder_card {
+            desired.retain(|wanted| *wanted != card);
+            desired.insert(0, card);
+        }
 
         // Nobel Peace scores the Favor this seat generates while its host
         // clock is live. A policy can be slotted now and starts that stream on
@@ -1048,6 +1056,7 @@ impl AdvancedAi {
                 || upgrade_card == Some(card)
                 || builder_window_card == Some(card)
                 || race_card == Some(card)
+                || wonder_card == Some(card)
                 || denial_research
                     .as_ref()
                     .is_some_and(|rules| Self::denial_spy_card_spares_research(rules, card))
@@ -1240,6 +1249,7 @@ impl AdvancedAi {
                             && upgrade_card != Some(current.as_str())
                             && builder_window_card != Some(current.as_str())
                             && race_card != Some(current.as_str())
+                            && wonder_card != Some(current.as_str())
                             && Self::religion_upkeep_may_displace(g, pid, current.as_str(), saving);
                     }
                     // `medina-quarter-houses-the-districts`: the housing card may
@@ -1252,7 +1262,8 @@ impl AdvancedAi {
                             && !nobel_peace_direct_favor_cards.contains(&current)
                             && builder_window_card != Some(current)
                             && upgrade_card != Some(current)
-                            && race_card != Some(current);
+                            && race_card != Some(current)
+                            && wonder_card != Some(current);
                     }
                     // `flower-power-in-the-dark`: the card takes the seat of a
                     // card the portfolio ranks after it (the cards spliced in
@@ -1408,11 +1419,30 @@ impl AdvancedAi {
                         // an ordinary desired card, never from a defensive or
                         // emergency one.
                         || (race_card == Some(card)
+                            && wonder_card != Some(current.as_str())
                             && !culture_defense_cards.contains(&current.as_str())
                             && !nobel_peace_direct_favor_cards.contains(&current.as_str())
                             && upgrade_card != Some(current.as_str())
                             && builder_window_card != Some(current.as_str())
                             && !matches!(current.as_str(), "limitanei" | "praetorium")
+                            && !(maintenance_emergency
+                                && matches!(current.as_str(), "conscription" | "levee_en_masse")))
+                        // `diplo-wonder-takes-skyscrapers`: the wonder's card
+                        // takes a seat from a card the portfolio ranks after
+                        // it, never from a defensive, emergency, race or
+                        // repair card.
+                        || (wonder_card == Some(card)
+                            && desired
+                                .iter()
+                                .position(|wanted| *wanted == current.as_str())
+                                .is_none_or(|theirs| theirs > rank)
+                            && race_card != Some(current.as_str())
+                            && !culture_defense_cards.contains(&current.as_str())
+                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
+                            && upgrade_card != Some(current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && !matches!(current.as_str(), "limitanei" | "praetorium")
+                            && !(liberalism_repair && current.as_str() == "liberalism")
                             && !(maintenance_emergency
                                 && matches!(current.as_str(), "conscription" | "levee_en_masse")))
                 })
@@ -1476,6 +1506,11 @@ impl AdvancedAi {
                 || flower_power_card == Some(card)
             {
                 Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
+            }
+            // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
+            // reading misses least, not the oldest card's.
+            if wonder_card == Some(card) {
+                self.diplo_wonder_card_cheapest_first(g, pid, &desired, &mut replaceable);
             }
             for current in replaceable {
                 let _ = g.apply(pid, &Action::UnslotPolicy { policy: current });

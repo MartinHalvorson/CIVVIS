@@ -5546,6 +5546,10 @@ pub const GENES: &[Gene] = &[
     // See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
     // ---- append: c-d ------------------------------------------------
+    // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
+    // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
+    // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
+    Gene { tag: "diplo-wonder-takes-skyscrapers", field: "diplo_wonder_takes_skyscrapers", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_skyscrapers, disable: AdvancedAi::disable_diplo_wonder_takes_skyscrapers },
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
     // rival is at war with us or fields at least our power. See

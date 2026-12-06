@@ -6776,6 +6776,11 @@ pub struct AdvancedAi {
     /// one Diplomatic Victory Point wonder in production in its strongest
     /// city. See `advanced/diplo_wonder_claim.rs`. Off by default.
     diplo_seat_wonder_claim: bool,
+    /// `diplo-wonder-takes-skyscrapers`: while a city of ours builds a wonder
+    /// worth Diplomatic Victory points, the strategic policy pass seats
+    /// Skyscrapers first. See `advanced/diplo_wonder_takes_skyscrapers.rs`.
+    /// Opt-in.
+    diplo_wonder_takes_skyscrapers: bool,
     /// `diplomat-saves-for-the-apostle`: a Diplomatic founder whose Holy City
     /// still follows its faith saves for the Inquisition's next unit over
     /// `DIPLOMAT_SAVE_TURNS` (15) turns of Faith, not five. See
@@ -12468,6 +12473,9 @@ mod diplo_wonder_claim;
 /// `diplo-wonder-leans-on-production`: see
 /// `advanced/diplo_wonder_leans_on_production.rs`.
 mod diplo_wonder_leans_on_production;
+/// `diplo-wonder-takes-skyscrapers`: see
+/// `advanced/diplo_wonder_takes_skyscrapers.rs`.
+mod diplo_wonder_takes_skyscrapers;
 
 #[cfg(test)]
 mod artifact_activation_tests;
