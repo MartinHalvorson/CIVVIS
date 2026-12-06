@@ -46,14 +46,22 @@
 // source, for every page in its `SIMULATOR_PAGES`), the engine is asked it
 // and then the same opening reads, and a second engine asked them in the
 // order a page that does not wait asks them has to give the same bytes.
-// Pages that post the same request share a file. No turns are recorded for
-// them: most are played by the visitor, and the watched one writes to the
-// engine as it goes.
+// Pages that post the same request share a file. Most are played by the
+// visitor, and a world that waits for its player's move has no turns to
+// record. The watched one, CIVVIS: Three Fronts, shows its world as its
+// first civilization sees it (`modeEyes` in `shim.js`), and until
+// 2026-12-06 asked the engine for that view once its first frame was in:
+// its world stood still, seen from above, until the engine arrived. Its
+// world is baked as that civilization sees it, the engines here being told
+// whose eyes straight after the request that makes the world, which is
+// where `shim.js` tells the visitor's, and its first turns are recorded as
+// the stock world's are, held to the same two proofs.
 //
 // usage: node bake_openings.mjs <lane dir> <salt> [count] [turns]
 //
 // The lane is changed in place: `assets/openings/<seed>.json.gz`,
-// `<seed>.turns.json.gz` and `<request>-<seed>.json.gz` are written, and the
+// `<seed>.turns.json.gz`, `<request>-<seed>.json.gz` and, for a watched
+// page, `<request>-<seed>.turns.json.gz` are written, and the
 // `OPENING_BANK = null` placeholder in `shim.js` becomes the bank (seeds,
 // and the content hash each file is asked for by). A lane whose shim has no
 // placeholder — a pinned revision from before this — is left alone, and one
@@ -261,15 +269,47 @@ export function modeRequests(shim) {
   return requests;
 }
 
+// The simulator pages of this shim that watch their world as its first
+// civilization sees it (`modeEyes`, beside `modeWorld`). None for a shim
+// that does not say: its pages ask for the view themselves, and it reads no
+// recording of a page's own world.
+export function modesWithEyes(shim) {
+  const worlds = /\/\/ <mode-worlds>\n([\s\S]*?)\/\/ <\/mode-worlds>/.exec(shim);
+  const pages = /^  const SIMULATOR_PAGES = (\{.*\});$/m.exec(shim);
+  if (!worlds || !pages) return [];
+  const eyes = new Function(`${worlds[1]}\nreturn typeof modeEyes === "function" ? modeEyes : null;`)();
+  if (!eyes) return [];
+  return [...new Set(Object.values(new Function(`return ${pages[1]};`)()))].filter((mode) => eyes(mode) === true);
+}
+
 // The opening answers of the world one such request makes, as the engine's
 // own bytes: `{state, rules, gene_program}`. `ask` and `again` are two
 // engines that have been asked nothing. The first is asked as a page that
 // waits for its world asks; the second as one drawing from the bank does,
 // which waits for nothing and so has its other reads in between.
-export function modeOpening(ask, again, seed, request, settings) {
+//
+// `eyes` is a page that watches as its first civilization sees: both
+// engines are told whose eyes straight after the world is asked for, the
+// answers are the world seen so, and `view` in what is returned is that
+// civilization's id. It is the first major civilization of the world, which
+// is the one the page picks (`frontsRead` in web/assets/app_debugger.js).
+export function modeOpening(ask, again, seed, request, settings, eyes = false) {
   const made = JSON.parse(ask("POST", "/new", request, seed).toString("utf8"));
   if (!made || typeof made !== "object" || made.error) {
     throw new Error(`the engine did not make the world ${request} asks for (${made && made.error})`);
+  }
+  let view = null;
+  if (eyes) {
+    const first = (Array.isArray(made.players) ? made.players : [])
+      .find((player) => !player.is_minor && !player.is_barbarian && !player.is_free_city);
+    if (!first || !Number.isSafeInteger(first.id)) {
+      throw new Error(`the world ${request} asks for has no civilization to watch through`);
+    }
+    view = first.id;
+    const seen = JSON.parse(ask("POST", "/view", JSON.stringify({ player: view }), seed).toString("utf8"));
+    if (!seen || typeof seen !== "object" || seen.error) {
+      throw new Error(`the engine did not show the world ${request} asks for through a civilization's eyes (${seen && seen.error})`);
+    }
   }
   ask("GET", "/runtime", "", seed);
   ask("POST", "/pace", JSON.stringify(settings), seed);
@@ -280,6 +320,7 @@ export function modeOpening(ask, again, seed, request, settings) {
     rules: ask("GET", "/rules", "", seed),
   };
   again("POST", "/new", request, seed);
+  if (eyes) again("POST", "/view", JSON.stringify({ player: view }), seed);
   again("POST", "/pace", JSON.stringify(settings), seed);
   again("GET", "/machine-metrics", "", seed);
   const second = {
@@ -296,10 +337,25 @@ export function modeOpening(ask, again, seed, request, settings) {
       throw new Error(`the engine did not open the world ${request} asks for the same way twice (${name})`);
     }
   }
-  if (JSON.parse(opening.state.toString("utf8")).seed !== seed) {
+  const world = JSON.parse(opening.state.toString("utf8"));
+  if (world.seed !== seed) {
     throw new Error(`the world ${request} asks for is not the seed's`);
   }
-  return opening;
+  if (!eyes) return opening;
+  if (world.view_player !== view) {
+    throw new Error(`the world ${request} asks for is not seen through its first civilization's eyes`);
+  }
+  return { ...opening, view };
+}
+
+// A watched page's first turns as the file `shim.js` reads, from the two
+// engines that opened its world (`modeOpening`): the first asked each frame
+// as the watching loop asks, the second among the page's other requests and
+// by another viewer. `null` when there is nothing to record.
+export function modeTurns(ask, again, seed, opening, turns, patchedFrame) {
+  const state = JSON.parse(opening.state.toString("utf8"));
+  return recording(
+    seed, firstTurns(ask, seed, state, turns, false), firstTurns(again, seed, state, turns, true), patchedFrame);
 }
 
 // One gzip file of a world's opening answers, as `shim.js` reads it.
@@ -482,34 +538,67 @@ async function main() {
   // bank's are. They cost only a head start too, so a request the engine
   // will not make the same way twice leaves the build without them, said
   // aloud, and not without its openings.
+  //
+  // A world seen through a civilization's eyes is another file than the
+  // same request's seen from above, and has a recording beside it. Its
+  // turns cost only a head start as well: one that cannot be recorded
+  // leaves the page its world, drawn and waiting for the engine to move.
   let modes = {};
   let modeBytes = 0;
+  let modeTurnBytes = 0;
+  const written = {};
   try {
-    const written = {};
+    const watching = turnCount > 0 && patchedFrame !== null ? modesWithEyes(shim) : [];
     for (const [mode, request] of Object.entries(modeRequests(shim))) {
-      if (!Object.hasOwn(written, request)) {
-        const named = crypto.createHash("sha256").update(request).digest("hex").slice(0, 12);
-        const digest = crypto.createHash("sha256").update(`${salt}:page:${request}`).digest();
+      const eyes = watching.includes(mode);
+      const world = eyes ? `${request} through its first civilization's eyes` : request;
+      if (!Object.hasOwn(written, world)) {
+        const named = crypto.createHash("sha256").update(world).digest("hex").slice(0, 12);
+        const digest = crypto.createHash("sha256").update(`${salt}:page:${world}`).digest();
         const seed = (digest.readUInt32LE(0) % 0xffffffff) + 1;
-        const packed = packedOpening(modeOpening(
-          await engine(), await engine(), seed, request,
-          { between_game_countdown_ms: settings.between_game_countdown_ms }));
+        const ask = await engine();
+        const again = await engine();
+        const opening = modeOpening(
+          ask, again, seed, request, { between_game_countdown_ms: settings.between_game_countdown_ms }, eyes);
+        const packed = packedOpening(opening);
         fs.writeFileSync(path.join(folder, `${named}-${seed}.json.gz`), packed);
         modeBytes += packed.length;
-        written[request] = {
+        written[world] = {
           preset: request,
           at: `${named}-`,
           seeds: { [seed]: crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16) },
         };
+        if (eyes) {
+          written[world].view = opening.view;
+          try {
+            const packedTurns = modeTurns(ask, again, seed, opening, turnCount, patchedFrame);
+            if (packedTurns) {
+              fs.writeFileSync(path.join(folder, `${named}-${seed}.turns.json.gz`), packedTurns);
+              written[world].turns = { [seed]: crypto.createHash("sha256").update(packedTurns).digest("hex").slice(0, 16) };
+              modeTurnBytes += packedTurns.length;
+            } else {
+              console.log(`::warning::the ${mode} page's world plays no turns by itself at the pace it opens at; it waits for the engine to move`);
+            }
+          } catch (error) {
+            console.log(`::warning::the ${mode} page's first turns could not be recorded (${error.message}); its world waits for the engine to move`);
+            fs.rmSync(path.join(folder, `${named}-${seed}.turns.json.gz`), { force: true });
+            delete written[world].turns;
+          }
+        }
       }
-      modes[mode] = written[request];
+      modes[mode] = written[world];
     }
   } catch (error) {
     console.log(`::warning::the simulator pages' own worlds could not be baked (${error.message}); they wait for the engine`);
-    for (const world of Object.values(modes)) {
-      for (const seed of Object.keys(world.seeds)) fs.rmSync(path.join(folder, `${world.at}${seed}.json.gz`), { force: true });
+    for (const world of Object.values(written)) {
+      for (const seed of Object.keys(world.seeds)) {
+        fs.rmSync(path.join(folder, `${world.at}${seed}.json.gz`), { force: true });
+        fs.rmSync(path.join(folder, `${world.at}${seed}.turns.json.gz`), { force: true });
+      }
     }
     modes = {};
+    modeBytes = 0;
+    modeTurnBytes = 0;
   }
 
   // What the site sends in each file's place to a browser that reads brotli.
@@ -531,7 +620,8 @@ async function main() {
       ? `; the first ${turnCount} turns of ${Object.keys(turns).length}, largest ${largestTurns.toLocaleString("en-US")} bytes`
       : "") +
     (Object.keys(modes).length
-      ? `; the worlds of ${Object.keys(modes).length} other pages, ${modeBytes.toLocaleString("en-US")} bytes in all`
+      ? `; the worlds of ${Object.keys(modes).length} other pages, ${modeBytes.toLocaleString("en-US")} bytes in all` +
+        (modeTurnBytes ? `, and the first turns of the watched one, ${modeTurnBytes.toLocaleString("en-US")} bytes` : "")
       : "") +
     (copies
       ? `; ${copies.files} brotli copies in ${((Date.now() - copying) / 1000).toFixed(1)} s, ${copies.bytes.toLocaleString("en-US")} bytes in all`
