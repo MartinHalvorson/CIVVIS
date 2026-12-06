@@ -441,6 +441,17 @@ CIV6_UNIT_ICON_ATLAS.onload = () => {
   measureCiv6UnitIconBoxes();
   if (state) { draw(); drawMini(); }
 };
+// The first frame draws from four sheets: this one, the yield signs, the flag
+// plates and the wall shields, 137 KB between them. A browser asks for a
+// picture made in a script at low priority, which is the priority the
+// published page's engine is asked for at (3.3 MB), so on a slow line a
+// server was free to send the engine's megabytes ahead of them and the world
+// stood in its stand-in signs meanwhile. Asked for at high priority they are
+// in with the world: through a 3 Mbit/s line (beta/slow_line.py, three first
+// visits of each, 2026-12-06) by 2.3 to 2.9 s after the page was asked for,
+// where at low priority they came anywhere from 2.9 to 7.7 s, and the world
+// and its first move were no later for it.
+CIV6_UNIT_ICON_ATLAS.fetchPriority = "high";
 CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png";
 
 // One pass over the loaded atlas rather than a hand-kept table of rectangles:
@@ -10762,6 +10773,8 @@ CIV6_YIELD_ICON_ATLAS.onload = () => {
   CIV6_YIELD_ICON_ATLAS_READY = true;
   if (state) { draw(); drawMini(); }
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
 CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png";
 function civ6YieldIconReady(kind) {
   return CIV6_YIELD_ICON_ATLAS_READY && CIV6_YIELD_ICON_INDEX.has(kind);
@@ -13800,6 +13813,8 @@ CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
   CIV6_CITY_BANNER_WALL_SHIELDS_READY = true;
   if (state) draw();
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
 CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png";
 function drawCiv6CityBannerWallShields(context, x, y, width) {
   if (!CIV6_CITY_BANNER_WALL_SHIELDS_READY) return;
@@ -14349,6 +14364,8 @@ CIV6_FLAG_PLATE_ATLAS.onload = () => {
   measureCiv6FlagPlates();
   if (state) { draw(); drawMini(); }
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
 CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png";
 
 // Which flag a unit stands on. Fortified and embarked are states the base game
@@ -15696,8 +15713,9 @@ out vec4 fragColor;
 void main() {
   vec2 v = vec2(gl_FragCoord.x - uCenter.x, uCenter.y - gl_FragCoord.y);
   float r = uRadius;
+  // Not discarded outside the disc: there it is the black the canvas was
+  // cleared to, and its depth is the floor under the ground's bled edge too.
   float coverage = clamp(r - length(v) + .5, 0., 1.);
-  if (coverage <= 0.) discard;
   vec2 c0 = vec2(-.32, -.36) * r;
   float r0 = .05 * r;
   vec2 d = -c0;
@@ -16551,7 +16569,22 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   const ocean = map.ocean;
   gl.useProgram(ocean.program);
   gl.bindVertexArray(map.oceanVao);
-  gl.disable(gl.DEPTH_TEST);
+  // The ocean is the back of the picture and, drawn this way, the floor of
+  // its depth as well: with the test on and passing always, it writes its own
+  // far depth over the whole square the globe stands in, and the ground is
+  // tested against that. The ground used to be tested against the cleared
+  // buffer alone, with the ocean drawn untested and unwritten. On a graphics
+  // processor that keeps a coarse copy of the depth buffer to reject blocks
+  // of pixels early (Qualcomm's Adreno, through ANGLE on Direct3D 11) the
+  // clear did not always reach that copy, and a frame was then tested, eight
+  // pixels square at a time, against the frame before it. A cell's depth is
+  // how far it faces the viewer, so on a globe turning west to east every
+  // cell of the right half is further away than it was and lost: the right
+  // half of the planet flashed the ocean through the ground, in blocks.
+  // Measured 2026-12-06 on a 4 GB Snapdragon laptop in Edge, in play: 12 of
+  // 210 frames captured, and none of 210 with the ocean writing its depth.
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.ALWAYS);
   gl.uniform2f(ocean.at.uCenter, centerPx[0], centerPx[1]);
   gl.uniform2f(ocean.at.uViewport, gpu.width, gpu.height);
   gl.uniform1f(ocean.at.uRadius, radius * DPR);

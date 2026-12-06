@@ -5538,6 +5538,13 @@ pub const GENES: &[Gene] = &[
     // plot once a turn (a unit with a second attack excepted). Opt-in; see
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
+    // T11 12-05/06 (6 of 40 games, midgame-cities-lost-without-walls):
+    // Jimma, Damascus, Eger and Walata fell unwalled 2-3 turns after a
+    // stronger neighbour declared; each had that neighbour's city 4-9 tiles
+    // off for 15+ turns. An unwalled city within 9 tiles of a major at 1.0x
+    // our power or more starts Walls before the war (two at a time at peace).
+    // See `advanced/border_cities_wall_against_the_stronger.rs`.
+    Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
     // ---- append: c-d ------------------------------------------------
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
@@ -5714,6 +5721,15 @@ pub const GENES: &[Gene] = &[
     // unmet winner. Three times the credit while a living major is unmet.
     // Opt-in; see `advanced/congress_cartography_outranks_the_plan.rs`.
     Gene { tag: "congress-cartography-outranks-the-plan", field: "congress_cartography_outranks_the_plan", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_cartography_outranks_the_plan, disable: AdvancedAi::disable_congress_cartography_outranks_the_plan },
+    // `congress-cartography-leads-the-beeline`: a research goal reads the
+    // Cartography credits only among its own steps (and not at all without
+    // `beeline-orders-by-value`), and the credit stands down while the
+    // Statue's road credits Celestial Navigation, which a Rocketry goal never
+    // leads to. While the Congress seat's charting credit is due and
+    // Cartography leads to the goal, a goal pick off Cartography's branch
+    // gives way to one on it: the same research to the goal, Cartography
+    // sooner. Opt-in; see `advanced/congress_cartography_leads_the_beeline.rs`.
+    Gene { tag: "congress-cartography-leads-the-beeline", field: "congress_cartography_leads_the_beeline", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_cartography_leads_the_beeline, disable: AdvancedAi::disable_congress_cartography_leads_the_beeline },
     // `domination-target-gets-its-breaker`: the Domination lane owns a Ram,
     // Tower or gun matched to its target's walls before it declares, and
     // keeps one with every siege. Opt-in; see

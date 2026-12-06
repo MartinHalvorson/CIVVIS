@@ -781,6 +781,29 @@ class MenuReadingTest(unittest.TestCase):
         self.assertEqual([r["slot"] for r in hotseat.slot_rows(STAGING, BOUNDS)],
                          ["host", "player", "computer", "computer", "computer"])
 
+    def test_a_name_read_as_one_word_is_not_a_seat(self) -> None:
+        # Live 2026-12-05 (st-fix-20261206a, staging-1, the fast screen reader):
+        # "Player 1" read "Player1", one letter off the seat word "Player". Five
+        # seats of four: the last was closed, then the next, and with the
+        # host's own line taken for an unread one the room never matched.
+        room = ocr(("Players", 191, 419), ("Team", 304, 419), ("Difficulty", 507, 418),
+                   ("Player1", 236, 435), ("Trajan", 403, 439), ("Prince", 527, 441),
+                   ("Host", 205, 444),
+                   ("Random Leader", 237, 460), ("Random Leader", 416, 465), ("Computer", 200, 470),
+                   ("Random Leader", 237, 486), ("Random Leader", 416, 491), ("Computer", 201, 496),
+                   ("Random Leader", 236, 511), ("Random Leader", 416, 516), ("Computer", 200, 521),
+                   ("ADD PLAYER", 433, 541), ("START GAME", 432, 859))
+        rows = hotseat.slot_rows(room, BOUNDS)
+        self.assertEqual([(r["slot"], r["y"]) for r in rows],
+                         [("host", 444), ("computer", 470), ("computer", 496), ("computer", 521)])
+        self.assertEqual(hotseat.with_unread_host(room, rows), rows, "and the host's line was read")
+        for read in ("player1", "player2", "plaver12", "human3"):
+            self.assertIsNone(hotseat.slot_word(read), read)
+        # A hotseat human's own row: its name line squeezed too, its type line as ever.
+        two = ocr(("Players", 191, 419), ("Player1", 236, 435), ("Host", 205, 444),
+                  ("Player2", 236, 460), ("Player", 195, 470), ("ADD PLAYER", 433, 541))
+        self.assertEqual([r["slot"] for r in hotseat.slot_rows(two, BOUNDS)], ["host", "player"])
+
     def test_the_setup_page_is_read_back(self) -> None:
         rows = ocr(("Game Speed", 336, 562), ("Online", 439, 563), ("Map", 350, 576),
                    ("Pangaea", 440, 577), ("Map Size", 342, 590), ("Small", 440, 590))
@@ -4005,6 +4028,86 @@ class ClosingCivTest(unittest.TestCase):
         with patch.dict(hotseat.LAST_WINDOW, {"bounds": None}), \
                 patch.object(hotseat.play, "game_window", return_value=None):
             self.assertEqual(hotseat.read_screen(Path("/tmp/r"), "never"), (None, []))
+
+
+
+class HarnessAliveTest(unittest.TestCase):
+    """Whether current.json's harness runs: by its command line, which on
+    Windows starts PowerShell, so only for a pid that still exists."""
+
+    def test_a_gone_pid_is_not_a_harness_and_its_command_line_is_not_read(self) -> None:
+        with patch.object(hotseat.env, "pid_alive", return_value=False),                 patch.object(hotseat.env, "process_command",
+                             side_effect=AssertionError("read a gone pid's command line")):
+            self.assertFalse(hotseat.harness_alive(4242))
+            self.assertFalse(hotseat.harness_alive(-1), "current.json without a pid")
+
+    def test_a_live_pid_is_still_told_from_a_reused_one_by_its_command_line(self) -> None:
+        for command, expected in (('"C:\b\civvis-hotseat.exe" --manual-lobby --tag t', True),
+                                  ("python3 tools/civ6_hotseat.py --manual-lobby", True),
+                                  ("C:\Windows\notepad.exe", False)):
+            with self.subTest(command=command),                     patch.object(hotseat.env, "pid_alive", return_value=True),                     patch.object(hotseat.env, "process_command", return_value=command):
+                self.assertIs(hotseat.harness_alive(4242), expected)
+
+
+
+
+class FreezeBinaryTest(unittest.TestCase):
+    """Each run decides with its own copy of the decider, and on Windows that
+    copy is started once, off the harness's thread, while the game loads."""
+
+    def _freeze(self, *, same: bool = False):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        run_dir = root / "run"
+        run_dir.mkdir()
+        source = (run_dir if same else root) / hotseat.ORDERS_NAME
+        source.write_bytes(b"decider")
+        with patch.object(hotseat, "warm_binary") as warm:
+            frozen = hotseat.freeze_binary(source, run_dir)
+        return frozen, run_dir, warm
+
+    def test_a_new_copy_is_warmed(self) -> None:
+        frozen, run_dir, warm = self._freeze()
+        self.assertEqual(frozen, run_dir / hotseat.ORDERS_NAME)
+        self.assertEqual(frozen.read_bytes(), b"decider")
+        warm.assert_called_once_with(frozen)
+
+    def test_the_run_folders_own_binary_is_neither_copied_nor_warmed(self) -> None:
+        frozen, run_dir, warm = self._freeze(same=True)
+        self.assertEqual(frozen, run_dir / hotseat.ORDERS_NAME)
+        warm.assert_not_called()
+
+    def test_the_warm_up_is_one_bare_start_on_windows_only(self) -> None:
+        ran = []
+        binary = Path("C:/runs/t/civvis_orders.exe")
+        with patch.object(hotseat.subprocess, "run",
+                          side_effect=lambda command, **options: ran.append((command, options))):
+            thread = hotseat.warm_binary(binary)
+            if thread is not None:
+                thread.join(5)
+        if os.name != "nt":
+            self.assertIsNone(thread)
+            self.assertEqual(ran, [], "macOS and Linux run as before")
+            return
+        self.assertEqual(thread.name, "decider-warm-up")
+        self.assertTrue(thread.daemon, "never holds the harness open")
+        self.assertEqual(len(ran), 1)
+        command, options = ran[0]
+        self.assertEqual(command, [str(binary)], "no arguments: it prints its usage and exits")
+        self.assertEqual(options.get("creationflags"), hotseat.subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(options.get("stdin"), hotseat.subprocess.DEVNULL)
+        self.assertEqual(options.get("timeout"), hotseat.WARM_TIMEOUT_S)
+
+    def test_a_copy_that_cannot_start_is_not_an_error(self) -> None:
+        def refused(*_a, **_k):
+            raise OSError("not a program")
+
+        with patch.object(hotseat.subprocess, "run", side_effect=refused):
+            thread = hotseat.warm_binary(Path("C:/runs/t/civvis_orders.exe"))
+            if thread is not None:
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
 
 
 if __name__ == "__main__":

@@ -1639,7 +1639,7 @@ fn the_page_loads_the_bar_and_sends_only_operations_the_engine_answers() {
     let bar = page.find("/assets/app_debugger.js").unwrap();
     assert!(door < bar, "the bar reads what every other script declares");
     let served = String::from_utf8(super::super::index_with_app_instance(page, 7)).unwrap();
-    assert!(served.contains(r#"<script src="/assets/app_debugger.js?instance=7"></script>"#));
+    assert!(served.contains(r#"data-lazy-script="/assets/app_debugger.js?instance=7""#));
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     assert!(script.starts_with("\"use strict\";"));
 

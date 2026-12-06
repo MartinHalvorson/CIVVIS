@@ -168,6 +168,25 @@ class CacheBustTests(unittest.TestCase):
             self.assertIn(f'civvis.wasm?v={content_version(lane / "civvis.wasm")}',
                           (lane / "shim.js").read_text(encoding="utf-8"))
 
+    def test_a_shim_named_to_the_server_has_the_address_of_its_tag(self) -> None:
+        # publish.sh names the shim in a preload link ahead of its tag, so a
+        # server that sends preloads before the page sends the shim first.
+        # The two are one address, or a browser fetches the shim twice.
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            page_path = lane / "index.html"
+            page_path.write_text(
+                page_path.read_text(encoding="utf-8").replace(
+                    '<script src="shim.js"></script>',
+                    '<link rel="preload" href="shim.js" as="script">\n<script src="shim.js"></script>'),
+                encoding="utf-8")
+            version_lane(lane)
+            page = page_path.read_text(encoding="utf-8")
+            shim_version = content_version(lane / "shim.js")
+            self.assertIn(f'<link rel="preload" href="shim.js?v={shim_version}" as="script">\n'
+                          f'<script src="shim.js?v={shim_version}"></script>', page)
+            self.assertNotIn('"shim.js"', page)
+
     def test_the_shim_carries_the_worker_it_starts(self) -> None:
         # The real files: the shim as it ships has the slot, and what is
         # written into it is worker.js to the byte, as a JavaScript string.
@@ -194,6 +213,23 @@ class CacheBustTests(unittest.TestCase):
             shim = (lane / "shim.js").read_text(encoding="utf-8")
             self.assertNotIn("WORKER_SOURCE", shim)
             self.assertIn("worker.js?v=", shim)
+
+    def test_minified_shim_versions_and_carries_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            (lane / "shim.js").write_text(
+                '(()=>{const here=document.currentScript.src;'
+                'const WASM_URL=new URL("civvis.wasm",here).href;'
+                'const WORKER_URL=new URL("worker.js",here).href;'
+                'const WORKER_SOURCE=null;})();\n',
+                encoding="utf-8",
+            )
+            (lane / "worker.js").write_text("onmessage=()=>{};", encoding="utf-8")
+            version_lane(lane)
+            shim = (lane / "shim.js").read_text(encoding="utf-8")
+            self.assertIn(f'civvis.wasm?v={content_version(lane / "civvis.wasm")}', shim)
+            self.assertIn(f'worker.js?v={content_version(lane / "worker.js")}', shim)
+            self.assertIn('const WORKER_SOURCE = "onmessage=()=>{};";', shim)
 
     def test_missing_referenced_asset_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

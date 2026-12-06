@@ -1107,29 +1107,57 @@ def main(argv: list[str] | None = None) -> int:
         "shim script",
     ):
         return 1
+    # The shim is the first thing the page names to the server, by the
+    # address its tag asks for: named after the viewer's scripts, or not at
+    # all, a server that sends preloads ahead of the page sends it after all
+    # of them, and the world's file and the engine wait for it
+    # (beta/publish.sh, "The shim is named to the server as well").
+    if not check_version(
+        page,
+        r'<link rel="preload" href="shim\.js\?v=([0-9a-f]{64})" as="script">',
+        shim_version,
+        "shim preload",
+    ):
+        return 1
+    first_named = re.search(r'<link rel="preload" href="([^"?]+)', page)
+    if first_named.group(1) != "shim.js":
+        print(
+            f"    the published viewer names {first_named.group(1)} to the server before its shim",
+            file=sys.stderr,
+        )
+        return 1
 
     if not check_version(
         shim,
-        r'new URL\("civvis\.wasm\?v=([0-9a-f]{64})", here\)\.href',
+        r'new URL\("civvis\.wasm\?v=([0-9a-f]{64})",\s*here\)\.href',
         wasm_version,
         "WASM URL in shim.js",
     ):
         return 1
     if not check_version(
         shim,
-        r'new URL\("worker\.js\?v=([0-9a-f]{64})", here\)\.href',
+        r'new URL\("worker\.js\?v=([0-9a-f]{64})",\s*here\)\.href',
         digest("worker.js"),
         "worker URL in shim.js",
     ):
         return 1
+
+    def read_shim_json_const(name: str) -> list:
+        decoder = json.JSONDecoder()
+        values = []
+        for match in re.finditer(rf"\bconst {name}\s*=\s*", shim):
+            val, _ = decoder.raw_decode(shim, match.end())
+            values.append(val)
+        return values
+
     # A shim that starts its worker from a copy of worker.js carries exactly
     # the file beside it (`carry_worker` in beta/cache_bust.py). One with the
     # slot still empty would fetch the file at the browser's lowest priority
     # again; one from before there was a slot has nothing to hold to.
     if "WORKER_SOURCE" in shim:
-        carried = re.findall(r"^  const WORKER_SOURCE = (.*);$", shim, re.M)
+        carried = read_shim_json_const("WORKER_SOURCE")
         worker_text = (dist / lane / "worker.js").read_text(encoding="utf-8")
-        if len(carried) != 1 or carried[0] == "null" or json.loads(carried[0]) != worker_text:
+        if len(carried) != 1 or carried[0] is None or carried[0] != worker_text:
             print("    the published shim does not carry the worker.js beside it", file=sys.stderr)
             return 1
     # The engine's differences (beta/engine_delta.mjs): the shim's table, the
@@ -1138,11 +1166,11 @@ def main(argv: list[str] | None = None) -> int:
     # step failed, or no engine the site serves differs) has the table empty
     # or still `null`, and no files.
     if "ENGINE_DELTAS" in shim:
-        told = re.findall(r"^  const ENGINE_DELTAS = (.*);$", shim, re.M)
+        told = read_shim_json_const("ENGINE_DELTAS")
         if len(told) != 1:
             print("    the published shim does not state its engine differences once", file=sys.stderr)
             return 1
-        table = json.loads(told[0]) or {}
+        table = told[0] or {}
         folder = dist / lane / "assets" / "engine-deltas"
         on_disk = {path.name for path in folder.glob("*.bin.gz")} if folder.is_dir() else set()
         named = set()
@@ -1177,11 +1205,11 @@ def main(argv: list[str] | None = None) -> int:
     # lane published without them (the step failed) has the bank still
     # `null` and no files.
     if "OPENING_BANK" in shim:
-        told = re.findall(r"^  const OPENING_BANK = (.*);$", shim, re.M)
+        told = read_shim_json_const("OPENING_BANK")
         if len(told) != 1:
             print("    the published shim does not state its baked openings once", file=sys.stderr)
             return 1
-        bank = json.loads(told[0]) or {}
+        bank = told[0] or {}
         folder = dist / lane / "assets" / "openings"
         on_disk = {path.name for path in folder.glob("*")} if folder.is_dir() else set()
         named = set()

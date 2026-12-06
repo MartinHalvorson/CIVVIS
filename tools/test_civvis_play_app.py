@@ -817,6 +817,40 @@ class ReaderTest(unittest.TestCase):
                                            time.time() + 3600), "an earlier launch's log")
 
 
+
+class OtherHarnessTest(unittest.TestCase):
+    """Another window's game, seen without a PowerShell start every reading."""
+
+    def test_a_live_harnesss_command_line_is_read_twice_a_minute(self):
+        reader = window.Reader()
+        clock = {"t": 1000.0}
+        alive = {4242: True, 5151: True}
+        asked = []
+
+        def harness_alive(pid):
+            asked.append(pid)
+            return alive.get(pid, False)
+
+        with mock.patch.object(window.time, "monotonic", lambda: clock["t"]),                 mock.patch.object(hotseat, "harness_alive", harness_alive),                 mock.patch.object(hotseat.env, "pid_alive", lambda pid: alive.get(pid, False)):
+            for step in range(45):
+                clock["t"] = 1000.0 + step
+                self.assertTrue(reader.harness_running(hotseat.env, hotseat, 4242))
+            self.assertEqual(asked, [4242, 4242], "at 0 s and at 30 s")
+            alive[4242] = False
+            clock["t"] = 1045.0
+            self.assertFalse(reader.harness_running(hotseat.env, hotseat, 4242),
+                             "an exit is seen at the next reading")
+            self.assertEqual(len(asked), 2, "without reading its command line")
+            self.assertTrue(reader.harness_running(hotseat.env, hotseat, 5151))
+            self.assertEqual(asked[-1], 5151, "another pid is read at once")
+
+    def test_a_pid_that_is_not_a_harness_stays_not_one(self):
+        reader = window.Reader()
+        with mock.patch.object(hotseat, "harness_alive", return_value=False) as asked,                 mock.patch.object(hotseat.env, "pid_alive", return_value=True):
+            for _ in range(5):
+                self.assertFalse(reader.harness_running(hotseat.env, hotseat, 4242))
+        self.assertEqual(asked.call_count, 1)
+
 class SessionTest(unittest.TestCase):
     """Play carried forward over fabricated readings, with a stand-in child."""
 
