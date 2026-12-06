@@ -22,6 +22,30 @@
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
+    // Whether this page runs app_debugger.js before its first frame: one of
+    // the simulator's own pages, or a frame of a split one. The loader at the
+    // end of this page reads this, and writes the script's tag there. A
+    // published page has the script's address up here as well
+    // (`civvis-script-ahead`, written by beta/publish.sh), and then it is
+    // asked for now, with the scripts that page names in its head. Left to
+    // the tag, a browser learned of it only when every script before it had
+    // arrived and run, and it was sent behind the first frame's picture
+    // sheets, which app.js had just asked for. Three first visits to
+    // /three-fronts through a 3 Mbit/s line (2026-12-06): asked for at
+    // 1.46 s and in at 2.4 s, with the world's own file in since 1.7 s and
+    // the world drawn at 2.6 to 2.7 s.
+    const query = new URLSearchParams(location.search);
+    window.CIVVIS_DEBUGGER_AHEAD = Boolean(
+      (window.CIVVIS_PAGE_MODE && window.CIVVIS_PAGE_MODE !== "watch") ||
+      query.has("pane") || query.has("tracks") || query.has("memory"));
+    const ahead = document.querySelector('meta[name="civvis-script-ahead"]');
+    if (ahead && window.CIVVIS_DEBUGGER_AHEAD) {
+      const named = document.createElement("link");
+      named.rel = "preload";
+      named.as = "script";
+      named.href = ahead.content;
+      document.head.appendChild(named);
+    }
     // The exhibition holds its stage back until its first world is in place
     // (`exhibition-boot` below, and "The exhibition's stage appears once" in
     // app_setup.js), so the page does not jump when that world arrives.
@@ -8066,16 +8090,7 @@
     return loading;
   }
   window.CIVVIS_LOAD_DEBUGGER = loadDebugger;
-  let qs;
-  try { qs = new URLSearchParams(location.search); } catch (_) { qs = new URLSearchParams(); }
-  const mode = window.CIVVIS_PAGE_MODE;
-  const immediate = Boolean(
-    (mode && mode !== "watch") ||
-    qs.has("pane") ||
-    qs.has("tracks") ||
-    qs.has("memory")
-  );
-  if (immediate) {
+  if (window.CIVVIS_DEBUGGER_AHEAD) {
     // Keep synchronous parse-order execution on /debugger, /doctor-strange,
     // /edge-of-tomorrow, /moneyball, /three-fronts, /at-worlds-end, and split
     // pane frames so every hook mounts before the opening snapshot arrives.

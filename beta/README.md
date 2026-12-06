@@ -380,6 +380,39 @@ to 2s before the sim starts"):
   the four at high priority. Three first visits of each through the same
   line, alternating: in by 2.3 to 2.9 s where they had come at 2.9 to 7.7 s,
   the world and its first move no later.
+- **And after the world's file.** `app.js` asked for the four sheets as it
+  ran, when the world's file was often still on its way. Over HTTP/2 a
+  server sends what was asked for first, so the sheets came after it and
+  nothing was lost. Over HTTP/3, which is how a browser reaches civvis.ai,
+  it shares the line among everything asked for at one priority: the sheets
+  came in beside the world's file, and the recorded turns, asked for at low
+  priority, waited behind both. `app.js` now asks for the sheets when the
+  world is in hand (`askFirstFrameSheets`, at `boot`'s first answer, or
+  after 3 s on a page whose world is not on its way). Four first visits of
+  each to the stock page over HTTP/3 through a 3 Mbit/s line, alternating
+  (2026-12-06, the page itself handed over off the line in both): the world
+  drawn at 1.53 to 1.72 s where it was 1.65 to 2.12 s, the first move at
+  1.64 to 1.79 s where it was 2.03 to 2.23 s, and the last sheet in at 1.95
+  to 2.15 s where it was 1.85 to 2.02 s. The sheets are 0.1 s later and the
+  simulation starts 0.4 s sooner.
+- **A simulator page's own script is asked for with the others.**
+  `/debugger`, `/three-fronts` and the rest run `app_debugger.js` (110 KB)
+  before their first frame. The front page never runs it, so its tag is
+  written by a loader at the end of the page, on those pages only, and no
+  link in the head names it. A browser therefore learned of it when every
+  script before it had arrived and run, and it was sent behind the picture
+  sheets `app.js` had just asked for: three first visits to `/three-fronts`
+  through the 3 Mbit/s line, asked for at 1.46 s and in at 2.4 s, with the
+  world's own file in since 1.7 s and the world drawn at 2.6 to 2.7 s.
+  `publish.sh` now gives the page the script's address
+  (`<meta name="civvis-script-ahead">`) and the page's head script asks for
+  it on the pages that run it (`CIVVIS_DEBUGGER_AHEAD` in
+  `web/index.html`), one definition the loader reads too. Three first
+  visits of each to `/three-fronts` over HTTP/2, alternating (the page
+  handed over off the line in both): the world drawn at 1.85 to 1.87 s
+  where it was 2.23 to 2.36 s. `verify.py` holds the address to the
+  loader's (another is a second download) and checks on a simulator page,
+  in a browser, that the script was asked for from the head, once.
 - **The browser keeps the compiled engine.** It does so only for a module
   compiled from the network's own response. `worker.js` counts the
   download's bytes on a second reading of that response (`clone()`); from

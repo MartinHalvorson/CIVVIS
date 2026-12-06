@@ -367,6 +367,62 @@ def gone_within(pid: int, seconds: float) -> bool:
 
 
 @unittest.skipIf(sys.platform == "win32", "Windows ties a child to us with a job object instead")
+class ScriptAheadTests(unittest.TestCase):
+    """A simulator page's own script is asked for from the page's head by
+    the address its loader asks for, or the gate says why not."""
+
+    SCRIPT = "assets/app_debugger.js?v=" + "ab" * 32
+    READS = """<script>const ahead = document.querySelector('meta[name="civvis-script-ahead"]');</script>"""
+
+    def page(self, given, loader, reads: bool = True) -> str:
+        return (
+            "<head>"
+            + (f'<meta name="civvis-script-ahead" content="{given}">' if given is not None else "")
+            + (self.READS if reads else "")
+            + "</head><body>"
+            + (f'<script data-lazy-script="{loader}">load()</script>' if loader is not None else "")
+            + "</body>")
+
+    def test_a_page_given_its_loaders_address_passes(self) -> None:
+        self.assertIsNone(verify.ahead_problem(self.page(self.SCRIPT, self.SCRIPT)))
+
+    def test_a_page_from_before_it_asked_passes_as_it_was_published(self) -> None:
+        self.assertIsNone(verify.ahead_problem(self.page(None, self.SCRIPT, reads=False)))
+
+    def test_a_page_that_asks_and_is_given_nothing_is_refused(self) -> None:
+        self.assertIn("not given the one script", verify.ahead_problem(self.page(None, self.SCRIPT)))
+        self.assertIn("not given the one script", verify.ahead_problem(self.page(self.SCRIPT, None)))
+
+    def test_another_address_than_the_loaders_is_a_second_download(self) -> None:
+        other = "assets/app_debugger.js?v=" + "cd" * 32
+        self.assertIn("one script, twice", verify.ahead_problem(self.page(other, self.SCRIPT)))
+
+    def test_an_address_with_no_version_is_refused(self) -> None:
+        bare = "assets/app_debugger.js"
+        self.assertIn("not a content-versioned script", verify.ahead_problem(self.page(bare, bare)))
+
+    def test_an_address_nothing_reads_is_refused(self) -> None:
+        self.assertIn("never reads", verify.ahead_problem(self.page(self.SCRIPT, self.SCRIPT, reads=False)))
+
+    def test_an_address_after_the_script_that_reads_it_is_refused(self) -> None:
+        late = (
+            "<head>" + self.READS + f'<meta name="civvis-script-ahead" content="{self.SCRIPT}">'
+            + f'</head><body><script data-lazy-script="{self.SCRIPT}">load()</script></body>')
+        self.assertIn("runs before the address", verify.ahead_problem(late))
+
+    def test_the_viewer_reads_the_address_the_publish_writes(self) -> None:
+        root = pathlib.Path(verify.__file__).resolve().parent.parent
+        viewer = (root / "web" / "index.html").read_text(encoding="utf-8")
+        publish = (root / "beta" / "publish.sh").read_text(encoding="utf-8")
+        self.assertIn('meta[name="civvis-script-ahead"]', viewer)
+        self.assertIn('<meta name="civvis-script-ahead" content="{lazy[0]}">', publish)
+        # One definition of which pages run the script before their first
+        # frame: the head asks for it on those, and the loader writes its tag
+        # on those.
+        self.assertEqual(viewer.count("window.CIVVIS_DEBUGGER_AHEAD"), 3)
+        self.assertIn("if (window.CIVVIS_DEBUGGER_AHEAD) {", viewer)
+
+
 class TetherTests(unittest.TestCase):
     """A child is tethered to the process that started it, however that
     process ends (operator 2026-11-29, of the headless browsers four killed

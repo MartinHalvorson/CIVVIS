@@ -310,6 +310,33 @@ def moves_from(address: str) -> list:
     return went
 
 
+def ahead_problem(page: str) -> str | None:
+    """Why a published viewer's simulator pages would not get their own
+    script early, or get it twice; `None` when they would get it once.
+
+    Those pages run one script more before their first frame, which the
+    page's loader writes a tag for at the end of the page
+    (`data-lazy-script`). A page whose head script asks for it up there is
+    given its address (`civvis-script-ahead`, beta/publish.sh), and it has to
+    be the address the tag asks for, version and all: any other is a second
+    download of 110 KB on the pages that wait for it. A page from before its
+    head script asked has neither, and is as it was published."""
+    reads = 'meta[name="civvis-script-ahead"]' in page
+    given = re.findall(r'<meta name="civvis-script-ahead" content="([^"]*)">', page)
+    if not reads:
+        return "the published viewer is given a script to ask for early that it never reads" if given else None
+    lazy = re.findall(r'<script data-lazy-script="([^"]*)">', page)
+    if len(lazy) != 1 or len(given) != 1:
+        return "the published viewer's head is not given the one script its simulator pages run before their first frame"
+    if given[0] != lazy[0]:
+        return f"the published viewer's head asks for {given[0]} and its loader for {lazy[0]}: one script, twice"
+    if not re.fullmatch(r"assets/[^\"?#]+\.js\?v=[0-9a-f]{64}", lazy[0]):
+        return f"the published viewer's simulator pages ask for {lazy[0]}, which is not a content-versioned script"
+    if page.index(given[0]) > page.index('meta[name="civvis-script-ahead"]'):
+        return "the published viewer's head script runs before the address it reads is in the page"
+    return None
+
+
 def page_at(address: str) -> str:
     """The page an address is, by its present address."""
     return (moves_from(address) or [address])[-1]
@@ -1321,6 +1348,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    problem = ahead_problem(page)
+    if problem:
+        print(f"    {problem}", file=sys.stderr)
+        return 1
 
     if not check_version(
         shim,
@@ -1779,6 +1810,19 @@ def main(argv: list[str] | None = None) -> int:
             recorded_problem = drawn_problem(after, f"the {baked_mode} page")
             if not recorded_problem:
                 print("    its world was drawn from the bank, and is the world the engine then made")
+            # The script that page runs before its first frame was asked for
+            # from the page's head (`ahead_problem`), and once.
+            if not recorded_problem and 'meta[name="civvis-script-ahead"]' in page:
+                asked = dev.evaluate(
+                    "performance.getEntriesByType('resource')"
+                    ".filter((entry) => /\\/app_debugger\\.js/.test(entry.name))"
+                    ".map((entry) => entry.initiatorType)") or []
+                if asked != ["link"]:
+                    recorded_problem = (
+                        f"the {baked_mode} page asked for the script its first frame waits on "
+                        f"{'at the end of the page' if asked == ['script'] else f'as {asked}'}, not once from its head")
+                else:
+                    print("    the script its first frame waits on was asked for from the page's head, once")
         # And the page that is watched and not played, as the first visit
         # was: its world is baked as its first civilization sees it and its
         # first turns are recorded so, the shim having told the engine whose
