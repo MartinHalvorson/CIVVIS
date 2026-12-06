@@ -43,7 +43,9 @@ log error and mean |log error|):
 | Tourism | 2.5 | 32% short |
 
 Growth slows as the game ages: forecasts made before turn 75 fit 1.75, from turn
-150 about 1.0 to 1.5.
+150 about 1.0 to 1.5. An exponent that falls with the game's age (1.75, 1.5,
+1.25) still did not beat one exponent of 1.5 with the science bend below (mean
+miss 23.6 turns against 23.3, and no better held out), so the clock keeps one.
 
 A seat's own recent growth does not predict its future growth any better.
 Blending its exponent over the last 10, 20 or 30 turns into the population value
