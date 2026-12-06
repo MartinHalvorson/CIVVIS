@@ -399,7 +399,8 @@ a run it slowed during is a run of the real line.
 graphics processor pays for on every frame and a reader barely sees: the
 blur behind each panel and the grain over the window (`html.lean-fx` in
 `web/index.html`), and on such a page the minimap follows a turning world
-once a second instead of four times. The page's head script decides before
+once a second instead of four times and a unit's flag is stamped from a
+picture of it instead of drawn in four parts. The page's head script decides before
 anything is drawn (a computer that reports 4 GB of memory or less, a system
 that asks for less transparency, or a visit within a week of this browser
 measuring the page as slow), and `web/assets/app_setup.js` measures: two

@@ -228,6 +228,16 @@ Every budget the viewer keeps (`drawCost`, `miniPaintCost`,
   map beside it with the chart following, 33-37 without. A hand on the
   camera still gets it thirty times a second, and every turn still gets its
   own from `render`, so the complete-frame rule is as it was.
+- **On a lean page a unit's flag is one picture** (`app_setup.js`, "On a
+  lean page a unit's flag is one picture"). A flag was its silhouette
+  filled, the plate, the silhouette stroked and the icon: four drawings a
+  flag a frame, the largest single layer of the ink (the table below). The
+  same painters now paint it once into a picture of its own, made at the
+  next size up a ladder a factor of 1.25 apart and drawn at the flag's
+  radius. With 136 units on a turning globe, four alternating pairs: 31-39
+  ms a frame with the painters and 26-28 with pictures, 25-33 frames a
+  second against 37-44. At three times the size the two are not told apart
+  by eye. A page that is not lean paints its flags as it did.
 - **A new world was painted twice.** `render` takes the state, then
   `updateBuildMarker` moves the build tag, which refits the map area
   (`refreshMapArea`), which painted the map: before the camera had been
@@ -256,12 +266,12 @@ request in `beta/shim_test.py`.
 ### What a frame still costs here
 
 Lean, paused and turning, at turn 75 (129 units, 43 cities), the graphics
-process spends about 36 ms on a frame, found by leaving one layer out at a
-time:
+process spent about 36 ms on a frame before the flags became pictures (about
+27 since), found by leaving one layer out at a time:
 
 | layer | ms a frame |
 |---|---|
-| unit flags (`drawPlanetUnitFlag`: a silhouette filled, the plate, the silhouette stroked, the icon) | ~12 |
+| unit flags, as four drawings each (`drawPlanetUnitFlag`); as pictures they are what is left of this after the 7 to 10 ms saved | ~12 |
 | movement tails | ~7 |
 | city icons | ~3 |
 | empire labels | ~1 |
@@ -283,9 +293,10 @@ Tried on this laptop and left, with what each measured:
 - **Flags painted in passes by kind** (all fills in one path per colour,
   then the plates, the outlines, the icons): 38, 42 and 38 ms a frame
   against 36, 35 and 49. No gain; the cost is not the changes of state.
-- **A cached picture per flag**: 34, 31 and 34 ms against 33, 38 and 31. A
-  flag's radius follows its cell's as the globe turns, so a world needs
-  some 1,400 pictures and is still making them.
+- **A cached picture per flag at the flag's own radius**: 34, 31 and 34 ms
+  against 33, 38 and 31. A flag's radius follows its cell's as the globe
+  turns, so no picture is drawn twice and the page makes some 80 a second
+  for good. The ladder of sizes is what made pictures pay (above).
 - **No clip around a lone unit's flag**: 1.4 ms of 26.
 - **Ink that lags the ground** (set aside on 2026-11-29 for the shimmer; the
   measurement is here for whoever returns to it): with the ink drawn ten to
