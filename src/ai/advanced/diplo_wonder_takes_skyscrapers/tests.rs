@@ -217,3 +217,29 @@ fn a_full_deck_gives_up_the_card_it_misses_least() {
     expected.insert(crate::name!("skyscrapers"));
     assert_eq!(on.players[0].policies, expected, "Serfdom gives its seat");
 }
+
+/// The seat order: an unwanted card before any wanted one, and of the wanted
+/// cards the one the portfolio ranks last first.
+#[test]
+fn an_unwanted_card_goes_first_then_the_portfolios_tail() {
+    let (mut g, ai, _) = statue_board();
+    g.players[0].civics.insert(crate::name!("feudalism"));
+    let desired = ["skyscrapers", "rationalism", "natural_philosophy"];
+    let mut replaceable: Vec<Name> = ["rationalism", "natural_philosophy", "serfdom"]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+    for card in &replaceable {
+        g.players[0].policies.insert(*card);
+    }
+    let before = g.players[0].policies.clone();
+    ai.diplo_wonder_card_cheapest_first(&mut g, 0, &desired, &mut replaceable);
+    assert_eq!(
+        replaceable,
+        ["serfdom", "natural_philosophy", "rationalism"]
+            .into_iter()
+            .map(Name::new)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(g.players[0].policies, before, "the board is put back");
+}

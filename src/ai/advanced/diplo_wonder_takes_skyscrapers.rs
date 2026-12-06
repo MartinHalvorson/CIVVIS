@@ -34,10 +34,10 @@
 //! Potala) with at least [`DIPLO_WONDER_CARD_MIN_TURNS`] turns left, and
 //! Skyscrapers is on offer or held, the pass puts Skyscrapers first in its
 //! portfolio. It takes a free seat, else an Economic or wildcard seat from a
-//! card the portfolio ranks after it: of those, the card whose loss the
-//! deck's own empire reading prices lowest, an unwanted card first on a tie
-//! (the pass's ordinary order, the
-//! oldest card first, gave up Natural Philosophy in the replays below),
+//! card the portfolio ranks after it: a card the portfolio does not want
+//! first, the one whose loss the deck's own empire reading prices lowest,
+//! else the wanted card it ranks last (the pass's ordinary order, the oldest
+//! card first, gave up Natural Philosophy in the replays below),
 //! never a loyalty, culture-defence, Nobel Peace,
 //! upgrade, builder-window or race card, the Amenity repair's Liberalism or
 //! the maintenance emergency's conscription. Once the wonder stands, is
@@ -58,7 +58,9 @@
 //! Off, those 4 seated nothing; on, Skyscrapers took the seat of Natural
 //! Philosophy (113834Z t129, 080428Z t151), Public Works (202809Z t153) and
 //! Scripture (021751Z t185) under the pass's oldest-card order, which is why
-//! the gene now gives up the card the reading misses least.
+//! the gene now chooses the seat as above. A wanted card that gives its seat
+//! cannot take another wanted card's, so the card left out is always one the
+//! portfolio ranks after Skyscrapers.
 
 use super::diplo_wonder_claim::diplomatic_points;
 use super::*;
@@ -129,12 +131,15 @@ impl AdvancedAi {
         Some(DIPLO_WONDER_CARD)
     }
 
-    /// `replaceable` reordered so the card whose loss the deck's own reading
-    /// ([`empire_reading`]) prices lowest goes first; on a tie a card the
-    /// lane's portfolio (`desired`) does not want goes first, then by name. The
-    /// pass's ordinary order is the oldest card of the same type, which in
-    /// the live replays gave up Natural Philosophy (+100% Campus adjacency)
-    /// for the Statue. The board is put back as it was after each reading.
+    /// `replaceable` reordered: first the cards the lane's portfolio
+    /// (`desired`) does not want, the one whose loss the deck's own reading
+    /// ([`empire_reading`]) prices lowest first; then the wanted cards, the
+    /// one the portfolio ranks last first, which is the card the portfolio
+    /// would have left out had it named Skyscrapers first itself. Ties by
+    /// name. The pass's ordinary order is the oldest card of the same type,
+    /// which in the live replays gave up Natural Philosophy (+100% Campus
+    /// adjacency) for the Statue. The board is put back as it was after each
+    /// reading.
     pub(super) fn diplo_wonder_card_cheapest_first(
         &self,
         g: &mut Game,
@@ -149,18 +154,29 @@ impl AdvancedAi {
         let maintenance = self.base.maintenance_aware_deck;
         let income = self.base.deck_reads_player_income;
         let now = empire_reading(g, pid, w, maintenance, income);
-        let mut priced: Vec<(f64, bool, Name)> = replaceable
+        // (the wanted rank counted from the tail, or None for an unwanted
+        // card; the reading's loss; the card)
+        let mut priced: Vec<(Option<std::cmp::Reverse<usize>>, f64, Name)> = replaceable
             .iter()
             .map(|card| {
-                g.players[pid].policies.remove(card);
-                g.board_written();
-                let without = empire_reading(g, pid, w, maintenance, income);
-                g.players[pid].policies.insert(*card);
-                g.board_written();
-                (now - without, desired.contains(&card.as_str()), *card)
+                let rank = desired
+                    .iter()
+                    .position(|wanted| *wanted == card.as_str())
+                    .map(std::cmp::Reverse);
+                let loss = if rank.is_none() {
+                    g.players[pid].policies.remove(card);
+                    g.board_written();
+                    let without = empire_reading(g, pid, w, maintenance, income);
+                    g.players[pid].policies.insert(*card);
+                    g.board_written();
+                    now - without
+                } else {
+                    0.0
+                };
+                (rank, loss, *card)
             })
             .collect();
-        priced.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        priced.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         *replaceable = priced.into_iter().map(|(_, _, card)| card).collect();
     }
 }
