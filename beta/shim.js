@@ -310,7 +310,10 @@
       // continents / islands type map where players sail around").
       worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
     };
-    return Object.hasOwn(MODE_WORLDS, mode) ? { ...payload, ...MODE_WORLDS[mode] } : payload;
+    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {
+      if (!(setting in payload)) payload[setting] = value;
+    }
+    return payload;
   }
   // </mode-worlds>
 
