@@ -5539,6 +5539,11 @@ pub const GENES: &[Gene] = &[
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
+    // `duel-capital-keeps-the-guard`: in a two-player game our original
+    // capital keeps a standing Defend row, first on the board, while the
+    // rival is at war with us or fields at least our power. See
+    // `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
+    Gene { tag: "duel-capital-keeps-the-guard", field: "duel_capital_keeps_the_guard", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_keeps_the_guard, disable: AdvancedAi::disable_duel_capital_keeps_the_guard },
     // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
     // two-player game at peace takes the bargain wonders (done within twelve
     // turns in a strong city) the score race refuses it. See

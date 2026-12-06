@@ -178,6 +178,9 @@ impl AdvancedAi {
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `duel-capital-keeps-the-guard`; see
+        /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
+        duel_capital_keeps_the_guard => enable_duel_capital_keeps_the_guard, disable_duel_capital_keeps_the_guard;
         /// Opt-in gene `duel-peace-takes-the-bargain-wonders`; see
         /// `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         duel_peace_takes_the_bargain_wonders => enable_duel_peace_takes_the_bargain_wonders, disable_duel_peace_takes_the_bargain_wonders;

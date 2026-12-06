@@ -5756,6 +5756,12 @@ pub struct AdvancedAi {
     /// Off by default.
     attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `duel-capital-keeps-the-guard`: in a two-player game our original
+    /// capital keeps a standing Defend row while the rival is at war with us
+    /// or fields at least our power. See
+    /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`. Off by
+    /// default.
+    duel_capital_keeps_the_guard: bool,
     /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
     /// two-player game at peace takes the bargain wonders
     /// `cheapest-wonder-first` opens for the other lanes. See
