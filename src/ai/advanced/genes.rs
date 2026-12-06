@@ -7184,6 +7184,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/stranded_scientist_passes_the_claim.rs`.
     Gene { tag: "stranded-scientist-passes-the-claim", field: "stranded_scientist_passes_the_claim", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim },
     // ---- append: t-z ------------------------------------------------
+    // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
+    // slot empty with no Trader a median 26 turns before the first route; on
+    // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a
+    // ship or a camp 5-9 tiles out) refused every origin that could claim.
+    // The idle-route Trader reads only a raid within three tiles. See
+    // `advanced/trader_braves_the_far_raid.rs`.
+    Gene { tag: "trader-braves-the-far-raid", field: "trader_braves_the_far_raid", kind: Kind::OptIn, enable: AdvancedAi::enable_trader_braves_the_far_raid, disable: AdvancedAi::disable_trader_braves_the_far_raid },
     // `unbreachable-capital-yields-the-front`: in a duel the rival's capital
     // completes Domination from the first turn of war, so the finish front
     // held 145802Z's army 49 turns on Tbilisi's unbreached 400 walls while

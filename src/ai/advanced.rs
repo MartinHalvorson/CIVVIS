@@ -11241,6 +11241,11 @@ pub struct AdvancedAi {
     /// campaign to a city of the same owner they can. See
     /// `advanced/unbreachable_capital_yields_the_front.rs`. Off by default.
     unbreachable_capital_yields_the_front: bool,
+    /// `trader-braves-the-far-raid`: the Trader for an empty route slot
+    /// (the idle-route claim and its Gold purchase) reads only a barbarian
+    /// soldier or camp within three tiles of its origin, not the home ring's
+    /// alarm. See `advanced/trader_braves_the_far_raid.rs`. Off by default.
+    trader_braves_the_far_raid: bool,
     /// `war-front-walls-climb-the-tiers`: during a war with a major fielding
     /// at least our power, a walled city the enemy's soldier was seen near
     /// raises its next wall tier when the host builds it within eight turns. See
@@ -13234,6 +13239,10 @@ mod sweden_builds_open_air_museums;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
+/// `trader-braves-the-far-raid`: see the module.
+mod trader_braves_the_far_raid;
+#[cfg(test)]
+mod trader_braves_the_far_raid_tests;
 mod trader_fills_the_idle_route;
 /// `tribute-and-friendship-land`: see
 /// `advanced/tribute_and_friendship_land.rs`.
@@ -14192,6 +14201,7 @@ impl AdvancedAi {
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
+            trader_braves_the_far_raid: false,
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
             threatened_war_holds_the_claims: false,
