@@ -5553,6 +5553,10 @@ pub const GENES: &[Gene] = &[
     // from 10 tiles. See `ai/retainers_garrison.rs`.
     Gene { tag: "bleeding-city-garrisons-for-limitanei", field: "bleeding_city_garrisons_for_limitanei", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_garrisons_for_limitanei, disable: AdvancedAi::disable_bleeding_city_garrisons_for_limitanei },
     // ---- append: c-d ------------------------------------------------
+    // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
+    // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
+    // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
+    Gene { tag: "diplo-wonder-takes-skyscrapers", field: "diplo_wonder_takes_skyscrapers", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_skyscrapers, disable: AdvancedAi::disable_diplo_wonder_takes_skyscrapers },
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
     // rival is at war with us or fields at least our power. See
@@ -6029,6 +6033,14 @@ pub const GENES: &[Gene] = &[
     // over to its lane at 1.25x the rival, not 1.8x + 20. Opt-in; see
     // `advanced/duel_lead_hands_over_the_lane.rs`.
     Gene { tag: "duel-lead-hands-over-the-lane", field: "duel_lead_hands_over_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_hands_over_the_lane, disable: AdvancedAi::disable_duel_lead_hands_over_the_lane },
+    // `claimed-granary-keeps-the-queue`: 91 live Lv 8 games of 2026-12-05/06
+    // grew half their city-turns t40-t100 under the housing cut; the bound
+    // Granary claim fired 1,663 times and a Domination Monument, first Campus,
+    // Library, University or Science Plaza took the head back the same turn
+    // on 739, so a Granary quoted at 5 turns took a median 8 (p90 34). The
+    // claimed Granary keeps the head. See
+    // `advanced/claimed_granary_keeps_the_queue.rs`.
+    Gene { tag: "claimed-granary-keeps-the-queue", field: "claimed_granary_keeps_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_granary_keeps_the_queue, disable: AdvancedAi::disable_claimed_granary_keeps_the_queue },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -7248,6 +7260,13 @@ pub const GENES: &[Gene] = &[
     // host claimed them for us. Pass instead. See
     // `advanced/stranded_scientist_passes_the_claim.rs`.
     Gene { tag: "stranded-scientist-passes-the-claim", field: "stranded_scientist_passes_the_claim", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim },
+    // `science-lane-outlasts-the-futile-counter`: three 2026-12-06 T11 Lv 7-8
+    // Science seats turned the plan to a Conquest counter on a culture racer
+    // at 0.4-0.75 times the strongest rival's power; the declaration was held
+    // short of the 1.5x edge, the army marched anyway and the wars that
+    // followed were lost. See
+    // `advanced/science_lane_outlasts_the_futile_counter.rs`.
+    Gene { tag: "science-lane-outlasts-the-futile-counter", field: "science_lane_outlasts_the_futile_counter", kind: Kind::OptIn, enable: AdvancedAi::enable_science_lane_outlasts_the_futile_counter, disable: AdvancedAi::disable_science_lane_outlasts_the_futile_counter },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

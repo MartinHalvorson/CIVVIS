@@ -183,6 +183,9 @@ impl AdvancedAi {
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
+        /// `diplo-wonder-takes-skyscrapers`: see
+        /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
+        diplo_wonder_takes_skyscrapers => enable_diplo_wonder_takes_skyscrapers, disable_diplo_wonder_takes_skyscrapers;
         /// Opt-in gene `duel-capital-keeps-the-guard`; see
         /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
         duel_capital_keeps_the_guard => enable_duel_capital_keeps_the_guard, disable_duel_capital_keeps_the_guard;
@@ -426,6 +429,9 @@ impl AdvancedAi {
         /// Domination seat leaves Expansion for its lane once our army leads
         /// by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.
         duel_lead_hands_over_the_lane => enable_duel_lead_hands_over_the_lane, disable_duel_lead_hands_over_the_lane;
+        /// Opt-in gene `claimed-granary-keeps-the-queue`; see
+        /// `advanced/claimed_granary_keeps_the_queue.rs`.
+        claimed_granary_keeps_the_queue => enable_claimed_granary_keeps_the_queue, disable_claimed_granary_keeps_the_queue;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -1019,6 +1025,9 @@ impl AdvancedAi {
         /// Opt-in gene `stranded-scientist-passes-the-claim`; see
         /// `advanced/stranded_scientist_passes_the_claim.rs`.
         stranded_scientist_passes_the_claim => enable_stranded_scientist_passes_the_claim, disable_stranded_scientist_passes_the_claim;
+        /// Opt-in gene `science-lane-outlasts-the-futile-counter`; see
+        /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
+        science_lane_outlasts_the_futile_counter => enable_science_lane_outlasts_the_futile_counter, disable_science_lane_outlasts_the_futile_counter;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

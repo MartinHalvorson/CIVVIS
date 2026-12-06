@@ -6781,6 +6781,11 @@ pub struct AdvancedAi {
     /// one Diplomatic Victory Point wonder in production in its strongest
     /// city. See `advanced/diplo_wonder_claim.rs`. Off by default.
     diplo_seat_wonder_claim: bool,
+    /// `diplo-wonder-takes-skyscrapers`: while a city of ours builds a wonder
+    /// worth Diplomatic Victory points, the strategic policy pass seats
+    /// Skyscrapers first. See `advanced/diplo_wonder_takes_skyscrapers.rs`.
+    /// Opt-in.
+    diplo_wonder_takes_skyscrapers: bool,
     /// `diplomat-saves-for-the-apostle`: a Diplomatic founder whose Holy City
     /// still follows its faith saves for the Inquisition's next unit over
     /// `DIPLOMAT_SAVE_TURNS` (15) turns of Faith, not five. See
@@ -7287,6 +7292,11 @@ pub struct AdvancedAi {
     /// at 1.3-2.3x while the rival out-settled us). See
     /// `advanced/duel_lead_hands_over_the_lane.rs`. Off by default.
     duel_lead_hands_over_the_lane: bool,
+    /// `claimed-granary-keeps-the-queue`: the Granary the bound claim put at
+    /// the head of a housing-bound city keeps it against the first Campus,
+    /// Library and University, the Domination Monument and the Science Plaza.
+    /// See `advanced/claimed_granary_keeps_the_queue.rs`. Off by default.
+    claimed_granary_keeps_the_queue: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -11280,6 +11290,11 @@ pub struct AdvancedAi {
     /// Artifact) instead of letting the host claim them. See
     /// `advanced/stranded_scientist_passes_the_claim.rs`.
     stranded_scientist_passes_the_claim: bool,
+    /// Opt-in gene `science-lane-outlasts-the-futile-counter`: a Science
+    /// seat keeps its lane rather than turn the whole plan to a Conquest
+    /// counter its army lacks the edge to declare. See
+    /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
+    science_lane_outlasts_the_futile_counter: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12478,6 +12493,9 @@ mod diplo_wonder_claim;
 /// `diplo-wonder-leans-on-production`: see
 /// `advanced/diplo_wonder_leans_on_production.rs`.
 mod diplo_wonder_leans_on_production;
+/// `diplo-wonder-takes-skyscrapers`: see
+/// `advanced/diplo_wonder_takes_skyscrapers.rs`.
+mod diplo_wonder_takes_skyscrapers;
 
 #[cfg(test)]
 mod artifact_activation_tests;
@@ -13089,6 +13107,10 @@ mod captives_come_home;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
+/// `claimed-granary-keeps-the-queue`: see the module.
+mod claimed_granary_keeps_the_queue;
+#[cfg(test)]
+mod claimed_granary_keeps_the_queue_tests;
 mod culture_denial_heist;
 mod domination_joins_the_race;
 mod dvp_leader_front;
@@ -13208,6 +13230,9 @@ mod science_endgame;
 mod science_foundation_research;
 /// `science-gold-buys-the-library`: see `advanced/science_gold_buys_the_library.rs`.
 mod science_gold_buys_the_library;
+/// `science-lane-outlasts-the-futile-counter`: see
+/// `advanced/science_lane_outlasts_the_futile_counter.rs`.
+mod science_lane_outlasts_the_futile_counter;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;
@@ -14229,6 +14254,7 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            claimed_granary_keeps_the_queue: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,

@@ -188,10 +188,12 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `bombed-city-raises-its-anti-air` | off (unmeasured) | Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range. | 1 \| 1 |
 | `border-cities-wall-against-the-stronger` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled city within nine tiles of a stronger major's city starts its Walls before the declaration. | 1 \| 1 |
 | `capped-city-leans-on-production` | off (unmeasured) | Opt-in gene `capped-city-leans-on-production`; see `advanced/capped_city_leans_on_production.rs`. | 1 \| 1 |
+| `claimed-granary-keeps-the-queue` | off (unmeasured) | Opt-in gene `claimed-granary-keeps-the-queue`; see `advanced/claimed_granary_keeps_the_queue.rs`. | 1 \| 1 |
 | `congress-cartography-leads-the-beeline` | off (unmeasured) | `congress-cartography-leads-the-beeline`: see `advanced/congress_cartography_leads_the_beeline.rs`. | 1 \| 1 |
 | `congress-cartography-outranks-the-plan` | off (unmeasured) | `congress-cartography-outranks-the-plan`: see `advanced/congress_cartography_outranks_the_plan.rs`. | 1 \| 1 |
 | `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
+| `diplo-wonder-takes-skyscrapers` | off (unmeasured) | `diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
 | `duel-capital-keeps-the-guard` | off (unmeasured) | Opt-in gene `duel-capital-keeps-the-guard`; see `advanced/objective_board/duel_capital_keeps_the_guard.rs`. | 1 \| 1 |
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
@@ -212,6 +214,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `reserve-marches-to-the-short-defence` | off (unmeasured) | Opt-in gene `reserve-marches-to-the-short-defence`; see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`. | 1 \| 1 |
 | `retainers-prices-the-coming-garrisons` | off (unmeasured) | Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`. | 1 \| 1 |
 | `saved-envoys-work-the-takeover` | off (unmeasured) | Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is placed toward the city-state whose next paying step is nearest; see `advanced/saved_envoys_work_the_takeover.rs`. | 1 \| 1 |
+| `science-lane-outlasts-the-futile-counter` | off (unmeasured) | Opt-in gene `science-lane-outlasts-the-futile-counter`; see `advanced/science_lane_outlasts_the_futile_counter.rs`. | 1 \| 1 |
 | `space-city-leans-on-production` | off (unmeasured) | Opt-in gene `space-city-leans-on-production`: a city building a Spaceport or a launch asks the host for a Production focus; see `advanced/space_city_leans_on_production.rs`. | 1 \| 1 |
 | `stacked-great-people-step-apart` | off (unmeasured) | Opt-in gene `stacked-great-people-step-apart`; see `advanced/stacked_great_people_step_apart.rs`. | 1 \| 1 |
 | `statue-claim-outlasts-the-army-hold` | off (unmeasured) | `statue-claim-outlasts-the-army-hold`: see `advanced/statue_claim_outlasts_the_army_hold.rs`. | 1 \| 1 |

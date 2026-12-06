@@ -103,6 +103,8 @@ impl AdvancedAi {
                 .queue
                 .first()
                 .is_none_or(|head| Self::spy_displaces(g, head))
+            // `claimed-granary-keeps-the-queue`: always false with that gene off.
+            && !self.claimed_granary_heads(g, city.owner, cid, plan)
     }
 
     /// Version 3 (see the module): the Government Plaza district claims the
@@ -224,6 +226,8 @@ impl AdvancedAi {
                     .queue
                     .first()
                     .is_none_or(|head| Self::spy_displaces(g, head))
+                // `claimed-granary-keeps-the-queue`: always false with that gene off.
+                && !self.claimed_granary_heads(g, pid, cid, plan)
                 && g.can_produce(pid, cid, &item))
             .then_some((cid, item))
         });
