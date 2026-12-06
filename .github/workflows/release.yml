@@ -51,7 +51,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
-      # One target failing should not deny the other three a release; a
+      # One target failing should not deny the others a release; a
       # partial set of downloads beats none, and the gap is visible on the
       # release page.
       fail-fast: false
@@ -63,6 +63,13 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: civvis-windows-x86_64.exe
+          # Windows on ARM (Snapdragon) runs the x86-64 build only under
+          # emulation. Not linked from beta/download.html yet: that page
+          # links `releases/latest`, and a link added before a release holds
+          # this asset would be a 404. Link it once a tagged release has it.
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            asset: civvis-windows-aarch64.exe
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: civvis-macos-aarch64
@@ -218,7 +225,7 @@ jobs:
     runs-on: ubuntu-latest
     # Every other job in every workflow here declares one; this was the only
     # one left on the 360-minute default, and it is the job that uploads to a
-    # public download page. Downloading four artifacts and cutting a release
+    # public download page. Downloading five artifacts and cutting a release
     # is a two-minute step, so fifteen is generous and still fails the same
     # day rather than six hours later.
     timeout-minutes: 15
