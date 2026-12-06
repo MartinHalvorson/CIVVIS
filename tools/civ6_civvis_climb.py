@@ -77,6 +77,7 @@ DEFAULT_STRATEGY = ""
 CLEANUP_OWNERSHIP_FILE = "cleanup-ownership.json"
 
 sys.path.insert(0, str(HERE))
+from civ6_control import rival_mods  # noqa: E402
 from civ6_control import (game_speed, gamelock, install, launcher,  # noqa: E402
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
@@ -2384,6 +2385,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
          "--speed", args.speed,
          "--leader", resolve_live_leader(getattr(args, "leader", None))]
         + (["--players", str(args.players)] if getattr(args, "players", None) else [])
+        + (["--rival-mods", ",".join(args.rival_mods)] if getattr(args, "rival_mods", None) else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -3388,7 +3390,7 @@ SEAT_KEYS = ("CIVVIS_SEAT_LEADER", "CIVVIS_SEAT_DIFFICULTY_MIX",
              "CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "CIVVIS_SEAT_BLOCK_LEADERS",
              "CIVVIS_SEAT_DEITY_LEADERS",
              "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX",
-             "CIVVIS_SEAT_PLAYERS")
+             "CIVVIS_SEAT_PLAYERS", "CIVVIS_SEAT_RIVAL_MODS")
 MAP_SIZES = ("MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL", "MAPSIZE_STANDARD",
              "MAPSIZE_LARGE", "MAPSIZE_HUGE")
 
@@ -3501,6 +3503,20 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
         else:
             warn(f"CIVVIS_SEAT_PLAYERS={players!r} is not a player count from 2 to 20; "
                  "keeping the map size's own")
+    # Operator 2026-12-06: "we should test our top strategies against the
+    # existing mods too. real strategy or whatever else is best."
+    # `CIVVIS_SEAT_RIVAL_MODS`: AI mods the rivals play with this game
+    # (`civ6_control/rival_mods.py` names them; `real-strategy`). Present and
+    # empty = Firaxis' own AI. An unknown name keeps the command line's own
+    # opponent, with a warning, never a game against the wrong AI filed as
+    # the right one: civ6_play reads the active mods back from the game.
+    if "CIVVIS_SEAT_RIVAL_MODS" in values:
+        try:
+            applied["rival_mods"] = args.rival_mods = rival_mods.parse_names(
+                values["CIVVIS_SEAT_RIVAL_MODS"])
+        except ValueError as exc:
+            warn(f"CIVVIS_SEAT_RIVAL_MODS: {exc}; keeping "
+                 f"{','.join(getattr(args, 'rival_mods', None) or []) or 'the stock AI'}")
     if applied:
         warn(f"seat policy {path}: {applied}")
     return applied
@@ -3516,6 +3532,10 @@ def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str
     players = getattr(args, "players", None) or (2 if args.map_size == "MAPSIZE_DUEL" else None)
     if players:
         seat["players"] = players
+    # A different opponent is a different schedule; absent = the stock AI, so
+    # every existing cursor is unchanged.
+    if getattr(args, "rival_mods", None):
+        seat["rival_mods"] = sorted(args.rival_mods)
     if args.leader and args.leader != RANDOM_LEADER:
         seat["leader"] = args.leader
     if victories_off:
@@ -3614,6 +3634,9 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--players", type=int, default=None,
                     help="major civilizations, us included (default: the map size's own); "
                          "the policy's CIVVIS_SEAT_PLAYERS sets it per game")
+    ap.add_argument("--rival-mods", type=rival_mods.parse_names, default=[],
+                    help="comma-separated AI mods the rivals play with (default none: "
+                         "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which

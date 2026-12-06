@@ -1355,6 +1355,22 @@ local function survey()
 			end
 			return on;
 		end)(),
+		-- ★★ WHICH AI MODS THE RIVALS PLAY WITH (`--rival-mods`, rival_mods.py),
+		-- read from inside the game: the ids of the known rival AI mods
+		-- (`RivalModIds`, all of them, not only the requested ones) that the
+		-- game says are active. `Modding.IsModActive` is the shipped check
+		-- (`Base/Assets/UI/Civ6Common.lua:765`, Rise and Fall's id). A stock-AI
+		-- game answers `[]`; `civ6_play.py` refuses a game whose answer is not
+		-- the opponent the run asked for, in either direction.
+		rival_mods = (function()
+			local on = {};
+			for _, id in ipairs(cfg.RivalModIds or {}) do
+				if try(function() return Modding.IsModActive(id); end, false) == true then
+					on[#on + 1] = id;
+				end
+			end
+			return on;
+		end)(),
 		-- ★★★ WHICH VICTORIES THIS GAME ACTUALLY ALLOWS. Everything the war layer does
 		-- is aimed at domination, and none of it means anything if the lobby has
 		-- VICTORY_CONQUEST switched off. That was never checked — the whole siege
