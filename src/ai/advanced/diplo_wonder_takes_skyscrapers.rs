@@ -65,6 +65,7 @@
 use super::diplo_wonder_claim::diplomatic_points;
 use super::*;
 use crate::ai::policy_deck::empire_reading;
+use crate::shared_sort::SharedSort;
 
 /// The card the gene seats: +15% Production toward every wonder.
 pub(super) const DIPLO_WONDER_CARD: &str = "skyscrapers";
@@ -176,7 +177,7 @@ impl AdvancedAi {
                 (rank, loss, *card)
             })
             .collect();
-        priced.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        priced.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         *replaceable = priced.into_iter().map(|(_, _, card)| card).collect();
     }
 }
