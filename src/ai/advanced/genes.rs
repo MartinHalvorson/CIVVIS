@@ -6029,12 +6029,13 @@ pub const GENES: &[Gene] = &[
     // over to its lane at 1.25x the rival, not 1.8x + 20. Opt-in; see
     // `advanced/duel_lead_hands_over_the_lane.rs`.
     Gene { tag: "duel-lead-hands-over-the-lane", field: "duel_lead_hands_over_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_hands_over_the_lane, disable: AdvancedAi::disable_duel_lead_hands_over_the_lane },
-    // `claimed-granary-keeps-the-queue`: live Lv 8 2026-12-05/06 grew 52-58%
-    // of city-turns t40-t100 under the housing cut; the bound Granary claim
-    // fired 1,047 times in 61 games and a first Campus, Library, University,
-    // Domination Monument or Science Plaza took the head back the same turn
-    // on 527, so a 3-6 turn Granary took a median 9 (p90 39). The claimed
-    // Granary keeps the head. See `advanced/claimed_granary_keeps_the_queue.rs`.
+    // `claimed-granary-keeps-the-queue`: 91 live Lv 8 games of 2026-12-05/06
+    // grew half their city-turns t40-t100 under the housing cut; the bound
+    // Granary claim fired 1,663 times and a Domination Monument, first Campus,
+    // Library, University or Science Plaza took the head back the same turn
+    // on 739, so a Granary quoted at 5 turns took a median 8 (p90 34). The
+    // claimed Granary keeps the head. See
+    // `advanced/claimed_granary_keeps_the_queue.rs`.
     Gene { tag: "claimed-granary-keeps-the-queue", field: "claimed_granary_keeps_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_granary_keeps_the_queue, disable: AdvancedAi::disable_claimed_granary_keeps_the_queue },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
