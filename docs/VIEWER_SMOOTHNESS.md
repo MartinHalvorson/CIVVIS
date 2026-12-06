@@ -294,7 +294,10 @@ Tried on this laptop and left, with what each measured:
 
 Also left: the first frame of a world still waits 2.9 s on the graphics
 process (the six faces' drawing, 1.9 s, and the WebGL upload and programs,
-0.8 s), and the standings' first fill is 1.3-1.8 s of layout.
+0.8 s), and the standings' first fill is 1.3-1.8 s of layout. And memory,
+which none of this was about: playing, the graphics process holds 640-690 MB
+of its own on the lean page against 700-765 before, and the page's process
+390-640 MB against 420-480, on a computer that has 3.7 GB for everything.
 
 ### Measuring on Windows
 
