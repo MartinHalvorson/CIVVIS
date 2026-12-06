@@ -25,8 +25,13 @@ and checks them against the digest it pinned.
 
 While the request runs, Steam counts this process as Civilization VI running,
 and `civ6_env.launch_game` starts a game through Steam (`steam://rungameid`). So
-`download` refuses while a game is running, and the Steam session lasts only as
-long as the download (seconds for an AI mod). It runs in a child process:
+a download refuses while a game is running, and it holds the installation lock
+(`gamelock`) for its whole Steam session: the game supervisor then waits for
+it ("Civ VI is already reserved ... retrying in 60s") rather than launching
+into it. A `civ6_play` that already passed that check waits only 30 s for the
+lock (`--lock-wait 30` from the climb), so one session lasts at most
+SESSION_S; an item still downloading then is asked for again next time, and
+one already installed answers at once. The session runs in a child process:
 SteamAPI's state, and any crash in it, stays out of the caller.
 
     python3 tools/civ6_control/steam_workshop.py details 878717347
@@ -60,6 +65,10 @@ NEEDS_UPDATE = 8
 DOWNLOADING = 16
 DOWNLOAD_PENDING = 32
 LEGACY = 2
+
+#: The longest one Steam session holds the installation lock (see above).
+SESSION_S = 25.0
+LOCK_TAG = "civvis-workshop-download"
 
 
 def steam_library(install: Path | None = None) -> Path:
@@ -113,16 +122,36 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
         return {"error": "SteamAPI_Init failed: is Steam running and signed in to an "
                          "account that owns Civilization VI?"}
     try:
-        lib.SteamClient.restype = ctypes.c_void_p
         lib.SteamAPI_GetHSteamUser.restype = ctypes.c_int32
         lib.SteamAPI_GetHSteamPipe.restype = ctypes.c_int32
-        get_ugc = lib.SteamAPI_ISteamClient_GetISteamUGC
-        get_ugc.restype = ctypes.c_void_p
-        get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
-        ugc = get_ugc(lib.SteamClient(), lib.SteamAPI_GetHSteamUser(),
-                      lib.SteamAPI_GetHSteamPipe(), UGC_INTERFACE)
+        user, pipe = lib.SteamAPI_GetHSteamUser(), lib.SteamAPI_GetHSteamPipe()
+        tried = {}
+        # 2026-12-06 23:41Z on this Mac: SteamAPI_Init succeeded and
+        # ISteamClient::GetISteamUGC through the exported SteamClient()
+        # answered NULL. The flat accessor (what steam_api_flat.h offers this
+        # SDK's callers) comes first; the other two stay as fallbacks.
+        ugc = None
+        accessor = getattr(lib, "SteamAPI_SteamUGC_v015", None)
+        if accessor is not None:
+            accessor.restype = ctypes.c_void_p
+            ugc = accessor()
+            tried["SteamAPI_SteamUGC_v015"] = bool(ugc)
         if not ugc:
-            return {"error": f"Steam has no {UGC_INTERFACE.decode()} interface"}
+            find = lib.SteamInternal_FindOrCreateUserInterface
+            find.restype = ctypes.c_void_p
+            find.argtypes = [ctypes.c_int32, ctypes.c_char_p]
+            ugc = find(user, UGC_INTERFACE)
+            tried["SteamInternal_FindOrCreateUserInterface"] = bool(ugc)
+        if not ugc:
+            lib.SteamClient.restype = ctypes.c_void_p
+            get_ugc = lib.SteamAPI_ISteamClient_GetISteamUGC
+            get_ugc.restype = ctypes.c_void_p
+            get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
+            ugc = get_ugc(lib.SteamClient(), user, pipe, UGC_INTERFACE)
+            tried["ISteamClient_GetISteamUGC"] = bool(ugc)
+        if not ugc:
+            return {"error": f"Steam has no {UGC_INTERFACE.decode()} interface "
+                             f"(user {user}, pipe {pipe}, tried {tried})"}
         download = lib.SteamAPI_ISteamUGC_DownloadItem
         download.restype = ctypes.c_bool
         download.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_bool]
@@ -168,13 +197,29 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
         lib.SteamAPI_Shutdown()
 
 
-def download_many(item_ids, *, timeout_s: float = 300.0, game_pids=env.game_pids,
-                  runner=subprocess.run, library: Path | None = None) -> dict[int, dict]:
+class _GameLock:
+    """The installation lock, for one Steam session (`gamelock`)."""
+
+    def __enter__(self):
+        from civ6_control import gamelock  # noqa: PLC0415 - only a real download takes it
+        self.gamelock = gamelock
+        if not gamelock.acquire(LOCK_TAG):
+            raise RuntimeError("the installation is reserved (" + (gamelock.verification_owner()
+                               or "a game, an operator halt or another harness") + ")")
+        return self
+
+    def __exit__(self, *_):
+        self.gamelock.release()
+
+
+def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_pids,
+                  runner=subprocess.run, library: Path | None = None,
+                  lock=_GameLock) -> dict[int, dict]:
     """Have the local Steam client download Workshop items in one short session.
 
     Returns `{item: result}` (a result holds `folder` or `error`). Raises
-    RuntimeError while a game is running (see the module docstring) or when the
-    session itself fails.
+    RuntimeError while a game is running or the installation is reserved (see
+    the module docstring), or when the session itself fails.
     """
     if game_pids():
         raise RuntimeError("a Civilization VI game is running; a Workshop download "
@@ -183,11 +228,13 @@ def download_many(item_ids, *, timeout_s: float = 300.0, game_pids=env.game_pids
     if not library.is_file():
         raise RuntimeError(f"no Steam API library at {library}")
     ids = [str(int(item)) for item in item_ids]
-    with tempfile.TemporaryDirectory(prefix="civvis-workshop-") as tmp:
+    with lock(), tempfile.TemporaryDirectory(prefix="civvis-workshop-") as tmp:
+        if game_pids():
+            raise RuntimeError("a Civilization VI game started; the download waits for no game")
         Path(tmp, "steam_appid.txt").write_text(env.STEAM_APP_ID + "\n")
         done = runner([sys.executable, "-I", str(Path(__file__).resolve()), "_child",
                        str(library), str(timeout_s), *ids],
-                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 60)
+                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 4)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if not lines:
         raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "

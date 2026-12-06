@@ -12,6 +12,7 @@ error, not an empty success.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import subprocess
@@ -45,7 +46,7 @@ class DownloadTest(unittest.TestCase):
         runner = Runner("{}")
         with self.assertRaisesRegex(RuntimeError, "game is running"):
             steam_workshop.download_many([878717347], game_pids=lambda: [4242],
-                                         runner=runner, library=self.library)
+                                         runner=runner, library=self.library, lock=contextlib.nullcontext)
         self.assertEqual(runner.calls, [])
 
     def test_one_child_session_as_civilization_vi_for_every_item(self) -> None:
@@ -53,7 +54,7 @@ class DownloadTest(unittest.TestCase):
             "878717347": {"folder": "/steam/878717347", "time_updated": 1552608000},
             "3019772473": {"error": "Steam refused to download item 3019772473"}}}))
         got = steam_workshop.download_many([878717347, 3019772473], game_pids=lambda: [],
-                                           runner=runner, library=self.library)
+                                           runner=runner, library=self.library, lock=contextlib.nullcontext)
         [call] = runner.calls
         self.assertEqual(call["appid"], "289070")
         self.assertEqual(call["argv"][-2:], ["878717347", "3019772473"])
@@ -65,17 +66,52 @@ class DownloadTest(unittest.TestCase):
         for stdout in (json.dumps({"error": "SteamAPI_Init failed"}), "", "not json\n"):
             with self.assertRaises(RuntimeError, msg=stdout):
                 steam_workshop.download_many([1], game_pids=lambda: [],
-                                             runner=Runner(stdout, 1), library=self.library)
+                                             runner=Runner(stdout, 1), library=self.library, lock=contextlib.nullcontext)
 
     def test_one_item_that_did_not_arrive_raises(self) -> None:
         runner = Runner(json.dumps({"items": {"5": {"error": "not installed within 300s"}}}))
         with self.assertRaisesRegex(RuntimeError, "not installed"):
-            steam_workshop.download(5, game_pids=lambda: [], runner=runner, library=self.library)
+            steam_workshop.download(5, game_pids=lambda: [], runner=runner, library=self.library, lock=contextlib.nullcontext)
 
     def test_a_missing_library_is_named(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "no Steam API library"):
             steam_workshop.download_many([1], game_pids=lambda: [], runner=Runner("{}"),
-                                         library=Path("/nonexistent/libsteam_api.dylib"))
+                                         library=Path("/nonexistent/libsteam_api.dylib"),
+                                         lock=contextlib.nullcontext)
+
+    def test_the_session_holds_the_installation_and_stays_short(self) -> None:
+        held = []
+
+        @contextlib.contextmanager
+        def lock():
+            held.append("in")
+            yield
+            held.append("out")
+
+        runner = Runner(json.dumps({"items": {"5": {"folder": "/steam/5"}}}))
+        steam_workshop.download_many([5], game_pids=lambda: [], runner=runner,
+                                     library=self.library, lock=lock)
+        self.assertEqual(held, ["in", "out"])
+        # `civ6_play` waits 30 s for the lock (`--lock-wait 30` from the climb).
+        self.assertLess(steam_workshop.SESSION_S + 0, 30)
+        self.assertEqual(runner.calls[0]["argv"][runner.calls[0]["argv"].index("_child") + 2],
+                         str(steam_workshop.SESSION_S))
+
+    def test_a_reserved_installation_or_a_game_started_meanwhile_refuses(self) -> None:
+        @contextlib.contextmanager
+        def reserved():
+            raise RuntimeError("the installation is reserved (pid 7 holds it)")
+            yield  # pragma: no cover
+
+        runner = Runner("{}")
+        with self.assertRaisesRegex(RuntimeError, "reserved"):
+            steam_workshop.download_many([5], game_pids=lambda: [], runner=runner,
+                                         library=self.library, lock=reserved)
+        answers = iter([[], [4242]])
+        with self.assertRaisesRegex(RuntimeError, "game started"):
+            steam_workshop.download_many([5], game_pids=lambda: next(answers), runner=runner,
+                                         library=self.library, lock=contextlib.nullcontext)
+        self.assertEqual(runner.calls, [])
 
     def test_ready_means_installed_with_nothing_left_to_fetch(self) -> None:
         self.assertTrue(steam_workshop.ready(steam_workshop.INSTALLED))
