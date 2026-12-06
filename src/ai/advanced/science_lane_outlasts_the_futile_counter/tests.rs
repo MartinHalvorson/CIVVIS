@@ -38,11 +38,25 @@ fn a_science_lane_passes_over_a_conquest_counter_short_of_the_edge() {
     ));
     assert!(!asks(&ai, &game, None, GrandStrategy::Conquest));
 
-    // A launcher is still fought: the launcher war has its own edge.
+    // A rival that also launched but races Culture is still passed over.
     game.players[1]
         .science_projects
         .insert("launch_earth_satellite".to_string());
-    assert!(!asks(&ai, &game, science, GrandStrategy::Conquest));
+    assert!(asks(&ai, &game, science, GrandStrategy::Conquest));
+    // A rival whose leading race is Science is fought on the launcher war's
+    // terms: its counter stands.
+    game.players[1]
+        .science_projects
+        .insert("launch_mars_colony".to_string());
+    let launch: BTreeMap<usize, i32> = [(1, 10)].into_iter().collect();
+    assert!(!ai.science_lane_outlasts_the_futile_counter_for(
+        &game,
+        0,
+        science,
+        1,
+        GrandStrategy::Conquest,
+        &launch
+    ));
     game.players[1].science_projects.clear();
 
     // At the declaration edge the war can open, and the counter stands.

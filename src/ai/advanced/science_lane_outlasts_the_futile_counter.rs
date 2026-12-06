@@ -30,8 +30,8 @@
 //!   military units were lost and Canada won.
 //!
 //! **What the gene does.** For an assigned Science lane, a Conquest counter
-//! aimed at a rival that is not itself a launcher (its leading race is not
-//! Science and it has landed no space project) is passed over while our
+//! aimed at a rival whose leading race is not Science, and which the
+//! launcher war (`launcher_lane_counter`) does not name, is passed over while our
 //! military power is below the declaration edge over the rival's steady
 //! power. The plan follows the lane. The launcher war, the spies and the
 //! Board's Defend rows run as before, and so does a counter the army can
@@ -42,7 +42,7 @@ use super::*;
 impl AdvancedAi {
     /// See the module: whether an assigned Science lane passes over this
     /// Conquest counter because the army cannot declare it. False with the
-    /// gene off, for any other lane or counter, against a launcher, and at
+    /// gene off, for any other lane or counter, against a space racer, and at
     /// or above the declaration edge.
     pub(super) fn science_lane_outlasts_the_futile_counter_for(
         &self,
@@ -56,16 +56,23 @@ impl AdvancedAi {
         if !self.science_lane_outlasts_the_futile_counter
             || target != Some(VictoryTarget::Science)
             || counter != GrandStrategy::Conquest
-            || !g.players[rival].science_projects.is_empty()
         {
             return false;
         }
+        // A launch is fought on the launcher war's own terms
+        // (`launcher-war-serves-every-lane`, `launcher-war-ignores-the-edge`):
+        // a rival whose leading race is Science, or the racer that war names,
+        // keeps its counter.
         let pressure = self.rival_victory_pressure_with_culture(
             g,
             rival,
             culture_pressures.get(&rival).copied(),
         );
-        if pressure.strategy == GrandStrategy::Science {
+        if pressure.strategy == GrandStrategy::Science
+            || self
+                .launcher_lane_counter(g, pid)
+                .is_some_and(|(launcher, _)| launcher == rival)
+        {
             return false;
         }
         let ours = g.military_power(pid);
