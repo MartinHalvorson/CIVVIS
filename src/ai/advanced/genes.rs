@@ -6521,6 +6521,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/losing_war_skips_expansion.rs`.
     Gene { tag: "losing-war-skips-expansion", field: "losing_war_skips_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_losing_war_skips_expansion, disable: AdvancedAi::disable_losing_war_skips_expansion },
     // ---- append: p-r ------------------------------------------------
+    // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
+    // (the Ancestral Hall, then the Intelligence Agency) went back over the
+    // worked backlog's Builder in the same frame, a median 5.5 turns (up to 19)
+    // with a median 12 worked tiles unimproved. Both Plaza claims leave a
+    // held backlog Builder at its city's head. Opt-in; see
+    // `advanced/plaza_waits_for_the_backlog_builder.rs`.
+    Gene { tag: "plaza-waits-for-the-backlog-builder", field: "plaza_waits_for_the_backlog_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_waits_for_the_backlog_builder, disable: AdvancedAi::disable_plaza_waits_for_the_backlog_builder },
     // `praetorium-holds-until-loyal`: live T11/T12 Lv 8 2026-12-05/06 took
     // Praetorium out of the deck 21 times while a governed city stood at or
     // below 75 Loyalty, because the card's own +2 read the city as safe; 9 of

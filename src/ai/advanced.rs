@@ -9385,6 +9385,10 @@ pub struct AdvancedAi {
     /// default.
     losing_war_skips_expansion: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
+    /// a city's queue to the worked backlog's held Builder. See
+    /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
+    plaza_waits_for_the_backlog_builder: bool,
     /// `praetorium-holds-until-loyal`: a slotted Praetorium keeps its seat
     /// while a city of ours with an established Governor stands at or below
     /// 75 Loyalty. See `advanced/praetorium_holds_until_loyal.rs`. Off by
@@ -13351,6 +13355,8 @@ mod plaza_keeps_the_campus_slot;
 /// `plaza-serves-the-scientist-2`: the Science Plaza's tier buildings claim
 /// its city's queue. See `advanced/plaza_serves_the_scientist_2.rs`.
 mod plaza_serves_the_scientist_2;
+/// `plaza-waits-for-the-backlog-builder`: see the module.
+mod plaza_waits_for_the_backlog_builder;
 /// `praetorium-holds-until-loyal`: see the module.
 mod praetorium_holds_until_loyal;
 #[cfg(test)]
@@ -14215,6 +14221,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,

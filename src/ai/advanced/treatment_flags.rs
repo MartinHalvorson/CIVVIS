@@ -644,6 +644,9 @@ impl AdvancedAi {
         /// `advanced/losing_war_skips_expansion.rs`.
         losing_war_skips_expansion => enable_losing_war_skips_expansion, disable_losing_war_skips_expansion;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
+        /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
+        plaza_waits_for_the_backlog_builder => enable_plaza_waits_for_the_backlog_builder, disable_plaza_waits_for_the_backlog_builder;
         /// Opt-in gene `praetorium-holds-until-loyal`; see
         /// `advanced/praetorium_holds_until_loyal.rs`.
         praetorium_holds_until_loyal => enable_praetorium_holds_until_loyal, disable_praetorium_holds_until_loyal;
