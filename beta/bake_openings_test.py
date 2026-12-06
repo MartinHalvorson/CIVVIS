@@ -7,7 +7,9 @@ until the engine is in (`beta/bake_openings.mjs` records them at publish,
 `beta/shim.js` hands them over). `bake_openings_test.mjs` holds the checks:
 what is written is read back exactly by `shim.js` itself, and a recording is
 only made of an engine that plays those turns the same whatever else it is
-asked. `shim_test.py` runs the page's half in a browser.
+asked. So are the worlds the simulator's other pages open on: the request each
+posts is read out of `shim.js` itself. `shim_test.py` runs the page's half in
+a browser.
 """
 
 from __future__ import annotations

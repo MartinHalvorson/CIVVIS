@@ -301,13 +301,20 @@ player wants.
   drag or the arrow keys move it (and the screen edges, where you have edge
   panning on), and nothing can be clicked. A bar along the top says whose
   turn it is and about how long is left. Until your turn begins the game's
-  panels, the city banners and the unit flags are hidden (they would be the
-  CIVVIS seat's), so what you see is the land, the cities and the units
-  themselves. As your turn ends the view
+  panels, the city banners, the unit flags, the resource icons and the map
+  pins are hidden (they would be the CIVVIS seat's), so what you see is the
+  land, the cities and the units themselves, as your own civilization sees
+  them: nothing another seat has explored, and no move of theirs outside
+  what you can see. (A unit the game starts to draw where you see nothing,
+  such as one a CIVVIS city has just built or a barbarian attacking it
+  while the round turns over, is taken off your screen again within a
+  moment; before 2026-12-05 it stood there until a later turn.) As your turn ends the view
   settles on the tile under its centre (at most half a tile), and after you
   have moved it yourself it settles again when the next seat starts. CIVVIS's
   announcements are kept off the screen; a leader screen a CIVVIS seat raises
-  turns the cover dark while it is up. The game's "auto unit cycle" option is
+  (or its artifact choice, or its caught spy's escape) turns the cover dark
+  while it is up (before 2026-12-05 the leader it met showed instead, for as
+  long as CIVVIS kept that screen open). The game's "auto unit cycle" option is
   switched off for the wait and back to your own setting before your turn.
   It is the cover below drawn see-through, so what is said there about Esc,
   the sound and the bar holds for it too.

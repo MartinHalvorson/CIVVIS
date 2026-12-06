@@ -39,14 +39,26 @@
 // that a second engine asked the same frames with the page's other requests
 // mixed in answers every one the same, byte for byte.
 //
+// And one world for each of the simulator's other pages (the AI Debugger,
+// Doctor Strange, Edge of Tomorrow and the rest), which open on worlds of
+// their own by posting one `/new` request before anything else. That
+// request is read out of the lane's own `shim.js` (`modeWorld`, run from its
+// source, for every page in its `SIMULATOR_PAGES`), the engine is asked it
+// and then the same opening reads, and a second engine asked them in the
+// order a page that does not wait asks them has to give the same bytes.
+// Pages that post the same request share a file. No turns are recorded for
+// them: most are played by the visitor, and the watched one writes to the
+// engine as it goes.
+//
 // usage: node bake_openings.mjs <lane dir> <salt> [count] [turns]
 //
-// The lane is changed in place: `assets/openings/<seed>.json.gz` and
-// `<seed>.turns.json.gz` are written, and the `OPENING_BANK = null`
-// placeholder in `shim.js` becomes the bank (seeds, and the content hash
-// each file is asked for by). A lane whose shim has no placeholder — a
-// pinned revision from before this — is left alone, and one whose shim
-// reads no recorded turns is given none.
+// The lane is changed in place: `assets/openings/<seed>.json.gz`,
+// `<seed>.turns.json.gz` and `<request>-<seed>.json.gz` are written, and the
+// `OPENING_BANK = null` placeholder in `shim.js` becomes the bank (seeds,
+// and the content hash each file is asked for by). A lane whose shim has no
+// placeholder — a pinned revision from before this — is left alone, and one
+// whose shim reads no recorded turns, or says nothing of its pages' worlds,
+// is given none.
 // Gzip rather than brotli because the file is decoded by the page itself
 // (`DecompressionStream`), so it reads the same from any static host:
 // Cloudflare, the desktop app's local server, the publish check's.
@@ -217,6 +229,75 @@ export function patchReader(shim) {
   return found ? new Function(`${found[1]}\nreturn patchedFrame;`)() : null;
 }
 
+// ------------------------------------------------------- the other pages
+
+// The `/new` request each simulator page of this shim posts when its link
+// names nothing of its own, as the text it posts: `{<mode>: <request>}`.
+// Empty for a shim that does not say (`// <mode-worlds>`), and a mode that
+// asks for nothing but the stock world is left out.
+export function modeRequests(shim) {
+  const worlds = /\/\/ <mode-worlds>\n([\s\S]*?)\/\/ <\/mode-worlds>/.exec(shim);
+  const pages = /^  const SIMULATOR_PAGES = (\{.*\});$/m.exec(shim);
+  if (!worlds || !pages) return {};
+  const modeWorld = new Function(`${worlds[1]}\nreturn modeWorld;`)();
+  const requests = {};
+  for (const mode of new Set(Object.values(new Function(`return ${pages[1]};`)()))) {
+    const world = modeWorld(mode);
+    // As `OPENING_PRESET` in shim.js ends it.
+    if (Object.keys(world).length) requests[mode] = JSON.stringify({ ...world, force: true });
+  }
+  return requests;
+}
+
+// The opening answers of the world one such request makes, as the engine's
+// own bytes: `{state, rules, gene_program}`. `ask` and `again` are two
+// engines that have been asked nothing. The first is asked as a page that
+// waits for its world asks; the second as one drawing from the bank does,
+// which waits for nothing and so has its other reads in between.
+export function modeOpening(ask, again, seed, request, settings) {
+  const made = JSON.parse(ask("POST", "/new", request, seed).toString("utf8"));
+  if (!made || typeof made !== "object" || made.error) {
+    throw new Error(`the engine did not make the world ${request} asks for (${made && made.error})`);
+  }
+  ask("GET", "/runtime", "", seed);
+  ask("POST", "/pace", JSON.stringify(settings), seed);
+  ask("GET", "/machine-metrics", "", seed);
+  const opening = {
+    gene_program: ask("GET", "/gene-program", "", seed),
+    state: ask("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", seed),
+    rules: ask("GET", "/rules", "", seed),
+  };
+  again("POST", "/new", request, seed);
+  again("POST", "/pace", JSON.stringify(settings), seed);
+  again("GET", "/machine-metrics", "", seed);
+  const second = {
+    gene_program: again("GET", "/gene-program", "", seed),
+    state: again("GET", "/state?painted=&viewer=again&think=0&planet=1", "", seed),
+    rules: again("GET", "/rules", "", seed),
+  };
+  for (const name of Object.keys(opening)) {
+    const parsed = JSON.parse(opening[name].toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || parsed.error) {
+      throw new Error(`the engine's ${name} answer for ${request} is not a world`);
+    }
+    if (!opening[name].equals(second[name])) {
+      throw new Error(`the engine did not open the world ${request} asks for the same way twice (${name})`);
+    }
+  }
+  if (JSON.parse(opening.state.toString("utf8")).seed !== seed) {
+    throw new Error(`the world ${request} asks for is not the seed's`);
+  }
+  return opening;
+}
+
+// One gzip file of a world's opening answers, as `shim.js` reads it.
+function packedOpening(opening) {
+  return zlib.gzipSync(Buffer.concat([
+    Buffer.from('{"state":'), opening.state, Buffer.from(',"rules":'), opening.rules,
+    Buffer.from(',"gene_program":'), opening.gene_program, Buffer.from("}"),
+  ]), { level: 9 });
+}
+
 // ------------------------------------------------------- the command line
 
 async function main() {
@@ -332,11 +413,7 @@ async function main() {
         throw new Error(`seed ${seed}: the engine's ${name} answer is not a world (${bytes.toString("utf8").slice(0, 120)})`);
       }
     }
-    const whole = Buffer.concat([
-      Buffer.from('{"state":'), state, Buffer.from(',"rules":'), rules,
-      Buffer.from(',"gene_program":'), geneProgram, Buffer.from("}"),
-    ]);
-    const packed = zlib.gzipSync(whole, { level: 9 });
+    const packed = packedOpening({ state, rules, gene_program: geneProgram });
     fs.writeFileSync(path.join(folder, `${seed}.json.gz`), packed);
     seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
     largest = Math.max(largest, packed.length);
@@ -350,13 +427,51 @@ async function main() {
   const enginePace = JSON.parse(fresh("GET", "/state?painted=&viewer=baked&think=0&planet=1", "", firstSeed).toString("utf8")).pace;
   if (typeof enginePace !== "number") throw new Error("the engine's state no longer says its pace");
 
+  // The other pages' worlds: one seed a request, drawn from the build as the
+  // bank's are. They cost only a head start too, so a request the engine
+  // will not make the same way twice leaves the build without them, said
+  // aloud, and not without its openings.
+  let modes = {};
+  let modeBytes = 0;
+  try {
+    const written = {};
+    for (const [mode, request] of Object.entries(modeRequests(shim))) {
+      if (!Object.hasOwn(written, request)) {
+        const named = crypto.createHash("sha256").update(request).digest("hex").slice(0, 12);
+        const digest = crypto.createHash("sha256").update(`${salt}:page:${request}`).digest();
+        const seed = (digest.readUInt32LE(0) % 0xffffffff) + 1;
+        const packed = packedOpening(modeOpening(
+          await engine(), await engine(), seed, request,
+          { between_game_countdown_ms: settings.between_game_countdown_ms }));
+        fs.writeFileSync(path.join(folder, `${named}-${seed}.json.gz`), packed);
+        modeBytes += packed.length;
+        written[request] = {
+          preset: request,
+          at: `${named}-`,
+          seeds: { [seed]: crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16) },
+        };
+      }
+      modes[mode] = written[request];
+    }
+  } catch (error) {
+    console.log(`::warning::the simulator pages' own worlds could not be baked (${error.message}); they wait for the engine`);
+    for (const world of Object.values(modes)) {
+      for (const seed of Object.keys(world.seeds)) fs.rmSync(path.join(folder, `${world.at}${seed}.json.gz`), { force: true });
+    }
+    modes = {};
+  }
+
   const bank = { settings, engine_pace: enginePace, seeds };
   if (Object.keys(turns).length) bank.turns = turns;
+  if (Object.keys(modes).length) bank.modes = modes;
   fs.writeFileSync(shimPath, shim.replace(PLACEHOLDER, `const OPENING_BANK = ${JSON.stringify(bank)};`));
   console.log(`   ${Object.keys(seeds).length} openings baked in ${((Date.now() - began) / 1000).toFixed(1)} s, ` +
     `largest ${largest.toLocaleString("en-US")} bytes` +
     (Object.keys(turns).length
       ? `; the first ${turnCount} turns of ${Object.keys(turns).length}, largest ${largestTurns.toLocaleString("en-US")} bytes`
+      : "") +
+    (Object.keys(modes).length
+      ? `; the worlds of ${Object.keys(modes).length} other pages, ${modeBytes.toLocaleString("en-US")} bytes in all`
       : ""));
 }
 
