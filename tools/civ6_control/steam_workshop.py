@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Download a Steam Workshop item through the Steam client this Mac is signed into.
+
+Operator 2026-12-06: "please get real strategy working correctly so we can
+playtest this. and all other top mods. we want to run benchmarking on
+everything." Most of the community's AI mods for Civilization VI live only on
+the Steam Workshop (AI+, RomanHoliday's AI Rework, Late Game AI, Deity ++ ...),
+and no route other than Steam itself serves them to this host:
+
+- the Web API's `GetPublishedFileDetails` returns an empty `file_url` for every
+  one of them (measured 2026-12-06, nine items): their files sit in Steam's
+  content system, not in a public download;
+- `steamcmd` needs a login of its own, and on this Mac it does not even start
+  (an Intel-only binary with no Rosetta);
+- CivFanatics answers a download with a bot challenge.
+
+The game's own Steam library (`Civ6.app/Contents/MacOS/libsteam_api.dylib`,
+universal) talks to the Steam client that is already running and signed in, so
+it can ask for an item as the game would: `ISteamUGC::DownloadItem`. That call
+fetches an item WITHOUT SUBSCRIBING to it, so the account's subscriptions are
+untouched, and the game, which loads only the items Steam says are subscribed
+(`civ6_env.macos_workshop_dir`), never sees it. Steam keeps the files in its
+Workshop content folder for a while; `rival_mods.fetch` copies them out at once
+and checks them against the digest it pinned.
+
+While the request runs, Steam counts this process as Civilization VI running,
+and `civ6_env.launch_game` starts a game through Steam (`steam://rungameid`). So
+`download` refuses while a game is running, and the Steam session lasts only as
+long as the download (seconds for an AI mod). It runs in a child process:
+SteamAPI's state, and any crash in it, stays out of the caller.
+
+    python3 tools/civ6_control/steam_workshop.py details 878717347
+    python3 tools/civ6_control/steam_workshop.py download 878717347
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import civ6_env as env  # noqa: E402
+
+#: The interface version this build's library exports (`strings` on
+#: libsteam_api.dylib, 2026-12-06: STEAMUGC_INTERFACE_VERSION015).
+UGC_INTERFACE = b"STEAMUGC_INTERFACE_VERSION015"
+DETAILS_URL = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
+
+# EItemState (steam/isteamugc.h)
+INSTALLED = 4
+NEEDS_UPDATE = 8
+DOWNLOADING = 16
+DOWNLOAD_PENDING = 32
+LEGACY = 2
+
+
+def steam_library(install: Path | None = None) -> Path:
+    """The Steam API library inside the installed game."""
+    root = install or env.install_dir()
+    return root / "Civ6.app" / "Contents" / "MacOS" / "libsteam_api.dylib"
+
+
+def details(item_ids, *, opener=urllib.request.urlopen) -> dict[int, dict]:
+    """Public Workshop details by item id: title, time_updated, result.
+
+    No key and no login: `GetPublishedFileDetails` is the Web API's open call.
+    """
+    ids = [int(item) for item in item_ids]
+    form = {"itemcount": len(ids)}
+    for index, item in enumerate(ids):
+        form[f"publishedfileids[{index}]"] = item
+    request = urllib.request.Request(
+        DETAILS_URL, data=urllib.parse.urlencode(form).encode(),
+        headers={"User-Agent": "civvis-rival-mods"})
+    with opener(request, timeout=60) as response:
+        body = json.load(response)
+    out = {}
+    for row in body.get("response", {}).get("publishedfiledetails", []):
+        out[int(row["publishedfileid"])] = {
+            "result": row.get("result"),
+            "title": row.get("title"),
+            "time_updated": row.get("time_updated"),
+            "subscriptions": row.get("lifetime_subscriptions"),
+            "consumer_app_id": row.get("consumer_app_id"),
+        }
+    return out
+
+
+def ready(state: int) -> bool:
+    """Installed and with nothing still to download."""
+    return bool(state & INSTALLED) and not state & (NEEDS_UPDATE | DOWNLOADING | DOWNLOAD_PENDING)
+
+
+def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
+    """Run in its own process, from a folder holding `steam_appid.txt`.
+
+    One Steam session for every item: `{"items": {id: result}}`, where a result
+    is the install folder or an `error`.
+    """
+    import ctypes
+
+    lib = ctypes.CDLL(library)
+    lib.SteamAPI_Init.restype = ctypes.c_bool
+    if not lib.SteamAPI_Init():
+        return {"error": "SteamAPI_Init failed: is Steam running and signed in to an "
+                         "account that owns Civilization VI?"}
+    try:
+        lib.SteamClient.restype = ctypes.c_void_p
+        lib.SteamAPI_GetHSteamUser.restype = ctypes.c_int32
+        lib.SteamAPI_GetHSteamPipe.restype = ctypes.c_int32
+        get_ugc = lib.SteamAPI_ISteamClient_GetISteamUGC
+        get_ugc.restype = ctypes.c_void_p
+        get_ugc.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_char_p]
+        ugc = get_ugc(lib.SteamClient(), lib.SteamAPI_GetHSteamUser(),
+                      lib.SteamAPI_GetHSteamPipe(), UGC_INTERFACE)
+        if not ugc:
+            return {"error": f"Steam has no {UGC_INTERFACE.decode()} interface"}
+        download = lib.SteamAPI_ISteamUGC_DownloadItem
+        download.restype = ctypes.c_bool
+        download.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_bool]
+        state_of = lib.SteamAPI_ISteamUGC_GetItemState
+        state_of.restype = ctypes.c_uint32
+        state_of.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+        install_info = lib.SteamAPI_ISteamUGC_GetItemInstallInfo
+        install_info.restype = ctypes.c_bool
+        install_info.argtypes = [ctypes.c_void_p, ctypes.c_uint64,
+                                 ctypes.POINTER(ctypes.c_uint64), ctypes.c_char_p,
+                                 ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+        results: dict[str, dict] = {}
+        pending = []
+        for item_id in item_ids:
+            if download(ugc, item_id, True):
+                pending.append(item_id)
+            else:
+                results[str(item_id)] = {"error": f"Steam refused to download item {item_id}"}
+        deadline = time.monotonic() + timeout_s
+        while pending and time.monotonic() < deadline:
+            lib.SteamAPI_RunCallbacks()
+            for item_id in list(pending):
+                state = state_of(ugc, item_id)
+                if not ready(state):
+                    continue
+                size = ctypes.c_uint64(0)
+                stamp = ctypes.c_uint32(0)
+                folder = ctypes.create_string_buffer(4096)
+                if install_info(ugc, item_id, ctypes.byref(size), folder, 4096,
+                                ctypes.byref(stamp)):
+                    results[str(item_id)] = {
+                        "folder": folder.value.decode("utf-8", "replace"),
+                        "size": size.value, "time_updated": stamp.value,
+                        "state": state, "legacy": bool(state & LEGACY)}
+                    pending.remove(item_id)
+            time.sleep(0.25)
+        for item_id in pending:
+            results[str(item_id)] = {
+                "error": f"item {item_id} was not installed within {timeout_s:.0f}s "
+                         f"(state {state_of(ugc, item_id)})"}
+        return {"items": results}
+    finally:
+        lib.SteamAPI_Shutdown()
+
+
+def download_many(item_ids, *, timeout_s: float = 300.0, game_pids=env.game_pids,
+                  runner=subprocess.run, library: Path | None = None) -> dict[int, dict]:
+    """Have the local Steam client download Workshop items in one short session.
+
+    Returns `{item: result}` (a result holds `folder` or `error`). Raises
+    RuntimeError while a game is running (see the module docstring) or when the
+    session itself fails.
+    """
+    if game_pids():
+        raise RuntimeError("a Civilization VI game is running; a Workshop download "
+                           "speaks to Steam as the game, so it waits for no game")
+    library = library or steam_library()
+    if not library.is_file():
+        raise RuntimeError(f"no Steam API library at {library}")
+    ids = [str(int(item)) for item in item_ids]
+    with tempfile.TemporaryDirectory(prefix="civvis-workshop-") as tmp:
+        Path(tmp, "steam_appid.txt").write_text(env.STEAM_APP_ID + "\n")
+        done = runner([sys.executable, "-I", str(Path(__file__).resolve()), "_child",
+                       str(library), str(timeout_s), *ids],
+                      cwd=tmp, capture_output=True, text=True, timeout=timeout_s + 60)
+    lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
+    if not lines:
+        raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "
+                           f"{(done.stderr or '').strip()[-300:]}")
+    result = json.loads(lines[-1])
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return {int(item): value for item, value in result["items"].items()}
+
+
+def download(item_id: int, **kwargs) -> dict:
+    """One item (`download_many`); raises RuntimeError when it did not arrive."""
+    result = download_many([item_id], **kwargs)[int(item_id)]
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["_child"]:
+        _, library, timeout, *items = argv
+        print(json.dumps(_child(library, [int(item) for item in items], float(timeout))),
+              flush=True)
+        return 0
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    one = sub.add_parser("details", help="public Workshop details for item ids")
+    one.add_argument("items", nargs="+", type=int)
+    two = sub.add_parser("download", help="have Steam download items (no subscription)")
+    two.add_argument("items", nargs="+", type=int)
+    args = ap.parse_args(argv)
+    if args.command == "details":
+        print(json.dumps(details(args.items), indent=1))
+        return 0
+    print(json.dumps(download_many(args.items), indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

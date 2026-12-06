@@ -27,13 +27,25 @@ request.
 
 The mods themselves are not in this repository: they are their authors' work
 and carry no licence that lets us redistribute them. `fetch` downloads the
-pinned release from the author's own GitHub repository into
-`~/civvis-civ6-rival-mods/<name>` (or `$CIVVIS_RIVAL_MODS_DIR/<name>`) and
-checks it against the digest recorded here, so every host plays the same
-files.
+pinned release into `~/civvis-civ6-rival-mods/<name>` (or
+`$CIVVIS_RIVAL_MODS_DIR/<name>`) and checks it against the digest recorded
+here, so every host plays the same files: from the author's own GitHub
+repository when there is one (Real Strategy), otherwise from the Steam
+Workshop through this host's own signed-in Steam client
+(`steam_workshop.download`, which does not subscribe the account).
+
+Operator 2026-12-06: "please get real strategy working correctly so we can
+playtest this. and all other top mods. we want to run benchmarking on
+everything." The others are the Workshop's most-subscribed AI and difficulty
+mods for this game (see REGISTRY). A Workshop item has no older versions to
+ask for, so a pin is its content digest plus the `time_updated` it had: when an
+author updates one, `fetch` refuses the new files until someone pins them
+(`inspect` prints the new stanza), and the benchmark keeps meaning one thing.
 
     python3 tools/civ6_control/rival_mods.py fetch real-strategy
+    python3 tools/civ6_control/rival_mods.py fetch --all
     python3 tools/civ6_control/rival_mods.py status
+    python3 tools/civ6_control/rival_mods.py inspect 878717347
 """
 
 from __future__ import annotations
@@ -63,18 +75,32 @@ class RivalMod:
     name: str
     title: str
     mod_id: str
+    #: The modinfo's path inside the fetched files.
     modinfo: str
-    repository: str
-    release: str
-    commit: str
     #: sha256 over the sorted `relative path NUL file sha256` lines of the
     #: release's files (`content_digest`): stable whatever the archive's
     #: compression, and it changes if any file does.
     digest: str
+    release: str = ""
+    #: GitHub source: `owner/repo` at `commit`.
+    repository: str = ""
+    commit: str = ""
+    #: Steam Workshop source: the item, and its `time_updated` when pinned.
+    workshop_id: int = 0
+    workshop_updated: int = 0
+    #: What kind of mod: "ai" changes how the rivals think, "difficulty" what
+    #: the difficulty level hands them.
+    kind: str = "ai"
 
     @property
     def archive_url(self) -> str:
         return f"https://codeload.github.com/{self.repository}/tar.gz/{self.commit}"
+
+    @property
+    def source(self) -> str:
+        if self.workshop_id:
+            return f"Steam Workshop item {self.workshop_id}"
+        return f"github.com/{self.repository} {self.commit[:10]}"
 
 
 REAL_STRATEGY = RivalMod(
@@ -88,7 +114,10 @@ REAL_STRATEGY = RivalMod(
     digest="0a5d09a0e174087d04651a4e74897e8259a5067be8da8b444dd930501013e11a",
 )
 
-REGISTRY: dict[str, RivalMod] = {mod.name: mod for mod in (REAL_STRATEGY,)}
+#: WORKSHOP PINS GO HERE (`inspect <item>` prints a stanza).
+WORKSHOP_MODS: tuple[RivalMod, ...] = ()
+
+REGISTRY: dict[str, RivalMod] = {mod.name: mod for mod in (REAL_STRATEGY, *WORKSHOP_MODS)}
 
 
 def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
@@ -142,10 +171,56 @@ def problem(name: str) -> str | None:
     return None
 
 
-def fetch(name: str, *, opener=urllib.request.urlopen) -> Path:
+def _install_verified(name: str, unpacked: Path, where: str) -> Path:
+    """Move `unpacked` to `source_dir(name)` when it is the pinned content."""
+    mod = REGISTRY[name]
+    have = content_digest(unpacked)
+    if have != mod.digest:
+        raise ValueError(f"{where} gave content digest {have}, expected {mod.digest}"
+                         + (" (the Workshop item has changed since it was pinned: "
+                            "`inspect` it and pin the new files)" if mod.workshop_id else ""))
+    target = source_dir(name)
+    if target.exists():
+        shutil.rmtree(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(unpacked), str(target))
+    return target
+
+
+def workshop_copy(item_id: int, into: Path, *, downloader=None) -> dict:
+    """Have Steam download a Workshop item and copy its files into `into`."""
+    from civ6_control import steam_workshop
+
+    got = (downloader or steam_workshop.download)(item_id)
+    folder = Path(got["folder"])
+    if folder.is_file():
+        # A legacy item is one file; Civilization VI items are zip archives.
+        import zipfile
+        with zipfile.ZipFile(folder) as archive:
+            for member in archive.namelist():
+                parts = Path(member).parts
+                if any(part in ("..", "") or part.startswith("/") for part in parts):
+                    raise ValueError(f"unsafe path in the item: {member}")
+            archive.extractall(into)
+    elif folder.is_dir():
+        shutil.copytree(folder, into, dirs_exist_ok=True)
+    else:
+        raise RuntimeError(f"Steam reported item {item_id} at {folder}, which is not there")
+    return got
+
+
+def fetch(name: str, *, opener=urllib.request.urlopen, downloader=None) -> Path:
     """Download the pinned release into `source_dir(name)` and verify it."""
     mod = REGISTRY[name]
-    target = source_dir(name)
+    if mod.workshop_id:
+        staging = Path(tempfile.mkdtemp(prefix=f"civvis-rival-{name}-"))
+        try:
+            unpacked = staging / "unpacked"
+            unpacked.mkdir()
+            workshop_copy(mod.workshop_id, unpacked, downloader=downloader)
+            return _install_verified(name, unpacked, mod.source)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
     with opener(mod.archive_url, timeout=120) as response:
         data = response.read()
     staging = Path(tempfile.mkdtemp(prefix=f"civvis-rival-{name}-"))
@@ -168,16 +243,55 @@ def fetch(name: str, *, opener=urllib.request.urlopen) -> Path:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 source = archive.extractfile(member)
                 dest.write_bytes(source.read() if source else b"")
-        have = content_digest(unpacked)
-        if have != mod.digest:
-            raise ValueError(f"{mod.archive_url} unpacked to digest {have}, expected {mod.digest}")
-        if target.exists():
-            shutil.rmtree(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(unpacked), str(target))
+        return _install_verified(name, unpacked, mod.archive_url)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    return target
+
+
+_MOD_ID = re.compile(r"<Mod\s+[^>]*\bid=\"([^\"]+)\"", re.I)
+_NAME = re.compile(r"<Name>([^<]*)</Name>", re.I)
+_AFFECTS = re.compile(r"<AffectsSavedGames>([^<]*)</AffectsSavedGames>", re.I)
+_ACTION = re.compile(r"<(UpdateDatabase|AddGameplayScripts|AddUserInterfaces|ReplaceUIScript|"
+                     r"UpdateText|ImportFiles|UpdateArt|UpdateIcons|UpdateColors|"
+                     r"UpdateAudio|AddWorldBuilderTool)\b", re.I)
+
+
+def describe(root: Path) -> list[dict]:
+    """Each modinfo under `root`: its path, id, name, AffectsSavedGames and actions."""
+    out = []
+    for modinfo in sorted(root.rglob("*.modinfo")):
+        text = modinfo.read_text(encoding="utf-8-sig", errors="replace")
+        actions: dict[str, int] = {}
+        for match in _ACTION.finditer(text):
+            actions[match.group(1)] = actions.get(match.group(1), 0) + 1
+        out.append({
+            "modinfo": modinfo.relative_to(root).as_posix(),
+            "mod_id": (_MOD_ID.search(text) or [None, None])[1],
+            "name": ((_NAME.search(text) or [None, ""])[1] or "").strip(),
+            "affects_saved_games": ((_AFFECTS.search(text) or [None, None])[1]),
+            "actions": actions,
+        })
+    return out
+
+
+def inspect(item_id: int, *, downloader=None, details=None) -> dict:
+    """Download a Workshop item into `home()/_inspect/<item>` and describe it.
+
+    How a new pin is made: read what it changes, then copy the printed values
+    into WORKSHOP_MODS.
+    """
+    from civ6_control import steam_workshop
+
+    target = home() / "_inspect" / str(item_id)
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    got = workshop_copy(item_id, target, downloader=downloader)
+    info = (details or steam_workshop.details)([item_id]).get(int(item_id), {})
+    return {"item": int(item_id), "title": info.get("title"),
+            "time_updated": info.get("time_updated") or got.get("time_updated"),
+            "subscriptions": info.get("subscriptions"), "folder": str(target),
+            "digest": content_digest(target), "modinfos": describe(target)}
 
 
 def installed_folder(name: str) -> str:
@@ -267,17 +381,36 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
     one = sub.add_parser("fetch", help="download and verify a pinned rival AI mod")
-    one.add_argument("name", choices=sorted(REGISTRY))
+    one.add_argument("name", nargs="?", choices=sorted(REGISTRY))
+    one.add_argument("--all", action="store_true", help="every registered mod not yet fetched")
     sub.add_parser("status", help="which rival AI mods this host has fetched")
+    three = sub.add_parser("inspect", help="download a Workshop item and print what to pin")
+    three.add_argument("item", type=int)
     args = ap.parse_args(argv)
     if args.command == "fetch":
-        target = fetch(args.name)
-        mod = REGISTRY[args.name]
-        print(f"{mod.title} {mod.release} ({mod.commit[:10]}) -> {target}")
+        names = ([name for name in sorted(REGISTRY) if problem(name)] if args.all
+                 else [args.name] if args.name else [])
+        if not names and not args.all:
+            ap.error("name a mod or pass --all")
+        failed = 0
+        for name in names:
+            mod = REGISTRY[name]
+            try:
+                target = fetch(name)
+            except (OSError, RuntimeError, ValueError) as error:
+                failed += 1
+                print(f"{name}: NOT fetched: {error}", file=sys.stderr)
+                continue
+            print(f"{mod.title} {mod.release} ({mod.source}) -> {target}")
+        return 1 if failed else 0
+    if args.command == "inspect":
+        import json
+        print(json.dumps(inspect(args.item), indent=1))
         return 0
     for name, mod in sorted(REGISTRY.items()):
         why = problem(name)
-        print(f"{name}: {mod.title} {mod.release} -- {why or 'fetched, digest verified'}")
+        print(f"{name}: {mod.title} {mod.release} [{mod.kind}; {mod.source}] -- "
+              f"{why or 'fetched, digest verified'}")
     return 0
 
 
