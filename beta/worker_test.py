@@ -157,6 +157,26 @@ const compressedEnv = {
   },
 };
 
+// A deployment as Pages serves one: a page leaves the asset layer with a
+// `Link` header made from the preload links in its head, and a file that is
+// not a page with whatever `Link` header it was given.
+const linkedEnv = {
+  ASSETS: {
+    fetch: (request) => {
+      const path = new URL(request.url).pathname;
+      if (path in laneBuilds) return env.ASSETS.fetch(request);
+      const page = !path.endsWith(".json");
+      return new Response("asset:" + path, {
+        status: 200,
+        headers: {
+          "Content-Type": page ? "text/html; charset=utf-8" : "application/json",
+          Link: '<shim.js?v=0f0f>; rel="preload"; as=script, <assets/app.js?v=1e1e>; rel="preload"; as=script',
+        },
+      });
+    },
+  },
+};
+
 // A deployment whose lanes say which pages they carry, as published lanes do
 // (`pages` in build.json): `listed` is the list per lane, "" and "/test".
 // Every other address is the same stand-in as above, which is the point: the
@@ -182,7 +202,7 @@ const listingEnv = (listed, simulator = {}) => ({
   },
 });
 
-window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask }) => {
+window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, accepts, compressed, listed, simulator, ask, linked }) => {
   const init = { method, redirect: "manual" };
   if (body) init.body = new URLSearchParams(body);
   if (json !== undefined) init.body = JSON.stringify(json);
@@ -191,7 +211,8 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
   if (accepts) Object.defineProperty(request, "cf", { value: { clientAcceptEncoding: accepts } });
   const response = await worker.fetch(
     request,
-    { ...env, ...(compressed ? compressedEnv : {}), ...(listed ? listingEnv(listed, simulator) : {}), ...(overrides || {}) },
+    { ...env, ...(compressed ? compressedEnv : {}), ...(listed ? listingEnv(listed, simulator) : {}),
+      ...(linked ? linkedEnv : {}), ...(overrides || {}) },
   );
   return {
     status: response.status,
@@ -204,6 +225,7 @@ window.hit = async ({ path, method = "GET", body, json, cookie, env: overrides, 
     vary: response.headers.get("Vary"),
     etag: response.headers.get("ETag"),
     lastModified: response.headers.get("Last-Modified"),
+    link: response.headers.get("Link"),
     body: await response.text(),
   };
 };
@@ -363,6 +385,27 @@ def main(argv: list[str] | None = None) -> int:
         off = hit(path="/", env={"ROOT_REDIRECT": "off"})
         check(problems, "ROOT_REDIRECT=off still serves the site",
               off["status"] == 200 and off["body"].strip() == "asset:/")
+
+        print("==> a page's preload list is not left for the edge to send ahead of the next build's page")
+        # Pages writes a page's `Link` header from the preload links in its
+        # head, and Cloudflare sends the list it kept ahead of the next
+        # answer to the address: after a deploy, the build before's scripts
+        # (`PAGE_LINK` in _worker.js). The header leaves here as one link
+        # that is the same in every build, on every page that had one.
+        for path in ("/", "/test/", "/home/", "/test/charts/elo-rankings/"):
+            linked = hit(path=path, linked=True)
+            check(problems, f"{path} names no script in its Link header",
+                  linked["status"] == 200 and linked["link"] == "</>; rel=preconnect",
+                  f"got {linked['status']} {linked['link']!r}")
+        check(problems, "a page the asset layer gave no Link header has none",
+              hit(path="/")["link"] is None, f"got {hit(path='/')['link']!r}")
+        told = hit(path="/assets/openings/123.json", linked=True)
+        check(problems, "a file that is not a page keeps the Link header it was given",
+              told["link"] is not None and "shim.js" in told["link"], f"got {told['link']!r}")
+        unchanged = hit(path="/", linked=True, ask={"If-None-Match": root["etag"]})
+        check(problems, "a page answered 304 names no script either",
+              unchanged["status"] == 304 and unchanged["link"] == "</>; rel=preconnect",
+              f"got {unchanged['status']} {unchanged['link']!r}")
 
         print("==> a page asked about again is answered 304 while its lane's build stands")
         # The edge drops the asset layer's ETag from text/html, so the worker

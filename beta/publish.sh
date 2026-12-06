@@ -722,6 +722,11 @@ preload = "" if "const ENGINE_DELTAS = null;" in shim_source else (
 # nothing for the browser, which meets the tag on the next line; it is there
 # to be first in the list the server reads. cache_bust.py gives the link the
 # tag's address, so the two are one request.
+#
+# civvis.ai itself no longer hands Cloudflare the list (`PAGE_LINK` in
+# beta/_worker.js, 2026-12-06): the list it kept was the build before's on
+# the first visit after every deploy. The links are read by the browser,
+# with the page's first bytes, and by any other host that sends them ahead.
 shim_named = '\n<link rel="preload" href="shim.js" as="script">'
 page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"></script>', 1)
 

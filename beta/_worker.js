@@ -523,6 +523,39 @@ function unchanged(request, stamp) {
   return Boolean(since && stamp.lastModified && since.trim() === stamp.lastModified);
 }
 
+/// What a page's `Link` header is replaced with before it leaves here.
+///
+/// Pages writes that header from the `<link rel="preload">` elements in a
+/// page's head, and Cloudflare keeps the list from one answer to an address
+/// and sends it ahead of the next answer to that address (103 Early Hints),
+/// in each of its data centres by itself. The viewer's head names its
+/// scripts by the hash of their bytes. After a deploy the list kept is
+/// therefore the build before's, until somebody has asked for that address
+/// through that data centre again: the first visit to each was sent a list
+/// of scripts no page asks for any more, and fetched every one that had
+/// changed, ahead of the ones its own page names.
+///
+/// Measured 2026-12-06 on civvis.ai. Five of the simulator's pages on /test,
+/// asked for once each: the list sent ahead named the build before's
+/// `app.js`, `app_debugger.js` and `app_setup.js`, 385 KB that a browser
+/// with nothing of the site fetches and never runs, a second of a 3 Mbit/s
+/// line; asked for again, each list was the page's own. A first visit to
+/// /test/three-fronts through that line, its list a build old: the shim in
+/// at 1.66 s and the world drawn at 3.5 s, where a visit whose list was the
+/// page's own has the shim in by 0.6 s and the world drawn at 2.0 to 2.5 s.
+/// What a list that is the page's own buys is the time the page's answer
+/// takes after it, 60 to 110 ms the same day. A site with few visitors and
+/// a deploy every few hours has more first visits of the first kind.
+///
+/// So the list stays where the browser reads it with the page's first
+/// bytes, in the page, and the header carries one link that is the same in
+/// every build and asks nothing of a browser: a connection to the origin it
+/// is already talking to. The header is replaced and not dropped so that
+/// what Cloudflare has kept is replaced too: it keeps what the latest
+/// answer's `Link` header says, and its documentation does not say that an
+/// answer without one clears what it kept.
+const PAGE_LINK = "</>; rel=preconnect";
+
 /// Serve a file, with the headers a `_headers` file would have carried — that
 /// file is ignored once a `_worker.js` exists, so the rules live here instead.
 async function asset(request, env, gated) {
@@ -569,6 +602,7 @@ async function asset(request, env, gated) {
   const response = copy || await env.ASSETS.fetch(request);
   const headers = new Headers(response.headers);
 
+  if (headers.has("Link") && /text\/html/.test(headers.get("Content-Type") || "")) headers.set("Link", PAGE_LINK);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   if (gated) headers.set("X-Robots-Tag", "noindex");

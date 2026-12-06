@@ -349,6 +349,29 @@ to 2s before the sim starts"):
   preload link of its own, first in the head, `cache_bust.py` gives it the
   tag's address so it is one request, and `verify.py` refuses a page whose
   first preload is anything else.
+- **The list sent ahead of the page was the build before's.** Cloudflare
+  keeps the preload list from one answer to an address and sends it ahead of
+  the next answer to that address (103 Early Hints), in each of its data
+  centres by itself. The scripts are named by the hash of their bytes, so
+  after a deploy the list kept is the old build's until somebody has asked
+  for that address through that data centre again, and that first visit
+  fetched every script that had changed twice over: the old one by the list,
+  ahead of everything, then the page's own. Found 2026-12-06 on a first
+  visit to `/test/three-fronts` through the 3 Mbit/s line (the shim in at
+  1.66 s, the world drawn at 3.5 s), and then on five more pages asked for
+  once each: their lists named the build before's `app.js`,
+  `app_debugger.js` and `app_setup.js`, 385 KB a browser with nothing of
+  the site fetches and never runs, a second of that line. Asked for a
+  second time, each list was the page's own, which is why no measurement
+  that visits a page twice had shown it. A list that is the page's own buys
+  the time the page's answer takes after it, 60 to 110 ms. So `_worker.js`
+  replaces a page's `Link` header with one link that is the same in every
+  build and asks nothing of a browser (`PAGE_LINK`), which also replaces
+  what Cloudflare had kept; the preload links stay in the page, where the
+  browser reads them with its first bytes. `worker_test.py` holds the
+  header. To see what is sent ahead of a page:
+  `curl -s --http2 -o /dev/null -D - https://civvis.ai/` prints the 103 and
+  its links before the 200.
 - **The first frame's icons are asked for ahead of the engine.** The unit
   flags, flag plates, yield signs and wall shields are four sheets, 137 KB,
   made in a script, which a browser asks for at low priority: the engine's.
