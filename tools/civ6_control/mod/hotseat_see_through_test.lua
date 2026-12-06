@@ -34,7 +34,7 @@ local SCREENS = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView", "/
 	"/InGame/ChooseArtifact", "/InGame/EspionageEscape" }
 
 -- A game: whose turn, who the engine draws the fog for, where the camera is.
-local function load(config)
+local function load(config, prepare)
 	local world = { pid = 0, turn = 1, active = { [0] = true }, paused = {}, observer = 0,
 		camX = 300, camY = 200, zoom = 0.5, mouseX = 0.5, mouseY = 0.5, edgePan = true,
 		hidden = {}, offset = {}, screens = {}, menuQueued = false, noObserver = false, held = nil,
@@ -207,6 +207,7 @@ local function load(config)
 		SetInputHandler = function(self, f, struct) handlers.input, did.struct = f, struct end,
 		SetUpdate = function(self, f) handlers.update = f end,
 	}
+	if prepare then prepare(env) end
 	local chunk = assert(loadstring(source))
 	setfenv(chunk, env)
 	chunk()
@@ -244,10 +245,20 @@ local function start(handlers, world)
 	world.paused[0] = false
 	handlers.PlayerChange_Close(0)
 end
+-- The engine makes a seat the observer at a seat change. A seat the gameplay
+-- side holds (CivvisHotseatObserver.lua) is put back by it at that moment,
+-- before the UI hears anything.
+local function engineObserver(world, pid)
+	world.observer = pid
+	if world.held ~= nil and world.held ~= pid then
+		world.observer = world.held
+		world.keeps = (world.keeps or 0) + 1
+	end
+end
 -- The person ends their turn: the engine makes the next seat the observer
 -- before the event is raised.
 local function personEnds(handlers, world)
-	world.observer = 1
+	engineObserver(world, 1)
 	handlers.LocalPlayerTurnEnd()
 	world.active[0] = false
 end
@@ -255,7 +266,7 @@ end
 -- observer), its hand-over is pressed, its turn begins.
 local function seatBegins(handlers, world, pid)
 	world.pid, world.active = pid, { [pid] = true }
-	world.observer = pid
+	engineObserver(world, pid)
 	if handlers.LocalPlayerChanged then handlers.LocalPlayerChanged() end
 	handlers.LocalPlayerTurnBegin()
 end
@@ -313,6 +324,10 @@ do
 	-- The load and their own first hand-over: opaque, as ever.
 	start(handlers, world)
 	assert(cover.glass == nil and did.shown.Shade == nil and not cover.up)
+	-- Their own turn: the gameplay side is already told whose fog to keep,
+	-- so the seat change at their end of turn never shows.
+	assert(world.held == 0 and cover.holding == 0 and table.concat(did.holds, " ") == "0",
+		"held from the start of their own turn")
 
 	-- They end their turn.
 	personEnds(handlers, world)
@@ -330,10 +345,11 @@ do
 	-- The groups a closing screen shows again are also below the window.
 	assert(#did.offsets == #STAGED, "moved once: " .. #did.offsets)
 	for _, path in ipairs(STAGED) do assert(world.offset[path] == 30000, path) end
-	-- The fog is theirs at once, and the gameplay side keeps it from here.
-	assert(world.observer == 0 and world.held == 0 and table.concat(did.holds, " ") == "0",
-		"held by the gameplay side: " .. table.concat(did.holds, " "))
-	assert(#did.sets == 0, "the hold put them back: nothing left for this side to set")
+	-- The fog never left them: the gameplay side put them back as the engine
+	-- changed seats, before this side heard of their end of turn.
+	assert(world.observer == 0 and world.held == 0 and world.keeps == 1
+		and table.concat(did.holds, " ") == "0", "held by the gameplay side: " .. table.concat(did.holds, " "))
+	assert(#did.sets == 0, "nothing left for this side to set")
 	assert(last(did, "hotseat_see_through"):find('"on":true', 1, true)
 		and last(did, "hotseat_see_through"):find('"hold":true', 1, true))
 	-- Their camera: held on the plot under their view (64 world units a plot
@@ -572,7 +588,8 @@ do
 	did.kept, did.keptAt = 9, "PlayerTurnStarted"
 	handlers.PlayerChange_Close(0)
 	assert(not cover.up and cover.glass == nil and did.dequeued == 2)
-	assert(world.held == nil and did.holds[#did.holds] == "nil", "the gameplay side lets the fog go")
+	assert(world.held == 0 and table.concat(did.holds, " ") == "0",
+		"their own turn: the fog stays held for them, for their next end of turn")
 	for _, path in ipairs(STAGED) do assert(world.offset[path] == 0, path .. " is on the window again") end
 	assert(did.plots[1] == px .. "," .. py and #did.looks == 0, "their view: the plot it was held on")
 	assert(last(did, "hotseat_view"):find('"camera":"saved"', 1, true))
@@ -592,6 +609,11 @@ do
 		and record:find('"observer_kept_at":"PlayerTurnStarted"', 1, true)
 		and record:find('"observer_heard":7', 1, true) and record:find('"observer_frames":1', 1, true)
 		and record:find('"unstaged":3', 1, true), record)
+	-- (And the frames that began with the camera off the plot it was held on:
+	-- the 30 of the hold's own check above, the one under the click that
+	-- dragged nothing and the one before the hand-over. None while their own
+	-- hands moved it.)
+	assert(record:find('"camera_frames":32', 1, true), record)
 	assert(world.cycle == true and #did.pans == 0)
 end
 -- Their hands were the last thing on it (no turn event since): the exact point.
@@ -624,7 +646,8 @@ do
 	assert(not cover.up and cover.glass == nil, "the cover stood aside")
 	assert(last(did, "hotseat_cover"):find('"reason":"yield_quiet"', 1, true))
 	assert(world.observer == 1 and did.sets[#did.sets] == 1, "the fog is the seat's own again")
-	assert(world.held == nil, "and nothing holds it any more")
+	assert(world.held == nil and cover.holding == nil and did.holds[#did.holds] == "nil",
+		"and nothing holds it any more")
 	for _, path in ipairs(GROUPS) do assert(world.hidden[path] == false, path) end
 	for _, path in ipairs(STAGED) do assert(world.offset[path] == 0, path) end
 	assert(did.shown.Glass == false and did.shown.Shade == true)
@@ -633,6 +656,15 @@ do
 	handlers.LocalPlayerTurnEnd()
 	seatBegins(handlers, world, 2)
 	assert(cover.up and cover.glass == nil and did.shown.Shade == true)
+	assert(world.held == nil and world.observer == 2, "nobody is held under an opaque cover")
+	-- The person's next turn: held for them again.
+	world.active[2] = false
+	engineObserver(world, 0)
+	handlers.LocalPlayerTurnEnd()
+	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers.LocalPlayerChanged(0, 2)
+	handlers.LocalPlayerTurnBegin()
+	assert(world.held == 0 and cover.holding == 0)
 end
 -- A wait joined part-way (a game loaded on a CIVVIS seat's turn) is opaque.
 do
@@ -641,6 +673,39 @@ do
 	handlers.LoadScreenClose()
 	handlers.LocalPlayerTurnBegin()
 	assert(cover.up and cover.glass == nil and did.shown.Shade == nil)
+	assert(#did.holds == 0 and world.held == nil, "and nobody's fog is held")
+end
+-- The game is won while the person is held: let go (the end screen and "one
+-- more turn" are the game's own).
+do
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true }))
+	start(handlers, world)
+	assert(world.held == 0)
+	handlers.TeamVictory()
+	assert(world.held == nil and cover.holding == nil)
+end
+-- The harness is gone (`RequireHarness`, the person-facing install): nobody is
+-- held, and a seat that was is let go at the next turn event, its fog its own.
+do
+	local live, now = true, 0
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true, RequireHarness = true,
+		OrdersDb = "/tmp/o.sqlite", HarnessRun = "hs" }), function(env)
+		env.GameConfiguration = { IsHotseat = function() return true end }
+		env.DB = { Query = function(sql)
+			if sql:find("ATTACH", 1, true) then return {} end
+			return live and { { age = 1 } } or {}
+		end }
+		-- (Every reading is a fresh one: the harness check is at most every 3 s.)
+		env.Automation.GetTime = function() now = now + 10; return now end
+	end)
+	start(handlers, world)
+	assert(world.held == 0, "a live harness: held as ever")
+	live = false
+	world.pid, world.active = 1, { [1] = true }
+	world.observer = 0
+	handlers.LocalPlayerChanged(1, 0)
+	assert(world.held == nil and cover.holding == nil and world.observer == 1 and not cover.up,
+		"the next seat is a person's again, with its own fog")
 end
 -- The context goes away see-through: everything is put back.
 do
@@ -702,9 +767,8 @@ do
 	start(handlers, world)
 	personEnds(handlers, world)
 	assert(cover.glass.hold == false and world.held == nil and #did.sets == 1 and world.observer == 0)
-	-- (Let go all the same as it comes down: a `nil` is never a hold.)
 	handlers.shutdown()
-	assert(did.holds[#did.holds] == "nil" and world.held == nil)
+	assert(#did.holds == 0 and cover.holding == nil, "never asked")
 end
 
 -- 4. The gameplay script: one call, offered through ExposedMembers. ----------
