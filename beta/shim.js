@@ -258,24 +258,24 @@
   // the markers are how it finds them.
   // <mode-worlds>
   function modeWorld(mode) {
-    const world = {};
+    const payload = {};
     // Who is at the keyboard. The AI Debugger (`/debugger`, once `mode=play`)
     // seats the visitor in the first chair — a single-player game on the
     // settings the link names — and `mode=watch` leaves the world to its AIs.
     // Anything else leaves the stock setting standing, which is the spectated
     // exhibition. This is how the home page's "Play" quadrants differ from
     // its "Watch" ones.
-    if (mode === "play") world.spectate = false;
-    else if (mode === "strange") world.spectate = false;
+    if (mode === "play") payload.spectate = false;
+    else if (mode === "strange") payload.spectate = false;
     // Edge of Tomorrow is a played game too: the same seat, with a jump back.
-    else if (mode === "tomorrow") world.spectate = false;
+    else if (mode === "tomorrow") payload.spectate = false;
     // And so is CIVVIS: Moneyball, its seat played by the strategy picked.
-    else if (mode === "moneyball") world.spectate = false;
+    else if (mode === "moneyball") payload.spectate = false;
     // CIVVIS: Three Fronts is watched: every civilization plays itself.
-    else if (mode === "fronts") world.spectate = true;
+    else if (mode === "fronts") payload.spectate = true;
     // CIVVIS: At World's End is played from the first seat.
-    else if (mode === "worldsend") world.spectate = false;
-    else if (mode === "watch") world.spectate = true;
+    else if (mode === "worldsend") payload.spectate = false;
+    else if (mode === "watch") payload.spectate = true;
     // Two of the played pages open on a world of their own, and a link that
     // names its own players, map or shape still has those. Doctor Strange's
     // Civ 6 is four civilizations on a Pangaea (operator, 2026-11-25: "lets
@@ -310,7 +310,7 @@
       // continents / islands type map where players sail around").
       worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
     };
-    return Object.hasOwn(MODE_WORLDS, mode) ? { ...world, ...MODE_WORLDS[mode] } : world;
+    return Object.hasOwn(MODE_WORLDS, mode) ? { ...payload, ...MODE_WORLDS[mode] } : payload;
   }
   // </mode-worlds>
 

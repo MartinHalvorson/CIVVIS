@@ -2879,7 +2879,7 @@ others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1 are al lvery
 common".
 
 `/three-fronts` (its own section of `web/assets/app_debugger.js`) is a
-watched game of four civilizations (`modeWorld` in `beta/shim.js`), followed from one of
+watched game of four civilizations (`payload.spectate`), followed from one of
 them, the watched seat, with a war correspondent's panel beside the map.
 
 | Part | What it is |
