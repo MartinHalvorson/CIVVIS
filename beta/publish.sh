@@ -862,9 +862,15 @@ PY
 # the whole wait before the first frame). Before cache_bust: the bank changes
 # the shim's bytes, and so the address the page asks for it by. A failure
 # here costs only the head start, so it warns rather than stopping the build.
+#
+# And each of those worlds' first turns, which the page shows from the
+# recording while the engine is still on its way and the engine plays again
+# when it arrives: a first visit through 3 Mbit/s drew its world at 3 s and
+# then stood still until 12 s (2026-12-06). `CIVVIS_OPENING_TURNS=0` records
+# none.
 if command -v node >/dev/null; then
   echo "==> baking the opening worlds"
-  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" || {
+  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" "${CIVVIS_OPENING_TURNS:-32}" || {
     echo "::warning::the opening worlds could not be baked; a first visit waits for the engine"
     rm -rf "$out/assets/openings"
   }
@@ -942,11 +948,13 @@ while read -r file; do
   fi
   download_bytes=$(( download_bytes + $(echo "$bytes" | tr -d ' ') ))
 done < <(viewer_files)
-# A first visit also fetches one baked opening.
+# A first visit also fetches one baked opening, and that world's first turns.
 if [ -d "$out/assets/openings" ]; then
-  opening_bytes=$(find "$out/assets/openings" -type f -name '*.json.gz' -exec wc -c {} + 2>/dev/null \
+  opening_bytes=$(find "$out/assets/openings" -type f -name '*.json.gz' ! -name '*.turns.json.gz' -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  download_bytes=$(( download_bytes + opening_bytes ))
+  turns_bytes=$(find "$out/assets/openings" -type f -name '*.turns.json.gz' -exec wc -c {} + 2>/dev/null \
+    | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
+  download_bytes=$(( download_bytes + opening_bytes + turns_bytes ))
 fi
 
 # `status.json`: the live ledger's state, exactly as `tools/live_status.py
