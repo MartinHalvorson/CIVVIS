@@ -14,13 +14,22 @@
 // read out of `shim.js` itself, and a world is baked only off an engine that
 // makes it, and opens it the same way for a page that waits and one that
 // does not.
+//
+// And the brotli copies the site sends in the bank's files' place: each is
+// its file's text exactly, a folder has all of them or none, and the copy
+// sees further back than gzip can, which is what it is for.
 
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { difference, firstTurns, modeOpening, modeRequests, patchReader, recording } from "./bake_openings.mjs";
+import {
+  brotliCopy, brotliName, difference, firstTurns, modeOpening, modeRequests, patchReader, recording,
+  writeBrotliCopies,
+} from "./bake_openings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shimSource = fs.readFileSync(path.join(here, "shim.js"), "utf8");
@@ -212,5 +221,45 @@ assert.throws(() => modeOpening(pageEngine({ refuses: true }).ask, pageEngine().
 assert.throws(() => modeOpening(pageEngine({ fickle: true }).ask, pageEngine({ fickle: true }).ask, 91, requests.play, hold),
   /the same way twice/);
 
+// ------------------------------------------------------- the brotli copies
+
+const copied = await brotliCopy(packed);
+assert.ok(zlib.brotliDecompressSync(copied).equals(zlib.gunzipSync(packed)), "a copy is its file's text");
+assert.ok(copied.equals(await brotliCopy(packed)), "and the same bytes each time it is made");
+await assert.rejects(brotliCopy(Buffer.from("not gzip")));
+// What gzip cannot see: the same 100 KB said twice. Gzip looks 32 KB back
+// and writes it out twice; the copy writes it once.
+const said = Array.from({ length: 800 }, (_, at) => crypto.createHash("sha512").update(`tile ${at}`).digest("hex")).join("");
+const twice = zlib.gzipSync(Buffer.from(text({ frames: [said, said] })), { level: 9 });
+assert.ok((await brotliCopy(twice)).length < twice.length * 0.6,
+  `${(await brotliCopy(twice)).length} bytes in brotli of ${twice.length} in gzip`);
+
+assert.equal(brotliName("77.json.gz"), "77.json.br");
+assert.equal(brotliName("77.turns.json.gz"), "77.turns.json.br");
+assert.equal(brotliName("0123456789ab-77.json.gz"), "0123456789ab-77.json.br");
+for (const other of ["77.json.br", "77.json", "notes.txt", "77.bin.gz"]) assert.equal(brotliName(other), null, other);
+
+const bank = fs.mkdtempSync(path.join(os.tmpdir(), "civvis-bank-"));
+try {
+  const opening = zlib.gzipSync(Buffer.from(text({ state: { seed: 77 }, rules: {}, gene_program: {} })), { level: 9 });
+  fs.writeFileSync(path.join(bank, "77.json.gz"), opening);
+  fs.writeFileSync(path.join(bank, "77.turns.json.gz"), packed);
+  fs.writeFileSync(path.join(bank, "aside.txt"), "no file of the bank");
+  const wrote = await writeBrotliCopies(bank);
+  assert.deepEqual(fs.readdirSync(bank).sort(),
+    ["77.json.br", "77.json.gz", "77.turns.json.br", "77.turns.json.gz", "aside.txt"]);
+  assert.ok(fs.readFileSync(path.join(bank, "77.turns.json.br")).equals(copied));
+  assert.ok(zlib.brotliDecompressSync(fs.readFileSync(path.join(bank, "77.json.br"))).equals(zlib.gunzipSync(opening)));
+  assert.deepEqual(wrote, { files: 2, bytes: copied.length + fs.statSync(path.join(bank, "77.json.br")).size });
+  // All of them or none: one file that cannot be copied takes the others'
+  // copies with it, the ones an earlier pass wrote included.
+  fs.writeFileSync(path.join(bank, "78.json.gz"), "not gzip");
+  await assert.rejects(writeBrotliCopies(bank));
+  assert.deepEqual(fs.readdirSync(bank).sort(), ["77.json.gz", "77.turns.json.gz", "78.json.gz", "aside.txt"]);
+} finally {
+  fs.rmSync(bank, { recursive: true, force: true });
+}
+
 console.log("opening turns: written, read back by shim.js, and recorded off an engine that plays them the same twice");
 console.log("the other pages' worlds: asked for as shim.js asks, and baked off an engine that opens them the same twice");
+console.log("the bank's brotli copies: each its file's text, all of them or none");

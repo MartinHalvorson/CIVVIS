@@ -232,7 +232,7 @@ to be movable.
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
-| `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers and the first 32 turns of 8 worlds, and for the world each of the simulator's other pages opens on, so a first visit draws one (and plays the stock one) while the engine downloads. `publish.sh` runs it; `CIVVIS_OPENINGS` and `CIVVIS_OPENING_TURNS` size the bank (`CIVVIS_OPENING_TURNS=0` records no turns). |
+| `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers and the first 32 turns of 8 worlds, and for the world each of the simulator's other pages opens on, so a first visit draws one (and plays the stock one) while the engine downloads, and writes each file's text again in brotli beside it, which the site sends in the file's place. `publish.sh` runs it; `CIVVIS_OPENINGS` and `CIVVIS_OPENING_TURNS` size the bank (`CIVVIS_OPENING_TURNS=0` records no turns). |
 | `beta/bake_openings_test.py` | Holds the recorded turns' form: every difference the bake writes is read back by the reader `shim.js` carries, and a recording is refused unless two engines play it alike. Holds the other pages' worlds to the requests `shim.js` posts for them. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
@@ -282,7 +282,15 @@ first frame needs (the opening `/state`, `/rules`, `/gene-program`) are fixed
 by the build and the seed, so `publish.sh` has `bake_openings.mjs` ask the
 lane's own engine for them for a bank of 8 seeds drawn from the build's
 commit, each about 190 KB of gzip in `assets/openings/`, and writes the bank
-into `shim.js` (`OPENING_BANK`). A visit that opens on the stock world, at the
+into `shim.js` (`OPENING_BANK`). The files are gzip the page decodes itself
+(`DecompressionStream`, which reads no brotli), so any static host serves
+them: the desktop app's, the publish check's. On the site a browser that
+reads brotli is sent a file's text in brotli in its place
+(`<name>.json.br` beside `<name>.json.gz`, written by the bake and read back
+there; `BANKED` in `_worker.js`), which it decodes on the way in, and the
+shim reads what arrives as gzip or as its text. Gzip sees 32 KB back and a
+world's file is 2.5 MB of text: in brotli it is 140 KB, and those 50 KB
+are a seventh of a second of a 3 Mbit/s line before the world is drawn. A visit that opens on the stock world, at the
 pace and hold the bank was baked at, while this browser does not yet hold the
 build's engine (`civvis-engine-seen`), takes one of those seeds and draws its
 world from the baked answers. The engine is still asked every request in the
@@ -400,12 +408,15 @@ to 2s before the sim starts"):
   world on two engines and refuses a build where they differ), so
   `bake_openings.mjs` also records the first 32 answers of the watching loop
   for each baked seed (`assets/openings/<seed>.turns.json.gz`, about 140 to
-  155 KB: the first frame whole, each one after as what changed), and the
+  155 KB, and 63 to 73 KB as the brotli copy the site sends: the first frame
+  whole, each one after as what changed), and the
   shim hands them to the page as its loop asks, paced by the engine's own
   download so the last is shown about as the engine comes level with it
-  (`playedAhead`: 50 to 1200 ms a turn, so thirty-two turns last an engine
-  that takes up to 38 s, a line of 0.7 Mbit/s; a turn every 0.4 s through a
-  download of 9 s; a turn is held at most a quarter longer than the one
+  (`playedAhead`: 50 to 2400 ms a turn, so thirty-two turns last an engine
+  that takes up to 77 s, a line of 0.35 Mbit/s, and only a line slower than
+  0.7 Mbit/s is ever played slower than 1200 ms, where until 2026-12-06 the
+  world played its recording out and stood still for the rest of the
+  download; a turn every 0.4 s through a download of 9 s; a turn is held at most a quarter longer than the one
   before it, because what a download says of its rate over a second is not
   its rate: its first report says it is forty seconds away, and a dropped
   packet holds back what was sent after it for a second or two, in which a

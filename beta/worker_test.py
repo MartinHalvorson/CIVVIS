@@ -432,6 +432,32 @@ def main(argv: list[str] | None = None) -> int:
         check(problems, "and the shim",
               shim["body"] == "asset:/shim.js.br" and "javascript" in (shim["contentType"] or ""),
               f"got {shim['body']!r} {shim['contentType']!r}")
+        # The bank a first visit's world and first turns come from is gzip
+        # the page decodes itself, with each file's text in brotli beside it:
+        # a browser that reads brotli is sent that, as the JSON it is.
+        for banked in ("/assets/openings/123.json.gz", "/test/assets/openings/123.turns.json.gz",
+                       "/test/assets/openings/0123456789ab-77.json.gz"):
+            world = hit(path=banked + "?v=abc", accepts="gzip, br", compressed=True)
+            check(problems, f"{banked} is served from its text's brotli copy",
+                  world["body"] == "asset:" + banked[:-len(".gz")] + ".br" and world["contentEncoding"] == "br"
+                  and world["contentType"] == "application/json" and world["vary"] == "Accept-Encoding"
+                  and "immutable" in (world["cacheControl"] or ""),
+                  f"got {world['body']!r} {world['contentEncoding']!r} {world['contentType']!r} "
+                  f"{world['vary']!r} {world['cacheControl']!r}")
+            gzip_only = hit(path=banked + "?v=abc", accepts="gzip", compressed=True)
+            check(problems, f"a browser without brotli gets {banked} itself",
+                  gzip_only["body"] == "asset:" + banked and gzip_only["contentEncoding"] is None,
+                  f"got {gzip_only['body']!r} {gzip_only['contentEncoding']!r}")
+            uncopied = hit(path=banked + "?v=abc", accepts="br")
+            check(problems, f"and so does any browser from a build with no copies ({banked})",
+                  uncopied["body"] == "asset:" + banked and uncopied["contentEncoding"] is None,
+                  f"got {uncopied['body']!r} {uncopied['contentEncoding']!r}")
+        for other in ("/assets/openings/deeper/123.json.gz", "/assets/engine-deltas/abc.bin.gz",
+                      "/home/assets/openings/123.json.gz", "/assets/openings/123.json.gz.sig"):
+            unbanked = hit(path=other + "?v=abc", accepts="br", compressed=True)
+            check(problems, f"{other} is no file of the bank and looks for no copy",
+                  unbanked["body"] == "asset:" + other and unbanked["contentEncoding"] is None,
+                  f"got {unbanked['body']!r} {unbanked['contentEncoding']!r}")
         # The edge re-encodes every HTML response whatever the Worker sends,
         # so the page is left to it (publish.sh prices it at brotli 4).
         for door in ("/", "/test/", "/test/index.html"):

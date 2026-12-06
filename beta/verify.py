@@ -1120,6 +1120,42 @@ def shim_constants(shim: str, name: str) -> list:
     return [read_js_literal(shim, match.end())[0] for match in re.finditer(rf"\bconst {name}\s*=\s*", shim)]
 
 
+# The bank's brotli copies, read where they were written: Python reads no
+# brotli of its own, and a build that has a bank was baked by node
+# (beta/bake_openings.mjs). Prints the name of every copy that is not its
+# gzip file's text.
+_BANK_COPIES_JS = r"""
+const fs = require("node:fs"), path = require("node:path"), zlib = require("node:zlib");
+const [folder, ...names] = process.argv.slice(1);
+for (const name of names) {
+  const copy = name.slice(0, -".gz".length) + ".br";
+  let same = false;
+  try {
+    same = zlib.brotliDecompressSync(fs.readFileSync(path.join(folder, copy)))
+      .equals(zlib.gunzipSync(fs.readFileSync(path.join(folder, name))));
+  } catch (error) {}
+  if (!same) console.log(copy);
+}
+"""
+
+
+def bank_copies_problem(folder: pathlib.Path, names: list) -> str | None:
+    """What is wrong with the brotli copies beside the bank's gzip files
+    `names` in `folder`, or `None` when each is its file's text."""
+    node = shutil.which("node")
+    if not node:
+        return "the bank's brotli copies cannot be read without node, which wrote them"
+    try:
+        ran = subprocess.run([node, "-e", _BANK_COPIES_JS, str(folder), *names],
+                             capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"the bank's brotli copies could not be read ({error})"
+    if ran.returncode != 0:
+        return f"the bank's brotli copies could not be read ({ran.stderr.strip()[-200:]})"
+    wrong = ran.stdout.split()
+    return f"the baked {wrong[0]} is not the text of the file it is sent in place of" if wrong else None
+
+
 def main(argv: list[str] | None = None) -> int:
     here = pathlib.Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1380,6 +1416,17 @@ def main(argv: list[str] | None = None) -> int:
                 if not well_formed:
                     print(f"    the baked {file.name} is not what the shim reads", file=sys.stderr)
                     return 1
+        # Each file's text again in brotli, which is what the site sends a
+        # browser in the file's place (`BANKED` in beta/_worker.js): a bank
+        # has all of them or none, and every one is its file's text exactly.
+        copies = {name[:-len(".gz")] + ".br" for name in named}
+        if copies & on_disk:
+            problem = bank_copies_problem(folder, sorted(named)) if copies <= on_disk else (
+                "the lane's bank has brotli copies of some of its files and not of others")
+            if problem:
+                print(f"    {problem}", file=sys.stderr)
+                return 1
+            named |= copies
         if named != on_disk:
             print("    the lane carries baked openings its shim does not name", file=sys.stderr)
             return 1
