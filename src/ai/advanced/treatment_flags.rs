@@ -80,6 +80,11 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled
+        /// city within nine tiles of a stronger major's city starts its Walls
+        /// before the declaration. See
+        /// `advanced/border_cities_wall_against_the_stronger.rs`.
+        border_cities_wall_against_the_stronger => enable_border_cities_wall_against_the_stronger, disable_border_cities_wall_against_the_stronger;
         /// Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile
         /// bomber reaches, and the original capital at war with a major, keeps
         /// one ground anti-air unit in range. See

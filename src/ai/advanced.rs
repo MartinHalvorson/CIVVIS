@@ -35,6 +35,9 @@ mod attack_goes_once_a_turn;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
+/// `border-cities-wall-against-the-stronger`: see
+/// `advanced/border_cities_wall_against_the_stronger.rs`.
+mod border_cities_wall_against_the_stronger;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
@@ -5219,6 +5222,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `border-cities-wall-against-the-stronger`: an unwalled city within
+    /// nine tiles of a stronger major's city starts its Walls before that
+    /// major declares. See
+    /// `advanced/border_cities_wall_against_the_stronger.rs`. Off by default.
+    border_cities_wall_against_the_stronger: bool,
     /// `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
     /// and our original capital through a war with a major, keeps one ground
     /// anti-air unit in range. See
@@ -29452,6 +29460,9 @@ impl AdvancedAi {
         self.claim_score_sprint_queues(g, pid, &plan);
         self.keep_native_capital_workshop(g, pid, capital_workshop);
         self.claim_frontier_walls_before_the_surprise(g, pid);
+        // `border-cities-wall-against-the-stronger`: see
+        // `advanced/border_cities_wall_against_the_stronger.rs`.
+        self.claim_border_cities_wall_against_the_stronger(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
         // `war-front-walls-climb-the-tiers`: see
