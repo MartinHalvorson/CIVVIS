@@ -2610,11 +2610,11 @@ reads("No finished games yet", null, "an empty record");
 // the games.
 recordSimulationResult(state, "first", [0]);
 expect(simulationStats.civ.since === now, "the first game did not stamp the start");
-reads("11-21 start, 1 game, avg 120 turns", "This record began 2026-11-21", "one game");
+reads("Nov 21 start, 1 game, avg 120 turns", "This record began Nov 21, 2026", "one game");
 // The start and the games are two parts, each kept whole, so a narrow panel
 // breaks the line between them. Reset is written ahead of both: it floats
 // beside the first line.
-expect(summary().parts === "<span>11-21 start,</span> <span>1 game, avg 120 turns</span>",
+expect(summary().parts === "<span>Nov 21 start,</span> <span>1 game, avg 120 turns</span>",
   `the summary's parts are ${summary().parts}`);
 expect(/<div class="sim-stats-summary-row"><button class="sim-stats-clear"[^>]*>Reset<\/button><div class="sim-stats-summary"/
   .test(summary().markup), "Reset is not ahead of the summary it floats beside");
@@ -2626,7 +2626,7 @@ now = new Date(2026, 10, 23, 9, 30).getTime();
 state = world(180);
 recordSimulationResult(state, "second", [1]);
 expect(simulationStats.civ.since === began, "a later game moved the start");
-reads("11-21 start, 2 games, avg 150 turns", "This record began 2026-11-21", "two games");
+reads("Nov 21 start, 2 games, avg 150 turns", "This record began Nov 21, 2026", "two games");
 
 // Reset drops the day with the rest; the next game begins a new record.
 clearSimulationStats("civ");
@@ -2634,13 +2634,13 @@ expect(simulationStats.civ === undefined, "Reset left a record behind");
 reads("No finished games yet", null, "a reset record");
 now = new Date(2027, 0, 5, 0, 5).getTime();
 recordSimulationResult(state, "third", [0]);
-reads("01-05 start, 1 game, avg 180 turns", "This record began 2027-01-05", "a record begun in January");
+reads("Jan 5 start, 1 game, avg 180 turns", "This record began Jan 5, 2027", "a record begun in January");
 
 // Each mode keeps its own record and its own day.
 now = new Date(2027, 0, 9, 23, 55).getTime();
 state = {...world(40), map: {script: "battlefield"}};
 recordSimulationResult(state, "fourth", [1]);
-reads("01-09 start, 1 game, avg 40 turns", "This record began 2027-01-09", "the Tactics record");
+reads("Jan 9 start, 1 game, avg 40 turns", "This record began Jan 9, 2027", "the Tactics record");
 expect(simulationStats.civ.since === new Date(2027, 0, 5, 0, 5).getTime(), "Tactics moved the Civ start");
 
 // A record kept before the stamp existed has no day to give. It prints none,
@@ -2653,6 +2653,18 @@ expect(simulationStats.civ.since === undefined, "an old record was dated by a la
 reads("6 games, avg 117 turns", null, "an old record after another game");
 for (const junk of ["soon", -1, 0, null, NaN, 8.7e15])
   expect(simulationStatsStart(junk) === null, `${junk} read as a day`);
+// The day is a month and a date, never two numbers a win–loss record could be
+// mistaken for, whatever the month.
+for (let month = 0; month < 12; month++) {
+  const day = simulationStatsStart(new Date(2026, month, 4, 12).getTime());
+  expect(/^[A-Z][a-z]{2} 4$/.test(day.short) && day.full === `${day.short}, 2026`,
+    `month ${month} reads ${day.short} / ${day.full}`);
+}
+expect(simulationStatsStart(new Date(2026, 11, 4, 12).getTime()).short === "Dec 4", "December 4");
+// Victory types, Strategies, Civs: the three views in that order.
+const views = [...summary().markup.matchAll(/data-sim-stats-view="([a-z]+)"/g)].map(match => match[1]);
+expect(views.join() === "victories,strategies,civs", `the views stand as ${views}`);
+expect(Object.keys(SIM_STATS_VIEWS).join() === "victories,strategies,civs", "the table's order");
 console.log("arena stats checks passed");
 """
 
@@ -2660,7 +2672,12 @@ console.log("arena stats checks passed");
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
     """Operator, 2026-11-21: "change "arena stats" to CIVVIS Arena Stats. add a
-    MM-DD start before games".
+    MM-DD start before games". And 2026-12-06: "change arena start to Dec 4
+    format. so it doesn't look like a record": "12-04 start" read as a 12–4
+    record beside the ledger's own records. Also that day: "have victory types,
+    strategies, civs all on the same line in that order", and "lest put arena
+    stats below victory tracker. bottom third for arena stats. top two thirds
+    for victory tracker".
 
     The record is the viewer's own, kept in their browser, so the day is read
     on their calendar. It is stamped with the first game the record counts and
@@ -2690,6 +2707,50 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
         self.assertIn(shared, source)
         self.assertIn(own, source)
         self.assertLess(source.index(shared), source.index(own))
+
+    def test_the_tracker_on_top_and_the_stats_in_the_bottom_third(self):
+        page = INDEX.read_text(encoding="utf-8")
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        # Two thirds and one, until the seam is dragged; the seam then sets the
+        # stats' height and the tracker keeps the rest.
+        self.assertIn("grid-template-rows: minmax(0, 2fr) var(--sim-stats-height, minmax(0, 1fr));", page)
+        self.assertIn("#victoryhud > .victory-region { grid-column: 1; grid-row: 1; min-height: 0; }", page)
+        self.assertIn("#victoryhud > .sim-stats-region { grid-column: 1; grid-row: 2; min-height: 0; }", page)
+        self.assertNotIn("--sim-stats-cap", page + source)
+        # The tracker's bar is the first, under the panel's close control.
+        self.assertIn("#victoryhud > .victory-region .hud-region-bar { margin-right: 27px; }", page)
+        self.assertNotIn("#victoryhud > .sim-stats-region .hud-region-bar { margin-right: 27px; }", page)
+        # The seam rides the stats' top edge, so up makes them taller.
+        seam = page[page.index("  .sim-stats-seam {"):]
+        seam = seam[:seam.index("}")]
+        for piece in ("grid-row: 2;", "align-self: start;", "margin: -6px 9px 0;"):
+            self.assertIn(piece, seam)
+        self.assertIn("applySimStatsHeight(gesture.startHeight - dy, false);", source)
+        self.assertIn('if (event.key === "ArrowUp") next = current + step;', source)
+        self.assertIn('const SIM_STATS_HEIGHT_KEY = "civvis-sim-stats-height-v2";', source)
+        # A folded section hands its share to the other, at its own end.
+        self.assertIn("#victoryhud.sim-stats-collapsed { grid-template-rows: minmax(0, 1fr) min-content; }", page)
+        self.assertIn("#victoryhud.victory-collapsed { grid-template-rows: min-content minmax(0, 1fr); }", page)
+        # Drawn in that order, so the keyboard and a screen reader meet them so.
+        overview = source[source.index("function playerHudOverview()"):]
+        overview = overview[:overview.index("\n}\n")]
+        tracker = overview.index('`<section class="hud-region victory-region"')
+        seam_markup = overview.index('`<button class="sim-stats-seam"')
+        stats = overview.index("simulationStatsSection() +")
+        self.assertLess(tracker, seam_markup)
+        self.assertLess(seam_markup, stats)
+
+    def test_the_views_stand_on_one_line(self):
+        page = INDEX.read_text(encoding="utf-8")
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        row = page[page.index("  .sim-stats-controls {"):]
+        row = row[:row.index("}")]
+        for piece in ("flex-wrap: nowrap;", "gap: .36em;", "width: max-content; max-width: 100%;",
+                      "font-size: var(--type-small);", "white-space: nowrap;"):
+            self.assertIn(piece, row)
+        self.assertIn(".sim-stats-controls .sim-stats-view { flex: 0 0 auto; padding: .09em .64em; font-size: 1em; }",
+                      page)
+        self.assertIn('{selector:"#victoryhud .sim-stats-controls", min:7, max:11, slack:8, parentWidth:true},', source)
 
     def test_the_title_and_the_start_before_the_games(self):
         script = (ASSETS / "app_arena.js").read_text(encoding="utf-8")
