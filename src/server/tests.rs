@@ -2510,7 +2510,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-        "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\" ",
+        "against CIVVIS AI agents: the setup steps for Mac and Windows.\" ",
         "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
@@ -3162,7 +3162,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "      <a class=\"site-link\" ",
             "href=\"../battle-civvis-ai-in-civ-6/\" ",
             "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
+            "against CIVVIS AI agents: the setup steps for Mac and Windows.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the

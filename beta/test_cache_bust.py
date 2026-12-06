@@ -150,6 +150,24 @@ class CacheBustTests(unittest.TestCase):
             page = (lane / "index.html").read_text(encoding="utf-8")
             self.assertIn("?v=", page)
 
+    def test_a_page_that_does_not_ask_for_the_engine_still_versions(self) -> None:
+        # The page as publish.sh writes it now: the shim starts the engine's
+        # thread and that asks for the engine, so the page names it nowhere.
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            page_path = lane / "index.html"
+            page_path.write_text(
+                page_path.read_text(encoding="utf-8").replace(
+                    '<link rel="preload" href="civvis.wasm" as="fetch" type="application/wasm">\n', ""),
+                encoding="utf-8")
+            version_lane(lane)
+            page = page_path.read_text(encoding="utf-8")
+            self.assertNotIn("civvis.wasm", page)
+            self.assertIn(f'src="shim.js?v={content_version(lane / "shim.js")}"', page)
+            # The engine's address is still made from its bytes, where it is asked for.
+            self.assertIn(f'civvis.wasm?v={content_version(lane / "civvis.wasm")}',
+                          (lane / "shim.js").read_text(encoding="utf-8"))
+
     def test_the_shim_carries_the_worker_it_starts(self) -> None:
         # The real files: the shim as it ships has the slot, and what is
         # written into it is worker.js to the byte, as a JavaScript string.
