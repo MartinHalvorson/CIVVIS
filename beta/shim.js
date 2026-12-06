@@ -1243,8 +1243,10 @@
     setTimeout(askEngineNow, ENGINE_WAITS_MOST_MS);
   }
   // One file of the bank: gzip the page decodes itself, so it reads the same
-  // from any static host, or the JSON as a host that sent it with
-  // `Content-Encoding: gzip` has already left it. Asked for at high priority
+  // from any static host, or the JSON as a host that sent it encoded has
+  // already left it. The site is such a host: a browser that reads brotli is
+  // sent the file's text in brotli, two thirds of the bytes for a world and
+  // half for its first turns (`BANKED` in beta/_worker.js). Asked for at high priority
   // unless told otherwise: it is what the first frame is made of. `arrived`
   // is called once, when the file's bytes are all in and before they are
   // read, or when it is known that they are not coming.
@@ -1377,11 +1379,17 @@
   // and on a line whose engine took 16 s where 12 was expected the last
   // frames were held at that and still ran out 2.6 s before the engine's
   // first new turn (2026-12-06, the real line sagging during a visit
-  // through the 3 Mbit/s relay). At 1200 ms the same frames reach 38 s,
-  // which is an engine arriving at 0.7 Mbit/s, and a turn a second on such a
-  // line is a world still being played.
+  // through the 3 Mbit/s relay). At 1200 ms the same frames reached 38 s,
+  // which is an engine arriving at 0.7 Mbit/s, and on any line slower than
+  // that the world played its recording out and stood still for what was
+  // left of the download: 17 s of a 0.5 Mbit/s line. At 2400 ms they reach
+  // 77 s, an engine arriving at 0.35 Mbit/s. A line that slow took 14 s to
+  // draw the world at all, and a turn every two seconds there is a world
+  // still being played, which one standing still is not. No line faster
+  // than 0.7 Mbit/s is played any slower for it: the pace is what the
+  // download asks for, and only a slower line asks for more than 1200 ms.
   const PLAYED_MIN_MS = 50;
-  const PLAYED_MAX_MS = 1200;
+  const PLAYED_MAX_MS = 2400;
   // Before the engine's download says how fast it is arriving.
   const PLAYED_UNKNOWN_MS = 250;
   // A frame is held at most this many times as long as the one before it
@@ -1397,7 +1405,7 @@
   // 1.2 s and then went back to 0.3 s. A quarter more each time, the same
   // quiet second or two is 0.4 to 0.7 s a frame. A line that really has
   // slowed says so again at every frame, and the hold reaches the slowest
-  // pace in eight.
+  // pace in eleven.
   const PLAYED_GROWS = 1.25;
   // What the engine takes to play a recorded turn again: 25 to 50 ms in the
   // opening turns (see the read-ahead's own measurements, above).
