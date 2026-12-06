@@ -708,7 +708,22 @@ shim_source = (target.parent / "shim.js").read_text(encoding="utf-8")
 preload = "" if "const ENGINE_DELTAS = null;" in shim_source else (
     '\n<link rel="preload" href="civvis.wasm" as="fetch" '
     'type="application/wasm" crossorigin fetchpriority="low">')
-page = page.replace(head, head + preload + '\n<script src="shim.js"></script>', 1)
+# The shim is named to the server as well, ahead of everything. A server that
+# sends a page's preloads before the page (Cloudflare's Early Hints, read
+# from these links) was asked for the viewer's thirteen scripts 0.2 s before
+# the browser had the first byte of the page and so of the shim's own tag,
+# and at one priority it sends what was asked for first: the shim, 34 KB,
+# arrived after all 470 KB of them. Nothing the shim starts could start until
+# then, and it starts what a first visit waits for, the baked world's file
+# and the engine. Measured 2026-12-06 through a 3 Mbit/s line
+# (beta/slow_line.py), three first visits: the shim asked for at 0.33 to
+# 0.42 s and in at 1.75 to 1.78 s, the world's file asked for at 1.76 to
+# 1.78 s and the world drawn at 2.7 to 3.3 s. A link in the document does
+# nothing for the browser, which meets the tag on the next line; it is there
+# to be first in the list the server reads. cache_bust.py gives the link the
+# tag's address, so the two are one request.
+shim_named = '\n<link rel="preload" href="shim.js" as="script">'
+page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"></script>', 1)
 
 # The viewer's own scripts are at the end of the page, after ~380 KB of style,
 # so a browser learned of them only once the whole page had arrived (measured
