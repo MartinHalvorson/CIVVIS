@@ -15269,12 +15269,6 @@ function createPlanetGpu() {
     PLANET_GPU = {failed:true};
     return null;
   }
-  const program = planetGpuProgram(gl);
-  if (!program) {
-    canvas.remove();
-    PLANET_GPU = {failed:true};
-    return null;
-  }
   const viewportLimit = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
   const finiteLimit = value => Number.isFinite(Number(value)) && Number(value) > 0
     ? Number(value) : Infinity;
@@ -15285,15 +15279,9 @@ function createPlanetGpu() {
                              finiteLimit(gl.getParameter(gl.MAX_TEXTURE_SIZE)),
                              finiteLimit(viewportLimit?.[1]));
   const gpu = {
-    canvas, gl, program, buffer:gl.createBuffer(),
-    position:gl.getAttribLocation(program, "aPosition"),
-    color:gl.getAttribLocation(program, "aColor"),
-    out:gl.getUniformLocation(program, "uOut"),
-    right:gl.getUniformLocation(program, "uRight"),
-    up:gl.getUniformLocation(program, "uUp"),
-    center:gl.getUniformLocation(program, "uCenter"),
-    viewport:gl.getUniformLocation(program, "uViewport"),
-    radiusUniform:gl.getUniformLocation(program, "uRadius"),
+    canvas, gl, program:null, buffer:null,
+    position:-1, color:-1, out:null, right:null, up:null,
+    center:null, viewport:null, radiusUniform:null,
     meshState:null, vertices:0, width:0, height:0, maxWidth, maxHeight,
     needsFullClear:true, surfaceRect:null, lost:false,
   };
@@ -15438,10 +15426,32 @@ function planetGpuEligible(camera = planetCamera(), radius = planetEarthRadius()
   return true;
 }
 
+function ensurePlanetGpuSurfaceProgram(gpu) {
+  if (gpu.program) return true;
+  if (gpu.surfaceFailed) return false;
+  const {gl} = gpu;
+  const program = planetGpuProgram(gl);
+  if (!program) {
+    gpu.surfaceFailed = true;
+    return false;
+  }
+  gpu.program = program;
+  gpu.buffer = gl.createBuffer();
+  gpu.position = gl.getAttribLocation(program, "aPosition");
+  gpu.color = gl.getAttribLocation(program, "aColor");
+  gpu.out = gl.getUniformLocation(program, "uOut");
+  gpu.right = gl.getUniformLocation(program, "uRight");
+  gpu.up = gl.getUniformLocation(program, "uUp");
+  gpu.center = gl.getUniformLocation(program, "uCenter");
+  gpu.viewport = gl.getUniformLocation(program, "uViewport");
+  gpu.radiusUniform = gl.getUniformLocation(program, "uRadius");
+  return true;
+}
+
 function drawPlanetGpuSurface(camera, radius, centerX, centerY) {
   if (!planetGpuEligible(camera, radius)) return false;
   const gpu = createPlanetGpu();
-  if (!gpu || gpu.lost) return false;
+  if (!gpu || gpu.lost || !ensurePlanetGpuSurfaceProgram(gpu)) return false;
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) return false;
@@ -16022,9 +16032,14 @@ function planetGpuMapPaintGround(entries, frame) {
   }
 }
 
+// WebGL 2 supports non-power-of-two cube faces with mipmaps natively. Quantize
+// to 128 px steps rather than the next power of two (which jumped 1050 px up to
+// 2048 px — 4x the pixels and ~134 MB of cubemap VRAM), and cap at 1024 px on
+// lean-fx machines so 4 GB laptops stay well within their graphics budget.
 function planetGpuMapFaceSize(radius) {
   const wanted = radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY;
-  return Math.max(256, 2 ** Math.ceil(Math.log2(Math.max(1, wanted))));
+  const snapped = Math.max(256, Math.ceil(Math.max(1, wanted) / 128) * 128);
+  return leanEffects() ? Math.min(1024, snapped) : snapped;
 }
 
 // What the baked layers read from one tile. Most tiles a turn sends again
@@ -16120,7 +16135,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
   if (faceSize > map.maxCube) return "zoomed past the bake";
   const signature = [state.seed, frame.spectator, state.view_player ?? "",
                      frame.scale > PLANET_STRATEGIC_DETAIL_SCALE,
-                     frame.radius >= SKY_MARKERS, DPR].join("|");
+                     frame.radius >= SKY_MARKERS, DPR, leanEffects() ? 1 : 0].join("|");
   let bake = map.bake;
   let whole = !bake || bake.signature !== signature;
   let dirty = null;
@@ -16199,6 +16214,14 @@ function planetGpuMapBakeLines(gl, map, frame) {
   } finally {
     cx = canvasContext;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    // Release the scratch 2D backing stores right after uploading to WebGL so
+    // they do not sit pinned at up to 2048x2048 (16-32 MB) between bakes.
+    if (map.faceCanvas.width > 1 || map.faceCanvas.height > 1) {
+      map.faceCanvas.width = 1; map.faceCanvas.height = 1;
+    }
+    if (map.patchCanvas.width > 1 || map.patchCanvas.height > 1) {
+      map.patchCanvas.width = 1; map.patchCanvas.height = 1;
+    }
   }
   if (painted) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   PLANET_GPU_MAP_STATS.faceBakes += painted;
@@ -16219,8 +16242,14 @@ const PLANET_GPU_MARK_FIELDS = new WeakMap();
 function planetGpuMapMarkFields(tile) {
   let fields = PLANET_GPU_MARK_FIELDS.get(tile);
   if (fields === undefined) {
-    fields = JSON.stringify(Object.keys(tile).filter(name => !PLANET_GPU_MARK_UNREAD.has(name))
-      .map(name => [name, tile[name]]));
+    let out = "";
+    for (const name in tile) {
+      if (PLANET_GPU_MARK_UNREAD.has(name)) continue;
+      const value = tile[name];
+      if (value === undefined || value === null || value === false) continue;
+      out += name + "=" + (typeof value === "object" ? JSON.stringify(value) : value) + ";";
+    }
+    fields = out;
     PLANET_GPU_MARK_FIELDS.set(tile, fields);
   }
   return fields;
@@ -16319,10 +16348,10 @@ function planetGpuMapMarks(gl, map, frame) {
   const discCentre = frame.radius * map.inradiusMax / PLANET_STRATEGIC_INRADIUS;
   let slot = 2 ** Math.round(Math.log2(Math.max(1,
     2 * PLANET_GPU_MAP_MARK_HALF * discCentre * DPR * PLANET_GPU_MAP_MARK_QUALITY)));
-  slot = Math.max(16, Math.min(128, slot));
+  slot = Math.max(16, Math.min(leanEffects() ? 64 : 128, slot));
   const signature = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                      shouldDrawResourceBadges(), frame.spectator, state.view_player ?? "",
-                     planetGpuMapMarkDetail(map)].join("|");
+                     planetGpuMapMarkDetail(map), leanEffects() ? 1 : 0].join("|");
   let marks = map.marks_;
   // While the camera zooms keep the sprites already made; they are only
   // softer or sharper than wanted until it settles. The atlas is known by the
@@ -22715,32 +22744,65 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
 }
 
-// Ownership is a transparent command-map layer over finished ground.
+// Ownership is a transparent command-map layer over finished ground. Batch by
+// owner so each civilization fills in one GPU op rather than one per cell.
 function drawPlanetGroundWash(cells, empire) {
+  const byOwner = new Map();
   for (const cell of cells) {
     const owner = cell.tile.owner;
     if (owner === null || owner === undefined) continue;
-    planetPaintPath(cx, cell, .22);
+    let bucket = byOwner.get(owner);
+    if (!bucket) { bucket = []; byOwner.set(owner, bucket); }
+    bucket.push(cell);
+  }
+  for (const [owner, group] of byOwner) {
     const cityState = ownerIsCityState(owner);
     cx.globalAlpha = TERRITORY_TINT_SCALE * (empire
       ? (cityState ? .055 : .45)
       : cityState ? MAP_CIV_HIERARCHY.planetWashCityState
       : MAP_CIV_HIERARCHY.planetWashMajorStrategic);
     cx.fillStyle = pcol(owner);
+    cx.beginPath();
+    for (const cell of group) appendPlanetPaintPath(cx, cell, .22);
     cx.fill();
   }
   cx.globalAlpha = 1;
 }
 
+function appendPlanetPath(context, points) {
+  for (let index = 0; index < points.length; index++) {
+    const point = points[index];
+    if (index) context.lineTo(point.x, point.y);
+    else context.moveTo(point.x, point.y);
+  }
+  context.closePath();
+}
+
 // The survey grid. `widthScale` lets a baked face hold the line's on-screen
-// width where the face stretches a cell; the Canvas passes none.
+// width where the face stretches a cell; quantizing to 0.1 px buckets turns
+// ~1,000 per-cell strokes per baked face into a handful of batched strokes.
 function drawPlanetSurveyGrid(cells, scale, widthScale = null) {
+  if (!cells.length) return;
   cx.strokeStyle = "rgba(214,235,231,.075)";
   const width = Math.max(.3, Math.min(1, scale * .75));
-  cx.lineWidth = width;
+  if (!widthScale) {
+    cx.lineWidth = width;
+    cx.beginPath();
+    for (const cell of cells) appendPlanetPath(cx, cell.points);
+    cx.stroke();
+    return;
+  }
+  const buckets = new Map();
   for (const cell of cells) {
-    if (widthScale) cx.lineWidth = width * widthScale(cell);
-    planetPath(cx, cell.points);
+    const keyWidth = Math.max(.25, Math.round(width * widthScale(cell) * 10) / 10);
+    let group = buckets.get(keyWidth);
+    if (!group) { group = []; buckets.set(keyWidth, group); }
+    group.push(cell);
+  }
+  for (const [lineWidth, group] of buckets) {
+    cx.lineWidth = lineWidth;
+    cx.beginPath();
+    for (const cell of group) appendPlanetPath(cx, cell.points);
     cx.stroke();
   }
 }
