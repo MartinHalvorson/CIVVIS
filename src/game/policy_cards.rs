@@ -24,9 +24,10 @@ impl Game {
     /// Economic, Military) and every Kublai Khan seat one more Economic slot,
     /// while the deck we sent was sized by the government alone: 4 cards for
     /// 5 slots, 6 for 7. The extra slot stood empty at every policy window,
-    /// about 70-80 turns a game; at t27 of `civvis-t12-20261206T100951Z` the
-    /// request took Survey out of it. Ludwig, Qin, Yongle and Wu Zetian seats
-    /// matched their governments.
+    /// nearly all game (156 to 244 slot-turns in the five full-length runs of
+    /// 163 to 251 turns); at t27 of `civvis-t12-20261206T100951Z` the request
+    /// took Survey out of it. Ludwig, Qin, Yongle and Wu Zetian seats matched
+    /// their governments.
     ///
     /// Only an observed host leader counts. The historical simulator's
     /// Germany keeps the base slots, as stock Mali keeps its Markets
