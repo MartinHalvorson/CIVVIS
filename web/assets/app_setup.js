@@ -1984,6 +1984,65 @@ function leanFxWatcher() {
   }
 }
 
+// ---- On a lean page a unit's flag is one picture, not four drawings a frame
+//
+// A flag on the globe is its silhouette filled, the plate's art, the
+// silhouette stroked and the unit's icon (`drawPlanetUnitFlag`): four
+// drawings a flag, every frame the globe turns, and the same four for every
+// unit of one kind and owner. The script issues them in microseconds. The
+// browser's graphics process, which the page cannot time, is what pays: on
+// the 4 GB laptop lean effects were measured on (index.html), with 136 units
+// on a turning globe, a frame cost it 31-39 ms with the flags drawn that way
+// and 26-28 with each flag one picture: 25-33 frames a second against 37-44.
+//
+// So on a lean page a flag is painted once, by the same painters, into a
+// picture of its own, and stamped from then on. A picture is made at the next
+// size up a ladder `UNIT_FLAG_PICTURE_STEP` apart, because a flag's radius
+// follows its cell's as the globe turns and a picture per radius would never
+// be drawn twice; it is drawn at the flag's own radius, so only ever smaller,
+// by a fifth at most. Its key is everything the painters read, the art that
+// has arrived so far included, so a flag painted before its sheet loaded is
+// painted again after. A flag drawn through (the settler lens) is left to the
+// painters: a picture would fade as one piece where they fade four.
+const UNIT_FLAG_PICTURE_STEP = 1.25;
+const UNIT_FLAG_PICTURES_MOST = 1200;
+const unitFlagPictures = new Map();
+function unitFlagPictureRadius(r, dpr) {
+  const step = Math.ceil(Math.log(Math.max(1, r * dpr)) / Math.log(UNIT_FLAG_PICTURE_STEP) - 1e-9);
+  return UNIT_FLAG_PICTURE_STEP ** step / dpr;
+}
+{
+  const paint = drawPlanetUnitFlag;
+  drawPlanetUnitFlag = function (unit, x, y, r, outline) {
+    if (!leanEffects() || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
+    const style = civ6UnitFlagStyle(unit);
+    const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
+    const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
+    const made = unitFlagPictureRadius(r, DPR);
+    const key = [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
+                 !!civ6FlagPlateShape(style), !!civ6UnitFlagPlate(style, fill),
+                 !!civ6UnitIconSprite(unit.type, tokenInk)].join("|");
+    let picture = unitFlagPictures.get(key);
+    if (!picture) {
+      if (unitFlagPictures.size >= UNIT_FLAG_PICTURES_MOST) unitFlagPictures.clear();
+      // The plate's art reaches furthest: its box is the radius over the reach.
+      const half = Math.ceil((Math.max(1, 1 / CIV6_FLAG_PLATE_REACH) * made + outline + 1) * DPR);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = half * 2;
+      const g = canvas.getContext("2d");
+      g.setTransform(DPR, 0, 0, DPR, half, half);
+      const page = cx;
+      cx = g;
+      try { paint(unit, 0, 0, made, outline); } finally { cx = page; }
+      picture = {canvas, half: half / DPR, made};
+      unitFlagPictures.set(key, picture);
+    }
+    const half = picture.half * r / picture.made;
+    cx.drawImage(picture.canvas, x - half, y - half, half * 2, half * 2);
+    return style;
+  };
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call
