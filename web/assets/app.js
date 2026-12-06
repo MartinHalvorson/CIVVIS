@@ -441,6 +441,17 @@ CIV6_UNIT_ICON_ATLAS.onload = () => {
   measureCiv6UnitIconBoxes();
   if (state) { draw(); drawMini(); }
 };
+// The first frame draws from four sheets: this one, the yield signs, the flag
+// plates and the wall shields, 137 KB between them. A browser asks for a
+// picture made in a script at low priority, which is the priority the
+// published page's engine is asked for at (3.3 MB), so on a slow line a
+// server was free to send the engine's megabytes ahead of them and the world
+// stood in its stand-in signs meanwhile. Asked for at high priority they are
+// in with the world: through a 3 Mbit/s line (beta/slow_line.py, three first
+// visits of each, 2026-12-06) by 2.3 to 2.9 s after the page was asked for,
+// where at low priority they came anywhere from 2.9 to 7.7 s, and the world
+// and its first move were no later for it.
+CIV6_UNIT_ICON_ATLAS.fetchPriority = "high";
 CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png";
 
 // One pass over the loaded atlas rather than a hand-kept table of rectangles:
@@ -10762,6 +10773,8 @@ CIV6_YIELD_ICON_ATLAS.onload = () => {
   CIV6_YIELD_ICON_ATLAS_READY = true;
   if (state) { draw(); drawMini(); }
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
 CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png";
 function civ6YieldIconReady(kind) {
   return CIV6_YIELD_ICON_ATLAS_READY && CIV6_YIELD_ICON_INDEX.has(kind);
@@ -13800,6 +13813,8 @@ CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
   CIV6_CITY_BANNER_WALL_SHIELDS_READY = true;
   if (state) draw();
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
 CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png";
 function drawCiv6CityBannerWallShields(context, x, y, width) {
   if (!CIV6_CITY_BANNER_WALL_SHIELDS_READY) return;
@@ -14349,6 +14364,8 @@ CIV6_FLAG_PLATE_ATLAS.onload = () => {
   measureCiv6FlagPlates();
   if (state) { draw(); drawMini(); }
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
 CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png";
 
 // Which flag a unit stands on. Fortified and embarked are states the base game
