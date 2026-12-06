@@ -124,12 +124,16 @@ def version_lane(lane: pathlib.Path) -> None:
     shim_version = content_version(shim_path)
 
     page = page_path.read_text(encoding="utf-8")
-    page = replace_once(
-        page,
-        'href="civvis.wasm"',
-        f'href="civvis.wasm?v={wasm_version}"',
-        "WASM preload in index.html",
-    )
+    # Only a revision from before its shim could make the engine out of the
+    # one a browser holds has the page ask for the engine itself
+    # (beta/publish.sh, "The page itself no longer asks for the engine").
+    if 'href="civvis.wasm"' in page:
+        page = replace_once(
+            page,
+            'href="civvis.wasm"',
+            f'href="civvis.wasm?v={wasm_version}"',
+            "WASM preload in index.html",
+        )
     page = replace_once(
         page,
         'src="shim.js"',
