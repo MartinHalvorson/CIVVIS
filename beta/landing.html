@@ -1401,11 +1401,22 @@
     // a second, until the video is past its start. A player that never
     // answers still loops, from 0 s.
     const PLAYER = "https://www.youtube-nocookie.com";
+    // A small computer keeps the players it can see. Each player is a page
+    // of YouTube's, decoding its video for as long as it exists, on screen
+    // or off: with all six started, the page was measured at 340 MB more
+    // than with none and a quarter of a processor with every one of them
+    // out of sight (2026-12-05, a 4 GB Snapdragon laptop in Edge). So on a
+    // computer that says it has 4 GB or less, or for a visitor whose browser
+    // asks sites to save data, a tile that has left the screen takes its
+    // picture back, and gives it up again when it is back on screen. A video
+    // somebody pressed is theirs, and plays on wherever the page is.
+    const small = navigator.deviceMemory <= 4 || !!(navigator.connection && navigator.connection.saveData);
+    const unheard = new WeakMap();
     const keepStart = (player, start) => {
       let round = false, playing = false, asked = 0;
       const send = (message) => { if (player.contentWindow) player.contentWindow.postMessage(JSON.stringify(message), PLAYER); };
       player.addEventListener("load", () => send({ event: "listening", id: player.title, channel: "widget" }));
-      window.addEventListener("message", (event) => {
+      const heard = (event) => {
         if (event.origin !== PLAYER || event.source !== player.contentWindow) return;
         let info = null;
         try { info = JSON.parse(event.data).info; } catch (_) { return; }
@@ -1420,16 +1431,26 @@
           asked = Date.now();
           send({ event: "command", func: "seekTo", args: [start, true] });
         }
-      });
+      };
+      window.addEventListener("message", heard);
+      // What lets go of a player that has been taken away again.
+      unheard.set(player, () => window.removeEventListener("message", heard));
     };
     const starts = new Map();
+    const stops = new Map();
     const seen = !still && "IntersectionObserver" in window && new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        seen.unobserve(entry.target);
-        starts.get(entry.target)(true);
+        if (!small) {
+          if (!entry.isIntersecting) continue;
+          seen.unobserve(entry.target);
+          starts.get(entry.target)(true);
+        } else if (entry.isIntersecting && entry.intersectionRatio >= 0.49) {
+          starts.get(entry.target)(true);
+        } else if (!entry.isIntersecting && stops.has(entry.target)) {
+          stops.get(entry.target)();
+        }
       }
-    }, { threshold: 0.5 });
+    }, { threshold: small ? [0, 0.5] : 0.5 });
     for (const tile of document.querySelectorAll(".watch-tile")) {
       const id = tile.dataset.video;
       if (!VIDEO_ID.test(id)) continue;
@@ -1461,7 +1482,10 @@
       if (picture.complete && picture.naturalWidth) checked();
       const play = (muted) => {
         if (!poster.isConnected) return;
-        if (seen) seen.unobserve(tile);
+        // A player that started by itself on a small computer is watched on,
+        // to be taken away when its tile leaves the screen.
+        const lent = small && muted && !!seen;
+        if (seen && !lent) seen.unobserve(tile);
         const player = document.createElement("iframe");
         player.src = PLAYER + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + id + (muted ? "&mute=1" : "") + (tool ? "&controls=0" : "") + (start ? "&start=" + start + "&enablejsapi=1" : "");
         if (start) keepStart(player, Number(start));
@@ -1481,6 +1505,11 @@
           frame.append(go);
         }
         poster.replaceWith(frame);
+        if (lent) stops.set(tile, () => {
+          stops.delete(tile);
+          if (unheard.has(player)) unheard.get(player)();
+          frame.replaceWith(poster);
+        });
       };
       poster.addEventListener("click", (event) => {
         if (tool) return;

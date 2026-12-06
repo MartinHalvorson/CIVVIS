@@ -1899,10 +1899,11 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
 // Two things on the page are paid for again on every frame the map under them
 // moves: the grain over the whole window (`body::after`, one blend of every
 // pixel at 3.5%) and the blur behind each panel (`backdrop-filter`, a second
-// drawing of whatever is under a panel that is 91-99% opaque). On a fast
-// graphics processor neither is noticed. On a slow one they are most of a
-// frame, and the page cannot see it: its own work is done in a few
-// milliseconds and the rest is the browser's, in another process.
+// drawing of whatever is under a panel that is nine tenths opaque itself).
+// On a fast graphics processor neither is noticed. On a slow one they are
+// half of a frame (index.html has the measurement), and the page cannot see
+// it: its own work is done in a few milliseconds and the rest is the
+// browser's, in another process.
 //
 // So the page reads the one thing it can, how often it is given a frame. A
 // stretch of `LEAN_FX_WINDOW_MS` whose median frame is slower than
@@ -1916,6 +1917,8 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
 //
 // A computer that says it is a small one opens lean without being measured,
 // and `?fx=full` or `?fx=lean` decides for any computer (the head script).
+// A lean page also has its chart follow a turning world less often
+// (`miniTurningPaintInterval` in app.js), for the same reason.
 const LEAN_FX_KEY = "civvis-lean-fx";
 const LEAN_FX_SLOW_FRAME_MS = 1000 / 40;
 const LEAN_FX_WINDOW_MS = 3000;

@@ -109,12 +109,13 @@
      under them moves, and the map moves on every frame of a turning world:
      the grain above (one blend of the whole window, at 3.5%) and the blur
      behind each panel (a second drawing of everything under it, blurred;
-     the panels are 91-99% opaque, so little of it shows). Measured
-     2026-12-05 on a 4 GB Snapdragon laptop in Edge, the exhibition paused
-     and turning: the browser's graphics process spent 60 ms on a frame with
-     them and 30 without, 12-16 frames a second against 28-43. The page's
-     head script sets `lean-fx` on a small computer and app_setup.js sets it
-     on one it measures as slow; `?fx=full` keeps the effects. */
+     the standings and the tracker are nine tenths opaque themselves, so
+     little of it shows). Measured 2026-12-05 on a 4 GB Snapdragon laptop in
+     Edge, the exhibition paused and turning: the browser's graphics process
+     spent 60 ms on a frame with them and 31-35 without, 12-16 frames a
+     second against 28-35. The page's head script sets `lean-fx` on a small
+     computer and app_setup.js sets it on one it measures as slow;
+     `?fx=full` keeps the effects. */
   html.lean-fx body::after { display: none; }
   html.lean-fx *, html.lean-fx *::before, html.lean-fx *::after { backdrop-filter: none !important; }
   /* A supervised restart crosses a process boundary, so the old page and its

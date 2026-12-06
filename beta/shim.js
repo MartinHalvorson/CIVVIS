@@ -88,8 +88,9 @@
   // something that could change the answer (anything `keepsReadAhead` does
   // not keep: the resume itself, a pace, a seat to watch as, a new game),
   // which lets it go at once, or for this long. It was 150 ms and nothing
-  // let it go early: six or seven whole paints a second of a world standing
-  // still, a third of the page's thread on a slow laptop (2026-12-05).
+  // let it go early: on a slow laptop that was four whole paints a second of
+  // a world standing still and a third of the page's thread (2026-12-05),
+  // and a fast one has time for six.
   const PAUSED_POLL_MS = 1000;
   const pausedWaits = new Set();
   function pausedHold() {
