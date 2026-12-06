@@ -37,11 +37,19 @@
 //!   urgent takes only units already within `THREAT_RELIEF_RADIUS`, which is
 //!   exactly the army this gene must call home;
 //! - it ranks first ([`AdvancedAi::duel_capital_guard_first`]); at war it is
-//!   also urgent, so it may draw from lower rows.
+//!   also urgent, so it may draw from lower rows;
+//! - at peace its members walk to within [`GUARD_POST_RADIUS`] of the capital
+//!   and hold there ([`AdvancedAi::duel_capital_guard_post`]). The unit pass
+//!   reads the board's forces only at war: in peacetime every soldier takes
+//!   the staging, errand and wander steps, so without this step the row's
+//!   force is drawn but never moves.
 //!
 //! Off, nothing changes. Grep the journal for `duel-capital-keeps-the-guard:`.
 
 use super::*;
+
+/// How near the capital a guard member stands at peace.
+const GUARD_POST_RADIUS: i32 = 2;
 
 /// The fewest bodies the guard asks for.
 pub(crate) const GUARD_MIN_BODIES: usize = 2;
@@ -83,6 +91,55 @@ impl AdvancedAi {
     /// The bodies the guard asks for out of a board pool of `pool` units.
     pub(super) fn duel_capital_guard_bodies(pool: usize) -> usize {
         (pool / GUARD_POOL_DIVISOR).clamp(GUARD_MIN_BODIES, GUARD_MAX_BODIES)
+    }
+
+    /// At peace, a member of the guard's force walks to within
+    /// [`GUARD_POST_RADIUS`] of the capital and holds there. `None` for every
+    /// other unit, with the gene off, and at war (the force's own orders
+    /// apply then).
+    pub(in crate::ai::advanced) fn duel_capital_guard_post(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !self.objective_board {
+            return None;
+        }
+        let capital = self.duel_capital_guard(g, pid)?;
+        let key = ObjectiveKey::Defend(capital);
+        if !self
+            .objective_board_state
+            .forces
+            .iter()
+            .any(|force| force.objective_key == key && force.units.contains(&uid))
+        {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        if unit.owner != pid || unit.linked_to.is_some() || g.is_embarked(unit) {
+            return None;
+        }
+        let center = g.cities.get(&capital)?.pos;
+        let distance = g.wdist(unit.pos, center);
+        let next = (distance > GUARD_POST_RADIUS)
+            .then(|| g.route_step(uid, center, GUARD_POST_RADIUS))
+            .flatten()
+            .filter(|&next| g.wdist(next, center) < distance && g.can_move(uid, next));
+        // A guard that cannot advance this frame still holds, rather than
+        // letting a lower step send it away on the errand the row prevents.
+        let acted = match next {
+            Some(next) => self.base.path_move(g, pid, uid, next),
+            None => self.base.fortify_or_stop(g, pid, uid),
+        };
+        if acted {
+            crate::think!(self.journal(), Military, Detail,
+                "A guard keeps to the original capital";
+                "duel-capital-keeps-the-guard: {} tile(s) out; in a two-player game the capital's fall ends the game",
+                distance;
+                center);
+        }
+        Some(acted)
     }
 
     /// The guard's row first. Run after every other reordering of the

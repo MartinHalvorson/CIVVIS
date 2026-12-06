@@ -172,3 +172,39 @@ fn the_gene_is_a_native_opt_in() {
     ai.disable_duel_capital_keeps_the_guard();
     assert!(!ai.duel_capital_keeps_the_guard);
 }
+
+#[test]
+fn at_peace_a_guard_member_walks_home_and_the_rest_do_not() {
+    let (mut g, capital) = duel();
+    let center = g.cities[&capital].pos;
+    let mut ai = guarded();
+    ai.assess_board_if_stale(&g, 0, &plan(&g));
+    let members: Vec<u32> = ai
+        .objective_board()
+        .forces
+        .iter()
+        .filter(|force| force.objective_key == ObjectiveKey::Defend(capital))
+        .flat_map(|force| force.units.clone())
+        .collect();
+    assert!(members.len() >= 2);
+    let others: Vec<u32> = g
+        .player_unit_ids(0)
+        .into_iter()
+        .filter(|uid| !members.contains(uid))
+        .collect();
+    assert!(!others.is_empty());
+    for uid in members.iter().chain(&others) {
+        let moves = g.unit_max_moves(*uid);
+        g.units.get_mut(uid).unwrap().moves_left = moves;
+    }
+    let member = members[0];
+    let before = g.wdist(g.units[&member].pos, center);
+    assert!(before > 2);
+    assert_eq!(ai.duel_capital_guard_post(&mut g, 0, member), Some(true));
+    assert!(g.wdist(g.units[&member].pos, center) < before);
+    assert_eq!(ai.duel_capital_guard_post(&mut g, 0, others[0]), None);
+
+    let mut off = on();
+    off.assess_board_if_stale(&g, 0, &plan(&g));
+    assert_eq!(off.duel_capital_guard_post(&mut g, 0, members[1]), None);
+}
