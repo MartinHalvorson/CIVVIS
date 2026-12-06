@@ -641,6 +641,9 @@ impl AdvancedAi {
         /// see `advanced/outgrown_army_holds_the_claims.rs`.
         outgrown_army_holds_the_claims => enable_outgrown_army_holds_the_claims, disable_outgrown_army_holds_the_claims;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
+        /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
+        plaza_waits_for_the_backlog_builder => enable_plaza_waits_for_the_backlog_builder, disable_plaza_waits_for_the_backlog_builder;
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
         /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.

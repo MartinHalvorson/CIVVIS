@@ -6518,6 +6518,13 @@ pub const GENES: &[Gene] = &[
     // the deterrent. Opt-in; see `advanced/outgrown_army_holds_the_claims.rs`.
     Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
     // ---- append: p-r ------------------------------------------------
+    // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
+    // (33 Intelligence Agency, 9 Ancestral Hall) went back over the worked
+    // backlog's Builder in the same frame, a median 5.5 turns (up to 19)
+    // with a median 12 worked tiles unimproved. Both Plaza claims leave a
+    // held backlog Builder at its city's head. Opt-in; see
+    // `advanced/plaza_waits_for_the_backlog_builder.rs`.
+    Gene { tag: "plaza-waits-for-the-backlog-builder", field: "plaza_waits_for_the_backlog_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_waits_for_the_backlog_builder, disable: AdvancedAi::disable_plaza_waits_for_the_backlog_builder },
     // Live T11 2026-12-04/05 (84 games): 55-59% of our city-turns from t60
     // stood Displeased or worse (-10% every yield), 68% of them exactly one
     // Amenity short. Retainers (+1 in a garrisoned city) was slotted in 137

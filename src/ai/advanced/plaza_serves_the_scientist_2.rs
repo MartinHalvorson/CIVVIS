@@ -155,6 +155,12 @@ impl AdvancedAi {
         let Some((city, item)) = claim else {
             return;
         };
+        // `plaza-waits-for-the-backlog-builder`: the chosen city's backlog
+        // Builder goes first; the claim waits rather than move the Plaza to
+        // another city. Always false with the gene off.
+        if self.plaza_waits_for_the_backlog_builder(g, city, plan, &Self::plain_item(&item)) {
+            return;
+        }
         let displaced = g.cities[&city]
             .queue
             .first()
@@ -224,6 +230,11 @@ impl AdvancedAi {
         let Some((city, item)) = claim else {
             return;
         };
+        // `plaza-waits-for-the-backlog-builder`: the Plaza city's backlog
+        // Builder goes first. Always false with the gene off.
+        if self.plaza_waits_for_the_backlog_builder(g, city, plan, &Self::plain_item(&item)) {
+            return;
+        }
         let displaced = g.cities[&city]
             .queue
             .first()

@@ -9380,6 +9380,10 @@ pub struct AdvancedAi {
     /// `advanced/outgrown_army_holds_the_claims.rs`. Off by default.
     outgrown_army_holds_the_claims: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
+    /// a city's queue to the worked backlog's held Builder. See
+    /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
+    plaza_waits_for_the_backlog_builder: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. The behaviour lives
     /// on `BasicAi::retainers_coming_garrison_bonus`
@@ -13339,6 +13343,8 @@ mod plaza_keeps_the_campus_slot;
 /// `plaza-serves-the-scientist-2`: the Science Plaza's tier buildings claim
 /// its city's queue. See `advanced/plaza_serves_the_scientist_2.rs`.
 mod plaza_serves_the_scientist_2;
+/// `plaza-waits-for-the-backlog-builder`: see the module.
+mod plaza_waits_for_the_backlog_builder;
 mod prophet_race_points;
 /// `prophet-builds-its-site`: a Great Prophet never waits for its Holy Site,
 /// and the race stops paying once the host has no Prophet left. See
@@ -14199,6 +14205,7 @@ impl AdvancedAi {
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
+            plaza_waits_for_the_backlog_builder: false,
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,
             parity_upgrades_before_it_buys_3: false,
