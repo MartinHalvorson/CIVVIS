@@ -1676,6 +1676,13 @@ impl AdvancedAi {
                     }
                 }
             }
+            // `duel-capital-keeps-the-guard`: the duel capital's guard walks
+            // home and holds before any staging or errand below. `None` with
+            // the gene off.
+            if let Some(acted) = self.duel_capital_guard_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.war_return_home_step(g, pid, uid) {
                 self.ordering(OrderStep::Staging);
                 return acted;
