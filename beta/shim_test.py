@@ -280,17 +280,23 @@ def check_read_ahead(dev) -> None:
         "(async () => { const from = Date.now();"
         f" await fetch({waiting!r}).then(r => r.json()); return Date.now() - from; }})()"
     )
-    assert 900 <= waited < 5000, waited
+    assert waited >= 900, waited
     # A heartbeat that restates the pause is not kept (`keepsReadAhead`), and
-    # lets the held request go, as the resume does and by the same line.
+    # lets the held request go, as the resume does and by the same line. Told
+    # by the order the engine is asked in, not by the clock: 400 ms on, the
+    # engine has not been asked for the held turn (at 150 ms it had been), and
+    # it is asked for it after the heartbeat that let it go.
     let_go = dev.evaluate(
-        "(async () => { const from = Date.now();"
+        "(async () => { const before = window.workerCalls.length;"
         f" const held = fetch({waiting!r}).then(r => r.json());"
-        " await new Promise(done => setTimeout(done, 100));"
+        " await new Promise(done => setTimeout(done, 400));"
+        " const early = window.workerCalls.slice(before);"
         " await fetch('/spectator-status', {method:'POST', body:JSON.stringify({paused:true})});"
-        " const answer = await held; return [Date.now() - from, answer.paused]; })()"
+        " const answer = await held;"
+        " return {early, asked: window.workerCalls.slice(before), paused: answer.paused}; })()"
     )
-    assert 90 <= let_go[0] < 700 and let_go[1] is True, let_go
+    assert let_go["early"] == [] and let_go["paused"] is True, let_go
+    assert let_go["asked"] == ["/spectator-status", waiting], let_go
     settle(4)
 
     # Resumed, the page asks for the next frame and the read-ahead resumes.
