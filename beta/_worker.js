@@ -230,10 +230,22 @@ async function fileReport(request, env, url, lane) {
 // out as 109,582 bytes, the page unchanged), so a copy would be work for nothing.
 const PRECOMPRESSED =
   /^(?:\/test)?\/(?:civvis\.wasm|shim\.js|worker\.js|assets\/[^/]+\.(?:js|json|css))$/;
+// And the bank a first visit's world and first turns come from
+// (beta/bake_openings.mjs). Its files are gzip the page decodes itself, so
+// that any static host can serve them, and each has its text again in brotli
+// beside it: `<name>.json.br` beside `<name>.json.gz`. A browser that reads
+// brotli is sent that in the gzip file's place, as the JSON it is, and
+// decodes it on the way in; the shim has always read such a file as gzip or
+// as its text. A world is 140 KB that way where it is 190 KB in gzip, its
+// first turns 68 KB where they are 145 KB (2026-12-06).
+const BANKED = /^((?:\/test)?\/assets\/openings\/[^/]+\.json)\.gz$/;
 
-/// The file a request names, if publish.sh may have precompressed it.
+/// The file whose brotli copy answers a request, if publish.sh may have
+/// written one: the file asked for, or the text of one of the bank's.
 function precompressedPath(pathname) {
-  return PRECOMPRESSED.test(pathname) ? pathname : null;
+  if (PRECOMPRESSED.test(pathname)) return pathname;
+  const banked = BANKED.exec(pathname);
+  return banked ? banked[1] : null;
 }
 
 /// The harder-compressed copy of this file, if there is one and the browser

@@ -958,9 +958,9 @@ fi
 # copy is written for it, and the count below prices it at quality 4.
 #
 # The baked openings are a bank a visit takes one file of, so they are left
-# out here and the largest is added to the count below. The engine's
-# differences are left out too: a visit takes one in place of the engine,
-# never beside it.
+# out here and the largest is added to the count below; bake_openings.mjs
+# has written their brotli copies itself. The engine's differences are left
+# out too: a visit takes one in place of the engine, never beside it.
 viewer_files() {
   { find "$out/civvis.wasm" "$out/index.html" "$out/shim.js" "$out/worker.js" "$out/assets" \
       \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
@@ -990,11 +990,15 @@ while read -r file; do
   fi
   download_bytes=$(( download_bytes + $(echo "$bytes" | tr -d ' ') ))
 done < <(viewer_files)
-# A first visit also fetches one baked opening, and that world's first turns.
+# A first visit also fetches one baked opening, and that world's first turns:
+# their brotli copies, which are what the site sends a browser, where the bank
+# has them (bake_openings.mjs writes all of them or none).
 if [ -d "$out/assets/openings" ]; then
-  opening_bytes=$(find "$out/assets/openings" -type f -name '*.json.gz' ! -name '*.turns.json.gz' -exec wc -c {} + 2>/dev/null \
+  banked=gz
+  if compgen -G "$out/assets/openings/*.json.br" >/dev/null; then banked=br; fi
+  opening_bytes=$(find "$out/assets/openings" -type f -name "*.json.$banked" ! -name "*.turns.json.$banked" -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  turns_bytes=$(find "$out/assets/openings" -type f -name '*.turns.json.gz' -exec wc -c {} + 2>/dev/null \
+  turns_bytes=$(find "$out/assets/openings" -type f -name "*.turns.json.$banked" -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
   download_bytes=$(( download_bytes + opening_bytes + turns_bytes ))
 fi

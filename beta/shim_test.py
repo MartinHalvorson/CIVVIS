@@ -24,6 +24,15 @@ HARNESS = """<!doctype html><html><head><meta charset="utf-8">
 <script>
 window.fakeNow = 0;
 Object.defineProperty(performance, "now", { value: () => window.fakeNow });
+// The line is the harness's as well. Chrome says what kind of line a page is
+// on from what the machine's own connection has lately been doing, and the
+// shim fetches no whole engine ahead on one that says 2G or 3G
+// (`keepWholeEngine`): a test of that fetch is then a test of the host's
+// line that day.
+Object.defineProperty(navigator, "connection", {
+  value: { effectiveType: new URL(location.href).searchParams.get("line") || "4g", saveData: false },
+  configurable: true,
+});
 window.workerCalls = [];
 window.workerBodies = [];
 // Every file the page asks the network for, with the priority it names, and
@@ -611,7 +620,7 @@ RECORDED_SEED = 434343
 RECORDED_TURNS = 4
 #: Frames in the longer recording (`turns-long.html`): enough of them for a
 #: hold that grows a quarter at a time to reach the slowest pace.
-RECORDED_LONG = 9
+RECORDED_LONG = 12
 
 
 def recorded_frame(turn: int) -> dict:
@@ -889,14 +898,14 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
     assert next_frame(2)["turn"] == 3
     took = time.time() - began
     assert 0.25 <= took < 0.7, f"a frame held for 0.31 s was handed over after {took:.2f} s"
-    climb = (391, 488, 610, 763, 954, 1192, 1200)
+    climb = (391, 488, 610, 763, 954, 1192, 1490, 1863, 2328, 2400)
     assert len(climb) == RECORDED_LONG - 2
     for turn, held in enumerate(climb, start=3):
         assert every(held) == held, (turn, every(held))
         began = time.time()
         assert next_frame(turn)["turn"] == turn + 1
     took = time.time() - began
-    assert took >= 0.9, f"a frame held for 1.2 s was handed over after {took:.2f} s"
+    assert took >= 1.9, f"a frame held for 2.4 s was handed over after {took:.2f} s"
     dev.evaluate("window.releaseRuntime(), true")
 
     # A line that has gone quiet is a slower line with every moment. 4 MB in
