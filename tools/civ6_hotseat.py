@@ -1572,6 +1572,15 @@ def slot_word(word: str) -> str | None:
     """
     if word in SLOT_WORDS:
         return word
+    # A word that ends in a digit is a seat's name read as one word, not its
+    # type. Live 2026-12-05 (st-fix-20261206a and b, the fast screen reader
+    # after accurate Vision timed out on a loaded host): the host's name line
+    # "Player 1" came back "Player1" on every reading, one letter off "Player".
+    # It counted as a fifth seat of four, so the last seat was closed; then as
+    # a fourth of three with the host's own line taken for an unread one, and
+    # the room never matched: 41 tries, twice, "could not seat the players".
+    if word[-1:].isdigit():
+        return None
     return next((known for known in sorted(SLOT_WORDS) if near(word, known)), None)
 
 
