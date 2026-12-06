@@ -5756,6 +5756,12 @@ pub struct AdvancedAi {
     /// Off by default.
     attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `duel-capital-keeps-the-guard`: in a two-player game our original
+    /// capital keeps a standing Defend row while the rival is at war with us
+    /// or fields at least our power. See
+    /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`. Off by
+    /// default.
+    duel_capital_keeps_the_guard: bool,
     /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
     /// two-player game at peace takes the bargain wonders
     /// `cheapest-wonder-first` opens for the other lanes. See
@@ -5806,6 +5812,11 @@ pub struct AdvancedAi {
     /// met every living major. See
     /// `advanced/congress_seat_charts_the_rivals.rs`. Opt-in.
     congress_seat_charts_the_rivals: bool,
+    /// `congress-cartography-outranks-the-plan`: a Congress seat's way to
+    /// Cartography is worth three times the charting credit while a living
+    /// major is unmet. See
+    /// `advanced/congress_cartography_outranks_the_plan.rs`. Opt-in.
+    congress_cartography_outranks_the_plan: bool,
     /// `corps-comes-home-alive`: a wounded religious unit walks to a Holy
     /// Site of ours and heals, fights only what it survives, and reads every
     /// rival blow that can land on a tile together. See
@@ -11218,6 +11229,12 @@ pub struct AdvancedAi {
     /// Celestial Navigation by turn 60 Online. See
     /// `advanced/statue_road_takes_celestial_navigation.rs`. Opt-in.
     statue_road_takes_celestial_navigation: bool,
+    /// Opt-in gene `stranded-scientist-passes-the-claim`: the live bridge
+    /// passes on an offered Great Scientist the seat cannot use (Mead with
+    /// no foreign Campus to reach, Leakey off the Culture lane with no
+    /// Artifact) instead of letting the host claim them. See
+    /// `advanced/stranded_scientist_passes_the_claim.rs`.
+    stranded_scientist_passes_the_claim: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13208,6 +13225,9 @@ mod stacked_soldiers_step_apart;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
+/// `stranded-scientist-passes-the-claim`: see
+/// `advanced/stranded_scientist_passes_the_claim.rs`.
+mod stranded_scientist_passes_the_claim;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;
@@ -13236,6 +13256,9 @@ pub use science_victory_drive::ScienceDrive;
 /// `capital-campus-before-the-plaza`: the capital's Campus and Library
 /// ahead of the Plaza claim. See `advanced/capital_campus_claim.rs`.
 mod capital_campus_claim;
+/// `congress-cartography-outranks-the-plan`: see
+/// `advanced/congress_cartography_outranks_the_plan.rs`.
+mod congress_cartography_outranks_the_plan;
 /// `congress-seat-charts-the-rivals`: see
 /// `advanced/congress_seat_charts_the_rivals.rs`.
 mod congress_seat_charts_the_rivals;

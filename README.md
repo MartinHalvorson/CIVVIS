@@ -36,11 +36,9 @@ Progress videos go on the YouTube channel [CIVVIS](https://www.youtube.com/@civv
 
 ## Battle CIVVIS AI in Civ 6
 
-You take the first seat of a Hot Seat game in your own copy of Civ 6, and CIVVIS agents play the other seats. It's brand new, so expect rough edges.
+You play the first seat of a Hot Seat game in your own Civ 6; CIVVIS agents play the rest. It's brand new, so expect rough edges.
 
-**Setup steps for Windows, Mac and Linux: [civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/).** Get Civ 6 on Steam, download CIVVIS, press Play: CIVVIS adds its mod to the game by itself. Mac is the tested path (the download has played real games there, and since 2026-12-04 it asks for no permission); the Windows download is built and self-checked but has not been played with the game yet. That page is where the setup steps are kept; this README doesn't repeat them.
-
-Until the front page of civvis.ai is next updated, the same page is at [civvis.ai/test/battle-civvis-ai-in-civ-6](https://civvis.ai/test/battle-civvis-ai-in-civ-6/).
+**Setup: [civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)** (the setup steps live there only). In short: get Civ 6 and Gathering Storm on Steam, download CIVVIS, press Play. Mac (Apple silicon) is tested; Windows is built but not yet played. On Linux, CIVVIS itself runs (civvis.ai, or the engine from source) and Civ 6 has a Linux version, but the download that plays inside Civ 6 doesn't yet.
 
 The downloads are on the [`hotseat` release](https://github.com/MartinHalvorson/CIVVIS/releases/tag/hotseat). What has and hasn't been tested, and how it works: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
 

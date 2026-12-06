@@ -91,6 +91,8 @@ use crate::game::{effective_strength, Game};
 use crate::think;
 use crate::Pos;
 
+/// `duel-capital-keeps-the-guard`: see the module.
+mod duel_capital_keeps_the_guard;
 mod native_breached_capital_clock;
 mod native_capital_siege_pair;
 mod native_duel_robot_pressure;
@@ -1198,6 +1200,9 @@ impl AdvancedAi {
 
         // Defend and Relieve: every city under pressure.
         let mut defended: BTreeSet<u32> = BTreeSet::new();
+        // `duel-capital-keeps-the-guard`: in a duel our original capital
+        // keeps its row every turn. `None` with the gene off.
+        let duel_guard = self.duel_capital_guard(g, pid);
         for (cid, pos) in &our_cities {
             let city = &g.cities[cid];
             let sample = CityHealthReading {
@@ -1255,12 +1260,14 @@ impl AdvancedAi {
             };
             let early_threat = early_threat || surprise.0 > 0.0;
             let capital_screen = screened_capital == Some(*cid);
+            let guarded = duel_guard == Some(*cid);
             if danger < BASTION_PRESSURE
                 && !(contact && damaged)
                 && !under_fire
                 && !early_threat
                 && !capital_screen
                 && !breached_capital
+                && !guarded
             {
                 continue;
             }
@@ -1282,9 +1289,13 @@ impl AdvancedAi {
             let need = ForceNeed {
                 strength: (hostile * DEFEND_MARGIN - own_strength).max(0.0),
                 melee: 1,
-                ranged: 0,
+                ranged: usize::from(guarded),
                 siege: 0,
-                bodies: 0,
+                bodies: if guarded {
+                    Self::duel_capital_guard_bodies(pool.len())
+                } else {
+                    0
+                },
             };
             let deadline = match self.objective_board_state.damage_rate.get(cid) {
                 Some(rate) if *rate > 0.0 => {
@@ -2300,6 +2311,10 @@ impl AdvancedAi {
         }
         self.native_duel_robot_screen_first(robot_threatened_capital, &mut rows);
         self.native_siege_pair_screen_first(siege_pair, &mut rows);
+        // `duel-capital-keeps-the-guard`: last, so the duel's one deciding
+        // city leads the board. A no-op with the gene off.
+        let duel_guard = self.duel_capital_guard(g, pid);
+        self.duel_capital_guard_first(g, pid, duel_guard, &mut rows);
 
         // Last turn's forces, less the dead and the departed.
         let pool_set: BTreeSet<u32> = pool.iter().copied().collect();
@@ -2508,8 +2523,15 @@ impl AdvancedAi {
                             continue;
                         }
                         match row.kind {
+                            // `duel-capital-keeps-the-guard`: the guard calls
+                            // its bodies home from anywhere; the army far from
+                            // the capital is the case it answers.
                             ObjectiveKind::Defend
-                                if !row.urgent && distance > THREAT_RELIEF_RADIUS =>
+                                if !row.urgent
+                                    && distance > THREAT_RELIEF_RADIUS
+                                    && !duel_guard.is_some_and(|cid| {
+                                        row.key == ObjectiveKey::Defend(cid)
+                                    }) =>
                             {
                                 continue
                             }

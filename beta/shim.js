@@ -109,10 +109,28 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
-  // What the server sleeps for while paused, so a paused page asking for the
-  // next turn over and over costs a poll every so often instead of one per
-  // animation frame.
-  const PAUSED_POLL_MS = 150;
+  // A paused page asks for its next turn over and over, and every answer is
+  // the turn it already has, which it draws again in full: map, chart,
+  // standings and deck. On a socket that request is held until there is a
+  // next turn. Here it is held (`pausedHold`) until the engine is asked for
+  // something that could change the answer (anything `keepsReadAhead` does
+  // not keep: the resume itself, a pace, a seat to watch as, a new game),
+  // which lets it go at once, or for this long. It was 150 ms and nothing
+  // let it go early: on a slow laptop that was four whole paints a second of
+  // a world standing still and a third of the page's thread (2026-12-05),
+  // and a fast one has time for six.
+  const PAUSED_POLL_MS = 1000;
+  const pausedWaits = new Set();
+  function pausedHold() {
+    return new Promise((done) => {
+      const letGo = () => { clearTimeout(timer); pausedWaits.delete(letGo); done(); };
+      const timer = setTimeout(letGo, PAUSED_POLL_MS);
+      pausedWaits.add(letGo);
+    });
+  }
+  function endPausedHolds() {
+    for (const letGo of [...pausedWaits]) letGo();
+  }
 
   const SAVE_PREFIX = "civvis.save.";
   const AUTOSAVE_NAME = "autosave";
@@ -136,6 +154,7 @@
     paints: 0,    // next-turn requests, each one an acknowledged repaint
     aheadHits: 0,   // frames the page was handed from the read-ahead
     aheadMisses: 0, // read-ahead frames the page turned out not to ask for
+    played: null,   // a first visit's recorded opening turns (`playedAhead`)
     lastTurn: null,
     seenTurns: new Set(),
     fullMapFrames: 0,
@@ -917,7 +936,10 @@
   // not understand. Each miss costs a whole map where a patch would have
   // done, so a run of them ends the guessing for this visit.
   const READ_AHEAD_MISS_LIMIT = 3;
-  let ahead = null; // { have, think, answer: Promise } — the one frame asked for early
+  let ahead = null; // { have, think, answer: Promise, taken } — the one frame asked for early
+  // A first visit's recorded opening turns, while one may still answer in
+  // the engine's place (`playedAhead`): { read, fetch, never, at, last, lastAt }.
+  let played = null;
   let aheadMispredicted = 0; // in a row
   // The world and the last thought in the state the page was most recently
   // handed, to tell from its next request whether it took that reasoning in.
@@ -930,6 +952,9 @@
   }
 
   function dropAhead(mispredicted) {
+    // The recorded opening turns answer one sequence of requests and no
+    // other (`playedAhead`).
+    played = null;
     if (ahead === null) return;
     ahead = null;
     report.aheadMisses++;
@@ -957,7 +982,7 @@
     if (![answer.seed, answer.turn, answer.frame_sequence, cursor].every(Number.isSafeInteger)) return;
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
     const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
-    const reading = { have, think, answer: ask("GET", `/state?have=${have}&think=${think}`, "") };
+    const reading = { have, think, ...playedAhead(have, think, ask("GET", `/state?have=${have}&think=${think}`, "")) };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -977,6 +1002,7 @@
       ahead = null;
       report.aheadHits++;
       aheadMispredicted = 0;
+      if (reading.taken) reading.taken();
       return reading.answer;
     }
     dropAhead(true);
@@ -1088,21 +1114,24 @@
     if (!seeds.length) return null;
     const seed = seeds[Math.floor(Math.random() * seeds.length)];
     const url = new URL(`assets/openings/${seed}.json.gz?v=${OPENING_BANK.seeds[seed]}`, here).href;
-    const read = networkFetch(url, { priority: "high" })
-      .then(async (response) => {
-        if (!response.ok) return null;
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        // A host that served it with `Content-Encoding: gzip` has already
-        // decoded it.
-        const text = bytes[0] === 0x1f && bytes[1] === 0x8b
-          ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
-          : new TextDecoder().decode(bytes);
-        const opening = JSON.parse(text);
-        return opening && opening.state && opening.rules && opening.gene_program ? opening : null;
-      })
+    const read = bakedFile(url)
+      .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
       .catch(() => null);
     return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]) };
   })();
+  // One file of the bank: gzip the page decodes itself, so it reads the same
+  // from any static host, or the JSON as a host that sent it with
+  // `Content-Encoding: gzip` has already left it. Asked for at high priority:
+  // it is what the first frame, and then the first turns, are made of.
+  async function bakedFile(url) {
+    const response = await networkFetch(url, { priority: "high" });
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const text = bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+      : new TextDecoder().decode(bytes);
+    return JSON.parse(text);
+  }
   if (baked) OPENING_SEED = baked.seed;
   // A baked world is a picture until the engine that will play it has
   // answered, and the page's stopwatch reads how long the world on screen
@@ -1149,6 +1178,9 @@
       read.then((opening) => {
         if (!opening || settled) return;
         settled = true;
+        // Before the page is handed the world: its next request is asked for
+        // as it is (`readAhead`), and is the recording's first.
+        if (name === "state") playRecorded();
         resolve(opening[name]);
         if (name !== "state") return;
         report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
@@ -1156,6 +1188,211 @@
         engineNoteSoon();
       });
     });
+  }
+
+  // --------------------------------------------- the opening's first turns
+  //
+  // A baked world stood still until the engine arrived, and on a slow line
+  // that is most of a first visit: the picture at 3 s and its first turn at
+  // 12 s through 3 Mbit/s (measured 2026-12-06), under a note saying why
+  // (operator 2026-11-27: "sometimes has map and clock starts but nothing
+  // moving"; 2026-12-05: "civvis appears to stall a bit on slow internet
+  // loading the simulation ... no stall"). The engine is 3.3 MB and cannot
+  // be had sooner. But its first turns are as fixed by the build and the
+  // seed as its opening is, so `bake_openings.mjs` records those too — the
+  // answers to the watching loop's first requests, each for the frame after
+  // the one before — and the page is handed them in the engine's place
+  // while the engine is on its way.
+  //
+  // Who plays the world does not change. The engine is still asked every
+  // request, in order, and plays every one of these turns itself when it
+  // arrives. Its answer to a request the recording has already answered is
+  // held against the frame that was shown (`report.played`), and the first
+  // request it answers before the recording does is where it takes over.
+  // It plays an opening turn in about half the time a page takes to show
+  // one, so it comes level a moment after it arrives.
+  //
+  // The frames are handed over at the pace that has the last of them on
+  // screen as the engine comes level: what is left of its download at the
+  // rate it is arriving, and the time it will take to play the recorded
+  // turns again, shared among the frames still to show; never faster than
+  // PLAYED_MIN_MS a frame or slower than PLAYED_MAX_MS. A world that plays
+  // slowly and keeps playing is the point: one that ran through its
+  // recording at the engine's own pace would then stand still for longer
+  // than it did with no recording at all, the engine having every one of
+  // those turns to play before its first new one.
+  //
+  // It plays through the read-ahead (`readAhead`), which asks for each frame
+  // as the one before it is handed over, and it stops where the read-ahead
+  // drops its guess: a pause, a pace, a new game, a request that is not the
+  // one recorded. From there the engine's answers are the only ones.
+  const PLAYED_MIN_MS = 50;
+  const PLAYED_MAX_MS = 600;
+  // Before the engine's download says how fast it is arriving.
+  const PLAYED_UNKNOWN_MS = 250;
+  // What the engine takes to play a recorded turn again: 25 to 50 ms in the
+  // opening turns (see the read-ahead's own measurements, above).
+  const PLAYED_AGAIN_MS = 40;
+  // `?played=check` holds every frame the engine plays again against the
+  // recorded one, whole. The publish check opens the lane that way, which is
+  // how a build proves its recording is its engine's own world
+  // (beta/verify.py); a visit only checks which frame it is.
+  const PLAYED_CHECK_WHOLE = new URL(window.location.href).searchParams.get("played") === "check";
+
+  // One recorded frame from the one before it and what changed. These lines
+  // are run by `bake_openings.mjs` as they stand, on every frame it records,
+  // so a recording is only ever written in a form this file reads back
+  // exactly; the markers are how it finds them.
+  // <opening-turns-patch>
+  function patchedFrame(prev, node) {
+    if (Object.hasOwn(node, "$")) return node.$;
+    if (Object.hasOwn(node, "s")) {
+      // An array as runs of the old one and values of its own, in order.
+      const out = [];
+      for (const run of node.s) {
+        if (Array.isArray(run)) for (let at = run[0]; at < run[0] + run[1]; at++) out.push(prev[at]);
+        else for (const value of run.$) out.push(value);
+      }
+      return out;
+    }
+    if (Object.hasOwn(node, "n")) {
+      // An array place by place: its new length, and the places that changed.
+      const out = prev.slice(0, node.n);
+      for (const place of Object.keys(node.c)) {
+        const at = Number(place);
+        out[at] = at < prev.length ? patchedFrame(prev[at], node.c[place]) : node.c[place].$;
+      }
+      return out;
+    }
+    // An object: the keys it keeps in the order it had them, changed where
+    // the patch says, then the keys that are new.
+    const out = {};
+    const gone = new Set(node.d || []);
+    for (const key of Object.keys(prev)) {
+      if (gone.has(key)) continue;
+      out[key] = Object.hasOwn(node.k, key) ? patchedFrame(prev[key], node.k[key]) : prev[key];
+    }
+    for (const key of Object.keys(node.k)) {
+      if (!Object.hasOwn(prev, key)) out[key] = node.k[key].$;
+    }
+    return out;
+  }
+  // </opening-turns-patch>
+
+  // Called as the baked world is handed to the page.
+  function playRecorded() {
+    const seed = OPENING_SEED;
+    const version = OPENING_BANK.turns && OPENING_BANK.turns[seed];
+    if (!version || report.ready || played) return;
+    let begin = null;
+    let asked = false;
+    const mine = {
+      read: new Promise((resolve) => { begin = resolve; }),
+      at: 0,
+      last: null,
+      lastAt: null,
+      fetch() {
+        if (asked) return;
+        asked = true;
+        const url = new URL(`assets/openings/${seed}.turns.json.gz?v=${version}`, here).href;
+        begin(bakedFile(url)
+          .then((turns) => (turns && Array.isArray(turns.frames) && turns.frames.length ? turns : null))
+          .catch(() => null));
+      },
+      // Whether it had never been asked for, and now never will be.
+      never() {
+        if (asked) return false;
+        asked = true;
+        begin(null);
+        return true;
+      },
+    };
+    played = mine;
+    report.played = { frames: 0, turns: 0, checked: 0, differed: 0 };
+    mine.read.then((turns) => { if (turns) report.played.frames = turns.frames.length; });
+    // A browser patching the engine it holds has this build's a moment
+    // after the world, and the recording would only be on the line ahead of
+    // it. It is asked for if the patch comes to nothing (`engineLoading`).
+    if (!ENGINE_FROM) mine.fetch();
+  }
+
+  // The engine's answer to a request for the next frame, or the recorded
+  // frame, whichever is first. A recorded frame is handed over when it is
+  // due and the page has asked for it (`taken`), not before: what is shown
+  // is what the page has, and the pace is kept between frames it was given.
+  function playedAhead(have, think, engineAnswer) {
+    const mine = played;
+    if (!mine) return { answer: engineAnswer, taken: null };
+    let settled = false;
+    let next = null;   // the recorded answer to this request
+    let due = false;
+    let asked = false;
+    let shown = null;  // the frame the page was handed in the engine's place
+    let finish = null;
+    const hand = () => {
+      if (!due || !asked || settled || played !== mine) return;
+      settled = true;
+      shown = next.patch ? patchedFrame(mine.last, next.patch) : next.frame;
+      mine.last = shown;
+      mine.at += 1;
+      mine.lastAt = performance.now();
+      report.played.turns = mine.at;
+      // The world is being played, from here: its stopwatch may run.
+      worldPlaying();
+      engineSay();
+      // The page's copy is its own, all the way down. It is handed the
+      // object and not its text (`json`), it is free to write on what it is
+      // handed, and the next frame is made from this one as the engine
+      // answered it.
+      finish(structuredClone(shown));
+    };
+    const answer = new Promise((resolve, reject) => {
+      finish = resolve;
+      engineAnswer.then(
+        (frame) => {
+          if (settled) {
+            if (shown) checkPlayed(shown, frame);
+            return;
+          }
+          settled = true;
+          // The engine is level with the page. The rest is its to play.
+          if (played === mine) played = null;
+          resolve(frame);
+        },
+        (error) => { if (!settled) { settled = true; reject(error); } });
+      mine.read.then((turns) => {
+        if (!turns || settled || played !== mine) return;
+        const recorded = turns.frames[mine.at];
+        if (!recorded || recorded.have !== have || recorded.think !== think) {
+          // Not the request that was recorded: the engine's to answer.
+          played = null;
+          return;
+        }
+        next = recorded;
+        setTimeout(() => { due = true; hand(); }, playedWait(mine, turns.frames.length - mine.at));
+      });
+    });
+    return { answer, taken() { asked = true; hand(); } };
+  }
+
+  // How long from now the next recorded frame is held.
+  function playedWait(mine, left) {
+    if (mine.lastAt === null) return 0;
+    const arrives = engineArrives();
+    const gap = arrives === null ? PLAYED_UNKNOWN_MS
+      : (arrives + PLAYED_AGAIN_MS * (mine.at + left)) / left;
+    const held = Math.max(PLAYED_MIN_MS, Math.min(PLAYED_MAX_MS, gap));
+    return Math.max(0, held - (performance.now() - mine.lastAt));
+  }
+
+  // The engine has played a turn the recording already showed. It is the
+  // same frame of the same world or the recording is not this engine's.
+  function checkPlayed(shown, answer) {
+    report.played.checked += 1;
+    const same = !!answer && answer.seed === shown.seed && answer.turn === shown.turn &&
+      answer.frame_sequence === shown.frame_sequence &&
+      (!PLAYED_CHECK_WHOLE || JSON.stringify(answer) === JSON.stringify(shown));
+    if (!same) report.played.differed += 1;
   }
 
   async function installedSuccessorBuild() {
@@ -1404,7 +1641,7 @@
   async function serve(method, target, body) {
     const path = target.split("?")[0];
     const parsed = body ? safeParse(body) : {};
-    if (!keepsReadAhead(method, path, parsed)) dropAhead(false);
+    if (!keepsReadAhead(method, path, parsed)) { dropAhead(false); endPausedHolds(); }
 
     // The routes that need storage the engine cannot reach.
     if (method === "GET" && path === "/saves") {
@@ -1459,7 +1696,7 @@
     // the request *is* the step, so the wait that paces it happens after.
     const wantsNextTurn = path === "/state" && /[?&]have=/.test(target);
     if (wantsNextTurn) report.paints++;
-    if (wantsNextTurn && paused) await sleep(PAUSED_POLL_MS);
+    if (wantsNextTurn && paused) await pausedHold();
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
@@ -1732,6 +1969,43 @@
       ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
       : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
+  // While the opening turns are being shown from the build's recording, the
+  // note says that too: what is moving is not yet the engine's own play.
+  function engineSays() {
+    const words = engineWords();
+    const playing = !report.ready && report.played && report.played.turns > 0;
+    return playing && words ? words + " · first turns from a recording" : words;
+  }
+  function engineSay() {
+    if (report.ready) return;
+    const words = engineSays();
+    const detail = curtain.querySelector(".civvis-beta-detail");
+    if (detail) detail.textContent = "Runs in this browser" + (words ? " · " + words : "");
+    if (engineNote) engineNote.textContent = words;
+  }
+  // How long until the engine is expected to answer, in milliseconds, from
+  // how fast its download has been arriving lately; `null` while that is not
+  // known. Lately, because the engine is sent last: its first bytes share
+  // the line with what the first frame still needs, and the rate then says
+  // nothing of the rate after.
+  const ENGINE_RATE_OVER_MS = 2000;
+  let engineArrivals = []; // { at, bytes } of this attempt's download
+  function engineArrived(loading) {
+    const last = engineArrivals[engineArrivals.length - 1];
+    if (last && loading.bytes < last.bytes) engineArrivals = [];
+    const at = performance.now();
+    engineArrivals.push({ at, bytes: loading.bytes });
+    while (engineArrivals.length > 2 && at - engineArrivals[1].at >= ENGINE_RATE_OVER_MS) engineArrivals.shift();
+  }
+  function engineArrives() {
+    const load = engineLoad;
+    if (report.ready || (load && load.done)) return 0;
+    if (!load || !load.bytes || !engineBytes || engineArrivals.length < 2) return null;
+    const first = engineArrivals[0];
+    const last = engineArrivals[engineArrivals.length - 1];
+    if (last.at - first.at < 400 || last.bytes <= first.bytes) return null;
+    return Math.max(0, (engineBytes - last.bytes) * (last.at - first.at) / (last.bytes - first.bytes));
+  }
   // This build's engine is in the browser's cache, whole, under its own
   // address: the next visit has nothing to download and nothing to patch.
   // Noted when that is so and not when the engine first answers, which a
@@ -1764,16 +2038,18 @@
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();
-    if (loading.unpatched) report.unpatched = loading.unpatched;
+    if (loading.bytes) engineArrived(loading);
+    if (loading.unpatched) {
+      report.unpatched = loading.unpatched;
+      // The whole engine is coming after all, and its first turns can be
+      // shown meanwhile.
+      if (played) played.fetch();
+    }
     if (loading.patched) {
       report.patched = true;
       keepWholeEngine();
     }
-    if (report.ready) return;
-    const words = engineWords();
-    const detail = curtain.querySelector(".civvis-beta-detail");
-    if (detail) detail.textContent = "Runs in this browser" + (words ? " · " + words : "");
-    if (engineNote) engineNote.textContent = words;
+    engineSay();
   }
   function engineNoteSoon() {
     if (report.ready || engineNoteTimer !== null) return;
@@ -1783,7 +2059,7 @@
       engineNote.id = "civvis-engine-note";
       engineNote.setAttribute("role", "status");
       engineNote.setAttribute("aria-live", "polite");
-      engineNote.textContent = engineWords() || "Loading the game engine";
+      engineNote.textContent = engineSays() || "Loading the game engine";
       const look = document.createElement("style");
       look.textContent = `
         #civvis-engine-note {
@@ -1808,14 +2084,23 @@
     if (engineNote) engineNote.remove();
     engineNote = null;
   }
-  // The engine has answered: a world drawn ahead of it is being played from
-  // here, and the page's stopwatch may run (`CIVVIS_ENGINE_AWAITED`).
-  function engineAnswered() {
-    report.ready = true;
-    dropEngineNote();
+  // A world drawn ahead of its engine is being played from here, by the
+  // engine or from the build's recording of its first turns, and the page's
+  // stopwatch may run (`CIVVIS_ENGINE_AWAITED`; the event is named for the
+  // first of the two, which was once the only one).
+  function worldPlaying() {
     if (window.CIVVIS_ENGINE_AWAITED !== true) return;
     window.CIVVIS_ENGINE_AWAITED = false;
     window.dispatchEvent(new Event("civvis-engine-ready"));
+  }
+  // The engine has answered. A recording that was never asked for never
+  // will be; one that is playing plays on until the engine is level with it
+  // (`playedAhead`).
+  function engineAnswered() {
+    report.ready = true;
+    dropEngineNote();
+    if (played && played.never()) played = null;
+    worldPlaying();
   }
 
   ensureOpeningPreset()

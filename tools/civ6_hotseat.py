@@ -262,6 +262,28 @@ def seat_cheat_levels(args: argparse.Namespace, seats: list[int]) -> dict[str, i
     return {str(seat): level for seat, level in zip(seats, levels) if level > 0}
 
 
+#: `--agent-cheat-level` N copies the Civ VI difficulty N steps above Prince.
+CHEAT_PRESETS = ("Prince", "King", "Emperor", "Immortal", "Deity")
+
+
+def cheat_summary(level: int) -> str:
+    """What `--agent-cheat-level` `level` gives a seat, read from the ladder the
+    bonus SQL is tested against (data/difficulties.json, HandicapSQLTest in
+    tools/test_civ6_hotseat_handicap.py). A bundle without that file names the
+    level only."""
+    name = CHEAT_PRESETS[level] if 0 <= level < len(CHEAT_PRESETS) else f"level {level}"
+    try:
+        rung = json.loads((HERE.parent / "data" / "difficulties.json").read_text())[name.lower()]
+        pct, units = rung["ai_yield_pct"], rung["ai_bonus_units"]
+        return (f"{name}: +{pct['science']}% Science, Culture and Faith, "
+                f"+{pct['production']}% Production and Gold, +{rung['ai_xp_pct']}% unit XP, "
+                f"{rung['ai_combat_strength']:+d} Combat Strength; {units.get('warrior', 0)} extra "
+                f"Warriors, {units.get('builder', 0)} Builders and {units.get('settler', 0)} "
+                "Settlers in its first city")
+    except (OSError, ValueError, KeyError, TypeError):
+        return name
+
+
 def agent_seats(players: int, auto_human: bool, civvis_seats: int | None = None,
                 firaxis: int = 0) -> list[int]:
     """Every seat with an agent context: the jack seats, and the test stub."""
@@ -2831,6 +2853,10 @@ class Monitor:
         self.seats_checked = False
         self.unseated: list[int] = []
         self.foreign_said: set[int] = set()
+        # `--agent-cheat-level`: the seats the bonus script said anything about
+        # (`hotseat_handicap`; -1 = the whole table), checked on the first
+        # whole round (`check_handicap`).
+        self.handicap_heard: set[int] = set()
 
     def catch_up(self) -> None:
         """Read the record so far without replaying it (`--attach`): learn whose
@@ -3038,6 +3064,8 @@ class Monitor:
                     self.active = None
         elif kind == "hotseat_saved":
             self.say(f"saved the game as {event.get('name')!r} (Load Game -> Hot Seat)")
+        elif kind == "hotseat_handicap":
+            self.on_handicap(event)
         elif kind == "hotseat_start_turn" and event.get("pressed") is False:
             seat = event.get("player")
             self.say(f"⚠ could not press Start Turn for seat {seat}: "
@@ -3084,6 +3112,57 @@ class Monitor:
                          f"{event.get('quiet')} s, between turns {event.get('between')} s); "
                          "the game is on screen until that turn ends")
 
+    def on_handicap(self, event: dict) -> None:
+        """One `hotseat_handicap` entry: what the AI bonus script
+        (CivvisHotseatHandicap.lua, relayed by CivvisControlAutoClose.lua) did
+        for a seat, said the way the person needs it."""
+        try:
+            player = int(event.get("player", -1))
+        except (TypeError, ValueError):
+            player = -1
+        self.handicap_heard.add(player)
+        who = self.name(player) if player >= 0 else "every CIVVIS seat"
+        status, why = event.get("status"), event.get("why") or "no reason given"
+        level = event.get("level")
+        if status == "applied":
+            self.say(f"{who}: AI bonuses on ({event.get('attachments')} effects), "
+                     f"{cheat_summary(int(level))}" if isinstance(level, int) else
+                     f"{who}: AI bonuses on")
+        elif status == "carried":
+            self.say(f"{who}: AI bonuses at {cheat_summary(int(level))}, carried by the save"
+                     if isinstance(level, int) else f"{who}: AI bonuses carried by the save")
+        elif status == "warriors":
+            added, pending = event.get("added") or 0, event.get("pending") or 0
+            parts = ([f"{added} extra Warrior{'s' if added != 1 else ''} placed"] if added else []) + (
+                [f"{pending} more once it has a capital"] if pending else [])
+            if parts:
+                self.say(f"{who}: " + "; ".join(parts))
+        elif status == "kept":
+            self.log(f"⚠ {who}: the save already gives it AI bonuses at level {event.get('saved')}; "
+                     f"level {event.get('requested')} is not given (levels are fixed when a game starts)")
+        else:
+            self.log(f"⚠ {who}: AI bonuses NOT on: {why}")
+
+    def check_handicap(self, turn: int) -> None:
+        """Every seat given AI bonuses (`--agent-cheat-level`) has said what
+        became of them by the end of the first whole round. The bonus script
+        reports each seat on its first turn; silence means the gameplay script
+        never ran (or its word never reached the record), so the person must
+        not be told the bonuses are on."""
+        try:
+            asked = seat_cheat_levels(self.args, self.seats)
+        except ValueError:
+            return
+        if not asked or -1 in self.handicap_heard:
+            return
+        quiet = [int(seat) for seat in asked
+                 if int(seat) not in self.handicap_heard and int(seat) not in self.defeated]
+        if quiet:
+            self.log(f"⚠ {_rows(quiet)}: AI bonuses were asked for (--agent-cheat-level) but the "
+                     f"game said nothing about them by the end of turn {turn}, so they may not be "
+                     "on. The CIVVIS mod's gameplay script (CivvisHotseatHandicap.lua) reports "
+                     "every bonus seat on its first turn.")
+
     def note_turn(self, player: int, turn: int) -> None:
         """A seat's turn began on the hand-over screen, so it is a Hot Seat
         human in this game: Civ VI's own AI seats never get one.
@@ -3111,6 +3190,7 @@ class Monitor:
         if player != 0 or self.seats_checked or not whole or 0 not in whole:
             return
         self.seats_checked = True
+        self.check_handicap(turn - 1)
         missing = [seat for seat in self.seats if seat not in whole]
         self.unseated += missing
         # `--front-seats`: the rows the player gave to Civ VI's own AI take no

@@ -2,7 +2,7 @@
 
 The steps a player follows are on the site, at
 [civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
-(`beta/battle.html`): Windows, Mac and Linux, three steps each. That page is
+(`beta/battle.html`): Windows and Mac, three steps each. That page is
 the canonical setup; this guide is the reference behind it. A change to what
 a player does is made there.
 

@@ -8,11 +8,15 @@ steam game to buy in col 1, civvis download, mod in steam in col 3. this will
 be our canonical setup instructions. github readme should reference the
 website version for setup."
 
+Operator, 2026-12-05: Mac and Windows only (no Linux), the bare minimum
+steps in the most efficient order. The download adds the mod itself, so it is
+no step of its own.
+
 So `beta/battle.html`, at `battle-civvis-ai-in-civ-6/`, opens on a row of
-three tabs, Windows, Mac and Linux, and under each a panel of three numbered
-columns: the game on Steam, the CIVVIS download, the CIVVIS mod (the Steam
-Workshop). Every page's site list and the simulator open it, and the README
-points to it rather than repeating the steps.
+two tabs, Windows and Mac, and under each a panel of three numbered columns:
+the game on Steam, the CIVVIS download, Play. Every page's site list and the
+simulator open it, and the README points to it rather than repeating the
+steps.
 
     python3 beta/battle_page_test.py
 """
@@ -41,7 +45,7 @@ URL = f"https://civvis.ai/{ADDRESS}/"
 RELEASE = "https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/"
 STEAM_CIV6 = "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/"
 STEAM_STORM = "https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/"
-SYSTEMS = [("windows", "Windows"), ("mac", "Mac"), ("linux", "Linux")]
+SYSTEMS = [("windows", "Windows"), ("mac", "Mac")]
 
 
 def window_words() -> dict:
@@ -79,7 +83,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn(f'<link rel="canonical" href="{URL}">', PAGE)
         self.assertIn(f'battle_at="$(address "$battle_page" {ADDRESS})"', PUBLISH)
 
-    def test_windows_mac_and_linux_are_tabs_at_the_top(self):
+    def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
         tabs = main[main.index('<div class="bt-os" role="tablist"'):]
         tabs = tabs[:tabs.index("</div>")]
@@ -90,12 +94,19 @@ class SetupPage(unittest.TestCase):
         # One panel shown as it is written (Windows, first), the others
         # until the script picks the visitor's own.
         self.assertNotIn("hidden", re.search(r'<section class="bt-panel"[^>]*id="bt-windows"[^>]*>', PAGE).group(0))
-        for os in ("mac", "linux"):
+        for os in ("mac",):
             self.assertRegex(PAGE, rf'<section class="bt-panel" role="tabpanel" id="bt-{os}" aria-labelledby="bt-tab-{os}" hidden>')
         # Without a script every panel shows.
         self.assertIn("<noscript><style>.bt-panel[hidden] { display: block; }", PAGE)
 
-    def test_each_system_has_three_steps_steam_civvis_and_the_mod(self):
+    def test_there_is_no_linux_panel(self):
+        self.assertNotIn('id="bt-linux"', PAGE)
+        self.assertNotIn('data-os="linux"', PAGE)
+        # What Linux can do (2026-12-05): CIVVIS runs there and Civ 6 has a
+        # Linux version, but the download that plays inside Civ 6 does not.
+        self.assertIn("Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now.", said(PAGE))
+
+    def test_each_system_has_three_steps_steam_civvis_and_play(self):
         for os, _ in SYSTEMS:
             with self.subTest(os=os):
                 found = steps(os)
@@ -104,20 +115,19 @@ class SetupPage(unittest.TestCase):
                 self.assertEqual(kickers, [
                     ("Step 1 · Steam", "Get Civilization VI"),
                     ("Step 2 · CIVVIS", "Download CIVVIS"),
-                    ("Step 3 · Steam Workshop", "Add the CIVVIS mod"),
+                    ("Step 3 · Play", "Press Play"),
                 ])
-                buy, get, mod = found
+                buy, get, play = found
                 # Column 1: the game, and the expansion the mod is measured on.
                 self.assertIn(f'href="{STEAM_CIV6}"', buy)
                 self.assertIn(f'href="{STEAM_STORM}"', buy)
                 self.assertIn("Gathering Storm", buy)
-                # Column 3: the Workshop, which has no item yet, so its
-                # button says so and links nowhere.
-                self.assertIn('<span class="bt-btn is-workshop is-off" data-workshop aria-disabled="true">'
-                              "Subscribe on the Steam Workshop <small>coming soon</small></span>", mod)
+                # Column 3: Play, and the mod is added for the player.
+                self.assertIn("Nothing else to press.", said(play))
+                self.assertIn("CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step.", said(play))
 
     def test_the_downloads_are_the_hotseat_release(self):
-        windows, mac, linux = (steps(os)[1] for os, _ in SYSTEMS)
+        windows, mac = (steps(os)[1] for os, _ in SYSTEMS)
         self.assertIn(f'href="{RELEASE}civvis-hotseat-windows-x86_64.zip"', windows)
         self.assertIn(f'href="{RELEASE}civvis-hotseat-macos-arm64.zip"', mac)
         # The Mac's one line, which skips the security stop, with a button
@@ -126,19 +136,15 @@ class SetupPage(unittest.TestCase):
             f"curl -L {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
             "unzip -oq /tmp/civvis.zip -d /Applications &amp;&amp; open /Applications/CIVVIS.app", mac)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
-        # Linux has no download yet, and says so rather than linking one.
-        self.assertNotIn(RELEASE, linux)
-        self.assertIn('aria-disabled="true">Download for Linux <small>not yet</small>', linux)
 
     def test_the_mac_asks_no_permission_for_the_mod(self):
         """The download installs the mod in the user Mods folder Civ VI scans
         (#6531), outside the Civ VI app: the page sends nobody to System
         Settings for it. The security stop of an unsigned download remains."""
         mod = steps("mac")[2]
-        self.assertIn("Mods folder, not inside the Civ 6 app", mod)
         for gone in ("App Management", "Open System Settings", "Quit &amp; Reopen", "permission"):
             self.assertNotIn(gone, panel("mac"))
-        self.assertEqual(len(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod)), 2,
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Remove CIVVIS from Civ VI"],
                          "Play, and the window's remove button: nothing else to press")
         self.assertIn("Open Anyway", panel("mac"))
         self.assertNotIn("App Management", panel("windows"))
@@ -168,19 +174,20 @@ class SetupPage(unittest.TestCase):
 
     def test_then_play_is_the_quick_game_one_press(self):
         """The download's window starts a quick game unless the player chooses
-        their own setup (#6367): the row is Play and what follows by itself,
+        their own setup (#6367): step 3 is Play and what follows by itself,
         and Civ VI's two buttons belong to the other choice only."""
         words = window_words()
         play = PAGE[PAGE.index('<section class="bt-play"'):]
         play = play[:play.index("</section>")]
-        flow = play[play.index('<ol class="bt-flow">'):play.index("</ol>")]
-        self.assertEqual(flow.count("<li>"), 3)
-        steps = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', flow)
-        self.assertEqual(steps, ["Play"], "the row asks for one press")
-        # The quick game is described as the window describes it.
         note = words["QUICK_NOTE"].replace("Civ VI", "Civ 6")
-        self.assertIn(note, said(flow))
-        self.assertIn("Nothing to press.", said(flow))
+        for os, _ in SYSTEMS:
+            with self.subTest(os=os):
+                step = steps(os)[2]
+                self.assertIn("<h3>Press Play</h3>", step)
+                # The quick game is described as the window describes it.
+                self.assertIn(note, said(step))
+                for button in ("Confirm Settings", "Start Game"):
+                    self.assertNotIn(button, step)
         # The other choice, by its name on the window, keeps the two buttons.
         mine = dict(words["SETUPS"])["mine"]
         own = re.search(r'<p class="bt-after"><b>Your own map and leader\?</b>(.*?)</p>', play, re.S).group(1)

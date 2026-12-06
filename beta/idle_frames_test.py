@@ -45,7 +45,8 @@ def node(script: str):
 
 
 def moves_section() -> str:
-    return cut("app_setup.js", "// ---- A finished move is let go of, drawn or not", "// ── deferred cross-file init")
+    return cut("app_setup.js", "// ---- A finished move is let go of, drawn or not",
+               "// ---- A page that cannot hold its frame rate sheds what the reader barely sees")
 
 
 def box_section() -> str:

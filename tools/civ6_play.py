@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
 import civ6_env as env  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
+from civ6_control import rival_mods  # noqa: E402
 from civ6_control import intro_probe_artifacts  # noqa: E402
 from civ6_control import operator_presence  # noqa: E402
 from civ6_control import (capture_budget, gamelock, host_health, launcher,
@@ -2461,6 +2462,13 @@ def build_config(args: argparse.Namespace) -> dict:
         # `--players`: majors on the map, us included (None = the size's own
         # default). install.py renders it as the size's DefaultPlayers.
         "MajorPlayers": getattr(args, "players", None),
+        # `--rival-mods`: the AI mods the rivals play with (rival_mods.py).
+        # install.py puts a copy of each beside this mod, switched on by
+        # default, and takes every other copy away; the seat reports which of
+        # ALL the known ones are active (`RivalModIds`), so a stock-AI game
+        # with one left on is caught as surely as a modded game without it.
+        "RivalMods": list(getattr(args, "rival_mods", None) or []),
+        "RivalModIds": rival_mods.known_ids(),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -7366,6 +7374,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # Attaching cannot change this board. Verify the policy recorded by the
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
+    args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
 
     binary = Path(args.civvis_bin).expanduser() if args.civvis_bin else (
         REPO_ROOT / "target" / "release" / "civvis_orders"
@@ -7694,6 +7703,27 @@ def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
     return drift
 
 
+def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
+    """How the rival AI mods the game says are active differ from `--rival-mods`.
+
+    The seat reports which of the known rival AI mods (`rival_mods.REGISTRY`)
+    are active, by id (`Modding.IsModActive`, the shipped
+    `Base/Assets/UI/Civ6Common.lua:765` check). A game against a different
+    opponent is a different measurement in both directions: Real Strategy
+    missing from a game filed under it, or left on in a stock-AI game. An
+    older mod that reports nothing is unverified, not wrong, the rule
+    `setup_drift` follows.
+    """
+    reported = event.get("rival_mods")
+    if not isinstance(reported, list):
+        return []
+    have = rival_mods.names_for_ids(reported)
+    want = sorted(getattr(args, "rival_mods", None) or [])
+    if have != want:
+        return [f"rival AI mods {have or 'none'} != requested {want or 'none'}"]
+    return []
+
+
 def seat_matches_requested(
     event: dict, args: argparse.Namespace
 ) -> tuple[bool, bool, bool | None]:
@@ -7746,6 +7776,7 @@ def seat_matches_requested(
         and event.get("speed") == args.speed
         and event.get("map") == args.map
         and not setup_drift(event, args)
+        and not rival_mods_drift(event, args)
         and not victory_switch_drift(event, args)
         and not order_queue_timing_drift(event, args)
         and (args.leader is None or event.get("leader") == args.leader)
@@ -7909,6 +7940,9 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         "last_score": state.get("score"),
         "seat": state.get("seat"),
         "victories_off": config.get("VictoriesOff") or [],
+        # The rivals' AI mods asked for, and the ones the game said were active.
+        "rival_mods": config.get("RivalMods") or [],
+        "rival_mods_active": state.get("rival_mods"),
         "outcome": outcome,
         "operator_retire": (state.get("operator_retired")
                              or state.get("operator_retire_event")),
@@ -8593,6 +8627,13 @@ def _play(args: argparse.Namespace) -> int:
                 print(f"[agent] setup drift: {'; '.join(drift)} for "
                       f"{event.get('size')} -- refusing to play a different game",
                       file=sys.stderr)
+            reported_rivals = event.get("rival_mods")
+            state["rival_mods"] = (rival_mods.names_for_ids(reported_rivals)
+                                   if isinstance(reported_rivals, list) else None)
+            rival_drift = rival_mods_drift(event, args)
+            if rival_drift:
+                print(f"[agent] {'; '.join(rival_drift)} -- refusing to play "
+                      f"against a different opponent", file=sys.stderr)
             if ruleset_match is False:
                 print(f"[agent] ruleset is {event.get('ruleset')}, "
                       f"asked for {args.ruleset} -- CIVVIS models Gathering Storm "
@@ -9425,6 +9466,8 @@ def _play(args: argparse.Namespace) -> int:
         # An UNREADABLE ruleset is neither -- see `summary_reason`.
         "reason": summary_reason(state, reason),
         "victories_off": config["VictoriesOff"],
+        # The rivals' AI mods (`--rival-mods`); [] is Firaxis' own AI.
+        "rival_mods": config.get("RivalMods") or [],
         # Historical rows can carry a former score-cutoff verdict. New
         # verification runs never set this: a score gap is telemetry, not an
         # automatic retirement reason.
@@ -9453,6 +9496,9 @@ def _play(args: argparse.Namespace) -> int:
         "last_turn": state["turn"],
         "last_score": state["score"],
         "seat": state["seat"],
+        # The rival AI mods the game itself said were active (`rival_mods_drift`
+        # read them off the seat); None when the seat did not report them.
+        "rival_mods_active": state.get("rival_mods"),
         "outcome": outcome or None,
         "game_stopped": game_stopped,
         # This is a native in-game acknowledgement, not an inferred loss:
@@ -9916,6 +9962,14 @@ def main(argv: list[str] | None = None) -> int:
         order_queue_timing_config(args)
     except ValueError as exc:
         ap.error(str(exc))
+    try:
+        args.rival_mods = rival_mods.parse_names(args.rival_mods)
+    except ValueError as exc:
+        ap.error(str(exc))
+    for name in args.rival_mods:
+        why = rival_mods.problem(name)
+        if why and not args.status:
+            ap.error(why)
     if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
         ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
                  f"for {args.map_size} (MapSizes.xml MaxPlayers)")
@@ -9968,6 +10022,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--players", type=int, default=None,
                     help="major civilizations in the game, us included (default: the map "
                          "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
+    # Operator 2026-12-06: "we should test our top strategies against the
+    # existing mods too. real strategy or whatever else is best."
+    ap.add_argument("--rival-mods", default=None,
+                    help="comma-separated AI mods the rival civilizations play with "
+                         f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
+                         "Firaxis' own AI); fetched first with civ6_control/rival_mods.py")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE")
     ap.add_argument("--seed", type=int, default=424242,
                     help="candidate map/game seed, written only with --seed-probe")
