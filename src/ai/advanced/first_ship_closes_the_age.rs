@@ -27,6 +27,10 @@
 //! displaced head keeps its progress); if none can, the ship is bought with
 //! Gold above the upkeep floor. Nothing is researched for it: a seat without a
 //! ship it can build is left alone.
+//!
+//! `first-ship-sails-from-open-water` (opt-in) puts the cities with open
+//! water first in both the build and the buy, so the ship is not stranded on
+//! a lake; see `advanced/first_ship_sails_from_open_water.rs`.
 
 use super::*;
 
@@ -75,7 +79,7 @@ impl AdvancedAi {
     }
 
     /// The cheapest ship `city` can build now, with the turns it takes there.
-    fn first_ship_for(g: &Game, pid: usize, city: u32) -> Option<(Item, f64)> {
+    pub(super) fn first_ship_for(g: &Game, pid: usize, city: u32) -> Option<(Item, f64)> {
         g.rules
             .units
             .iter()
@@ -115,7 +119,7 @@ impl AdvancedAi {
         // The first unique unit is worth 4 and claims its city first: never
         // displace it.
         let unique = Self::seat_unique_unit(g, pid).map(|unit| Item::Unit { unit });
-        let best = cities
+        let builders: Vec<(u32, Item, f64)> = cities
             .iter()
             .filter(|cid| unique.is_none() || g.cities[*cid].queue.first() != unique.as_ref())
             .filter(|cid| !Self::age_closer_spares_the_head(g, **cid))
@@ -123,7 +127,15 @@ impl AdvancedAi {
                 Self::first_ship_for(g, pid, *cid).map(|(item, turns)| (*cid, item, turns))
             })
             .filter(|(_, _, turns)| turns.ceil() < left as f64)
-            .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+            .collect();
+        let fastest = |list: &[(u32, Item, f64)]| {
+            list.iter()
+                .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
+                .cloned()
+        };
+        // `first-ship-sails-from-open-water`: a city on open water first.
+        let lake_builder = fastest(&builders).map(|(city, _, _)| city);
+        let best = fastest(&self.first_ship_open_water_first(g, builders, |(city, ..)| *city));
         if best
             .as_ref()
             .is_some_and(|(_, _, turns)| !Self::age_closer_window(left, *turns))
@@ -143,6 +155,7 @@ impl AdvancedAi {
             )
             .is_ok()
             {
+                self.journal_first_ship_off_the_lake(g, city, lake_builder);
                 think!(self.journal(), Military, Decision,
                     "{} builds the first ship to close the Age", g.cities[&city].name;
                     "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age, \
@@ -152,7 +165,7 @@ impl AdvancedAi {
         }
         let floor = self.purchase_upkeep_floor(g, pid, 0.0);
         let budget = g.players[pid].gold - floor;
-        let bought = cities
+        let buyable: Vec<(u32, Name, f64)> = cities
             .iter()
             .filter_map(|cid| {
                 let (item, _) = Self::first_ship_for(g, pid, *cid)?;
@@ -166,7 +179,14 @@ impl AdvancedAi {
                     .map(|price| (*cid, unit, price))
             })
             .filter(|(_, _, price)| *price <= budget + 1e-9)
-            .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
+            .collect();
+        let cheapest = |list: &[(u32, Name, f64)]| {
+            list.iter()
+                .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
+                .copied()
+        };
+        let lake_buyer = cheapest(&buyable).map(|(city, _, _)| city);
+        let bought = cheapest(&self.first_ship_open_water_first(g, buyable, |(city, ..)| *city));
         let Some((city, unit, price)) = bought else {
             return false;
         };
@@ -183,6 +203,7 @@ impl AdvancedAi {
         {
             return false;
         }
+        self.journal_first_ship_off_the_lake(g, city, lake_buyer);
         think!(self.journal(), Military, Decision,
             "{} buys the first ship to close the Age", g.cities[&city].name;
             "first-ship-closes-the-dark-age: {short} Era Score short of a Normal Age with \

@@ -534,6 +534,9 @@ impl AdvancedAi {
         /// or hold past a legal shot takes it first; see
         /// `advanced/free_shot.rs`.
         free_shot_is_taken => enable_free_shot_is_taken, disable_free_shot_is_taken;
+        /// Opt-in gene `first-ship-sails-from-open-water`; see
+        /// `advanced/first_ship_sails_from_open_water.rs`.
+        first_ship_sails_from_open_water => enable_first_ship_sails_from_open_water, disable_first_ship_sails_from_open_water;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.
