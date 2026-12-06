@@ -502,8 +502,8 @@ to 2s before the sim starts"):
   would have asked for already taken and asks for none. From there the
   world is a watched one at the site's pace like the stock world, and its
   first 32 turns are recorded and played the same way, held to the same two
-  proofs (`<request>-<seed>.turns.json.gz`, 65 KB, 34 KB as the site sends
-  it; the world 157 KB, 118 KB as sent). `verify.py` opens the page with
+  proofs (`<request>-<seed>.turns.json.gz`, 54 to 65 KB in two bakes and
+  29 to 34 KB as the site sends it; the world 157 KB, 118 KB as sent). `verify.py` opens the page with
   the engine held back, as it does a first visit: turns from the recording
   while it waits, and the world drawn and every turn shown held whole
   against what the engine then plays, which is what says the engine was
