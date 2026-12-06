@@ -22,5 +22,7 @@
     "    --json docs/gene_screens/fires/<tag>.json",
     "-- then DELETE the entry here, or the stale-waiver check fails."
   ],
-  "waivers": {}
+  "waivers": {
+    "statue-claim-outlasts-the-army-hold": "Cannot fire in the regime the screen plays: it acts only while outgrown-army-holds-the-claims holds during the Statue of Liberty's window (Civil Engineering, a Harbor with room). An 8-game Deity Online screen on the live Diplomatic-on genome (seeds 26120921-928, every seat journalled) ended at t95-152 with no outgrown-army hold line and no Statue claim at all. A one-shot civvis_orders --resumed replay carries no buildup latch, so captured action pairs cannot show it either. Live it held the claim for 15 turns in civvis-t12-20261206T080428Z (t135-149); the unit test the_wonder_claim_runs_through_the_outgrown_army_hold drives the real claims chain under a live hold."
+  }
 }
