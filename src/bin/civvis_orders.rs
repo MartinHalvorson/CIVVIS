@@ -135,10 +135,6 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
-/// `stranded-scientist-passes-the-claim`: pass on an offered Great Scientist
-/// the seat cannot use instead of letting the host claim them.
-#[path = "civvis_orders/stranded_scientist_passes_the_claim.rs"]
-mod stranded_scientist_passes_the_claim;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
@@ -148,6 +144,10 @@ mod spy_travel_posts;
 /// `civvis_orders/stacked_great_people_step_apart.rs`.
 #[path = "civvis_orders/stacked_great_people_step_apart.rs"]
 mod stacked_great_people_step_apart;
+/// `stranded-scientist-passes-the-claim`: pass on an offered Great Scientist
+/// the seat cannot use instead of letting the host claim them.
+#[path = "civvis_orders/stranded_scientist_passes_the_claim.rs"]
+mod stranded_scientist_passes_the_claim;
 #[path = "civvis_orders/unit_identity.rs"]
 mod unit_identity;
 #[path = "civvis_orders/verification.rs"]
