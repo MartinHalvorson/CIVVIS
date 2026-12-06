@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Focused contracts for the published browser verifier."""
 
+import json
 import os
 import pathlib
 import queue
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -55,6 +58,146 @@ class WorkflowScriptsTests(unittest.TestCase):
                     self.committed_mode(path), "100755",
                     f"a workflow runs ./{path}, and the file is not executable",
                 )
+
+
+class ShimTablesTests(unittest.TestCase):
+    """The tables a published shim carries (its baked openings, its engine
+    differences) are written into it as JSON, and the publish then prints the
+    whole file again without comments or whitespace (`esbuild
+    --minify-whitespace`, beta/publish.sh). The gate reads them after that.
+    On 2026-12-06 it read them as JSON, met a mode page's request written
+    `'{"spectate":false,…}'`, and every publish failed at "Check the test
+    lane plays": the pass was new, and no pull request's checks had run the
+    two together. The last test here does."""
+
+    ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+    BANK = {
+        "settings": {"ms": 0, "between_game_countdown_ms": 5000, "share": 0.5, "lean": -0.25},
+        "engine_pace": 0,
+        "seeds": {"3319925984": "26f87e1ed9debe4c"},
+        "turns": {"3319925984": "61ba62850926f0de"},
+        "modes": {"play": {
+            "preset": '{"spectate":false,"map_topology":"flat","force":true}',
+            "at": "df2189a7fb22-",
+            "seeds": {"2907983591": "9118bc9a45dfeed5"},
+        }},
+        "said": ["it's \"both\"", "a\x1b\nb", "·…", "\U0001F600", 1234567890123456, True, False, None],
+    }
+    TABLE = {"c6a76b9e" * 8: "assets/engine-deltas/c6a76b9ec6a76b9e.bin.gz?v=0123456789abcdef"}
+
+    def test_a_table_reads_as_it_was_written(self) -> None:
+        shim = (f"const OPENING_BANK = {json.dumps(self.BANK)};\n"
+                f"const ENGINE_DELTAS = null;\nconst WORKER_SOURCE = {json.dumps('let a = `${b}`;')};\n")
+        self.assertEqual(verify.shim_constants(shim, "OPENING_BANK"), [self.BANK])
+        self.assertEqual(verify.shim_constants(shim, "ENGINE_DELTAS"), [None])
+        self.assertEqual(verify.shim_constants(shim, "WORKER_SOURCE"), ["let a = `${b}`;"])
+        self.assertEqual(verify.shim_constants(shim, "ENGINE_DELTA"), [])
+        self.assertEqual(verify.shim_constants(shim + "const ENGINE_DELTAS={};", "ENGINE_DELTAS"), [None, {}])
+
+    def test_the_bank_that_stopped_the_publish_reads(self) -> None:
+        # The start of the bank in the lane of 2026-12-06 06:22Z, as printed.
+        printed = r"""const OPENING_BANK={"settings":{"ms":0,"between_game_countdown_ms":5e3},"engine_pace":0,"seeds":{"976600211":"26f87e1ed9debe4c"},"modes":{"play":{"preset":'{"spectate":false,"map_topology":"flat","force":true}',"at":"df2189a7fb22-","seeds":{"7":"61ba62850926f0de"}}}};const NEXT=1;"""
+        self.assertEqual(verify.shim_constants(printed, "OPENING_BANK"), [{
+            "settings": {"ms": 0, "between_game_countdown_ms": 5000},
+            "engine_pace": 0,
+            "seeds": {"976600211": "26f87e1ed9debe4c"},
+            "modes": {"play": {
+                "preset": '{"spectate":false,"map_topology":"flat","force":true}',
+                "at": "df2189a7fb22-",
+                "seeds": {"7": "61ba62850926f0de"},
+            }},
+        }])
+
+    def test_each_way_the_minifier_writes_a_value(self) -> None:
+        # Each of these is esbuild 0.24.0's own printing of the value beside it.
+        for printed, meant in (
+            ("""'{"a":false}'""", '{"a":false}'),
+            ("""`it's "both"`""", "it's \"both\""),
+            (r'"\x1B\n"', "\x1b\n"),
+            ("5e3", 5000),
+            (".5", 0.5),
+            ("-.25", -0.25),
+            ("0x462d53c8abac0", 1234567890123456),
+            ("1e-7", 1e-7),
+            ("[]", []),
+            ("{}", {}),
+            ("[true,false,null,!0,!1]", [True, False, None, True, False]),
+            ("{a:1,$b:[2],3:\"c\"}", {"a": 1, "$b": [2], "3": "c"}),
+            ("{ \"a\" : [ 1 , 2 ] ,\n \"b\" : { } }", {"a": [1, 2], "b": {}}),
+            (r'"😀 · \u{1F600} \'\v\0"', "\U0001F600 · \U0001F600 '\v\0"),
+            ("\"a\\\nb\"", "ab"),
+            ("`a\nb`", "a\nb"),
+        ):
+            with self.subTest(printed=printed):
+                text = f"const A={printed};"
+                self.assertEqual(verify.read_js_literal(text, 8), (meant, 8 + len(printed)))
+        self.assertIs(type(verify.read_js_literal("5e3", 0)[0]), int)
+        self.assertIs(type(verify.read_js_literal("1.5e3", 0)[0]), int)
+        self.assertIs(type(verify.read_js_literal(".5", 0)[0]), float)
+
+    def test_what_is_not_a_table_written_out_is_refused(self) -> None:
+        for printed in (
+            'fetch("bank.json")',
+            "bank",
+            "`a${b}`",
+            '{"a":b}',
+            '{"a":1',
+            '{"a" 1}',
+            "[1,2",
+            "[1 2]",
+            '"abc',
+            '"a\nb"',
+            r'"\u00zz"',
+            r'"\x1"',
+            "5px",
+            "nullish",
+            "",
+        ):
+            with self.subTest(printed=printed):
+                with self.assertRaises(ValueError):
+                    verify.read_js_literal(f"const A={printed}", 8)
+                with self.assertRaises(ValueError):
+                    verify.shim_constants(f"const A={printed}", "A")
+
+    def test_the_publishs_own_pass_over_the_shim_leaves_tables_the_gate_reads(self) -> None:
+        npx = shutil.which("npx")
+        if not npx:
+            self.skipTest("no npx here; neither does a publish on this machine print the shim again")
+        publish = (self.ROOT / "beta" / "publish.sh").read_text(encoding="utf-8")
+        package = re.search(r'^ESBUILD="([^"]+)"$', publish, re.MULTILINE)
+        call = re.search(r'npx --yes "\$ESBUILD" "\$out/shim\.js" "\$out/worker\.js"((?:[ \t]*\\\n|[ \t]+--\S+)+)', publish)
+        self.assertTrue(
+            package and call,
+            "beta/publish.sh no longer prints shim.js again the way this test follows; make it follow",
+        )
+        flags = [flag for flag in call.group(1).replace("\\\n", " ").split() if not flag.startswith("--outdir")]
+        self.assertTrue(flags, call.group(0))
+        shim = (self.ROOT / "beta" / "shim.js").read_text(encoding="utf-8")
+        # Filled the way `bake_openings.mjs` and `engine_delta.mjs` fill them.
+        for name, table in (("OPENING_BANK", self.BANK), ("ENGINE_DELTAS", self.TABLE)):
+            placeholder = f"const {name} = null;"
+            self.assertEqual(shim.count(placeholder), 1, placeholder)
+            written = json.dumps(table, ensure_ascii=False, separators=(",", ":"))
+            shim = shim.replace(placeholder, f"const {name} = {written};")
+        with tempfile.TemporaryDirectory(prefix="civvis-shim-printed-") as work:
+            (pathlib.Path(work) / "shim.js").write_text(shim, encoding="utf-8")
+            shutil.copy(self.ROOT / "beta" / "worker.js", pathlib.Path(work) / "worker.js")
+            ran = subprocess.run(
+                [npx, "--yes", package.group(1), "shim.js", "worker.js", *flags, "--outdir=printed"],
+                cwd=work, capture_output=True, text=True, timeout=600,
+            )
+            if ran.returncode != 0 and "[ERROR]" not in ran.stderr:
+                self.skipTest(f"the minifier could not be had here: {ran.stderr.strip()[:300]}")
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            printed = (pathlib.Path(work) / "printed" / "shim.js").read_text(encoding="utf-8")
+        self.assertLess(len(printed), len(shim), "the pass printed nothing shorter")
+        self.assertEqual(verify.shim_constants(printed, "OPENING_BANK"), [self.BANK])
+        self.assertEqual(verify.shim_constants(printed, "ENGINE_DELTAS"), [self.TABLE])
+        # What stopped the publish is in what was read: a JSON reader does not get through this bank.
+        declared = re.search(r"\bconst OPENING_BANK\s*=\s*", printed)
+        with self.assertRaises(ValueError):
+            json.JSONDecoder().raw_decode(printed, declared.end())
 
 
 class DevtoolsTransportTests(unittest.TestCase):
