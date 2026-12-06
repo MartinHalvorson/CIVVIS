@@ -214,6 +214,23 @@ class CacheBustTests(unittest.TestCase):
             self.assertNotIn("WORKER_SOURCE", shim)
             self.assertIn("worker.js?v=", shim)
 
+    def test_minified_shim_versions_and_carries_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            (lane / "shim.js").write_text(
+                '(()=>{const here=document.currentScript.src;'
+                'const WASM_URL=new URL("civvis.wasm",here).href;'
+                'const WORKER_URL=new URL("worker.js",here).href;'
+                'const WORKER_SOURCE=null;})();\n',
+                encoding="utf-8",
+            )
+            (lane / "worker.js").write_text("onmessage=()=>{};", encoding="utf-8")
+            version_lane(lane)
+            shim = (lane / "shim.js").read_text(encoding="utf-8")
+            self.assertIn(f'civvis.wasm?v={content_version(lane / "civvis.wasm")}', shim)
+            self.assertIn(f'worker.js?v={content_version(lane / "worker.js")}', shim)
+            self.assertIn('const WORKER_SOURCE = "onmessage=()=>{};";', shim)
+
     def test_missing_referenced_asset_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             lane = self.make_lane(pathlib.Path(directory))

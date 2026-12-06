@@ -184,6 +184,10 @@ class Lanes(unittest.TestCase):
             "CARGO_TARGET_DIR": str(cls.scratch / "target"),
             # The gene prune reads the engine's source, and there is none here.
             "CIVVIS_PRUNE_GENES": "0",
+            # Synthetic fixtures keep provenance markers in comments and ship no
+            # engine_delta.mjs or network access, so skip minification and deltas.
+            "CIVVIS_MINIFY": "0",
+            "CIVVIS_ENGINE_DELTAS": "0",
             "GIT_AUTHOR_NAME": "lanes test",
             "GIT_AUTHOR_EMAIL": "lanes@example.invalid",
             "GIT_COMMITTER_NAME": "lanes test",
@@ -273,6 +277,7 @@ class Lanes(unittest.TestCase):
         # lanes: the script itself and the pass that versions a lane's files.
         shutil.copy(BETA / "publish.sh", beta / "publish.sh")
         shutil.copy(BETA / "cache_bust.py", beta / "cache_bust.py")
+        shutil.copy(BETA / "minify_html.py", beta / "minify_html.py")
         shutil.copy(BETA / "bake_openings.mjs", beta / "bake_openings.mjs")
         # The serving shell, one per deployment.
         (beta / "_worker.js").write_text(f"// shell of {revision}\n", encoding="utf-8")
@@ -611,6 +616,7 @@ class Script(unittest.TestCase):
                 "beta/cache_bust.py",
                 "beta/dist",
                 "beta/engine_delta.mjs",
+                "beta/minify_html.py",
                 "tools/site_wasm_symbols.py",
                 "tools/wasm_gene_prune.py",
             ],
