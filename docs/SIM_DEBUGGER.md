@@ -303,32 +303,48 @@ can stand equally near both civilizations of the lobe.
 Geometric also holds the **Möbius Strip** (`mobius_strip`; operator: "for
 mobius strip, we can have a flat world but going up past the 'north pole'
 introduces the character to the bottom of the opposite side of the world map").
-The world is a sheet walled east and west whose north edge is its own south
-edge turned over (`Topology::Mobius` in `src/world.rs`; `hex::mobius_canon`):
-walk off the top at the west and arrive at the bottom at the east. Adjacency,
-distance, sight and start spacing are all measured through that seam. The
-sheet has an odd number of rows, which is what makes its mirror image the same
-hex grid, and it is longer than it is wide, five rows for every two columns
-(`MapSize::strip_dimensions`), because the way it closes is the long way. The
-type's ground is Small Continents laid along the strip, with open sea on its
-two long edges, and its climates are scattered: a strip has no poles, and an
-ice cap at each end would wall off the seam the world is for sailing over.
-Möbius strip is also a World shape, so any flat world type can be asked for on
-one.
+Since 2026-12-06 it closes the way a flat world wraps, east to west (operator:
+"should be roughly the same dimensions as a 4P flat world. map a tad wider and
+a tad less tall to make the strip shape work if needed"). The world is a sheet
+walled north and south whose east edge is its own west edge turned over
+(`Topology::Mobius` in `src/world.rs`; `hex::mobius_canon`): sail east off the
+map and arrive in the west, upside down. Adjacency, distance, sight and start
+spacing are all measured through that seam. The sheet has an odd number of
+rows, which is what makes its mirror image the same hex grid, and it is the
+flat map a tenth wider and as much shorter as keeps its tiles
+(`MapSize::strip_dimensions`): four players get 66×35 where the flat map is
+60×38, because a band has to be longer than it is wide for its half twist to
+read as one. The type's ground is Small Continents drawn the script's own way
+round, with open sea on its two long edges, and its climates are scattered: a
+strip has no poles, and its top row meets its bottom row at the seam. Möbius
+strip is also a World shape, so any flat world type can be asked for on one.
 
 On the page (`web/assets/app_mobius.js`) the flat sheet is drawn with four more
-rows past each end, which are the far end's rows as they are met across the
-seam (operator: "for say the top 4 and bottom 4 rows, these can be a copy of
-each other. so a unit can appear twice on the map. this is all the same
-unit"). A veil and a dashed line mark where the sheet ends. A unit that crosses
-walks into those rows while its other copy walks out of them at the far end,
-and a camera going to it or following it cuts to the far end and does not fly
-the length of the world. The minimap is the strip in three dimensions
-(operator: "the minimap should be the 3d visualization of the mobius strip.
-players should be able to swap to that if they want"): the band is fixed in
-the picture and the map slides round it, so the ground under the camera is at
-the front, and a click on it travels there. **Swap maps** puts the strip on the
-main map, where a sideways drag sends the map round and a vertical one tips
+columns past each side, which are the far end's columns as they are met across
+the seam, upside down (operator: "for say the top 4 and bottom 4 rows, these
+can be a copy of each other. so a unit can appear twice on the map. this is all
+the same unit"). A veil and a dashed line mark where the sheet ends. A unit that
+crosses sails into those columns while its other copy sails out of them at the
+far end, and a camera going to it or following it cuts to the far end and does
+not fly the width of the world; a camera panned past the seam cuts over the
+same way, the view turning over as it goes. The minimap is the strip in three
+dimensions (operator: "the minimap should be the 3d visualization of the mobius
+strip. players should be able to swap to that if they want"): an oval band
+standing upright across the front and round both sides, north at the top and
+east to the right as on the flat map, with the whole half twist taken up behind
+(operator: "The mobius strip should have the vertical section 'closest' to the
+viewer. have the twist at the backside"). The band is fixed in the picture and
+the map slides round it, so the ground under the camera is at the front, and a
+click on it travels there. **Flip** (over **Swap maps** in the minimap) rolls
+every slice of the band half a turn about the band's own middle line, so the
+band ends where it was with its other face toward the viewer: the ground at the
+front upside down and seen through from behind, which is how it is met after
+going once round. Pressed again it rolls on, back to the first side; held, it
+keeps turning until let go (operator: "a 'flip' section that twists the mobius
+strip inside out to see the backside. should be able to flip continuosly to go
+back and forth"). **Swap maps** puts the strip on the main map, where a sideways
+drag sends the map round, a vertical one rolls the band over by hand (it
+settles on the nearer side when let go) and an Option/Alt vertical drag tips
 the ring, and the flat sheet in the minimap.
 
 ## Two views

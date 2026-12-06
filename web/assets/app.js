@@ -4594,7 +4594,7 @@ function loadCameraTilt() {
   catch (_) { return 0; }
 }
 cam.tilt = loadCameraTilt();
-function key(p) { return MOBIUS_H && (p[1] < 0 || p[1] >= MOBIUS_H) ? mobiusKey(p) : p[0] + "," + p[1]; }
+function key(p) { return MOBIUS_W && mobiusOffSheet(p) ? mobiusKey(p) : p[0] + "," + p[1]; }
 let jerseyCacheState = null, jerseyCache = [];
 function playerJerseys() {
   if (jerseyCacheState === state) return jerseyCache;
@@ -6004,7 +6004,7 @@ function pixelToHex(sx, sy) {
   // Off the end of an open chart there is ground in the world but none on the
   // sheet, and the copy the arithmetic below would find was never drawn.
   if (!chartCovers(wx)) return null;
-  if (MOBIUS_H && !mobiusRowIsDrawn(axialRound(wx, wy)[1])) return null;
+  if (MOBIUS_H && !mobiusCellIsDrawn(axialRound(wx, wy))) return null;
   const pos = canonPos(axialRound(wx, wy));
   return TMAP.has(key(pos)) ? pos : null;
 }
@@ -36199,8 +36199,8 @@ function cameraYBounds(scale = cam.scale) {
   const projection = mapProjectionY();
   const aboveFocus = (MAPH / 2 - focusBounds.top) / (actualScale * projection);
   const belowFocus = (focusBounds.bottom - MAPH / 2) / (actualScale * projection);
-  const top = -S - mobiusGhostSpan();
-  const bottom = S * 1.5 * Math.max(0, state.map.height - 1) + S + mobiusGhostSpan();
+  const top = -S;
+  const bottom = S * 1.5 * Math.max(0, state.map.height - 1) + S;
   if (bottom - top <= aboveFocus + belowFocus) {
     const middle = (top + bottom) / 2;
     const focus = (focusBounds.top + focusBounds.bottom) / 2;
@@ -36705,6 +36705,7 @@ function advanceUserCameraMotion(now = performance.now()) {
           view.latitude + skyTurn.vlatitude * dt));
       }
       cam.x += cameraInertia.vx * dt; cam.y += cameraInertia.vy * dt;
+      mobiusPanCut();
       if (Math.abs(cameraInertia.vrot) > .00001) setRot(cam.rot + cameraInertia.vrot * dt);
       if (Math.abs(cameraInertia.vtilt) > .00001)
         setTilt(cam.tilt + cameraInertia.vtilt * dt, false);
@@ -36960,6 +36961,9 @@ window.addEventListener("pointermove", ev => {
     }
     if (dragMoved && tetraNetDrag(dragState, dx, dy)) {
       draw(); drawMini();
+    } else if (dragMoved && mobiusStripDrag(dragState, dx, dy)) {
+      // Ahead of Option/Alt-drag: on the strip that tips the ring.
+      draw(); drawMini();
     } else if (dragMoved && dragState.rotate) {
       // Option/Alt-drag is the map's camera gesture: horizontal motion turns
       // the bearing; vertical motion pitches the ground down toward a horizon.
@@ -36972,7 +36976,7 @@ window.addEventListener("pointermove", ev => {
       dragState.vtilt = dragState.vtilt * .55 + vt * .45;
       dragState.lastRot = cam.rot; dragState.lastTilt = cam.tilt; dragState.lastT = now;
       draw(); drawMini();
-    } else if (dragMoved && (skyDragApply(dragState, dx, dy) || mobiusStripDrag(dragState, dx, dy))) {
+    } else if (dragMoved && skyDragApply(dragState, dx, dy)) {
       draw(); drawMini();
     } else if (dragMoved && dragState.basis) {
       // The sky above has first refusal and hands Earth back here. The same
@@ -36995,6 +36999,7 @@ window.addEventListener("pointermove", ev => {
       [cam.x, cam.y] = holdCameraInBounds(
         dragState.cx - (COSR * dvx + SINR * dvy),
         dragState.cy - (-SINR * dvx + COSR * dvy));
+      mobiusPanCut(dragState);
       const now = performance.now(), dt = Math.max(1, now - dragState.lastT);
       const vx = (cam.x - dragState.lastX) / dt, vy = (cam.y - dragState.lastY) / dt;
       dragState.vx = dragState.vx * .55 + vx * .45;
@@ -37032,6 +37037,7 @@ function endMapPointer(ev) {
     if (dragState && ev.pointerId !== dragState.pointerId) return;
     const released = dragState;
     dragState = null;
+    mobiusStripDragEnd(released);
     if (released && dragMoved && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
         performance.now() - released.lastT < 90 &&
         !REDUCED_MOTION_QUERY.matches) {
@@ -37060,7 +37066,7 @@ function endMapPointer(ev) {
 window.addEventListener("pointerup", endMapPointer);
 window.addEventListener("pointercancel", ev => {
   if (ev.pointerType === "touch") return;
-  if (dragState?.pointerId === ev.pointerId) dragState = null;
+  if (dragState?.pointerId === ev.pointerId) { mobiusStripDragEnd(dragState); dragState = null; }
   if (rdrag?.pointerId === ev.pointerId) {
     rdrag = null; rdragTo = null;
     if (suppressControlClick)

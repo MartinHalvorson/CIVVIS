@@ -3181,7 +3181,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
             "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
-            "title=\"Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.\">CIVVIS: At World's End</a>\n",
+            "title=\"Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -4956,7 +4956,8 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
-/// as one: longer than it is wide, with an odd number of rows. The shape is
+/// as one: the flat map a little wider and shorter, with an odd number of
+/// rows. The shape is
 /// one any other world type can be asked for on, and a flat world asked for
 /// next is the size's own rectangle again.
 #[test]
