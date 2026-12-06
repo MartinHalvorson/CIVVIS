@@ -5817,6 +5817,11 @@ pub struct AdvancedAi {
     /// major is unmet. See
     /// `advanced/congress_cartography_outranks_the_plan.rs`. Opt-in.
     congress_cartography_outranks_the_plan: bool,
+    /// `congress-cartography-leads-the-beeline`: a Congress seat on a research
+    /// goal that Cartography leads to takes the Cartography branch of the
+    /// goal first while a living major is unmet. See
+    /// `advanced/congress_cartography_leads_the_beeline.rs`. Opt-in.
+    congress_cartography_leads_the_beeline: bool,
     /// `corps-comes-home-alive`: a wounded religious unit walks to a Holy
     /// Site of ours and heals, fights only what it survives, and reads every
     /// rival blow that can land on a tile together. See
@@ -13256,6 +13261,9 @@ pub use science_victory_drive::ScienceDrive;
 /// `capital-campus-before-the-plaza`: the capital's Campus and Library
 /// ahead of the Plaza claim. See `advanced/capital_campus_claim.rs`.
 mod capital_campus_claim;
+/// `congress-cartography-leads-the-beeline`: see
+/// `advanced/congress_cartography_leads_the_beeline.rs`.
+mod congress_cartography_leads_the_beeline;
 /// `congress-cartography-outranks-the-plan`: see
 /// `advanced/congress_cartography_outranks_the_plan.rs`.
 mod congress_cartography_outranks_the_plan;

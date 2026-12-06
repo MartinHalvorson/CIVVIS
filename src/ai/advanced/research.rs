@@ -1098,6 +1098,19 @@ impl AdvancedAi {
                 });
                 self.science_road_tech_step(g, pid, &available, goal_pick, road_goal, plan.strategy)
             };
+            // `congress-cartography-leads-the-beeline`: a goal Cartography
+            // leads to takes its Cartography branch first while a Congress
+            // seat has a major unmet. `None` with the gene off. See
+            // `advanced/congress_cartography_leads_the_beeline.rs`.
+            let goal_pick = if direct_pick.is_some() || hidden_goal.is_some() {
+                goal_pick
+            } else {
+                forced_goal
+                    .and_then(|goal| {
+                        self.congress_cartography_beeline_step(g, pid, &available, goal)
+                    })
+                    .or(goal_pick)
+            };
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
                 goal_pick.as_ref(),
