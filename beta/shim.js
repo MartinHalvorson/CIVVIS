@@ -46,6 +46,34 @@
   const ENGINE_SCRIPT = WORKER_SOURCE === null ? WORKER_URL
     : URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
 
+  // The engine this browser holds, when this build's can be made from it.
+  // The engine changes with nearly every build, and a visit after one
+  // downloaded the new engine whole: 3.3 MB for a file that is mostly the one
+  // the browser already has. A published build carries the differences from
+  // the engines the site served before it (beta/engine_delta.mjs writes the
+  // table over the `null`: an engine's version, the address of what turns it
+  // into this build's), each about a fifteenth of the engine. Which engine
+  // the browser holds is the address noted the last time one arrived whole
+  // (`ENGINE_SEEN_KEY`); the engine's thread is told of it before its first
+  // request and makes this build's engine from the two (`worker.js`, "an
+  // engine, patched"), or downloads it as before if it cannot.
+  const ENGINE_SEEN_KEY = "civvis-engine-seen";
+  const ENGINE_DELTAS = null;
+  const ENGINE_FROM = (() => {
+    if (!ENGINE_DELTAS) return null;
+    try {
+      const held = localStorage.getItem(ENGINE_SEEN_KEY);
+      if (!held || held === WASM_URL) return null;
+      const at = new URL(held);
+      if (at.origin !== window.location.origin || !at.pathname.endsWith("/civvis.wasm")) return null;
+      const version = at.searchParams.get("v") || "";
+      if (!Object.hasOwn(ENGINE_DELTAS, version)) return null;
+      return { held, delta: new URL(ENGINE_DELTAS[version], here).href };
+    } catch (_) {
+      return null;
+    }
+  })();
+
   // Everything the engine answers. A path not in here is a real file, such as
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
@@ -178,6 +206,8 @@
   // `let`: Doctor Strange's split closed onto a world with an engine of its
   // own makes that engine the page's (`adoptHome`).
   let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
+  // Said before the engine is first asked for anything.
+  if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
   const pending = new Map();
   let nextId = 1;
 
@@ -1057,7 +1087,6 @@
   // Only while this browser does not hold this build's engine: a returning
   // visit has it in its cache, is drawn about as soon either way, and keeps
   // a world nobody else has.
-  const ENGINE_SEEN_KEY = "civvis-engine-seen";
   let baked = (() => {
     if (!OPENING_BANK || PANE !== null || OPENING_PRESET !== null || PAGE_MODE !== null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
@@ -1721,9 +1750,43 @@
       ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
       : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
+  // This build's engine is in the browser's cache, whole, under its own
+  // address: the next visit has nothing to download and nothing to patch.
+  // Noted when that is so and not when the engine first answers, which a
+  // patched one does with the whole engine nowhere in the cache.
+  function engineHeld() {
+    try { localStorage.setItem(ENGINE_SEEN_KEY, WASM_URL); } catch (_) {}
+  }
+  // After a start on a patched engine, the whole one for the visits after
+  // it: fetched once the page has gone idle, at the browser's lowest
+  // priority, and not at all on a connection that asks to save data or
+  // reports itself as 2G/3G, as the site's other pages fetch it ahead
+  // (beta/cache_bust.py, `ENGINE_PREFETCH`). Until it has arrived a visit
+  // patches the engine again, from files it already has.
+  function keepWholeEngine() {
+    const line = navigator.connection;
+    if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
+    const fetchAhead = () => {
+      const hint = document.createElement("link");
+      hint.rel = "prefetch";
+      hint.as = "fetch";
+      hint.crossOrigin = "anonymous";
+      hint.href = WASM_URL;
+      hint.onload = engineHeld;
+      document.head.appendChild(hint);
+    };
+    if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
+    else setTimeout(fetchAhead, 1500);
+  }
   function engineLoading(loading) {
     engineLoad = loading;
     report.download = loading;
+    if (loading.held) engineHeld();
+    if (loading.unpatched) report.unpatched = loading.unpatched;
+    if (loading.patched) {
+      report.patched = true;
+      keepWholeEngine();
+    }
     if (report.ready) return;
     const words = engineWords();
     const detail = curtain.querySelector(".civvis-beta-detail");
@@ -1777,8 +1840,6 @@
     .then(() => ask("GET", "/runtime", ""))
     .then(() => {
       engineAnswered();
-      // This build's engine is in the browser's cache from here on.
-      try { localStorage.setItem(ENGINE_SEEN_KEY, WASM_URL); } catch (_) {}
       baked = null;
     })
     .catch((error) => {

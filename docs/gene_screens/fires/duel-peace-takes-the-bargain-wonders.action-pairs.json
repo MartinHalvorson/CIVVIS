@@ -1,10 +1,10 @@
 {
   "kind": "captured_native_action_pairs_v1",
   "tag": "duel-peace-takes-the-bargain-wonders",
-  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (d2b18730b3), run on 18 boards of 15 live T11 games of 2026-12-05 (Lv 7-8): 16 turns of two-player Domination games at peace on which one of the seat's strongest cities (at least 0.8 of the empire's best Production, two buildings) had a wonder on the host's buildable list within twelve turns, and two controls (civvis-t11-20261205T174336Z t87, at war; 20261205T185601Z t100, a six-player Science seat). Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with duel-peace-takes-the-bargain-wonders. 18 of 18 boards complete in both arms; orders differ on 4, each by one city's production: Lisbon starts the Hanging Gardens (190633Z t67, 3 turns, an Industrial Zone keeps its progress), Evora the Chichen Itza (190633Z t106, 10 turns), Constantinople the Apadana (124248Z t91, 10 turns, over a University) and Athens the Apadana (145802Z t87, 9 turns, over a Builder), each journaled 'duel-peace-takes-the-bargain-wonders: N turns in one of our strongest cities'. On the 12 unchanged duel boards the strong city's head was held by an earlier claim (backlog or first Builder, Trader, Granary, deterrent), was a soldier, or no wonder passed the era and turn guards; both controls are unchanged.",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (abadd69ebb), run on 20 boards of 20 live T11 games of 2026-12-04/05 (Lv 8): 18 boards are two-player Domination games whose live genome was dealt cheapest-wonder-first OFF (the controller's randomized ranked bundle), each the middle turn at peace on which one of the seat's strongest cities (at least 0.8 of the empire's best Production, two buildings, three cities) had a wonder on the host's buildable list within twelve turns; two controls: civvis-t11-20261205T190633Z t67 (a duel dealt cheapest-wonder-first ON) and 20261205T185601Z t100 (a six-player Science seat). Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with duel-peace-takes-the-bargain-wonders. 20 of 20 boards complete in both arms; orders differ on 5: Ephesus starts Petra (013901Z t169, 6 turns, a Research Lab keeps its progress), Niani the Great Bath (031637Z t107, 8 turns, over a University), Constantinople the Apadana (085649Z t96, 10 turns, over an Industrial Zone), Buda's next item becomes the Hanging Gardens instead of a Spy (20261204T231756Z t96), and the cheapest-wonder-first-on control Lisbon the Hanging Gardens (190633Z t67) as before. The same build without the change (cheapest-wonder-first required, two-era floor) changed 0 of the 18 cheapest-wonder-first-off boards. The six-player control is unchanged.",
   "archive": {
-    "path": "docs/eval/2026-12-05-duel-peace-takes-the-bargain-wonders.native-queries.tar.xz",
-    "sha256": "788d938a1c97a7240a52dd96385393c6622a22127d82427ed07f759dd5fadbdc"
+    "path": "docs/eval/2026-12-05-duel-bargain-claim-stands-alone.native-queries.tar.xz",
+    "sha256": "4067a668cffbb0d0ca672edca28ce018d8e12129fb16ed489476f7f74116f7a7"
   },
   "members": [
     "native-queries/0000/result.json",
@@ -24,6 +24,8 @@
     "native-queries/0014/result.json",
     "native-queries/0015/result.json",
     "native-queries/0016/result.json",
-    "native-queries/0017/result.json"
+    "native-queries/0017/result.json",
+    "native-queries/0018/result.json",
+    "native-queries/0019/result.json"
   ]
 }

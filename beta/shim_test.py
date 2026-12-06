@@ -49,9 +49,16 @@ window.releaseRuntime = () => {
   window.holdAll = false;
   window.heldRuntime.splice(0).forEach((deliver) => deliver());
 };
+// What the engine's thread is told of the engine this browser holds, and
+// what it says of its own download when it first answers: all of it arrived
+// by its address, or (`?patched`) it was made from the engine held.
+window.engineFromTold = [];
+window.engineSays = new URL(location.href).searchParams.has("patched")
+  ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
 window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; }
   postMessage(message) {
+    if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
     workerCalls.push(message.path);
     workerBodies.push([message.path, message.body]);
     workerSeeds.push(message.seed);
@@ -101,9 +108,10 @@ window.Worker = class {
       answer = {};
     }
     const bytes = new TextEncoder().encode(JSON.stringify(answer));
-    const deliver = () => setTimeout(() => this.onmessage({
-      data: { id: message.id, ok: true, answer: bytes },
-    }), 0);
+    const deliver = () => setTimeout(() => {
+      if (message.path === "/runtime") this.onmessage({ target: this, data: { loading: window.engineSays } });
+      this.onmessage({ data: { id: message.id, ok: true, answer: bytes } });
+    }, 0);
     if ((message.path === "/runtime" && window.holdRuntime) || window.holdAll) window.heldRuntime.push(deliver);
     else deliver();
   }
@@ -478,6 +486,91 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     dev.evaluate("window.releaseRuntime(), true")
 
 
+#: An engine of an earlier build, by the version in its address.
+OLDER_ENGINE = "5e" * 32
+OLDER_DELTA = f"assets/engine-deltas/{OLDER_ENGINE[:16]}.bin.gz?v=0123456789abcdef"
+
+
+def stage_engine_differences(stage: pathlib.Path) -> None:
+    """The baked harness again, its shim carrying a difference from one older
+    engine, as `engine_delta.mjs` leaves a published lane."""
+    shim = (stage / "shim-baked.js").read_text(encoding="utf-8")
+    placeholder = "const ENGINE_DELTAS = null;"
+    assert shim.count(placeholder) == 1, "shim.js lost the placeholder engine_delta.mjs fills"
+    (stage / "shim-delta.js").write_text(
+        shim.replace(placeholder, f"const ENGINE_DELTAS = {json.dumps({OLDER_ENGINE: OLDER_DELTA})};"),
+        encoding="utf-8")
+    (stage / "delta.html").write_text(
+        HARNESS.replace('<script src="shim.js">', '<script src="shim-delta.js">'), encoding="utf-8")
+
+
+def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
+    """A browser that holds an engine this build has a difference from says
+    so to the engine's thread before anything else, and this build's engine
+    is noted as held only once the whole of it is in the cache."""
+    site = f"http://127.0.0.1:{port}"
+
+    def visit(name: str, seen: str | None, patched: bool) -> None:
+        dev.evaluate(
+            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
+            ".forEach((key) => localStorage.removeItem(key)), true")
+        if seen is not None:
+            dev.evaluate(f"localStorage.setItem('civvis-engine-seen', {json.dumps(seen)}), true")
+        dev.call("Page.navigate", {
+            "url": f"{site}/delta.html?site=1&cold=1&visit={name}{'&patched=1' if patched else ''}"})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate(f"location.href.includes('visit={name}') && !!window.__civvisBeta"):
+                    return
+            except Exception:
+                pass
+            time.sleep(0.1)
+        raise AssertionError(f"the {name} visit never loaded")
+
+    # Held under the other lane's address: one browser visits both.
+    held = f"{site}/test/civvis.wasm?v={OLDER_ENGINE}"
+    visit("delta", held, patched=True)
+    assert dev.evaluate("window.engineFromTold") == [{"held": held, "delta": f"{site}/{OLDER_DELTA}"}], \
+        dev.evaluate("window.engineFromTold")
+    # The world is still drawn from the bank while the engine is made.
+    assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
+    dev.evaluate("window.releaseRuntime(), true")
+    deadline = time.time() + 10
+    while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
+        time.sleep(0.1)
+    assert dev.evaluate("window.__civvisBeta.patched") is True
+    # The whole engine is not in the cache yet, and the note does not say so.
+    assert dev.evaluate("localStorage.getItem('civvis-engine-seen')") == held
+    # It is fetched once the page is idle, and noted when it has arrived.
+    deadline = time.time() + 10
+    ahead = None
+    while time.time() < deadline and not ahead:
+        ahead = dev.evaluate(
+            "(document.querySelector('link[rel=prefetch][as=fetch]') || {}).href || null")
+        time.sleep(0.1)
+    assert ahead and ahead.endswith("/civvis.wasm"), ahead
+    dev.evaluate("document.querySelector('link[rel=prefetch][as=fetch]').onload(), true")
+    assert dev.evaluate("localStorage.getItem('civvis-engine-seen')") == ahead
+
+    # Nothing is said of an engine this build has no difference from, of one
+    # held somewhere else, or when nothing is held at all.
+    for name, seen in (("other", f"{site}/civvis.wasm?v={'77' * 32}"),
+                       ("elsewhere", f"https://elsewhere.example/civvis.wasm?v={OLDER_ENGINE}"),
+                       ("notanengine", f"{site}/shim.js?v={OLDER_ENGINE}"),
+                       ("first", None)):
+        visit(name, seen, patched=False)
+        assert dev.evaluate("window.engineFromTold") == [], (name, dev.evaluate("window.engineFromTold"))
+        dev.evaluate("window.releaseRuntime(), true")
+        deadline = time.time() + 10
+        while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
+            time.sleep(0.1)
+        # An engine that arrived whole is noted at once, and nothing is fetched ahead.
+        assert (dev.evaluate("localStorage.getItem('civvis-engine-seen')") or "").endswith("/civvis.wasm"), name
+        assert dev.evaluate("document.querySelector('link[rel=prefetch][as=fetch]')") is None, name
+    print("a browser holding an older engine says so to the engine's thread; the whole engine is noted once it is in the cache.")
+
+
 def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.Path) -> None:
     """build.json is the one file of the page a browser may never keep, so it
     is a round trip to the network on every visit. An answer made before it
@@ -605,6 +698,7 @@ def main() -> int:
     check_stderr_tail(stage)
     check_opening_settings_match_the_viewer(here)
     stage_a_baked_opening(stage)
+    stage_engine_differences(stage)
 
     port = free_port()
     # One thread a request: a held build.json must not hold everything else.
@@ -897,6 +991,7 @@ def main() -> int:
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
         check_a_first_visit_draws_a_baked_opening(dev, port)
+        check_a_browser_holding_an_older_engine_patches_it(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
         print(

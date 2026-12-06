@@ -145,7 +145,42 @@ fn other_targets_and_the_bargain_genes_are_needed() {
     assert!(bare.duel_peace_bargain_wonders(&g, 0));
     assert!(
         value(&bare, &g, cid, &item) <= -10_000.0,
-        "without cheapest-wonder-first and live-wonder-race there is no bargain"
+        "without live-wonder-race there is no bargain"
+    );
+    assert_eq!(bare.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
+}
+
+/// `cheapest-wonder-first` rides the live controller's randomized trial
+/// bundle; the duel bargain opens without it, in the claim and the scorer
+/// alike (`civvis-t11-20261205T213941Z` dealt it off and never claimed).
+#[test]
+fn the_bargain_opens_without_cheapest_wonder_first() {
+    let (mut g, cid, item) = bargain_board();
+    let mut lone = AdvancedAi::targeting(VictoryTarget::Domination);
+    lone.enable_live_wonder_race();
+    lone.enable_duel_peace_takes_the_bargain_wonders();
+    assert!(!lone.cheapest_wonder_first);
+    assert!(
+        value(&lone, &g, cid, &item) > 0.0,
+        "the scorer agrees with the claim"
+    );
+    assert_eq!(
+        lone.duel_bargain_wonder_item(&g, 0, cid, &plan())
+            .map(|(claimed, _)| claimed),
+        Some(item.clone())
+    );
+    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
+    off.enable_live_wonder_race();
+    assert!(
+        value(&off, &g, cid, &item) <= -10_000.0,
+        "without the gene a Domination seat still refuses it"
+    );
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    lone.claim_duel_bargain_wonder(&mut g, 0, &plan());
+    assert!(
+        matches!(g.cities[&cid].queue.first(), Some(Item::Wonder { wonder, .. }) if wonder == "great_bath"),
+        "the claim starts it: {:?}",
+        g.cities[&cid].queue
     );
 }
 
@@ -265,4 +300,48 @@ fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
         },
     );
     assert_eq!(on.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
+}
+
+/// A Deity rival drags the world era ahead of ours. An ancient wonder two
+/// eras behind stays refused on the mirror's word alone, and opens when the
+/// host's own build menu offers it in this city (`civvis-t11-20261205T134848Z`
+/// t77: the Great Bath in 7 turns in Buda at world era 3).
+#[test]
+fn an_older_wonder_opens_when_the_host_offers_it() {
+    let (mut g, cid, item) = bargain_board();
+    g.world_era = 3;
+    let mut lone = AdvancedAi::targeting(VictoryTarget::Domination);
+    lone.enable_live_wonder_race();
+    lone.enable_duel_peace_takes_the_bargain_wonders();
+    assert_eq!(
+        lone.duel_bargain_wonder_item(&g, 0, cid, &plan()),
+        None,
+        "two eras behind and not offered by the host"
+    );
+    assert!(value(&lone, &g, cid, &item) <= -10_000.0);
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: Some(90.0),
+                turns: Some(3.0),
+            },
+        );
+    assert_eq!(
+        lone.duel_bargain_wonder_item(&g, 0, cid, &plan()),
+        Some((item.clone(), 3.0)),
+        "the host offers it: the host's turns price it"
+    );
+    assert!(
+        value(&lone, &g, cid, &item) > 0.0,
+        "the scorer agrees with the claim"
+    );
+    let mut off = AdvancedAi::targeting(VictoryTarget::Domination);
+    off.enable_live_wonder_race();
+    assert!(
+        value(&off, &g, cid, &item) <= -10_000.0,
+        "without the gene a Domination seat still refuses it"
+    );
 }

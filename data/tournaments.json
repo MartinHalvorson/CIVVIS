@@ -114,7 +114,13 @@
     "of its own in the benchmark's `categories`, naming the Diplomatic and Religious victories off over the benchmark's tags from",
     "civvis-t7-20261127T063345Z. A category is no tournament: its series has no number and the tournaments are numbered without it,",
     "and the Tournaments page draws it under the Official Benchmark, under its own `description`. It sits inside the benchmark's",
-    "definition, not beside it, so a reader that walks the list of definitions (the host's tournament videos) sees no new one."
+    "definition, not beside it, so a reader that walks the list of definitions (the host's tournament videos) sees no new one.",
+    "Operator 2026-12-05: \"games from this tourney should update the respective cateorgy for our elo scoring and win rates\":",
+    "a definition marked `win_rates` (T11) counts in the Firaxis benchmark's tables of win rates on Home and Win Analytics beside the",
+    "benchmark's own games (beta/research_page.py `rated_specs`), each game in the table of its own category as its run summary",
+    "says it (`rate_table`: Diplomatic allowed, Diplomatic off, Diplomatic and Religious off, 2P Pangaea duel). It stays a tournament",
+    "on the Tournaments page, numbered as before. ELO Rankings reads every tournament's games and rates the Firaxis levels in the",
+    "column of the same category (beta/elo_page.py `benchmark_games`)."
   ],
   "descriptions": {
     "1": "Proof of concept, 10 game series",
@@ -425,12 +431,13 @@
     {
       "name": "Level, Victory Type & ELO Benchmarking",
       "description": "Level, Victory Type & ELO Benchmarking (T11)",
-      "idea": "An indefinite benchmark against the Firaxis AI across levels and victory types (operator 2026-12-04: \"80% Lv 8, 10% Lv 7, 10% Lv 6 ... 1/4 all victory types, 1/4 no diplo, 1/4 no diplo or religion, and 1/2 2P Pangaea Domination duels. otherwise 6P continents games\"). The four kinds are dealt at 1:1:1:2, and each kind plays Lv 8, 7 and 6 at 8:1:1. Its games rate the Firaxis levels on the ELO Rankings, each duel as one AI against our seat.",
+      "idea": "An indefinite benchmark against the Firaxis AI across levels and victory types (operator 2026-12-04: \"80% Lv 8, 10% Lv 7, 10% Lv 6 ... 1/4 all victory types, 1/4 no diplo, 1/4 no diplo or religion, and 1/2 2P Pangaea Domination duels. otherwise 6P continents games\"). The four kinds are dealt at 1:1:1:2, and each kind plays Lv 8, 7 and 6 at 8:1:1. Each game counts in its own category: its table of the Firaxis benchmark's win rates on Home and Win Analytics, and its column of the ELO Rankings, where it rates the Firaxis levels, each duel as one AI against our seat.",
       "conditions": "Lv 8 80%, Lv 7 10%, Lv 6 10%; 6P Continents (every victory, no Diplomatic, no Diplomatic or Religious) and 2P Pangaea Duel (Domination) at 1:1:1:2",
       "start": "civvis-t11-",
       "end": "civvis-t12-",
       "prefix": "civvis-t11-",
       "indefinite": true,
+      "win_rates": true,
       "match": {},
       "hyperparameters": {
         "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",

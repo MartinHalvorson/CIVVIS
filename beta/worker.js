@@ -55,10 +55,24 @@ const RETRY_AFTER_MS = [1000, 2000, 4000, 8000, 15000];
 const TOLD_EVERY_MS = 250;
 
 async function download(wasmUrl) {
+  const from = engineFrom;
+  engineFrom = null;
+  if (from) {
+    try {
+      const result = await patched(wasmUrl, from);
+      tell({ attempt: 0, done: true, patched: true });
+      return result;
+    } catch (error) {
+      // Whatever went wrong, the whole engine is asked for, as it always was.
+      tell({ attempt: 0, unpatched: String((error && error.message) || error) });
+    }
+  }
   for (let attempt = 0; ; attempt += 1) {
     try {
       const result = await downloadOnce(wasmUrl, attempt);
-      tell({ attempt, done: true });
+      // `held`: all of it came by its own address, so the browser's cache
+      // has it for the next visit.
+      tell({ attempt, done: true, held: true });
       return result;
     } catch (error) {
       if (!error || !error.retry) {
@@ -99,15 +113,16 @@ async function downloadOnce(wasmUrl, attempt) {
     let response;
     try {
       // A try after the first goes to the network itself: the browser would
-      // otherwise hand it the copy the try before it stopped on.
+      // otherwise hand it the copy the try before it stopped on. `reload`
+      // and not `no-store`: what it brings back replaces that copy, where
+      // `no-store` kept it out of the cache, and the visit after a download
+      // that had to be retried downloaded the whole engine again.
       //
-      // At low priority, as the page's own early request for it is
-      // (beta/publish.sh): the engine is megabytes, and a first visit's
-      // world is drawn from a baked opening while it comes down, so the
-      // little that drawing needs is sent first. This request joins that
-      // one, and at any higher priority would raise it.
+      // At low priority: the engine is megabytes, and a first visit's world
+      // is drawn from a baked opening while it comes down, so the little
+      // that drawing needs is sent first.
       response = await fetch(wasmUrl, {
-        signal: abort.signal, cache: attempt ? "no-store" : "default", priority: "low",
+        signal: abort.signal, cache: attempt ? "reload" : "default", priority: "low",
       });
     } catch (error) {
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
@@ -151,6 +166,143 @@ async function downloadOnce(wasmUrl, attempt) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ------------------------------------------------------- an engine, patched
+//
+// The engine changes with nearly every build and a browser that had one
+// build's downloaded the next build's whole: megabytes for a file that is
+// mostly the one it holds. A build is published with the differences from
+// the engines the site served before it (`beta/engine_delta.mjs`, where the
+// format is set out), about 200-250 KB each. When the page's browser holds
+// one of those engines the page says so before its first request
+// (`engineFrom`: the held engine's address and the difference's), and this
+// build's engine is made here: the old one read out of the browser's cache,
+// the difference fetched and applied, and the result run only if it is this
+// build's engine byte for byte, which its address says (`v`, the SHA-256 of
+// the file, `beta/cache_bust.py`). Anything short of that and the whole
+// engine is downloaded as before.
+let engineFrom = null;
+
+// A stream's bytes, all of them; `heard` is told of each piece as it comes.
+async function gathered(stream, heard) {
+  const parts = [];
+  let size = 0;
+  const reader = stream.getReader();
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    if (heard) heard();
+    parts.push(part.value);
+    size += part.value.byteLength;
+  }
+  const whole = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { whole.set(part, at); at += part.byteLength; }
+  return whole;
+}
+
+// A file's bytes, given up on if it stops arriving.
+async function fetchedWhole(what, url, options) {
+  const abort = new AbortController();
+  let timer = 0;
+  const watch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => abort.abort(), STALL_MS);
+  };
+  watch();
+  try {
+    const response = await fetch(url, { ...options, signal: abort.signal });
+    if (!response.ok) throw new Error(`${what}: ${response.status}`);
+    return await gathered(response.body, watch);
+  } catch (error) {
+    throw new Error(`${what}: ${(error && error.message) || error}`.replace(`${what}: ${what}: `, `${what}: `));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The new engine: `old` with `delta` applied (`beta/engine_delta.mjs`).
+function applyEngineDelta(old, delta) {
+  if (delta[0] !== 67 || delta[1] !== 86 || delta[2] !== 68 || delta[3] !== 49) {
+    throw new Error("not an engine difference");
+  }
+  let at = 4;
+  const header = () => {
+    let value = 0, scale = 1;
+    for (;;) {
+      const byte = delta[at++];
+      value += (byte & 0x7f) * scale;
+      if (byte < 0x80) return value;
+      scale *= 128;
+    }
+  };
+  const newSize = header(), oldSize = header(), steps = header();
+  const ctrlLen = header(), runsLen = header(), dataLen = header(), extraLen = header(), gapsLen = header();
+  let ctrlAt = at, runsAt = ctrlAt + ctrlLen, dataAt = runsAt + runsLen, extraAt = dataAt + dataLen;
+  if (extraAt + extraLen + gapsLen !== delta.length || old.length !== oldSize) {
+    throw new Error("an engine difference for another engine");
+  }
+  const out = new Uint8Array(newSize);
+  let to = 0, from = 0, zeros = 0, changed = 0;
+  for (let step = 0; step < steps; step++) {
+    let extra = 0, length = 0, seek = 0;
+    for (let scale = 1; ; scale *= 128) { const b = delta[ctrlAt++]; extra += (b & 0x7f) * scale; if (b < 0x80) break; }
+    for (let scale = 1; ; scale *= 128) { const b = delta[ctrlAt++]; length += (b & 0x7f) * scale; if (b < 0x80) break; }
+    for (let scale = 1; ; scale *= 128) { const b = delta[ctrlAt++]; seek += (b & 0x7f) * scale; if (b < 0x80) break; }
+    from += seek % 2 ? -((seek + 1) / 2) : seek / 2;
+    if (from < 0 || from + length > oldSize || to + extra + length > newSize) {
+      throw new Error("an engine difference that reads outside its engines");
+    }
+    out.set(delta.subarray(extraAt, extraAt + extra), to);
+    to += extra;
+    extraAt += extra;
+    // The old engine's bytes, and then the few of them that changed.
+    out.set(old.subarray(from, from + length), to);
+    for (let left = length, spot = to; left > 0;) {
+      if (zeros === 0 && changed === 0) {
+        for (let scale = 1; ; scale *= 128) { const b = delta[runsAt++]; zeros += (b & 0x7f) * scale; if (b < 0x80) break; }
+        for (let scale = 1; ; scale *= 128) { const b = delta[runsAt++]; changed += (b & 0x7f) * scale; if (b < 0x80) break; }
+      }
+      if (zeros > 0) {
+        const skip = Math.min(zeros, left);
+        zeros -= skip; spot += skip; left -= skip;
+        continue;
+      }
+      const count = Math.min(changed, left);
+      for (let t = 0; t < count; t++) out[spot + t] += delta[dataAt + t];
+      changed -= count; spot += count; left -= count; dataAt += count;
+    }
+    to += length;
+    from += length;
+  }
+  if (to !== newSize) throw new Error("an engine difference that does not fill its engine");
+  return out;
+}
+
+async function patched(wasmUrl, from) {
+  const wanted = new URL(wasmUrl, self.location.href).searchParams.get("v") || "";
+  if (!/^[0-9a-f]{64}$/.test(wanted) || !self.crypto || !self.crypto.subtle ||
+      typeof DecompressionStream !== "function") {
+    throw new Error("a patched engine could not be checked here");
+  }
+  tell({ attempt: 0, patching: true });
+  const [old, sent] = await Promise.all([
+    // Out of the browser's cache or not at all: the old engine is never
+    // downloaded to make the new one.
+    fetchedWhole("the engine held", from.held, { cache: "only-if-cached", mode: "same-origin" }),
+    // At the priority the whole engine is asked at, for the same reason.
+    fetchedWhole("the engine's difference", from.delta, { priority: "low" }),
+  ]);
+  // A host that served it with `Content-Encoding: gzip` has already decoded it.
+  const delta = sent[0] === 0x1f && sent[1] === 0x8b
+    ? await gathered(new Blob([sent]).stream().pipeThrough(new DecompressionStream("gzip")))
+    : sent;
+  const bytes = applyEngineDelta(old, delta);
+  const digest = new Uint8Array(await self.crypto.subtle.digest("SHA-256", bytes));
+  const version = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (version !== wanted) throw new Error("the patched engine is not this build's");
+  return WebAssembly.instantiate(bytes, {});
 }
 
 // ---------------------------------------------------------------------- forks
@@ -249,6 +401,10 @@ function metered(answer) {
 }
 
 self.onmessage = async (event) => {
+  if (event.data.engineFrom) {
+    engineFrom = event.data.engineFrom;
+    return;
+  }
   const { id, method, path, body, wasmUrl, seed, fork } = event.data;
   try {
     if (fork === "adopt") {

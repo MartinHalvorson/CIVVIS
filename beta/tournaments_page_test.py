@@ -1231,9 +1231,11 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["names"][:2], ["Lv 8 Deity", "dev"])
         self.assertEqual(drawn["names"][-1], "Mods")
         # One table: every row runs from the player through Civilization
-        # VI's two columns and the twelve of CIVVIS self-play.
+        # VI's four columns, a category each (operator 2026-12-05: "games
+        # from this tourney should update the respective cateorgy for our elo
+        # scoring and win rates"), and the twelve of CIVVIS self-play.
         self.assertEqual(drawn["tables"], 1)
-        self.assertEqual(set(drawn["widths"]), {3 + 2 + 12})
+        self.assertEqual(set(drawn["widths"]), {3 + 4 + 12})
         self.assertEqual(self.dev.console, [])
 
     def test_the_elo_table_scrolls_sideways_inside_its_card(self):

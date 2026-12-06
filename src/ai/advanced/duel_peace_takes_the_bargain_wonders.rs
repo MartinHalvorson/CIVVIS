@@ -33,14 +33,16 @@
 //!   on the scorer alone would almost never fire, so the gene is also a claim.
 //!
 //! **What the gene does.** With the seat targeting Domination, exactly one
-//! other living major, no war with it, and `live-wonder-race` and
-//! `cheapest-wonder-first` on:
+//! other living major, no war with it, and `live-wonder-race` on (the
+//! bargain does not need `cheapest-wonder-first`, which the live controller
+//! deals at random as part of a trial bundle):
 //! - **The claim** (`claim_duel_bargain_wonder`, after the Diplomatic-point
 //!   wonder claim in `run_idle_queue_claims`). One city a turn starts the
 //!   wonder it finishes soonest, within [`CHEAPEST_WONDER_TURNS`]. The city
 //!   must hold at least [`CHEAPEST_WONDER_CITY_SHARE`] of the empire's best
 //!   Production and two buildings, the empire three cities. The wonder must
-//!   be no more than two eras behind the world's and done within 0.65 of the
+//!   be no more than two eras behind the world's (or offered in this city by
+//!   the host's own build menu this turn) and done within 0.65 of the
 //!   turns left, and the empire's wonders in flight must stay under one lane
 //!   per six cities. Not on a Recovery plan, and not in a threatened or
 //!   struck city.
@@ -52,8 +54,9 @@
 //!   than walls or a wonder, or a district under half paid. A soldier keeps
 //!   its queue, so the campaign's army is not slowed.
 //! - **The scorer.** The same bargain opens on the wonder arm of the
-//!   routine production scorer (`production_arms.rs`), so a routine choice
-//!   agrees with the claim.
+//!   routine production scorer (`production_arms.rs`), with or without
+//!   `cheapest-wonder-first`, so a routine choice agrees with the claim and
+//!   the governor does not trade the claimed wonder away.
 //!
 //! The ordinary race (a dearer wonder, a weaker city) stays closed, and a war
 //! closes the bargain too, so the campaign keeps its production once the
@@ -102,8 +105,13 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
+        // ⚠ NOT GATED ON `cheapest-wonder-first`. That gene rides the live
+        // controller's randomized "ranked" trial bundle, so it is on in about
+        // half the games; the first duel launched with this gene armed
+        // (`civvis-t11-20261205T213941Z`, Immortal, five cities at peace,
+        // Athens with three wonders at 7-9 turns at turn 66) dealt it off and
+        // the claim never ran. The bargain's guards are this module's own.
         if !self.live_wonder_race
-            || !self.cheapest_wonder_first
             || plan.strategy == GrandStrategy::Recovery
             || !self.duel_peace_bargain_wonders(g, pid)
         {
@@ -161,10 +169,20 @@ impl AdvancedAi {
                             .and_then(|civic| g.rules.civics.get(civic).map(|node| node.era))
                     })
                     .unwrap_or(0);
-                if era + 2 < g.world_era {
+                // An older wonder only when the host offers it in this city
+                // this turn. The two-era floor dates from August, when the
+                // mirror did not know a rival had finished an old wonder and
+                // the host refused 21 of 27 such orders. The host's own build
+                // menu is that knowledge. A Deity rival drags the world era
+                // ahead of ours: `civvis-t11-20261205T134848Z` t77 (world
+                // era 3) offered Buda the Great Bath in 7 turns, and
+                // `061726Z` t84 offered Thebes the Hanging Gardens, Great
+                // Bath and Etemenanki in 7-8, all refused by the floor.
+                let host_turns = g.host_production_turns(cid, &item);
+                if era + 2 < g.world_era && host_turns.is_none() {
                     return None;
                 }
-                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                let turns = host_turns.unwrap_or_else(|| {
                     g.item_remaining_cost_for_city(pid, cid, &item) / production
                 });
                 (turns <= CHEAPEST_WONDER_TURNS
