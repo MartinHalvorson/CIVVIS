@@ -6302,6 +6302,14 @@ pub const GENES: &[Gene] = &[
     // rehearsed pass would not strike takes its best legal shot first, when
     // that is safe. Opt-in; see `advanced/free_shot.rs`.
     Gene { tag: "free-shot-is-taken", field: "free_shot_is_taken", kind: Kind::OptIn, enable: AdvancedAi::enable_free_shot_is_taken, disable: AdvancedAi::disable_free_shot_is_taken },
+    // `first-ship-sails-from-open-water`: live T11/T12 Lv 8 games of
+    // 2026-12-05/06: the Dark Age first-ship claim fired 108 times in 50
+    // games and 30 claims in 13 games went to a city whose only water was a
+    // lake (8 of those games held a city on open water at the time); a lake
+    // hull never leaves and draws Gold for the rest of the game. A city on
+    // open water builds or buys it first; with none in time, as before. See
+    // `advanced/first_ship_sails_from_open_water.rs`.
+    Gene { tag: "first-ship-sails-from-open-water", field: "first_ship_sails_from_open_water", kind: Kind::OptIn, enable: AdvancedAi::enable_first_ship_sails_from_open_water, disable: AdvancedAi::disable_first_ship_sails_from_open_water },
     // ---- append: g-k ------------------------------------------------
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
