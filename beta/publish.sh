@@ -464,7 +464,7 @@ else
   without+=(project-chronology)
 fi
 # Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
-# copy of Civilization VI, set up step by step for Windows, Mac and Linux
+# copy of Civilization VI, set up step by step for Mac and Windows
 # (operator 2026-12-03: "the online page should have instruction on how to
 # help setup visually ... this will be our canonical setup instructions.
 # github readme should reference the website version for setup"). Every
