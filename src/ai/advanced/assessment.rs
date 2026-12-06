@@ -688,6 +688,18 @@ impl AdvancedAi {
                     active_victory_target,
                     *counter,
                 )
+                // `science-lane-outlasts-the-futile-counter`: a Science lane
+                // is not turned to a Conquest counter its army lacks the
+                // edge to declare. False with the gene off. See
+                // `advanced/science_lane_outlasts_the_futile_counter.rs`.
+                && !self.science_lane_outlasts_the_futile_counter_for(
+                    g,
+                    pid,
+                    active_victory_target,
+                    *rival,
+                    *counter,
+                    &rival_culture_pressures,
+                )
         }) {
             // `denial-outranks-expansion`: the same answer the branch below
             // gives, reached before the lane can say "keep expanding". A

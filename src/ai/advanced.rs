@@ -11285,6 +11285,11 @@ pub struct AdvancedAi {
     /// Artifact) instead of letting the host claim them. See
     /// `advanced/stranded_scientist_passes_the_claim.rs`.
     stranded_scientist_passes_the_claim: bool,
+    /// Opt-in gene `science-lane-outlasts-the-futile-counter`: a Science
+    /// seat keeps its lane rather than turn the whole plan to a Conquest
+    /// counter its army lacks the edge to declare. See
+    /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
+    science_lane_outlasts_the_futile_counter: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13220,6 +13225,9 @@ mod science_endgame;
 mod science_foundation_research;
 /// `science-gold-buys-the-library`: see `advanced/science_gold_buys_the_library.rs`.
 mod science_gold_buys_the_library;
+/// `science-lane-outlasts-the-futile-counter`: see
+/// `advanced/science_lane_outlasts_the_futile_counter.rs`.
+mod science_lane_outlasts_the_futile_counter;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;
