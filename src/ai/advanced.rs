@@ -11246,6 +11246,10 @@ pub struct AdvancedAi {
     /// stays and the others step off; see
     /// `advanced/stacked_great_people_step_apart.rs`.
     stacked_great_people_step_apart: bool,
+    /// `statue-claim-outlasts-the-army-hold`: under the outgrown-army hold the
+    /// Statue's Harbor and wonder claims still run. See
+    /// `advanced/statue_claim_outlasts_the_army_hold.rs`. Opt-in.
+    statue_claim_outlasts_the_army_hold: bool,
     /// `statue-road-takes-celestial-navigation`: with the Diplomatic victory
     /// on, a coastal seat that will reach for the Statue of Liberty takes
     /// Celestial Navigation by turn 60 Online. See
@@ -13249,6 +13253,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-claim-outlasts-the-army-hold`: see
+/// `advanced/statue_claim_outlasts_the_army_hold.rs`.
+mod statue_claim_outlasts_the_army_hold;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;

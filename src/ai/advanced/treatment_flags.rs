@@ -1004,6 +1004,9 @@ impl AdvancedAi {
         /// `statue-road-takes-celestial-navigation`: see
         /// `advanced/statue_road_takes_celestial_navigation.rs`.
         statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
+        /// `statue-claim-outlasts-the-army-hold`: see
+        /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
+        statue_claim_outlasts_the_army_hold => enable_statue_claim_outlasts_the_army_hold, disable_statue_claim_outlasts_the_army_hold;
         /// Opt-in gene `stranded-scientist-passes-the-claim`; see
         /// `advanced/stranded_scientist_passes_the_claim.rs`.
         stranded_scientist_passes_the_claim => enable_stranded_scientist_passes_the_claim, disable_stranded_scientist_passes_the_claim;

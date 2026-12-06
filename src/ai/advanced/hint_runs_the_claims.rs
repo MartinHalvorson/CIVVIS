@@ -316,17 +316,22 @@ impl AdvancedAi {
         if growth_claims {
             self.claim_culture_slots(g, pid, plan);
         }
+        // `statue-claim-outlasts-the-army-hold`: under the outgrown-army
+        // hold the two Statue claims below still run. Exactly `!war_holds`
+        // while the gene is off. See
+        // `advanced/statue_claim_outlasts_the_army_hold.rs`.
+        let statue_claims = self.statue_claims_run(war_holds, outgrown);
         // `diplo-seat-statue-harbor`: the Statue of Liberty's Harbor on a
         // Diplomacy seat. Exact no-op while the gene is off. See
         // `advanced/diplo_statue_harbor.rs`.
-        if !war_holds {
+        if statue_claims {
             self.claim_statue_harbor(g, pid, plan);
         }
         // `diplo-seat-wonder-claim`: one Diplomatic-point wonder in the
         // strongest city of a Diplomatic seat, after the Culture claims
         // and ahead of the Prophet race and the routine claims. Exact
         // no-op while the gene is off. See `advanced/diplo_wonder_claim.rs`.
-        if !war_holds {
+        if statue_claims {
             self.claim_diplo_wonder(g, pid, plan);
         }
         // `diplo-seat-claims-the-competition`: one scored competition's
