@@ -8463,9 +8463,21 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // media rule may set either track list or either enclosing track.
     assert!(EMBEDDED_INDEX.contains("--hud-ident-min: 30px; --hud-ident-num-min: 60px;"));
     assert!(
-        EMBEDDED_INDEX.contains("--hud-odds-min: 27px; --hud-odds-trend-min: 13px;"),
-        "the three odds columns stand on floors of their own"
+        EMBEDDED_INDEX.contains("--hud-odds-min: 36px; --hud-odds-trend-min: 22px;"),
+        "the three odds columns stand on floors of their own, wide enough \
+             for a leader's tile to clear its figure"
     );
+    // A leader's tile is the size of its cell, Elo to Now as in the value
+    // columns, and the figure keeps an inset inside it (operator,
+    // 2026-12-06: "the boxes are too small").
+    assert!(EMBEDDED_INDEX.contains(
+        "#playerhud .diplomacy-identity:is([data-hud-col=\"elo\"], [data-hud-col=\"elo_delta\"],"
+    ));
+    assert!(EMBEDDED_INDEX.contains(
+        "justify-content: flex-end; text-align: right; font-variant-numeric: tabular-nums;\n    padding-inline: 5px;"
+    ));
+    assert!(EMBEDDED_INDEX
+        .contains("margin: 0; padding: 0 3px; border: 0; border-radius: 0; box-shadow: none;"));
     // A clipped name still reads; a clipped "science-4418" reads as -44.
     assert_eq!(
         EMBEDDED_INDEX.matches("--hud-closest-min:").count(),

@@ -27,8 +27,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
-  brotliCopy, brotliName, difference, firstTurns, modeOpening, modeRequests, patchReader, recording,
-  writeBrotliCopies,
+  brotliCopy, brotliName, difference, firstTurns, modeOpening, modeRequests, modesWithEyes, modeTurns,
+  patchReader, recording, writeBrotliCopies,
 } from "./bake_openings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -183,23 +183,34 @@ assert.equal(JSON.parse(requests.fronts).victory_conditions.domination, true);
 assert.deepEqual(modeRequests("const OPENING_BANK = null;\n"), {});
 assert.deepEqual(modeRequests(shimSource.replace("// <mode-worlds>", "//")), {});
 
-// A stand-in engine with a world of its own once it is asked for one.
-// `refuses` answers the request with an error; `fickle` opens another world
-// when the page's reads come in the order of a page that does not wait.
-function pageEngine({ refuses = false, fickle = false } = {}) {
+// A stand-in engine with a world of its own once it is asked for one: a
+// city-state in its first seat and two civilizations after it, seen from
+// above until it is told whose eyes. `refuses` answers the request with an
+// error; `fickle` opens another world when the page's reads come in the
+// order of a page that does not wait; `minors` is a world of city-states
+// alone, `blind` an engine that shows no world through a seat's eyes, and
+// `above` one that says it does and goes on showing the world from above.
+function pageEngine({ refuses = false, fickle = false, minors = false, blind = false, above = false } = {}) {
   let made = null;
   let ranEarly = false;
+  let eyes;
   const asked = [];
   const ask = (method, target, body, seed) => {
     asked.push(`${method} ${target}`);
     if (target === "/new") {
       made = JSON.parse(body);
-      return Buffer.from(text(refuses ? { error: "no such map" } : { seed, turn: 1 }));
+      return Buffer.from(text(refuses ? { error: "no such map" } : { seed, turn: 1, players: [
+        { id: 0, is_minor: true }, { id: 3, is_minor: minors }, { id: 5, is_minor: minors }] }));
+    }
+    if (target === "/view") {
+      if (blind) return Buffer.from(text({ seed, turn: 1, error: "no such player" }));
+      if (!above) eyes = JSON.parse(body).player;
+      return Buffer.from(text({ seed, turn: 1, view_player: eyes }));
     }
     if (target === "/runtime" && made) ranEarly = true;
     if (target.startsWith("/state")) {
       return Buffer.from(text({ seed, turn: 1, spectate: made ? made.spectate : true, map: made && made.map_topology,
-        fickle: fickle && !ranEarly ? "another world" : undefined }));
+        view_player: eyes, fickle: fickle && !ranEarly ? "another world" : undefined }));
     }
     if (target === "/rules") return Buffer.from(text({ rules: made && made.map_topology }));
     if (target === "/gene-program") return Buffer.from(text({ genes: true }));
@@ -220,6 +231,47 @@ assert.throws(() => modeOpening(pageEngine({ refuses: true }).ask, pageEngine().
   /did not make the world/);
 assert.throws(() => modeOpening(pageEngine({ fickle: true }).ask, pageEngine({ fickle: true }).ask, 91, requests.play, hold),
   /the same way twice/);
+// A page that watches from above, or plays, is told nothing of eyes.
+assert.ok(!first.asked.includes("POST /view") && !second.asked.includes("POST /view"));
+assert.equal(world.view, undefined);
+
+// The pages that watch their world as its first civilization sees it: Three
+// Fronts, and no page of a shim that does not say.
+assert.deepEqual(modesWithEyes(shimSource), ["fronts"]);
+assert.deepEqual(modesWithEyes("const OPENING_BANK = null;\n"), []);
+assert.deepEqual(modesWithEyes(shimSource.replace("function modeEyes(mode)", "function modeEyesOnce(mode)")), []);
+// Such a page's world is baked as that civilization sees it: both engines
+// are told whose eyes straight after the request that makes the world, and
+// it is the first seat that is a civilization's.
+const seeing = pageEngine();
+const seeingAgain = pageEngine();
+const seen = modeOpening(seeing.ask, seeingAgain.ask, 92, requests.fronts, hold, true);
+assert.equal(seen.view, 3);
+assert.equal(JSON.parse(seen.state.toString("utf8")).view_player, 3);
+assert.deepEqual(seeing.asked.slice(0, 2), ["POST /new", "POST /view"]);
+assert.deepEqual(seeingAgain.asked.slice(0, 2), ["POST /new", "POST /view"]);
+assert.throws(() => modeOpening(pageEngine({ minors: true }).ask, pageEngine().ask, 92, requests.fronts, hold, true),
+  /no civilization to watch through/);
+assert.throws(() => modeOpening(pageEngine({ blind: true }).ask, pageEngine().ask, 92, requests.fronts, hold, true),
+  /through a civilization's eyes/);
+assert.throws(() => modeOpening(pageEngine({ above: true }).ask, pageEngine({ above: true }).ask, 92, requests.fronts, hold, true),
+  /not seen through its first civilization's eyes/);
+// And its first turns are recorded from the two engines that opened it, as
+// the stock world's are: one asked as the watching loop asks, the other
+// among the page's other requests, and nothing written unless they agree.
+const watching = standIn(81);
+const watchingAgain = standIn(81);
+const watchedTurns = modeTurns(
+  watching.ask, watchingAgain.ask, 81, { state: Buffer.from(text(watching.opening())) }, 5, patchedFrame);
+const watchedFile = JSON.parse(zlib.gunzipSync(watchedTurns).toString("utf8"));
+assert.deepEqual(watchedFile.frames.map(({ have }) => have), ["81:1:0:0", "81:2:0:1", "81:3:0:2", "81:4:0:3", "81:5:0:4"]);
+const moody = standIn(82, true);
+assert.throws(() => modeTurns(
+  moody.ask, standIn(82, true).ask, 82, { state: Buffer.from(text(moody.opening())) }, 5, patchedFrame),
+  /did not play the same first turns twice/);
+// A world that waits for its player has none.
+assert.equal(modeTurns(standIn(83).ask, standIn(83).ask, 83,
+  { state: Buffer.from(text({ ...standIn(83).opening(), spectate: false })) }, 5, patchedFrame), null);
 
 // ------------------------------------------------------- the brotli copies
 

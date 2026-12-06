@@ -4341,12 +4341,16 @@
        floor before layout when either live value needs more. A label that gives
        up width ellipsizes and keeps its tooltip, where a figure that gives up
        width becomes a smaller number that is simply wrong. The odds columns
-       stand on floors of their own: 27px keeps a three-digit percentage and
-       the START and NOW heads whole at the fitter's floor, and the narrow
-       trend column needs only its arrow. Each breakpoint below moves the
-       label floor only. */
+       stand on floors of their own: 36px, the value columns' own, holds a
+       three-digit percentage at the fitter's 13px ceiling inside the 5px
+       inset a leader's tile needs, and the START and NOW heads whole; the
+       trend column's 22px holds its arrow in that inset. (They stood on 27px
+       and 13px, where a leader's ring hugged its digits and START read
+       "STAR": operator, 2026-12-06, "stuff like elo, start, now, delta, etc
+       the boxes are too small".) Each breakpoint below moves the label
+       floor only. */
     --hud-ident-min: 30px; --hud-ident-num-min: 60px;
-    --hud-odds-min: 27px; --hud-odds-trend-min: 13px;
+    --hud-odds-min: 36px; --hud-odds-trend-min: 22px;
     /* A player's name stands on the label floor, and its rating on one of
        its own. At a table of rated agents syncRatedPlayerFloors() raises
        both to what the widest handle and rating need to be shown whole. */
@@ -4881,6 +4885,19 @@
   }
   #playerhud .diplomacy-elo, #playerhud .diplomacy-elo-delta, #playerhud .diplomacy-expected {
     justify-content: flex-end; text-align: right; font-variant-numeric: tabular-nums;
+    padding-inline: 5px;
+  }
+  /* The figure columns from Elo to Now stand the whole height of their row,
+     as the value columns past them do, so the highest figure's tile (below)
+     is a tile the size of the cell, the same as PROD's or SCORE's, and not a
+     ring drawn tight round the digits (operator, 2026-12-06: "please fix some
+     of the boxes in the player hud. stuff like elo, start, now, delta, etc
+     the boxes are too small"). The 5px inset above is the room the figure
+     keeps inside it; the Elo floors count it (widestPlayerHudText reads the
+     field's padding) and the odds floors were sized for it. */
+  #playerhud .diplomacy-identity:is([data-hud-col="elo"], [data-hud-col="elo_delta"],
+      [data-hud-col="win_start"], [data-hud-col="win_delta"], [data-hud-col="win"]) {
+    align-self: stretch;
   }
   #playerhud .diplomacy-odds-trend { justify-content: center; text-align: center; }
   #playerhud .diplomacy-age .civ-age { display: block; color: #c7d3ce; font-weight: 850; }
@@ -4907,10 +4924,15 @@
      is its own button now — the whole cell still answers with the Watch-as
      action the old full-width stats button carried — so the app's raised
      button chrome is stripped back to a bare cell here. */
+  /* The 3px inset is the room a figure keeps inside its cell, so a leader's
+     tile never closes on its digits: the type fitter measures the figure
+     against the cell less this padding (parentWidth), and a four-digit MIL
+     or SCORE gives up a little size rather than touching the ring (operator,
+     2026-12-06: "the boxes are too small"). */
   #playerhud .ribbon-stat {
     position: relative; align-self: stretch;
     min-width: 0; min-height: 0; display: grid; place-content: center;
-    margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none;
+    margin: 0; padding: 0 3px; border: 0; border-radius: 0; box-shadow: none;
     color: inherit; background: none; font: inherit; text-align: center;
     cursor: pointer; transform: none; transition: background .12s ease;
   }
