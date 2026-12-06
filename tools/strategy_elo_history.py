@@ -62,7 +62,7 @@ NO_DIPLO_HISTORY = pathlib.Path("data/strategy_elo_no_diplo_history.json")
 #: The named setups (`strategy_elo --setup`, its `SETUPS`), in the order
 #: Tournaments lists their columns.
 SETUPS = [
-    "continents6_no_diplo", "continents6", "continents6_science", "continents6_culture",
+    "continents6_no_diplo", "continents6_no_diplo_religion", "continents6", "continents6_science", "continents6_culture",
     "continents6_religion", "continents6_diplomacy", "continents6_domination", "continents6_score",
     "pangaea2_no_religion", "pangaea2",
 ]
