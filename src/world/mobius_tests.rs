@@ -100,7 +100,11 @@ fn east_of_the_last_column_is_the_first_column_upside_down() {
                 "column {cols} from {start:?}"
             );
             at = next;
-            assert_eq!(at == start, cols == 2 * width, "column {cols} from {start:?}");
+            assert_eq!(
+                at == start,
+                cols == 2 * width,
+                "column {cols} from {start:?}"
+            );
         }
     }
 }
