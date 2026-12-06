@@ -1,0 +1,36 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "praetorium-holds-until-loyal",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (1c4443eb9a), run on 25 boards from 14 live Lv 8 (Deity) T11/T12 games of 2026-12-05/06. Eighteen are every board in those runs on which our policy deck took Praetorium out while a city of ours with an established Governor stood at or below 75 Loyalty, each at the state frame the drop was decided on (the last frame showing the card before the first without it). Seven are controls: five drops with every governed city Loyal (085649Z t133, 115419Z t151, 183140Z t165, 193848Z t153 and t169), a board on which the existing trigger already needs the card (035623Z t125) and a board without the card (073307Z t66). Each board is the run's events.jsonl cut after that state row and replayed with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with praetorium-holds-until-loyal. 25 of 25 boards complete in both arms. On 17 of the 18 drop boards the off arm leaves Praetorium out, as the live game did, and the on arm keeps it and journals the city ('Praetorium stays for X'): Antioch t113 (41.6 Loyalty, +1.7 a turn with the card) and t117 (36.7), Nioro 095054Z t117 (34.6), Frankfurt 115419Z t97 (37.9), Magdeburg t174 (73.9), Mekele 183140Z t111 (13.5), Heidelberg 184514Z t128, t130 and t132 (59.4, 53.6, 49.0), Barqah 211100Z t123 (50.7), Shenyang 015426Z t86 (38.6), Yiyang t191 (73.9), Ratumacos 035623Z t134 (21.5), Velitrae t12 054039Z t203 (69.6), Beja t12 062517Z t120 and t125 (62.7, 56.9) and Mycenae 074430Z t177 (72.4). The card keeps the seat the off arm gives Merchant Confederation on 13, Machiavellianism on 2, Cryptography on 1 and Rationalism on 1 (Heidelberg t128). On 051152Z t111 (frame 1) neither arm changes the deck, so the replay does not reproduce that live drop. All seven controls are unchanged.",
+  "archive": {
+    "path": "docs/eval/2026-12-06-praetorium-holds-until-loyal.native-queries.tar.xz",
+    "sha256": "0d24a267860d0804121c3ba8cf8c1137204b55567a44a3b9afe02890748eb8f0"
+  },
+  "members": [
+    "native-queries/0000/result.json",
+    "native-queries/0001/result.json",
+    "native-queries/0002/result.json",
+    "native-queries/0003/result.json",
+    "native-queries/0004/result.json",
+    "native-queries/0005/result.json",
+    "native-queries/0006/result.json",
+    "native-queries/0007/result.json",
+    "native-queries/0008/result.json",
+    "native-queries/0009/result.json",
+    "native-queries/0010/result.json",
+    "native-queries/0011/result.json",
+    "native-queries/0012/result.json",
+    "native-queries/0013/result.json",
+    "native-queries/0014/result.json",
+    "native-queries/0015/result.json",
+    "native-queries/0016/result.json",
+    "native-queries/0017/result.json",
+    "native-queries/0018/result.json",
+    "native-queries/0019/result.json",
+    "native-queries/0020/result.json",
+    "native-queries/0021/result.json",
+    "native-queries/0022/result.json",
+    "native-queries/0023/result.json",
+    "native-queries/0024/result.json"
+  ]
+}
