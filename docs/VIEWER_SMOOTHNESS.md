@@ -354,3 +354,63 @@ in the tree; the method:
   a time (a top-level `function` of the page can be replaced from the
   console), and alternate the arms. Starting PowerShell to read memory takes
   a core for seconds here; keep it out of a timed stretch.
+
+## The right half of the planet flashed (2026-12-06)
+
+Operator, 2026-12-06, on the same 4 GB Snapdragon laptop (Adreno graphics
+through ANGLE on Direct3D 11, Edge): "investigate and fix the flashing issue
+on civvis.ai on this machine. right half the planet flashes."
+
+**What it was.** The whole-globe WebGL painter (`drawPlanetGpuMap`) clears
+the canvas, draws the ocean's disc, then draws every cell of the ground at
+one depth for the whole cell, how far the cell faces the viewer, and lets
+the depth test settle the pixel by which neighbouring cells overlap. The
+ocean was drawn with the test off, which writes nothing, so the ground was
+tested against the cleared depth buffer alone. That graphics processor keeps
+a coarse copy of the depth buffer and rejects blocks of pixels against it
+before shading them, and the clear did not always reach the copy: a frame
+was then tested, eight pixels square at a time, against the frame before
+it. On a globe turning west to east every cell of the right half faces the
+viewer less than it did a frame ago, so its depth is the greater and it
+lost, and the ocean showed through the ground in blocks. The left half's
+cells are turning towards the viewer and passed, which is why it was the
+right half and never the left. A frame of it lasted one frame.
+
+**How it was found.** A screenshot of the page showed it and scored badly:
+the units, labels and the game itself change every frame too. So the ink
+canvas was put out of sight, one frame was drawn without the ground (the
+backdrop alone), and each of a burst of captured frames was compared with
+that picture: a sound frame shows none of the backdrop in the right half of
+the disc and a torn one shows it in a tenth to a fifth of it.
+
+| | frames torn |
+|---|---|
+| the build of 2026-12-05 (`1d942ef`), in play | 12 of 210 |
+| the same, the ocean's pass made to write its depth from the console | 0 of 210 |
+| the build of 2026-12-06 (`2ee164a`, a lean page), in play | 24 of 140 |
+| the same with the painter as it is now | 0 of 140 |
+
+Every torn frame was torn in the right half; the left half's share of
+backdrop moved by a point or two at most. With the ground's test passing
+always there were none either. Reading the canvas back with `readPixels`
+after each frame was tried first and misled: a strip through the middle
+counted ocean tiles of the backdrop's own colour, turning or not.
+
+**What changed.** The ocean's pass is drawn with the depth test on and
+passing always, so it writes its own far depth (0.999, behind every cell,
+whose depth is at most 0.03) over the square the globe stands in, and the
+ground is tested against what its own frame wrote. The ocean's shader no
+longer discards outside the disc: there it is the black the canvas was
+cleared to, and the ground's edge, bled a pixel past the limb, has a floor
+under it too. A sound frame is pixel for pixel what it was.
+`beta/globe_depth_test.py` holds the order of the painter's commands and
+the depths its shaders write.
+
+**Not measured.** The narrow surface painter (`drawPlanetGpuSurface`: a
+hundred-seat world, and any world under `?map=canvas`) has the same shape, a
+clear and then a tested draw, and no ocean's pass to stand on. The Canvas
+painter takes most of its frames in play, so this comparison does not score
+it, and no world of that size was run here.
+
+The capture is `flash.py --ocean` beside the rest of the rig
+(`~/tools/civvis-web-perf` on the laptop).

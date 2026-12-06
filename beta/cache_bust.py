@@ -140,6 +140,17 @@ def version_lane(lane: pathlib.Path) -> None:
         f'src="shim.js?v={shim_version}"',
         "shim script in index.html",
     )
+    # publish.sh names the shim in a preload link too, so that a server
+    # sending the page's preloads ahead of the page sends the shim first
+    # ("The shim is named to the server as well"). The link and the tag are
+    # one address, or a browser fetches the shim twice.
+    if 'href="shim.js"' in page:
+        page = replace_once(
+            page,
+            'href="shim.js"',
+            f'href="shim.js?v={shim_version}"',
+            "shim preload in index.html",
+        )
     page_path.write_text(page, encoding="utf-8")
 
     # The viewer's scripts carry the atlas references now. Version them inside
