@@ -7484,6 +7484,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             state["score"] = event.get("score", state["score"])
             if event.get("turn") == OPENING_TEMPO_TURN:
                 state["cities_at_60"] = event.get("cities")
+            rival_ai_reading(state.setdefault("rival_ai", {}), event)
         if is_terminal_result(event):
             state["outcome"] = event
             terminal = True
@@ -7729,6 +7730,65 @@ def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
     return drift
 
 
+#: Real Strategy re-chooses a major's strategy once it has held it
+#: RST_STRATEGY_NUM_TURNS_MUST_BE_ACTIVE (5) speed-scaled turns, on every turn
+#: after that, so on any speed up to Marathon (x3) a working script refreshes
+#: every major well inside this many turns. Older than this, it has stopped.
+RIVAL_AI_STALE_TURNS = 30
+
+
+def rival_ai_reading(record: dict, event: dict) -> None:
+    """Fold a `turn` record's `rival_ai` (CivvisRivalAi) into `record`.
+
+    Operator 2026-12-06: "please get real strategy working correctly so we can
+    playtest this." Per major: every change of chosen strategy as
+    `[turn, strategy]`, and the turn of its last refresh.
+    """
+    reading, turn = event.get("rival_ai"), event.get("turn")
+    if not isinstance(reading, dict) or not isinstance(turn, int) or isinstance(turn, bool):
+        return
+    players = record.setdefault("players", {})
+    for player, row in reading.items():
+        if not isinstance(row, dict):
+            continue
+        mine = players.setdefault(str(player), {"strategies": []})
+        strategy = row.get("strategy")
+        if isinstance(strategy, str) and (not mine["strategies"]
+                                          or mine["strategies"][-1][1] != strategy):
+            mine["strategies"].append([turn, strategy])
+        refreshed = row.get("refreshed")
+        if isinstance(refreshed, int) and not isinstance(refreshed, bool):
+            mine["refreshed"] = refreshed
+    record["readings"] = record.get("readings", 0) + 1
+    record["turn"] = turn
+    if isinstance(event.get("local_player"), int):
+        record["seat"] = event["local_player"]
+
+
+def rival_ai_summary(record: dict | None) -> dict | None:
+    """The run summary's `rival_ai`: None in a game that never reported one.
+
+    `thinking` is False when a rival major (our own seat aside) has no chosen
+    strategy or one older than RIVAL_AI_STALE_TURNS at the last reading:
+    the mod loaded but its script is not choosing.
+    """
+    if not record or not record.get("readings"):
+        return None
+    turn, seat = record.get("turn"), record.get("seat")
+    players = record.get("players") or {}
+    stale = []
+    for player, row in sorted(players.items()):
+        if seat is not None and player == str(seat):
+            continue
+        refreshed = row.get("refreshed")
+        chosen = [s for _, s in row.get("strategies") or [] if s != "NONE"]
+        if (not chosen or not isinstance(refreshed, int) or refreshed < 0
+                or turn - refreshed > RIVAL_AI_STALE_TURNS):
+            stale.append(player)
+    return {"readings": record["readings"], "turn": turn, "seat": seat,
+            "players": players, "stale": stale, "thinking": not stale}
+
+
 def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
     """How the rival AI mods the game says are active differ from `--rival-mods`.
 
@@ -7969,6 +8029,8 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         # The rivals' AI mods asked for, and the ones the game said were active.
         "rival_mods": config.get("RivalMods") or [],
         "rival_mods_active": state.get("rival_mods"),
+        # What the rival AI mod chose for each major (`rival_ai_summary`).
+        "rival_ai": rival_ai_summary(state.get("rival_ai")),
         "outcome": outcome,
         "operator_retire": (state.get("operator_retired")
                              or state.get("operator_retire_event")),
@@ -8687,6 +8749,7 @@ def _play(args: argparse.Namespace) -> int:
             state["turn"] = event.get("turn", -1)
             state["score"] = event.get("score", -1)
             state["last_progress"] = time.monotonic()
+            rival_ai_reading(state.setdefault("rival_ai", {}), event)
             # Sampled at the turn itself, not derived from the founding list:
             # a city can be LOST before turn 60 and the count is what the
             # empire actually held.
@@ -8700,6 +8763,10 @@ def _play(args: argparse.Namespace) -> int:
                       f"blocker={event.get('blocker')} "
                       f"ticks={event.get('ticks_taken')}/{event.get('ticks_seen')} "
                       f"| {summary}")
+                if isinstance(event.get("rival_ai"), dict):
+                    print(f"[turn {state['turn']:>4}] rival AI: " + " ".join(
+                        f"{player}={(row or {}).get('strategy')}@{(row or {}).get('refreshed')}"
+                        for player, row in sorted(event["rival_ai"].items())))
         elif kind == "blocked":
             print(f"[turn {event.get('turn')}] blocked on {event.get('blocker')} "
                   f"({event.get('attempts')} attempts)")
@@ -9525,6 +9592,9 @@ def _play(args: argparse.Namespace) -> int:
         # The rival AI mods the game itself said were active (`rival_mods_drift`
         # read them off the seat); None when the seat did not report them.
         "rival_mods_active": state.get("rival_mods"),
+        # Whether that mod was choosing strategies, read from inside the game
+        # (`rival_ai_summary`); None in a game whose turns never reported one.
+        "rival_ai": rival_ai_summary(state.get("rival_ai")),
         "outcome": outcome or None,
         "game_stopped": game_stopped,
         # This is a native in-game acknowledgement, not an inferred loss:
