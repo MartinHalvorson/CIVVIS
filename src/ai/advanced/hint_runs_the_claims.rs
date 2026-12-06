@@ -421,6 +421,8 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: no-op with the gene off.
         self.claim_capital_archers_before_the_surprise(g, pid);
         self.claim_frontier_walls_before_the_surprise(g, pid);
+        // `border-cities-wall-against-the-stronger`: no-op with the gene off.
+        self.claim_border_cities_wall_against_the_stronger(g, pid);
         // `walls-for-the-war-front`: no-op with the gene off.
         self.claim_walls_for_the_war_front(g, pid);
         // `war-front-walls-climb-the-tiers`: no-op with the gene off.

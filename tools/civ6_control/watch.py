@@ -19,6 +19,8 @@ from collections import Counter
 from datetime import datetime, timezone
 import json
 import os
+import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -62,11 +64,32 @@ def receipt_stamp(now: datetime | None = None) -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-class LogTail:
-    """Yields decoded CIVVISJSON events from Automation.log as they appear."""
+#: A run tag the mod writes into its records character for character.
+_VERBATIM_TAG = re.compile(r"[A-Za-z0-9_.-]+")
 
-    def __init__(self, path: Path | None = None):
+
+def run_needle(tag: str | None) -> str | None:
+    """Text every record of run `tag` holds, or None when no such text is sure.
+
+    Every CIVVISJSON writer in the mod puts the tag in a JSON string: the agent's
+    and setup's encoders escape only backslash, quote and control characters,
+    and the heartbeat and map view format it in with `%s`. A tag of letters,
+    digits, `_`, `.` and `-` therefore always appears as `"tag"`, quotes and all,
+    so a seat's tag does not match its game's (`hotseat-X` against
+    `hotseat-X-p2`)."""
+    if not tag or not _VERBATIM_TAG.fullmatch(tag):
+        return None
+    return f'"{tag}"'
+
+
+class LogTail:
+    """Yields decoded CIVVISJSON events from Automation.log as they appear.
+
+    `needle`: lines without it are not decoded (see `EventLogBridge`)."""
+
+    def __init__(self, path: Path | None = None, *, needle: str | None = None):
         self.path = path or (env.logs_dir() / "Automation.log")
+        self.needle = needle
         self.offset = 0
         self.partial = ""
         # The unterminated tail already relayed whole, so the newline that
@@ -99,9 +122,16 @@ class LogTail:
         return event if isinstance(event, dict) else None
 
     def poll(self) -> list[dict]:
-        if not self.path.is_file():
+        # One stat answers "is it a file" and "how big": the relay polls this
+        # every 10-20 ms per bridge, six bridges in a hotseat game, and on
+        # Windows each stat opens the file. Two of them were half its idle cost.
+        try:
+            status = self.path.stat()
+        except OSError:
             return []
-        size = self.path.stat().st_size
+        if not stat.S_ISREG(status.st_mode):
+            return []
+        size = status.st_size
         if size < self.offset:
             # The game restarted and truncated the log. Anything before this is
             # a previous run's; start again rather than read from a stale
@@ -124,7 +154,7 @@ class LogTail:
                 held, self.delivered = self.delivered, None
                 if line == held:
                     continue  # relayed whole while it waited for this newline
-            event = self._decode(line)
+            event = self._read(line)
             if event is not None and self._ours(event):
                 events.append(event)
         # ★ A COMPLETE RECORD LEFT WITHOUT ITS NEWLINE IS RELAYED NOW.
@@ -143,12 +173,17 @@ class LogTail:
         # behind it: see `CivvisExportClock.report` in CivvisControlAgent.lua.
         if self.partial and self.partial != self.delivered \
                 and self.partial.rstrip().endswith("}"):
-            event = self._decode(self.partial)
+            event = self._read(self.partial)
             if event is not None:
                 if self._ours(event):
                     events.append(event)
                 self.delivered = self.partial
         return events
+
+    def _read(self, line: str) -> dict | None:
+        if self.needle is not None and self.needle not in line:
+            return None
+        return self._decode(line)
 
     def _ours(self, event: dict) -> bool:
         return self.run is None or event.get("run") in (None, self.run)
@@ -173,10 +208,23 @@ class EventLogBridge:
         self.run_dir = Path(run_dir)
         self.tag = tag or self.run_dir.name
         self.events_path = self.run_dir / "events.jsonl"
-        self.tail = LogTail(log_path)
+        # ★ EACH BRIDGE DECODES ONLY ITS OWN RUN'S LINES. A hotseat game relays
+        # one Automation.log through six bridges (the game's and five seats'),
+        # and each decoded every record in it -- boards of 76 KB on average --
+        # to keep the sixth it wanted. Six bridges spent 5.7 s of CPU on 20 MB
+        # of a five-seat log, about 90 s over a 300 MB, 200-turn game (Snapdragon
+        # X, native Python, 2026-12-05). A line without the quoted tag cannot be
+        # this run's record (`run_needle`) and is passed over undecoded; a tag
+        # that might be escaped gets no needle, and every line is decoded.
+        self.tail = LogTail(log_path, needle=run_needle(self.tag))
         #: Wall clock for `RELAY_STAMP` (UTC `datetime`); tests pass their own.
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._already_written: Counter[str] = Counter()
+        #: How many of those are still to meet. At none, `pump` skips the
+        #: identity: a second encoding of every record, for a lookup that
+        #: could only miss. It cost more than the decode (0.31 ms against
+        #: 0.23 ms for a 10 KB board, measured as above).
+        self._unmatched = 0
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.events_path.touch(exist_ok=True)
         self._read_existing()
@@ -193,6 +241,7 @@ class EventLogBridge:
                 continue
             if isinstance(event, dict) and event.get("run") == self.tag:
                 self._already_written[_identity(event)] += 1
+                self._unmatched += 1
 
     def pump(self) -> int:
         """Append newly seen events and return how many were copied.
@@ -204,10 +253,12 @@ class EventLogBridge:
         for event in self.tail.poll():
             if event.get("run") != self.tag:
                 continue
-            identity = _identity(event)
-            if self._already_written[identity]:
-                self._already_written[identity] -= 1
-                continue
+            if self._unmatched:
+                identity = _identity(event)
+                if self._already_written[identity]:
+                    self._already_written[identity] -= 1
+                    self._unmatched -= 1
+                    continue
             if stamp is None:
                 stamp = receipt_stamp(self.clock())
             lines.append(_encoded_event({**event, RELAY_STAMP: stamp}))
@@ -287,10 +338,17 @@ class GameLiveness:
     log meanwhile: ~2% of `state` lines reached the relay over 1 s late,
     30-40 s a game.
 
-    The pids the last listing returned are checked with `os.kill(pid, 0)`, a
-    syscall, and `ps` runs only when there is no listing, when every listed
-    pid has gone (the exit is confirmed by a real listing, exactly as
+    The pids the last listing returned are checked by a syscall
+    (`env.pid_alive`), and `ps` runs only when there is no listing, when every
+    listed pid has gone (the exit is confirmed by a real listing, exactly as
     before), or every `relist_s` to pick up a new process.
+
+    ⚠ NOT `os.kill(pid, 0)` ON WINDOWS. There signal 0 is CTRL_C_EVENT: it
+    sent a console Ctrl-C to the game's process group, failed because the game
+    has no console, read the game as gone, and re-listed every process on every
+    pass. A listing costs 10 ms of CPU and `pid_alive` 0.08 ms (Snapdragon X,
+    native Python, 2026-12-05); `env.pid_alive` is `os.kill(pid, 0)` itself
+    everywhere else.
     """
 
     def __init__(self, relist_s: float = 10.0, clock=time.monotonic):
@@ -301,15 +359,7 @@ class GameLiveness:
 
     @staticmethod
     def _running(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        except OSError:
-            return False
-        return True
+        return env.pid_alive(pid)
 
     def alive(self) -> bool:
         now = self.clock()

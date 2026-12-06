@@ -818,8 +818,9 @@ def windows_processes() -> list[tuple[int, str]]:
 def windows_command_lines(pid: int | None = None, timeout_s: float = 30.0) -> list[tuple[int, str]]:
     """(pid, command line) from WMI through PowerShell: one process, or all.
 
-    Slow (a PowerShell start, about a second), so only for the rare checks
-    that must tell one of our workers from a reused pid: never in a poll loop.
+    Slow (a PowerShell start: 1-2 s, and 11 s on a loaded laptop), so only
+    for the rare checks that must list every process, and for one process
+    the system will not open (`process_command` reads the others directly).
     Empty when PowerShell cannot be run or does not answer in `timeout_s`.
     """
     query = "Get-CimInstance Win32_Process"
@@ -843,16 +844,71 @@ def windows_command_lines(pid: int | None = None, timeout_s: float = 30.0) -> li
     return rows
 
 
+def windows_command_line(pid: int) -> str | None:
+    """`pid`'s command line read from the process itself, or None when the
+    system will not open it ("" for a pid that names no process).
+
+    `NtQueryInformationProcess(ProcessCommandLineInformation)`, the text WMI
+    reports, in well under a millisecond: on a Snapdragon X laptop it matched
+    `windows_command_lines` for every process of the user's it was tried on
+    (2026-12-05), once the trailing blank that one strips is stripped here too.
+    """
+    import ctypes  # noqa: PLC0415 - Windows only
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT),
+                    ("Buffer", ctypes.c_void_p)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ntdll = ctypes.WinDLL("ntdll")
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        # ERROR_INVALID_PARAMETER: no such process. Anything else (access
+        # denied) is a process this user may not read: let WMI try.
+        return "" if ctypes.get_last_error() == 87 else None
+    try:
+        size = wintypes.ULONG(0)
+        ntdll.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))
+        if not size.value:
+            return None
+        buffer = ctypes.create_string_buffer(size.value)
+        if ntdll.NtQueryInformationProcess(handle, 60, buffer, size, ctypes.byref(size)) != 0:
+            return None
+        text = UnicodeString.from_buffer(buffer)
+        if not text.Buffer or not text.Length:
+            return ""
+        return ctypes.wstring_at(text.Buffer, text.Length // 2).rstrip()
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def process_command(pid: int) -> str:
     """The command line of `pid`, or "" when it cannot be read.
 
     POSIX asks `ps -o command= -p PID` exactly as the harness always has.
+    Windows reads it from the process (`windows_command_line`) and starts
+    PowerShell only for a process the system will not open. With PowerShell
+    for every read, `--stop` wrote its request 3.7 and 11.0 s after it was
+    run, most of it that one read; reading directly, 0.56-0.78 s.
     """
     try:
         pid = int(pid)
     except (TypeError, ValueError):
         return ""
     if on_windows():
+        try:
+            direct = windows_command_line(pid) if pid > 0 else ""
+        except (OSError, AttributeError, ValueError):
+            direct = None
+        if direct is not None:
+            return direct
         return next((command for found, command in windows_command_lines(pid)
                      if found == pid), "")
     try:
