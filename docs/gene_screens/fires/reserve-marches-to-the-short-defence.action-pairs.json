@@ -1,0 +1,24 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "reserve-marches-to-the-short-defence",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (325d16424a), run on 13 boards of 4 live T11 games of 2026-12-05 (Lv 7-8) where a city fell while the land Reserve held: civvis-t11-20261205T211100Z t173/t175/t176/t177 (Cairo stormed t178), 192805Z t109-t111 (Cumae fell t113), 183140Z t116-t117 (Defend Yirgalem had no force), 224033Z t160/t165 (Sais, a Reserve of 2-3); two controls with no Defend row: 211100Z t140 and 224033Z t150. Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with reserve-marches-to-the-short-defence. 13 of 13 complete in both arms; orders differ on 8 of the 11 loss boards (journal 'The Reserve marches to Defend ...': Cumae takes 3-4 Reserve soldiers t109-t111, Yirgalem 1-2 t116-t117, 211100Z sends 5 to Homs at t173, 3 at t176 and 2 to Jeddah at t177). Unchanged: 211100Z t175 and 224033Z t160/t165 (no Reserve soldier within twelve could add to a short row) and both controls.",
+  "archive": {
+    "path": "docs/eval/2026-12-06-reserve-marches-to-the-short-defence.native-queries.tar.xz",
+    "sha256": "f3bd96dcb6cba7c04fca462c5c7e8f1a8bf9fe70d807f65344062f0a7b96213b"
+  },
+  "members": [
+    "native-queries/0000/result.json",
+    "native-queries/0001/result.json",
+    "native-queries/0002/result.json",
+    "native-queries/0003/result.json",
+    "native-queries/0004/result.json",
+    "native-queries/0005/result.json",
+    "native-queries/0006/result.json",
+    "native-queries/0007/result.json",
+    "native-queries/0008/result.json",
+    "native-queries/0009/result.json",
+    "native-queries/0010/result.json",
+    "native-queries/0011/result.json",
+    "native-queries/0012/result.json"
+  ]
+}

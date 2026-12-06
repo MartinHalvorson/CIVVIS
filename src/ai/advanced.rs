@@ -10139,6 +10139,10 @@ pub struct AdvancedAi {
     /// in a competition it trails and can still win. See
     /// `advanced/diplo_competition_claim.rs`. Off by default.
     racer_seat_claims_the_competition: bool,
+    /// Opt-in gene `reserve-marches-to-the-short-defence`: a land Defend row
+    /// the allocation left short takes Reserve soldiers within twelve tiles;
+    /// see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
+    reserve_marches_to_the_short_defence: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
