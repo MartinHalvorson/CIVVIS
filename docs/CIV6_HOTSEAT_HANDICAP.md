@@ -73,8 +73,32 @@ itself.
   player modifier attachment. `DLC/AlexanderScenario/Scripts/AlexanderScenario.lua:193,247`
   shows valid-hex spawning and the gameplay-side turn callback.
 
+## Read back in the game
+
+The harness says what became of each seat's bonuses, so a person never has
+to assume they are on:
+
+```text
+CIVVIS JackOfAllTrades (seat 2): AI bonuses on (9 effects), Deity: +32% Science, Culture and Faith, +80% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers in its first city
+CIVVIS JackOfAllTrades (seat 2): 4 extra Warriors placed
+```
+
+A loaded save says `carried by the save`. A seat whose bonuses were refused
+(not an Ancient Era start, a save with none, a row Civ VI's AI plays, a
+missing modifier) or whose saved level differs from the one asked for gets a
+⚠ line with the reason. If a bonus seat has said nothing by the end of the
+first whole round, the harness warns that the bonuses may not be on.
+
+The gameplay script's `print` reaches no file on this build and it may have
+no `Automation`, so `CivvisHotseatHandicap.lua` leaves each entry in
+`ExposedMembers.CivvisHandicapReports`. The hand-over screen's context
+(`CivvisControlAutoClose.lua`, `CivvisHotseatScreen.relayHandicap`) passes
+each new entry on once as a `hotseat_handicap` event, before the
+`hotseat_turn` it is announced with. `hotseat_handicap_relay_test.lua` runs
+both scripts on one shared table.
+
 Use a short live game to compare the opening unit counts and first-city
 yields of an assisted seat with level 0. Check at least one combat preview
 and save/reload without repeating the opening grants before calling the
-preset native-parity verified. The gameplay script reports the applied
-seat and level, and separately reports opening placement and any failures.
+preset native-parity verified. The read-back above says what the script did,
+not what the engine made of it.

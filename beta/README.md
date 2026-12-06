@@ -232,6 +232,8 @@ to be movable.
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
+| `beta/bake_openings.mjs` | Asks the lane's own engine, at publish, for the first frame's answers and the first 32 turns of 8 worlds, so a first visit draws and plays one while the engine downloads. `publish.sh` runs it; `CIVVIS_OPENINGS` and `CIVVIS_OPENING_TURNS` size the bank (`CIVVIS_OPENING_TURNS=0` records no turns). |
+| `beta/bake_openings_test.py` | Holds the recorded turns' form: every difference the bake writes is read back by the reader `shim.js` carries, and a recording is refused unless two engines play it alike. Needs node; no browser, no network. |
 | `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
 | `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
@@ -369,12 +371,39 @@ to 2s before the sim starts"):
   answer used to wait for it, the first frame's among them. The shim now
   attaches the build's size and hour to the answers made after the manifest
   has arrived, and the build marker fills in then.
+- **A first visit's first turns play while the engine is on its way.** The
+  baked world was a still picture for as long as the engine took: about 9 s
+  of a 3 Mbit/s line with nothing moving. A watched world's turns are fixed
+  by the build and the seed just as its opening is (the same frames, byte
+  for byte, whatever else the page asks in between; the bake plays each
+  world on two engines and refuses a build where they differ), so
+  `bake_openings.mjs` also records the first 32 answers of the watching loop
+  for each baked seed (`assets/openings/<seed>.turns.json.gz`, about 140 to
+  155 KB: the first frame whole, each one after as what changed), and the
+  shim hands them to the page as its loop asks, paced by the engine's own
+  download so the last is shown about as the engine comes level with it
+  (`playedAhead`: 50 to 600 ms a turn; a turn every 0.4 s through a
+  download of 9 s). The engine is still asked every request in the same
+  order. When it arrives it plays those turns again, which takes it about a
+  second, and the first request it answers before the recording does is
+  where it takes over, at its own pace. Its answers for the turns already
+  shown are compared with them (`window.__civvisBeta.played`), by turn and
+  frame number on a visit and whole with `?played=check`, which is how
+  `verify.py` holds every published recording to its engine: it makes a
+  first visit with the engine held back and fails the build if a shown turn
+  is not the turn the engine then plays. A pause, a new game, anything the
+  recording did not see, ends it and the engine's answer is waited for as
+  before. A browser taking a difference is level in under a second and
+  fetches no recording unless the difference fails. `bake_openings_test.py`
+  holds the form to the shim's own reader, cut out of `shim.js` between its
+  markers; `shim_test.py` the hand-over.
 - **Live time starts when the world is being played.** A baked world is a
-  picture until the engine answers. The stopwatch ran from the picture, and
-  had counted 7.0 s on a 3 Mbit/s line before the first turn. The shim
-  says the engine is awaited (`CIVVIS_ENGINE_AWAITED`) and when it has
-  answered (`civvis-engine-ready`), and `web/assets/app_clock.js` holds the
-  clock at zero until then.
+  picture until a turn is played on it. The stopwatch ran from the picture,
+  and had counted 7.0 s on a 3 Mbit/s line before the first turn. The shim
+  says the engine is awaited (`CIVVIS_ENGINE_AWAITED`) and when the world
+  is being played (`civvis-engine-ready`: the page has been handed its first
+  recorded turn, or the engine has answered), and
+  `web/assets/app_clock.js` holds the clock at zero until then.
 
 The whole of it on civvis.ai, a first visit through a 3 Mbit/s line over
 HTTP/2 with the page on the line too, three runs before and three after
@@ -386,9 +415,13 @@ move before and 0.25 s after.
 
 What is left on a slow line is the engine's own size, for a browser that
 holds no engine of the site at all: 3.3 MB of brotli is about 9 s at
-3 Mbit/s, during which that first visit shows its world and a progress
-note. A browser that holds one of the last builds' engines takes a
-difference in its place, about 0.7 s of the same line. Time a start through `beta/slow_line.py`, a rate-limited
+3 Mbit/s, during which that first visit watches its world's first turns
+from the recording, at the recording's pace and not the engine's, with a
+progress note. A browser that holds one of the last builds' engines takes
+a difference in its place, about 0.7 s of the same line. The mode pages
+(`/debugger`, `/doctor-strange` and the rest) open on worlds of their own
+making and have no baked opening: they show their curtain until the engine
+is in. Time a start through `beta/slow_line.py`, a rate-limited
 relay to the real site: a browser's own throttle meters each request after
 the server has sent it, and so shows nothing of the order things are sent
 in. The real line has to be the faster of the two while it runs: on the
