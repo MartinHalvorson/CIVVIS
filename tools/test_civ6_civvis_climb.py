@@ -2901,6 +2901,68 @@ class ResumeFromAutosaveTests(_Harness, unittest.TestCase):
         self.assertTrue(row["resume_failed"]["tag"].endswith("-cont1"))
         self.assertEqual([r["from_turn"] for r in row["resumes"]], [102])
 
+    def test_a_reload_refused_at_turn_minus_one_keeps_the_frozen_row(self):
+        """Live civvis-t12-20261206T055855Z: frozen at t125, its `-cont1` refused
+        at the seat check with `wrong_game_victories` and civ6_play's starting
+        `turn: -1`. The row must be the game played to t125, not the refusal."""
+        verdicts = ["frozen", "exited"]
+        saved_wait = climb.wait_watching_the_turn
+        saved_recent = climb._recent_autosaves
+        climb.wait_watching_the_turn = lambda *a, **k: verdicts.pop(0)
+        climb._recent_autosaves = lambda newer_than=None: [
+            Path("/saves/AutoSave_0124.Civ6Save")
+        ]
+        try:
+            code, rows = self.climb_with(
+                [{"last_turn": 125, "last_score": 410},
+                 {"last_turn": -1, "last_score": -1, "reason": "wrong_game_victories"}],
+                attempts=1)
+        finally:
+            climb.wait_watching_the_turn = saved_wait
+            climb._recent_autosaves = saved_recent
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["last_turn"], 125)
+        self.assertEqual(row["last_score"], 410)
+        self.assertEqual(row["reason"], "attempt frozen; resume failed")
+        self.assertTrue(row["resume_failed"]["tag"].endswith("-cont1"))
+
+    def test_a_reload_asks_for_the_victory_switches_its_attempt_launched_with(self):
+        """A conductor deals the NEXT game's CIVVIS_VICTORIES_OFF as soon as a game
+        launches. Live 12-05..06: 5 of 8 T11 reloads and both T12 reloads asked
+        for the next game's switches and refused their own save. The attempt
+        and its `-contN` are handed the one list read when the attempt launched."""
+        verdicts = ["frozen", "exited"]
+        saved_wait = climb.wait_watching_the_turn
+        saved_recent = climb._recent_autosaves
+        climb.wait_watching_the_turn = lambda *a, **k: verdicts.pop(0)
+        climb._recent_autosaves = lambda newer_than=None: [
+            Path("/saves/AutoSave_0124.Civ6Save")
+        ]
+        commands = []
+
+        class RecordingPlayer(FakeProc):
+            def __init__(self, argv, *args, **kwargs):
+                commands.append(list(argv))
+                super().__init__(argv, *args, **kwargs)
+
+        dealt = iter([["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"],
+                      ["VICTORY_DIPLOMATIC"], ["VICTORY_DIPLOMATIC"]])
+        try:
+            with mock.patch.object(climb, "victories_off_policy",
+                                   side_effect=lambda *a, **k: next(dealt)), \
+                 mock.patch.object(climb.subprocess, "Popen", RecordingPlayer):
+                self.climb_with([{"last_turn": 125, "last_score": 410},
+                                 {"last_turn": 130, "last_score": 430}], attempts=1)
+        finally:
+            climb.wait_watching_the_turn = saved_wait
+            climb._recent_autosaves = saved_recent
+        plays = [c for c in commands if any(str(w).endswith("civ6_play.py") for w in c)]
+        self.assertEqual(len(plays), 2, plays)
+        self.assertIn("--load-save", plays[1])
+        for command in plays:
+            self.assertIn("--victories-off=VICTORY_RELIGIOUS,VICTORY_DIPLOMATIC", command)
+
     def test_the_live_rotation_does_not_replay_a_short_list(self):
         verdicts = ["frozen"] * 4 + ["exited"]
         saved_wait = climb.wait_watching_the_turn
@@ -3071,6 +3133,28 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         three = climb.play_command(self._play_args(players=3), "t",
                                    Path("orders.sqlite"), Path("civvis_orders"))
         self.assertEqual(three[three.index("--players") + 1], "3")
+
+    def test_victory_switches_reach_the_play_command_once_read(self):
+        """Unset keeps today's command line (civ6_play reads the policy); a list,
+        even an empty one, is passed as one `--victories-off=` word."""
+        base = climb.play_command(self._play_args(), "t", Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertFalse([w for w in base if w.startswith("--victories-off")])
+        none_off = climb.play_command(self._play_args(victories_off=[]), "t-cont1",
+                                      Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertIn("--victories-off=", none_off)
+        two_off = climb.play_command(
+            self._play_args(victories_off=["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"]), "t",
+            Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertIn("--victories-off=VICTORY_RELIGIOUS,VICTORY_DIPLOMATIC", two_off)
+        self.assertEqual([w for w in two_off if not w.startswith("--victories-off")], base)
+
+    def test_reached_a_turn_reads_none_and_minus_one_as_no_turn(self):
+        self.assertFalse(climb.reached_a_turn({}))
+        self.assertFalse(climb.reached_a_turn({"last_turn": None}))
+        self.assertFalse(climb.reached_a_turn({"last_turn": -1}))
+        self.assertFalse(climb.reached_a_turn({"last_turn": True}))
+        self.assertTrue(climb.reached_a_turn({"last_turn": 0}))
+        self.assertTrue(climb.reached_a_turn({"last_turn": 125}))
 
     def test_deal_sessions_reach_the_play_command_only_when_asked(self):
         """`off` keeps today's command line; `all` and `peace` forward the

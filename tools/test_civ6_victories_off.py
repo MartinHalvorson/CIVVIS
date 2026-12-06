@@ -146,6 +146,42 @@ class VictoryReadback(unittest.TestCase):
         self.args.victories_off = []
         self.assertTrue(civ6_play.seat_matches_requested(missing, self.args)[0])
 
+    def test_a_passed_list_outranks_the_policy_dealt_for_the_next_game(self):
+        """The climb passes the switches it read when the attempt launched; a
+        `-contN` reload must verify its own save against those, not against a
+        policy a conductor has since dealt for the next game."""
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy"
+            policy.write_text("CIVVIS_VICTORIES_OFF=VICTORY_DIPLOMATIC\n")
+            self.assertEqual(civ6_play.requested_victories_off(
+                SimpleNamespace(victories_off=None), policy), ["VICTORY_DIPLOMATIC"])
+            self.assertEqual(civ6_play.requested_victories_off(
+                SimpleNamespace(victories_off=""), policy), [])
+            self.assertEqual(civ6_play.requested_victories_off(
+                SimpleNamespace(victories_off="victory_diplomatic,VICTORY_RELIGIOUS"), policy),
+                ["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"])
+            self.assertEqual(civ6_play.requested_victories_off(
+                SimpleNamespace(victories_off=["VICTORY_DIPLOMATIC", "VICTORY_TECHNOLOGY"]),
+                policy), ["VICTORY_TECHNOLOGY", "VICTORY_DIPLOMATIC"])
+
+    def test_the_flag_parses_and_defaults_to_the_policy(self):
+        parse = civ6_play.build_parser().parse_args
+        self.assertIsNone(parse([]).victories_off)
+        self.assertEqual(parse(["--victories-off="]).victories_off, "")
+        self.assertEqual(parse(["--victories-off=VICTORY_DIPLOMATIC"]).victories_off,
+                         "VICTORY_DIPLOMATIC")
+
+    def test_a_reload_with_its_own_switches_is_not_drift(self):
+        """civvis-t12-20261206T055855Z-cont1: the save had every victory on."""
+        event = {"victories": {name: True for name in
+                               ("conquest", "culture", "diplomatic", "religious",
+                                "score", "technology")}}
+        args = SimpleNamespace(ruleset="RULESET_EXPANSION_2")
+        args.victories_off = civ6_play.requested_victories_off(SimpleNamespace(victories_off=""))
+        self.assertEqual(civ6_play.victory_switch_drift(event, args), [])
+        args.victories_off = ["VICTORY_DIPLOMATIC"]
+        self.assertTrue(civ6_play.victory_switch_drift(event, args))
+
     def test_earlier_ruleset_need_not_offer_unrequested_victories(self):
         self.args.ruleset = "RULESET_STANDARD"
         self.args.victories_off = ["VICTORY_CULTURE"]
