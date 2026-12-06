@@ -13077,10 +13077,6 @@ mod campus_above_sea;
 /// and its Library go ahead of the routine claims. See
 /// `advanced/campus_and_library_before_the_claims.rs`.
 mod campus_and_library_before_the_claims;
-/// `claimed-granary-keeps-the-queue`: see the module.
-mod claimed_granary_keeps_the_queue;
-#[cfg(test)]
-mod claimed_granary_keeps_the_queue_tests;
 /// `campus-building-claims-the-queue`: a standing Campus's next building
 /// claims its city's queue. See `advanced/campus_building_claims_the_queue.rs`.
 mod campus_building_claims_the_queue;
@@ -13093,6 +13089,10 @@ mod captives_come_home;
 /// `civic-awaits-its-inspiration`: the civic chooser waits for a near
 /// inspiration. See `advanced/civic_inspiration_wait.rs`.
 mod civic_inspiration_wait;
+/// `claimed-granary-keeps-the-queue`: see the module.
+mod claimed_granary_keeps_the_queue;
+#[cfg(test)]
+mod claimed_granary_keeps_the_queue_tests;
 mod culture_denial_heist;
 mod domination_joins_the_race;
 mod dvp_leader_front;
