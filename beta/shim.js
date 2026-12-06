@@ -1154,21 +1154,45 @@
     const read = bakedFile(url)
       .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
       .catch(() => null);
-    return {
-      seed: Number(seed),
-      read,
-      left: new Set(["state", "rules", "gene_program"]),
-      // The content hash of this world's recorded first turns, if the build
-      // recorded them (`playRecorded`).
-      turns: (world.turns && world.turns[seed]) || null,
-    };
+    // The content hash of this world's recorded first turns, if the build
+    // recorded them (`playRecorded`), and the recording itself, asked for
+    // here: with the world, at low priority, and before the engine's thread
+    // is first asked for anything (the last lines of this file), which is
+    // when its download begins.
+    //
+    // It was asked for once the world had arrived, at high priority, and
+    // the first move waited on it for as long again as the world had
+    // stood: by then the server had finished the first frame's files and
+    // begun on the engine, megabytes that a later request does not get
+    // ahead of. Over HTTP/2 the two shared the line (the engine had 43% of
+    // it), and on a line with a queue of its own the engine's bytes already
+    // sent were ahead of the recording's first. Through a 3 Mbit/s line,
+    // 2026-12-06: first move 0.7 to 1.1 s after the world over HTTP/2, and
+    // 0.7 to 1.8 s after it over HTTP/3, the recording's first byte as much
+    // as 2 s after it was asked for.
+    //
+    // Asked for here, the server has it in hand before the engine: it
+    // comes straight after the first frame's files (they are asked for at
+    // high priority, and neither waits on this), with no request to make
+    // and nothing of the engine ahead of it. The same visits, this shim
+    // against the one before on the live site: first move 0.2 to 0.4 s
+    // after the world over HTTP/2 (at 2.7 to 2.8 s where it was 3.1 to
+    // 3.4 s), and over HTTP/3, where one visit is less like the next, at
+    // 3.2 s on average where it was 3.7 s, the latest of six at 3.7 s where
+    // it was 4.5 s; the world itself no later in either. Asked for after
+    // the engine instead, the same request waited for half of the engine.
+    const turns = (world.turns && world.turns[seed]) || null;
+    const recorded = turns && !ENGINE_FROM
+      ? bakedFile(new URL(`assets/openings/${seed}.turns.json.gz?v=${turns}`, here).href, "low").catch(() => null)
+      : null;
+    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), turns, recorded };
   })();
   // One file of the bank: gzip the page decodes itself, so it reads the same
   // from any static host, or the JSON as a host that sent it with
-  // `Content-Encoding: gzip` has already left it. Asked for at high priority:
-  // it is what the first frame, and then the first turns, are made of.
-  async function bakedFile(url) {
-    const response = await networkFetch(url, { priority: "high" });
+  // `Content-Encoding: gzip` has already left it. Asked for at high priority
+  // unless told otherwise: it is what the first frame is made of.
+  async function bakedFile(url, priority = "high") {
+    const response = await networkFetch(url, { priority });
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b
@@ -1235,7 +1259,7 @@
         if (name === "state") {
           // Before the page is handed the world: its next request is asked
           // for as it is (`readAhead`), and is the recording's first.
-          playRecorded(baked ? baked.turns : null);
+          playRecorded(baked ? baked.turns : null, baked ? baked.recorded : null);
           const world = opening.state;
           drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
             whole: PLAYED_CHECK_WHOLE ? JSON.stringify(world) : null };
@@ -1298,6 +1322,17 @@
   const PLAYED_MAX_MS = 1200;
   // Before the engine's download says how fast it is arriving.
   const PLAYED_UNKNOWN_MS = 250;
+  // A frame is held at most this many times as long as the one before it
+  // (PLAYED_UNKNOWN_MS standing for a shorter one, and for none). What a
+  // download says of its rate in its first moments is not its rate: the
+  // engine's first kilobyte arrives while the last of the first frame's
+  // files are still ahead of it, and at that rate it is forty seconds
+  // away. Over HTTP/3 through the 3 Mbit/s line the frame after the first
+  // move was held the whole 1200 ms on every visit, in a world that then
+  // played a turn every 0.3 s (2026-12-06). A line that really has slowed
+  // says so again at the next frame, and the hold reaches the slowest pace
+  // in three.
+  const PLAYED_GROWS = 2;
   // What the engine takes to play a recorded turn again: 25 to 50 ms in the
   // opening turns (see the read-ahead's own measurements, above).
   const PLAYED_AGAIN_MS = 40;
@@ -1349,7 +1384,7 @@
 
   // Called as the baked world is handed to the page, with the content hash
   // of that world's recording.
-  function playRecorded(version) {
+  function playRecorded(version, early) {
     const seed = OPENING_SEED;
     if (!version || report.ready || played) return;
     let begin = null;
@@ -1359,11 +1394,13 @@
       at: 0,
       last: null,
       lastAt: null,
+      // What the frame before was held for (`playedWait`).
+      held: 0,
       fetch() {
         if (asked) return;
         asked = true;
         const url = new URL(`assets/openings/${seed}.turns.json.gz?v=${version}`, here).href;
-        begin(bakedFile(url)
+        begin((early || bakedFile(url))
           .then((turns) => (turns && Array.isArray(turns.frames) && turns.frames.length ? turns : null))
           .catch(() => null));
       },
@@ -1381,6 +1418,8 @@
     // A browser patching the engine it holds has this build's a moment
     // after the world, and the recording would only be on the line ahead of
     // it. It is asked for if the patch comes to nothing (`engineLoading`).
+    // Any other has had it on its way since the world was asked for
+    // (`early`, from `baked`).
     if (!ENGINE_FROM) mine.fetch();
   }
 
@@ -1449,7 +1488,9 @@
     const arrives = engineArrives();
     const gap = arrives === null ? PLAYED_UNKNOWN_MS
       : (arrives + PLAYED_AGAIN_MS * (mine.at + left)) / left;
-    const held = Math.max(PLAYED_MIN_MS, Math.min(PLAYED_MAX_MS, gap));
+    const held = Math.max(PLAYED_MIN_MS, Math.min(
+      PLAYED_MAX_MS, gap, PLAYED_GROWS * Math.max(mine.held, PLAYED_UNKNOWN_MS)));
+    mine.held = held;
     report.playedEvery = Math.round(held);
     return Math.max(0, held - (performance.now() - mine.lastAt));
   }
