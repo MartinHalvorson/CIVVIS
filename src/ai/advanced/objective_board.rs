@@ -95,6 +95,8 @@ mod native_breached_capital_clock;
 mod native_capital_siege_pair;
 mod native_duel_robot_pressure;
 mod recovery_capital_contact;
+/// `reserve-marches-to-the-short-defence`: see the module.
+mod reserve_marches_to_the_short_defence;
 
 /// A Defend row's requirement is the hostile strength within
 /// How far, in land steps, a siege rally is searched for from its force.
@@ -2607,6 +2609,22 @@ impl AdvancedAi {
                 force.aimed_at = row.at;
             }
         }
+        // `reserve-marches-to-the-short-defence`: a Defend row still short
+        // takes the Reserve's soldiers from beyond six. Empty when off.
+        for (label, count) in self.reserve_marches_to_the_short_defence(
+            g,
+            &rows,
+            &pool,
+            &facts,
+            &mut forces,
+            &mut assignment,
+            &mut next_id,
+        ) {
+            think!(self.journal(), Military, Decision,
+                "The Reserve marches to Defend {label}";
+                "reserve-marches-to-the-short-defence: the row was short after the allocation, so {count} Reserve soldier(s) within {} tiles join it",
+                reserve_marches_to_the_short_defence::RESERVE_MARCH_REACH);
+        }
         // On an arena nothing is coming and there is nothing to hold, so the
         // army is one force per domain, aimed at the top-ranked row — the
         // shipped layer's own one-group doctrine, with the board choosing the
@@ -4594,3 +4612,6 @@ mod early_city_last_melee_tests;
 
 #[cfg(test)]
 mod camp_stall_tests;
+
+#[cfg(test)]
+mod reserve_march_tests;

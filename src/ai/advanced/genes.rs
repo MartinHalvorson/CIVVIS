@@ -6782,6 +6782,14 @@ pub const GENES: &[Gene] = &[
     // the same claim while it trails a competition it can still win. See
     // `advanced/diplo_competition_claim.rs`.
     Gene { tag: "racer-seat-claims-the-competition", field: "racer_seat_claims_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_seat_claims_the_competition, disable: AdvancedAi::disable_racer_seat_claims_the_competition },
+    // `reserve-marches-to-the-short-defence`: T11 2026-12-05, 5 of 40
+    // reviewed games (`core-cities-lost-while-reserve-held`): Defend Cairo
+    // read short t173-t177 while 9-20 Reserve soldiers held 7-12 tiles off
+    // (Cairo stormed t178); Cumae fell t113 with the Reserve holding at Rome.
+    // A Defend takes only units within six and the Relieve row behind it can
+    // read met on paper. See
+    // `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
+    Gene { tag: "reserve-marches-to-the-short-defence", field: "reserve_marches_to_the_short_defence", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_marches_to_the_short_defence, disable: AdvancedAi::disable_reserve_marches_to_the_short_defence },
     // ---- append: s-s ------------------------------------------------
     // `statue-outranks-the-lost-race`: T11 civvis-t11-20261204T234201Z (Deity
     // Maya, Science) lost the Cree's Science win at t179 on 16 points with the
