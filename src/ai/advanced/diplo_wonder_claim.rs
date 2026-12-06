@@ -191,7 +191,7 @@ pub(super) fn diplomatic_points(g: &Game, item: &Item) -> f64 {
 
 impl AdvancedAi {
     /// Whether the gene acts for this seat this turn.
-    fn diplo_wonder_claim_on(&self, g: &Game) -> bool {
+    pub(super) fn diplo_wonder_claim_on(&self, g: &Game) -> bool {
         self.diplo_seat_wonder_claim
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Diplomacy) => !self.lane_lost,

@@ -75,7 +75,7 @@ impl AdvancedAi {
     /// Whether this seat reaches for the Statue this turn: a Diplomacy seat,
     /// or under `science-seat-builds-the-statue` a Science seat from
     /// [`SCIENCE_STATUE_HARBOR_TURN`].
-    fn statue_harbor_seat(&self, g: &Game) -> bool {
+    pub(super) fn statue_harbor_seat(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Science) => {
