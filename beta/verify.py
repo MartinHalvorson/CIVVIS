@@ -500,6 +500,13 @@ class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
     allow_reuse_address = True
     daemon_threads = True
+    #: Connections the system holds while they wait to be accepted. A page
+    #: asks for some twenty files at once, each on a connection of its own,
+    #: and with the default of 5 a later page of the same browser had one
+    #: or two of them reset (`net::ERR_CONNECTION_RESET`, four gate runs in
+    #: fourteen on macOS, 2026-12-06): a script that never ran, or a first
+    #: visit with no world to draw.
+    request_queue_size = 128
 
 
 def free_port() -> int:
@@ -1155,8 +1162,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
 
     recorded_turns = False
-    # A first visit's world and its first turns (beta/bake_openings.mjs): the
-    # shim's bank and the files say the same thing, every file is the one its
+    baked_mode = None
+    # A first visit's world and its first turns, and the worlds the
+    # simulator's other pages open on (beta/bake_openings.mjs): the shim's
+    # bank and the files say the same thing, every file is the one its
     # address names, and a recording is one the shim can hand over: its
     # frames in order, each a request and its answer, the first one whole. A
     # lane published without them (the step failed) has the bank still
@@ -1173,9 +1182,17 @@ def main(argv: list[str] | None = None) -> int:
         if not set(bank.get("turns", {})) <= set(bank.get("seeds", {})):
             print("    the published shim records the first turns of a world it has no opening for", file=sys.stderr)
             return 1
-        for kind, suffix in (("seeds", ".json.gz"), ("turns", ".turns.json.gz")):
-            for seed, version in bank.get(kind, {}).items():
-                file = folder / f"{seed}{suffix}"
+        worlds = [("seeds", "", ".json.gz", bank.get("seeds", {})), ("turns", "", ".turns.json.gz", bank.get("turns", {}))]
+        for mode, world in bank.get("modes", {}).items():
+            request = json.loads(world.get("preset", "null"))
+            if (not isinstance(request, dict) or request.get("force") is not True
+                    or not re.fullmatch(r"[0-9a-f]{12}-", world.get("at", "")) or not world.get("seeds")):
+                print(f"    the published shim's world for its {mode} page is not one it can ask for", file=sys.stderr)
+                return 1
+            worlds.append(("seeds", world["at"], ".json.gz", world["seeds"]))
+        for kind, prefix, suffix, files in worlds:
+            for seed, version in files.items():
+                file = folder / f"{prefix}{seed}{suffix}"
                 if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()[:16] != version:
                     print(f"    the baked {file.name} is not the file the shim asks for", file=sys.stderr)
                     return 1
@@ -1190,6 +1207,7 @@ def main(argv: list[str] | None = None) -> int:
                         and all(isinstance(frame.get("have"), str) and isinstance(frame.get("think"), str)
                                 and ("frame" in frame) != ("patch" in frame) for frame in frames)
                         and frames[0]["have"].startswith(f"{seed}:"))
+                well_formed = well_formed and (kind != "seeds" or baked["state"].get("seed") == int(seed))
                 if not well_formed:
                     print(f"    the baked {file.name} is not what the shim reads", file=sys.stderr)
                     return 1
@@ -1197,6 +1215,7 @@ def main(argv: list[str] | None = None) -> int:
             print("    the lane carries baked openings its shim does not name", file=sys.stderr)
             return 1
         recorded_turns = bool(bank.get("turns"))
+        baked_mode = next(iter(bank.get("modes", {})), None)
 
     asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', page)
     if not asset_urls:
@@ -1394,35 +1413,69 @@ def main(argv: list[str] | None = None) -> int:
         # frame the engine plays again against the recorded one, whole: one
         # that differs is a recording of another world than the engine's.
         recorded_problem = None
+
+        def held_back_visit(query: str, marker: str, done) -> dict:
+            """The report of a visit by a browser that holds no engine, with
+            the engine held back, once `done` holds of it or the page has
+            failed; the last one read if neither comes in time. The visit is
+            begun when `query` is given, and read on when it is `None`."""
+            if query is not None:
+                Handler.engine_seconds = RECORDED_ENGINE_SECONDS
+                dev.call("Page.navigate", {"url": f"{url}?{query}"})
+            seen = {}
+            deadline = time.time() + args.seconds
+            while time.time() < deadline:
+                try:
+                    seen = dev.evaluate(
+                        f"(() => {{ const r = location.search.includes('{marker}') && window.__civvisBeta; "
+                        "return r ? {ready: r.ready, error: r.error, played: r.played || {}, "
+                        "opening: r.opening || {}, presetError: r.presetError || null} : null; })()"
+                    ) or {}
+                except Exception:
+                    seen = {}
+                if seen.get("error") or (seen and done(seen)):
+                    break
+                time.sleep(0.2)
+            return seen
+
+        # A shim from before 2026-12-06 draws a baked world and says nothing
+        # of whether the engine then made the same one.
+        checks_opening = "report.opening.checked" in shim
+
+        def opening_checked(seen: dict) -> bool:
+            return not checks_opening or bool(seen["opening"].get("checked"))
+
+        def drawn_problem(seen: dict, what: str) -> str | None:
+            """Why the world a visit drew from the bank is not its engine's,
+            or `None`: with `played=check` the page holds the engine's own
+            opening answer against the baked one, whole."""
+            opening = seen.get("opening") or {}
+            if seen.get("error") or seen.get("presetError") or not seen.get("ready"):
+                return f"with its engine held back {what} never started ({seen.get('error') or seen.get('presetError')})"
+            if not opening.get("baked"):
+                return f"with its engine held back {what} drew no world from the build's bank"
+            if checks_opening and (not opening.get("checked") or opening.get("differed")):
+                return f"the world {what} draws from the build's bank is not the world its engine makes"
+            return None
+
+        # A browser that holds no engine: the visit above noted this build's
+        # as held, and a page that finds the note draws nothing from the
+        # bank. The note is taken away in each new page itself, before its
+        # scripts run, so no visit depends on what the page before it was
+        # doing when it was left.
+        if recorded_turns or baked_mode:
+            dev.call("Page.addScriptToEvaluateOnNewDocument", {
+                "source": "try { localStorage.removeItem('civvis-engine-seen'); } catch (_) {}"})
         if recorded_turns:
             print("==> a first visit again, its engine held back")
-            dev.evaluate("localStorage.removeItem('civvis-engine-seen'), true")
-            Handler.engine_seconds = RECORDED_ENGINE_SECONDS
-            dev.call("Page.navigate", {"url": f"{url}?played=check"})
-
-            def recorded_visit(done) -> dict:
-                """The visit's report, once `done` holds of it or the page
-                has failed; the last one read if neither comes in time."""
-                seen = {}
-                deadline = time.time() + args.seconds
-                while time.time() < deadline:
-                    try:
-                        seen = dev.evaluate(
-                            "(() => { const r = location.search.includes('played=check') && window.__civvisBeta; "
-                            "return r ? {ready: r.ready, error: r.error, played: r.played || {}} : null; })()"
-                        ) or {}
-                    except Exception:
-                        seen = {}
-                    if seen.get("error") or (seen and done(seen, seen["played"])):
-                        break
-                    time.sleep(0.2)
-                return seen
-
-            before = recorded_visit(
-                lambda seen, played: seen["ready"] or played.get("turns", 0) >= RECORDED_TURNS_WANTED)
+            before = held_back_visit(
+                "played=check", "played=check",
+                lambda seen: seen["ready"] or seen["played"].get("turns", 0) >= RECORDED_TURNS_WANTED)
             Handler.engine_seconds = 0.0
-            after = recorded_visit(
-                lambda seen, played: seen["ready"] and played.get("checked", 0) >= played.get("turns", 0))
+            after = held_back_visit(
+                None, "played=check",
+                lambda seen: seen["ready"] and opening_checked(seen)
+                and seen["played"].get("checked", 0) >= seen["played"].get("turns", 0))
             waited = (before.get("played") or {}).get("turns", 0)
             played = after.get("played") or {}
             print(
@@ -1430,8 +1483,9 @@ def main(argv: list[str] | None = None) -> int:
                 f"{played.get('turns', 0)} of {played.get('frames', 0)} before it was level; "
                 f"{played.get('checked', 0)} played again by the engine, {played.get('differed', 0)} differently"
             )
-            if after.get("error") or not after.get("ready"):
-                recorded_problem = f"with its engine held back the page never started ({after.get('error')})"
+            recorded_problem = drawn_problem(after, "a first visit")
+            if recorded_problem:
+                pass
             elif waited < RECORDED_TURNS_WANTED:
                 recorded_problem = (
                     f"with its engine held back the page showed {waited} turns from the build's recording, "
@@ -1442,6 +1496,22 @@ def main(argv: list[str] | None = None) -> int:
                     f"{played.get('differed', 0)} of the {played.get('turns', 0)} opening turns shown from the "
                     f"build's recording are not the turns its engine plays ({played.get('checked', 0)} compared)"
                 )
+
+        # One of the simulator's other pages, the same way. It opens on a
+        # world of its own, made by a request it posts before anything else,
+        # and draws that world from the bank while the engine is held back;
+        # the engine then has to have made the same world. Reached by the
+        # old link's `mode=`, which a static server can serve.
+        if baked_mode and not recorded_problem:
+            print(f"==> the {baked_mode} page, its engine held back")
+            marker = f"mode={baked_mode}&played=check"
+            held_back_visit(marker, marker, lambda seen: seen["ready"] or seen["opening"].get("baked"))
+            Handler.engine_seconds = 0.0
+            after = held_back_visit(None, marker, lambda seen: seen["ready"] and opening_checked(seen))
+            recorded_problem = drawn_problem(after, f"the {baked_mode} page")
+            if not recorded_problem:
+                print("    its world was drawn from the bank, and is the world the engine then made")
+        Handler.engine_seconds = 0.0
 
         dev.call("Page.stopScreencast", wait=False)
         dev.alive = False

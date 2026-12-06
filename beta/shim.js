@@ -241,13 +241,78 @@
   // A first visit may trade it for one of the build's baked openings
   // (`baked`, below), which are random seeds too, drawn when the build was.
   // The build's baked openings: `null` until beta/bake_openings.mjs writes
-  // `{settings, engine_pace, seeds: {<seed>: <content hash>}}` here.
+  // `{settings, engine_pace, seeds: {<seed>: <content hash>}, turns: {…},
+  // modes: {<mode>: {preset, at, seeds: {…}}}}` here.
   const OPENING_BANK = null;
   let OPENING_SEED = (() => {
     const asked = Number(new URL(window.location.href).searchParams.get("game"));
     if (Number.isSafeInteger(asked) && asked > 0) return asked;
     return Math.floor(Math.random() * 0xffffffff) + 1;
   })();
+
+  // The world a simulator page opens on by itself: who is at the keyboard,
+  // and for some of them a map of their own. A link that names its own
+  // players, map or shape still has those (`OPENING_PRESET`).
+  // `bake_openings.mjs` runs these lines as they stand to learn the request
+  // each page makes, and bakes the world it opens (`OPENING_BANK.modes`);
+  // the markers are how it finds them.
+  // <mode-worlds>
+  function modeWorld(mode) {
+    const world = {};
+    // Who is at the keyboard. The AI Debugger (`/debugger`, once `mode=play`)
+    // seats the visitor in the first chair — a single-player game on the
+    // settings the link names — and `mode=watch` leaves the world to its AIs.
+    // Anything else leaves the stock setting standing, which is the spectated
+    // exhibition. This is how the home page's "Play" quadrants differ from
+    // its "Watch" ones.
+    if (mode === "play") world.spectate = false;
+    else if (mode === "strange") world.spectate = false;
+    // Edge of Tomorrow is a played game too: the same seat, with a jump back.
+    else if (mode === "tomorrow") world.spectate = false;
+    // And so is CIVVIS: Moneyball, its seat played by the strategy picked.
+    else if (mode === "moneyball") world.spectate = false;
+    // CIVVIS: Three Fronts is watched: every civilization plays itself.
+    else if (mode === "fronts") world.spectate = true;
+    // CIVVIS: At World's End is played from the first seat.
+    else if (mode === "worldsend") world.spectate = false;
+    else if (mode === "watch") world.spectate = true;
+    // Two of the played pages open on a world of their own, and a link that
+    // names its own players, map or shape still has those. Doctor Strange's
+    // Civ 6 is four civilizations on a Pangaea (operator, 2026-11-25: "lets
+    // use 4p pangaea maps for doctor strange's civ 6"), which is a Tiny
+    // world. Edge of Tomorrow is a Duel, the visitor and one Civ AI ("2p
+    // Duel maps for edge of tomorrow ... Goal of Edge of Tomorrow is to try
+    // to 1v1 beat an AI given a back button"): two seats are what make the
+    // engine lay a Duel-sized world, on Continents, Civilization VI's own
+    // first map type. Both are laid flat, as Civilization VI lays its maps,
+    // rather than on the stock world's globe. The AI Debugger keeps the stock
+    // world, laid flat as well (operator, 2026-11-26: "lets use flat map on
+    // debugger").
+    const MODE_WORLDS = {
+      play: {map_topology: "flat"},
+      strange: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
+      tomorrow: {num_players: 2, map_script: "continents", map_topology: "flat"},
+      // CIVVIS: Moneyball plays every column's future on a copy of the
+      // world before each pick, so it has Doctor Strange's small world, four
+      // civilizations on a Pangaea, whose turns are the quickest to play.
+      moneyball: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
+      // CIVVIS: Three Fronts is four civilizations on a globe, every one in
+      // reach of every other. Its world is for war: Domination and Score are
+      // the only victories, and every seat is SiegeTheDay. Played on the
+      // stock settings, test games of four went three hundred turns without
+      // one war between the four, and SiegeTheDay with every victory open
+      // fought none either (2026-12-02).
+      fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
+        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
+      // CIVVIS: At World's End is four civilizations on the Möbius Strip
+      // world: islands along a sheet whose top is its bottom turned over
+      // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
+      // continents / islands type map where players sail around").
+      worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
+    };
+    return Object.hasOwn(MODE_WORLDS, mode) ? { ...world, ...MODE_WORLDS[mode] } : world;
+  }
+  // </mode-worlds>
 
   // The lobby choices a link made before the page loaded. The home page's
   // preset cards — and anybody sharing a configured world — arrive with
@@ -301,59 +366,9 @@
     if (era) payload.tactics_era = era;
     const turns = whole("turns");
     if (turns) payload.max_turns = turns;
-    // Who is at the keyboard. The AI Debugger (`/debugger`, once `mode=play`)
-    // seats the visitor in the first chair — a single-player game on the
-    // settings the link names — and `mode=watch` leaves the world to its AIs.
-    // Anything else leaves the stock setting standing, which is the spectated
-    // exhibition. This is how the home page's "Play" quadrants differ from
-    // its "Watch" ones.
-    const mode = PAGE_MODE;
-    if (mode === "play") payload.spectate = false;
-    else if (mode === "strange") payload.spectate = false;
-    // Edge of Tomorrow is a played game too: the same seat, with a jump back.
-    else if (mode === "tomorrow") payload.spectate = false;
-    // And so is CIVVIS: Moneyball, its seat played by the strategy picked.
-    else if (mode === "moneyball") payload.spectate = false;
-    // CIVVIS: Three Fronts is watched: every civilization plays itself.
-    else if (mode === "fronts") payload.spectate = true;
-    // CIVVIS: At World's End is played from the first seat.
-    else if (mode === "worldsend") payload.spectate = false;
-    else if (mode === "watch") payload.spectate = true;
-    // Two of the played pages open on a world of their own, and a link that
-    // names its own players, map or shape still has those. Doctor Strange's
-    // Civ 6 is four civilizations on a Pangaea (operator, 2026-11-25: "lets
-    // use 4p pangaea maps for doctor strange's civ 6"), which is a Tiny
-    // world. Edge of Tomorrow is a Duel, the visitor and one Civ AI ("2p
-    // Duel maps for edge of tomorrow ... Goal of Edge of Tomorrow is to try
-    // to 1v1 beat an AI given a back button"): two seats are what make the
-    // engine lay a Duel-sized world, on Continents, Civilization VI's own
-    // first map type. Both are laid flat, as Civilization VI lays its maps,
-    // rather than on the stock world's globe. The AI Debugger keeps the stock
-    // world, laid flat as well (operator, 2026-11-26: "lets use flat map on
-    // debugger").
-    const MODE_WORLDS = {
-      play: {map_topology: "flat"},
-      strange: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
-      tomorrow: {num_players: 2, map_script: "continents", map_topology: "flat"},
-      // CIVVIS: Moneyball plays every column's future on a copy of the
-      // world before each pick, so it has Doctor Strange's small world, four
-      // civilizations on a Pangaea, whose turns are the quickest to play.
-      moneyball: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
-      // CIVVIS: Three Fronts is four civilizations on a globe, every one in
-      // reach of every other. Its world is for war: Domination and Score are
-      // the only victories, and every seat is SiegeTheDay. Played on the
-      // stock settings, test games of four went three hundred turns without
-      // one war between the four, and SiegeTheDay with every victory open
-      // fought none either (2026-12-02).
-      fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
-        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
-      // CIVVIS: At World's End is four civilizations on the Möbius Strip
-      // world: islands along a sheet whose top is its bottom turned over
-      // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
-      // continents / islands type map where players sail around").
-      worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
-    };
-    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {
+    // The page's own world (`modeWorld`), where the link has not named
+    // that setting itself.
+    for (const [setting, value] of Object.entries(modeWorld(PAGE_MODE))) {
       if (!(setting in payload)) payload[setting] = value;
     }
     // A battlefield's dimensions are their own setting — no seat count
@@ -1077,8 +1092,25 @@
   // Only while this browser does not hold this build's engine: a returning
   // visit has it in its cache, is drawn about as soon either way, and keeps
   // a world nobody else has.
+  //
+  // The simulator's other pages open on worlds of their own
+  // (`modeWorld`), and until 2026-12-06 showed a curtain for as long as the
+  // engine took: 11.3 s for Doctor Strange through a 3 Mbit/s line. The
+  // bank holds one of each page's worlds too (`OPENING_BANK.modes`), made
+  // by the request that page posts, and a page that posts exactly that
+  // request, its link naming nothing of its own, draws it. What the page
+  // shows on it meanwhile is its own to decide: a played page keeps its
+  // controls shut until the engine has said whose turn it is.
   let baked = (() => {
-    if (!OPENING_BANK || PANE !== null || OPENING_PRESET !== null || PAGE_MODE !== null) return null;
+    if (!OPENING_BANK || PANE !== null) return null;
+    let world = null;
+    if (OPENING_PRESET === null) {
+      if (PAGE_MODE === null) world = OPENING_BANK;
+    } else if (OPENING_BANK.modes && Object.hasOwn(OPENING_BANK.modes, PAGE_MODE) &&
+               OPENING_BANK.modes[PAGE_MODE].preset === JSON.stringify(OPENING_PRESET)) {
+      world = OPENING_BANK.modes[PAGE_MODE];
+    }
+    if (world === null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
     if (typeof DecompressionStream !== "function") return null;
     try {
@@ -1087,19 +1119,27 @@
       return null;
     }
     // The engine keeps its own pace when the shim names none (off the
-    // published site), and the bank records which that is.
+    // published site), and the bank records which that is. A page with a
+    // world of its own names no pace at all, and its world was baked so.
     const settings = openingSettings();
     const sentPace = typeof settings.ms === "number" ? settings.ms : OPENING_BANK.engine_pace;
-    if (sentPace !== OPENING_BANK.settings.ms ||
+    if ((OPENING_PRESET === null && sentPace !== OPENING_BANK.settings.ms) ||
         settings.between_game_countdown_ms !== OPENING_BANK.settings.between_game_countdown_ms) return null;
-    const seeds = Object.keys(OPENING_BANK.seeds);
+    const seeds = Object.keys(world.seeds);
     if (!seeds.length) return null;
     const seed = seeds[Math.floor(Math.random() * seeds.length)];
-    const url = new URL(`assets/openings/${seed}.json.gz?v=${OPENING_BANK.seeds[seed]}`, here).href;
+    const url = new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
     const read = bakedFile(url)
       .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
       .catch(() => null);
-    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]) };
+    return {
+      seed: Number(seed),
+      read,
+      left: new Set(["state", "rules", "gene_program"]),
+      // The content hash of this world's recorded first turns, if the build
+      // recorded them (`playRecorded`).
+      turns: (world.turns && world.turns[seed]) || null,
+    };
   })();
   // One file of the bank: gzip the page decodes itself, so it reads the same
   // from any static host, or the JSON as a host that sent it with
@@ -1154,15 +1194,30 @@
     const read = baked.read;
     return new Promise((resolve, reject) => {
       let settled = false;
+      let drawn = null; // the baked world the page was handed, to hold the engine's to
       engineAnswer.then(
-        (answer) => { if (!settled) { settled = true; resolve(answer); } },
+        (answer) => {
+          if (!settled) { settled = true; resolve(answer); return; }
+          // The engine has made the world that was drawn, or the bank is
+          // not this engine's: the same world at the same turn on a visit,
+          // the same answer whole with `?played=check` (beta/verify.py).
+          if (drawn === null) return;
+          report.opening.checked = true;
+          report.opening.differed = !answer || answer.seed !== drawn.seed || answer.turn !== drawn.turn ||
+            answer.spectate !== drawn.spectate || (drawn.whole !== null && JSON.stringify(answer) !== drawn.whole);
+        },
         (error) => { if (!settled) { settled = true; reject(error); } });
       read.then((opening) => {
         if (!opening || settled) return;
         settled = true;
-        // Before the page is handed the world: its next request is asked for
-        // as it is (`readAhead`), and is the recording's first.
-        if (name === "state") playRecorded();
+        if (name === "state") {
+          // Before the page is handed the world: its next request is asked
+          // for as it is (`readAhead`), and is the recording's first.
+          playRecorded(baked ? baked.turns : null);
+          const world = opening.state;
+          drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
+            whole: PLAYED_CHECK_WHOLE ? JSON.stringify(world) : null };
+        }
         resolve(opening[name]);
         if (name !== "state") return;
         report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
@@ -1261,10 +1316,10 @@
   }
   // </opening-turns-patch>
 
-  // Called as the baked world is handed to the page.
-  function playRecorded() {
+  // Called as the baked world is handed to the page, with the content hash
+  // of that world's recording.
+  function playRecorded(version) {
     const seed = OPENING_SEED;
-    const version = OPENING_BANK.turns && OPENING_BANK.turns[seed];
     if (!version || report.ready || played) return;
     let begin = null;
     let asked = false;
@@ -1847,8 +1902,12 @@
     // the debugger asks for the next turn and then draws the one it has, so
     // the engine sat through every draw before it heard there was a turn to
     // play (`docs/SIM_DEBUGGER.md`). Only a visit whose link names a world
-    // has anything to wait for, and only until that world is made.
-    if (openingPresetSettled) {
+    // has anything to wait for, and only until that world is made. One
+    // drawing that world from the bank does not wait either: the request
+    // that makes it was posted as this file ran, the engine hears requests
+    // in the order they are posted, and the page's first reads are already
+    // answered.
+    if (openingPresetSettled || baked) {
       try {
         return asked().catch(failed);
       } catch (error) {

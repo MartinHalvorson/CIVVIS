@@ -463,6 +463,94 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
 
 
 #: The world whose first turns are staged as a recording, and how many.
+#: The world a simulator page of its own opens on, baked: the AI Debugger's,
+#: and the one request that page posts when its link names nothing else.
+MODE_SEED = 454545
+MODE_REQUEST = '{"spectate":false,"map_topology":"flat","force":true}'
+
+
+def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
+    """A copy of the harness whose shim's bank holds the AI Debugger's world,
+    as `bake_openings.mjs` leaves it: named by the request that makes it."""
+    shim = (stage / "shim.js").read_text(encoding="utf-8")
+    bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500, "seeds": {},
+            "modes": {"play": {"preset": MODE_REQUEST, "at": "0a1b2c3d4e5f-",
+                               "seeds": {str(MODE_SEED): "0123456789abcdef"}}}}
+    (stage / "shim-mode.js").write_text(
+        shim.replace("const OPENING_BANK = null;", f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
+    openings = stage / "assets" / "openings"
+    openings.mkdir(parents=True, exist_ok=True)
+    opening = {"state": {"seed": MODE_SEED, "turn": 1, "spectate": False, "baked": "mode"},
+               "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+    (openings / f"0a1b2c3d4e5f-{MODE_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
+    (stage / "mode.html").write_text(
+        HARNESS.replace('<script src="shim.js">', '<script src="shim-mode.js">'), encoding="utf-8")
+
+
+def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
+    """A simulator page with a world of its own draws that world from the
+    bank while the engine is on its way. The engine hears the request that
+    makes the world first and the page's reads after it, without the page
+    waiting for the one to be answered; a link that names its own settings
+    has a world no build baked, and waits for the engine as before."""
+    def visit(query: str, marker: str) -> None:
+        dev.evaluate(
+            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
+            ".forEach((key) => localStorage.removeItem(key)), true"
+        )
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/mode.html?site=1&cold=1&{query}&visit={marker}"})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate(f"location.href.includes('visit={marker}') && !!window.__civvisBeta"):
+                    return
+            except Exception:
+                pass
+            time.sleep(0.1)
+        raise AssertionError(f"the {marker} visit never started")
+
+    read = ("Promise.race([fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json()), "
+            "new Promise((resolve) => setTimeout(() => resolve(null), 400))])")
+
+    visit("mode=play", "mode")
+    opening = dev.evaluate(read)
+    assert opening and opening.get("baked") == "mode", opening
+    assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
+    # Nothing has answered yet, and the engine has been asked all of it, the
+    # world first.
+    assert not dev.evaluate("window.__civvisBeta.ready")
+    bodies = dev.evaluate("window.workerBodies")
+    assert bodies[0] == ["/new", MODE_REQUEST], bodies[:3]
+    asked = [path for path, _ in bodies]
+    assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked and "/rules" in asked, asked
+    assert set(dev.evaluate("window.workerSeeds")) == {MODE_SEED}
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is True
+    dev.evaluate("window.releaseRuntime(), true")
+    deadline = time.time() + 10
+    while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
+        time.sleep(0.1)
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
+    # The engine's own answer is held against the world that was drawn. This
+    # stand-in made another world (seed 7), and the page's report says so.
+    report = dev.evaluate("window.__civvisBeta.opening")
+    assert report["baked"] is True and report["checked"] is True and report["differed"] is True, report
+
+    # `players=3` is a world of the link's own: the bank has none for it, and
+    # nothing is read or sent on until the engine has made it.
+    visit("mode=play&players=3", "named")
+    assert dev.evaluate(read) is None
+    assert dev.evaluate("window.workerCalls") == ["/new"], dev.evaluate("window.workerCalls")
+    assert not dev.evaluate("!!window.__civvisBeta.opening")
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED === undefined")
+    dev.evaluate("window.releaseRuntime(), true")
+
+    # A page the bank has no world for waits too.
+    visit("mode=tomorrow", "unbaked")
+    assert dev.evaluate(read) is None
+    assert dev.evaluate("window.workerCalls") == ["/new"], dev.evaluate("window.workerCalls")
+    dev.evaluate("window.releaseRuntime(), true")
+
+
 RECORDED_SEED = 434343
 RECORDED_TURNS = 4
 
@@ -873,6 +961,7 @@ def main() -> int:
     check_stderr_tail(stage)
     check_opening_settings_match_the_viewer(here)
     stage_a_baked_opening(stage)
+    stage_a_modes_baked_world(stage)
     stage_recorded_turns(stage)
     stage_engine_differences(stage)
 
@@ -1164,6 +1253,7 @@ def main() -> int:
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
         check_a_first_visit_draws_a_baked_opening(dev, port)
+        check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_first_visits_opening_turns_play_from_the_recording(dev, port)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
@@ -1171,8 +1261,8 @@ def main() -> int:
         print(
             "the WASM clock reads one frame ahead and never two, sends the viewer's "
             "opening settings first, honors selected holds, opens an installed "
-            "successor build, draws a first visit's baked opening, and shows its first turns from the "
-            "build's recording until the engine is level with them."
+            "successor build, draws a first visit's baked opening and a simulator page's own, and shows "
+            "a watched world's first turns from the build's recording until the engine is level with them."
         )
         return 0
     finally:
