@@ -31,8 +31,12 @@
 //! **What the gene does.** With Praetorium in the deck and a city of ours
 //! that has an established Governor at or below [`PRAETORIUM_HOLD_LOYALTY`]
 //! (Wavering or worse, `Game::loyalty_state`), the deck pass reads the card
-//! as needed, so it keeps its seat. It journals the city that holds it. It
-//! never slots the card on its own; the existing trigger still does that.
+//! as needed, so it keeps its seat. It journals the city that holds it. "In
+//! the deck" counts the deck the turn began with
+//! (`AdvancedAi::turn_start_policies`): the base governor's deck pass runs
+//! first and unslots Praetorium, and the advanced pass puts a needed card
+//! back. The gene never brings in a card the turn did not begin with; the
+//! existing trigger still does that.
 //! Once every governed city is Loyal again, the ordinary portfolio decides.
 //!
 //! Off, nothing changes.
@@ -46,14 +50,16 @@ pub(crate) const PRAETORIUM_HOLD_LOYALTY: f64 = 75.0;
 
 impl AdvancedAi {
     /// The city that keeps Praetorium in the deck: with the gene on and the
-    /// card slotted, the city of ours with an established Governor and the
+    /// card slotted (now, or when this turn began), the city of ours with an established Governor and the
     /// lowest Loyalty at or below [`PRAETORIUM_HOLD_LOYALTY`]. `None`
     /// otherwise.
     pub(super) fn praetorium_hold_city(&self, g: &Game, pid: usize) -> Option<u32> {
+        // The base governor's deck pass runs first in the turn and unslots a
+        // card it does not price, Praetorium among them; the deck this turn
+        // began with is the one the host holds.
+        let card = crate::name!("praetorium");
         if !self.praetorium_holds_until_loyal
-            || !g.players[pid]
-                .policies
-                .contains(&crate::name!("praetorium"))
+            || !(g.players[pid].policies.contains(&card) || self.turn_start_policies.contains(&card))
         {
             return None;
         }

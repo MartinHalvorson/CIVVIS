@@ -132,6 +132,38 @@ fn the_card_its_own_bonus_rescued_keeps_its_seat() {
     assert!(lines[0].contains("+1.7 a turn"), "{lines:?}");
 }
 
+/// The turn's order: the base governor's deck pass runs first and unslots
+/// Praetorium, which it does not price, before the advanced pass reads the
+/// deck. The deck the turn began with still holds the card, so on, the
+/// advanced pass puts it back; off, the slot goes to the portfolio.
+#[test]
+fn the_card_the_base_pass_unslotted_comes_back() {
+    let unslotted = |gene: bool| {
+        let (mut g, mut ai, _) = held_at(41.6, 1.7);
+        ai.praetorium_holds_until_loyal = gene;
+        ai.turn_start_policies = g.players[0].policies.clone();
+        g.apply(
+            0,
+            &Action::UnslotPolicy {
+                policy: crate::name!("praetorium"),
+            },
+        )
+        .unwrap();
+        assert!(!has(&g, "praetorium"), "fixture: the base pass took it out");
+        let journal = crate::reasoning::Journal::recording();
+        ai.attach_journal(journal.handle());
+        ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
+        (g, journal)
+    };
+    let (off, journal) = unslotted(false);
+    assert!(!has(&off, "praetorium"), "off: the slot goes to the portfolio");
+    assert!(hold_lines(&journal).is_empty());
+    let (on, journal) = unslotted(true);
+    assert!(has(&on, "praetorium"), "on: the card comes back");
+    assert!(!has(&on, "merchant_confederation"));
+    assert!(!hold_lines(&journal).is_empty());
+}
+
 /// The hold ends at the Loyal band: at 75 the card stays, above it the
 /// ordinary portfolio takes the seat back.
 #[test]

@@ -444,8 +444,9 @@ impl AdvancedAi {
         // hypothetical loyalty benefit.
         // `praetorium-holds-until-loyal`: a held card keeps its seat while a
         // governed city is still short of Loyal. False with the gene off.
-        let loyalty_policy_needed =
-            self.loyalty_policy_needed(g, pid) || self.praetorium_keeps_its_seat(g, pid);
+        let loyalty_trigger = self.loyalty_policy_needed(g, pid);
+        let praetorium_hold = !loyalty_trigger && self.praetorium_keeps_its_seat(g, pid);
+        let loyalty_policy_needed = loyalty_trigger || praetorium_hold;
         if loyalty_policy_needed {
             desired.insert(0, "praetorium");
         }
@@ -1516,6 +1517,11 @@ impl AdvancedAi {
                                "Religious Orders takes the lower-ranked Economic card {}", plain(&current);
                                "religion-seat-slots-the-orders: the founder has an Apostle in the field; \
                                 use this policy window for +5 theological strength");
+                    } else if praetorium_hold && card == "praetorium" {
+                        think!(self.journal(), Policies, Decision,
+                               "Slotted praetorium over {}", plain(&current);
+                               "praetorium-holds-until-loyal: the turn began with the card \
+                                and a governed city is not yet Loyal");
                     } else if loyalty_policy_needed && card == "praetorium" {
                         think!(self.journal(), Policies, Decision,
                                "Slotted praetorium over {}", plain(&current);
