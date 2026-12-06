@@ -13,8 +13,8 @@
 //! tier building.
 //! - 42 of the T11/T12 games of 2026-12-05/06 show it, once each: the city
 //!   lost its Builder on a median 5.5 turns (up to 19) while a median 12 of
-//!   our worked tiles stood unimproved. The building was the Intelligence
-//!   Agency in 33 and the Ancestral Hall in 9.
+//!   our worked tiles stood unimproved. The claim was the Ancestral Hall,
+//!   then the Intelligence Agency (the Science tier list's first two).
 //! - `civvis-t12-20261206T050254Z` t90-91: Buda, 12-13 worked tiles
 //!   unimproved against 10-11 charges, a Builder 2.8 turns away, started
 //!   the Intelligence Agency over it every frame.
@@ -61,13 +61,15 @@ impl AdvancedAi {
         if !self.backlog_builder_holds(g, city.owner, cid, plan, head) {
             return false;
         }
+        // The cover as the hold reads it: without this city's own Builder.
         let backlog = BasicAi::unimproved_worked_tiles(g, city.owner);
-        let cover = BasicAi::builder_charge_cover(g, city.owner);
+        let cover =
+            BasicAi::builder_charge_cover(g, city.owner) - g.builder_charges(city.owner).max(1);
         think!(self.journal(), Economy, Decision,
                "{} trains its Builder before the {what}", city.name;
                "plaza-waits-for-the-backlog-builder: {backlog} worked tiles unimproved \
-                against {cover} charges; the Plaza claim takes the queue once the \
-                Builder is out");
+                against {cover} charges without it; the Plaza claim takes the queue \
+                once the Builder is out");
         true
     }
 }

@@ -6519,8 +6519,8 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
-    // (33 Intelligence Agency, 9 Ancestral Hall) went back over the worked
-    // backlog's Builder in the same frame, a median 5.5 turns (up to 19)
+    // (the Ancestral Hall, then the Intelligence Agency) went back over the
+    // worked backlog's Builder in the same frame, a median 5.5 turns (up to 19)
     // with a median 12 worked tiles unimproved. Both Plaza claims leave a
     // held backlog Builder at its city's head. Opt-in; see
     // `advanced/plaza_waits_for_the_backlog_builder.rs`.
