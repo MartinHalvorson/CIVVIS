@@ -6518,6 +6518,14 @@ pub const GENES: &[Gene] = &[
     // the deterrent. Opt-in; see `advanced/outgrown_army_holds_the_claims.rs`.
     Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
     // ---- append: p-r ------------------------------------------------
+    // `praetorium-holds-until-loyal`: live T11/T12 Lv 8 2026-12-05/06 took
+    // Praetorium out of the deck 21 times while a governed city stood at or
+    // below 75 Loyalty, because the card's own +2 read the city as safe; 9 of
+    // those cities flipped within twenty turns (Antioch t113 at 41.6, flipped
+    // t131; Ratumacos t134 at 16.6, flipped t138). The held card keeps its
+    // seat until every governed city is Loyal. See
+    // `advanced/praetorium_holds_until_loyal.rs`.
+    Gene { tag: "praetorium-holds-until-loyal", field: "praetorium_holds_until_loyal", kind: Kind::OptIn, enable: AdvancedAi::enable_praetorium_holds_until_loyal, disable: AdvancedAi::disable_praetorium_holds_until_loyal },
     // Live T11 2026-12-04/05 (84 games): 55-59% of our city-turns from t60
     // stood Displeased or worse (-10% every yield), 68% of them exactly one
     // Amenity short. Retainers (+1 in a garrisoned city) was slotted in 137

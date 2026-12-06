@@ -442,7 +442,10 @@ impl AdvancedAi {
         // only for a live, measured decline with a short runway; a healthy
         // governed city must not trade away a lane card for a merely
         // hypothetical loyalty benefit.
-        let loyalty_policy_needed = self.loyalty_policy_needed(g, pid);
+        // `praetorium-holds-until-loyal`: a held card keeps its seat while a
+        // governed city is still short of Loyal. False with the gene off.
+        let loyalty_policy_needed =
+            self.loyalty_policy_needed(g, pid) || self.praetorium_keeps_its_seat(g, pid);
         if loyalty_policy_needed {
             desired.insert(0, "praetorium");
         }
