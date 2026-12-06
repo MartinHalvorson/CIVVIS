@@ -1660,6 +1660,66 @@ const MAP_AREA_TOP_SLACK = 24;
   };
 }
 
+// ---- Text in a shut section is fitted when the section opens, not while it is shut
+//
+// The deck stands beside the map with every section shut, and a world playing
+// itself still writes into them: the research line, the war log and the
+// strategy plan every turn, and five rows of simulation figures four times a
+// second in a settings group two sections deep. Each of those writes ran the
+// text fitter on the deck, and the fitter measured every run it found there,
+// shut or not. A browser keeps no layout for the body of a shut <details>
+// (Chromium holds it under `content-visibility: hidden`), so each measurement
+// made it style that body and lay it out there and then, for text nobody
+// could see. On a 4 GB Windows-on-ARM laptop watching civvis.ai (2026-12-06)
+// the fitter took 135 ms of each second of the page's thread; with the
+// figures unwritten and the shut bodies unmeasured, 48 ms.
+//
+// A run in the body of a shut <details> is not one of a panel's targets. The
+// first <summary> of a shut section is not its body: it shows, and is fitted
+// as before. When a section opens, the panel it stands in is fitted from
+// nothing in the same task, before the browser paints the opened body, so
+// nothing is seen at a size the fitter did not give it. The simulation
+// figures are not written while a shut section holds them, as the rest of
+// their group already was not, and both are written the moment it opens
+// rather than on the next frame the map draws.
+{
+  const unseen = element => {
+    for (let node = element, parent; (parent = node.parentElement); node = parent) {
+      if (parent.localName !== "details" || parent.open) continue;
+      let summary = parent.firstElementChild;
+      while (summary && summary.localName !== "summary") summary = summary.nextElementSibling;
+      if (node !== summary) return true;
+    }
+    return false;
+  };
+  const every = responsiveTextTargets;
+  responsiveTextTargets = function (root) {
+    const targets = every(root);
+    for (const element of [...targets.keys()]) if (unseen(element)) targets.delete(element);
+    return targets;
+  };
+  const figures = () => document.getElementById("performance-simulation-value");
+  const written = updateSimulationStatsDisplay;
+  updateSimulationStatsDisplay = function (now) {
+    const row = figures();
+    if (row && unseen(row)) return;
+    written(now);
+  };
+  if (typeof MutationObserver === "function")
+    new MutationObserver(records => {
+      const opened = records.map(record => record.target)
+        .filter(target => target.localName === "details" && target.open);
+      if (!opened.length) return;
+      const row = figures();
+      if (row && !unseen(row) && opened.some(section => section.contains(row)))
+        updatePerformanceStatsDisplay(performance.now(), true);
+      const panels = new Set(opened.map(section => section.closest(RESPONSIVE_TYPE_ROOT_SELECTOR)));
+      panels.delete(null);
+      for (const panel of panels) scheduleResponsiveType(panel);
+      if (panels.size) flushResponsiveType();
+    }).observe(document.documentElement, {subtree:true, attributes:true, attributeFilter:["open"]});
+}
+
 // ---- The standings' identity bias is read once per band, not once per frame
 //
 // `syncPlayerHudColumns` runs on every patch of the standings and began by

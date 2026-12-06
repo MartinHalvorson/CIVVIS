@@ -43,6 +43,7 @@ HEALTH = "// ---- A health figure too small to read is not drawn"
 STAGE = "// ---- The stage is measured a few times a second, not eighteen times a frame"
 MAP_AREA = "// ---- A fitted map does not follow every pixel the standings move"
 TEXT_RULES = "// ---- The text fitter asks each panel only for the rules that can be in it"
+SHUT = "// ---- Text in a shut section is fitted when the section opens, not while it is shut"
 BIAS = "// ---- The standings' identity bias is read once per band, not once per frame"
 TAILS = "// ---- A movement tail reuses its colours' gradient instead of making two a frame"
 GAUGE = "// ---- The turn gauge steps when turns come faster than it can glide"
@@ -292,7 +293,7 @@ class TextFitterRules(unittest.TestCase):
     """
 
     def run_rules(self):
-        return node(self.STAND_IN + cut("app_setup.js", TEXT_RULES, BIAS) +
+        return node(self.STAND_IN + cut("app_setup.js", TEXT_RULES, SHUT) +
                     "\nconst kept = {}, queried = {};"
                     "\nfor (const root of [side, hud, tracker, dossier]) {"
                     "\n  const name = root.id || root.cls; asked.length = 0;"
@@ -322,6 +323,133 @@ class TextFitterRules(unittest.TestCase):
             self.assertIn(".dossier-window .civ", queried[panel])
             self.assertIn("#pediahead .civ, #treetitle", queried[panel])
             self.assertIn("#playerhud .civ:not(.a, .b)", queried[panel])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class ShutSections(unittest.TestCase):
+    """A deck with one shut section and one open, each with a group inside, and the figures two sections deep."""
+
+    STAND_IN = r"""
+    class El {
+      constructor(localName, id, run) { this.localName = localName; this.id = id || ""; this.run = !!run;
+                                        this.kids = []; this.parentElement = null; this.open = false; }
+      add(child) { child.parentElement = this; this.kids.push(child); return child; }
+      get firstElementChild() { return this.kids[0] || null; }
+      get nextElementSibling() { const all = this.parentElement.kids; return all[all.indexOf(this) + 1] || null; }
+      contains(other) { for (let at = other; at; at = at.parentElement) if (at === this) return true; return false; }
+      closest(selector) { asked.push(selector);
+                          for (let at = this; at; at = at.parentElement) if (at.id === "side") return at; return null; }
+      all() { return this.kids.flatMap(kid => [kid, ...kid.all()]); }
+    }
+    const asked = [], order = [], figures = [];
+    const html = new El("html"), side = html.add(new El("div", "side"));
+    side.add(new El("span", "tagline", true));
+    // A shut section: its first summary shows, the rest of it does not.
+    const a = side.add(new El("details", "a"));
+    a.add(new El("summary")).add(new El("span", "a-title", true));
+    a.add(new El("div")).add(new El("span", "a-body", true));
+    a.add(new El("summary")).add(new El("span", "a-second-summary", true));
+    const aGroup = a.add(new El("details", "a-group")); aGroup.open = true;
+    aGroup.add(new El("summary")).add(new El("span", "a-group-title", true));
+    const row = aGroup.add(new El("output", "performance-simulation-value", true));
+    // An open section with a shut group in it. The group's summary is not its first child.
+    const b = side.add(new El("details", "b")); b.open = true;
+    b.add(new El("summary")).add(new El("span", "b-title", true));
+    b.add(new El("span", "b-body", true));
+    const bGroup = b.add(new El("details", "b-group"));
+    bGroup.add(new El("span", "b-group-lead", true));
+    bGroup.add(new El("summary")).add(new El("span", "b-group-title", true));
+    // Not in any fitted panel.
+    const loose = html.add(new El("details", "loose")), dialog = side.add(new El("dialog", "dialog"));
+    const rules = new Map();
+    let responsiveTextTargets = root => new Map(root.all().filter(el => el.run).map(el => {
+      rules.set(el.id, {selector: "#" + el.id}); return [el, rules.get(el.id)]; }));
+    let updateSimulationStatsDisplay = now => { figures.push(now); };
+    const updatePerformanceStatsDisplay = (now, force) => { order.push(`figures ${now} ${force}`); };
+    const scheduleResponsiveType = panel => { order.push(`from nothing ${panel.id}`); };
+    const flushResponsiveType = (...roots) => { order.push(`fit now ${roots.length}`); };
+    const RESPONSIVE_TYPE_ROOT_SELECTOR = "#side,#playerhud";
+    const performance = {now: () => 1234};
+    let watching = null;
+    class MutationObserver {
+      constructor(callback) { this.callback = callback; watching = this; }
+      observe(target, options) { this.target = target; this.options = options; }
+    }
+    let present = true;
+    const document = {documentElement: html,
+                      getElementById: id => (present && [html, ...html.all()].find(el => el.id === id)) || null};
+    const names = targets => [...targets.keys()].map(el => el.id).sort();
+    const opens = (...sections) => watching.callback(sections.map(target => ({target})));
+    """
+
+    def run_shut(self, steps: str):
+        return node(self.STAND_IN + cut("app_setup.js", SHUT, BIAS) + "\n" + steps)
+
+    def test_a_run_in_a_shut_body_is_not_a_target_and_its_first_summary_s_is(self):
+        out = self.run_shut("console.log(JSON.stringify(names(responsiveTextTargets(side))));")
+        # The second <summary> of a section is body, as the browser has it; an
+        # open group in a shut section is shut with it; a shut group's summary
+        # shows wherever in the group it stands.
+        self.assertEqual(out, ["a-title", "b-body", "b-group-title", "b-title", "tagline"])
+
+    def test_every_run_is_a_target_again_once_its_sections_are_open(self):
+        out = self.run_shut("a.open = true; bGroup.open = true;"
+                            "const targets = responsiveTextTargets(side);"
+                            "console.log(JSON.stringify({names: names(targets),"
+                            " rules: [...targets].every(([el, rule]) => rule === rules.get(el.id))}));")
+        self.assertEqual(out["names"], ["a-body", "a-group-title", "a-second-summary", "a-title", "b-body",
+                                        "b-group-lead", "b-group-title", "b-title", "performance-simulation-value",
+                                        "tagline"])
+        self.assertTrue(out["rules"])
+
+    def test_the_figures_are_written_only_where_they_show(self):
+        out = self.run_shut("updateSimulationStatsDisplay(1);"                    # the section is shut
+                            "a.open = true; updateSimulationStatsDisplay(2);"     # both open
+                            "aGroup.open = false; updateSimulationStatsDisplay(3);"  # their own group is shut
+                            "aGroup.open = true; a.open = false; present = false;"
+                            "updateSimulationStatsDisplay(4);"                    # no such row: the page's own answer
+                            "console.log(JSON.stringify(figures));")
+        self.assertEqual(out, [2, 4])
+
+    def test_an_opened_section_has_its_panel_fitted_from_nothing_before_the_next_paint(self):
+        out = self.run_shut("b.open = false; opens(b); const shut = order.length;"   # a section shutting
+                            "dialog.open = true; opens(dialog); const other = order.length;"
+                            "loose.open = true; opens(loose); const outside = order.length;"
+                            "b.open = true; bGroup.open = true; opens(b, bGroup);"   # two of one panel, one batch
+                            "console.log(JSON.stringify({shut, other, outside, order, asked: [...new Set(asked)],"
+                            " options: watching.options, whole: watching.target === html}));")
+        self.assertEqual([out["shut"], out["other"], out["outside"]], [0, 0, 0])
+        self.assertEqual(out["order"], ["from nothing side", "fit now 0"])
+        self.assertEqual(out["asked"], ["#side,#playerhud"])
+        # Only `open` is watched: the fitter's own style writes must not call it back.
+        self.assertEqual(out["options"], {"subtree": True, "attributes": True, "attributeFilter": ["open"]})
+        self.assertTrue(out["whole"])
+
+    def test_opening_what_holds_the_figures_writes_them_first(self):
+        out = self.run_shut("opens(aGroup); const hidden = order.slice(); order.length = 0;"
+                            "opens(b); const elsewhere = order.slice(); order.length = 0;"
+                            "a.open = true; opens(a);"
+                            "console.log(JSON.stringify({hidden, elsewhere, order}));")
+        # Their own group reported open inside a shut section shows nothing, and
+        # a section that does not hold them is not their business: the panel
+        # is fitted and no figure is written.
+        self.assertEqual(out["hidden"], ["from nothing side", "fit now 0"])
+        self.assertEqual(out["elsewhere"], ["from nothing side", "fit now 0"])
+        self.assertEqual(out["order"], ["figures 1234 true", "from nothing side", "fit now 0"])
+
+    def test_the_page_s_fitter_and_figures_go_through_what_is_replaced(self):
+        self.assertIn("of responsiveTextTargets(root))", function("app.js", "fitResponsiveType"))
+        self.assertIn("updateSimulationStatsDisplay(now);", function("app.js", "updatePerformanceStatsDisplay"))
+        # "From nothing": the scheduled panel is fitted whole, and the flush fits it in the same task.
+        self.assertIn("responsiveTypeWholeRoots.add(root);", function("app.js", "scheduleResponsiveType"))
+        flush = function("app.js", "flushResponsiveType")
+        self.assertIn("cancelAnimationFrame(responsiveTypeFrame);", flush)
+        self.assertIn("fitResponsiveType();", flush)
+        # The figures stand in the group the rest of the report already waits on.
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        group = index.index('id="performance-options-settings"')
+        self.assertLess(group, index.index('id="performance-simulation-value"'))
+        self.assertEqual(index[:group].rsplit("<", 1)[1].split()[0], "details")
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
