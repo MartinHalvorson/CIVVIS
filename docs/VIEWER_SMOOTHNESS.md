@@ -520,3 +520,55 @@ measured as copies served from the laptop, not yet on the site.
 
 `survey.py` and `shift_ab.py`, beside the rest of the rig
 (`~/tools/civvis-web-perf` on the laptop), are the walk and the comparison.
+
+## Text nobody could see was measured four times a second (2026-12-06)
+
+Same laptop, www.civvis.ai (`3f46983`, lean) in play, the deck beside the
+map with every section shut, which is how the page opens. A second browser
+window was busy on the laptop throughout, so the frame rates below are low
+for it; the comparisons are of one page against itself.
+
+A 20 s CPU profile put `fitResponsiveType` at 11% of the page's thread.
+A 10 s trace said where it went: 3,034 ms of style recalculation in 769
+passes, 1,760 ms of it in 299 passes forced by the fitter reading a box
+(`responsiveFitBox`), each marked `DisplayLock` on the content of a
+`<details>`. Chromium keeps the body of a shut `<details>` under
+`content-visibility: hidden` and holds no layout for it; a script that
+asks for a box in there makes it style and lay the body out for the
+answer. The fitter asked for every fitted run in the deck, shut or not,
+each time anything in the deck was written. And something was, four times
+a second: five rows of simulation figures (`updateSimulationStatsDisplay`)
+in the performance group of Display Settings, two shut sections deep,
+34 to 50 writes of each row in 12 s, each write a fit of the whole deck
+at 17 to 27 ms. The research line, the war log and the strategy plan
+added one more a turn.
+
+**The change** (`app_setup.js`, "Text in a shut section is fitted when the
+section opens"): a run in the body of a shut `<details>` is not a target,
+the panel is fitted from nothing in the task that opens a section, and
+the figures are not written while a shut section holds them.
+
+The block itself, switched on and off on the one live page in
+alternating 12 s windows:
+
+| per second of the page's thread | published | with the change |
+|---|---|---|
+| in the fitter, ms | 154, 116, 134 | 40, 59, 44 |
+| style recalculation, ms | 156, 120, 131 | 21, 54, 51 |
+| busy in all, ms | 905, 749, 686 | 523, 514, 637 |
+
+(The first published window is the page's first after loading.) The frame
+rate in those windows does not separate the two: 18 and 15 a second
+published after the first window, 22, 12 and 17 with the change.
+
+**What opens is what opened before.** With the game paused, every section
+of the deck was opened in turn under each, with the groups inside it: 17
+fitted runs in 8 sections, each read in the task that opened it, before a
+frame, and again once settled. All 34 readings (size and clipping) are the
+same.
+
+**Not done.** What is left of the fitter (some 48 ms a second) is the
+standings' 122 runs, fitted when a turn changes them. `drawPlayerHud` lays
+the page out once more a turn than it must (`mapAreaSize` under
+`refitMapAreaToChrome`, 4% of the profile), and the sky's frame is measured
+with a forced layout (`observedFrameRect`, 2%). Only Edge was measured.
