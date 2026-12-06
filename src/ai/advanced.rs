@@ -5763,6 +5763,11 @@ pub struct AdvancedAi {
     /// the host turn that sent it. See `advanced/attack_goes_once_a_turn.rs`.
     /// Off by default.
     attack_goes_once_a_turn: bool,
+    /// `bleeding-city-garrisons-for-limitanei`: while one of our cities
+    /// bleeds Loyalty (`BasicAi::city_bleeds_loyalty`) the deck slots
+    /// Limitanei first, and Praetorium when that city is governed, and an
+    /// idle soldier garrisons it (`ai/retainers_garrison.rs`). Off by default.
+    bleeding_city_garrisons_for_limitanei: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us

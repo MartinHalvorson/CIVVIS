@@ -88,3 +88,81 @@ fn the_garrison_holds_the_city_it_made_content() {
     assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), Some(false));
     assert_eq!(ai.retainers_garrison_claims.get(&cid), Some(&warrior));
 }
+
+/// `bleeding-city-garrisons-for-limitanei`: the capital of `short_capital`
+/// at `loyalty`, losing `rate` a turn, with Early Empire (Limitanei) met.
+fn bleeding_capital(loyalty: f64, rate: f64) -> (Game, u32, u32) {
+    let (mut g, cid, warrior) = short_capital(0);
+    g.players[0].civics.insert(crate::name!("early_empire"));
+    g.cities.get_mut(&cid).unwrap().loyalty = loyalty;
+    Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_city_loyalty_per_turn).insert(cid, rate);
+    (g, cid, warrior)
+}
+
+fn loyalty_armed() -> BasicAi {
+    let mut ai = BasicAi::new();
+    ai.enable_bleeding_city_garrisons_for_limitanei();
+    ai
+}
+
+/// Pest, civvis-t11-20261206T073307Z t59: 53 Loyalty at -2.8 a turn under
+/// Magnus, no soldier inside, Limitanei available and never slotted; it
+/// flipped at t73. The gene walks an idle soldier in; off, nothing moves.
+#[test]
+fn a_bleeding_city_draws_an_idle_soldier() {
+    let (mut g, cid, warrior) = bleeding_capital(53.0, -2.8);
+    assert!(g.available_policies(0).contains(&crate::name!("limitanei")));
+    let mut off = BasicAi::new();
+    assert_eq!(
+        off.retainers_garrison_step(&mut g.clone(), 0, warrior),
+        None
+    );
+    assert!(off.bleeding_city_ids(&g, 0).is_empty());
+
+    let start = g.wdist(g.units[&warrior].pos, g.cities[&cid].pos);
+    let mut ai = loyalty_armed();
+    assert_eq!(ai.bleeding_city_ids(&g, 0), vec![cid]);
+    assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), Some(true));
+    assert_eq!(ai.retainers_garrison_claims.get(&cid), Some(&warrior));
+    assert!(g.wdist(g.units[&warrior].pos, g.cities[&cid].pos) <= start);
+}
+
+#[test]
+fn a_steady_or_distant_decline_draws_no_soldier() {
+    // Rising: no claim.
+    let (mut g, _, warrior) = bleeding_capital(53.0, 2.0);
+    assert_eq!(
+        loyalty_armed().retainers_garrison_step(&mut g, 0, warrior),
+        None
+    );
+    // 90 Loyalty at -1 is 90 turns of runway, past the 25-turn horizon.
+    let (mut g, _, warrior) = bleeding_capital(90.0, -1.0);
+    assert_eq!(
+        loyalty_armed().retainers_garrison_step(&mut g, 0, warrior),
+        None
+    );
+    // No garrison card unlocked: the walk would pay nothing.
+    let (mut g, _, warrior) = bleeding_capital(53.0, -2.8);
+    g.players[0].civics.remove(&crate::name!("early_empire"));
+    assert_eq!(
+        loyalty_armed().retainers_garrison_step(&mut g, 0, warrior),
+        None
+    );
+}
+
+#[test]
+fn the_loyalty_garrison_stays_until_the_city_is_full_again() {
+    let (mut g, cid, warrior) = bleeding_capital(53.0, -2.8);
+    let home = g.cities[&cid].pos;
+    g.units.get_mut(&warrior).unwrap().pos = home;
+    let mut ai = loyalty_armed();
+    ai.retainers_garrison_claims.insert(cid, warrior);
+    // The garrison turned the rate; the city is still short of full.
+    Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_city_loyalty_per_turn).insert(cid, 1.5);
+    assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), Some(false));
+    assert_eq!(ai.retainers_garrison_claims.get(&cid), Some(&warrior));
+    // Full and steady: released.
+    g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    assert_eq!(ai.retainers_garrison_step(&mut g, 0, warrior), None);
+    assert!(ai.retainers_garrison_claims.is_empty());
+}

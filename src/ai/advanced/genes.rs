@@ -5545,6 +5545,13 @@ pub const GENES: &[Gene] = &[
     // our power or more starts Walls before the war (two at a time at peace).
     // See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
+    // T11 12-06 (6 of 40 games, cities-lost-to-loyalty-flips): every city
+    // lost to Loyalty bled -1 to -13 a turn for 6-20 turns, most under a
+    // Governor, with Limitanei available but never slotted and no soldier
+    // inside. A city flipping within 25 turns at its measured rate slots
+    // Limitanei (and Praetorium when governed) and draws an idle soldier
+    // from 10 tiles. See `ai/retainers_garrison.rs`.
+    Gene { tag: "bleeding-city-garrisons-for-limitanei", field: "bleeding_city_garrisons_for_limitanei", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_garrisons_for_limitanei, disable: AdvancedAi::disable_bleeding_city_garrisons_for_limitanei },
     // ---- append: c-d ------------------------------------------------
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
