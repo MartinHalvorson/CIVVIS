@@ -383,6 +383,11 @@ impl AdvancedAi {
         {
             return 0.0;
         }
+        // `congress-cartography-outranks-the-plan`: a Congress seat's credit
+        // stands over a Religion founder's own. `None` with the gene off.
+        if let Some(credit) = self.congress_cartography_credit(g, pid) {
+            return credit;
+        }
         // `domination-charts-every-capital`: a lane charting gene's seat
         // reads its own schedule.
         if !self.religion_seat_charts_the_rivals_active(g, pid) {

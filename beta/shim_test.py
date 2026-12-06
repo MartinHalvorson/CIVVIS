@@ -269,6 +269,36 @@ def check_read_ahead(dev) -> None:
     # Nothing is read ahead while the world is held.
     settle(4)
 
+    # And the page's request for the turn after a held one is itself held, as
+    # a socket server holds it: for a second, or until the engine is asked for
+    # something that could change the answer, whichever is first. It was
+    # answered every 150 ms and the page drew the same turn again each time.
+    # (The stage's `performance.now` is a stand-in, so the wall clock times
+    # it; `have=held` names no frame, so the counts above and below stand.)
+    waiting = "/state?painted=3&viewer=watch&have=held&think=10"
+    waited = dev.evaluate(
+        "(async () => { const from = Date.now();"
+        f" await fetch({waiting!r}).then(r => r.json()); return Date.now() - from; }})()"
+    )
+    assert waited >= 900, waited
+    # A heartbeat that restates the pause is not kept (`keepsReadAhead`), and
+    # lets the held request go, as the resume does and by the same line. Told
+    # by the order the engine is asked in, not by the clock: 400 ms on, the
+    # engine has not been asked for the held turn (at 150 ms it had been), and
+    # it is asked for it after the heartbeat that let it go.
+    let_go = dev.evaluate(
+        "(async () => { const before = window.workerCalls.length;"
+        f" const held = fetch({waiting!r}).then(r => r.json());"
+        " await new Promise(done => setTimeout(done, 400));"
+        " const early = window.workerCalls.slice(before);"
+        " await fetch('/spectator-status', {method:'POST', body:JSON.stringify({paused:true})});"
+        " const answer = await held;"
+        " return {early, asked: window.workerCalls.slice(before), paused: answer.paused}; })()"
+    )
+    assert let_go["early"] == [] and let_go["paused"] is True, let_go
+    assert let_go["asked"] == ["/spectator-status", waiting], let_go
+    settle(4)
+
     # Resumed, the page asks for the next frame and the read-ahead resumes.
     post("/pace", "{paused:false}")
     resumed = read("/state?painted=4&viewer=watch&have=11:4:0:3&think=15")
@@ -460,6 +490,205 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # No picture is drawn ahead of this engine, so nothing is awaited.
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED === undefined")
     dev.evaluate("window.releaseRuntime(), true")
+
+
+#: The world whose first turns are staged as a recording, and how many.
+RECORDED_SEED = 434343
+RECORDED_TURNS = 4
+
+
+def recorded_frame(turn: int) -> dict:
+    """The harness engine's answer for the frame that follows turn `turn` of
+    the baked world, asked for as the read-ahead asks (`readAhead`, shim.js)."""
+    have, think = f"{RECORDED_SEED}:{turn}:0:{turn - 1}", str(5 * (turn - 1))
+    return {
+        "seed": RECORDED_SEED, "turn": turn + 1, "frame_sequence": turn, "spectate": True,
+        "paused": False, "pace": 0, "winner": None, "finished": False,
+        "frame_budget_ms": 0, "stepped": True, "asked": f"/state?have={have}&think={think}",
+        "ai_reasoning": {"cursor": 5 * turn, "thoughts": []},
+    }
+
+
+def stage_recorded_turns(stage: pathlib.Path) -> None:
+    """A copy of the harness as a lane with a recording leaves it: a bank of
+    one baked world that is a watched one at the site's pace, the file of its
+    first turns as `bake_openings.mjs` writes one (the first frame whole, each
+    one after as what changed), and an engine that plays that same world.
+    `turns-wrong.html` is the same with a recording that is not that engine's:
+    the same frames by number, each after the first with something in it the
+    engine does not say."""
+    shim = (stage / "shim.js").read_text(encoding="utf-8")
+    placeholder = "const OPENING_BANK = null;"
+    assert shim.count(placeholder) == 1, "shim.js lost the bank placeholder bake_openings.mjs fills"
+    openings = stage / "assets" / "openings"
+    openings.mkdir(parents=True, exist_ok=True)
+    opening = {
+        "state": {"seed": RECORDED_SEED, "turn": 1, "frame_sequence": 0, "spectate": True, "paused": False,
+                  "pace": 0, "winner": None, "finished": False, "frame_budget_ms": 0,
+                  "ai_reasoning": {"cursor": 0, "thoughts": []}},
+        "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
+    harness = HARNESS.replace("seed: 11,", f"seed: {RECORDED_SEED},").replace("have=11:", f"have={RECORDED_SEED}:")
+    assert harness.count(str(RECORDED_SEED)) == 2, "the harness no longer names its world's seed where this reads it"
+    for name, wrong in (("turns", False), ("turns-wrong", True)):
+        # The bank's seed is the address of its files. The world in them,
+        # and the harness engine's, is the same in both stagings.
+        seed_file = RECORDED_SEED if not wrong else RECORDED_SEED + 1
+        frames = []
+        for turn in range(1, RECORDED_TURNS + 1):
+            frame = recorded_frame(turn)
+            entry = {"have": frame["asked"].split("have=")[1].split("&")[0],
+                     "think": frame["asked"].split("think=")[1]}
+            if turn == 1:
+                entry["frame"] = frame
+            else:
+                entry["patch"] = {"k": {
+                    "turn": {"$": frame["turn"]}, "frame_sequence": {"$": frame["frame_sequence"]},
+                    "asked": {"$": frame["asked"]},
+                    "ai_reasoning": {"k": {"cursor": {"$": frame["ai_reasoning"]["cursor"]}}},
+                    **({"units": {"$": [turn]}} if wrong else {})}}
+            frames.append(entry)
+        (openings / f"{seed_file}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
+        (openings / f"{seed_file}.turns.json.gz").write_bytes(gzip.compress(json.dumps({"frames": frames}).encode()))
+        bank = {"settings": {"ms": 0, "between_game_countdown_ms": 5000}, "engine_pace": 500,
+                "seeds": {str(seed_file): "0123456789abcdef"}, "turns": {str(seed_file): "fedcba9876543210"}}
+        (stage / f"shim-{name}.js").write_text(
+            shim.replace(placeholder, f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
+        (stage / f"{name}.html").write_text(
+            harness.replace('<script src="shim.js">', f'<script src="shim-{name}.js">'), encoding="utf-8")
+
+
+def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int) -> None:
+    """While the engine is on its way the watching loop's first requests are
+    answered from the build's recording, paced, with the stopwatch running
+    from the first of them; the engine is asked every one all the same, its
+    answers for the frames already shown are held against them when it
+    arrives, and the first it answers before the recording is where it takes
+    over. A pause ends the recording, and so does a request it did not hold."""
+
+    def open_page(name: str, visit: str) -> None:
+        dev.evaluate(
+            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
+            ".forEach((key) => localStorage.removeItem(key)), true")
+        dev.call("Page.navigate", {
+            "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&played=check&visit={visit}"})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate(f"location.href.includes('visit={visit}') && !!window.__civvisBeta"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.1)
+        dev.evaluate(
+            "window.engineReadySeen = [], addEventListener('civvis-engine-ready', "
+            "() => engineReadySeen.push(window.CIVVIS_ENGINE_AWAITED)), true")
+        opening = dev.evaluate("fetch('/state?painted=&viewer=watch&think=0&planet=1').then(r => r.json())")
+        assert opening.get("turn") == 1 and opening.get("seed") == RECORDED_SEED, opening
+
+    def next_frame(turn: int, wait_ms: int = 3000):
+        """The watching loop's request for the frame after `turn`, as the
+        viewer writes it; `None` if nothing has answered it in time. The page
+        is handed the object itself, and writes on it as a viewer may."""
+        think = 5 * (turn - 1)
+        return dev.evaluate(
+            f"Promise.race([fetch('/state?painted={turn}&world={RECORDED_SEED}&finished=0&frame={turn - 1}"
+            f"&viewer=watch&have={RECORDED_SEED}:{turn}:0:{turn - 1}&think={think}').then(r => r.json())"
+            ".then((frame) => { const read = JSON.parse(JSON.stringify(frame)); "
+            "frame.turn = -1; frame.ai_reasoning.thoughts.push('written by the page'); return read; }), "
+            f"new Promise((resolve) => setTimeout(() => resolve(null), {wait_ms}))])")
+
+    played = lambda: dev.evaluate("JSON.stringify(window.__civvisBeta.played)")
+
+    # --- the whole recording, the engine arriving after it
+    open_page("turns", "recorded")
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is True
+    began = time.time()
+    first = next_frame(1)
+    assert first and first["turn"] == 2 and first["asked"] == f"/state?have={RECORDED_SEED}:1:0:0&think=0", first
+    # The world is being played, from here: the stopwatch is let go once.
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
+    assert dev.evaluate("window.engineReadySeen") == [False]
+    assert not dev.evaluate("window.__civvisBeta.ready")
+    for turn in range(2, RECORDED_TURNS + 1):
+        frame = next_frame(turn)
+        assert frame and frame["turn"] == turn + 1, (turn, frame)
+        # Made from the frame before as the engine answered it, whatever the
+        # page has written on its own copy since.
+        assert frame["ai_reasoning"] == {"cursor": 5 * turn, "thoughts": []}, frame
+    # Held to a pace: three frames after the first, a quarter of a second
+    # apart while the engine's download has said nothing of its rate.
+    took = time.time() - began
+    assert took >= 0.6, f"{RECORDED_TURNS} recorded frames were handed over in {took:.2f} s"
+    assert json.loads(played()) == {"frames": RECORDED_TURNS, "turns": RECORDED_TURNS, "checked": 0, "differed": 0}
+    # The engine was asked every one of them, in order, and nothing else of
+    # the world.
+    asked = [call for call in dev.evaluate("window.workerCalls") if "have=" in call]
+    assert asked == [recorded_frame(turn)["asked"] for turn in range(1, RECORDED_TURNS + 1)] + [
+        f"/state?have={RECORDED_SEED}:{RECORDED_TURNS + 1}:0:{RECORDED_TURNS}&think={5 * RECORDED_TURNS}"], asked
+    # The recording is over and the engine is not in: the next frame waits.
+    assert next_frame(RECORDED_TURNS + 1, wait_ms=700) is None
+    dev.evaluate("window.releaseRuntime(), true")
+    deadline = time.time() + 10
+    while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
+        time.sleep(0.1)
+    after = next_frame(RECORDED_TURNS + 2)
+    assert after and after["turn"] == RECORDED_TURNS + 3, after
+    # Every frame it had been shown is the frame the engine then played.
+    assert json.loads(played()) == {
+        "frames": RECORDED_TURNS, "turns": RECORDED_TURNS, "checked": RECORDED_TURNS, "differed": 0}, played()
+    assert dev.evaluate("window.engineReadySeen") == [False]
+
+    # --- the engine arriving in the middle of it
+    open_page("turns", "overtaken")
+    assert next_frame(1)["turn"] == 2
+    # Let go as the page is handed the second frame, so its answer to the
+    # third request is in long before the recording's is due.
+    second = dev.evaluate(
+        f"fetch('/state?painted=2&world={RECORDED_SEED}&finished=0&frame=1&viewer=watch"
+        f"&have={RECORDED_SEED}:2:0:1&think=5').then(r => r.json())"
+        ".then((frame) => (window.releaseRuntime(), frame))")
+    assert second["turn"] == 3, second
+    third = next_frame(3)
+    assert third and third["turn"] == 4, third
+    for turn in range(4, RECORDED_TURNS + 3):
+        frame = next_frame(turn)
+        assert frame and frame["turn"] == turn + 1, (turn, frame)
+    assert json.loads(played()) == {"frames": RECORDED_TURNS, "turns": 2, "checked": 2, "differed": 0}, played()
+
+    # --- a pause ends it: what the engine would answer is no longer known
+    open_page("turns", "paused")
+    assert next_frame(1)["turn"] == 2
+    dev.evaluate("fetch('/pace', {method: 'POST', body: JSON.stringify({paused: true})}), true")
+    time.sleep(0.2)
+    dev.evaluate("fetch('/pace', {method: 'POST', body: JSON.stringify({paused: false})}), true")
+    time.sleep(0.2)
+    assert next_frame(2, wait_ms=900) is None
+    assert json.loads(played())["turns"] == 1
+    dev.evaluate("window.releaseRuntime(), true")
+
+    # --- and so does a request the recording does not hold (a page that has
+    # not taken the last frame's reasoning in names an older thought)
+    open_page("turns", "unrecorded")
+    assert next_frame(1)["turn"] == 2
+    stale = dev.evaluate(
+        f"Promise.race([fetch('/state?painted=2&world={RECORDED_SEED}&finished=0&frame=1&viewer=watch"
+        f"&have={RECORDED_SEED}:2:0:1&think=0').then(r => r.json()), "
+        "new Promise((resolve) => setTimeout(() => resolve(null), 900))])")
+    assert stale is None, stale
+    assert json.loads(played())["turns"] == 1
+    dev.evaluate("window.releaseRuntime(), true")
+
+    # --- a recording that is not this engine's world is found out
+    open_page("turns-wrong", "wrong")
+    for turn in range(1, RECORDED_TURNS + 1):
+        assert next_frame(turn)["turn"] == turn + 1
+    dev.evaluate("window.releaseRuntime(), true")
+    deadline = time.time() + 10
+    while time.time() < deadline and json.loads(played())["checked"] < RECORDED_TURNS:
+        time.sleep(0.1)
+    assert json.loads(played()) == {
+        "frames": RECORDED_TURNS, "turns": RECORDED_TURNS, "checked": RECORDED_TURNS,
+        "differed": RECORDED_TURNS - 1}, played()
 
 
 #: An engine of an earlier build, by the version in its address.
@@ -674,6 +903,7 @@ def main() -> int:
     check_stderr_tail(stage)
     check_opening_settings_match_the_viewer(here)
     stage_a_baked_opening(stage)
+    stage_recorded_turns(stage)
     stage_engine_differences(stage)
 
     port = free_port()
@@ -924,8 +1154,11 @@ def main() -> int:
                     f"http://127.0.0.1:{debug_port}/json", timeout=2
                 )
             )
+            # The stage's own page: a browser may list another beside it (Edge
+            # opens a sign-in page of its own in a fresh profile).
             current_url = next(
-                (page.get("url", "") for page in pages if page.get("type") == "page"),
+                (page.get("url", "") for page in pages if page.get("type") == "page"
+                 and page.get("url", "").startswith(f"http://127.0.0.1:{port}/")),
                 "",
             )
             if "build=fresh" in current_url:
@@ -964,13 +1197,15 @@ def main() -> int:
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
         check_a_first_visit_draws_a_baked_opening(dev, port)
+        check_a_first_visits_opening_turns_play_from_the_recording(dev, port)
         check_a_browser_holding_an_older_engine_patches_it(dev, port)
         check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
         print(
             "the WASM clock reads one frame ahead and never two, sends the viewer's "
             "opening settings first, honors selected holds, opens an installed "
-            "successor build, and draws a first visit's baked opening."
+            "successor build, draws a first visit's baked opening, and shows its first turns from the "
+            "build's recording until the engine is level with them."
         )
         return 0
     finally:
