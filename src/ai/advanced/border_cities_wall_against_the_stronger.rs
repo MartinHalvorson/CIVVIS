@@ -38,6 +38,16 @@ pub(super) const BORDER_MAX_WALL_TURNS: f64 = 12.0;
 pub(super) const BORDER_AT_ONCE: usize = 2;
 const BORDER_KEEP_TURNS: f64 = 2.0;
 
+/// One city that may start its border Walls this turn.
+struct BorderPick {
+    /// Nearest rival city first, then the larger city, then the id.
+    order: (i32, i32, u32),
+    rival: usize,
+    ratio: f64,
+    /// An invested wall, or a war with that rival: not held by the cap.
+    uncapped: bool,
+}
+
 impl AdvancedAi {
     fn border_rival(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
@@ -100,8 +110,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| g.cities[cid].queue.first() == Some(&walls))
             .count();
-        // (nearest rival city, larger city first, id) → city, rival, ratio.
-        let mut picks: Vec<((i32, i32, u32), usize, f64, bool)> = Vec::new();
+        let mut picks: Vec<BorderPick> = Vec::new();
         for cid in g.player_city_ids(pid) {
             let Some((rival, distance, ratio)) = Self::border_walls_threat(g, pid, cid) else {
                 continue;
@@ -129,10 +138,21 @@ impl AdvancedAi {
                 continue;
             }
             let uncapped = invested || g.is_at_war(pid, rival);
-            picks.push(((distance, -city.pop, cid), rival, ratio, uncapped));
+            picks.push(BorderPick {
+                order: (distance, -city.pop, cid),
+                rival,
+                ratio,
+                uncapped,
+            });
         }
-        picks.sort_by(|a, b| a.0.cmp(&b.0));
-        for ((distance, _, cid), rival, ratio, uncapped) in picks {
+        picks.sort_by_key(|pick| pick.order);
+        for BorderPick {
+            order: (distance, _, cid),
+            rival,
+            ratio,
+            uncapped,
+        } in picks
+        {
             if !uncapped && building >= BORDER_AT_ONCE {
                 continue;
             }
