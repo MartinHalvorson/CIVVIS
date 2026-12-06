@@ -113,7 +113,10 @@ fn hold_lines(journal: &crate::reasoning::Journal) -> Vec<String> {
 #[test]
 fn the_card_its_own_bonus_rescued_keeps_its_seat() {
     let (mut off, ai, _) = held_at(41.6, 1.7);
-    assert!(!ai.loyalty_policy_needed(&off, 0), "the trigger reads no need");
+    assert!(
+        !ai.loyalty_policy_needed(&off, 0),
+        "the trigger reads no need"
+    );
     ai.strategic_policies(&mut off, 0, GrandStrategy::Religion);
     assert!(!has(&off, "praetorium"), "off: the card leaves");
     assert!(has(&off, "merchant_confederation"));
@@ -125,7 +128,10 @@ fn the_card_its_own_bonus_rescued_keeps_its_seat() {
     assert_eq!(ai.praetorium_hold_city(&on, 0), Some(cid));
     let before = on.players[0].policies.clone();
     ai.strategic_policies(&mut on, 0, GrandStrategy::Religion);
-    assert_eq!(on.players[0].policies, before, "on: the deck keeps the card");
+    assert_eq!(
+        on.players[0].policies, before,
+        "on: the deck keeps the card"
+    );
     let lines = hold_lines(&journal);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("41.6 Loyalty"), "{lines:?}");
@@ -156,7 +162,10 @@ fn the_card_the_base_pass_unslotted_comes_back() {
         (g, journal)
     };
     let (off, journal) = unslotted(false);
-    assert!(!has(&off, "praetorium"), "off: the slot goes to the portfolio");
+    assert!(
+        !has(&off, "praetorium"),
+        "off: the slot goes to the portfolio"
+    );
     assert!(hold_lines(&journal).is_empty());
     let (on, journal) = unslotted(true);
     assert!(has(&on, "praetorium"), "on: the card comes back");
@@ -193,7 +202,11 @@ fn only_an_established_governor_holds_it() {
         .get_mut("magnus")
         .unwrap()
         .assigned_turn = g.turn - 1;
-    assert_eq!(g.governor_effect(0, cid, "loyalty"), 0.0, "fixture: not yet established");
+    assert_eq!(
+        g.governor_effect(0, cid, "loyalty"),
+        0.0,
+        "fixture: not yet established"
+    );
     assert_eq!(ai.praetorium_hold_city(&g, 0), None);
     ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
     assert!(!has(&g, "praetorium"));

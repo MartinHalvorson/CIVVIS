@@ -59,7 +59,8 @@ impl AdvancedAi {
         // began with is the one the host holds.
         let card = crate::name!("praetorium");
         if !self.praetorium_holds_until_loyal
-            || !(g.players[pid].policies.contains(&card) || self.turn_start_policies.contains(&card))
+            || !(g.players[pid].policies.contains(&card)
+                || self.turn_start_policies.contains(&card))
         {
             return None;
         }
