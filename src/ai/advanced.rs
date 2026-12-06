@@ -7297,6 +7297,12 @@ pub struct AdvancedAi {
     /// Library and University, the Domination Monument and the Science Plaza.
     /// See `advanced/claimed_granary_keeps_the_queue.rs`. Off by default.
     claimed_granary_keeps_the_queue: bool,
+    /// `duel-capital-calls-the-garrisons`: in a native two-player Domination
+    /// and Score game at war, the Anvil's one-blow rewrite at our original
+    /// capital calls its members home from our quiet cities and the field,
+    /// rather than handing each its own tile. See
+    /// `advanced/duel_capital_calls_the_garrisons.rs`. Off by default.
+    duel_capital_calls_the_garrisons: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12522,6 +12528,10 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `duel-capital-calls-the-garrisons`: see the module.
+mod duel_capital_calls_the_garrisons;
+#[cfg(test)]
+mod duel_capital_calls_the_garrisons_tests;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -14255,6 +14265,7 @@ impl AdvancedAi {
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             claimed_granary_keeps_the_queue: false,
+            duel_capital_calls_the_garrisons: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
