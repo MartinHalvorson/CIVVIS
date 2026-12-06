@@ -11218,6 +11218,12 @@ pub struct AdvancedAi {
     /// Celestial Navigation by turn 60 Online. See
     /// `advanced/statue_road_takes_celestial_navigation.rs`. Opt-in.
     statue_road_takes_celestial_navigation: bool,
+    /// Opt-in gene `stranded-scientist-passes-the-claim`: the live bridge
+    /// passes on an offered Great Scientist the seat cannot use (Mead with
+    /// no foreign Campus to reach, Leakey off the Culture lane with no
+    /// Artifact) instead of letting the host claim them. See
+    /// `advanced/stranded_scientist_passes_the_claim.rs`.
+    stranded_scientist_passes_the_claim: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13208,6 +13214,9 @@ mod stacked_soldiers_step_apart;
 /// `statue-road-takes-celestial-navigation`: see
 /// `advanced/statue_road_takes_celestial_navigation.rs`.
 mod statue_road_takes_celestial_navigation;
+/// `stranded-scientist-passes-the-claim`: see
+/// `advanced/stranded_scientist_passes_the_claim.rs`.
+mod stranded_scientist_passes_the_claim;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;
