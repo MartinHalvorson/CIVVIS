@@ -7240,6 +7240,13 @@ pub const GENES: &[Gene] = &[
     // host claimed them for us. Pass instead. See
     // `advanced/stranded_scientist_passes_the_claim.rs`.
     Gene { tag: "stranded-scientist-passes-the-claim", field: "stranded_scientist_passes_the_claim", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim },
+    // `science-lane-outlasts-the-futile-counter`: three 2026-12-06 T11 Lv 7-8
+    // Science seats turned the plan to a Conquest counter on a culture racer
+    // at 0.4-0.75 times the strongest rival's power; the declaration was held
+    // short of the 1.5x edge, the army marched anyway and the wars that
+    // followed were lost. See
+    // `advanced/science_lane_outlasts_the_futile_counter.rs`.
+    Gene { tag: "science-lane-outlasts-the-futile-counter", field: "science_lane_outlasts_the_futile_counter", kind: Kind::OptIn, enable: AdvancedAi::enable_science_lane_outlasts_the_futile_counter, disable: AdvancedAi::disable_science_lane_outlasts_the_futile_counter },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
