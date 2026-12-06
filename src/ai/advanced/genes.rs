@@ -7219,6 +7219,14 @@ pub const GENES: &[Gene] = &[
     // Celestial Navigation (the Harbor) by turn 60 Online. Opt-in; see
     // `advanced/statue_road_takes_celestial_navigation.rs`.
     Gene { tag: "statue-road-takes-celestial-navigation", field: "statue_road_takes_celestial_navigation", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_road_takes_celestial_navigation, disable: AdvancedAi::disable_statue_road_takes_celestial_navigation },
+    // `statue-claim-outlasts-the-army-hold`: `outgrown-army-holds-the-claims`
+    // folds into the claims' war hold, and both Statue claims sit behind it,
+    // so a neighbour's peacetime buildup held the Statue: live 080428Z had it
+    // offered from t135 and claimed it at t150, the first turn without the
+    // hold, and lost on 18 points. Under that hold only, the Statue's Harbor
+    // and wonder claims still run. Opt-in; see
+    // `advanced/statue_claim_outlasts_the_army_hold.rs`.
+    Gene { tag: "statue-claim-outlasts-the-army-hold", field: "statue_claim_outlasts_the_army_hold", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_claim_outlasts_the_army_hold, disable: AdvancedAi::disable_statue_claim_outlasts_the_army_hold },
     // `stranded-scientist-passes-the-claim`: with the gene above force-on,
     // eight 2026-12-05 T11 games still held Mead or Leakey idle 25-100
     // turns: the mod forfeited the host's Claim Great Person prompt and the
