@@ -197,6 +197,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
 | `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `duel-peace-takes-the-bargain-wonders` | off (unmeasured) | Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`. | 1 \| 1 |
+| `first-ship-sails-from-open-water` | off (unmeasured) | Opt-in gene `first-ship-sails-from-open-water`; see `advanced/first_ship_sails_from_open_water.rs`. | 1 \| 1 |
 | `idle-sea-scout-within-reach` | off (unmeasured) | Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`. | 1 \| 1 |
 | `losing-war-skips-expansion` | off (unmeasured) | `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`. | 1 \| 1 |
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
