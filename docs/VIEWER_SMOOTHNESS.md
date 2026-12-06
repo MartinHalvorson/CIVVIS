@@ -193,6 +193,11 @@ on the laptop (see "Measuring on Windows"), the exhibition at Max speed:
 | the page's thread, paused and still | 335 ms/s | 156 ms/s |
 | the graphics process, paused and still | 23-37% of a core | 14% |
 
+Those rows are the first sixty turns. Later, when a world has 160 to 200
+units on it, the flags' sheet (below) is most of a further doubling in play:
+8-12 frames a second with the flags painted and 15-25 with them stamped, at
+turns 88-116, with another browser window busy on the same laptop.
+
 It is not smooth yet. What is left is in "What a frame still costs here".
 
 ### What was wrong, and what changed
