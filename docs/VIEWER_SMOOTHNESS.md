@@ -446,3 +446,77 @@ with more triangles.
 The capture is `flash.py --ocean` beside the rest of the rig
 (`~/tools/civvis-web-perf` on the laptop); `--live` points it at the site
 itself, and `surface_spin.js` beside it sets up the narrow painter's run.
+
+## A page that jumped while it loaded (2026-12-06)
+
+The same laptop, the rest of the site ("and related pages"). Every page
+`build.json` lists was opened once in one headless Edge, a new profile,
+from civvis.ai itself (`3f46983`): when it had loaded, its largest paint,
+the long tasks of the load, how busy its main thread stayed over eight
+seconds once loaded, and the layout shift score the browser keeps.
+
+| page | loaded, ms | largest paint, ms | long tasks, ms | idle, busy | shift |
+|---|---|---|---|---|---|
+| Home | 3,428 | 1,992 | 631 | 5% | 0.246 |
+| Tournaments | 1,398 | 1,324 | 292 | 4% | 0.198 |
+| Civ AI Interpretability | 873 | 564 | 327 | 5% | 0.004 |
+| Civ Analytics | 1,726 | 732 | 785 | 5% | 0.004 |
+| Win Analytics | 623 | 704 | 134 | 10% | 0 |
+| ELO Rankings | 921 | 1,040 | 182 | 4% | 0.253 |
+| CIVVIS Performance | 728 | 748 | 282 | 4% | 0 |
+| Unreviewed Gen AI Charts | 1,537 | 1,304 | 633 | 3% | 0.082 |
+| Project Chronology | 561 | 504 | 66 | 4% | 0.004 |
+| Battle CIVVIS AI in Civ 6 | 233 | 472 | 137 | 3% | 0 |
+| Download | 281 | 536 | 0 | 3% | 0 |
+
+None of them is heavy there: each holds 57 to 60 frames a second once
+loaded and none keeps the thread more than a tenth busy. (Home's load is
+the engine, 3.2 MB, fetched ahead for the viewer.) What three of them did
+was jump.
+
+**What it was.** Home, Tournaments and ELO Rankings show their parts from
+scripts at the foot of the page, one after each slot of figures, and not in
+the order the parts stand in: ELO Rankings, the first part of all three, is
+drawn by the last script. A fast computer runs them all before it paints.
+This one painted between two of them. On Home the first paint came at
+1,272 ms, the benchmark's table was shown at 1,486 ms, and at 1,698 ms ELO
+Rankings was shown over it and pushed it 789 px down, off the screen. The
+score was 0.25 in each of four cold loads of Home; Tournaments (0.20) and
+ELO Rankings (0.25) did it in the loads that happened to paint early.
+
+**What changed.** The first paint waits for the last script: `<link
+rel="expect" href="#slots-read" blocking="render">` in the head of the
+three pages, and an empty `#slots-read` as the last element of each.
+Chromium (Edge, Chrome) holds its first paint until the parser has passed
+that element; a browser that does not know the link paints as it did.
+
+Measured on the pages as published on /test (`e99cdaa`), each served from
+the laptop as it is and with the two lines added, their files cached, the
+two opened in turn:
+
+| | loads that shifted | first paint, median ms |
+|---|---|---|
+| Home, as published | 2 of 11 (0.246, 0.453) | 260 |
+| Home, with the link | 0 of 6 | 268 |
+| Tournaments, as published | 5 of 11 (0.198) | 296 |
+| Tournaments, with the link | 0 of 6 | 332 |
+| ELO Rankings, as published | 3 of 11 (0.249) | 228 |
+| ELO Rankings, with the link | 0 of 6 | 258 |
+
+The first paints are of the six-load round the link was in; the largest
+paint moved by 8 ms or less on Home and ELO Rankings and by 36 ms on
+Tournaments.
+
+**Tried first, and worse.** Keeping the parts undisplayed under a class on
+the root until a last script took it off stopped the jump on Tournaments
+and ELO Rankings (0.005 at most) and made Home's worse: the footer was painted
+under the introduction and then thrown off the screen by everything
+arriving at once, 0.734 in 3 of 5 loads.
+
+**Not done.** Unreviewed Gen AI Charts shifts by 0.08 for another reason,
+a chart that grows from 114 px to 275 px when it is drawn. A browser that
+is not Chromium still paints between the scripts. And the three pages were
+measured as copies served from the laptop, not yet on the site.
+
+`survey.py` and `shift_ab.py`, beside the rest of the rig
+(`~/tools/civvis-web-perf` on the laptop), are the walk and the comparison.

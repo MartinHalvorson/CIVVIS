@@ -405,7 +405,20 @@ to 2s before the sim starts"):
   download so the last is shown about as the engine comes level with it
   (`playedAhead`: 50 to 1200 ms a turn, so thirty-two turns last an engine
   that takes up to 38 s, a line of 0.7 Mbit/s; a turn every 0.4 s through a
-  download of 9 s). The engine is still asked every request in the same
+  download of 9 s; a turn is held at most twice as long as the one before
+  it, because a download's first report says it is forty seconds away and
+  held the turn after the first move 1.2 s). The recording is asked for
+  with the world, at low priority and before the engine's thread is asked
+  for anything: a server sends what it was asked for first, and asked for
+  once the world had arrived the recording came behind an engine already on
+  the line, the first move 0.7 to 1.1 s after the world over HTTP/2 at
+  3 Mbit/s and as much as 1.8 s after it over HTTP/3. Asked for with the
+  world it follows the first frame's files directly: 0.2 to 0.4 s after the
+  world over HTTP/2, and over HTTP/3 the first move at 3.2 s on average
+  where it was 3.7 s. (Chrome reaches the site over HTTP/3, which
+  `slow_line.py` does not carry; a slow line for it has to pass UDP, and
+  one visit over it is less like the next than over HTTP/2.) The
+  engine is still asked every request in the same
   order. When it arrives it plays those turns again, which takes it about a
   second, and the first request it answers before the recording does is
   where it takes over, at its own pace. Its answers for the turns already
@@ -491,6 +504,17 @@ frames a second to 16-21, and its first world from 12-15 s to under 8:
 same kind of computer in its own way: a video tile that leaves the screen
 takes its picture back (`landing.html`). Tests: `beta/lean_page_test.py`,
 `beta/home_videos_test.py`.
+
+**A page is not painted until its parts are in place.** Home, Tournaments
+and ELO Rankings show their parts from scripts at the foot of the page, and
+the first part, ELO Rankings, from the last script. A slow computer painted
+between two of them and the reader watched a table appear and then be
+pushed a screen down. Their heads hold `<link rel="expect"
+href="#slots-read" blocking="render">` and their last element is that mark,
+so a Chromium browser's first paint waits for every script. A script that
+shows a part of one of these pages goes over the mark, in the page, not
+deferred. `docs/VIEWER_SMOOTHNESS.md`, "A page that jumped while it
+loaded"; `beta/page_jump_test.py`.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that

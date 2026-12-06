@@ -9384,6 +9384,11 @@ pub struct AdvancedAi {
     /// a city's queue to the worked backlog's held Builder. See
     /// `advanced/plaza_waits_for_the_backlog_builder.rs`. Off by default.
     plaza_waits_for_the_backlog_builder: bool,
+    /// `praetorium-holds-until-loyal`: a slotted Praetorium keeps its seat
+    /// while a city of ours with an established Governor stands at or below
+    /// 75 Loyalty. See `advanced/praetorium_holds_until_loyal.rs`. Off by
+    /// default.
+    praetorium_holds_until_loyal: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. The behaviour lives
     /// on `BasicAi::retainers_coming_garrison_bonus`
@@ -13345,6 +13350,10 @@ mod plaza_keeps_the_campus_slot;
 mod plaza_serves_the_scientist_2;
 /// `plaza-waits-for-the-backlog-builder`: see the module.
 mod plaza_waits_for_the_backlog_builder;
+/// `praetorium-holds-until-loyal`: see the module.
+mod praetorium_holds_until_loyal;
+#[cfg(test)]
+mod praetorium_holds_until_loyal_tests;
 mod prophet_race_points;
 /// `prophet-builds-its-site`: a Great Prophet never waits for its Holy Site,
 /// and the race stops paying once the host has no Prophet left. See
@@ -14206,6 +14215,7 @@ impl AdvancedAi {
             own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
             plaza_waits_for_the_backlog_builder: false,
+            praetorium_holds_until_loyal: false,
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,
             parity_upgrades_before_it_buys_3: false,
