@@ -2637,7 +2637,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
         "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
-        "      // world: islands along a sheet whose top is its bottom turned over\n",
+        "      // world: islands on a sheet whose east side is its west side upside down\n",
         "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
         "      // continents / islands type map where players sail around\").\n",
         "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",

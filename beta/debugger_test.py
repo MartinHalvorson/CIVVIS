@@ -6237,8 +6237,8 @@ def main() -> int:
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
         check_three_fronts(bar, f"http://127.0.0.1:{port}/")
         check_at_worlds_end(bar, f"http://127.0.0.1:{port}/")
-        print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the top or "
-              "off the bottom, a count for each civilization, the first unit seen all the way round, each line's place "
+        print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the east side "
+              "or off the west, a count for each civilization, the first unit seen all the way round, each line's place "
               "a click away, and a button that swaps the flat map for the 3D strip.")
         print("CIVVIS: Three Fronts watches one civilization of four: a card for each of its three rivals with the war, "
               "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "
