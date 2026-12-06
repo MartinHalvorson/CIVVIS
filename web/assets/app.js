@@ -15713,8 +15713,9 @@ out vec4 fragColor;
 void main() {
   vec2 v = vec2(gl_FragCoord.x - uCenter.x, uCenter.y - gl_FragCoord.y);
   float r = uRadius;
+  // Not discarded outside the disc: there it is the black the canvas was
+  // cleared to, and its depth is the floor under the ground's bled edge too.
   float coverage = clamp(r - length(v) + .5, 0., 1.);
-  if (coverage <= 0.) discard;
   vec2 c0 = vec2(-.32, -.36) * r;
   float r0 = .05 * r;
   vec2 d = -c0;
@@ -16568,7 +16569,22 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   const ocean = map.ocean;
   gl.useProgram(ocean.program);
   gl.bindVertexArray(map.oceanVao);
-  gl.disable(gl.DEPTH_TEST);
+  // The ocean is the back of the picture and, drawn this way, the floor of
+  // its depth as well: with the test on and passing always, it writes its own
+  // far depth over the whole square the globe stands in, and the ground is
+  // tested against that. The ground used to be tested against the cleared
+  // buffer alone, with the ocean drawn untested and unwritten. On a graphics
+  // processor that keeps a coarse copy of the depth buffer to reject blocks
+  // of pixels early (Qualcomm's Adreno, through ANGLE on Direct3D 11) the
+  // clear did not always reach that copy, and a frame was then tested, eight
+  // pixels square at a time, against the frame before it. A cell's depth is
+  // how far it faces the viewer, so on a globe turning west to east every
+  // cell of the right half is further away than it was and lost: the right
+  // half of the planet flashed the ocean through the ground, in blocks.
+  // Measured 2026-12-06 on a 4 GB Snapdragon laptop in Edge, in play: 12 of
+  // 210 frames captured, and none of 210 with the ocean writing its depth.
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.ALWAYS);
   gl.uniform2f(ocean.at.uCenter, centerPx[0], centerPx[1]);
   gl.uniform2f(ocean.at.uViewport, gpu.width, gpu.height);
   gl.uniform1f(ocean.at.uRadius, radius * DPR);
