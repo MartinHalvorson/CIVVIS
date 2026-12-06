@@ -70,6 +70,8 @@ EXTRA_FLAGS_ENV = "CIVVIS_PLAY_EXTRA_FLAGS"
 TRACE_ENV = "CIVVIS_PLAY_TRACE"
 #: How often the machine is read while the window is open.
 POLL_S = 1.0
+#: Seconds between reads of another harness's command line (`harness_running`).
+HARNESS_RECHECK_S = 30.0
 #: A launch this old with no game process: say how to start the game by hand.
 LAUNCH_LATE_S = 45.0
 #: A game process this old that has not finished loading: say what macOS may be
@@ -854,6 +856,8 @@ class Reader:
         self._armed: tuple[float, int | None] | None = None
         self._quick: str | None = None
         self._opened_at: float | None = None
+        #: (pid, whether it is a harness, when its command line was read).
+        self._harness: tuple[int, bool, float] | None = None
 
     def read(self) -> Snapshot:
         env, hotseat, launcher, modinstall = backend()
@@ -928,7 +932,7 @@ class Reader:
             snapshot.child_running = snapshot.child_exit is None
         else:
             current = hotseat.read_current()
-            if current and hotseat.harness_alive(current.get("pid", -1)):
+            if current and self.harness_running(env, hotseat, current.get("pid", -1)):
                 snapshot.other_harness = str(current.get("tag"))
         run_dir = self.run_dir
         if run_dir is None:
@@ -977,6 +981,20 @@ class Reader:
             except (OSError, ValueError):
                 pass
         return snapshot
+
+    def harness_running(self, env, hotseat, pid) -> bool:
+        """`hotseat.harness_alive` for the harness current.json names, its
+        command line read again only every `HARNESS_RECHECK_S` while the same
+        pid stays up. On Windows each read starts PowerShell (0.6-0.8 s of CPU),
+        and this window reads the machine about once a second for as long as
+        another window's game runs."""
+        now = time.monotonic()
+        seen = self._harness
+        if seen is not None and seen[0] == pid and now - seen[2] < HARNESS_RECHECK_S:
+            return seen[1] and env.pid_alive(pid)
+        running = hotseat.harness_alive(pid)
+        self._harness = (pid, running, now)
+        return running
 
     def front_armed(self, modinstall) -> int | None:
         """The installed front lobby's `FrontLobbyAt`, read once per install."""
