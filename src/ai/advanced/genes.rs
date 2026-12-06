@@ -6522,7 +6522,7 @@ pub const GENES: &[Gene] = &[
     // Praetorium out of the deck 21 times while a governed city stood at or
     // below 75 Loyalty, because the card's own +2 read the city as safe; 9 of
     // those cities flipped within twenty turns (Antioch t113 at 41.6, flipped
-    // t131; Ratumacos t134 at 16.6, flipped t138). The held card keeps its
+    // t131; Ratumacos t134 at 21.5, flipped t138). The held card keeps its
     // seat until every governed city is Loyal. See
     // `advanced/praetorium_holds_until_loyal.rs`.
     Gene { tag: "praetorium-holds-until-loyal", field: "praetorium_holds_until_loyal", kind: Kind::OptIn, enable: AdvancedAi::enable_praetorium_holds_until_loyal, disable: AdvancedAi::disable_praetorium_holds_until_loyal },

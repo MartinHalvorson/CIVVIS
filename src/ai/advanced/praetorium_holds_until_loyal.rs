@@ -19,10 +19,10 @@
 //!   seated, read +1.7 a turn with the card; Merchant Confederation took the
 //!   slot back, the rate fell to -0.3 and then -1.5, the card returned at
 //!   t123 and Antioch flipped at t131.
-//! - `civvis-t11-20261206T035623Z` t134: Ratumacos, at 16.6 with Victor,
-//!   read +4.0; Force Modernization took the slot, the rate fell to -6.5 and
-//!   the city flipped at t138.
-//! - `civvis-t11-20261205T184514Z` t127-t132: Heidelberg (50-61 Loyalty)
+//! - `civvis-t11-20261206T035623Z` t134: Ratumacos, at 21.5 with Victor,
+//!   read +4.9; the card left in that window, the rate fell to -6.5 and the
+//!   city flipped at t138.
+//! - `civvis-t11-20261205T184514Z` t127-t132: Heidelberg (49-61 Loyalty)
 //!   swapped the card in and out every turn as its runway crossed twenty.
 //!
 //! A card can change only in a policy window (a civic, a new government), so
