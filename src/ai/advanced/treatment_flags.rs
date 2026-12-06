@@ -426,6 +426,9 @@ impl AdvancedAi {
         /// Domination seat leaves Expansion for its lane once our army leads
         /// by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.
         duel_lead_hands_over_the_lane => enable_duel_lead_hands_over_the_lane, disable_duel_lead_hands_over_the_lane;
+        /// Opt-in gene `claimed-granary-keeps-the-queue`; see
+        /// `advanced/claimed_granary_keeps_the_queue.rs`.
+        claimed_granary_keeps_the_queue => enable_claimed_granary_keeps_the_queue, disable_claimed_granary_keeps_the_queue;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
