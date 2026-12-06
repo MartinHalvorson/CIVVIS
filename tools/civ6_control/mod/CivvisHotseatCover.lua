@@ -1166,10 +1166,46 @@ CivvisHotseatCover.glass = nil;  -- while see-through: the person's view and han
 CivvisHotseatCover.GLASS_HIDE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame/Screens",
 	"/InGame/DiplomacyRibbon", "/InGame/PartialScreenHooks", "/InGame/BannerAndFlags",
 	"/InGame/SelectedUnit", "/InGame/WorldViewPlotMessages",
+	-- ★ EVERY OTHER LAYER THE MAP DRAWS FOR THE SEAT THAT IS PLAYING (the rest
+	-- of InGame.xml:17-32 `WorldViewControls`). These read whose map it is on
+	-- the UI side (WorldViewIconsManager.lua:369-370 `local eObserverID =
+	-- Game.GetLocalObserver(); local pLocalPlayerVis = PlayerVisibilityManager.GetPlayerVisibility(eObserverID);`,
+	-- rebuilt at every seat change, :859 `Events.LocalPlayerChanged.Add(OnLocalPlayerChanged)`),
+	-- and on the UI side the observer is the local player whatever the drawn
+	-- fog is (CivvisHotseatObserver.lua). So through a CIVVIS seat's turn the
+	-- resource and improvement icons stood on every plot THAT seat has
+	-- revealed: icons over the person's fog and over map they have never
+	-- seen, moving on as its scouts did. The same for the district icons, the
+	-- plot buttons, the tourism banners and the map pins, each built for
+	-- `Game.GetLocalPlayer()`. Named one by one, not as their group: a
+	-- screen's `BulkHide(false)` shows the groups again (InGame.lua:161-170)
+	-- and leaves these alone.
+	"/InGame/WorldViewIconsManager", "/InGame/DistrictPlotIconManager", "/InGame/PlotInfo",
+	"/InGame/TourismBannerManager", "/InGame/MapPinManager", "/InGame/SelectedMapPinContainer",
+	"/InGame/SelectedUnitContainer",
 	"/InGame/HotSeatBackground/HotseatBackground" };
+-- ★ AND THE GROUPS ARE DRAWN WHERE NOBODY SEES THEM. A CIVVIS seat's screen
+-- that closes shows the groups again (InGame.lua:161 `local kGroups:table =
+-- {"WorldViewControls", "HUD", "PartialScreens", "Screens", "TopLevelHUD" };`,
+-- :168-169 `elseif m_bulkHideTracker == 0 and isHide==false then
+-- pContext:SetHide(false);`): a wonder, a natural wonder, a leader screen.
+-- The cover hides them again on its next frame, and whatever was drawn in
+-- between was that seat's minimap, research and notifications. So while the
+-- cover is see-through these three are also moved far below the window (the
+-- way CivvisControlAutoClose.lua stages a CIVVIS seat's popup): shown or not,
+-- nothing of them is on the screen. `PartialScreens` is not one of them: the
+-- top bar must stay where it ticks (the seat watch's clock), under the bar.
+CivvisHotseatCover.GLASS_OFFSTAGE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame/Screens" };
+CivvisHotseatCover.GLASS_FAR = 30000;
 -- Screens that are no popup (nothing queues them, so nothing can draw them
 -- elsewhere): opaque while one is up.
-CivvisHotseatCover.GLASS_OPAQUE = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView" };
+-- (The leader's own scene comes and goes with those two, LeaderScene.lua:121,
+-- :139. And two of InGame.xml:105-110 `FakePopups` show themselves the same
+-- way, with no queue: an artifact to choose, ChooseArtifact.lua:72
+-- `ContextPtr:SetHide(false);`, and a caught spy's escape, EspionageEscape.lua:108.
+-- A CIVVIS seat's used to be on the person's screen for as long as it was up.)
+CivvisHotseatCover.GLASS_OPAQUE = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView",
+	"/InGame/LeaderScene", "/InGame/ChooseArtifact", "/InGame/EspionageEscape" };
 -- WorldInput.lua:1455: one wheel click is 1% of the zoom range, times 6.
 CivvisHotseatCover.GLASS_WHEEL = -((1.0 / 12000.0) * 6.0);
 -- The pointer this close to an edge of the window pans (EdgeScroll.xml:5-8
@@ -1192,6 +1228,19 @@ function CivvisHotseatCover.observed()
 	local seen = nil;
 	pcall(function() seen = ExposedMembers.CivvisObserver.get(); end);
 	return seen;
+end
+-- The seat the gameplay side keeps as the observer by itself, at every moment
+-- of a turn it hears (CivvisHotseatObserver.lua `hold`); nil lets go.
+function CivvisHotseatCover.observeHold(pid)
+	local ok = false;
+	pcall(function() ok = ExposedMembers.CivvisObserver.hold(pid) == true; end);
+	return ok;
+end
+-- How often it had to put the seat back, and at which moment last.
+function CivvisHotseatCover.observeKept()
+	local count, last = nil, nil;
+	pcall(function() count, last = ExposedMembers.CivvisObserver.kept(); end);
+	return tonumber(count) or 0, last;
 end
 function CivvisHotseatCover.lookAt()
 	local wx, wy = nil, nil;
@@ -1275,8 +1324,11 @@ function CivvisHotseatCover.glassUp(seat)
 	local g = { seat = seat, wx = wx, wy = wy, keys = {}, drag = nil, edge = { 0, 0 },
 		-- `exact`: the focus is the point (wx, wy), theirs; else the plot (px, py).
 		exact = true, px = nil, py = nil, zoom = nil, snaps = 0, events = 0,
-		opaque = false, controls = {}, hidden = {}, text = nil,
-		set = 0, checked = 0, cycle = c.cycleOff(),
+		opaque = false, controls = {}, hidden = {}, staged = {}, text = nil,
+		set = 0, cycle = c.cycleOff(),
+		-- The fog found another seat's between the turn events: by the frame's
+		-- own look, and at a moment the UI heard (`glassCheck`).
+		slips = { frame = 0, heard = 0 },
 		-- What their hands did, for the record the cover leaves as it comes down.
 		wheel = 0, drags = 0, pans = 0, clicks = 0, from = { wx = wx, wy = wy } };
 	pcall(function() g.from.zoom = tonumber(UI.GetMapZoom()); end);
@@ -1291,12 +1343,19 @@ function CivvisHotseatCover.glassUp(seat)
 	pcall(function() ExposedMembers.CivvisCoverGlass = true; end);
 	c.glassEnforce();
 	c.glassText();
+	-- From here the gameplay side keeps the fog theirs by itself, at every
+	-- moment of a turn it hears (CivvisHotseatObserver.lua `hold`): it is told
+	-- of a seat change before any frame is drawn for it, this side after.
+	-- `HotseatSeeThroughHold = false` leaves it to this side alone, as it was.
+	g.kept = c.observeKept();
+	g.hold = cfg.HotseatSeeThroughHold ~= false and c.observeHold(seat);
 	-- The engine has made the next seat the observer by now (seen live: the
 	-- gameplay side reads the next seat as `LocalPlayerTurnEnd` is raised).
 	-- And the camera settles on the plot under their view.
 	c.glassSeat();
 	c.report("hotseat_see_through", { { "on", true }, { "player", seat }, { "turn", c.turn() },
-		{ "wx", wx }, { "wy", wy }, { "zoom", g.from.zoom }, { "at", c.clock() } });
+		{ "wx", wx }, { "wy", wy }, { "zoom", g.from.zoom }, { "hold", g.hold == true },
+		{ "at", c.clock() } });
 	return true;
 end
 -- ...and back, on every way the cover comes down. A person's turn begins with
@@ -1315,6 +1374,16 @@ function CivvisHotseatCover.glassDown(reason)
 	for _, control in pairs(g.hidden) do
 		if pcall(function() control:SetHide(false); end) then shown = shown + 1; end
 	end
+	-- ...and the groups drawn below the window are on it again.
+	local unstaged = 0;
+	for _, control in pairs(g.staged) do
+		if control ~= false and pcall(function() control:SetOffsetVal(0, 0); end) then
+			unstaged = unstaged + 1;
+		end
+	end
+	-- The gameplay side lets the fog go: whose it is from here is the game's.
+	local kept, keptAt = c.observeKept();
+	c.observeHold(nil);
 	pcall(function() Controls.Glass:SetHide(true); end);
 	pcall(function() Controls.Lines:SetHide(false); end);
 	pcall(function() Controls.Hint:SetHide(false); end);
@@ -1327,7 +1396,14 @@ function CivvisHotseatCover.glassDown(reason)
 		{ "cycle_off", g.cycle == true },
 		{ "wheel", g.wheel }, { "drags", g.drags }, { "pans", g.pans }, { "clicks", g.clicks },
 		{ "snaps", g.snaps }, { "turn_events", g.events }, { "observer_set", g.set },
-		{ "shown", shown }, { "at", c.clock() } });
+		-- Whose fog: put back by the gameplay side itself (and at which moment
+		-- last), and found another seat's from this side between the turn
+		-- events, at a moment it heard or on a frame. A slip on a frame is a
+		-- frame the person may have seen.
+		{ "observer_hold", g.hold == true }, { "observer_kept", kept - (g.kept or 0) },
+		{ "observer_kept_at", keptAt }, { "observer_heard", g.slips.heard },
+		{ "observer_frames", g.slips.frame },
+		{ "shown", shown }, { "unstaged", unstaged }, { "at", c.clock() } });
 	return g;
 end
 -- The person's view as the see-through wait leaves it, in `saveView`'s shape
@@ -1381,6 +1457,20 @@ function CivvisHotseatCover.glassEnforce()
 				count = count + 1;
 			end
 		end);
+	end
+	-- The groups a screen's own bulk show can bring back: below the window,
+	-- once (`false`: a control that would not move is not asked again).
+	for _, path in ipairs(CivvisHotseatCover.GLASS_OFFSTAGE) do
+		if g.staged[path] == nil then
+			g.staged[path] = false;
+			pcall(function()
+				local control = g.controls[path] or ContextPtr:LookUpControl(path);
+				if control ~= nil then
+					control:SetOffsetVal(0, CivvisHotseatCover.GLASS_FAR);
+					g.staged[path] = control;
+				end
+			end);
+		end
 	end
 	return count;
 end
@@ -1445,16 +1535,14 @@ function CivvisHotseatCover.glassRelease()
 end
 -- A turn ended, the seat changed, or its turn began: the fog is the person's
 -- again, and the camera, which the game moves at these moments, is on their
--- plot again at once. The gameplay side is asked at these moments (and four
--- times a second, `glassTick`), not every frame: it is another script's
--- function, called across. Before the person's own turn the game's
--- auto-selection is theirs again, so their first unit is selected for them as
--- ever.
+-- plot again at once. The gameplay side is asked at these moments, at every
+-- other moment of a turn the UI hears, and on every frame (`glassCheck`).
+-- Before the person's own turn the game's auto-selection is theirs again, so
+-- their first unit is selected for them as ever.
 function CivvisHotseatCover.glassSeat(routine)
 	local c = CivvisHotseatCover;
 	local g = c.glass;
 	if g == nil then return false; end
-	g.checked = 0;
 	-- (`away`: a CIVVIS seat has been the local player since their turn ended,
 	-- so the local player being theirs again means their turn is next.)
 	if c.localPlayer() ~= g.seat then
@@ -1480,6 +1568,22 @@ function CivvisHotseatCover.glassSeat(routine)
 	end
 	return set;
 end
+-- ★ BETWEEN THE TURN EVENTS THE FOG IS LOOKED AT ON EVERY FRAME, and at every
+-- moment of a turn the UI hears (`arm`). It used to be four times a second: a
+-- seat's observer the engine set between two turn events stood for up to a
+-- quarter of a second, that seat's whole map on the person's screen. One
+-- function of another script, called across, and one comparison. (`where`:
+-- "frame" from the cover's own frame, "heard" from an event.) Nothing to
+-- look at without the gameplay script.
+function CivvisHotseatCover.glassCheck(where)
+	local c = CivvisHotseatCover;
+	local g = c.glass;
+	if g == nil then return false; end
+	local seen = c.observed();
+	if seen == nil or seen == g.seat then return false; end
+	g.slips[where] = (g.slips[where] or 0) + 1;
+	return c.glassSeat(true);
+end
 -- The camera moved, or the hand-over's frame ran: on their plot again, unless
 -- their hands are on it. (`holding`: the hold itself moves the camera.)
 function CivvisHotseatCover.glassHold()
@@ -1499,8 +1603,7 @@ function CivvisHotseatCover.glassTick(dt)
 	local g = c.glass;
 	if g == nil then return; end
 	c.glassEnforce();
-	g.checked = (g.checked or 0) + dt;
-	if g.checked >= 0.25 then c.glassSeat(true); end
+	c.glassCheck("frame");
 	local blocked = c.glassBlocked();
 	if blocked ~= g.opaque then
 		g.opaque = blocked;
@@ -1985,6 +2088,12 @@ function CivvisHotseatCover.arm()
 			end, true);
 		end);
 		pcall(function() Events.LocalPlayerChanged.Add(guarded(c.glassSeat)); end);
+		-- Every other moment of a turn the UI hears: the fog looked at again
+		-- (`glassCheck`), without waiting for the frame.
+		for _, name in ipairs({ "PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin",
+				"RemotePlayerTurnEnd", "TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" }) do
+			pcall(function() Events[name].Add(guarded(function() c.glassCheck("heard"); end)); end);
+		end
 		-- The hand-over's own frame (CivvisControlAutoClose.lua
 		-- `CivvisHotseatScreen.frame`) and every camera update while nobody's
 		-- hands are on it: held again, in the same frame where that can be.

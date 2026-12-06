@@ -16,6 +16,19 @@
 -- `get` is the observer as this side reads it. The UI's own
 -- `Game.GetLocalObserver()` kept answering the local player while the drawn
 -- fog was the other seat's (same run, steps 003-004).
+--
+-- ★ HELD (`hold`). The engine makes the next seat the observer at every seat
+-- change, and the cover used to put the person back from its own side: at the
+-- turn events it hears and four times a second. Whatever the engine drew
+-- between its change and the cover's answer was the CIVVIS seat's map on the
+-- person's screen (the owner, playing, 2026-12-05: "during not my turn i can
+-- sometimes see the actions of the other civs through the map"). So while the
+-- cover is see-through it names the seat here (`hold(pid)`, `hold(nil)` as it
+-- comes down) and this side puts that seat back itself, at every moment of a
+-- turn it is told of (`MOMENTS`), without waiting for the UI to ask. `kept`
+-- says how often it had to, and at which moment last, for the cover's record.
+local held = nil;
+local kept = { count = 0, last = "" };
 local function set(pid)
 	local done, why = pcall(function() PlayerManager.SetLocalObserverTo(pid); end);
 	return done, done and "" or tostring(why);
@@ -26,5 +39,46 @@ local function get()
 	pcall(function() player = Game.GetLocalPlayer(); end);
 	return observer, player;
 end
-ExposedMembers.CivvisObserver = { set = set, get = get };
+-- The held seat is the observer again, if it is not. True when it was put back.
+local function keep(moment)
+	if held == nil then return false; end
+	local observer = get();
+	if observer == held then return false; end
+	if not set(held) then return false; end
+	kept.count = kept.count + 1;
+	kept.last = tostring(moment);
+	return true;
+end
+local function hold(pid)
+	held = pid;
+	if pid == nil then return true; end
+	keep("hold");
+	return get() == pid;
+end
+-- Every moment of a turn this side can hear, by either table a gameplay script
+-- is given. A name this build does not raise is skipped (the pcall), and a
+-- moment with nothing held costs one comparison.
+local MOMENTS = {
+	GameEvents = { "PlayerTurnStarted", "PlayerTurnStartComplete", "PlayerTurnDeactivated",
+		"OnGameTurnStarted" },
+	Events = { "LocalPlayerChanged", "LocalPlayerTurnBegin", "LocalPlayerTurnEnd",
+		"PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin",
+		"RemotePlayerTurnEnd", "TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" },
+};
+local heard = 0;
+local function listen(source, names)
+	if type(source) ~= "table" and type(source) ~= "userdata" then return; end
+	for _, name in ipairs(names) do
+		local added = pcall(function()
+			source[name].Add(function() pcall(keep, name); end);
+		end);
+		if added then heard = heard + 1; end
+	end
+end
+pcall(function() listen(GameEvents, MOMENTS.GameEvents); end);
+pcall(function() listen(Events, MOMENTS.Events); end);
+ExposedMembers.CivvisObserver = {
+	set = set, get = get, hold = hold, keep = keep,
+	kept = function() return kept.count, kept.last, heard; end,
+};
 print("CivvisHotseatObserver: ready");

@@ -20,18 +20,29 @@ local KEY = { KeyDown = 10, KeyUp = 11 }
 local KEYS = { VK_LEFT = 37, VK_UP = 38, VK_RIGHT = 39, VK_DOWN = 40, VK_ESCAPE = 27, D = 68 }
 local GROUPS = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame/Screens", "/InGame/DiplomacyRibbon",
 	"/InGame/PartialScreenHooks", "/InGame/BannerAndFlags", "/InGame/SelectedUnit",
-	"/InGame/WorldViewPlotMessages", "/InGame/HotSeatBackground/HotseatBackground" }
+	"/InGame/WorldViewPlotMessages",
+	-- Every other layer of the map built for the seat that is playing.
+	"/InGame/WorldViewIconsManager", "/InGame/DistrictPlotIconManager", "/InGame/PlotInfo",
+	"/InGame/TourismBannerManager", "/InGame/MapPinManager", "/InGame/SelectedMapPinContainer",
+	"/InGame/SelectedUnitContainer",
+	"/InGame/HotSeatBackground/HotseatBackground" }
+-- The groups a screen's own bulk show brings back (InGame.lua:161): also drawn
+-- below the window while the cover is see-through.
+local STAGED = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame/Screens" }
+-- Screens that are no popup: the cover is opaque while one is up.
+local SCREENS = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView", "/InGame/LeaderScene",
+	"/InGame/ChooseArtifact", "/InGame/EspionageEscape" }
 
 -- A game: whose turn, who the engine draws the fog for, where the camera is.
 local function load(config)
 	local world = { pid = 0, turn = 1, active = { [0] = true }, paused = {}, observer = 0,
 		camX = 300, camY = 200, zoom = 0.5, mouseX = 0.5, mouseY = 0.5, edgePan = true,
-		hidden = {}, menuQueued = false, noObserver = false,
+		hidden = {}, offset = {}, screens = {}, menuQueued = false, noObserver = false, held = nil,
 		-- The person's own option, as saved and as the running game has it.
 		savedCycle = 1, cycle = true }
 	local did = { queued = 0, dequeued = 0, logs = {}, menus = 0, hides = {}, sets = {}, gets = 0,
 		looks = {}, plots = {}, pans = {}, zooms = {}, drags = {}, glassEvents = {}, text = nil,
-		shown = {}, focus = 0, cycles = {}, snaps = {} }
+		shown = {}, focus = 0, cycles = {}, snaps = {}, offsets = {}, holds = {}, kept = 0, keptAt = "" }
 	local handlers = {}
 	local function event(name)
 		return setmetatable({ Add = function(f) handlers[name] = f end },
@@ -62,10 +73,17 @@ local function load(config)
 				world.hidden[path] = hide
 				did.hides[#did.hides + 1] = path .. "=" .. tostring(hide)
 			end,
+			SetOffsetVal = function(self, x, y)
+				world.offset[path] = y
+				did.offsets[#did.offsets + 1] = path .. "=" .. x .. "," .. y
+			end,
 		}
 	end
+	local screens = {}
+	for _, path in ipairs(SCREENS) do
+		screens[path] = { IsHidden = function() return world.screens[path] ~= true end }
+	end
 	local gameMenu, endGameMenu = {}, {}
-	local leaderScreen = { IsHidden = function() return world.leaderUp ~= true end }
 	local env = {
 		CivvisControlConfig = config, include = function() end,
 		tonumber = tonumber, tostring = tostring, type = type, pcall = pcall, ipairs = ipairs,
@@ -157,10 +175,20 @@ local function load(config)
 				did.gets = did.gets + 1
 				return world.observer, world.pid
 			end,
+			-- The gameplay side keeps a seat by itself (CivvisHotseatObserver.lua).
+			hold = function(pid)
+				did.holds[#did.holds + 1] = tostring(pid)
+				world.held = pid
+				if pid ~= nil then world.observer = pid end
+				return true
+			end,
+			kept = function() return did.kept, did.keptAt, 14 end,
 		}
 	end
 	for _, name in ipairs({ "LocalPlayerTurnEnd", "LocalPlayerTurnBegin", "LoadScreenClose", "TeamVictory",
-			"UserRequestClose", "PlayerDefeat", "LocalPlayerChanged", "Camera_Updated" }) do
+			"UserRequestClose", "PlayerDefeat", "LocalPlayerChanged", "Camera_Updated",
+			"PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin", "RemotePlayerTurnEnd",
+			"TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" }) do
 		env.Events[name] = event(name)
 	end
 	for _, name in ipairs({ "PlayerChange_Close", "EndGameMenu_Shown", "EndGameMenu_OneMoreTurn",
@@ -172,8 +200,7 @@ local function load(config)
 		LookUpControl = function(self, path)
 			if path == "/InGame/TopOptionsMenu" then return gameMenu end
 			if path == "/InGame/EndGameMenu" then return endGameMenu end
-			if path == "/InGame/DiplomacyActionView" then return leaderScreen end
-			return groups[path]
+			return screens[path] or groups[path]
 		end,
 		SetShutdown = function(self, f) handlers.shutdown = f end,
 		SetHide = function() end,
@@ -249,16 +276,17 @@ do
 	local cover, world, did, handlers = load(config())
 	assert(did.struct ~= true, "the shipped handler form")
 	assert(handlers.LocalPlayerChanged == nil and handlers.Camera_Updated == nil
-		and handlers.CivvisCoverGlassHold == nil, "no new listener")
+		and handlers.CivvisCoverGlassHold == nil and handlers.GameCoreEventPublishComplete == nil
+		and handlers.PlayerTurnActivated == nil and handlers.TurnBegin == nil, "no new listener")
 	assert(not last(did, "hotseat_cover_armed"):find("see_through", 1, true), "the armed record as it was")
 	start(handlers, world)
 	personEnds(handlers, world)
 	seatBegins(handlers, world, 1)
 	for _ = 1, 20 do handlers.update(0.05) end
 	assert(cover.up and cover.glass == nil)
-	assert(did.gets == 0 and #did.sets == 0, "the observer is never asked for or set")
-	assert(#did.hides == 0 and #did.looks == 0 and #did.pans == 0 and #did.snaps == 0 and did.focus == 0
-		and #did.cycles == 0, "nothing hidden, no camera call, the game's options untouched")
+	assert(did.gets == 0 and #did.sets == 0 and #did.holds == 0, "the observer is never asked for, set or held")
+	assert(#did.hides == 0 and #did.offsets == 0 and #did.looks == 0 and #did.pans == 0 and #did.snaps == 0
+		and did.focus == 0 and #did.cycles == 0, "nothing hidden or moved, no camera call, the game's options untouched")
 	assert(did.shown.Shade == nil and did.shown.Glass == nil, "the shade and the bar are never touched")
 	assert(count(did, "hotseat_see_through") == 0)
 	assert(handlers.input(KEY.KeyDown, KEYS.VK_RIGHT) == true and #did.pans == 0, "a key is consumed, no more")
@@ -294,8 +322,20 @@ do
 	assert(did.shown.Lines == false and did.shown.Hint == false and did.shown.Glass == true,
 		"the bar instead of the middle lines")
 	assert(#did.hides == #GROUPS, "every group that was showing is hidden: " .. #did.hides)
-	assert(#did.sets == 1 and did.sets[1] == 0 and world.observer == 0, "the fog is theirs again at once")
-	assert(last(did, "hotseat_see_through"):find('"on":true', 1, true))
+	-- ...the resource icons, plot buttons and pins the map builds for the seat
+	-- that is playing among them, each by its own name.
+	for _, path in ipairs({ "/InGame/WorldViewIconsManager", "/InGame/PlotInfo", "/InGame/MapPinManager" }) do
+		assert(world.hidden[path] == true, path)
+	end
+	-- The groups a closing screen shows again are also below the window.
+	assert(#did.offsets == #STAGED, "moved once: " .. #did.offsets)
+	for _, path in ipairs(STAGED) do assert(world.offset[path] == 30000, path) end
+	-- The fog is theirs at once, and the gameplay side keeps it from here.
+	assert(world.observer == 0 and world.held == 0 and table.concat(did.holds, " ") == "0",
+		"held by the gameplay side: " .. table.concat(did.holds, " "))
+	assert(#did.sets == 0, "the hold put them back: nothing left for this side to set")
+	assert(last(did, "hotseat_see_through"):find('"on":true', 1, true)
+		and last(did, "hotseat_see_through"):find('"hold":true', 1, true))
 	-- Their camera: held on the plot under their view (64 world units a plot
 	-- here: 300,200 is plot 5,3), put there at once as their turn ends.
 	assert(g.px == 5 and g.py == 3 and g.exact == false and did.snaps[#did.snaps] == "5,3@0.50")
@@ -310,11 +350,11 @@ do
 	world.pid, world.active, world.observer = 1, { [1] = true }, 1
 	world.camX, world.camY = 1800, 900
 	handlers.LocalPlayerChanged(1, 0)
-	assert(world.observer == 0 and #did.sets == 2, "set again at the seat change, once")
+	assert(world.observer == 0 and #did.sets == 1, "set again at the seat change, once")
 	assert(world.camX == 320 and world.camY == 192, "and the camera is on their plot again at once")
 	world.camX, world.camY = 1800, 900
 	handlers.LocalPlayerTurnBegin()
-	assert(world.camX == 320 and world.camY == 192 and #did.sets == 2, "at its turn begin too")
+	assert(world.camX == 320 and world.camY == 192 and #did.sets == 1, "at its turn begin too")
 	handlers.update(0.016)
 	assert(did.text:find("CIVVIS is taking its turn: CIVVIS jack 1, turn 1", 1, true)
 		and did.text:find("Esc opens the game menu", 1, true), did.text)
@@ -339,17 +379,33 @@ do
 	handlers.Camera_Updated()
 	assert(#did.snaps == snaps)
 	g.holding = false
-	-- A screen CIVVIS raises shows the HUD again (InGame.lua:161): hidden again.
+	-- A screen CIVVIS raises shows the HUD again (InGame.lua:161): hidden again
+	-- on the next frame, and below the window for the frame in between.
 	world.hidden["/InGame/HUD"] = false
+	assert(world.offset["/InGame/HUD"] == 30000, "shown or not, it is not on the window")
 	handlers.update(0.016)
-	assert(world.hidden["/InGame/HUD"] == true)
-	-- The gameplay side is asked a few times a second, not every frame.
+	assert(world.hidden["/InGame/HUD"] == true and #did.offsets == #STAGED, "moved once, not every frame")
+	-- The fog is looked at on every frame, and at every moment of a turn the
+	-- UI hears: an observer that slipped is put back on the very next one.
 	local gets = did.gets
 	for _ = 1, 100 do handlers.update(0.01) end
-	assert(did.gets - gets >= 3 and did.gets - gets <= 6, "about four a second: " .. (did.gets - gets))
+	assert(did.gets - gets >= 100, "every frame: " .. (did.gets - gets))
+	local sets = #did.sets
 	world.observer = 1
-	for _ = 1, 30 do handlers.update(0.01) end
-	assert(world.observer == 0, "and an observer that slipped is put back")
+	handlers.update(0.01)
+	assert(world.observer == 0 and #did.sets == sets + 1 and g.slips.frame == 1, "put back on the next frame")
+	for _, name in ipairs({ "PlayerTurnActivated", "PlayerTurnDeactivated", "RemotePlayerTurnBegin",
+			"RemotePlayerTurnEnd", "TurnBegin", "TurnEnd", "GameCoreEventPublishComplete" }) do
+		world.observer = 1
+		world.camX = 1800
+		handlers[name](1)
+		assert(world.observer == 0 and world.camX == 320, name .. ": without waiting for the frame")
+	end
+	assert(g.slips.heard == 7 and g.slips.frame == 1 and #did.sets == sets + 8)
+	-- (Nothing slipped: nothing set, nothing counted.)
+	handlers.GameCoreEventPublishComplete()
+	handlers.update(0.01)
+	assert(#did.sets == sets + 8 and g.slips.heard == 7 and g.slips.frame == 1)
 
 	-- Their hands. An arrow key moves the focus from the point it is held at,
 	-- a screen's width in 1.2 s (the test's screen is 1000 wide), and the
@@ -476,16 +532,20 @@ do
 	handlers.update(0.6)
 	assert(world.cycle == false, "and off again as it closes")
 
-	-- A leader screen is no popup and cannot be drawn elsewhere: opaque while it is up.
-	world.leaderUp = true
-	handlers.update(0.016)
-	assert(did.shown.Shade == true and did.shown.Backdrop == true and did.shown.Glass == true)
-	local zooms = #did.zooms
-	handlers.input(message(MOUSE.MouseWheel, { GetWheel = 120 }))
-	assert(#did.zooms == zooms, "nothing moves under it")
-	world.leaderUp = false
-	handlers.update(0.016)
-	assert(did.shown.Shade == false and did.shown.Backdrop == false)
+	-- A screen that is no popup cannot be drawn elsewhere: opaque while one is
+	-- up. The leader screens, the leader's own scene, and the two that show
+	-- themselves with no queue (an artifact to choose, a caught spy's escape).
+	for _, path in ipairs(SCREENS) do
+		world.screens[path] = true
+		handlers.update(0.016)
+		assert(did.shown.Shade == true and did.shown.Backdrop == true and did.shown.Glass == true, path)
+		local zooms = #did.zooms
+		handlers.input(message(MOUSE.MouseWheel, { GetWheel = 120 }))
+		assert(#did.zooms == zooms, "nothing moves under it")
+		world.screens[path] = nil
+		handlers.update(0.016)
+		assert(did.shown.Shade == false and did.shown.Backdrop == false, path)
+	end
 
 	-- The seat ends its turn: the fog stays theirs.
 	local sets = #did.sets
@@ -508,8 +568,12 @@ do
 	world.paused[0] = false
 	local hides, glassEvents = #did.hides, #did.glassEvents
 	did.plots, did.looks = {}, {}
+	-- (What the gameplay side says of its own hold, for the record.)
+	did.kept, did.keptAt = 9, "PlayerTurnStarted"
 	handlers.PlayerChange_Close(0)
 	assert(not cover.up and cover.glass == nil and did.dequeued == 2)
+	assert(world.held == nil and did.holds[#did.holds] == "nil", "the gameplay side lets the fog go")
+	for _, path in ipairs(STAGED) do assert(world.offset[path] == 0, path .. " is on the window again") end
 	assert(did.plots[1] == px .. "," .. py and #did.looks == 0, "their view: the plot it was held on")
 	assert(last(did, "hotseat_view"):find('"camera":"saved"', 1, true))
 	assert(math.abs(world.zoom - g.zoom) < 1e-9, "at the zoom they chose")
@@ -524,6 +588,10 @@ do
 		and record:find('"moved":true', 1, true) and record:find('"zoomed":true', 1, true)
 		and record:find('"wheel":40', 1, true) and record:find('"drags":1', 1, true)
 		and record:find('"pans":4', 1, true) and record:find('"cycle_off":true', 1, true), record)
+	assert(record:find('"observer_hold":true', 1, true) and record:find('"observer_kept":9', 1, true)
+		and record:find('"observer_kept_at":"PlayerTurnStarted"', 1, true)
+		and record:find('"observer_heard":7', 1, true) and record:find('"observer_frames":1', 1, true)
+		and record:find('"unstaged":3', 1, true), record)
 	assert(world.cycle == true and #did.pans == 0)
 end
 -- Their hands were the last thing on it (no turn event since): the exact point.
@@ -556,7 +624,9 @@ do
 	assert(not cover.up and cover.glass == nil, "the cover stood aside")
 	assert(last(did, "hotseat_cover"):find('"reason":"yield_quiet"', 1, true))
 	assert(world.observer == 1 and did.sets[#did.sets] == 1, "the fog is the seat's own again")
+	assert(world.held == nil, "and nothing holds it any more")
 	for _, path in ipairs(GROUPS) do assert(world.hidden[path] == false, path) end
+	for _, path in ipairs(STAGED) do assert(world.offset[path] == 0, path) end
 	assert(did.shown.Glass == false and did.shown.Shade == true)
 	-- The next seat's turn is covered again, opaque: nobody's view is known.
 	world.active[1] = false
@@ -578,8 +648,9 @@ do
 	start(handlers, world)
 	personEnds(handlers, world)
 	handlers.shutdown()
-	assert(cover.glass == nil and did.shown.Glass == false)
+	assert(cover.glass == nil and did.shown.Glass == false and world.held == nil)
 	for _, path in ipairs(GROUPS) do assert(world.hidden[path] == false, path) end
+	for _, path in ipairs(STAGED) do assert(world.offset[path] == 0, path) end
 end
 -- A group that was hidden before the wait is not the cover's to show.
 do
@@ -603,6 +674,37 @@ do
 	seatBegins(handlers, world, 1)
 	for _ = 1, 30 do handlers.update(0.016) end
 	assert(cover.up and cover.glass ~= nil and cover.glass.set == 0)
+	assert(cover.glass.hold == false and cover.glass.slips.frame == 0, "nothing to look at: no slip counted")
+end
+-- A gameplay script from before the hold (set and get only): this side alone
+-- keeps the fog, on every frame and at every moment it hears.
+do
+	local cover, world, did, handlers, env = load(config({ HotseatSeeThrough = true }))
+	env.ExposedMembers.CivvisObserver.hold, env.ExposedMembers.CivvisObserver.kept = nil, nil
+	start(handlers, world)
+	personEnds(handlers, world)
+	assert(cover.glass.hold == false and #did.sets == 1 and world.observer == 0)
+	seatBegins(handlers, world, 1)
+	world.observer = 1
+	handlers.update(0.016)
+	assert(world.observer == 0 and cover.glass.slips.frame == 1)
+	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers.LocalPlayerChanged(0, 1)
+	handlers.LocalPlayerTurnBegin()
+	world.paused[0] = false
+	handlers.PlayerChange_Close(0)
+	local record = last(did, "hotseat_see_through")
+	assert(record:find('"observer_hold":false', 1, true) and record:find('"observer_kept":0', 1, true), record)
+end
+-- `HotseatSeeThroughHold = false`: the gameplay side is not asked to hold.
+do
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true, HotseatSeeThroughHold = false }))
+	start(handlers, world)
+	personEnds(handlers, world)
+	assert(cover.glass.hold == false and world.held == nil and #did.sets == 1 and world.observer == 0)
+	-- (Let go all the same as it comes down: a `nil` is never a hold.)
+	handlers.shutdown()
+	assert(did.holds[#did.holds] == "nil" and world.held == nil)
 end
 
 -- 4. The gameplay script: one call, offered through ExposedMembers. ----------
@@ -622,6 +724,71 @@ do
 	env.PlayerManager = {}
 	ok, why = env.ExposedMembers.CivvisObserver.set(0)
 	assert(ok == false and why ~= "", "the reason is returned: " .. tostring(why))
+end
+-- Held: the gameplay side puts the seat back by itself, at every moment of a
+-- turn it hears, before the UI is told anything.
+do
+	local observer, set, heard = 0, {}, {}
+	local function source(prefix)
+		return setmetatable({}, { __index = function(_, name)
+			-- (This build does not raise one of the names: skipped, nothing breaks.)
+			if name == "RemotePlayerTurnEnd" then return nil end
+			return { Add = function(f) heard[prefix .. name] = f end }
+		end })
+	end
+	local env = { pcall = pcall, tostring = tostring, type = type, ipairs = ipairs, print = function() end,
+		ExposedMembers = {},
+		PlayerManager = { SetLocalObserverTo = function(pid) set[#set + 1] = pid; observer = pid end },
+		Game = { GetLocalObserver = function() return observer end, GetLocalPlayer = function() return 1 end },
+		GameEvents = source("GameEvents."), Events = source("Events.") }
+	local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
+	setfenv(chunk, env)
+	chunk()
+	local o = env.ExposedMembers.CivvisObserver
+	local count, at, moments = o.kept()
+	assert(count == 0 and at == "" and moments == 13, "every moment but the one this build lacks: " .. moments)
+	for _, name in ipairs({ "GameEvents.PlayerTurnStarted", "GameEvents.PlayerTurnDeactivated",
+			"Events.LocalPlayerChanged", "Events.PlayerTurnActivated", "Events.GameCoreEventPublishComplete" }) do
+		assert(type(heard[name]) == "function", name)
+	end
+	-- Nothing held: a seat change is the engine's own business.
+	observer = 1
+	heard["GameEvents.PlayerTurnStarted"](1)
+	assert(#set == 0 and observer == 1)
+	-- The cover names the person: theirs at once...
+	assert(o.hold(0) == true and observer == 0 and #set == 1)
+	-- ...and again at each moment the engine has made it another seat's.
+	observer = 2
+	heard["GameEvents.PlayerTurnStarted"](2)
+	assert(observer == 0 and #set == 2)
+	observer = 3
+	heard["Events.LocalPlayerChanged"](3, 2)
+	assert(observer == 0 and #set == 3)
+	count, at = o.kept()
+	assert(count == 3 and at == "LocalPlayerChanged", count .. " " .. at)
+	-- Theirs already: no call.
+	heard["Events.GameCoreEventPublishComplete"]()
+	assert(#set == 3)
+	-- Let go: the next seat change stands.
+	assert(o.hold(nil) == true)
+	observer = 1
+	heard["GameEvents.PlayerTurnStarted"](1)
+	assert(observer == 1 and #set == 3)
+	-- A game whose call fails holds nothing and breaks nothing.
+	env.PlayerManager.SetLocalObserverTo = function() error("no") end
+	assert(o.hold(0) == false and observer == 1)
+	heard["Events.TurnBegin"]()
+	assert(observer == 1 and select(1, o.kept()) == 3)
+end
+-- A gameplay side given neither table still offers the calls.
+do
+	local env = { pcall = pcall, tostring = tostring, type = type, ipairs = ipairs, print = function() end,
+		ExposedMembers = {}, PlayerManager = { SetLocalObserverTo = function() end },
+		Game = { GetLocalObserver = function() return 0 end, GetLocalPlayer = function() return 0 end } }
+	local chunk = assert(loadstring(read("CivvisHotseatObserver.lua")))
+	setfenv(chunk, env)
+	chunk()
+	assert(select(3, env.ExposedMembers.CivvisObserver.kept()) == 0 and env.ExposedMembers.CivvisObserver.hold(0) == true)
 end
 
 print("hotseat_see_through_test: ok")
