@@ -350,8 +350,8 @@ measuring the page as slow), and `web/assets/app_setup.js` measures: two
 3 s stretches running with a median frame slower than 40 a second. `?fx=full`
 keeps the full page on any computer and `?fx=lean` gives the lean one;
 Display Settings, Performance options, says which it is and why. On the
-4 GB laptop it was measured on (2026-12-05) the exhibition went from 7-9
-frames a second to 18-21, and its first world from 12-15 s to under 8:
+4 GB laptop it was measured on (2026-12-05) the exhibition went from 6-10
+frames a second to 16-21, and its first world from 12-15 s to under 8:
 `docs/VIEWER_SMOOTHNESS.md`, "A slow computer". The home page keeps to the
 same kind of computer in its own way: a video tile that leaves the screen
 takes its picture back (`landing.html`). Tests: `beta/lean_page_test.py`,

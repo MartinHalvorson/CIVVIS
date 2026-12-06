@@ -5,7 +5,7 @@ Operator, 2026-12-05, on a 4 GB Snapdragon laptop (Edge, Adreno graphics,
 1536x960 at 1.25): "help optimize www.civvis.ai and related pages for slower
 computers like this one." Measured there that day through a caching relay of
 `/test` (the method of `docs/VIEWER_SMOOTHNESS.md`), the exhibition ran at
-3 to 9 frames a second and showed its first world 13 to 15 s after the page.
+6 to 10 frames a second and showed its first world 12 to 15 s after the page.
 The page's own thread was a third idle. The browser's graphics process was
 not: its one thread was 95% busy, and nothing the page times is spent there.
 

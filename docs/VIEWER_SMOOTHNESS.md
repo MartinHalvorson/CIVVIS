@@ -185,9 +185,9 @@ on the laptop (see "Measuring on Windows"), the exhibition at Max speed:
 | | before | after |
 |---|---|---|
 | first world on screen, after the page is asked for | 12-15 s | 7.6-7.9 s |
-| the longest task of the load | 9.2-10.2 s | 4.3-5.2 s |
-| frames per second, playing (turns 20-60) | 7-9 | 18-21 |
-| median frame, playing | 83-100 ms | 33 ms |
+| the longest task of the load | 9.2-11.5 s | 4.3-5.5 s |
+| frames per second, playing (turns 20-60) | 6-10 | 16-21 |
+| median frame, playing | 50-100 ms | 33-50 ms |
 | frames per second, paused and turning | 12-16 | 35 |
 | frames per second, paused and still | 37-44 | 58 |
 | the page's thread, paused and still | 335 ms/s | 156 ms/s |
@@ -199,7 +199,7 @@ It is not smooth yet. What is left is in "What a frame still costs here".
 
 **The page was not the bottleneck and could not see what was.** Playing,
 the page's thread was a third idle (`Profiler`: 36% idle, 15% in the
-browser's own code) while frames came 7 to 9 a second. A trace showed the
+browser's own code) while frames came 6 to 10 a second. A trace showed the
 browser's graphics process, which has one thread for all of it, 95-99% busy
 (`CrGpuMain`), on two things: executing the 2D canvases' drawing
 (`RasterDecoderImpl`: 5 to 19 ms to read a frame's operations and 30 to 45
