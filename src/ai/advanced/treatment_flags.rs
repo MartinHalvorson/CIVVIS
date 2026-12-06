@@ -1005,6 +1005,9 @@ impl AdvancedAi {
         /// `advanced/stranded_scientist_passes_the_claim.rs`.
         stranded_scientist_passes_the_claim => enable_stranded_scientist_passes_the_claim, disable_stranded_scientist_passes_the_claim;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `trader-braves-the-far-raid`; see
+        /// `advanced/trader_braves_the_far_raid.rs`.
+        trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;
         /// Opt-in gene `unbreachable-capital-yields-the-front`; see
         /// `advanced/unbreachable_capital_yields_the_front.rs`.
         unbreachable_capital_yields_the_front => enable_unbreachable_capital_yields_the_front, disable_unbreachable_capital_yields_the_front;

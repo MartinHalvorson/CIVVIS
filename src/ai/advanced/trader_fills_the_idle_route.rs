@@ -81,7 +81,9 @@ impl AdvancedAi {
         if city.owner != pid
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || !self.base.safe_trade_origin_for_controller(g, pid, cid)
+            // `trader-braves-the-far-raid`: only a raid in reach holds the
+            // origin. The old test while the gene is off.
+            || !self.idle_route_origin_safe(g, pid, cid)
         {
             return None;
         }
@@ -318,6 +320,7 @@ impl AdvancedAi {
                    g.trade_capacity(pid),
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));
+            self.explain_far_raid_trader(g, pid, cid, "trains");
         }
     }
 }

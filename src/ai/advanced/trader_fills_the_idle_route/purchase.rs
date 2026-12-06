@@ -70,7 +70,9 @@ impl AdvancedAi {
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-                || !self.base.safe_trade_origin_for_controller(g, pid, cid)
+                // `trader-braves-the-far-raid`: only a raid in reach holds
+                // the origin. The old test while the gene is off.
+                || !self.idle_route_origin_safe(g, pid, cid)
                 || !g.can_produce(pid, cid, &trader)
                 || g.purchase_is_blocked(cid, &trader)
             {
@@ -111,6 +113,7 @@ impl AdvancedAi {
             "{} buys a Trader for the empty route slot", g.cities[&cid].name;
             "gold-buys-the-idle-trader: {} slot(s), {} route(s), {} Trader(s) afield; {:.0} Gold",
             capacity, g.active_routes(pid), afield, price as f64 / 100.0);
+        self.explain_far_raid_trader(g, pid, cid, "buys");
         true
     }
 }
