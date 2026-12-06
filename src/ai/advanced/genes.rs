@@ -5538,6 +5538,13 @@ pub const GENES: &[Gene] = &[
     // plot once a turn (a unit with a second attack excepted). Opt-in; see
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
+    // T11 12-05/06 (6 of 40 games, midgame-cities-lost-without-walls):
+    // Jimma, Damascus, Eger and Walata fell unwalled 2-3 turns after a
+    // stronger neighbour declared; each had that neighbour's city 4-9 tiles
+    // off for 15+ turns. An unwalled city within 9 tiles of a major at 1.0x
+    // our power or more starts Walls before the war (two at a time at peace).
+    // See `advanced/border_cities_wall_against_the_stronger.rs`.
+    Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
     // ---- append: c-d ------------------------------------------------
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
