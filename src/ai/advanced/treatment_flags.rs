@@ -6074,6 +6074,19 @@ impl AdvancedAi {
         self.base.disable_deck_prices_growth();
     }
 
+    /// Opt-in gene `bleeding-city-garrisons-for-limitanei`; see
+    /// `AdvancedAi::bleeding_city_garrisons_for_limitanei`.
+    pub fn enable_bleeding_city_garrisons_for_limitanei(&mut self) {
+        self.bleeding_city_garrisons_for_limitanei = true;
+        self.base.enable_bleeding_city_garrisons_for_limitanei();
+    }
+
+    /// The twin of `enable_bleeding_city_garrisons_for_limitanei`.
+    pub fn disable_bleeding_city_garrisons_for_limitanei(&mut self) {
+        self.bleeding_city_garrisons_for_limitanei = false;
+        self.base.disable_bleeding_city_garrisons_for_limitanei();
+    }
+
     /// Opt-in gene `retainers-garrison-the-short-cities`; see
     /// `BasicAi::retainers_garrison_the_short_cities`.
     pub fn enable_retainers_garrison_the_short_cities(&mut self) {

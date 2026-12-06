@@ -264,3 +264,26 @@ fn an_active_bankruptcy_drain_keeps_its_paying_envoy_card() {
     assert!(has(&g, "merchant_confederation"));
     assert!(!has(&g, "praetorium"));
 }
+
+/// `bleeding-city-garrisons-for-limitanei` with the broad rate alarm off
+/// (as live plays): the governed city 9 turns from revolt calls Limitanei
+/// into the full military row and Praetorium into the diplomatic one. The
+/// six T11 games of 2026-12-06 that lost cities to Loyalty never slotted
+/// Limitanei.
+#[test]
+fn bleeding_city_slots_limitanei_and_praetorium_without_the_broad_alarm() {
+    let (g, mut ai, _) = emergency();
+    ai.base.loyalty_rate_alarm = false;
+    let mut off = g.clone();
+    assert!(!ai.loyalty_policy_needed(&off, 0));
+    ai.strategic_policies(&mut off, 0, GrandStrategy::Religion);
+    assert!(!has(&off, "limitanei"));
+    assert!(!has(&off, "praetorium"));
+
+    let mut on = g.clone();
+    ai.enable_bleeding_city_garrisons_for_limitanei();
+    assert!(ai.loyalty_policy_needed(&on, 0));
+    ai.strategic_policies(&mut on, 0, GrandStrategy::Religion);
+    assert!(has(&on, "limitanei"), "{:?}", on.players[0].policies);
+    assert!(has(&on, "praetorium"), "{:?}", on.players[0].policies);
+}

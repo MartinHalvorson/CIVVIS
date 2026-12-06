@@ -3031,6 +3031,11 @@ pub struct BasicAi {
     /// Runtime state for `retainers_garrison_the_short_cities`: the city each
     /// claiming soldier holds.
     pub(crate) retainers_garrison_claims: BTreeMap<u32, u32>,
+    /// `bleeding-city-garrisons-for-limitanei`: an idle land soldier
+    /// garrisons each city bleeding Loyalty, and the claim map above holds
+    /// it there. See `bleeding_city_garrison.rs`. Set by the Advanced gene;
+    /// off by default.
+    pub(crate) bleeding_city_garrisons_for_limitanei: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. See
     /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
@@ -4244,6 +4249,16 @@ impl BasicAi {
         self.capital_settler_after_completion = false;
     }
 
+    /// See `bleeding_city_garrisons_for_limitanei`.
+    pub(crate) fn enable_bleeding_city_garrisons_for_limitanei(&mut self) {
+        self.bleeding_city_garrisons_for_limitanei = true;
+    }
+
+    /// The twin of `enable_bleeding_city_garrisons_for_limitanei`.
+    pub(crate) fn disable_bleeding_city_garrisons_for_limitanei(&mut self) {
+        self.bleeding_city_garrisons_for_limitanei = false;
+    }
+
     /// See `retainers_garrison_the_short_cities`.
     pub(crate) fn enable_retainers_garrison_the_short_cities(&mut self) {
         self.retainers_garrison_the_short_cities = true;
@@ -4602,6 +4617,7 @@ impl BasicAi {
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
+            bleeding_city_garrisons_for_limitanei: false,
             retainers_prices_the_coming_garrisons: false,
             garrison_before_the_surprise: false,
             garrison_call_cache: None,
