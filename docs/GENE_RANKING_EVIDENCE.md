@@ -186,6 +186,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `bombed-city-raises-its-anti-air` | off (unmeasured) | Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range. | 1 \| 1 |
 | `capped-city-leans-on-production` | off (unmeasured) | Opt-in gene `capped-city-leans-on-production`; see `advanced/capped_city_leans_on_production.rs`. | 1 \| 1 |
+| `congress-cartography-outranks-the-plan` | off (unmeasured) | `congress-cartography-outranks-the-plan`: see `advanced/congress_cartography_outranks_the_plan.rs`. | 1 \| 1 |
 | `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |

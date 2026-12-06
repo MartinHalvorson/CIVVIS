@@ -111,6 +111,11 @@ impl AdvancedAi {
     /// `congress-seat-charts-the-rivals`'s own research turn has come, else
     /// zero.
     pub(super) fn lane_cartography_value(&self, g: &Game, pid: usize) -> f64 {
+        // `congress-cartography-outranks-the-plan`: the Congress seat's
+        // credit, three times the charting one. `None` with the gene off.
+        if let Some(credit) = self.congress_cartography_credit(g, pid) {
+            return credit;
+        }
         if (self.domination_charts_every_capital_active(g, pid)
             && g.turn >= g.standard_duration(CHARTING_RESEARCH_FROM_STANDARD))
             || self.denial_racer(g, pid).is_some()

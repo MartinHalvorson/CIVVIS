@@ -5812,6 +5812,11 @@ pub struct AdvancedAi {
     /// met every living major. See
     /// `advanced/congress_seat_charts_the_rivals.rs`. Opt-in.
     congress_seat_charts_the_rivals: bool,
+    /// `congress-cartography-outranks-the-plan`: a Congress seat's way to
+    /// Cartography is worth three times the charting credit while a living
+    /// major is unmet. See
+    /// `advanced/congress_cartography_outranks_the_plan.rs`. Opt-in.
+    congress_cartography_outranks_the_plan: bool,
     /// `corps-comes-home-alive`: a wounded religious unit walks to a Holy
     /// Site of ours and heals, fights only what it survives, and reads every
     /// rival blow that can land on a tile together. See
@@ -13251,6 +13256,9 @@ pub use science_victory_drive::ScienceDrive;
 /// `capital-campus-before-the-plaza`: the capital's Campus and Library
 /// ahead of the Plaza claim. See `advanced/capital_campus_claim.rs`.
 mod capital_campus_claim;
+/// `congress-cartography-outranks-the-plan`: see
+/// `advanced/congress_cartography_outranks_the_plan.rs`.
+mod congress_cartography_outranks_the_plan;
 /// `congress-seat-charts-the-rivals`: see
 /// `advanced/congress_seat_charts_the_rivals.rs`.
 mod congress_seat_charts_the_rivals;
