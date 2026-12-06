@@ -60,13 +60,25 @@
 // whose shim reads no recorded turns, or says nothing of its pages' worlds,
 // is given none.
 // Gzip rather than brotli because the file is decoded by the page itself
-// (`DecompressionStream`), so it reads the same from any static host:
-// Cloudflare, the desktop app's local server, the publish check's.
+// (`DecompressionStream`, which reads no brotli: Chrome 157, 2026-12-06), so
+// it reads the same from any static host: Cloudflare, the desktop app's local
+// server, the publish check's.
+//
+// And beside each file its text again in brotli (`<name>.json.br` beside
+// `<name>.json.gz`), which is what the site sends a browser that asks for
+// the gzip file and reads brotli (`beta/_worker.js`): the browser decodes it
+// on the way in and the shim, which has always read such a file as gzip or as
+// its text, is handed the text. Gzip sees 32 KB back and a world's file is
+// 2.5 MB of text, a recording 1 MB: in brotli a world is 140 KB where it is
+// 190 KB in gzip, and its first 32 turns 68 KB where they are 145 KB
+// (2026-12-06). Those are the bytes a first visit's world waits for and the
+// bytes its engine waits behind.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import zlib from "node:zlib";
 
 // ------------------------------------------------------- the first turns
@@ -298,6 +310,45 @@ function packedOpening(opening) {
   ]), { level: 9 });
 }
 
+// ------------------------------------------------------- the brotli copies
+
+const brotli = promisify(zlib.brotliCompress);
+
+// The text of one of the bank's gzip files, in brotli at its slowest setting
+// and widest window, as publish.sh writes the engine's and the scripts'
+// copies. It is read back here: what the site sends in a file's place has to
+// be that file's text, byte for byte.
+export async function brotliCopy(gzipped) {
+  const said = zlib.gunzipSync(gzipped);
+  const copy = await brotli(said, { params: {
+    [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY,
+    [zlib.constants.BROTLI_PARAM_LGWIN]: 24,
+    [zlib.constants.BROTLI_PARAM_SIZE_HINT]: said.length,
+  } });
+  if (!zlib.brotliDecompressSync(copy).equals(said)) throw new Error("a brotli copy does not read back as its file");
+  return copy;
+}
+
+// The name of a bank file's brotli copy, or `null` for a file that has none.
+export function brotliName(name) {
+  return name.endsWith(".json.gz") ? `${name.slice(0, -".gz".length)}.br` : null;
+}
+
+// A brotli copy beside every file of the bank in `folder`: how many, and
+// their bytes. A folder that cannot have them all is left with none. The
+// compressing runs off this thread, every file at once.
+export async function writeBrotliCopies(folder) {
+  const names = fs.readdirSync(folder).filter((name) => brotliName(name) !== null).sort();
+  try {
+    const copies = await Promise.all(names.map((name) => brotliCopy(fs.readFileSync(path.join(folder, name)))));
+    names.forEach((name, at) => fs.writeFileSync(path.join(folder, brotliName(name)), copies[at]));
+    return { files: names.length, bytes: copies.reduce((sum, copy) => sum + copy.length, 0) };
+  } catch (error) {
+    for (const name of names) fs.rmSync(path.join(folder, brotliName(name)), { force: true });
+    throw error;
+  }
+}
+
 // ------------------------------------------------------- the command line
 
 async function main() {
@@ -461,6 +512,15 @@ async function main() {
     modes = {};
   }
 
+  // What the site sends in each file's place to a browser that reads brotli.
+  let copies = null;
+  const copying = Date.now();
+  try {
+    copies = await writeBrotliCopies(folder);
+  } catch (error) {
+    console.log(`::warning::the bank has no brotli copies (${error.message}); its files go out in gzip`);
+  }
+
   const bank = { settings, engine_pace: enginePace, seeds };
   if (Object.keys(turns).length) bank.turns = turns;
   if (Object.keys(modes).length) bank.modes = modes;
@@ -472,6 +532,9 @@ async function main() {
       : "") +
     (Object.keys(modes).length
       ? `; the worlds of ${Object.keys(modes).length} other pages, ${modeBytes.toLocaleString("en-US")} bytes in all`
+      : "") +
+    (copies
+      ? `; ${copies.files} brotli copies in ${((Date.now() - copying) / 1000).toFixed(1)} s, ${copies.bytes.toLocaleString("en-US")} bytes in all`
       : ""));
 }
 
