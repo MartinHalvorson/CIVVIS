@@ -156,6 +156,11 @@ impl AdvancedAi {
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
             return acted;
         }
+        if offensive {
+            if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
+                return acted;
+            }
+        }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
         // never reaches the spread below.
         if let Some(acted) = self
@@ -187,10 +192,19 @@ impl AdvancedAi {
                 "this faith is now our conversion threat or holds every other major; preserve its charges until it is a safe counterweight again");
             return false;
         }
+        if self.founder_opens_second_recruitment_source(g, pid, uid, &religion) {
+            return true;
+        }
         // See `holy_city_guard_step` (`founder-holds-the-holy-city`): the
         // guarded Holy City takes the spreader before any other target.
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &religion) {
             return acted;
+        }
+        if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
+            return true;
+        }
+        if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
+            return true;
         }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
         // rival with no city on our map looks for it. False off. See
@@ -506,7 +520,7 @@ impl AdvancedAi {
             if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
                 think!(self.journal(), Faith, Decision,
                     "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
-                    "the last unconverted major has a city the host's observed pressure puts one charge away");
+                    "the host's observed pressure puts the city one charge away, and the conversion matters to the world majority race");
                 return true;
             }
         }
@@ -1661,6 +1675,13 @@ impl AdvancedAi {
                         return acted;
                     }
                 }
+            }
+            // `duel-capital-keeps-the-guard`: the duel capital's guard walks
+            // home and holds before any staging or errand below. `None` with
+            // the gene off.
+            if let Some(acted) = self.duel_capital_guard_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
             }
             if let Some(acted) = self.war_return_home_step(g, pid, uid) {
                 self.ordering(OrderStep::Staging);
@@ -2830,8 +2851,11 @@ impl AdvancedAi {
         let evacuated_aircraft = self.evacuate_air_bases(g, pid, plan);
         self.stage_culture_air_interception(g, pid, plan);
         let held_aircraft = self.hold_staged_culture_aircraft(g, pid, plan);
-        let coastal_garrison = self.hold_native_coastal_capital_garrison(g, pid);
+        let battery_garrison = self.hold_native_capital_battery_garrison(g, pid);
         let ground_air_cover = self.native_capital_ground_post(g, pid);
+        // `bombed-city-raises-its-anti-air`: the covering anti-air units hold
+        // their posts through the turn. Empty with the gene off.
+        let anti_air_posts = self.bombed_city_anti_air_posts(g, pid);
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
         // Hide our reserved interceptors and the fixed garrison from early
@@ -2839,8 +2863,9 @@ impl AdvancedAi {
         // no action, not an engine operation or a permanent readiness change.
         let mut held_readiness: Vec<_> = held_aircraft
             .iter()
-            .chain(coastal_garrison.iter())
+            .chain(battery_garrison.iter())
             .chain(ground_air_cover.iter())
+            .chain(anti_air_posts.iter())
             .filter_map(|uid| {
                 let unit = g.units.get_mut(uid)?;
                 let saved = (*uid, unit.moves_left, unit.attacks_left);
@@ -2976,7 +3001,8 @@ impl AdvancedAi {
             }
         }
         air_assault_units.extend(held_aircraft);
-        air_assault_units.extend(coastal_garrison);
+        air_assault_units.extend(battery_garrison);
+        air_assault_units.extend(anti_air_posts);
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.

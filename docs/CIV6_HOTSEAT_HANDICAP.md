@@ -1,0 +1,104 @@
+# AI bonus levels for real CIVVIS Hot Seat games
+
+CIVVIS plays its agent through a human slot in the real Civilization VI
+engine. Choosing Deity in the lobby does not make that agent a Deity AI:
+the shipped high-difficulty modifiers require a computer-controlled player.
+Use the agent bonus setting to give an agent the advantage without turning
+that seat over to Firaxis or changing your own settings.
+
+```sh
+python3 tools/civ6_hotseat.py --duel --agents holy --agent-cheat-level 4
+python3 tools/civ6_hotseat.py --players 4 --agents holy,jack,tourist --agent-cheat-level 4,0,2
+```
+
+A single level applies to all CIVVIS seats. A list follows CIVVIS seat order:
+the second example gives HolyRoller Deity bonuses, JackOfAllTrades none, and
+the third agent Emperor bonuses. Human and Firaxis AI rows are skipped. The
+lobby's `--difficulty` stays independent, including for Firaxis AI. Levels
+are fixed at game creation. A CIVVIS-recorded save restores them and doesn't
+reattach the opening grants. Off is the default.
+
+## What the engine gets
+
+AI bonus level is the usual one-based Civ difficulty number minus four,
+clamped to Prince as the no-bonus baseline. Figures are **bonuses** above
+the ordinary start and yields. The rows use the same ladder data as the
+simulator for their amounts, but apply the effects in the real game.
+
+| Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders at first city |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | Prince | — | — | — | — | — | — |
+| 1 | King | +8% | +20% | +10% | 0 | 1 | 0, 1 |
+| 2 | Emperor | +16% | +40% | +20% | +1 | 2 | 1, 1 |
+| 3 | Immortal | +24% | +60% | +30% | +2 | 3 | 1, 2 |
+| 4 | Deity | +32% | +80% | +40% | +4 | 4 | 2, 2 |
+
+The live Deity combat value comes from the game's own preview, preserved
+in [the native combat readback](fidelity/native-deity-combat-2026-11-05.json).
+The other three combat values follow the projected stock ladder. The engine
+grants random Eurekas and Inspirations only in rulesets that leave the
+corresponding AI modifiers linked to the major-civ trait. In particular,
+Gathering Storm removes that link. No extra map vision, smarter policy,
+city-state walls, changes to barbarians, or human difficulty penalties are
+part of this agent package.
+
+The in-game DLC actions exist only with a nonzero agent level. The SQL clones
+the native effect types and fixes each amount to its selected level instead
+of reading the lobby difficulty. Gameplay Lua attaches the clones only to
+the selected agent's Human seat on that seat's first turn. Settlers and
+builders use the engine's first-city grant. Opening warriors use the engine's
+valid-hex placement, with unplaced warriors deferred to a turn when the seat
+has a capital. A persisted level and pending count prevent duplicate grants.
+
+The initial, experimental control is for scripted Hot Seat launches with an
+Ancient Era start. Modifier definitions and lifecycle have offline coverage;
+full live-game parity has not yet been measured. The desktop app, Workshop and manual lobby paths do not yet expose
+this option. The desktop control should sit on each CIVVIS row near the
+agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
+Do not make this a hidden change to the game's difficulty box or to HolyRoller
+itself.
+
+## Stock references and verification
+
+- `Base/Assets/Gameplay/Data/Leaders.xml:1029–1040,1433–1490,3485–3610`
+  defines the major-civ difficulty effects and amounts, and
+  `:5942–5947` requires both high difficulty and an AI player.
+- `Base/Assets/Gameplay/Data/Eras.xml:42–46` gives the Ancient Era opening
+  units, including `AiOnly="true"` and `OnDistrictCreated="true"` for the
+  settlers and builders. `GameplayDB.ModifierArguments` has the first-city
+  unit grants for Fertility Rites and Religious Settlements.
+- `DLC/Expansion2/Data/Expansion1_Leaders.xml:136–137` removes the free
+  boost trait links (Rise & Fall has the matching deletes).
+- `DLC/BlackDeathScenario/Scripts/BlackDeathScenario.lua:1204` shows the
+  player modifier attachment. `DLC/AlexanderScenario/Scripts/AlexanderScenario.lua:193,247`
+  shows valid-hex spawning and the gameplay-side turn callback.
+
+## Read back in the game
+
+The harness says what became of each seat's bonuses, so a person never has
+to assume they are on:
+
+```text
+CIVVIS JackOfAllTrades (seat 2): AI bonuses on (9 effects), Deity: +32% Science, Culture and Faith, +80% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers in its first city
+CIVVIS JackOfAllTrades (seat 2): 4 extra Warriors placed
+```
+
+A loaded save says `carried by the save`. A seat whose bonuses were refused
+(not an Ancient Era start, a save with none, a row Civ VI's AI plays, a
+missing modifier) or whose saved level differs from the one asked for gets a
+⚠ line with the reason. If a bonus seat has said nothing by the end of the
+first whole round, the harness warns that the bonuses may not be on.
+
+The gameplay script's `print` reaches no file on this build and it may have
+no `Automation`, so `CivvisHotseatHandicap.lua` leaves each entry in
+`ExposedMembers.CivvisHandicapReports`. The hand-over screen's context
+(`CivvisControlAutoClose.lua`, `CivvisHotseatScreen.relayHandicap`) passes
+each new entry on once as a `hotseat_handicap` event, before the
+`hotseat_turn` it is announced with. `hotseat_handicap_relay_test.lua` runs
+both scripts on one shared table.
+
+Use a short live game to compare the opening unit counts and first-city
+yields of an assisted seat with level 0. Check at least one combat preview
+and save/reload without repeating the opening grants before calling the
+preset native-parity verified. The read-back above says what the script did,
+not what the engine made of it.

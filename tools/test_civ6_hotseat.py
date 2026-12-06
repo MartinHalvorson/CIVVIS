@@ -781,6 +781,29 @@ class MenuReadingTest(unittest.TestCase):
         self.assertEqual([r["slot"] for r in hotseat.slot_rows(STAGING, BOUNDS)],
                          ["host", "player", "computer", "computer", "computer"])
 
+    def test_a_name_read_as_one_word_is_not_a_seat(self) -> None:
+        # Live 2026-12-05 (st-fix-20261206a, staging-1, the fast screen reader):
+        # "Player 1" read "Player1", one letter off the seat word "Player". Five
+        # seats of four: the last was closed, then the next, and with the
+        # host's own line taken for an unread one the room never matched.
+        room = ocr(("Players", 191, 419), ("Team", 304, 419), ("Difficulty", 507, 418),
+                   ("Player1", 236, 435), ("Trajan", 403, 439), ("Prince", 527, 441),
+                   ("Host", 205, 444),
+                   ("Random Leader", 237, 460), ("Random Leader", 416, 465), ("Computer", 200, 470),
+                   ("Random Leader", 237, 486), ("Random Leader", 416, 491), ("Computer", 201, 496),
+                   ("Random Leader", 236, 511), ("Random Leader", 416, 516), ("Computer", 200, 521),
+                   ("ADD PLAYER", 433, 541), ("START GAME", 432, 859))
+        rows = hotseat.slot_rows(room, BOUNDS)
+        self.assertEqual([(r["slot"], r["y"]) for r in rows],
+                         [("host", 444), ("computer", 470), ("computer", 496), ("computer", 521)])
+        self.assertEqual(hotseat.with_unread_host(room, rows), rows, "and the host's line was read")
+        for read in ("player1", "player2", "plaver12", "human3"):
+            self.assertIsNone(hotseat.slot_word(read), read)
+        # A hotseat human's own row: its name line squeezed too, its type line as ever.
+        two = ocr(("Players", 191, 419), ("Player1", 236, 435), ("Host", 205, 444),
+                  ("Player2", 236, 460), ("Player", 195, 470), ("ADD PLAYER", 433, 541))
+        self.assertEqual([r["slot"] for r in hotseat.slot_rows(two, BOUNDS)], ["host", "player"])
+
     def test_the_setup_page_is_read_back(self) -> None:
         rows = ocr(("Game Speed", 336, 562), ("Online", 439, 563), ("Map", 350, 576),
                    ("Pangaea", 440, 577), ("Map Size", 342, 590), ("Small", 440, 590))

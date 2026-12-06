@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#171d25">
 <title>Battle CIVVIS AI in Civ 6 · CIVVIS.ai</title>
-<meta name="description" content="Play CIVVIS AI agents in your own copy of Civilization VI: the setup steps for Windows, Mac and Linux. Get the game on Steam, download CIVVIS, add the mod, and play a Hot Seat game.">
+<meta name="description" content="Play CIVVIS AI agents in your own copy of Civilization VI on a Mac or Windows PC: get Civ 6 and Gathering Storm on Steam, download CIVVIS, press Play.">
 <link rel="canonical" href="https://civvis.ai/battle-civvis-ai-in-civ-6/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -577,24 +577,24 @@
   </header>
   <main class="shell" id="bt-setup">
     <!-- How to play the CIVVIS AI agents in your own copy of Civilization
-         VI, set up step by step (operator, 2026-12-03: "the online page
-         should have instruction on how to help setup visually. at top,
-         Windows, Mac, Linux. each has 3 instructions - whatever steam game
-         to buy in col 1, civvis download, mod in steam in col 3. this will
-         be our canonical setup instructions. github readme should reference
-         the website version for setup."). These are THE setup steps: the
-         README links here and keeps none of its own, so a change to how the
-         game is set up is made on this page. -->
+         VI. Operator, 2026-12-03: "at top, Windows, Mac, Linux. each has 3
+         instructions ... this will be our canonical setup instructions.
+         github readme should reference the website version for setup."
+         Operator, 2026-12-05: Mac and Windows only (no Linux), the bare
+         minimum steps in the most efficient order. The mod needs no step of
+         its own (the download adds it), so step 3 is Play. These are THE
+         setup steps: the README links here and keeps none of its own, so a
+         change to how the game is set up is made on this page. -->
     <div class="bt-hero">
       <h2 class="bt-title">Battle CIVVIS AI in Civ 6 <span aria-hidden="true">⚔️</span></h2>
       <p class="intro">
-        You take the first seat of a Hot Seat game in your own copy of <cite>Civilization VI</cite>, and CIVVIS AI agents play the rest. Three steps to set up.
+        You play the first seat of a Hot Seat game in your own <cite>Civilization VI</cite>; CIVVIS AI agents play the rest. Three steps, on a Mac or Windows PC.
       </p>
     </div>
 
-    <!-- Windows, Mac, Linux: the visitor's own system is picked when the
-         page opens (the script at the end), and a link can name one with
-         #windows, #mac or #linux. -->
+    <!-- Windows, Mac: the visitor's own system is picked when the page
+         opens (the script at the end), and a link can name one with
+         #windows or #mac. -->
     <div class="bt-os" role="tablist" aria-label="Your computer">
       <button type="button" role="tab" id="bt-tab-windows" aria-controls="bt-windows" aria-selected="true" data-os="windows">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zm8.5-1.2L21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zm8.5 0H21V21l-9.5-1.3z"/></svg>
@@ -603,10 +603,6 @@
       <button type="button" role="tab" id="bt-tab-mac" aria-controls="bt-mac" aria-selected="false" data-os="mac" tabindex="-1">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1zM2 16h20l-1.2 2.5H3.2z"/></svg>
         Mac
-      </button>
-      <button type="button" role="tab" id="bt-tab-linux" aria-controls="bt-linux" aria-selected="false" data-os="linux" tabindex="-1">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3.5 4.5h17v15h-17zM7 9.5l3 2.5-3 2.5M12.5 15H17"/></svg>
-        Linux
       </button>
     </div>
 
@@ -619,7 +615,7 @@
             <div><p class="bt-kicker">Step 1 · Steam</p><h3>Get Civilization VI</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 9h6l5 22h22l4-15H13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="38" r="3" fill="currentColor"/><circle cx="35" cy="38" r="3" fill="currentColor"/></svg>
           </div>
-          <p>The game and its <b>Gathering Storm</b> expansion, both from Steam. A bundle that has Gathering Storm in it works too.</p>
+          <p>Civ 6 and its <b>Gathering Storm</b> expansion, on Steam. A bundle with Gathering Storm works too.</p>
           <div class="bt-actions">
             <a class="bt-btn is-steam" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener">Civilization VI <small>on Steam</small></a>
             <a class="bt-btn is-steam" href="https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/" target="_blank" rel="noopener">Gathering Storm <small>on Steam</small></a>
@@ -636,23 +632,22 @@
             <a class="bt-btn is-battle" href="https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip">Download for Windows <small>zip</small></a>
           </div>
           <ul class="bt-list">
-            <li>Unzip it, and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder.</li>
-            <li>It isn&#8217;t signed yet, so Windows warns the first time: press <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
+            <li>Unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder.</li>
+            <li>Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
           </ul>
-          <p class="bt-meta"><span class="bt-chip is-warn">Not played yet</span> Built and self-checked, but no one has played a game with it. <a href="https://github.com/MartinHalvorson/CIVVIS/issues" target="_blank" rel="noopener">Say how it went</a>.</p>
+          <p class="bt-meta"><span class="bt-chip is-warn">Untested</span> Built and self-checked, not yet played with Civ 6. <a href="https://github.com/MartinHalvorson/CIVVIS/issues" target="_blank" rel="noopener">Tell us how it went</a>.</p>
         </li>
         <li class="bt-step bt-mod">
           <div class="bt-step-head">
             <span class="bt-num" aria-hidden="true">3</span>
-            <div><p class="bt-kicker">Step 3 · Steam Workshop</p><h3>Add the CIVVIS mod</h3></div>
-            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 14h8a4 4 0 1 1 8 0h8v8a4 4 0 1 1 0 8v8h-8a4 4 0 1 0-8 0h-8v-8a4 4 0 1 0 0-8z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
+            <div><p class="bt-kicker">Step 3 · Play</p><h3>Press Play</h3></div>
+            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
-          <div class="bt-actions">
-            <span class="bt-btn is-workshop is-off" data-workshop aria-disabled="true">Subscribe on the Steam Workshop <small>coming soon</small></span>
-          </div>
+          <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>Until the mod is on the Workshop, CIVVIS adds it to Civ 6 for you when you press <span class="bt-ui">Play</span>. Nothing to switch on.</li>
-            <li><span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out again once Civ 6 is closed.</li>
+            <li>A quick game is Civ 6&#8217;s standard Hot Seat game: 6 players on a Small Pangaea map at Online speed, with a random leader for you.</li>
+            <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
+            <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
       </ol>
@@ -667,12 +662,12 @@
             <div><p class="bt-kicker">Step 1 · Steam</p><h3>Get Civilization VI</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 9h6l5 22h22l4-15H13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="38" r="3" fill="currentColor"/><circle cx="35" cy="38" r="3" fill="currentColor"/></svg>
           </div>
-          <p>The game and its <b>Gathering Storm</b> expansion, both from Steam. A bundle that has Gathering Storm in it works too.</p>
+          <p>Civ 6 and its <b>Gathering Storm</b> expansion, on Steam. A bundle with Gathering Storm works too.</p>
           <div class="bt-actions">
             <a class="bt-btn is-steam" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener">Civilization VI <small>on Steam</small></a>
             <a class="bt-btn is-steam" href="https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/" target="_blank" rel="noopener">Gathering Storm <small>on Steam</small></a>
           </div>
-          <p class="bt-meta">A Mac with Apple silicon (M1 or later) · Steam, not Epic</p>
+          <p class="bt-meta">Apple silicon Mac (M1 or later) · Steam, not Epic</p>
         </li>
         <li class="bt-step bt-get">
           <div class="bt-step-head">
@@ -680,7 +675,7 @@
             <div><p class="bt-kicker">Step 2 · CIVVIS</p><h3>Download CIVVIS</h3></div>
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6v24M14 21l10 10 10-10M8 33v7h32v-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
-          <p class="bt-lead">Quickest: paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
+          <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
             <pre id="bt-mac-line">curl -L https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; unzip -oq /tmp/civvis.zip -d /Applications &amp;&amp; open /Applications/CIVVIS.app</pre>
             <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>
@@ -689,123 +684,55 @@
             <a class="bt-btn is-battle" href="https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip">Or download for Mac <small>zip</small></a>
           </div>
           <ul class="bt-list">
-            <li>Unzip it, move <code>CIVVIS.app</code> to Applications and open it.</li>
-            <li>It isn&#8217;t signed with Apple yet, so the Mac stops it the first time: press <span class="bt-ui">Done</span>, then <span class="bt-ui">Open Anyway</span> in System Settings → Privacy &amp; Security.</li>
+            <li>With the zip: unzip it, move <code>CIVVIS.app</code> to Applications and open it. The Mac stops it the first time (it isn&#8217;t signed yet): press <span class="bt-ui">Done</span>, then <span class="bt-ui">Open Anyway</span> in System Settings → Privacy &amp; Security.</li>
           </ul>
           <p class="bt-meta"><span class="bt-chip is-ok">Tested</span> The Mac download has played Civ 6 games.</p>
         </li>
         <li class="bt-step bt-mod">
           <div class="bt-step-head">
             <span class="bt-num" aria-hidden="true">3</span>
-            <div><p class="bt-kicker">Step 3 · Steam Workshop</p><h3>Add the CIVVIS mod</h3></div>
-            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 14h8a4 4 0 1 1 8 0h8v8a4 4 0 1 1 0 8v8h-8a4 4 0 1 0-8 0h-8v-8a4 4 0 1 0 0-8z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
+            <div><p class="bt-kicker">Step 3 · Play</p><h3>Press Play</h3></div>
+            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
-          <div class="bt-actions">
-            <span class="bt-btn is-workshop is-off" data-workshop aria-disabled="true">Subscribe on the Steam Workshop <small>coming soon</small></span>
-          </div>
+          <p>In the CIVVIS window, with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>Until the mod is on the Workshop, CIVVIS adds it to Civ 6 for you when you press <span class="bt-ui">Play</span>.</li>
-            <li>It goes in Civ 6&#8217;s own Mods folder, not inside the Civ 6 app: the Mac has nothing to ask you, and the mods you already use stay as you set them.</li>
-            <li><span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out again once Civ 6 is closed.</li>
+            <li>A quick game is Civ 6&#8217;s standard Hot Seat game: 6 players on a Small Pangaea map at Online speed, with a random leader for you.</li>
+            <li>Your first turn comes up in about a minute. You are the first player; the players named CIVVIS are the agents.</li>
+            <li>CIVVIS adds its mod to Civ 6 itself: no Steam Workshop step. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
           </ul>
         </li>
       </ol>
     </section>
 
-    <!-- ============================================================== Linux -->
-    <section class="bt-panel" role="tabpanel" id="bt-linux" aria-labelledby="bt-tab-linux" hidden>
-      <ol class="bt-steps">
-        <li class="bt-step bt-buy">
-          <div class="bt-step-head">
-            <span class="bt-num" aria-hidden="true">1</span>
-            <div><p class="bt-kicker">Step 1 · Steam</p><h3>Get Civilization VI</h3></div>
-            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 9h6l5 22h22l4-15H13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="38" r="3" fill="currentColor"/><circle cx="35" cy="38" r="3" fill="currentColor"/></svg>
-          </div>
-          <p>The game and its <b>Gathering Storm</b> expansion, both from Steam, which has Civ 6 for Linux too. A bundle that has Gathering Storm in it works as well.</p>
-          <div class="bt-actions">
-            <a class="bt-btn is-steam" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener">Civilization VI <small>on Steam</small></a>
-            <a class="bt-btn is-steam" href="https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/" target="_blank" rel="noopener">Gathering Storm <small>on Steam</small></a>
-          </div>
-          <p class="bt-meta">Steam, not Epic</p>
-        </li>
-        <li class="bt-step bt-get">
-          <div class="bt-step-head">
-            <span class="bt-num" aria-hidden="true">2</span>
-            <div><p class="bt-kicker">Step 2 · CIVVIS</p><h3>Download CIVVIS</h3></div>
-            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6v24M14 21l10 10 10-10M8 33v7h32v-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </div>
-          <div class="bt-actions">
-            <span class="bt-btn is-battle is-off" aria-disabled="true">Download for Linux <small>not yet</small></span>
-          </div>
-          <ul class="bt-list">
-            <li>There is no Linux download yet. CIVVIS runs alongside Civ 6 on a Mac or on Windows, and no one has tried it on Linux, natively or through Proton.</li>
-            <li>Want it on Linux? <a href="https://github.com/MartinHalvorson/CIVVIS/issues" target="_blank" rel="noopener">Ask on GitHub</a>.</li>
-          </ul>
-          <p class="bt-meta"><span class="bt-chip">Not yet</span> Mac and Windows only for now.</p>
-        </li>
-        <li class="bt-step bt-mod">
-          <div class="bt-step-head">
-            <span class="bt-num" aria-hidden="true">3</span>
-            <div><p class="bt-kicker">Step 3 · Steam Workshop</p><h3>Add the CIVVIS mod</h3></div>
-            <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 14h8a4 4 0 1 1 8 0h8v8a4 4 0 1 1 0 8v8h-8a4 4 0 1 0-8 0h-8v-8a4 4 0 1 0 0-8z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
-          </div>
-          <div class="bt-actions">
-            <span class="bt-btn is-workshop is-off" data-workshop aria-disabled="true">Subscribe on the Steam Workshop <small>coming soon</small></span>
-          </div>
-          <ul class="bt-list">
-            <li>The mod is CIVVIS&#8217;s hands inside the game: the CIVVIS download is what plays. So on Linux it waits for that download too.</li>
-          </ul>
-        </li>
-      </ol>
-    </section>
-
-    <!-- Then play: the same on every system. These are the steps of the
-         download as it is published now (the `hotseat` release): the quick
-         game, in the CIVVIS window's own words (tools/civvis_play_app.py). -->
+    <!-- When the quick game doesn't go as step 3 says, in the CIVVIS
+         window's own words (tools/civvis_play_app.py). -->
     <section class="bt-play" aria-labelledby="bt-play-title">
-      <h3 class="bt-play-title" id="bt-play-title"><span class="bt-num is-small" aria-hidden="true">▶</span> Then play</h3>
-      <ol class="bt-flow">
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
-          <b>Press <span class="bt-ui">Play</span></b>
-          <span>in the CIVVIS window. That is the only press. If Civ 6 is open, it asks you to quit it first.</span>
-        </li>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3.5 5h17v12h-17zM8 20h8"/><path fill="currentColor" d="M10 8.5v5l4-2.5z"/></svg>
-          <b>Civ 6 starts and sets the game up by itself</b>
-          <span>A quick game is Civ 6&#8217;s standard Hot Seat game: 6 players on a Small Pangaea map at Online speed, with a random leader for you. Nothing to press.</span>
-        </li>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M4 4l11 11M20 4 9 15M13 17l4 4M11 17l-4 4M15.5 13.5l4 4M8.5 13.5l-4 4"/></svg>
-          <b>Your first turn</b>
-          <span>comes up in about a minute. You are the first player; the five others, their names starting with CIVVIS, are the agents.</span>
-        </li>
-      </ol>
+      <h3 class="bt-play-title" id="bt-play-title"><span class="bt-num is-small" aria-hidden="true">?</span> If it doesn&#8217;t go like that</h3>
       <p class="bt-after"><b>First time running Civ 6, or just updated it?</b> It stops on its own start screen, and the CIVVIS window says <q>Press Continue in Civilization VI</q>: press <span class="bt-ui">Continue</span> there and the game sets itself up.</p>
-      <p class="bt-after">Can&#8217;t see the game? On a Mac the CIVVIS window tells you: <q>Civilization VI is running behind your other windows. Click it in the Dock.</q> On Windows, click it in the taskbar.</p>
+      <p class="bt-after"><b>Can&#8217;t see the game?</b> On a Mac the CIVVIS window says <q>Civilization VI is running behind your other windows. Click it in the Dock.</q> On Windows, click it in the taskbar.</p>
       <p class="bt-after"><b>Your own map and leader?</b> Choose <span class="bt-ui">I choose the map and my leader in Civ VI</span> before <span class="bt-ui">Play</span>. Civ 6 waits on its Hot Seat setup page: set it up, <span class="bt-ui">Confirm Settings</span>, <span class="bt-ui">Start Game</span>. Rows named CIVVIS are the agents.</p>
-      <p class="bt-after">Your turns play like single player. Your own map stays on screen while CIVVIS takes its turns. <span class="bt-ui">Stop CIVVIS</span>, or closing its window, stops the agents and leaves your game alone.</p>
+      <p class="bt-after"><b>Done?</b> <span class="bt-ui">Stop CIVVIS</span>, or close its window: the agents stop and your game is left alone.</p>
     </section>
 
     <details class="bt-more">
       <summary>Good to know</summary>
       <ul class="bt-list">
-        <li>Above <span class="bt-ui">Play</span> you pick your opponents: <span class="bt-ui">The all-rounder in every seat</span>, <span class="bt-ui">The highest rated agent in every seat</span>, <span class="bt-ui">A mix of specialists</span> (religion, culture, science, conquest), or <span class="bt-ui">Choose each seat</span>, where a seat can also go to Civ 6&#8217;s own AI. A picked agent plays under its own name, such as CIVVIS HolyRoller.</li>
-        <li>Changed your mind while a quick game is setting itself up? Press a key in Civ 6 and the setup is yours: the CIVVIS window shows the buttons left to press. A click doesn&#8217;t do this.</li>
-        <li>If Civ 6 stays on its main menu: <b>Multiplayer → Hot Seat</b>, with a player set to <b>Human</b> for each seat CIVVIS should play, then <span class="bt-ui">Confirm Settings</span> and <span class="bt-ui">Start Game</span>.</li>
-        <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod of yours that replaces one of the same screens won&#8217;t load.</li>
-        <li>Steam only, on an Apple silicon Mac or 64-bit Windows: not Epic, Linux or Intel Macs yet.</li>
-        <li>From source instead of the download (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
-        <li>What has and hasn&#8217;t been tested, and everything else: <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
-        <li>All for fun: free, open source, and it runs on your own computer. Only ask: don&#8217;t use AI against other players in multiplayer online.</li>
+        <li>Needs: Steam (not Epic) on an Apple silicon Mac or 64-bit Windows. No Intel Mac version.</li>
+        <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now.</li>
+        <li>Opponents: pick above <span class="bt-ui">Play</span>. <span class="bt-ui">The all-rounder in every seat</span>, <span class="bt-ui">The highest rated agent in every seat</span>, <span class="bt-ui">A mix of specialists</span> (religion, culture, science, conquest), or <span class="bt-ui">Choose each seat</span>, where a seat can also go to Civ 6&#8217;s own AI.</li>
+        <li>If Civ 6 stays on its main menu: <b>Multiplayer → Hot Seat</b>, set a player to <b>Human</b> for each seat CIVVIS should play, then <span class="bt-ui">Confirm Settings</span> and <span class="bt-ui">Start Game</span>.</li>
+        <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod that replaces the same screens won&#8217;t load.</li>
+        <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
+        <li>What has and hasn&#8217;t been tested: <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
+        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
       </ul>
     </details>
   </main>
 
   <script data-battle-os>
-  // Windows, Mac, Linux: a row of tabs over three panels. The page opens on
-  // the visitor's own system (or the one a link names, #windows, #mac or
-  // #linux), on Windows when it cannot tell. Arrow keys move along the row.
+  // Windows, Mac: a row of tabs over two panels. The page opens on
+  // the visitor's own system (or the one a link names, #windows or #mac),
+  // on Windows when it cannot tell. Arrow keys move along the row.
   (() => {
     const tabs = [...document.querySelectorAll('.bt-os [role="tab"]')];
     const show = (os, focus) => {
@@ -823,7 +750,6 @@
       const platform = `${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgent || ""}`.toLowerCase();
       if (/iphone|ipad|android/.test(platform)) return "windows";
       if (/mac/.test(platform)) return "mac";
-      if (/linux|x11|cros/.test(platform)) return "linux";
       return "windows";
     };
     for (const tab of tabs) {

@@ -663,6 +663,34 @@ pub(super) fn revise_policy_deck(
     player_income: bool,
     force_review: bool,
 ) {
+    revise_policy_deck_with_bonus(
+        g,
+        pid,
+        w,
+        pool,
+        net_maintenance,
+        player_income,
+        force_review,
+        &|_| None,
+    );
+}
+
+/// [`revise_policy_deck`] with `card_bonus`: asked once per review, after the
+/// cadence gates and the scoring, it may name one card and a score to add to
+/// it before the slots are assigned. `retainers-prices-the-coming-garrisons`
+/// is its one caller that names a card; every other review passes `None`, and
+/// a review that names none is the plain review.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn revise_policy_deck_with_bonus(
+    g: &mut Game,
+    pid: usize,
+    w: &Weights,
+    pool: Option<&WorkPool>,
+    net_maintenance: bool,
+    player_income: bool,
+    force_review: bool,
+    card_bonus: &dyn Fn(&Game) -> Option<(Name, f64)>,
+) {
     if g.host_policy_change_blocked(pid) {
         return;
     }
@@ -783,6 +811,12 @@ pub(super) fn revise_policy_deck(
                     .collect()
             }
         };
+
+    if let Some((card, bonus)) = card_bonus(g) {
+        for entry in scored.iter_mut().filter(|entry| entry.3 == card) {
+            entry.0 += bonus;
+        }
+    }
 
     scored.sort_by_shared(|a, b| {
         b.0.partial_cmp(&a.0)

@@ -2241,9 +2241,10 @@ impl Session {
     ///
     /// Each agent plays as its roster row is written, which is what its
     /// rating was measured on. So `SITE_EXPERIMENT_GENES` reaches a watched
-    /// table only through a row that names the gene, as `forward` names
-    /// `no-city-limit`; the house fleet under it still seats every rival of
-    /// a played game.
+    /// table only through the roster: a row that names the gene, or the
+    /// deployment chassis, which gives every deployment agent `no-city-limit`
+    /// (`strategies::DEPLOYMENT_CHASSIS_GENES`). The house fleet under it
+    /// still seats every rival of a played game.
     ///
     /// A battlefield keeps the house fleet: the ratings were measured on
     /// whole games, and an arena has no empire for a tilt to act on.

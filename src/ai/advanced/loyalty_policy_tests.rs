@@ -105,6 +105,60 @@ fn frozen_loyalty_repair_keeps_the_wanted_envoy_card() {
     assert!(!has(&g, "praetorium"));
 }
 
+/// Portugal got a free deck read at t169 with established Victor and two
+/// turns of Loyalty left. This leaves the broad rate alarm withheld and uses
+/// only the native host's last-city observation.
+#[test]
+fn observed_last_city_spends_the_free_window_on_praetorium_without_the_broad_alarm() {
+    let (mut g, mut ai, cid) = emergency();
+    ai.base.loyalty_rate_alarm = false;
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.loyalty = 9.92188;
+    g.host_observed = std::sync::Arc::new([city.pos].into_iter().collect());
+    std::sync::Arc::make_mut(
+        &mut std::sync::Arc::make_mut(&mut g.host).observed_city_loyalty_per_turn,
+    )
+    .insert(cid, -4.95312);
+    let before = g.players[0].policies.clone();
+    let gold = g.players[0].gold;
+
+    assert!(ai.loyalty_policy_needed(&g, 0));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Religion);
+    let mut expected = before;
+    expected.remove(&crate::name!("merchant_confederation"));
+    expected.insert(crate::name!("praetorium"));
+    assert_eq!(g.players[0].policies, expected);
+    assert_eq!(g.players[0].gold, gold);
+
+    // Neither permission nor the rate can be inferred from a future turn,
+    // a closed window, a missing export or a city that isn't our last.
+    g.host_policy_windows.get_mut(&0).unwrap().open = false;
+    assert!(!ai.loyalty_policy_needed(&g, 0));
+    g.host_policy_windows.get_mut(&0).unwrap().open = true;
+    std::sync::Arc::make_mut(
+        &mut std::sync::Arc::make_mut(&mut g.host).observed_city_loyalty_per_turn,
+    )
+    .remove(&cid);
+    assert!(!ai.loyalty_policy_needed(&g, 0));
+    std::sync::Arc::make_mut(
+        &mut std::sync::Arc::make_mut(&mut g.host).observed_city_loyalty_per_turn,
+    )
+    .insert(cid, -4.95312);
+    let centre = g.cities[&cid].pos;
+    let at = g
+        .map
+        .tiles
+        .values()
+        .find(|tile| {
+            g.wdist(tile.pos, centre) >= 4
+                && !matches!(tile.terrain.as_str(), "coast" | "ocean" | "mountain")
+        })
+        .unwrap()
+        .pos;
+    g.found_city_for(0, at, None);
+    assert!(!ai.loyalty_policy_needed(&g, 0));
+}
+
 #[test]
 fn stable_or_distant_decline_does_not_displace_the_envoy_card() {
     for rate in [0.0, 1.0, -0.25] {

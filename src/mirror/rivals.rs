@@ -241,6 +241,8 @@ pub(super) fn apply_rival_public_economy(
         // record is the player's `science_projects` below.
         observed.foreign_tourists = count(rival.foreign_tourists);
         observed.domestic_tourists = count(rival.domestic_tourists);
+        observed.culture_tourists_required =
+            rival.culture_tourists_required.filter(|target| *target > 0);
         observed.culture_turns_to_victory = rival
             .culture_turns_to_victory
             .is_finite()
@@ -696,6 +698,7 @@ pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapsho
         std::collections::BTreeMap<u32, (Vec<(Name, crate::Pos)>, Vec<(Name, crate::Pos)>)>;
     let mut placed: Placed = Default::default();
     let mut any_seen: std::collections::BTreeSet<u32> = Default::default();
+    let mut foundation_cities = std::collections::BTreeSet::new();
     for y in 0..snapshot.height.max(1) {
         for x in 0..snapshot.width.max(1) {
             let Some(plot) = snapshot.plot((x, y)) else {
@@ -726,6 +729,12 @@ pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapsho
                 // A placed-but-unbuilt district is not on the board yet: it
                 // pays no adjacency, no route row, no yields of its own.
                 if plot.dc == Some(false) {
+                    // Read only current sight and a native parent. The tile's
+                    // nearest-city fallback is fine for its ordinary ownership
+                    // but could prepare a Spy in an entirely different city.
+                    if kind == "DISTRICT_SPACEPORT" && plot.vis && !plot.p && plot.oc.is_some() {
+                        foundation_cities.insert(cid);
+                    }
                     continue;
                 }
                 if matches!(kind, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER") {
@@ -737,6 +746,7 @@ pub(super) fn apply_foreign_infrastructure(game: &mut crate::game::Game, snapsho
             }
         }
     }
+    game.host_visible_spaceport_foundations = std::sync::Arc::new(foundation_cities);
     for cid in any_seen {
         let (districts, wonders) = placed.remove(&cid).unwrap_or_default();
         let Some(city) = game.cities.get_mut(&cid) else {

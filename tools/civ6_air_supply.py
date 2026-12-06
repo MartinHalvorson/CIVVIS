@@ -66,8 +66,8 @@ def _base_count(state):
     return count
 
 
-def air_supply_totals(path: Path) -> dict | None:
-    return _air_supply_totals(events(path))
+def air_supply_totals(path: Path, *, rows=None) -> dict | None:
+    return _air_supply_totals(events(path) if rows is None else rows)
 
 
 def _air_supply_totals(rows) -> dict | None:

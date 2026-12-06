@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod native_lake_upgrade;
+
 impl AdvancedAi {
     /// Keep useful capture cavalry when training the preferred successor
     /// would spend the Aluminum that makes the launch wing viable.
@@ -219,7 +221,10 @@ impl AdvancedAi {
             floor,
             veteran_weight,
             |board, uid, target, cost| {
-                self.native_capital_crossbow_allows_upgrade(board, pid, uid, target, held, floor)
+                !Self::native_quiet_lake_holds_upgrade(board, pid, uid, target)
+                    && self.native_capital_crossbow_allows_upgrade(
+                        board, pid, uid, target, held, floor,
+                    )
                     && self.air_resource_upgrade_preserves_wing(board, pid, uid, target, cost)
             },
         )

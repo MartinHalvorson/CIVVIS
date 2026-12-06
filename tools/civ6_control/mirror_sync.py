@@ -21,6 +21,10 @@ as an out-of-band ``mirror`` row in the run's orders database
 that turn is on the page (``CivvisBoard.mirrorHold``), capped per turn so a
 page that cannot paint never stalls the lane.
 
+The normal launcher and capture-free attach supervisor run the same relay.
+Because the saved game keeps its orders database, a new relay must reconcile
+even a missing report rather than inheriting a dead supervisor's ack.
+
 ★ THE OPENING IS HELD TOO (operator 11-02: the videos "jump from turn 1 to
 turn 5. 2, 3, 4 should all be present. no turns skipped").  The mirror server
 cannot start until the game exports its first map, which it does at turn 1;
@@ -38,15 +42,21 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from .orders import set_mirror_turn
 
 SHOWN_ENV = "CIVVIS_MIRROR_SHOWN_FILE"
 
 #: A report older than this is a follower that stopped: the game plays on
 #: without waiting for a page nobody is drawing.
 STALE_SECONDS = 5.0
+SYNC_SECONDS = 0.05
+GIVE_UP_TURNS = 2
 
 
 def shown_path() -> Path:
@@ -132,3 +142,83 @@ def shown_turn(run: str, path: Path | None = None,
     if published is None and painted is None and report.get("pending") is True:
         return 0
     return published
+
+
+class TurnRelay:
+    """One supervisor's reconciliation of a page report with the live orders row."""
+
+    def __init__(self, run: str, orders_db: Path):
+        self.run = run
+        self.orders_db = orders_db
+        self._known = False
+        self._synced: int | None = None
+        self._attempted: int | None = None
+        self._attempt_at: float | None = None
+        self._failed = False
+        self._given_up = False
+
+    def sync(self, game_turn: int | None, now: float) -> None:
+        shown = shown_turn(self.run)
+        if shown is not None and isinstance(game_turn, int) and game_turn >= 0:
+            behind = game_turn - shown
+            if behind >= GIVE_UP_TURNS and not self._given_up:
+                self._given_up = True
+                print(f"[mirror] the page shows turn {shown} with the game at {game_turn}; "
+                      "playing on without it until it catches up", flush=True)
+            elif behind <= 1 and self._given_up:
+                self._given_up = False
+                print(f"[mirror] the page caught up (turn {shown}); "
+                      "turns wait for it again", flush=True)
+        wanted = None if self._given_up else shown
+        # A restarted supervisor owns the same run and SQLite path. An
+        # unknown database row is not a confirmed absence: clear a stale
+        # mirror row on the first poll if there is no fresh page report.
+        if self._known and wanted == self._synced:
+            return
+        # A newly painted turn is news immediately. Only identical failed
+        # writes and removing an old wait use the existing retry cooldowns.
+        retry = (1.0 if wanted is None else
+                 0.25 if self._failed and wanted == self._attempted else 0.0)
+        if self._attempt_at is not None and 0 <= now - self._attempt_at < retry:
+            return
+        self._attempt_at = now
+        self._attempted = wanted
+        written = set_mirror_turn(self.orders_db, self.run, wanted)
+        self._failed = not written
+        if not written:
+            return
+        if (wanted is None) != (self._synced is None):
+            print("[mirror] turns end once the CIVVIS page shows them"
+                  if wanted is not None
+                  else "[mirror] no page to wait for; turns end at once",
+                  flush=True)
+        self._known = True
+        self._synced = wanted
+
+
+def start_relay(run: str, orders_db: Path,
+                game_turn: Callable[[], int | None]) -> Callable[[], None]:
+    """Start the independent mirror beat and return its idempotent stop function."""
+    relay = TurnRelay(run, orders_db)
+    stop = threading.Event()
+
+    def beat() -> None:
+        said = None
+        while not stop.wait(SYNC_SECONDS):
+            try:
+                relay.sync(game_turn(), time.monotonic())
+            except Exception as error:  # a broken beat must not end the game
+                if str(error) != said:
+                    said = str(error)
+                    print(f"[mirror] sync failed: {error}", flush=True)
+
+    worker = threading.Thread(target=beat, name="mirror-sync", daemon=True)
+    worker.start()
+
+    def close() -> None:
+        stop.set()
+        # The SQLite write is bounded. Retire this writer before handing
+        # the run to the next supervisor whenever a beat is still in flight.
+        worker.join(timeout=2.0)
+
+    return close

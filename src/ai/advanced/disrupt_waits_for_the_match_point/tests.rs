@@ -170,7 +170,6 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     use std::sync::Arc;
 
     let (mut g, city, spy) = racer_with_a_pad_count(6, 74, 46);
-    land(&mut g, &["launch_moon_landing"]);
     g.difficulty = "deity".into();
     g.game_speed = crate::setup::GameSpeed::Online;
     g.map_script = crate::setup::MapScript::Continents;
@@ -203,7 +202,42 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     let off = live();
     let mut on = live();
     on.enable_disrupt_waits_for_the_sources();
+    // Rustavi had only Satellite; the mission improvement from Gain
+    // Sources was real, but the 37.1% attempt was still needlessly early.
     setup_menu(&mut g, 0.371_094, 0.363_281, false);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
+    let other_city_pos = g
+        .player_unit_ids(2)
+        .into_iter()
+        .find_map(|id| (g.units[&id].kind == "settler").then_some(g.units[&id].pos))
+        .unwrap();
+    let other_city = g.found_city_for(2, other_city_pos, None);
+    g.players[2]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    g.players[2]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    let mut second = g.spies[&spy].clone();
+    let other_id = g.next_id;
+    g.next_id += 1;
+    second.id = other_id;
+    second.city = Some(other_city);
+    g.spies.insert(other_id, second);
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        other_id,
+        HostUnitFacts {
+            spy_missions: Some(["disrupt_rocketry".to_string()].into()),
+            spy_targets: Some(
+                [("disrupt_rocketry".to_string(), target(0.496_094, 0.335_938))].into(),
+            ),
+            ..Default::default()
+        },
+    );
+    assert!(on.disrupt_held_for_the_match_point(&g, spy));
+    g.players[1].science_projects.clear();
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
+    land(&mut g, &["launch_earth_satellite", "launch_moon_landing"]);
     assert!(on.disrupt_held_for_the_match_point(&g, spy));
     assert!(!off.disrupt_held_for_the_match_point(&g, spy));
     let legal = ["disrupt_rocketry", "siphon_funds", "listening_post"]
@@ -217,6 +251,10 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     let safe = on.withhold_early_disrupts(&g, spy, legal);
     assert!(matches!(&safe[..], [Action::SpyMission {mission, ..}] if mission == "listening_post"));
 
+    // A stronger offer such as the concurrent Canadian mission is not
+    // filtered by this narrow fallback.
+    setup_menu(&mut g, 0.496_094, 0.335_938, false);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
     setup_menu(&mut g, 0.625, 0.277_344, false);
     assert!(!on.disrupt_held_for_the_match_point(&g, spy));
     setup_menu(&mut g, 0.156_25, 0.332_031, true);
@@ -297,8 +335,7 @@ fn a_ready_native_rome_spy_can_disrupt_a_covered_pad_before_mars() {
     }
     set_menu(&mut g, pad, 0.738_281, 0.207_031, false);
     g.spies.get_mut(&spy).unwrap().level = 1;
-    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
-    g.spies.get_mut(&spy).unwrap().level = 2;
+    assert!(!ai.disrupt_held_for_the_match_point(&g, spy));
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     assert!(ai.disrupt_held_for_the_match_point(&g, spy));
 }
@@ -309,7 +346,6 @@ fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
     use std::sync::Arc;
 
     let (mut g, city, spy) = racer_with_a_pad_count(6, 74, 46);
-    land(&mut g, &["launch_moon_landing"]);
     g.difficulty = "deity".into();
     g.game_speed = crate::setup::GameSpeed::Online;
     g.map_script = crate::setup::MapScript::Continents;
@@ -356,6 +392,9 @@ fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
     };
     Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.625, 0.277_344));
     ai.remember_host_spy_preparations(&g, 0);
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+
+    Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.738_281, 0.207_031));
     assert!(!ai.disrupt_held_for_the_match_point(&g, spy));
 
     let mut unprepared = live();
@@ -363,6 +402,19 @@ fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
     unprepared.enable_disrupt_waits_for_the_sources();
     unprepared.enable_seen_pad_starts_the_denial();
     unprepared.remember_host_spy_preparations(&g, 0);
+    assert!(unprepared.disrupt_held_for_the_match_point(&g, spy));
+    ai.host_spy_preparations.insert(spy, (city + 1, g.turn));
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    ai.host_spy_preparations.insert(spy, (city, g.turn));
+    g.players[1]
+        .science_projects
+        .remove("launch_earth_satellite");
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    land(&mut g, &["launch_earth_satellite", "launch_moon_landing"]);
+    assert!(!unprepared.disrupt_held_for_the_match_point(&g, spy));
+
+    Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.625, 0.277_344));
+    assert!(!ai.disrupt_held_for_the_match_point(&g, spy));
     assert!(unprepared.disrupt_held_for_the_match_point(&g, spy));
 
     Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.371_094, 0.363_281));

@@ -1,0 +1,26 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "unbreachable-capital-yields-the-front",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (641dbcfeef), run on 15 boards of 7 finished live T11 games of 2026-12-04..05 (Lv 7-8): turns on which the run's journal read \"Siege of <city>: the walls hold the ask\" for the rival's original capital, nine of civvis-t11-20261205T145802Z (t107-t156) and one each of 025257Z, 071211Z, 084246Z, 172005Z, 20261204T230639Z and 000832Z. Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with unbreachable-capital-yields-the-front. 15 of 15 boards complete in both arms; orders differ on 10. On those ten the on arm journals 'Campaign leaves <capital> for <city>' (Tbilisi for Kaspi or Kutaisi on 8 of the 9 145802Z boards, Te Hokianga-nui-a-Kupe for Ngaruawahia, Bogota for Cali) and its unit moves and city builds change; the off arm journals 'Campaign holds on <capital>'. On the five unchanged boards (145802Z t138, 084246Z, 172005Z, 230639Z, 000832Z) no other city of the owner qualified and both arms hold on the capital.",
+  "archive": {
+    "path": "docs/eval/2026-12-05-unbreachable-capital-yields-the-front.native-queries.tar.xz",
+    "sha256": "3c715db1d0d570614801569adbe3e2783c4dcf6cdbac5a83546569cca5f136f8"
+  },
+  "members": [
+    "native-queries/0000/result.json",
+    "native-queries/0001/result.json",
+    "native-queries/0002/result.json",
+    "native-queries/0003/result.json",
+    "native-queries/0004/result.json",
+    "native-queries/0005/result.json",
+    "native-queries/0006/result.json",
+    "native-queries/0007/result.json",
+    "native-queries/0008/result.json",
+    "native-queries/0009/result.json",
+    "native-queries/0010/result.json",
+    "native-queries/0011/result.json",
+    "native-queries/0012/result.json",
+    "native-queries/0013/result.json",
+    "native-queries/0014/result.json"
+  ]
+}

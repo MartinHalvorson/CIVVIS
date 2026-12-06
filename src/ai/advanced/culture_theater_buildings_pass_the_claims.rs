@@ -44,8 +44,15 @@
 //! Monuments, wonders, projects, anything finishing this turn and saved work
 //! within two turns of done under `near-done-work-finishes`. It runs before
 //! `paused-district-finishes`, `near-done-work-finishes` and every defence
-//! handoff, which keep the last word. A Museum is the Archaeological one
-//! while `culture-digs-one-museum` still wants one, else the Art Museum.
+//! handoff, which keep the last word. In native Deity Online Continents,
+//! before Conservation or Cold War, one more exception lets a host-quoted
+//! Amphitheater of at most four turns pass a slower Holy Site. Another
+//! city must already have an intact Holy Site or be at most three host
+//! turns from completing a paid one. Rouen could build its Amphitheater in
+//! three turns on t98 of 20261204T162155Z but kept its seven-turn Holy Site
+//! while Rennes was three turns from opening the empire's first. A Museum
+//! is the Archaeological one while `culture-digs-one-museum` wants one,
+//! else the Art Museum.
 //! Off, nothing changes.
 //!
 //! Grep the journal for `culture-theater-buildings-pass-the-claims:`.
@@ -198,6 +205,88 @@ impl AdvancedAi {
         }
     }
 
+    /// Keep the first Faith source on schedule while letting one fast
+    /// Amphitheater start earning Writer points. We need both host quotes,
+    /// and neither a near-done district nor any Faith building can be passed.
+    fn native_short_amphitheater_passes_extra_holy_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        theater: &Item,
+        head: &Item,
+    ) -> bool {
+        let holy = crate::name!("holy_site");
+        if !matches!(head, Item::District { district, .. } if g.district_family(*district) == holy)
+            || !matches!(theater, Item::Building { building }
+                if g.building_is_family(*building, crate::name!("amphitheater")))
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.is_arena()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Continents
+            || !g.victory_conditions.culture
+            || crate::mirror::modeled_major_player_count(g) != 6
+            || g.players[pid]
+                .civics
+                .contains(&crate::name!("conservation"))
+            || g.players[pid].civics.contains(&crate::name!("cold_war"))
+        {
+            return false;
+        }
+        let Some(amphitheater) = g
+            .host_production_turns(cid, theater)
+            .filter(|turns| *turns > 0.0 && *turns <= 4.0)
+        else {
+            return false;
+        };
+        if !g.host_production_turns(cid, head).is_some_and(|turns| {
+            turns.is_finite()
+                && turns
+                    > amphitheater.max(super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS)
+        }) {
+            return false;
+        }
+        let intact = |city: &crate::game::City| {
+            city.hp >= CITY_MAX_HP && city.wall_hp >= g.city_max_wall_hp(city)
+        };
+        let city = &g.cities[&cid];
+        if !intact(city) {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        if Self::imminent_city_attack(g, pid, cid, &visible) {
+            return false;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|other| *other != cid)
+            .any(|other| {
+                let home = &g.cities[&other];
+                if g.city_district_family_position(home, holy)
+                    .and_then(|position| g.map.get(position))
+                    .is_some_and(|tile| !tile.pillaged)
+                {
+                    return true;
+                }
+                let Some(site @ Item::District { district, .. }) = home.queue.first() else {
+                    return false;
+                };
+                g.district_family(*district) == holy
+                    && g.host_production_turns(other, site)
+                        .is_some_and(|turns| turns > 0.0 && turns <= 3.0)
+                    && g.host_saved_work
+                        .get(&other)
+                        .and_then(|items| items.get(&Game::item_progress_key(site)))
+                        .is_some_and(|paid| paid.is_finite() && *paid > 0.0)
+                    && intact(home)
+                    && self.culture_theater_building_opens(g, pid, other, plan, 3.0)
+                    && !Self::imminent_city_attack(g, pid, other, &visible)
+            })
+    }
+
     /// See the module: every open city's next Theater building takes the
     /// head over the passable heads. Exact no-op with the gene off.
     pub(super) fn claim_culture_theater_buildings(
@@ -212,6 +301,7 @@ impl AdvancedAi {
         {
             return;
         }
+        let mut passed_extra_holy_site = false;
         for cid in g.player_city_ids(pid) {
             let Some(building) = self.culture_theater_building_next(g, pid, cid) else {
                 continue;
@@ -230,7 +320,16 @@ impl AdvancedAi {
             if !self.culture_theater_building_opens(g, pid, cid, plan, turns) {
                 continue;
             }
-            let Some(passed) = self.culture_theater_building_passes(g, pid, cid, &head) else {
+            let extra_holy_site = !passed_extra_holy_site
+                && self.native_short_amphitheater_passes_extra_holy_site(
+                    g, pid, cid, plan, &building, &head,
+                );
+            let passed = if extra_holy_site {
+                Some("the extra Holy Site")
+            } else {
+                self.culture_theater_building_passes(g, pid, cid, &head)
+            };
+            let Some(passed) = passed else {
                 continue;
             };
             if g.apply(
@@ -242,6 +341,7 @@ impl AdvancedAi {
             )
             .is_ok()
             {
+                passed_extra_holy_site |= extra_holy_site;
                 let name = &g.cities[&cid].name;
                 let what = Self::plain_item(&building);
                 think!(self.journal(), Cities, Decision,

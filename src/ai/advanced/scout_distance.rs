@@ -69,11 +69,11 @@ impl AdvancedAi {
         candidates.min_by_key(|pos| (g.wdist(origin, *pos), *pos))
     }
 
-    /// Execute the Board's capital reconnaissance through the explorer's
-    /// existing routing and threat checks. A held generic frontier must not
-    /// consume the unit assigned to this named Domination objective.
+    /// Execute the Board's named reconnaissance with its existing safe route.
+    /// A held generic frontier must not consume a native Science-denial Scout
+    /// just because this expedition does not seek a Domination capital.
     fn assigned_capital_scout_goal(&self, g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        if !self.find_the_capital || !self.objective_board {
+        if !self.objective_board {
             return None;
         }
         let force = self.objective_board_state.forces.iter().find(|force| {
@@ -85,7 +85,11 @@ impl AdvancedAi {
         let super::objective_board::ObjectiveKey::FindCapital(rival) = force.objective_key else {
             return None;
         };
-        if !self.unfound_capital_rivals(g, pid).contains(&rival)
+        let native_denial = pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && self.denial_racer(g, pid) == Some(rival);
+        if !(native_denial
+            || self.find_the_capital && self.unfound_capital_rivals(g, pid).contains(&rival))
             || !(g.is_at_war(pid, rival)
                 || g.players[rival]
                     .open_borders_until
@@ -105,13 +109,32 @@ impl AdvancedAi {
         };
         let goal = if usable(force.aimed_at) {
             Some(force.aimed_at)
+        } else if native_denial {
+            // Keep the replacement within the named route's local search
+            // area. A dead sea-facing medoid must not stall it or steal a
+            // scout for a different rival's frontier.
+            g.wdisk(force.aimed_at, 2)
+                .into_iter()
+                .filter(|pos| usable(*pos))
+                .min_by_key(|pos| {
+                    (
+                        g.wdist(force.aimed_at, *pos),
+                        g.wdist(g.units[&uid].pos, *pos),
+                        *pos,
+                    )
+                })
         } else {
             self.find_capital_goal(g, pid, rival)
                 .filter(|pos| usable(*pos))
         }?;
+        let objective = if native_denial {
+            "launch sites"
+        } else {
+            "original capital"
+        };
         think!(self.journal(), Military, Detail,
-            "{} {uid} has a capital reconnaissance assignment", g.units[&uid].kind;
-            "force #{} seeks {}'s original capital at unexplored {goal:?} through open ground",
+            "{} {uid} has a named reconnaissance assignment", g.units[&uid].kind;
+            "force #{} seeks {}'s {objective} at unexplored {goal:?} through open ground",
             force.id, g.players[rival].civ; goal);
         Some(goal)
     }

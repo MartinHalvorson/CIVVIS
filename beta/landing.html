@@ -672,7 +672,7 @@
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
@@ -841,7 +841,7 @@
       </header>
       <div class="res-bench-pair">
         <div class="res-section" id="res-bench-on">
-          <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7) <small id="res-rates-count-on"></small></h3>
+          <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7, T11) <small id="res-rates-count-on"></small></h3>
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
               <thead>
@@ -853,7 +853,7 @@
           </div>
         </div>
         <div class="res-section" id="res-bench-off">
-          <h3 class="res-bench-title" id="res-title-rates-off">No Diplo, 6P Continents Online (T7) <small id="res-rates-count-off"></small></h3>
+          <h3 class="res-bench-title" id="res-title-rates-off">No Diplo, 6P Continents Online (T7, T11) <small id="res-rates-count-off"></small></h3>
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
               <thead>
@@ -865,7 +865,7 @@
           </div>
         </div>
         <div class="res-section" id="res-bench-religion_off">
-          <h3 class="res-bench-title" id="res-title-rates-religion_off">No Diplo or Religion, 6P Continents Online (T7) <small id="res-rates-count-religion_off"></small></h3>
+          <h3 class="res-bench-title" id="res-title-rates-religion_off">No Diplo or Religion, 6P Continents Online (T7, T11) <small id="res-rates-count-religion_off"></small></h3>
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
               <thead>
@@ -877,7 +877,7 @@
           </div>
         </div>
         <div class="res-section" id="res-bench-duel">
-          <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9) <small id="res-rates-count-duel"></small></h3>
+          <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9, T11) <small id="res-rates-count-duel"></small></h3>
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
               <thead>
@@ -1005,8 +1005,11 @@
   <script>
   // The Firaxis Civ 6 AI benchmark, over the videos: the record Win
   // Analytics opens on, drawn as that page draws it. The slot is its
-  // `tournament_rates`, four tables, `on`, `off`, `religion_off` and `duel`
-  // (Deity alone), each a row per level, highest first, and in a row a cell
+  // `tournament_rates`, four tables, `on`, `off`, `religion_off` and `duel`,
+  // the benchmark's games and T11's, each in the table of its own category
+  // (operator 2026-12-05: "games from this tourney should update the
+  // respective cateorgy for our elo scoring and win rates"),
+  // each a row per level, highest first, and in a row a cell
   // per window: the wins as a share of the cell's games, then the games in
   // brackets, on a background that is
   // white at the 1/6 par of a 6-player game, dark green at 100% and red at
@@ -1090,14 +1093,21 @@
   // row each, always, with its place on the scale of cheating, Prince 0 to
   // Deity 4), the people who play the agents in Civilization VI itself, and
   // under them a row kept for the mods of the game's AI, none rated yet.
-  // After the player and the scale come two columns of what Civilization VI
-  // itself measured under computer control, with that name over those two
+  // After the player and the scale come the columns of what Civilization VI
+  // itself measured under computer control, with that name over those
   // alone ("have civ 6 computer control be just over the 2 columns it
   // represents, not the first col with the player strategies"): the levels
   // and the strategies from the benchmark ("we should also have data on the
   // player strategies playing firaxis civ 6"), a strategy from the games its
   // victory lane played against the levels, and people from their hot seat
-  // games. Then CIVVIS self-play, a column a setup, each a fit of its own
+  // games. They are a column for each category the tournaments play, the
+  // four tables of win rates (operator 2026-12-05: "games from this tourney
+  // should update the respective cateorgy for our elo scoring and win
+  // rates"): 6P Continents with the Diplomatic victory off, with it on, with
+  // the Religious victory off as well, and the 2P Pangaea duel for
+  // Domination; a game rates the levels in its own column and no other. The
+  // last two have no setup of their own in self-play, and their record
+  // (`control`) names the fit our seat is read at (`fit`). Then CIVVIS self-play, a column a setup, each a fit of its own
   // (`strategy_elo --setup`, the record's `setups`), and the four-player
   // Pangaea fits the ratings began with (the record itself and `off`). A
   // level's figure in self-play is the simulator's stand-in for it, our
@@ -1138,7 +1148,13 @@
       ["pangaea4_no_diplo", "Diplo off", FOUR], ["pangaea4", "Diplo on", FOUR],
       ["pangaea2_no_religion", "Religion off", TWO], ["pangaea2", "Religion on", TWO],
     ];
-    const CONTROL = [["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX]];
+    const CONTROL = [["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX],
+      ["continents6_no_diplo_religion", "Diplo + Religion off", SIX], ["pangaea2_domination", "Domination", TWO]];
+    // The categories with no setup of their own: each a reading of the
+    // record's `control`, with the fit our seat is read at.
+    const APART = data.control && typeof data.control === "object" ? data.control : {};
+    const CONTROL_SAYS = { continents6_no_diplo_religion: "the Diplomatic and the Religious victory both off",
+      pangaea2_domination: "duels for Domination and Score alone, one classic Firaxis AI against our seat" };
     const FOUR_PLAYER = { pangaea4: data, pangaea4_no_diplo: data.off || null };
     // The benchmark is 6P Continents Online, so its levels, its strategies
     // and the people's games are read against the six-player fits; until one
@@ -1146,13 +1162,20 @@
     // victory.
     const STANDS = { continents6_no_diplo: "pangaea4_no_diplo", continents6: "pangaea4" };
     const selfView = (key) => (key in FOUR_PLAYER ? FOUR_PLAYER[key] : setups[key] || null);
-    const controlView = (key) => setups[key] || FOUR_PLAYER[STANDS[key]] || null;
+    const controlView = (key) => setups[key] || APART[key] || FOUR_PLAYER[STANDS[key]] || null;
     const controlStandsIn = (key) => !setups[key] && !!FOUR_PLAYER[STANDS[key]];
     const rowsOf = (view) => (view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : []);
     const benchmarkOf = (key) => (controlView(key) && controlView(key).firaxis) || null;
     // The strategies the benchmark rated in Civilization VI: each from the
     // games its victory lane played there (`elo_page.seats`).
     const seatsOf = (key) => (benchmarkOf(key) && Array.isArray(benchmarkOf(key).agents) ? benchmarkOf(key).agents : []).filter((a) => a && a.now);
+    // The Firaxis AIs at a column's table, in words: five at six players,
+    // one in a duel (the record's `rivals`).
+    const NUMBER = { 1: "one", 2: "two", 3: "three", 4: "four", 5: "five" };
+    const metOf = (key) => { const n = (benchmarkOf(key) && Number(benchmarkOf(key).rivals)) || 5; return NUMBER[n] || String(n); };
+    // The self-play column whose fit a category with none of its own is read at.
+    const fitOf = (key) => (APART[key] && !setups[key] ? SELF.find(([setup]) => setup === APART[key].fit) || null : null);
+    const readAt = (key) => (fitOf(key) ? " (read against the " + fitOf(key)[2] + " " + fitOf(key)[1] + " self-play fit)" : "");
     // The scale of cheating. Civilization VI hands its own AI its bonuses by
     // level, in steps over Prince, where it hands it none: a level's place on
     // the scale is the count of those steps, Prince 0 to Deity 4
@@ -1216,11 +1239,11 @@
       const what = x.stand
         ? "the simulator’s stand-in for it, our agent with the level’s handicap (" + x.stand + "), rated at these tables"
         : r.kind === "level"
-        ? "our seat won " + x.wins + " of " + x.games + " benchmark games against five of it" + fourPlayer
+        ? "our seat won " + x.wins + " of " + x.games + " benchmark games against " + metOf(column[0]) + " of it" + fourPlayer + readAt(column[0])
         : r.kind === "person"
         ? "won " + x.wins + " of " + x.games + (x.games === 1 ? " game" : " games") + " against the Civ AI Agents in Civilization VI"
         : side === "control"
-        ? "won " + x.wins + " of " + x.games + " benchmark games, each against five of the classic Firaxis AI"
+        ? "won " + x.wins + " of " + x.games + " benchmark games, each against " + metOf(column[0]) + " of the classic Firaxis AI"
           + (x.levels.length ? " (" + x.levels.map(([n, games, wins]) => "Lv " + n + ": " + wins + " of " + games).join(", ") + ")" : "")
           + ", rated against the levels’ figures in this column" + fourPlayer
         : "won " + x.wins + " of " + x.games + " rated tables";
@@ -1253,7 +1276,7 @@
     // alone; then the game each column was played at; then the columns, each
     // a button that sorts the table by it.
     const titleOf = (side, column) => column[2] + ", " + column[1] + ": " + (side === "control"
-      ? "measured in Civilization VI under computer control (the benchmark) and in hot seat games"
+      ? (CONTROL_SAYS[column[0]] ? CONTROL_SAYS[column[0]] + ", " : "") + "measured in Civilization VI under computer control (the benchmark) and in hot seat games"
       : column[0].startsWith("pangaea4") ? "CIVVIS self-play at the four-player tables the ratings began with"
       : "CIVVIS self-play" + (/_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone" : ""))
       + ". Sort the table by this column";
@@ -1341,6 +1364,10 @@
     const standing = CONTROL.filter(([key]) => controlStandsIn(key)).map(([, head]) => head);
     const benchmark = CONTROL.map(([key]) => benchmarkOf(key)).filter(Boolean);
     const newest = benchmark.map((f) => f.to).filter(Boolean).sort().pop();
+    // The games counted, a game a column: "40 Diplo off, 30 Diplo on and 12 …".
+    const listed = (items) => (items.length > 1 ? items.slice(0, -1).join(", ") + " and " + items[items.length - 1] : items.join(""));
+    const boards = [...new Set(CONTROL.map((column) => column[2]))];
+    const apart = CONTROL.filter(([key]) => benchmarkOf(key) && fitOf(key));
     const seated = [...new Set(CONTROL.flatMap(([key]) => seatsOf(key).map((a) => a.name)))];
     const met = CONTROL.flatMap(([key]) => (controlView(key) && Array.isArray(controlView(key).people) ? controlView(key).people : []))
       .reduce((n, p) => n + (p.games || 0), 0);
@@ -1349,10 +1376,15 @@
       + (waiting.length ? " Not yet rated: " + waiting.join(", ") + "." : "")
       + " A victory alone that nobody reaches by the turn limit is settled on score."
       + " A level’s self-play figure is the simulator’s stand-in for it, our agent with that level’s handicap; at Prince it is the scale’s anchor, 1000."
-      + (benchmark.length ? " The classic Firaxis AI in Civilization VI: 6P Continents Online benchmark games of the last " + benchmark[0].days + " days"
-        + (newest ? " through " + day(newest) : "") + ", " + CONTROL.filter(([key]) => benchmarkOf(key))
-          .map(([key, head]) => count(benchmarkOf(key).games) + " " + head).join(" and ") + "." : "")
-      + (seated.length ? " A CIVVIS AI in Civilization VI (" + seated.join(", ") + "): the same games, those its victory lane played, each against five of the classic Firaxis AI at the level’s figure here."
+      + (benchmark.length ? " The classic Firaxis AI in Civilization VI: benchmark games of the last " + benchmark[0].days + " days"
+        + (newest ? " through " + day(newest) : "") + ", each game in the column of its own category, " + boards.map((game) => {
+          const heads = CONTROL.filter(([key, , at]) => at === game && benchmarkOf(key)).map(([key, head]) => count(benchmarkOf(key).games) + " " + head);
+          return heads.length ? game + " " + listed(heads) : null;
+        }).filter(Boolean).join("; ") + "." : "")
+      + (apart.length ? " " + listed(apart.map(([key, head, game]) => game + " " + head + " (" + CONTROL_SAYS[key] + ")")) + " "
+        + (apart.length === 1 ? "has no self-play setup of its own: our seat is read there at its " : "have no self-play setup of their own: our seat is read there at its ")
+        + listed(apart.map(([key]) => fitOf(key)[2] + " " + fitOf(key)[1])) + (apart.length === 1 ? " figure." : " figures.") : "")
+      + (seated.length ? " A CIVVIS AI in Civilization VI (" + seated.join(", ") + "): the same games, those its victory lane played, each against the classic Firaxis AI at the level’s figure in that column, five of it at six players and one in a duel."
         + " The levels were placed by reading each lane at its self-play figure, so what these measure is how the strategies stand to one another in Civilization VI." : "")
       + (standing.length ? " " + standing.join(" and ") + " in Civilization VI " + (standing.length === 1 ? "is" : "are") + " read against the four-player fit until the six-player one is published." : "")
       + (met ? " People: " + count(met) + (met === 1 ? " hot seat game" : " hot seat games") + " against the agents in Civilization VI itself, each agent at its Elo when the game began." : "")
@@ -1401,11 +1433,22 @@
     // a second, until the video is past its start. A player that never
     // answers still loops, from 0 s.
     const PLAYER = "https://www.youtube-nocookie.com";
+    // A small computer keeps the players it can see. Each player is a page
+    // of YouTube's, decoding its video for as long as it exists, on screen
+    // or off: with all six started, the page was measured at 340 MB more
+    // than with none and a quarter of a processor with every one of them
+    // out of sight (2026-12-05, a 4 GB Snapdragon laptop in Edge). So on a
+    // computer that says it has 4 GB or less, or for a visitor whose browser
+    // asks sites to save data, a tile that has left the screen takes its
+    // picture back, and gives it up again when it is back on screen. A video
+    // somebody pressed is theirs, and plays on wherever the page is.
+    const small = navigator.deviceMemory <= 4 || !!(navigator.connection && navigator.connection.saveData);
+    const unheard = new WeakMap();
     const keepStart = (player, start) => {
       let round = false, playing = false, asked = 0;
       const send = (message) => { if (player.contentWindow) player.contentWindow.postMessage(JSON.stringify(message), PLAYER); };
       player.addEventListener("load", () => send({ event: "listening", id: player.title, channel: "widget" }));
-      window.addEventListener("message", (event) => {
+      const heard = (event) => {
         if (event.origin !== PLAYER || event.source !== player.contentWindow) return;
         let info = null;
         try { info = JSON.parse(event.data).info; } catch (_) { return; }
@@ -1420,16 +1463,26 @@
           asked = Date.now();
           send({ event: "command", func: "seekTo", args: [start, true] });
         }
-      });
+      };
+      window.addEventListener("message", heard);
+      // What lets go of a player that has been taken away again.
+      unheard.set(player, () => window.removeEventListener("message", heard));
     };
     const starts = new Map();
+    const stops = new Map();
     const seen = !still && "IntersectionObserver" in window && new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        seen.unobserve(entry.target);
-        starts.get(entry.target)(true);
+        if (!small) {
+          if (!entry.isIntersecting) continue;
+          seen.unobserve(entry.target);
+          starts.get(entry.target)(true);
+        } else if (entry.isIntersecting && entry.intersectionRatio >= 0.49) {
+          starts.get(entry.target)(true);
+        } else if (!entry.isIntersecting && stops.has(entry.target)) {
+          stops.get(entry.target)();
+        }
       }
-    }, { threshold: 0.5 });
+    }, { threshold: small ? [0, 0.5] : 0.5 });
     for (const tile of document.querySelectorAll(".watch-tile")) {
       const id = tile.dataset.video;
       if (!VIDEO_ID.test(id)) continue;
@@ -1461,7 +1514,10 @@
       if (picture.complete && picture.naturalWidth) checked();
       const play = (muted) => {
         if (!poster.isConnected) return;
-        if (seen) seen.unobserve(tile);
+        // A player that started by itself on a small computer is watched on,
+        // to be taken away when its tile leaves the screen.
+        const lent = small && muted && !!seen;
+        if (seen && !lent) seen.unobserve(tile);
         const player = document.createElement("iframe");
         player.src = PLAYER + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + id + (muted ? "&mute=1" : "") + (tool ? "&controls=0" : "") + (start ? "&start=" + start + "&enablejsapi=1" : "");
         if (start) keepStart(player, Number(start));
@@ -1481,6 +1537,11 @@
           frame.append(go);
         }
         poster.replaceWith(frame);
+        if (lent) stops.set(tile, () => {
+          stops.delete(tile);
+          if (unheard.has(player)) unheard.get(player)();
+          frame.replaceWith(poster);
+        });
       };
       poster.addEventListener("click", (event) => {
         if (tool) return;

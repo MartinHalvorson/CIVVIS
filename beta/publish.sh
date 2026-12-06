@@ -464,7 +464,7 @@ else
   without+=(project-chronology)
 fi
 # Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
-# copy of Civilization VI, set up step by step for Windows, Mac and Linux
+# copy of Civilization VI, set up step by step for Mac and Windows
 # (operator 2026-12-03: "the online page should have instruction on how to
 # help setup visually ... this will be our canonical setup instructions.
 # github readme should reference the website version for setup"). Every
@@ -680,21 +680,50 @@ missing = sorted(wanted - have)
 if missing:
     raise SystemExit(f"the viewer asks for assets this build does not ship: {', '.join(missing)}")
 
-# Start the largest critical request while the viewer is still parsing. The
-# shim starts the worker immediately afterwards, and its `fetch()` shares this
-# CORS-enabled preload instead of racing the sprite atlases for a connection.
-# The interception still has to be installed before the page's own first script
-# runs.
+# The shim goes first: its interception has to be installed before the
+# page's own first script runs, and it starts the engine's thread, which asks
+# for the engine.
+#
+# The page itself no longer asks for the engine. It did, with a preload at
+# the top of the head, so that the request was made while the viewer was
+# still parsing; from 2026-12-05 at low priority, since at the priority of the
+# scripts a server that honours priorities sent the engine's megabytes with
+# them or before them (measured that day through a 3 Mbit/s line,
+# beta/slow_line.py, over HTTP/2, three runs of each: the world on screen
+# 10.7 to 11.3 s after the page at high priority, 2.6 to 2.7 s at low). But a
+# browser holds a low-priority request back until the scripts in the head
+# are in, and by then the shim has run and the engine's thread has asked for
+# itself: with the preload and without it, three first visits of each through
+# the same line the same day, the world was drawn at 2.5 to 2.6 s and the
+# engine answered at 11.1 to 11.2 s. And the preload asked for the whole
+# engine on every visit, which a visit that makes this build's engine out of
+# the one its browser holds (beta/engine_delta.mjs) must not do.
+#
+# A revision from before its shim could do that keeps the preload it was
+# published with.
 head = "<head>"
 if page.count(head) != 1:
     raise SystemExit("the viewer does not have exactly one <head>")
-page = page.replace(
-    head,
-    head + '\n<link rel="preload" href="civvis.wasm" as="fetch" '
-    'type="application/wasm" crossorigin fetchpriority="high">'
-    '\n<script src="shim.js"></script>',
-    1,
-)
+shim_source = (target.parent / "shim.js").read_text(encoding="utf-8")
+preload = "" if "const ENGINE_DELTAS = null;" in shim_source else (
+    '\n<link rel="preload" href="civvis.wasm" as="fetch" '
+    'type="application/wasm" crossorigin fetchpriority="low">')
+# The shim is named to the server as well, ahead of everything. A server that
+# sends a page's preloads before the page (Cloudflare's Early Hints, read
+# from these links) was asked for the viewer's thirteen scripts 0.2 s before
+# the browser had the first byte of the page and so of the shim's own tag,
+# and at one priority it sends what was asked for first: the shim, 34 KB,
+# arrived after all 470 KB of them. Nothing the shim starts could start until
+# then, and it starts what a first visit waits for, the baked world's file
+# and the engine. Measured 2026-12-06 through a 3 Mbit/s line
+# (beta/slow_line.py), three first visits: the shim asked for at 0.33 to
+# 0.42 s and in at 1.75 to 1.78 s, the world's file asked for at 1.76 to
+# 1.78 s and the world drawn at 2.7 to 3.3 s. A link in the document does
+# nothing for the browser, which meets the tag on the next line; it is there
+# to be first in the list the server reads. cache_bust.py gives the link the
+# tag's address, so the two are one request.
+shim_named = '\n<link rel="preload" href="shim.js" as="script">'
+page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"></script>', 1)
 
 # The viewer's own scripts are at the end of the page, after ~380 KB of style,
 # so a browser learned of them only once the whole page had arrived (measured
@@ -848,14 +877,40 @@ PY
 # the whole wait before the first frame). Before cache_bust: the bank changes
 # the shim's bytes, and so the address the page asks for it by. A failure
 # here costs only the head start, so it warns rather than stopping the build.
+#
+# And each of those worlds' first turns, which the page shows from the
+# recording while the engine is still on its way and the engine plays again
+# when it arrives: a first visit through 3 Mbit/s drew its world at 3 s and
+# then stood still until 12 s (2026-12-06). `CIVVIS_OPENING_TURNS=0` records
+# none.
 if command -v node >/dev/null; then
   echo "==> baking the opening worlds"
-  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" || {
+  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" "${CIVVIS_OPENING_TURNS:-32}" || {
     echo "::warning::the opening worlds could not be baked; a first visit waits for the engine"
     rm -rf "$out/assets/openings"
   }
 else
   echo "   node is not installed; no baked openings (a first visit waits for the engine)"
+fi
+
+# A returning visit's engine, as the difference from the one its browser
+# holds. `engine_delta.mjs` learns the engines the site serves and has served
+# from the site itself, writes what turns each into this lane's, and fills
+# the table of them into shim.js (so before cache_bust, like the bank
+# above). Measured 2026-12-05: 205 to 290 KB a difference against the
+# engine's 3.3 MB. A failure here costs only that: the lane is published
+# with no differences and every visit downloads the engine, as before.
+# `CIVVIS_ENGINE_DELTAS=0` leaves the step out (a build with no network).
+if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
+    && grep -q "const ENGINE_DELTAS = null;" "$out/shim.js"; then
+  echo "==> writing the engine's differences from the engines the site serves"
+  cp "$out/shim.js" "$out/shim.js.before-deltas"
+  node "$repo_root/beta/engine_delta.mjs" "$out" || {
+    echo "::warning::the engine's differences could not be written; every visit downloads the whole engine"
+    rm -rf "$out/assets/engine-deltas"
+    cp "$out/shim.js.before-deltas" "$out/shim.js"
+  }
+  rm -f "$out/shim.js.before-deltas"
 fi
 
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
@@ -876,10 +931,13 @@ python3 "$repo_root/beta/cache_bust.py" "$out"
 # copy is written for it, and the count below prices it at quality 4.
 #
 # The baked openings are a bank a visit takes one file of, so they are left
-# out here and the largest is added to the count below.
+# out here and the largest is added to the count below. The engine's
+# differences are left out too: a visit takes one in place of the engine,
+# never beside it.
 viewer_files() {
   { find "$out/civvis.wasm" "$out/index.html" "$out/shim.js" "$out/worker.js" "$out/assets" \
-      -path "$out/assets/openings" -prune -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
+      \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
+      -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
 if command -v brotli >/dev/null; then
   viewer_files | while read -r file; do
@@ -905,11 +963,13 @@ while read -r file; do
   fi
   download_bytes=$(( download_bytes + $(echo "$bytes" | tr -d ' ') ))
 done < <(viewer_files)
-# A first visit also fetches one baked opening.
+# A first visit also fetches one baked opening, and that world's first turns.
 if [ -d "$out/assets/openings" ]; then
-  opening_bytes=$(find "$out/assets/openings" -type f -name '*.json.gz' -exec wc -c {} + 2>/dev/null \
+  opening_bytes=$(find "$out/assets/openings" -type f -name '*.json.gz' ! -name '*.turns.json.gz' -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  download_bytes=$(( download_bytes + opening_bytes ))
+  turns_bytes=$(find "$out/assets/openings" -type f -name '*.turns.json.gz' -exec wc -c {} + 2>/dev/null \
+    | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
+  download_bytes=$(( download_bytes + opening_bytes + turns_bytes ))
 fi
 
 # `status.json`: the live ledger's state, exactly as `tools/live_status.py
@@ -928,7 +988,17 @@ if [ -f "$source_tree/tools/live_status.py" ]; then
 fi
 
 wasm_bytes=$(wc -c < "$out/civvis.wasm" | tr -d ' ')
-bundle_bytes=$(find "$out" -type f ! -name '*.br' -exec wc -c {} + | tail -1 | awk '{print $1}')
+# The engine's differences are not part of the bundle either: they are the
+# engine again, in the form a browser that holds an older one takes it, and
+# beta/engine_delta.mjs holds them to a budget of their own.
+bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' -exec wc -c {} + | tail -1 | awk '{print $1}')
+delta_count=0
+delta_bytes=0
+if [ -d "$out/assets/engine-deltas" ]; then
+  delta_count=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' | wc -l | tr -d ' ')
+  delta_bytes=$(find "$out/assets/engine-deltas" -type f -name '*.bin.gz' -exec wc -c {} + 2>/dev/null \
+    | awk '$2 != "total" { sum += $1 } END { print sum + 0 }')
+fi
 # `pages` is the lane's own list of what it carries beside the viewer: the
 # checks (beta/verify.py) hold the bundle to exactly these, so a page from
 # another revision cannot be slipped into a lane, and a lane cannot lose one.
@@ -965,6 +1035,9 @@ if [ -f "$out/civvis.wasm.br" ]; then
 fi
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"
+if [ "$delta_count" -gt 0 ]; then
+  echo "  differences $delta_count, $(printf "%'d" "$delta_bytes") bytes: a browser holding one of those engines takes one in place of the engine"
+fi
 
 # The whole point of publishing this way is that it stays something a person
 # can be handed over an ordinary connection, and the engine grows every week.

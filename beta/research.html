@@ -592,7 +592,7 @@
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
@@ -728,11 +728,15 @@
            replaces the one table of 2026-11-22
            (win rate, games, wins and losses for a window chosen), which
            stood at the head of the graphs' column. Under the left table
-           stands a third, Deity alone, the games with the Religious
+           stands a third, the games with the Religious
            victory off as well (operator 2026-11-27: "add a third category
            to the tournament for lv 8 deity no diplo no religion. lets grind
            this hard. self improve from our mistakes."); none of its games
-           is in the right table. -->
+           is in the right table. The benchmark played it at Deity alone and
+           T11 plays it at Lv 8, 7 and 6, the rows it lists. T11's games
+           count in all four tables, each in the table of its own category
+           (operator 2026-12-05: "games from this tourney should update the
+           respective cateorgy for our elo scoring and win rates"). -->
       <section class="res-block" id="res-side-tourney" aria-labelledby="res-title-tourney">
         <header class="res-side-head">
           <div class="res-side-name">
@@ -753,7 +757,7 @@
              third, from 2026-11-27, is named the same way. -->
         <div class="res-bench-pair">
           <div class="res-section" id="res-bench-on">
-            <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7) <small id="res-rates-count-on"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7, T11) <small id="res-rates-count-on"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
                 <thead>
@@ -765,7 +769,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-off">
-            <h3 class="res-bench-title" id="res-title-rates-off">6P Continents Online, Diplo Off (T7) <small id="res-rates-count-off"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-off">6P Continents Online, Diplo Off (T7, T11) <small id="res-rates-count-off"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
                 <thead>
@@ -777,7 +781,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-religion_off">
-            <h3 class="res-bench-title" id="res-title-rates-religion_off">6P Continents Online, Diplo Off, Religion Off (T7) <small id="res-rates-count-religion_off"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-religion_off">6P Continents Online, Diplo Off, Religion Off (T7, T11) <small id="res-rates-count-religion_off"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
                 <thead>
@@ -789,7 +793,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-duel">
-            <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9) <small id="res-rates-count-duel"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9, T11) <small id="res-rates-count-duel"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
                 <thead>
@@ -807,6 +811,7 @@
           Finished benchmark games from the <a href="../../tournaments/">Tournaments</a> page, by the level Civilization VI&#8217;s own AI played at.
           T7 separates Diplomatic allowed, Diplomatic off, and the Lv 8 Deity games with both Diplomatic and Religious victories off.
           T9 counts only Online Pangaea duels whose board reports Domination and Score as the only victories.
+          T11 plays all four kinds at Lv 8, 7 and 6, and each of its games counts in the table of its own kind.
           A cell is CIVVIS&#8217;s win rate and, in brackets, the games it is a share of.
           White marks par: 16.7% for a six-player game and 50% for a duel, deepening to dark green at 100% and to red at 0%.
           A cell of fewer than 5 games is left out: a grey tile with no rate, only its games in brackets.

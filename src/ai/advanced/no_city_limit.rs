@@ -125,7 +125,19 @@
 //! A calibrated chair (`rival-pace`, `--seat-pace`) keeps its curve: the lift
 //! is not asked there.
 //!
-//! Off (the default) nothing here runs.
+//! ## Where it plays
+//!
+//! Since 2026-12-05 every Civ AI Agent on the deployment chassis
+//! (`strategies::DEPLOYMENT_CHASSIS_GENES`). Operator: *"we should not force
+//! most strats to cap at 10 cities. should be much more flexible. should do
+//! whatever is optimal."* Before that only ForwardSettle carried it. The
+//! other six deployment agents settled to the shared contract's ten and
+//! stopped. The live Civilization VI seat (its force-on list) and the site's
+//! house player (`SITE_EXPERIMENT_GENES`) carry it as well. It stays an opt-in
+//! in the registry and the ledger, so `gene_screen` still prices it and the
+//! Stock reference agent that pins the Elo scale never plays it.
+//!
+//! Off (the registry default) nothing here runs.
 use super::holdable_land_keeps_settling::HOLDABLE_LAND_RIVAL_CITY_TILES;
 use super::settler_admission_journal::SETTLER_ADMISSION_JOURNAL_STRIDE;
 use super::*;
@@ -277,6 +289,13 @@ impl AdvancedAi {
         let end = f64::from(g.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE;
         let standard_per_turn = 90.0 / f64::from(g.standard_duration(90).max(1));
         Self::settler_pay_floor(end - f64::from(g.turn), standard_per_turn, cost)
+    }
+
+    /// Whether this agent settles by the payback test: every seat it can
+    /// hold whose city out-earns its Settler, with no city count of its own.
+    /// See the module.
+    pub fn plays_no_city_limit(&self) -> bool {
+        self.no_city_limit
     }
 
     /// The Settlers that may be walking or in production at once for an

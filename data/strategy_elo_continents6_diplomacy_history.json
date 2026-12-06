@@ -1,6 +1,7 @@
 {
  "_doc": "Every published strategy Elo fit, oldest first (tools/strategy_elo_history.py). A point: `at`, when it was published (the commit's time, UTC); `tables` and `runs`, what it was fitted on; `ratings`, each entrant as [elo, margin95, bound] (bound '' when the fit places it from both sides); `ladder`, the rungs as a person is shown them. Drawn over time by Charts/ELO Rankings (beta/elo_page.py).",
  "points": [
-  {"at":"2026-11-28T12:00:42Z","tables":480,"runs":["2026-11-27-setups-seed"],"ratings":{"civ6:prince":[1000.0,0,""],"forward":[1249.5,78,""],"holy":[792.0,135,""],"jack":[1236.5,82,""],"moonshot":[849.7,121,""],"oldguard":[946.9,99,""],"siege":[406.5,69,"upper"],"stock":[1000.0,0,""],"swing":[1351.4,81,""],"tourist":[814.4,124,""],"wheels":[1167.0,85,""]},"ladder":{}}
+  {"at":"2026-11-28T12:00:42Z","tables":480,"runs":["2026-11-27-setups-seed"],"ratings":{"civ6:prince":[1000.0,0,""],"forward":[1249.5,78,""],"holy":[792.0,135,""],"jack":[1236.5,82,""],"moonshot":[849.7,121,""],"oldguard":[946.9,99,""],"siege":[406.5,69,"upper"],"stock":[1000.0,0,""],"swing":[1351.4,81,""],"tourist":[814.4,124,""],"wheels":[1167.0,85,""]},"ladder":{}},
+  {"at":"2026-12-03T15:15:09Z","tables":600,"runs":["2026-11-27-setups-seed","2026-12-03-ce9d776"],"ratings":{"civ6:prince":[1000.0,0,""],"forward":[1186.6,57,""],"holy":[701.1,116,""],"jack":[1184.0,66,""],"moonshot":[755.8,119,""],"oldguard":[916.1,82,""],"siege":[313.7,51,"upper"],"stock":[1000.0,0,""],"swing":[1277.4,63,""],"tourist":[735.7,122,""],"wheels":[1120.5,63,""]},"ladder":{}}
  ]
 }

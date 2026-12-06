@@ -881,6 +881,12 @@ def sqlite_disk_full(exc: sqlite3.OperationalError) -> bool:
     return str(exc) == "database or disk is full"
 
 
+def final_scoreboard_for(event: dict, run: str) -> bool:
+    """The native victory callback exports final counters, not another board request."""
+    return (event.get("kind") == "state" and event.get("ctx") == "agent"
+            and event.get("run") == run and event.get("terminal_snapshot") is True)
+
+
 def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int) -> bool:
     """An unanswered board is retryable only while it is still the host's board."""
     for raw in raw_events:
@@ -891,6 +897,10 @@ def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int)
         if not isinstance(event, dict) or event.get("run") not in (None, run):
             continue
         kind = event.get("kind")
+        if kind == "state" and event.get("terminal_snapshot") is True:
+            if final_scoreboard_for(event, run):
+                return False
+            continue
         if kind == "loaded" and event.get("ctx") in (None, "agent"):
             return False
         if kind in ("victory", "retire", "fatal", "game_over"):
@@ -1036,6 +1046,12 @@ class TurnLedger:
             self.frames.add((turn, frame))
         else:
             self.served.add(turn)
+
+    def unmark(self, turn: int, frame: int) -> None:
+        if frame > 0:
+            self.frames.discard((turn, frame))
+        else:
+            self.served.discard(turn)
 
 
 def board_frame(event: dict) -> int:
@@ -1512,6 +1528,16 @@ def main() -> int:
                 seat_civ = str(event.get("civ") or "").strip() or None
                 if decider is not None:
                     decider.set_civ(seat_civ)
+                continue
+            if event.get("kind") == "state" and event.get("terminal_snapshot") is True:
+                if final_scoreboard_for(event, run_tag):
+                    # Nothing gathered earlier in this poll is still waiting.
+                    # These marks never reached SQLite, so don't let them
+                    # suppress a later real board after a load or one more turn.
+                    if not replaying:
+                        for _, turn, frame in boards:
+                            ledger.unmark(turn, frame)
+                    boards.clear()
                 continue
             reopened = ledger.note(event)
             if reopened is not None:

@@ -1678,6 +1678,10 @@ pub struct StateRival {
     pub foreign_tourists: f64,
     #[serde(default = "unknown_metric")]
     pub domestic_tourists: f64,
+    /// The World Rankings target, including the domestic bar of unmet opposing
+    /// majors, without reporting their individual totals or identities.
+    #[serde(default)]
+    pub culture_tourists_required: Option<i64>,
     /// The engine's own turns until this major wins on Culture
     /// (`GetCulture():GetTurnsUntilVictory()`, WorldRankings.lua:1678): `-1`
     /// when it reports none, NaN (absent) on an older export.
@@ -2155,6 +2159,10 @@ pub struct StateSnapshot {
     pub foreign_tourists: f64,
     #[serde(default = "unknown_metric")]
     pub domestic_tourists: f64,
+    /// The World Rankings target, including the domestic bar of unmet opposing
+    /// majors, without reporting their individual totals or identities.
+    #[serde(default)]
+    pub culture_tourists_required: Option<i64>,
     /// The engine's own turns until this major wins on Culture
     /// (`GetCulture():GetTurnsUntilVictory()`, WorldRankings.lua:1678): `-1`
     /// when it reports none, NaN (absent) on an older export.

@@ -71,7 +71,19 @@ impl AdvancedAi {
         // rest (`claim_open_behind_the_front`). Exact no-op while the gene is
         // off. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
         let rear_grows = self.open_rear_cities_under_the_war_hold(g, pid, plan, war_holds);
+        // `outgrown-army-holds-the-claims`: a near neighbour at peace
+        // outgrowing our army holds the same claims, every city (there is no
+        // front to stand behind). Exact no-op while the gene is off. See
+        // `advanced/outgrown_army_holds_the_claims.rs`.
+        let outgrown = !war_holds && self.outgrown_army_holds_the_claims_holds(g, pid);
+        let war_holds = war_holds || outgrown;
         let growth_claims = !war_holds || rear_grows;
+        // `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
+        // or the original capital at war with a major, starts one ground
+        // anti-air unit, ahead of every economy claim and under the war hold
+        // too (it is the war's defence). Exact no-op while the gene is off.
+        // See `advanced/bombed_city_raises_its_anti_air.rs`.
+        self.claim_bombed_city_anti_air(g, pid, plan);
         self.claim_forward_airfield_stage_in_flight(g, pid, plan);
         // `early-settler-floor`: a Settler for the opening's band floor
         // goes first, ahead of the Prophet race and the routine claims
@@ -324,6 +336,14 @@ impl AdvancedAi {
         if !war_holds {
             self.claim_diplo_competition(g, pid, plan);
         }
+        // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
+        // two-player game at peace starts the wonder one of its strongest
+        // cities finishes within twelve turns, after the Diplomatic claims.
+        // Exact no-op while the gene is off. See
+        // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+        if !war_holds {
+            self.claim_duel_bargain_wonder(g, pid, plan);
+        }
         // `prophet-builds-its-site`: the Holy Site a Prophet founds on
         // goes first. Exact no-op while the gene is off.
         self.reserve_prophet_site(g, pid, plan);
@@ -403,6 +423,8 @@ impl AdvancedAi {
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `walls-for-the-war-front`: no-op with the gene off.
         self.claim_walls_for_the_war_front(g, pid);
+        // `war-front-walls-climb-the-tiers`: no-op with the gene off.
+        self.claim_war_front_next_wall(g, pid);
         // `raided-city-builds-its-walls`: no-op with the gene off.
         self.claim_raided_city_walls(g, pid);
         self.mobilize_surprise_defense_production(g, pid);

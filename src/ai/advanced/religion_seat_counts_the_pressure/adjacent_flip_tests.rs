@@ -149,3 +149,68 @@ fn unsettled_majority_or_no_native_board_keeps_the_ordinary_apostle_rules() {
         None
     );
 }
+
+#[test]
+fn a_kept_charge_can_finish_an_earlier_fully_counted_majority() {
+    let (mut g, mut ai, uid, target) = fixture();
+    // There are two rival holdouts, so the existing late-game escape does
+    // not apply. Add two other revealed cities to this Apostle's rival.
+    Arc::make_mut(&mut g.observed_majority_religion).insert(2, "Islam".into());
+    g.units.get_mut(&uid).unwrap().charges = 1;
+    let remote: Vec<_> = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| g.wdist(*pos, g.units[&uid].pos) > 3 && g.city_at(*pos).is_none())
+        .take(2)
+        .collect();
+    let converted = g.place_city(HOLDOUT, remote[0], None);
+    let unconverted = g.place_city(HOLDOUT, remote[1], None);
+    for cid in [converted, unconverted] {
+        pressure(&mut g, cid, if cid == converted { 100.0 } else { 3_000.0 });
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .pressure
+            .insert(FAITH.into(), if cid == converted { 500.0 } else { 0.0 });
+    }
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        HOLDOUT,
+        crate::game::ObservedPublicEmpireStats {
+            city_count: Some(3),
+            ..Default::default()
+        },
+    );
+    let flip = |ai: &AdvancedAi, g: &Game| ai.religion_seat_adjacent_holdout_flip(g, 0, uid, true);
+    assert_eq!(flip(&ai, &g), None, "no escort to release");
+    ai.enable_last_charge_joins_the_army();
+    assert!(ai.keeps_its_last_charge(&g, 0, uid));
+    assert_eq!(flip(&ai, &g), Some(target));
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&HOLDOUT)
+        .unwrap()
+        .city_count = Some(4);
+    assert_eq!(flip(&ai, &g), None, "a reported city is unobserved");
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&HOLDOUT)
+        .unwrap()
+        .city_count = Some(3);
+    Arc::make_mut(&mut g.observed_city_faiths).remove(&unconverted);
+    assert_eq!(flip(&ai, &g), None, "a city lacks its host religion rows");
+    pressure(&mut g, unconverted, 3_000.0);
+    g.cities.get_mut(&converted).unwrap().pressure.clear();
+    assert_eq!(
+        flip(&ai, &g),
+        None,
+        "the spread no longer clinches the majority"
+    );
+    g.cities
+        .get_mut(&converted)
+        .unwrap()
+        .pressure
+        .insert(FAITH.into(), 500.0);
+    assert!(ai.advanced_religious_step(&mut g, 0, uid, true));
+    assert!(!g.units.contains_key(&uid));
+    assert_eq!(g.city_religion(&g.cities[&target]), Some(FAITH));
+}

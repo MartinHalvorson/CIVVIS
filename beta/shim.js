@@ -29,6 +29,50 @@
   const WASM_URL = new URL("civvis.wasm", here).href;
   const WORKER_URL = new URL("worker.js", here).href;
   const BUILD_URL = new URL("build.json", here);
+  // What an engine's thread is started from. A published build carries
+  // worker.js inside this file (beta/cache_bust.py writes it over the `null`),
+  // and the thread starts from that copy, with nothing to fetch. Asked for
+  // by its address it was the last file of the page to arrive: a browser
+  // asks for a worker's script at its lowest priority, and a server that
+  // honours priorities sends it after everything else it has been asked for,
+  // the engine's megabytes included. So the thread began only once the
+  // whole engine had come down (measured on civvis.ai, 2026-12-05: asked for
+  // at 1.37 s, started at 2.22 s, 60 ms after the engine's last byte), the
+  // engine was compiled after its download instead of during it, and the
+  // page was told nothing of how the download was going until it was over.
+  // A build without the copy (the desktop channel's tests, a page served
+  // straight from the tree) starts it from the file as before.
+  const WORKER_SOURCE = null;
+  const ENGINE_SCRIPT = WORKER_SOURCE === null ? WORKER_URL
+    : URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
+
+  // The engine this browser holds, when this build's can be made from it.
+  // The engine changes with nearly every build, and a visit after one
+  // downloaded the new engine whole: 3.3 MB for a file that is mostly the one
+  // the browser already has. A published build carries the differences from
+  // the engines the site served before it (beta/engine_delta.mjs writes the
+  // table over the `null`: an engine's version, the address of what turns it
+  // into this build's), each about a fifteenth of the engine. Which engine
+  // the browser holds is the address noted the last time one arrived whole
+  // (`ENGINE_SEEN_KEY`); the engine's thread is told of it before its first
+  // request and makes this build's engine from the two (`worker.js`, "an
+  // engine, patched"), or downloads it as before if it cannot.
+  const ENGINE_SEEN_KEY = "civvis-engine-seen";
+  const ENGINE_DELTAS = null;
+  const ENGINE_FROM = (() => {
+    if (!ENGINE_DELTAS) return null;
+    try {
+      const held = localStorage.getItem(ENGINE_SEEN_KEY);
+      if (!held || held === WASM_URL) return null;
+      const at = new URL(held);
+      if (at.origin !== window.location.origin || !at.pathname.endsWith("/civvis.wasm")) return null;
+      const version = at.searchParams.get("v") || "";
+      if (!Object.hasOwn(ENGINE_DELTAS, version)) return null;
+      return { held, delta: new URL(ENGINE_DELTAS[version], here).href };
+    } catch (_) {
+      return null;
+    }
+  })();
 
   // Everything the engine answers. A path not in here is a real file, such as
   // a strategic map sprite atlas, and goes to the network untouched.
@@ -65,10 +109,28 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
-  // What the server sleeps for while paused, so a paused page asking for the
-  // next turn over and over costs a poll every so often instead of one per
-  // animation frame.
-  const PAUSED_POLL_MS = 150;
+  // A paused page asks for its next turn over and over, and every answer is
+  // the turn it already has, which it draws again in full: map, chart,
+  // standings and deck. On a socket that request is held until there is a
+  // next turn. Here it is held (`pausedHold`) until the engine is asked for
+  // something that could change the answer (anything `keepsReadAhead` does
+  // not keep: the resume itself, a pace, a seat to watch as, a new game),
+  // which lets it go at once, or for this long. It was 150 ms and nothing
+  // let it go early: on a slow laptop that was four whole paints a second of
+  // a world standing still and a third of the page's thread (2026-12-05),
+  // and a fast one has time for six.
+  const PAUSED_POLL_MS = 1000;
+  const pausedWaits = new Set();
+  function pausedHold() {
+    return new Promise((done) => {
+      const letGo = () => { clearTimeout(timer); pausedWaits.delete(letGo); done(); };
+      const timer = setTimeout(letGo, PAUSED_POLL_MS);
+      pausedWaits.add(letGo);
+    });
+  }
+  function endPausedHolds() {
+    for (const letGo of [...pausedWaits]) letGo();
+  }
 
   const SAVE_PREFIX = "civvis.save.";
   const AUTOSAVE_NAME = "autosave";
@@ -92,6 +154,7 @@
     paints: 0,    // next-turn requests, each one an acknowledged repaint
     aheadHits: 0,   // frames the page was handed from the read-ahead
     aheadMisses: 0, // read-ahead frames the page turned out not to ask for
+    played: null,   // a first visit's recorded opening turns (`playedAhead`)
     lastTurn: null,
     seenTurns: new Set(),
     fullMapFrames: 0,
@@ -143,7 +206,9 @@
 
   // `let`: Doctor Strange's split closed onto a world with an engine of its
   // own makes that engine the page's (`adoptHome`).
-  let worker = PANE === null ? new Worker(WORKER_URL) : null;
+  let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
+  // Said before the engine is first asked for anything.
+  if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
   const pending = new Map();
   let nextId = 1;
 
@@ -194,13 +259,81 @@
   // A first visit may trade it for one of the build's baked openings
   // (`baked`, below), which are random seeds too, drawn when the build was.
   // The build's baked openings: `null` until beta/bake_openings.mjs writes
-  // `{settings, engine_pace, seeds: {<seed>: <content hash>}}` here.
+  // `{settings, engine_pace, seeds: {<seed>: <content hash>}, turns: {…},
+  // modes: {<mode>: {preset, at, seeds: {…}}}}` here.
   const OPENING_BANK = null;
   let OPENING_SEED = (() => {
     const asked = Number(new URL(window.location.href).searchParams.get("game"));
     if (Number.isSafeInteger(asked) && asked > 0) return asked;
     return Math.floor(Math.random() * 0xffffffff) + 1;
   })();
+
+  // The world a simulator page opens on by itself: who is at the keyboard,
+  // and for some of them a map of their own. A link that names its own
+  // players, map or shape still has those (`OPENING_PRESET`).
+  // `bake_openings.mjs` runs these lines as they stand to learn the request
+  // each page makes, and bakes the world it opens (`OPENING_BANK.modes`);
+  // the markers are how it finds them.
+  // <mode-worlds>
+  function modeWorld(mode) {
+    const payload = {};
+    // Who is at the keyboard. The AI Debugger (`/debugger`, once `mode=play`)
+    // seats the visitor in the first chair — a single-player game on the
+    // settings the link names — and `mode=watch` leaves the world to its AIs.
+    // Anything else leaves the stock setting standing, which is the spectated
+    // exhibition. This is how the home page's "Play" quadrants differ from
+    // its "Watch" ones.
+    if (mode === "play") payload.spectate = false;
+    else if (mode === "strange") payload.spectate = false;
+    // Edge of Tomorrow is a played game too: the same seat, with a jump back.
+    else if (mode === "tomorrow") payload.spectate = false;
+    // And so is CIVVIS: Moneyball, its seat played by the strategy picked.
+    else if (mode === "moneyball") payload.spectate = false;
+    // CIVVIS: Three Fronts is watched: every civilization plays itself.
+    else if (mode === "fronts") payload.spectate = true;
+    // CIVVIS: At World's End is played from the first seat.
+    else if (mode === "worldsend") payload.spectate = false;
+    else if (mode === "watch") payload.spectate = true;
+    // Two of the played pages open on a world of their own, and a link that
+    // names its own players, map or shape still has those. Doctor Strange's
+    // Civ 6 is four civilizations on a Pangaea (operator, 2026-11-25: "lets
+    // use 4p pangaea maps for doctor strange's civ 6"), which is a Tiny
+    // world. Edge of Tomorrow is a Duel, the visitor and one Civ AI ("2p
+    // Duel maps for edge of tomorrow ... Goal of Edge of Tomorrow is to try
+    // to 1v1 beat an AI given a back button"): two seats are what make the
+    // engine lay a Duel-sized world, on Continents, Civilization VI's own
+    // first map type. Both are laid flat, as Civilization VI lays its maps,
+    // rather than on the stock world's globe. The AI Debugger keeps the stock
+    // world, laid flat as well (operator, 2026-11-26: "lets use flat map on
+    // debugger").
+    const MODE_WORLDS = {
+      play: {map_topology: "flat"},
+      strange: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
+      tomorrow: {num_players: 2, map_script: "continents", map_topology: "flat"},
+      // CIVVIS: Moneyball plays every column's future on a copy of the
+      // world before each pick, so it has Doctor Strange's small world, four
+      // civilizations on a Pangaea, whose turns are the quickest to play.
+      moneyball: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
+      // CIVVIS: Three Fronts is four civilizations on a globe, every one in
+      // reach of every other. Its world is for war: Domination and Score are
+      // the only victories, and every seat is SiegeTheDay. Played on the
+      // stock settings, test games of four went three hundred turns without
+      // one war between the four, and SiegeTheDay with every victory open
+      // fought none either (2026-12-02).
+      fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
+        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
+      // CIVVIS: At World's End is four civilizations on the Möbius Strip
+      // world: islands along a sheet whose top is its bottom turned over
+      // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
+      // continents / islands type map where players sail around").
+      worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
+    };
+    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {
+      if (!(setting in payload)) payload[setting] = value;
+    }
+    return payload;
+  }
+  // </mode-worlds>
 
   // The lobby choices a link made before the page loaded. The home page's
   // preset cards — and anybody sharing a configured world — arrive with
@@ -254,59 +387,9 @@
     if (era) payload.tactics_era = era;
     const turns = whole("turns");
     if (turns) payload.max_turns = turns;
-    // Who is at the keyboard. The AI Debugger (`/debugger`, once `mode=play`)
-    // seats the visitor in the first chair — a single-player game on the
-    // settings the link names — and `mode=watch` leaves the world to its AIs.
-    // Anything else leaves the stock setting standing, which is the spectated
-    // exhibition. This is how the home page's "Play" quadrants differ from
-    // its "Watch" ones.
-    const mode = PAGE_MODE;
-    if (mode === "play") payload.spectate = false;
-    else if (mode === "strange") payload.spectate = false;
-    // Edge of Tomorrow is a played game too: the same seat, with a jump back.
-    else if (mode === "tomorrow") payload.spectate = false;
-    // And so is CIVVIS: Moneyball, its seat played by the strategy picked.
-    else if (mode === "moneyball") payload.spectate = false;
-    // CIVVIS: Three Fronts is watched: every civilization plays itself.
-    else if (mode === "fronts") payload.spectate = true;
-    // CIVVIS: At World's End is played from the first seat.
-    else if (mode === "worldsend") payload.spectate = false;
-    else if (mode === "watch") payload.spectate = true;
-    // Two of the played pages open on a world of their own, and a link that
-    // names its own players, map or shape still has those. Doctor Strange's
-    // Civ 6 is four civilizations on a Pangaea (operator, 2026-11-25: "lets
-    // use 4p pangaea maps for doctor strange's civ 6"), which is a Tiny
-    // world. Edge of Tomorrow is a Duel, the visitor and one Civ AI ("2p
-    // Duel maps for edge of tomorrow ... Goal of Edge of Tomorrow is to try
-    // to 1v1 beat an AI given a back button"): two seats are what make the
-    // engine lay a Duel-sized world, on Continents, Civilization VI's own
-    // first map type. Both are laid flat, as Civilization VI lays its maps,
-    // rather than on the stock world's globe. The AI Debugger keeps the stock
-    // world, laid flat as well (operator, 2026-11-26: "lets use flat map on
-    // debugger").
-    const MODE_WORLDS = {
-      play: {map_topology: "flat"},
-      strange: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
-      tomorrow: {num_players: 2, map_script: "continents", map_topology: "flat"},
-      // CIVVIS: Moneyball plays every column's future on a copy of the
-      // world before each pick, so it has Doctor Strange's small world, four
-      // civilizations on a Pangaea, whose turns are the quickest to play.
-      moneyball: {num_players: 4, map_script: "pangaea", map_topology: "flat"},
-      // CIVVIS: Three Fronts is four civilizations on a globe, every one in
-      // reach of every other. Its world is for war: Domination and Score are
-      // the only victories, and every seat is SiegeTheDay. Played on the
-      // stock settings, test games of four went three hundred turns without
-      // one war between the four, and SiegeTheDay with every victory open
-      // fought none either (2026-12-02).
-      fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
-        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
-      // CIVVIS: At World's End is four civilizations on the Möbius Strip
-      // world: islands along a sheet whose top is its bottom turned over
-      // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
-      // continents / islands type map where players sail around").
-      worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
-    };
-    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {
+    // The page's own world (`modeWorld`), where the link has not named
+    // that setting itself.
+    for (const [setting, value] of Object.entries(modeWorld(PAGE_MODE))) {
       if (!(setting in payload)) payload[setting] = value;
     }
     // A battlefield's dimensions are their own setting — no seat count
@@ -479,7 +562,7 @@
   // asked after.
   async function forkOf(from) {
     const { module, memory } = await tell(from, { fork: "leave", wasmUrl: WASM_URL }, [], "/forks", true);
-    const home = new Worker(WORKER_URL);
+    const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
     await tell(home, { fork: "adopt", module, memory }, [memory], "/forks", true);
@@ -783,7 +866,7 @@
     count = forksThatFit(bytes, count);
     while (forks.length > count) release(forks.pop(), "that fork was let go");
     while (forks.length < count) {
-      const fork = new Worker(WORKER_URL);
+      const fork = new Worker(ENGINE_SCRIPT);
       fork.onmessage = answered;
       fork.onerror = (event) => release(fork, event.message || "a fork stopped");
       forks.push(fork);
@@ -871,7 +954,10 @@
   // not understand. Each miss costs a whole map where a patch would have
   // done, so a run of them ends the guessing for this visit.
   const READ_AHEAD_MISS_LIMIT = 3;
-  let ahead = null; // { have, think, answer: Promise } — the one frame asked for early
+  let ahead = null; // { have, think, answer: Promise, taken } — the one frame asked for early
+  // A first visit's recorded opening turns, while one may still answer in
+  // the engine's place (`playedAhead`): { read, fetch, never, at, last, lastAt }.
+  let played = null;
   let aheadMispredicted = 0; // in a row
   // The world and the last thought in the state the page was most recently
   // handed, to tell from its next request whether it took that reasoning in.
@@ -884,6 +970,9 @@
   }
 
   function dropAhead(mispredicted) {
+    // The recorded opening turns answer one sequence of requests and no
+    // other (`playedAhead`).
+    played = null;
     if (ahead === null) return;
     ahead = null;
     report.aheadMisses++;
@@ -911,7 +1000,7 @@
     if (![answer.seed, answer.turn, answer.frame_sequence, cursor].every(Number.isSafeInteger)) return;
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
     const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
-    const reading = { have, think, answer: ask("GET", `/state?have=${have}&think=${think}`, "") };
+    const reading = { have, think, ...playedAhead(have, think, ask("GET", `/state?have=${have}&think=${think}`, "")) };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -931,6 +1020,7 @@
       ahead = null;
       report.aheadHits++;
       aheadMispredicted = 0;
+      if (reading.taken) reading.taken();
       return reading.answer;
     }
     dropAhead(true);
@@ -1023,9 +1113,25 @@
   // Only while this browser does not hold this build's engine: a returning
   // visit has it in its cache, is drawn about as soon either way, and keeps
   // a world nobody else has.
-  const ENGINE_SEEN_KEY = "civvis-engine-seen";
+  //
+  // The simulator's other pages open on worlds of their own
+  // (`modeWorld`), and until 2026-12-06 showed a curtain for as long as the
+  // engine took: 11.3 s for Doctor Strange through a 3 Mbit/s line. The
+  // bank holds one of each page's worlds too (`OPENING_BANK.modes`), made
+  // by the request that page posts, and a page that posts exactly that
+  // request, its link naming nothing of its own, draws it. What the page
+  // shows on it meanwhile is its own to decide: a played page keeps its
+  // controls shut until the engine has said whose turn it is.
   let baked = (() => {
-    if (!OPENING_BANK || PANE !== null || OPENING_PRESET !== null || PAGE_MODE !== null) return null;
+    if (!OPENING_BANK || PANE !== null) return null;
+    let world = null;
+    if (OPENING_PRESET === null) {
+      if (PAGE_MODE === null) world = OPENING_BANK;
+    } else if (OPENING_BANK.modes && Object.hasOwn(OPENING_BANK.modes, PAGE_MODE) &&
+               OPENING_BANK.modes[PAGE_MODE].preset === JSON.stringify(OPENING_PRESET)) {
+      world = OPENING_BANK.modes[PAGE_MODE];
+    }
+    if (world === null) return null;
     if (new URL(window.location.href).searchParams.has("game")) return null;
     if (typeof DecompressionStream !== "function") return null;
     try {
@@ -1034,31 +1140,52 @@
       return null;
     }
     // The engine keeps its own pace when the shim names none (off the
-    // published site), and the bank records which that is.
+    // published site), and the bank records which that is. A page with a
+    // world of its own names no pace at all, and its world was baked so.
     const settings = openingSettings();
     const sentPace = typeof settings.ms === "number" ? settings.ms : OPENING_BANK.engine_pace;
-    if (sentPace !== OPENING_BANK.settings.ms ||
+    if ((OPENING_PRESET === null && sentPace !== OPENING_BANK.settings.ms) ||
         settings.between_game_countdown_ms !== OPENING_BANK.settings.between_game_countdown_ms) return null;
-    const seeds = Object.keys(OPENING_BANK.seeds);
+    const seeds = Object.keys(world.seeds);
     if (!seeds.length) return null;
     const seed = seeds[Math.floor(Math.random() * seeds.length)];
-    const url = new URL(`assets/openings/${seed}.json.gz?v=${OPENING_BANK.seeds[seed]}`, here).href;
-    const read = networkFetch(url, { priority: "high" })
-      .then(async (response) => {
-        if (!response.ok) return null;
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        // A host that served it with `Content-Encoding: gzip` has already
-        // decoded it.
-        const text = bytes[0] === 0x1f && bytes[1] === 0x8b
-          ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
-          : new TextDecoder().decode(bytes);
-        const opening = JSON.parse(text);
-        return opening && opening.state && opening.rules && opening.gene_program ? opening : null;
-      })
+    const url = new URL(`assets/openings/${world.at || ""}${seed}.json.gz?v=${world.seeds[seed]}`, here).href;
+    const read = bakedFile(url)
+      .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
       .catch(() => null);
-    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]) };
+    return {
+      seed: Number(seed),
+      read,
+      left: new Set(["state", "rules", "gene_program"]),
+      // The content hash of this world's recorded first turns, if the build
+      // recorded them (`playRecorded`).
+      turns: (world.turns && world.turns[seed]) || null,
+    };
   })();
+  // One file of the bank: gzip the page decodes itself, so it reads the same
+  // from any static host, or the JSON as a host that sent it with
+  // `Content-Encoding: gzip` has already left it. Asked for at high priority:
+  // it is what the first frame, and then the first turns, are made of.
+  async function bakedFile(url) {
+    const response = await networkFetch(url, { priority: "high" });
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const text = bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+      : new TextDecoder().decode(bytes);
+    return JSON.parse(text);
+  }
   if (baked) OPENING_SEED = baked.seed;
+  // A baked world is a picture until the engine that will play it has
+  // answered, and the page's stopwatch reads how long the world on screen
+  // has been playing. It ran from the moment the picture was drawn: on a
+  // slow line it had counted seconds before a single turn was played
+  // (operator 2026-12-05: "clock sometimes runs to 2s before the sim
+  // starts"; measured that day at 3 Mbit/s, 8.0 s). So the page is told the
+  // engine is still awaited, here before any of its scripts has run, and
+  // told again when it has answered (`engineAnswered`); the stopwatch holds
+  // at zero in between (web/assets/app_clock.js, `engineAwaited`).
+  if (baked) window.CIVVIS_ENGINE_AWAITED = true;
 
   // Which baked answer a request is, the first time it is asked: the page's
   // opening read of the world (whatever its viewer id, which the answer does
@@ -1088,12 +1215,30 @@
     const read = baked.read;
     return new Promise((resolve, reject) => {
       let settled = false;
+      let drawn = null; // the baked world the page was handed, to hold the engine's to
       engineAnswer.then(
-        (answer) => { if (!settled) { settled = true; resolve(answer); } },
+        (answer) => {
+          if (!settled) { settled = true; resolve(answer); return; }
+          // The engine has made the world that was drawn, or the bank is
+          // not this engine's: the same world at the same turn on a visit,
+          // the same answer whole with `?played=check` (beta/verify.py).
+          if (drawn === null) return;
+          report.opening.checked = true;
+          report.opening.differed = !answer || answer.seed !== drawn.seed || answer.turn !== drawn.turn ||
+            answer.spectate !== drawn.spectate || (drawn.whole !== null && JSON.stringify(answer) !== drawn.whole);
+        },
         (error) => { if (!settled) { settled = true; reject(error); } });
       read.then((opening) => {
         if (!opening || settled) return;
         settled = true;
+        if (name === "state") {
+          // Before the page is handed the world: its next request is asked
+          // for as it is (`readAhead`), and is the recording's first.
+          playRecorded(baked ? baked.turns : null);
+          const world = opening.state;
+          drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
+            whole: PLAYED_CHECK_WHOLE ? JSON.stringify(world) : null };
+        }
         resolve(opening[name]);
         if (name !== "state") return;
         report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
@@ -1101,6 +1246,211 @@
         engineNoteSoon();
       });
     });
+  }
+
+  // --------------------------------------------- the opening's first turns
+  //
+  // A baked world stood still until the engine arrived, and on a slow line
+  // that is most of a first visit: the picture at 3 s and its first turn at
+  // 12 s through 3 Mbit/s (measured 2026-12-06), under a note saying why
+  // (operator 2026-11-27: "sometimes has map and clock starts but nothing
+  // moving"; 2026-12-05: "civvis appears to stall a bit on slow internet
+  // loading the simulation ... no stall"). The engine is 3.3 MB and cannot
+  // be had sooner. But its first turns are as fixed by the build and the
+  // seed as its opening is, so `bake_openings.mjs` records those too — the
+  // answers to the watching loop's first requests, each for the frame after
+  // the one before — and the page is handed them in the engine's place
+  // while the engine is on its way.
+  //
+  // Who plays the world does not change. The engine is still asked every
+  // request, in order, and plays every one of these turns itself when it
+  // arrives. Its answer to a request the recording has already answered is
+  // held against the frame that was shown (`report.played`), and the first
+  // request it answers before the recording does is where it takes over.
+  // It plays an opening turn in about half the time a page takes to show
+  // one, so it comes level a moment after it arrives.
+  //
+  // The frames are handed over at the pace that has the last of them on
+  // screen as the engine comes level: what is left of its download at the
+  // rate it is arriving, and the time it will take to play the recorded
+  // turns again, shared among the frames still to show; never faster than
+  // PLAYED_MIN_MS a frame or slower than PLAYED_MAX_MS. A world that plays
+  // slowly and keeps playing is the point: one that ran through its
+  // recording at the engine's own pace would then stand still for longer
+  // than it did with no recording at all, the engine having every one of
+  // those turns to play before its first new one.
+  //
+  // It plays through the read-ahead (`readAhead`), which asks for each frame
+  // as the one before it is handed over, and it stops where the read-ahead
+  // drops its guess: a pause, a pace, a new game, a request that is not the
+  // one recorded. From there the engine's answers are the only ones.
+  const PLAYED_MIN_MS = 50;
+  const PLAYED_MAX_MS = 600;
+  // Before the engine's download says how fast it is arriving.
+  const PLAYED_UNKNOWN_MS = 250;
+  // What the engine takes to play a recorded turn again: 25 to 50 ms in the
+  // opening turns (see the read-ahead's own measurements, above).
+  const PLAYED_AGAIN_MS = 40;
+  // `?played=check` holds every frame the engine plays again against the
+  // recorded one, whole. The publish check opens the lane that way, which is
+  // how a build proves its recording is its engine's own world
+  // (beta/verify.py); a visit only checks which frame it is.
+  const PLAYED_CHECK_WHOLE = new URL(window.location.href).searchParams.get("played") === "check";
+
+  // One recorded frame from the one before it and what changed. These lines
+  // are run by `bake_openings.mjs` as they stand, on every frame it records,
+  // so a recording is only ever written in a form this file reads back
+  // exactly; the markers are how it finds them.
+  // <opening-turns-patch>
+  function patchedFrame(prev, node) {
+    if (Object.hasOwn(node, "$")) return node.$;
+    if (Object.hasOwn(node, "s")) {
+      // An array as runs of the old one and values of its own, in order.
+      const out = [];
+      for (const run of node.s) {
+        if (Array.isArray(run)) for (let at = run[0]; at < run[0] + run[1]; at++) out.push(prev[at]);
+        else for (const value of run.$) out.push(value);
+      }
+      return out;
+    }
+    if (Object.hasOwn(node, "n")) {
+      // An array place by place: its new length, and the places that changed.
+      const out = prev.slice(0, node.n);
+      for (const place of Object.keys(node.c)) {
+        const at = Number(place);
+        out[at] = at < prev.length ? patchedFrame(prev[at], node.c[place]) : node.c[place].$;
+      }
+      return out;
+    }
+    // An object: the keys it keeps in the order it had them, changed where
+    // the patch says, then the keys that are new.
+    const out = {};
+    const gone = new Set(node.d || []);
+    for (const key of Object.keys(prev)) {
+      if (gone.has(key)) continue;
+      out[key] = Object.hasOwn(node.k, key) ? patchedFrame(prev[key], node.k[key]) : prev[key];
+    }
+    for (const key of Object.keys(node.k)) {
+      if (!Object.hasOwn(prev, key)) out[key] = node.k[key].$;
+    }
+    return out;
+  }
+  // </opening-turns-patch>
+
+  // Called as the baked world is handed to the page, with the content hash
+  // of that world's recording.
+  function playRecorded(version) {
+    const seed = OPENING_SEED;
+    if (!version || report.ready || played) return;
+    let begin = null;
+    let asked = false;
+    const mine = {
+      read: new Promise((resolve) => { begin = resolve; }),
+      at: 0,
+      last: null,
+      lastAt: null,
+      fetch() {
+        if (asked) return;
+        asked = true;
+        const url = new URL(`assets/openings/${seed}.turns.json.gz?v=${version}`, here).href;
+        begin(bakedFile(url)
+          .then((turns) => (turns && Array.isArray(turns.frames) && turns.frames.length ? turns : null))
+          .catch(() => null));
+      },
+      // Whether it had never been asked for, and now never will be.
+      never() {
+        if (asked) return false;
+        asked = true;
+        begin(null);
+        return true;
+      },
+    };
+    played = mine;
+    report.played = { frames: 0, turns: 0, checked: 0, differed: 0 };
+    mine.read.then((turns) => { if (turns) report.played.frames = turns.frames.length; });
+    // A browser patching the engine it holds has this build's a moment
+    // after the world, and the recording would only be on the line ahead of
+    // it. It is asked for if the patch comes to nothing (`engineLoading`).
+    if (!ENGINE_FROM) mine.fetch();
+  }
+
+  // The engine's answer to a request for the next frame, or the recorded
+  // frame, whichever is first. A recorded frame is handed over when it is
+  // due and the page has asked for it (`taken`), not before: what is shown
+  // is what the page has, and the pace is kept between frames it was given.
+  function playedAhead(have, think, engineAnswer) {
+    const mine = played;
+    if (!mine) return { answer: engineAnswer, taken: null };
+    let settled = false;
+    let next = null;   // the recorded answer to this request
+    let due = false;
+    let asked = false;
+    let shown = null;  // the frame the page was handed in the engine's place
+    let finish = null;
+    const hand = () => {
+      if (!due || !asked || settled || played !== mine) return;
+      settled = true;
+      shown = next.patch ? patchedFrame(mine.last, next.patch) : next.frame;
+      mine.last = shown;
+      mine.at += 1;
+      mine.lastAt = performance.now();
+      report.played.turns = mine.at;
+      // The world is being played, from here: its stopwatch may run.
+      worldPlaying();
+      engineSay();
+      // The page's copy is its own, all the way down. It is handed the
+      // object and not its text (`json`), it is free to write on what it is
+      // handed, and the next frame is made from this one as the engine
+      // answered it.
+      finish(structuredClone(shown));
+    };
+    const answer = new Promise((resolve, reject) => {
+      finish = resolve;
+      engineAnswer.then(
+        (frame) => {
+          if (settled) {
+            if (shown) checkPlayed(shown, frame);
+            return;
+          }
+          settled = true;
+          // The engine is level with the page. The rest is its to play.
+          if (played === mine) played = null;
+          resolve(frame);
+        },
+        (error) => { if (!settled) { settled = true; reject(error); } });
+      mine.read.then((turns) => {
+        if (!turns || settled || played !== mine) return;
+        const recorded = turns.frames[mine.at];
+        if (!recorded || recorded.have !== have || recorded.think !== think) {
+          // Not the request that was recorded: the engine's to answer.
+          played = null;
+          return;
+        }
+        next = recorded;
+        setTimeout(() => { due = true; hand(); }, playedWait(mine, turns.frames.length - mine.at));
+      });
+    });
+    return { answer, taken() { asked = true; hand(); } };
+  }
+
+  // How long from now the next recorded frame is held.
+  function playedWait(mine, left) {
+    if (mine.lastAt === null) return 0;
+    const arrives = engineArrives();
+    const gap = arrives === null ? PLAYED_UNKNOWN_MS
+      : (arrives + PLAYED_AGAIN_MS * (mine.at + left)) / left;
+    const held = Math.max(PLAYED_MIN_MS, Math.min(PLAYED_MAX_MS, gap));
+    return Math.max(0, held - (performance.now() - mine.lastAt));
+  }
+
+  // The engine has played a turn the recording already showed. It is the
+  // same frame of the same world or the recording is not this engine's.
+  function checkPlayed(shown, answer) {
+    report.played.checked += 1;
+    const same = !!answer && answer.seed === shown.seed && answer.turn === shown.turn &&
+      answer.frame_sequence === shown.frame_sequence &&
+      (!PLAYED_CHECK_WHOLE || JSON.stringify(answer) === JSON.stringify(shown));
+    if (!same) report.played.differed += 1;
   }
 
   async function installedSuccessorBuild() {
@@ -1124,34 +1474,23 @@
   // The manifest belongs to the module this document loaded. Keep that first
   // reading even if a deployment replaces build.json underneath a long-lived
   // game; installedSuccessorBuild deliberately performs its own fresh reads
-  // to notice that separate event. A matching commit is mandatory so a page
-  // caught during publication never assigns the successor's size to the
-  // engine it is still running.
+  // to notice that separate event.
   //
-  // Read once, and asked for while this script is still loading. It used to
-  // be asked for by the first engine answer that wanted it, and twice over —
-  // the size and the build hour each kept a reading of their own — so the
-  // opening `/rules` and the opening `/state` each stood still for a round
-  // trip to the network while a ready engine waited: 0.2 to 0.3 s of every
-  // visit on a fast line, more on a slow one. The module is megabytes and
-  // this is a few hundred bytes, so asked for here it is in hand first.
+  // Read once, asked for while this script is still loading, and never
+  // waited for. What it adds to an answer is the build marker's words (the
+  // build's size and hour), and an answer that leaves before it has arrived
+  // goes without them: the page reads them off every state, so the marker
+  // fills in with the first frame after. It used to be waited for by every
+  // answer, the opening world among them, and it is the one file of the page
+  // a browser may never keep: on a visit with everything else in its cache
+  // the first frame stood still for a round trip to the network, 0.3 s on a
+  // line with 300 ms of latency (measured 2026-12-05) and as long as the
+  // line is slow.
+  let buildManifest = null;
   const runningBuildManifest = networkFetch(BUILD_URL, { cache: "no-store" })
     .then((response) => response.ok ? response.json() : null)
-    .catch(() => null);
-  function loadRunningBuildManifest() {
-    return runningBuildManifest;
-  }
-
-  async function attachPublishedBuildMetadata(answer) {
-    if (!answer || typeof answer !== "object" ||
-        typeof answer.server_commit !== "string") return answer;
-    const manifest = await loadRunningBuildManifest();
-    if (manifest?.commit === answer.server_commit &&
-        Number.isSafeInteger(manifest.wasm_bytes) && manifest.wasm_bytes > 0) {
-      answer.server_wasm_bytes = manifest.wasm_bytes;
-    }
-    return answer;
-  }
+    .catch(() => null)
+    .then((manifest) => (buildManifest = manifest && typeof manifest === "object" ? manifest : null));
 
   function reloadInstalledSuccessor(commit) {
     const target = new URL(window.location.href);
@@ -1360,7 +1699,7 @@
   async function serve(method, target, body) {
     const path = target.split("?")[0];
     const parsed = body ? safeParse(body) : {};
-    if (!keepsReadAhead(method, path, parsed)) dropAhead(false);
+    if (!keepsReadAhead(method, path, parsed)) { dropAhead(false); endPausedHolds(); }
 
     // The routes that need storage the engine cannot reach.
     if (method === "GET" && path === "/saves") {
@@ -1415,7 +1754,7 @@
     // the request *is* the step, so the wait that paces it happens after.
     const wantsNextTurn = path === "/state" && /[?&]have=/.test(target);
     if (wantsNextTurn) report.paints++;
-    if (wantsNextTurn && paused) await sleep(PAUSED_POLL_MS);
+    if (wantsNextTurn && paused) await pausedHold();
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
@@ -1474,9 +1813,7 @@
       // not held up by storage.
       answer.autosaved = turn;
     }
-    await attachPublishedBuildMetadata(answer);
-    answer = await withPublishedArtifact(answer);
-    return json(answer);
+    return json(withPublishedBuild(answer));
   }
 
   function safeParse(text) {
@@ -1492,18 +1829,21 @@
   // Publication records the page's download after `wasm-opt` and brotli have
   // finished. Rust cannot truthfully bake that size into the module itself:
   // changing the embedded number changes the file, and optimization happens
-  // afterwards.
-  // Read the adjacent manifest once and attach its exact byte count only when
-  // it names the same revision as the running module. That prevents a page
-  // caught during a deployment from showing the successor's size.
-  function loadPublishedBuild() {
-    return loadRunningBuildManifest();
-  }
-  async function withPublishedArtifact(answer) {
-    if (!answer || typeof answer !== "object") return answer;
-    const build = await loadPublishedBuild();
+  // afterwards. So the manifest beside this file says it, and what it says is
+  // attached only when it names the same revision as the running module.
+  // That prevents a page caught during a deployment from showing the
+  // successor's size or hour. An answer made before the manifest has been
+  // read is left as the engine gave it (`buildManifest`).
+  function withPublishedBuild(answer) {
+    const build = buildManifest;
+    if (!build || !answer || typeof answer !== "object") return answer;
     const runningCommit = answer.server_commit ?? answer.commit;
-    if (typeof build?.commit !== "string" || build.commit !== runningCommit) return answer;
+    if (typeof build.commit !== "string" || build.commit !== runningCommit) return answer;
+    const ofServer = Object.prototype.hasOwnProperty.call(answer, "server_commit");
+    const ofBuild = Object.prototype.hasOwnProperty.call(answer, "commit");
+    if (ofServer && Number.isSafeInteger(build.wasm_bytes) && build.wasm_bytes > 0) {
+      answer.server_wasm_bytes = build.wasm_bytes;
+    }
     // When the module was built is the manifest's to say, for the same reason
     // as its size. Published builds no longer stamp the hour into the module:
     // those few bytes gave an unchanged engine a new address on every
@@ -1511,12 +1851,10 @@
     // A module that does carry its own stamp keeps it.
     const builtAt = build.built_at;
     if (typeof builtAt === "string" && builtAt) {
-      if (Object.prototype.hasOwnProperty.call(answer, "server_commit") &&
-          (answer.server_built_at === null || answer.server_built_at === undefined)) {
+      if (ofServer && (answer.server_built_at === null || answer.server_built_at === undefined)) {
         answer.server_built_at = builtAt;
       }
-      if (Object.prototype.hasOwnProperty.call(answer, "commit") &&
-          (answer.built_at === null || answer.built_at === undefined)) {
+      if (ofBuild && (answer.built_at === null || answer.built_at === undefined)) {
         answer.built_at = builtAt;
       }
     }
@@ -1528,11 +1866,11 @@
     const bytes = counted ? download : build.wasm_bytes;
     const kind = counted ? "download" : "WASM";
     if (!Number.isSafeInteger(bytes) || bytes <= 0) return answer;
-    if (Object.prototype.hasOwnProperty.call(answer, "server_commit")) {
+    if (ofServer) {
       answer.server_artifact_bytes = bytes;
       answer.server_artifact_kind = kind;
     }
-    if (Object.prototype.hasOwnProperty.call(answer, "commit")) {
+    if (ofBuild) {
       answer.artifact_bytes = bytes;
       answer.artifact_kind = kind;
     }
@@ -1585,8 +1923,12 @@
     // the debugger asks for the next turn and then draws the one it has, so
     // the engine sat through every draw before it heard there was a turn to
     // play (`docs/SIM_DEBUGGER.md`). Only a visit whose link names a world
-    // has anything to wait for, and only until that world is made.
-    if (openingPresetSettled) {
+    // has anything to wait for, and only until that world is made. One
+    // drawing that world from the bank does not wait either: the request
+    // that makes it was posted as this file ran, the engine hears requests
+    // in the order they are posted, and the page's first reads are already
+    // answered.
+    if (openingPresetSettled || baked) {
       try {
         return asked().catch(failed);
       } catch (error) {
@@ -1665,8 +2007,10 @@
   // has got, under the curtain while it is up and in a note over the world
   // once it has gone, from a moment after the world is handed over until
   // the engine answers. A download that broke and is being asked for again
-  // says so.
-  const ENGINE_NOTE_DELAY_MS = 1500;
+  // says so. The moment is short enough that a still world is explained
+  // before it looks stuck, and the note fades in, so an engine that arrives
+  // just as it would have appeared does not flash it.
+  const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
   let engineNote = null;
   let engineNoteTimer = null;
@@ -1687,14 +2031,87 @@
       ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
       : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
-  function engineLoading(loading) {
-    engineLoad = loading;
-    report.download = loading;
-    if (report.ready) return;
+  // While the opening turns are being shown from the build's recording, the
+  // note says that too: what is moving is not yet the engine's own play.
+  function engineSays() {
     const words = engineWords();
+    const playing = !report.ready && report.played && report.played.turns > 0;
+    return playing && words ? words + " · first turns from a recording" : words;
+  }
+  function engineSay() {
+    if (report.ready) return;
+    const words = engineSays();
     const detail = curtain.querySelector(".civvis-beta-detail");
     if (detail) detail.textContent = "Runs in this browser" + (words ? " · " + words : "");
     if (engineNote) engineNote.textContent = words;
+  }
+  // How long until the engine is expected to answer, in milliseconds, from
+  // how fast its download has been arriving lately; `null` while that is not
+  // known. Lately, because the engine is sent last: its first bytes share
+  // the line with what the first frame still needs, and the rate then says
+  // nothing of the rate after.
+  const ENGINE_RATE_OVER_MS = 2000;
+  let engineArrivals = []; // { at, bytes } of this attempt's download
+  function engineArrived(loading) {
+    const last = engineArrivals[engineArrivals.length - 1];
+    if (last && loading.bytes < last.bytes) engineArrivals = [];
+    const at = performance.now();
+    engineArrivals.push({ at, bytes: loading.bytes });
+    while (engineArrivals.length > 2 && at - engineArrivals[1].at >= ENGINE_RATE_OVER_MS) engineArrivals.shift();
+  }
+  function engineArrives() {
+    const load = engineLoad;
+    if (report.ready || (load && load.done)) return 0;
+    if (!load || !load.bytes || !engineBytes || engineArrivals.length < 2) return null;
+    const first = engineArrivals[0];
+    const last = engineArrivals[engineArrivals.length - 1];
+    if (last.at - first.at < 400 || last.bytes <= first.bytes) return null;
+    return Math.max(0, (engineBytes - last.bytes) * (last.at - first.at) / (last.bytes - first.bytes));
+  }
+  // This build's engine is in the browser's cache, whole, under its own
+  // address: the next visit has nothing to download and nothing to patch.
+  // Noted when that is so and not when the engine first answers, which a
+  // patched one does with the whole engine nowhere in the cache.
+  function engineHeld() {
+    try { localStorage.setItem(ENGINE_SEEN_KEY, WASM_URL); } catch (_) {}
+  }
+  // After a start on a patched engine, the whole one for the visits after
+  // it: fetched once the page has gone idle, at the browser's lowest
+  // priority, and not at all on a connection that asks to save data or
+  // reports itself as 2G/3G, as the site's other pages fetch it ahead
+  // (beta/cache_bust.py, `ENGINE_PREFETCH`). Until it has arrived a visit
+  // patches the engine again, from files it already has.
+  function keepWholeEngine() {
+    const line = navigator.connection;
+    if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
+    const fetchAhead = () => {
+      const hint = document.createElement("link");
+      hint.rel = "prefetch";
+      hint.as = "fetch";
+      hint.crossOrigin = "anonymous";
+      hint.href = WASM_URL;
+      hint.onload = engineHeld;
+      document.head.appendChild(hint);
+    };
+    if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
+    else setTimeout(fetchAhead, 1500);
+  }
+  function engineLoading(loading) {
+    engineLoad = loading;
+    report.download = loading;
+    if (loading.held) engineHeld();
+    if (loading.bytes) engineArrived(loading);
+    if (loading.unpatched) {
+      report.unpatched = loading.unpatched;
+      // The whole engine is coming after all, and its first turns can be
+      // shown meanwhile.
+      if (played) played.fetch();
+    }
+    if (loading.patched) {
+      report.patched = true;
+      keepWholeEngine();
+    }
+    engineSay();
   }
   function engineNoteSoon() {
     if (report.ready || engineNoteTimer !== null) return;
@@ -1704,7 +2121,7 @@
       engineNote.id = "civvis-engine-note";
       engineNote.setAttribute("role", "status");
       engineNote.setAttribute("aria-live", "polite");
-      engineNote.textContent = engineWords() || "Loading the game engine";
+      engineNote.textContent = engineSays() || "Loading the game engine";
       const look = document.createElement("style");
       look.textContent = `
         #civvis-engine-note {
@@ -1713,7 +2130,10 @@
           border-radius: 999px; background: rgba(7, 17, 15, 0.88); color: #d7b66a;
           font: 13px/1.3 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
           overflow: hidden; text-overflow: ellipsis; pointer-events: none;
-        }`;
+          animation: civvis-engine-note-in 300ms ease both;
+        }
+        @keyframes civvis-engine-note-in { from { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { #civvis-engine-note { animation: none; } }`;
       document.head.appendChild(look);
       document.body.appendChild(engineNote);
     }, ENGINE_NOTE_DELAY_MS);
@@ -1726,14 +2146,29 @@
     if (engineNote) engineNote.remove();
     engineNote = null;
   }
+  // A world drawn ahead of its engine is being played from here, by the
+  // engine or from the build's recording of its first turns, and the page's
+  // stopwatch may run (`CIVVIS_ENGINE_AWAITED`; the event is named for the
+  // first of the two, which was once the only one).
+  function worldPlaying() {
+    if (window.CIVVIS_ENGINE_AWAITED !== true) return;
+    window.CIVVIS_ENGINE_AWAITED = false;
+    window.dispatchEvent(new Event("civvis-engine-ready"));
+  }
+  // The engine has answered. A recording that was never asked for never
+  // will be; one that is playing plays on until the engine is level with it
+  // (`playedAhead`).
+  function engineAnswered() {
+    report.ready = true;
+    dropEngineNote();
+    if (played && played.never()) played = null;
+    worldPlaying();
+  }
 
   ensureOpeningPreset()
     .then(() => ask("GET", "/runtime", ""))
     .then(() => {
-      report.ready = true;
-      dropEngineNote();
-      // This build's engine is in the browser's cache from here on.
-      try { localStorage.setItem(ENGINE_SEEN_KEY, WASM_URL); } catch (_) {}
+      engineAnswered();
       baked = null;
     })
     .catch((error) => {

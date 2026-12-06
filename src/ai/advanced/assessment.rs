@@ -603,10 +603,27 @@ impl AdvancedAi {
         // `war-threat-holds-recovery`: a city threatened in the war's last
         // few turns counts as threatened now. `false` with the gene off. See
         // `advanced/war_threat_holds_recovery.rs`.
-        let threat_recovery = (threatened_city.is_some()
-            || (at_war && self.war_threat_holds(g, threatened_city.is_some())))
+        let threat_seen = threatened_city.is_some()
+            || (at_war && self.war_threat_holds(g, threatened_city.is_some()));
+        let threat_recovery = threat_seen
             && !(self.recovery_needs_the_deficit
                 && my_power >= RECOVERY_THREAT_POWER_RATIO * recovery_opponent_power.max(1.0));
+        // `duel-lead-keeps-the-offensive`: in a two-civilization world the
+        // one rival is the whole opposition, so a lead of a quarter keeps a
+        // threatened city with the Board's Defend rows instead of pulling the
+        // whole war home. `false` with the gene off. See
+        // `advanced/duel_lead_keeps_the_offensive.rs`.
+        let duel_lead_holds = at_war
+            && threat_recovery
+            && self.duel_lead_keeps_the_offensive_at(g, pid, my_power, recovery_opponent_power);
+        if duel_lead_holds {
+            think!(self.journal(), Strategy, Detail,
+                   "duel-lead-keeps-the-offensive: the war stays out of Recovery";
+                   "a city is threatened, but our power {my_power:.0} is at least {:.2}x the \
+                    one rival's {recovery_opponent_power:.0}; the Defend rows answer the threat",
+                   duel_lead_keeps_the_offensive::DUEL_LEAD_POWER_RATIO);
+        }
+        let threat_recovery = threat_recovery && !duel_lead_holds;
         // `score-seat-takes-what-pays`: the open city a Score seat takes
         // because it pays more points per Production than its queues, under
         // the gene's circumstances. `None` with the gene off and off the
@@ -744,6 +761,14 @@ impl AdvancedAi {
                     // is the same one the elective-war branch below has always
                     // used against the weakest living rival.
                     && my_power > weakest_rival * 1.80 + 20.0)
+                // `duel-lead-hands-over-the-lane`: in a two-civilization
+                // world a quarter's lead over the one rival is the window to
+                // take its young cities; the 1.8x bar above is a six-player
+                // measurement. False with the gene off. See
+                // `advanced/duel_lead_hands_over_the_lane.rs`.
+                && !(target == VictoryTarget::Domination
+                    && cities.len() >= DOMINATION_HANDOVER_CITIES
+                    && self.duel_lead_hands_over_logged(g, pid, my_power, weakest_rival))
             {
                 (
                     GrandStrategy::Expansion,
@@ -1511,9 +1536,19 @@ impl AdvancedAi {
                         .is_none_or(|city| city.hp >= CITY_MAX_HP)
             })
         });
+        // `unbreachable-capital-yields-the-front`: a finishing capital our
+        // land guns cannot breach yields to the same owner's city they can.
+        // `None` with the gene off. See
+        // `advanced/unbreachable_capital_yields_the_front.rs`.
+        let capital_yield = finishing_capital.and_then(|capital| {
+            self.unbreachable_capital_alternative(g, pid, capital, committed_target_city, strategy)
+                .map(|(city, reading)| (capital, city, reading))
+        });
+        let finishing_capital = finishing_capital.filter(|_| capital_yield.is_none());
         let target_city = finishing_capital
             .or(capture_opportunity_city)
             .or(stale_walled_city)
+            .or(capital_yield.map(|(_, city, _)| city))
             .or(wing_city.map(|(_, city)| city))
             .or(committed_target_city)
             .or(ranked_target_city);
@@ -1602,8 +1637,15 @@ impl AdvancedAi {
                        city.pos);
             }
         }
+        if let Some((capital, city, reading)) = capital_yield
+            .as_ref()
+            .filter(|(_, city, _)| target_city == Some(*city))
+        {
+            self.journal_capital_yield(g, *capital, *city, reading);
+        }
         if let Some(committed_city) = committed_target_city.filter(|city| {
-            finishing_capital.is_none()
+            capital_yield.is_none()
+                && finishing_capital.is_none()
                 && capture_opportunity_city.is_none()
                 && stale_walled_city.is_none()
                 && open_city_take.is_none()

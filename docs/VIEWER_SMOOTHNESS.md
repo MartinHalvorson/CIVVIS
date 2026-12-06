@@ -165,3 +165,192 @@ Alternatives considered and set aside on 2026-11-29:
 - Pacing Max speed on slow machines: fewer hitches a second, same hitch.
 - Letting the standings or minimap trail the map by a frame on slow machines: breaks the complete-frame rule.
 - Letting the 2D ink lag the turning globe: the globe's surface moves 0.8-1.6 device px a frame at the default spin, enough for units to shimmer against the borders.
+
+## A slow computer (2026-12-05)
+
+Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
+www.civvis.ai and related pages for slower computers like this one." The
+laptop is the measurement: a Snapdragon with eight Kryo cores, 3.7 GB of
+memory, Adreno graphics (ANGLE on Direct3D 11), 1920x1200 at 125% (a
+1536x960 window at a pixel ratio of 1.25), Edge. Everything above was
+measured on Apple silicon, where the page's own thread is what runs out.
+Here it is not.
+
+### Where it stands
+
+The head lane (`/test` at `1d942ef`) against the same lane with this
+section's changes, each from a fresh profile with the site's files already
+on the laptop (see "Measuring on Windows"), the exhibition at Max speed:
+
+| | before | after |
+|---|---|---|
+| first world on screen, after the page is asked for | 12-15 s | 7.6-7.9 s |
+| the longest task of the load | 9.2-11.5 s | 4.3-5.5 s |
+| frames per second, playing (turns 20-60) | 6-10 | 16-21 |
+| median frame, playing | 50-100 ms | 33-50 ms |
+| frames per second, paused and turning | 12-16 | 35 |
+| frames per second, paused and still | 37-44 | 58 |
+| the page's thread, paused and still | 335 ms/s | 156 ms/s |
+| the graphics process, paused and still | 23-37% of a core | 14% |
+
+Those rows are the first sixty turns. Later, when a world has 160 to 200
+units on it, the flags' sheet (below) is most of a further doubling in play:
+8-12 frames a second with the flags painted and 15-25 with them stamped, at
+turns 88-116, with another browser window busy on the same laptop.
+
+It is not smooth yet. What is left is in "What a frame still costs here".
+
+### What was wrong, and what changed
+
+**The page was not the bottleneck and could not see what was.** Playing,
+the page's thread was a third idle (`Profiler`: 36% idle, 15% in the
+browser's own code) while frames came 6 to 10 a second. A trace showed the
+browser's graphics process, which has one thread for all of it, 95-99% busy
+(`CrGpuMain`), on two things: executing the 2D canvases' drawing
+(`RasterDecoderImpl`: 5 to 19 ms to read a frame's operations and 30 to 45
+to draw them, for about 620 operations that cost the page 17 ms to issue), and
+composing the page (`FinishPaintRenderPass`, 5.8 passes a frame at 2.8 ms).
+Every budget the viewer keeps (`drawCost`, `miniPaintCost`,
+`animationPaintInterval`) is the script's own time, so none of them moved.
+
+- **Lean effects** (`html.lean-fx`, `web/index.html`). The passes were the
+  panels' `backdrop-filter` blurs (five on the exhibition: the standings,
+  the tracker, the two control bars, the build tag) and the grain
+  (`body::after`, a `mix-blend-mode` over the whole window at 3.5%), each
+  redone on every frame the map under it moves. Paused and turning, the
+  graphics process spent 60 ms a frame with them and 31-35 without. The
+  head script sets `lean-fx` where `navigator.deviceMemory` is 4 or less,
+  where the system asks for less transparency, or where the page measured
+  itself slow within the week; `app_setup.js` ("A page that cannot hold its
+  frame rate") measures it: two 3 s stretches running whose median frame is
+  slower than 40 a second, not counting the load's own. `?fx=full` and
+  `?fx=lean` decide by hand, and Display Settings, Performance options,
+  says which it is and why.
+- **The chart on a lean page follows a turning world once a second**
+  (`miniTurningPaintInterval`, `app.js`). It followed about four times a
+  second, bounded by a twentieth of the *script's* time, and every cell of
+  it is a path the graphics process fills again: 26 frames a second for the
+  map beside it with the chart following, 33-37 without. A hand on the
+  camera still gets it thirty times a second, and every turn still gets its
+  own from `render`, so the complete-frame rule is as it was.
+- **On a lean page a unit's flag is stamped from one sheet of pictures**
+  (`app_setup.js`, under that heading). A flag was its silhouette filled,
+  the plate, the silhouette stroked and the icon: four drawings a flag a
+  frame, each under the flag's own clip, the largest single layer of the ink
+  (the table below). The same painters now paint it once into a place of
+  its own on one 2048-pixel sheet, at the next size up a ladder a factor of
+  1.25 apart, and it is stamped from there at the flag's radius. In play at
+  turns 88-116 with 161-189 units, three alternating pairs: 75-106 ms a
+  frame with the painters and 42-51 with the sheet, 8-12 frames a second
+  against 15-25; paused with 202 units, 39-51 ms against 28-34 and 19-28
+  frames a second against 32-39. At three times the size the two are not
+  told apart by eye. A page that is not lean paints its flags as it did.
+  What the cost turned out to be is the *image* drawn, not the path: see
+  the three that did not pay, below.
+- **A new world was painted twice.** `render` takes the state, then
+  `updateBuildMarker` moves the build tag, which refits the map area
+  (`refreshMapArea`), which painted the map: before the camera had been
+  placed for the world. On a first visit that was a globe 744 px in radius
+  instead of 221: six 2048-texel faces and a 3456-texel mark atlas, baked,
+  uploaded and thrown away, 4.9 s here. `refreshMapArea` now leaves the
+  paint to the `render` that is on its way to it (`renderOwesMapPaint`).
+- **A paused page drew its world four times a second.** The shim answered
+  the request for the next turn every 150 ms with the turn the page had, and
+  `render` drew it whole each time. It is held now, as a socket server holds
+  it: for a second, or until the engine is asked for anything that could
+  change the answer (`pausedHold`, `beta/shim.js`).
+- **The home page's players.** A video tile that had been on screen kept its
+  YouTube player for good; with all six started the page was 340 MB larger
+  and used a quarter of a processor with every one of them out of sight. On
+  a computer with 4 GB or less, or for a visitor saving data, a tile that
+  leaves the screen takes its picture back (`beta/landing.html`).
+
+The other pages (Charts/, Tournaments, Battle, Download) were measured and
+left: first paint at 1.4-2.7 s from a full cache, 60 frames a second at
+rest, 60-140 MB each.
+
+Tests: `beta/lean_page_test.py`, `beta/home_videos_test.py`, and the held
+request in `beta/shim_test.py`.
+
+### What a frame still costs here
+
+Lean, paused and turning, at turn 75 (129 units, 43 cities), the graphics
+process spent about 36 ms on a frame before the flags were stamped from the
+sheet, found by leaving one layer out at a time:
+
+| layer | ms a frame |
+|---|---|
+| unit flags, as four drawings each (`drawPlanetUnitFlag`); the sheet takes most of this | ~12 |
+| movement tails | ~7 |
+| city icons | ~3 |
+| empire labels | ~1 |
+| the rest: the globe itself, the remaining ink, composing the page | ~13 |
+
+With the four layers named there left out, a frame is 13 ms and the globe
+turns at 47 frames a second. The ink is what this graphics process cannot
+draw sixty times a second, at 50 to 100 µs an operation whatever the
+operation is.
+
+Tried on this laptop and left, with what each measured:
+
+- **A lower render resolution** (the Fast preset's own remedy): 24.8 frames
+  a second at 480p against 24.1 at native. The cost is per operation, not
+  per pixel.
+- **The ink canvas drawn by the processor instead** (`willReadFrequently`):
+  15-16 frames a second against 13-18, with the page's thread now full
+  (940-1000 ms/s) and the graphics process still at 56%.
+- **Flags painted in passes by kind** (all fills in one path per colour,
+  then the plates, the outlines, the icons): 38, 42 and 38 ms a frame
+  against 36, 35 and 49. No gain; the cost is not the changes of state.
+- **A cached picture per flag at the flag's own radius**: 34, 31 and 34 ms
+  against 33, 38 and 31. A flag's radius follows its cell's as the globe
+  turns, so no picture is drawn twice and the page makes some 80 a second
+  for good. Hence the ladder of sizes.
+- **A canvas of its own for each flag's picture**, on the ladder: paused
+  and filled, 26-28 ms a frame against 31-39. But a world in play has 1,000
+  kinds of flag by its hundredth turn, each canvas is a texture, and a trace
+  in play showed fifteen new ones a second (`OnCreateSharedImage`, 4 ms
+  each, and a raster apiece). Hence one sheet.
+- **A picture of the counter alone** (silhouette, plate, outline), the icon
+  drawn over it as before, so that a picture does not depend on the unit's
+  kind: 32, 33, 31 and 32 ms against 31, 33, 29 and 30. Nothing: two images
+  a flag cost what two images and two paths did. The paths are not the
+  cost; each image drawn under its own clip is.
+- **No clip around a lone unit's flag**: 1.4 ms of 26.
+- **Ink that lags the ground** (set aside on 2026-11-29 for the shimmer; the
+  measurement is here for whoever returns to it): with the ink drawn ten to
+  fifteen times a second and the globe turned by WebGL in between, 44-48
+  frames a second against 32-35.
+
+Also left: the first frame of a world still waits 2.9 s on the graphics
+process (the six faces' drawing, 1.9 s, and the WebGL upload and programs,
+0.8 s), and the standings' first fill is 1.3-1.8 s of layout. And memory,
+which none of this was about: playing, the graphics process holds 640-690 MB
+of its own on the lean page against 700-765 before, and the page's process
+390-640 MB against 420-480, on a computer that has 3.7 GB for everything.
+
+### Measuring on Windows
+
+The rig is on the laptop (`~/tools/civvis-web-perf`, with a README) and not
+in the tree; the method:
+
+- **A caching relay** to the real site (the line here is slow and drops):
+  each path is fetched once and answered from disk afterwards, and a path
+  can be answered from a local file instead, which is the second arm. The
+  arm's page is the deployed page with the worktree's `index.html` hunks
+  applied; its scripts are the worktree's, unminified.
+- **Headless Edge over CDP** with `beta/verify.py`'s own client, at the
+  laptop's own size and pixel ratio, `civvis.ai` mapped to the relay
+  (`--host-resolver-rules`, and `--unsafely-treat-insecure-origin-as-secure`
+  so the page is the secure context it is in production). Headless Edge
+  uses the real graphics processor: `SystemInfo.getInfo` says which.
+- **Read the graphics process.** `SystemInfo.getProcessInfo` gives each
+  process's CPU time; divided by the frames presented it is the cost of a
+  frame, which holds still where frames a second do not. A trace with
+  `gpu,viz,cc,toplevel` says what `CrGpuMain` is doing, and adding
+  `skia.gpu,disabled-by-default-skia.gpu` names the operations (it also
+  slows them: read shares, not milliseconds).
+- **Pause the game** for a workload that holds still, leave one layer out at
+  a time (a top-level `function` of the page can be replaced from the
+  console), and alternate the arms. Starting PowerShell to read memory takes
+  a core for seconds here; keep it out of a timed stretch.

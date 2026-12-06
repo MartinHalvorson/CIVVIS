@@ -441,6 +441,17 @@ CIV6_UNIT_ICON_ATLAS.onload = () => {
   measureCiv6UnitIconBoxes();
   if (state) { draw(); drawMini(); }
 };
+// The first frame draws from four sheets: this one, the yield signs, the flag
+// plates and the wall shields, 137 KB between them. A browser asks for a
+// picture made in a script at low priority, which is the priority the
+// published page's engine is asked for at (3.3 MB), so on a slow line a
+// server was free to send the engine's megabytes ahead of them and the world
+// stood in its stand-in signs meanwhile. Asked for at high priority they are
+// in with the world: through a 3 Mbit/s line (beta/slow_line.py, three first
+// visits of each, 2026-12-06) by 2.3 to 2.9 s after the page was asked for,
+// where at low priority they came anywhere from 2.9 to 7.7 s, and the world
+// and its first move were no later for it.
+CIV6_UNIT_ICON_ATLAS.fetchPriority = "high";
 CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png";
 
 // One pass over the loaded atlas rather than a hand-kept table of rectangles:
@@ -1644,13 +1655,10 @@ function syncResponsivePanelGeometry() {
   const edge = Math.round(clampPanelDimension(shortEdge * .014, 6, 16));
   const gap = Math.round(clampPanelDimension(shortEdge * .01, 5, 12));
   const compact = width <= 1100;
-  // While the deck is open the controls ride at its foot, not over the map,
-  // and the strip they held at the map's bottom edge is the build tag's.
-  const controlsOverMap = mapControlsOverMap();
-  const measuredControlHeight = controlsOverMap ? document.getElementById("map-controls-dock")
-    ?.getBoundingClientRect().height || 0 : 0;
-  const controlHeight = controlsOverMap ? Math.max(46, Math.round(measuredControlHeight)) : 0;
-  const controlClearance = controlsOverMap ? edge + controlHeight + gap : edge + buildMarkClearance();
+  const measuredControlHeight = document.getElementById("map-controls-dock")
+    ?.getBoundingClientRect().height || 0;
+  const controlHeight = Math.max(46, Math.round(measuredControlHeight));
+  const controlClearance = edge + controlHeight + gap;
   // The masthead's height belongs to the viewer: the only ceiling is the map
   // area itself, less its margins. The instruments below share whatever the
   // chosen height leaves via their own clamped floors.
@@ -1792,7 +1800,6 @@ function wantedMapAreaInsets() {
 // above it halved the globe in an 830x586 window.
 function skyBarClearance() {
   if (responsivePanelGeometry.compact || !skyNavAvailable()) return 0;
-  if (!mapControlsOverMap()) return 0;
   const dock = document.getElementById("map-controls-dock")?.getBoundingClientRect();
   if (!dock?.height) return 0;
   const bar = document.getElementById("skynav");
@@ -1862,12 +1869,21 @@ function syncMapViewport() {
 // path; this is for the smaller moves that change nothing else.
 function refreshMapArea() {
   const changed = syncMapViewport();
-  if (changed) { draw(); if (state) drawMini(); }
+  // A snapshot on its way through `render` gets its map and chart from
+  // `render` itself, once the camera has been placed for it. A refit on the
+  // way there (the build tag takes its place before the camera does) painted
+  // the same snapshot first, from wherever the camera happened to stand: on a
+  // first visit that was a whole second globe, baked at three times the size
+  // the stage shows, and most of the wait for the first world.
+  if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }
   return changed;
 }
 // Panels and overlays moved. A fitted map area follows them; one that was set
 // by hand stays where it was put, which is the whole point of setting it.
 let mapAreaRefitDepth = 0;
+// True from the moment `render` takes a snapshot as the state until it paints
+// the map for it (`refreshMapArea`).
+let renderOwesMapPaint = false;
 function refitMapAreaToChrome() {
   if (!MAP_AREA.auto || mapAreaRefitDepth) return false;
   mapAreaRefitDepth++;
@@ -6097,6 +6113,13 @@ function performanceCanvasText() {
   return `${Math.round(width)}×${Math.round(height)} @ ${dpr.toFixed(1)}× · ${megapixels.toFixed(megapixels >= 10 ? 0 : 1)}M px` +
     (gpuActive ? " · GPU globe" : "");
 }
+// Whether this page runs lean: index.html's head script says so for a small
+// computer and app_setup.js for one it measures as slow ("A page that cannot
+// hold its frame rate"). `?fx=full` keeps it off.
+function leanEffects() {
+  const why = window.CIVVIS_LEAN_FX;
+  return !!why && why !== "full";
+}
 function performanceRecommendation(frameAverage, frameP95, renderP95, sampleCount) {
   if (sampleCount < 8) return "Measuring viewer performance…";
   const fps = frameAverage > 0 ? 1000 / frameAverage : 0;
@@ -6495,9 +6518,6 @@ function formatBinarySize(bytes) {
 // left, keeps its own place; the tag keeps the corner either way. In a played
 // game the tag stands down (`body.civ6-frame #buildmark`), so it asks for no
 // room there.
-function buildMarkClearance() {
-  return Number.parseFloat(area.style.getPropertyValue("--buildmark-clearance")) || 0;
-}
 function syncBuildMarkerPosition() {
   const marker = document.getElementById("buildmark");
   if (!marker) return;
@@ -6512,9 +6532,8 @@ function syncBuildMarkerPosition() {
   const clearance = height ? `${height + (responsivePanelGeometry.gap || 6)}px` : "0px";
   if (area.style.getPropertyValue("--buildmark-clearance") === clearance) return;
   area.style.setProperty("--buildmark-clearance", clearance);
-  // The minimap's foot moved (in the compact stack through the controls'
-  // strip, which is the tag's while the controls are in the deck), and a
-  // fitted map stops at the chrome it sees.
+  // The minimap's and the tracker's feet moved, and a fitted map stops at
+  // the chrome it sees.
   syncResponsivePanelGeometry();
   refitMapAreaToChrome();
 }
@@ -8720,6 +8739,8 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
+  // A render that threw on its way to its paint owes nothing to this one.
+  renderOwesMapPaint = false;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -8825,6 +8846,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     cameraFlight = null; cameraZoom = null; clearCameraInertia();
   }
   state = st;
+  // Nothing below returns before the paint that clears this.
+  renderOwesMapPaint = true;
   updatePerformanceState(st);
   syncDefaultMinimapGeometry();
   updateBuildMarker(st);
@@ -9171,6 +9194,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
   drawSoloHud();
+  renderOwesMapPaint = false;
   draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   // That was a complete paint, so the animation loop's clocks start from it:
@@ -10749,6 +10773,8 @@ CIV6_YIELD_ICON_ATLAS.onload = () => {
   CIV6_YIELD_ICON_ATLAS_READY = true;
   if (state) { draw(); drawMini(); }
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
 CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png";
 function civ6YieldIconReady(kind) {
   return CIV6_YIELD_ICON_ATLAS_READY && CIV6_YIELD_ICON_INDEX.has(kind);
@@ -13787,6 +13813,8 @@ CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
   CIV6_CITY_BANNER_WALL_SHIELDS_READY = true;
   if (state) draw();
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
 CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png";
 function drawCiv6CityBannerWallShields(context, x, y, width) {
   if (!CIV6_CITY_BANNER_WALL_SHIELDS_READY) return;
@@ -14336,6 +14364,8 @@ CIV6_FLAG_PLATE_ATLAS.onload = () => {
   measureCiv6FlagPlates();
   if (state) { draw(); drawMini(); }
 };
+// A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
+CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
 CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png";
 
 // Which flag a unit stands on. Fortified and embarked are states the base game
@@ -19882,11 +19912,10 @@ function syncSkyNavDockGeometry() {
     skyNavDockObserver = new ResizeObserver(() => { skyNavDockMeasured = null; });
     skyNavDockObserver.observe(dock);
   }
-  const overMap = mapControlsOverMap();
-  const height = overMap ? Math.max(46, Math.round(skyNavDockMeasured)) : 0;
+  const height = Math.max(46, Math.round(skyNavDockMeasured));
   const edge = responsivePanelGeometry.edge || 4;
   const gap = responsivePanelGeometry.gap || 6;
-  const clearance = overMap ? edge + height + gap : edge + buildMarkClearance();
+  const clearance = edge + height + gap;
   if (clearance !== responsivePanelGeometry.controlClearance ||
       height !== skyNavDockPublishedHeight) {
     skyNavDockPublishedHeight = height;
@@ -20576,7 +20605,7 @@ function skyScaleChoice(radius, want) {
 }
 function mapControlsBox(viewRect) {
   const controls = document.getElementById("zoomctl");
-  if (!controls || !mapControlsOverMap()) return null;
+  if (!controls) return null;
   const box = controls.getBoundingClientRect();
   if (!(box.width && box.height)) return null;
   return {
@@ -38609,37 +38638,10 @@ function openTurnIfNew() {
   // refuses anything else until that request has finished.
   setTimeout(followStudyPlan);
 }
-// The map controls ride at the foot of the command deck while it is open
-// (operator, 2026-12-03: "lets move the map controls inside the left panel").
-// Collapsing the deck hands them back to the map's lower-left corner, because
-// the button that reopens the deck is one of them. Their markup stays in
-// #maparea, before the map-area editor, so this moves the live nodes and they
-// keep their ids, listeners and state. Any path that shows or hides the deck
-// toggles `sidebar-hidden`, so a class observer catches the ones that do not
-// come through `togglePanel`; `togglePanel` places them itself first, so the
-// layout it measures straight after is the one on screen.
-function mapControlsOverMap() {
-  const dock = document.getElementById("map-controls-dock");
-  return !!dock && dock.parentElement === area;
-}
-function placeMapControlsDock() {
-  const dock = document.getElementById("map-controls-dock");
-  const slot = document.getElementById("side-map-controls");
-  if (!dock || !slot) return false;
-  const inDeck = !document.body.classList.contains("sidebar-hidden");
-  if (dock.parentElement === (inDeck ? slot : area)) return false;
-  if (inDeck) slot.appendChild(dock);
-  else area.insertBefore(dock, document.getElementById("map-area-editor"));
-  skyNavDockMeasured = null;
-  return true;
-}
-new MutationObserver(() => { if (placeMapControlsDock()) resize(); })
-  .observe(document.body, {attributes: true, attributeFilter: ["class"]});
 function togglePanel(force, persist = true) {
   const priorFocus = currentMapFocusWorld();
   const hide = force === undefined ? !document.body.classList.contains("sidebar-hidden") : force;
   document.body.classList.toggle("sidebar-hidden", hide);
-  placeMapControlsDock();
   const panelToggle = document.getElementById("paneltoggle");
   const panelAction = hide ? "Show command deck" : "Hide command deck";
   panelToggle.textContent = hide ? ">" : "<";
@@ -39534,7 +39536,6 @@ installMachineMetricsControls();
 // The bearing is not set here: it belongs to a world, and no world is known
 // until the first observation arrives. adoptWorldFacing() applies it then.
 setRot(0, false);
-placeMapControlsDock();
 let savedSidebarCollapsed = null;
 try { savedSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_STATE_KEY); }
 catch (_) {}
@@ -39573,9 +39574,20 @@ let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = fal
 const MINI_TURNING_PAINT_MS = 100;
 const MINI_DRAGGED_PAINT_MS = 1000 / 30;
 const MAX_MINI_PAINT_SHARE = .05;
+// On a page running lean the chart follows a world that turns by itself once
+// a second. What it costs here is the script's few milliseconds; what it
+// costs the browser's graphics process, which fills every cell of it again,
+// this page cannot time. On the 4 GB laptop lean effects were measured on
+// (index.html), the chart following a turning world four times a second
+// took the frame rate of the map beside it from 33-37 to 26. A hand on the
+// camera still gets the chart thirty times a second, and every turn its own.
+const MINI_TURNING_LEAN_PAINT_MS = 1000;
 let miniPaintCost = 0, miniBehindCamera = false;
+function miniTurningPaintInterval() {
+  return leanEffects() ? MINI_TURNING_LEAN_PAINT_MS : MINI_TURNING_PAINT_MS;
+}
 function paintMiniWithCamera(now, dragged) {
-  const wait = Math.max(dragged ? MINI_DRAGGED_PAINT_MS : MINI_TURNING_PAINT_MS,
+  const wait = Math.max(dragged ? MINI_DRAGGED_PAINT_MS : miniTurningPaintInterval(),
                         miniPaintCost / MAX_MINI_PAINT_SHARE);
   if (now - lastMiniDraw < wait) { miniBehindCamera = true; return; }
   const t0 = performance.now();

@@ -78,6 +78,44 @@ def played_turn(turn: int, frames: int = 1) -> list[dict]:
 LOADED = {"kind": "loaded", "ctx": "agent", "run": "live"}
 
 
+class FinalScoreboardTest(unittest.TestCase):
+    final = {"kind": "state", "ctx": "agent", "run": "live", "turn": 251,
+             "frame": 0, "terminal_snapshot": True}
+    victory = {"kind": "victory", "ctx": "agent", "run": "live", "turn": 251,
+               "victory_type": "VICTORY_SCORE", "turns_played": 250}
+
+    def test_scoreboard_before_the_later_result_is_never_answered(self) -> None:
+        ordinary = {"kind": "state", "run": "live", "turn": 250, "frame": 1}
+        answers, _ = run_brain_over([played_turn(249), [ordinary], [self.final], [self.victory]])
+        self.assertEqual([(t, f) for t, f, _ in answers], [(250, 1)])
+
+    def test_restarting_on_the_final_board_does_not_write_an_answer(self) -> None:
+        for ending in ([self.final], [self.final, self.victory]):
+            with self.subTest(ending=ending):
+                answers, _ = run_brain_over([played_turn(250) + ending])
+                self.assertEqual(answers, [])
+
+    def test_terminal_board_supersedes_same_poll_requests_not_a_later_live_board(self) -> None:
+        board = {"kind": "state", "run": "live", "turn": 250, "frame": 2}
+        old = {**board, "frame": 1}
+        final_here = {**self.final, "turn": 250}
+        answers, _ = run_brain_over([played_turn(249), [old, board, final_here], [board]])
+        self.assertEqual([(t, f) for t, f, _ in answers], [(250, 2)])
+
+    def test_other_seats_and_unmarked_boards_do_not_close_our_request(self) -> None:
+        for final in ({**self.final, "run": "other"}, {**self.final, "ctx": "observer"}):
+            with self.subTest(final=final):
+                board = {"kind": "state", "run": "live", "turn": 251, "frame": 1}
+                answers, _ = run_brain_over([played_turn(250), [board, final]])
+                self.assertEqual([(t, f) for t, f, _ in answers], [(251, 1)])
+                self.assertTrue(civ6_brain.pending_frame_needed([json.dumps(final)], "live", 250, 1))
+
+    def test_final_scoreboard_stops_a_pending_publish_on_the_same_frame(self) -> None:
+        self.assertFalse(civ6_brain.pending_frame_needed([json.dumps(self.final)], "live", 251, 0))
+        normal = {**self.final, "terminal_snapshot": False}
+        self.assertTrue(civ6_brain.pending_frame_needed([json.dumps(normal)], "live", 251, 0))
+
+
 class PollTest(unittest.TestCase):
     """How often the journal is read: 25 ms, and a hotseat `--fast-turns`
     game's 10 ms (`--poll-seconds`); never under 5 ms."""

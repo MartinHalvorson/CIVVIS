@@ -11,6 +11,13 @@
 //! turn left. The next turn offered two-turn Walls, but the city started a
 //! Builder and was lost on t102. Keep that exact local warning long enough
 //! to finish the Consulate and use the next open queue.
+//! Aksu in the Deity t9 duel at 2026-12-03T025757Z was not selected as a
+//! science hub. An unfriendly Australia with over twice our power showed a
+//! Cuirassier and a Ranger four and five tiles away at t107. Four-turn
+//! Walls were legal while the city spent its production on a Theater. The
+//! Walls only started after the war opened and Aksu fell before they stood.
+//! A local column like this can now prepare one native frontier even when
+//! it is not the seat's dominant science city.
 
 use super::*;
 
@@ -23,6 +30,9 @@ const SCIENCE_HUB_THREAT_TILES: i32 = 4;
 const SCIENCE_HUB_WARNING_TURNS: u32 = 2;
 const SCIENCE_HUB_MIN_SCIENCE: f64 = 12.0;
 const SCIENCE_HUB_FAST_WALL_TURNS: f64 = 2.0;
+const NATIVE_APPROACH_TILES: i32 = 6;
+const NATIVE_APPROACH_MAX_WALL_TURNS: f64 = 4.0;
+const NATIVE_APPROACH_CITY_MARGIN: f64 = 7.0;
 
 impl AdvancedAi {
     fn native_frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
@@ -163,6 +173,128 @@ impl AdvancedAi {
         }
     }
 
+    /// A real, stronger column gets one quick wall without waiting for
+    /// damage or turning every exposed city into a construction project.
+    fn claim_native_approach_walls(&self, g: &mut Game, pid: usize) {
+        if !self.native_frontier_wall_profile(g, pid) {
+            return;
+        }
+        let ours = g.military_power(pid).max(1.0);
+        let Some(rival) = g.players.iter().find_map(|other| {
+            (Self::frontier_watch_suspect(g, pid, other.id)
+                && g.peace_treaty_until(pid, other.id).is_none()
+                && !self.four_faces_spares(g, pid, other.id)
+                && matches!(
+                    other
+                        .observed_diplomatic_state
+                        .get(&pid)
+                        .map(String::as_str),
+                    Some("UNFRIENDLY" | "DENOUNCED")
+                )
+                && g.military_power(other.id) >= FRONTIER_WALLS_RATIO * ours)
+                .then_some(other.id)
+        }) else {
+            return;
+        };
+        let visible = g.player_vision_frame(pid);
+        let column: Vec<_> = g
+            .units
+            .values()
+            .filter_map(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                (unit.owner == rival
+                    && spec.class == "military"
+                    && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+                    && !g.is_embarked(unit)
+                    && (spec.is_melee_capable() || spec.has_ranged_attack())
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid))
+                .then_some((
+                    unit.pos,
+                    spec.strength.max(spec.ranged_strength),
+                    spec.is_melee_capable() && spec.promotion_class != "recon",
+                ))
+            })
+            .collect();
+        if column.len() < 2 {
+            return;
+        }
+        let walls = Item::Building {
+            building: crate::name!("walls"),
+        };
+        let mut pick = None::<(i32, i32, u32, f64)>;
+        for cid in g.player_city_ids(pid) {
+            if !Self::frontier_watch_city(g, pid, cid) {
+                continue;
+            }
+            let city = &g.cities[&cid];
+            let defense = g.city_strength(cid);
+            let mut count = 0;
+            let mut nearest_taker = i32::MAX;
+            for (pos, strength, taker) in &column {
+                let distance = g.wdist(city.pos, *pos);
+                if distance > NATIVE_APPROACH_TILES
+                    || *strength < defense + NATIVE_APPROACH_CITY_MARGIN
+                {
+                    continue;
+                }
+                count += 1;
+                if *taker {
+                    nearest_taker = nearest_taker.min(distance);
+                }
+            }
+            if count < 2 || nearest_taker == i32::MAX {
+                continue;
+            }
+            // Repeated claims in the same planning turn must not add other
+            // cities once a watched frontier is already building its wall.
+            if city.queue.first() == Some(&walls) {
+                return;
+            }
+            let Some(turns) = g
+                .host_production_turns(cid, &walls)
+                .filter(|t| *t > 0.0 && *t <= NATIVE_APPROACH_MAX_WALL_TURNS)
+            else {
+                continue;
+            };
+            if !g.can_produce(pid, cid, &walls) {
+                continue;
+            }
+            if let Some(head) = city.queue.first() {
+                let remaining = g.item_remaining_cost_for_city(pid, cid, head);
+                let head_turns = g
+                    .host_production_turns(cid, head)
+                    .filter(|t| t.is_finite() && *t > 0.0)
+                    .unwrap_or_else(|| remaining / g.city_yields(cid).production.max(0.1));
+                if head_turns <= 1.0
+                    || (matches!(head, Item::Unit { unit } if unit == "settler")
+                        && head_turns <= FRONTIER_SETTLER_FINISH_TURNS)
+                {
+                    continue;
+                }
+            }
+            let priority = (nearest_taker, -city.pop, cid);
+            if pick.is_none_or(|(distance, pop, id, _)| priority < (distance, pop, id)) {
+                pick = Some((priority.0, priority.1, cid, turns));
+            }
+        }
+        if let Some((distance, _, cid, turns)) = pick {
+            if g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: walls,
+                },
+            )
+            .is_ok()
+            {
+                think!(self.journal(), Military, Decision,
+                    "{} builds walls before the stronger column arrives", g.cities[&cid].name;
+                    "native approach walls: {} has a visible column with a taker {distance} tiles away; {turns:.1} host turns for Walls", g.players[rival].civ);
+            }
+        }
+    }
+
     pub(super) fn frontier_watch_city(g: &Game, pid: usize, cid: u32) -> bool {
         g.cities.get(&cid).is_some_and(|city| {
             city.owner == pid && !city.is_capital && g.city_max_wall_hp(city) <= 0
@@ -276,6 +408,7 @@ impl AdvancedAi {
     pub(super) fn claim_frontier_walls_before_the_surprise(&self, g: &mut Game, pid: usize) {
         self.claim_native_second_city_open_walls(g, pid);
         self.claim_native_frontier_hub_walls(g, pid);
+        self.claim_native_approach_walls(g, pid);
         if !self.frontier_walls_before_the_surprise {
             return;
         }

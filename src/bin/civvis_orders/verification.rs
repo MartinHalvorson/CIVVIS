@@ -17,6 +17,9 @@
 
 use super::*;
 
+#[path = "native_formation_receipts.rs"]
+mod native_formation_receipts;
+
 pub(super) struct VerificationContext<'a> {
     later_great_person: bool,
     later_states: &'a [civvis::mirror::StateSnapshot],
@@ -643,8 +646,14 @@ pub(super) fn verify_orders_with_later_fortifications(
         evidence,
         same_turn_orders,
         later,
-        None,
+        NativeReadbacks::default(),
     )
+}
+
+#[derive(Default)]
+struct NativeReadbacks<'a> {
+    arrivals: Option<&'a host_move_postconditions::ArrivalLog>,
+    formations: Option<&'a native_formation_receipts::Resolved>,
 }
 
 fn verify_orders_with_arrivals(
@@ -654,47 +663,56 @@ fn verify_orders_with_arrivals(
     evidence: &[serde_json::Value],
     same_turn_orders: &[IssuedOrder],
     later: LaterOrderEvidence<'_>,
-    arrivals: Option<&host_move_postconditions::ArrivalLog>,
+    readbacks: NativeReadbacks<'_>,
 ) -> Vec<OrderCheck> {
     pending
         .orders
         .iter()
         .map(|order| OrderCheck {
-            verdict: verify_order_with_context(
-                order,
-                pending.turn,
-                &pending.before,
-                after,
-                tiles,
-                evidence,
-                VerificationContext {
-                    later_states: later.states,
-                    later_great_person: matches!(
-                        order.kind.as_str(),
-                        "gp_recruit" | "gp_patronize" | "gp_patronize_faith"
-                    ) && later.states.iter().any(|state| {
-                        state.turn == pending.turn
-                            && state.frame > pending.frame
-                            && great_person_arrived(
-                                order.verb.as_deref().unwrap_or(""),
-                                &pending.before,
-                                state,
-                            )
-                    }),
-                    same_turn_orders,
-                    later_fortified: order
-                        .subject
-                        .is_some_and(|id| later.fortified.contains(&id)),
-                    later_moved: order.subject.is_some_and(|id| later.moved.contains(&id)),
-                    later_move_reached: host_move_postconditions::observed_endpoint(
-                        pending,
+            // The per-order endpoint check knows the requested tier, not
+            // which submission caused it. Live and audit both resolve that
+            // attribution across the turn's exact wire orders first.
+            verdict: readbacks
+                .formations
+                .and_then(|formed| formed.verdict(pending.frame, order))
+                .unwrap_or_else(|| {
+                    verify_order_with_context(
                         order,
-                        later.states,
-                    ) || arrivals
-                        .is_some_and(|log| log.reached(pending, order, same_turn_orders)),
-                    later_policy_deck: later.policy_deck,
-                },
-            ),
+                        pending.turn,
+                        &pending.before,
+                        after,
+                        tiles,
+                        evidence,
+                        VerificationContext {
+                            later_states: later.states,
+                            later_great_person: matches!(
+                                order.kind.as_str(),
+                                "gp_recruit" | "gp_patronize" | "gp_patronize_faith"
+                            ) && later.states.iter().any(|state| {
+                                state.turn == pending.turn
+                                    && state.frame > pending.frame
+                                    && great_person_arrived(
+                                        order.verb.as_deref().unwrap_or(""),
+                                        &pending.before,
+                                        state,
+                                    )
+                            }),
+                            same_turn_orders,
+                            later_fortified: order
+                                .subject
+                                .is_some_and(|id| later.fortified.contains(&id)),
+                            later_moved: order.subject.is_some_and(|id| later.moved.contains(&id)),
+                            later_move_reached: host_move_postconditions::observed_endpoint(
+                                pending,
+                                order,
+                                later.states,
+                            ) || readbacks
+                                .arrivals
+                                .is_some_and(|log| log.reached(pending, order, same_turn_orders)),
+                            later_policy_deck: later.policy_deck,
+                        },
+                    )
+                }),
             order: order.clone(),
         })
         .collect()
@@ -810,12 +828,25 @@ pub(super) fn settle_pending_orders_with_moves(
     let mut move_readbacks = host_move_refusal::Readbacks::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();
+    let mut formation_attempts: std::collections::BTreeMap<
+        u32,
+        native_formation_receipts::TurnAttempts,
+    > = Default::default();
     for frame in &answered {
         same_turn_orders
             .entry(frame.turn)
             .or_default()
             .extend(frame.orders.iter().cloned());
+        formation_attempts.entry(frame.turn).or_default().record(
+            frame.frame,
+            &frame.orders,
+            Some(&frame.before),
+        );
     }
+    let formation_receipts: std::collections::BTreeMap<_, _> = formation_attempts
+        .into_iter()
+        .map(|(turn, attempts)| (turn, attempts.resolve(turn, after, &states, &evidence)))
+        .collect();
     let mut by_turn: std::collections::BTreeMap<u32, Vec<OrderCheck>> = Default::default();
     for frame in &answered {
         let context = same_turn_orders
@@ -837,7 +868,10 @@ pub(super) fn settle_pending_orders_with_moves(
                 moved: &later_moved,
                 policy_deck: later_policy_replan,
             },
-            Some(&arrivals),
+            NativeReadbacks {
+                arrivals: Some(&arrivals),
+                formations: formation_receipts.get(&frame.turn),
+            },
         );
         super::friendship_refusals::observe_opinions(&frame.before, &checks, refusals);
         host_move_refusal::collect(&mut move_readbacks, frame.turn, frame.frame, &checks);
@@ -848,7 +882,7 @@ pub(super) fn settle_pending_orders_with_moves(
         // is still paired with its own verdict. The verdict ROWS below carry
         // the turn in `pos` and cannot be joined back to the order that earned
         // them, which is why nothing downstream has ever been able to.
-        refusals.observe(&checks, turn);
+        native_formation_receipts::observe_refusals(refusals, &checks, turn);
         rows.extend(verdict_rows(turn, &checks));
     }
     (rows, move_readbacks)
@@ -973,12 +1007,25 @@ pub(super) fn audit_orders(events: &Path, orders_path: &Path) {
     let mut counted_reported_turns = std::collections::BTreeSet::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();
-    for ((turn, _frame), orders) in &by_frame {
+    let mut formation_attempts: std::collections::BTreeMap<
+        u32,
+        native_formation_receipts::TurnAttempts,
+    > = Default::default();
+    for ((turn, frame), orders) in &by_frame {
         same_turn_orders
             .entry(*turn)
             .or_default()
             .extend(orders.iter().cloned());
+        formation_attempts.entry(*turn).or_default().record(
+            *frame,
+            orders,
+            frame_states.get(&(*turn, *frame)),
+        );
     }
+    let mut formation_receipts: std::collections::BTreeMap<
+        u32,
+        native_formation_receipts::Resolved,
+    > = Default::default();
     // Precomputed because the loop below consumes `by_frame`: for each frame,
     // the units the decider moved in a LATER frame of the same turn. See
     // `later_moved_units` for why a FORTIFY they overrode is not a bridge
@@ -1028,6 +1075,9 @@ pub(super) fn audit_orders(events: &Path, orders_path: &Path) {
             unframed += orders.len();
             continue;
         };
+        let formed = formation_receipts.entry(turn).or_insert_with(|| {
+            formation_attempts[&turn].resolve(turn, after, &all_states, &evidence)
+        });
         if counted_reported_turns.insert(turn) {
             if let Some((s, a)) = reported.get(&turn) {
                 seen += s;
@@ -1071,7 +1121,10 @@ pub(super) fn audit_orders(events: &Path, orders_path: &Path) {
                 moved: &later_moved,
                 policy_deck: later_policy_replan,
             },
-            Some(&arrivals),
+            NativeReadbacks {
+                arrivals: Some(&arrivals),
+                formations: Some(formed),
+            },
         ) {
             let label = match check.order.kind.as_str() {
                 "unit" => check

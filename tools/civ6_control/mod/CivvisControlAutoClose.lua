@@ -1490,7 +1490,41 @@ function CivvisHotseatScreen.clock()
 	if type(ui) ~= "number" or ui ~= ui or ui < 0 or ui > 1e12 then return ""; end
 	return string.format(',"ui":%.3f', ui);
 end
+-- ★ THE AI BONUSES, READ BACK (`hotseat_handicap`, `--agent-cheat-level`).
+-- CivvisHotseatHandicap.lua is a gameplay script: its `print` reaches no file
+-- on this build and it may have no Automation, so it leaves what it did for
+-- each seat in `ExposedMembers.CivvisHandicapReports` (applied, warriors,
+-- carried, kept, refused, failed). This passes every entry on once, in order,
+-- with a shared cursor (`CivvisHandicapRelayed`) so a reloaded context does
+-- not say it twice. Called first in `announce`: an entry made during any
+-- seat's turn is in the record before seat 0's next `hotseat_turn`, which is
+-- where the harness checks that every bonus seat reported (Monitor.note_turn).
+CivvisHotseatScreen.HANDICAP_NUMBERS = { "level", "attachments", "added", "pending", "saved", "requested" };
+function CivvisHotseatScreen.relayHandicap()
+	local shared = ExposedMembers and ExposedMembers.CivvisHandicapReports;
+	if type(shared) ~= "table" then return 0; end
+	local sent = 0;
+	for i = (tonumber(ExposedMembers.CivvisHandicapRelayed) or 0) + 1, #shared do
+		ExposedMembers.CivvisHandicapRelayed = i;
+		local entry = shared[i];
+		if type(entry) == "table" then
+			local fields = string.format(',"player":%d,"status":"%s"', tonumber(entry.seat) or -1,
+				(tostring(entry.status):gsub('[\\"%c]', "")));
+			for _, key in ipairs(CivvisHotseatScreen.HANDICAP_NUMBERS) do
+				local value = tonumber(entry[key]);
+				if value ~= nil then fields = fields .. string.format(',"%s":%d', key, value); end
+			end
+			if entry.why ~= nil then
+				fields = fields .. ',"why":"' .. (tostring(entry.why):gsub('[\\"%c]', "")) .. '"';
+			end
+			report("hotseat_handicap", fields);
+			sent = sent + 1;
+		end
+	end
+	return sent;
+end
 function CivvisHotseatScreen.announce(phase)
+	pcall(CivvisHotseatScreen.relayHandicap);
 	pcall(CivvisHotseatScreen.namePerson);
 	local pid = CivvisHotseatScreen.localPlayer();
 	report("hotseat_turn", string.format(
