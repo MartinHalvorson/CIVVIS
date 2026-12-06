@@ -6517,6 +6517,9 @@ pub const GENES: &[Gene] = &[
     // holds and we stand below 0.8 of its power, the claims stand aside for
     // the deterrent. Opt-in; see `advanced/outgrown_army_holds_the_claims.rs`.
     Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
+    // A stale Recovery does not hand a losing major war to Expansion. See
+    // `advanced/losing_war_skips_expansion.rs`.
+    Gene { tag: "losing-war-skips-expansion", field: "losing_war_skips_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_losing_war_skips_expansion, disable: AdvancedAi::disable_losing_war_skips_expansion },
     // ---- append: p-r ------------------------------------------------
     // Live T11 2026-12-04/05 (84 games): 55-59% of our city-turns from t60
     // stood Displeased or worse (-10% every yield), 68% of them exactly one
