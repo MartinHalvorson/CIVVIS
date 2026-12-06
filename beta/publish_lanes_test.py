@@ -534,12 +534,19 @@ class Lanes(unittest.TestCase):
         engine = lambda lane: hashlib.sha256((lane / "civvis.wasm").read_bytes()).hexdigest()  # noqa: E731
         self.assertIn(preload.format(engine(self.stable)), self.read(self.stable, "index.html"))
         self.assertNotIn('href="civvis.wasm', self.read(self.test, "index.html"))
-        # Both start the shim first, by an address made from its bytes.
+        # Both start the shim first, by an address made from its bytes, and
+        # name it to the server by that address before anything else, so a
+        # server that sends a page's preloads ahead of the page sends the
+        # shim ahead of the viewer's scripts.
         for lane in (self.stable, self.test):
             shim = hashlib.sha256((lane / "shim.js").read_bytes()).hexdigest()
-            self.assertIn(f'<head>\n<script src="shim.js?v={shim}"></script>'
-                          if lane == self.test else f'<script src="shim.js?v={shim}"></script>',
-                          self.read(lane, "index.html"))
+            page = self.read(lane, "index.html")
+            named = f'<head>\n<link rel="preload" href="shim.js?v={shim}" as="script">'
+            self.assertIn(named, page)
+            self.assertIn(f'{named}\n<script src="shim.js?v={shim}"></script>'
+                          if lane == self.test else f'<script src="shim.js?v={shim}"></script>', page)
+            self.assertEqual(page.count("shim.js?v="), 2, lane.name)
+            self.assertLess(page.index(named), page.index('href="assets/'), lane.name)
 
     def test_a_lanes_links_stay_inside_it(self):
         # Each viewer links its own revision's pages, at that revision's

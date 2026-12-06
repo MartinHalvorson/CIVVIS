@@ -1107,6 +1107,25 @@ def main(argv: list[str] | None = None) -> int:
         "shim script",
     ):
         return 1
+    # The shim is the first thing the page names to the server, by the
+    # address its tag asks for: named after the viewer's scripts, or not at
+    # all, a server that sends preloads ahead of the page sends it after all
+    # of them, and the world's file and the engine wait for it
+    # (beta/publish.sh, "The shim is named to the server as well").
+    if not check_version(
+        page,
+        r'<link rel="preload" href="shim\.js\?v=([0-9a-f]{64})" as="script">',
+        shim_version,
+        "shim preload",
+    ):
+        return 1
+    first_named = re.search(r'<link rel="preload" href="([^"?]+)', page)
+    if first_named.group(1) != "shim.js":
+        print(
+            f"    the published viewer names {first_named.group(1)} to the server before its shim",
+            file=sys.stderr,
+        )
+        return 1
 
     if not check_version(
         shim,

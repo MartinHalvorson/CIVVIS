@@ -325,6 +325,27 @@ to 2s before the sim starts"):
   engine is compiled as it streams in. `verify.py` holds the copy to the
   file beside it; `worker.js` is still published, for a shim from before
   there was a copy.
+- **The shim is the first thing the server sends.** The page's head names
+  the viewer's scripts in preload links, and Cloudflare reads those links and
+  sends them to a browser ahead of the page itself (Early Hints), so the
+  scripts are asked for 0.2 s before the page's first byte. The shim had only
+  its tag, so it was asked for when the page arrived, after all thirteen, and
+  a server sends equals in the order they were asked for: 34 KB of shim came
+  in behind 470 KB of scripts. Through the 3 Mbit/s line, three first visits
+  (2026-12-06), it was asked for at 0.33 to 0.42 s and in at 1.75 to 1.78 s,
+  and only then were the baked world's file and the engine asked for at all;
+  the world was drawn at 2.7 to 3.3 s. `publish.sh` now names the shim in a
+  preload link of its own, first in the head, `cache_bust.py` gives it the
+  tag's address so it is one request, and `verify.py` refuses a page whose
+  first preload is anything else.
+- **The first frame's icons are asked for ahead of the engine.** The unit
+  flags, flag plates, yield signs and wall shields are four sheets, 137 KB,
+  made in a script, which a browser asks for at low priority: the engine's.
+  A server was free to send 3.3 MB of engine before them, and the first
+  world stood in its stand-in signs meanwhile. `web/assets/app.js` asks for
+  the four at high priority. Three first visits of each through the same
+  line, alternating: in by 2.3 to 2.9 s where they had come at 2.9 to 7.7 s,
+  the world and its first move no later.
 - **The browser keeps the compiled engine.** It does so only for a module
   compiled from the network's own response. `worker.js` counts the
   download's bytes on a second reading of that response (`clone()`); from
