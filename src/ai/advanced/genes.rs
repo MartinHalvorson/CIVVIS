@@ -7163,6 +7163,12 @@ pub const GENES: &[Gene] = &[
     // Celestial Navigation (the Harbor) by turn 60 Online. Opt-in; see
     // `advanced/statue_road_takes_celestial_navigation.rs`.
     Gene { tag: "statue-road-takes-celestial-navigation", field: "statue_road_takes_celestial_navigation", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_road_takes_celestial_navigation, disable: AdvancedAi::disable_statue_road_takes_celestial_navigation },
+    // `stranded-scientist-passes-the-claim`: with the gene above force-on,
+    // eight 2026-12-05 T11 games still held Mead or Leakey idle 25-100
+    // turns: the mod forfeited the host's Claim Great Person prompt and the
+    // host claimed them for us. Pass instead. See
+    // `advanced/stranded_scientist_passes_the_claim.rs`.
+    Gene { tag: "stranded-scientist-passes-the-claim", field: "stranded_scientist_passes_the_claim", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim },
     // ---- append: t-z ------------------------------------------------
     // `unbreachable-capital-yields-the-front`: in a duel the rival's capital
     // completes Domination from the first turn of war, so the finish front

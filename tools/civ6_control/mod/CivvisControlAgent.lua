@@ -7110,6 +7110,53 @@ function CivvisWritingEvacuation.attempt(player, pid, row, turn)
     return accepted, reason;
 end
 
+-- `stranded-scientist-passes-the-claim`: PASS on the Great Person the class
+-- offers, instead of leaving the host's Claim Great Person prompt to the
+-- blocker ladder, whose forced end turn lets the host claim them for us
+-- (Mary Leakey arrived the turn after every forfeit in four T11 games of
+-- 2026-12-05). Row: verb = the exact GREAT_PERSON_INDIVIDUAL_* to pass on.
+-- The shipped GreatPeoplePopup.lua is the reference: CanRejectPerson
+-- (:730) gates the button, OnRejectButtonClick (:897-902) sends
+-- REJECT_GREAT_PERSON with the timeline entry's Individual id. The pass goes
+-- only while that individual is the class's current offer AND the claim is
+-- due (CanRecruitPerson), so a stale row never pays the reject cost early.
+CivvisGreatPersonPass = {};
+function CivvisGreatPersonPass.attempt(player, pid, row, turn)
+    local verb = row.verb;
+    if verb == nil then return false, "gp_pass_no_individual"; end
+    local op = try(function() return PlayerOperations.REJECT_GREAT_PERSON; end);
+    local param = try(function() return PlayerOperations.PARAM_GREAT_PERSON_INDIVIDUAL_TYPE; end);
+    if op == nil or param == nil then return false, "gp_pass_unsupported"; end
+    local greatPeople = try(function() return Game.GetGreatPeople(); end);
+    if greatPeople == nil then return false, "no_great_people"; end
+    local timeline = try(function() return greatPeople:GetTimeline(); end);
+    if timeline == nil then return false, "gp_no_timeline"; end
+    for _, entry in ipairs(timeline) do
+        local info = entry.Individual ~= nil and try(function()
+            return GameInfo.GreatPersonIndividuals[entry.Individual];
+        end) or nil;
+        if info ~= nil and info.GreatPersonIndividualType == verb and entry.Claimant == nil then
+            if not try(function()
+                return greatPeople:CanRecruitPerson(pid, entry.Individual);
+            end, false) then
+                return false, "gp_pass_not_due";
+            end
+            if not try(function()
+                return greatPeople:CanRejectPerson(pid, entry.Individual);
+            end, false) then
+                return false, "gp_cannot_pass";
+            end
+            local params = {};
+            params[param] = entry.Individual;
+            local ok = CivvisK.attempt(function()
+                UI.RequestPlayerOperation(pid, op, params);
+            end);
+            return ok, ok and verb or "gp_pass_throw";
+        end
+    end
+    return false, "gp_pass_not_offered";
+end
+
 -- `palace-makes-room-for-the-music` (src/bin/civvis_orders/palace_makes_room_for_the_music.rs).
 -- Before Radio the Palace's one any-kind slot is the only Music slot most
 -- empires own; a Writing or a piece of art in it left Beethoven, Bach and
@@ -19546,6 +19593,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	if kind == "writing_evacuation" then return CivvisWritingEvacuation.attempt(player, pid, row, turn); end
 	if kind == "museum_swap" then return CivvisMuseumSwaps.attempt(player, pid, row, turn); end
 	if kind == "palace_rehang" then return CivvisPalaceRehang.attempt(player, pid, row, turn); end
+	if kind == "gp_pass" then return CivvisGreatPersonPass.attempt(player, pid, row, turn); end
 
 	if kind == "research" or kind == "civic" then
 		local isTech = kind == "research";
