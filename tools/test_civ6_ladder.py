@@ -3600,6 +3600,42 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             self.assertEqual(
                 civ6_ladder.progress_marks(events)["reach_marks"]["last"]["turn"], 100)
 
+    def test_diplo_wonders_date_the_offer_the_start_and_the_build(self):
+        statue, mahabodhi = "BUILDING_STATUE_LIBERTY", "BUILDING_MAHABODHI_TEMPLE"
+
+        def city(name, offers=(), producing=None, wonders=()):
+            return {"name": name, "producing": producing,
+                    "buildable": [{"t": "BUILDING_MONUMENT"}, *({"t": w} for w in offers)],
+                    "wonders": [{"type": w, "x": 1, "y": 2} for w in wonders]}
+
+        marks = self._read(civ6_ladder.diplo_wonder_marks, [
+            # A board from a mod that predates `buildable` is not read.
+            self._board(110, cities=[{"name": "Rome", "wonders": []}]),
+            self._board(120, cities=[city("Rome"), city("Ostia", offers=[mahabodhi])],
+                        dvp=6, rivals=[{"player": 1, "dvp": 4}, {"player": 2, "dvp": -1}]),
+            self._board(130, cities=[city("Rome", offers=[statue]), city("Ostia")]),
+            # A board that lists none of it is a gap, not the end, when the
+            # wonder comes back.
+            self._board(131, cities=[city("Rome"), city("Ostia")]),
+            self._board(140, cities=[city("Rome", producing=statue), city("Ostia")]),
+            self._board(152, cities=[city("Rome", wonders=[statue]), city("Ostia")],
+                        dvp=22, rivals=[{"player": 1, "dvp": 13}]),
+        ])
+        self.assertEqual((marks["first"], marks["last"]), (120, 152))
+        self.assertEqual((marks["dvp"], marks["rival_dvp"]), (22, 13))
+        self.assertEqual(marks["statue_of_liberty"],
+                         {"offered": 130, "started": 140, "built": 152, "withdrawn": None})
+        # Offered once, then gone from every city: a rival built it.
+        self.assertEqual(marks["mahabodhi_temple"],
+                         {"offered": 120, "started": None, "built": None, "withdrawn": 130})
+        self.assertEqual(marks["potala_palace"],
+                         {"offered": None, "started": None, "built": None, "withdrawn": None})
+
+    def test_diplo_wonders_are_silent_without_the_export_and_ride_the_summary(self):
+        self.assertIsNone(self._read(civ6_ladder.diplo_wonder_marks, [self._board(100)]))
+        self.assertIn(("diplo_wonder_marks", civ6_ladder.diplo_wonder_marks),
+                      civ6_ladder.SUMMARY_MARKS)
+
     def test_conquest_counts_only_a_major_s_capital_as_a_capital(self):
         cities = [
             {"name": "Rome", "original_owner": 0, "original_capital": True},
