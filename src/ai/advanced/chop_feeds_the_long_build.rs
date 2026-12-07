@@ -93,19 +93,22 @@
 //! Mahabodhi, Potala) alone, while the Diplomatic victory is on. A wonder
 //! like that is a long build under the same [`LONG_BUILD_TURNS`] floor; the
 //! Builder may come from [`SPACE_RACE_RADIUS`] away, and a clearing need save
-//! only [`DIPLO_WONDER_CHOP_TURNS_SAVED`] turn. Its tiles rank after the space
-//! race and before every other long build. With only this gene on, no other
-//! district, wonder or space-race build is a long build.
+//! only [`DIPLO_WONDER_CHOP_TURNS_SAVED`] turn, and a tile the city works is
+//! priced in full (`chop-spares-the-worked-tile` prices it at nothing for the
+//! other legs). Its tiles rank after the space race and before every other
+//! long build. With only this gene on, no other district, wonder or
+//! space-race build is a long build.
 //!
 //! *Why (live T11/T12, Diplomatic victory on, 2026-12-06/07).* The Statue of
 //! Liberty decides those games, and it often goes up in a small coastal city,
 //! the only one with a free coast tile beside its Harbor:
 //! - civvis-t11-20261207T093543Z (Deity) lost to Norway's Culture victory at
 //!   t159 on 16 points. Beja (14-23 Production) had the Statue at about 520
-//!   of 620, some four turns short of the twenty points; its two unimproved
-//!   rainforests within three tiles, cleared at t134, would have paid about
-//!   25 Production each at Online (`Game::builder_operation_payout`, base 10
-//!   scaled by speed and progress).
+//!   of 620, some four turns short of the twenty points. Its two hills
+//!   rainforests, two tiles from a Builder with charges at t139, are priced
+//!   by `Game::builder_operation_payout` at 24 Production and 24 Food each;
+//!   Beja works both, so `chop-spares-the-worked-tile` (live) priced them at
+//!   nothing and no errand cleared them.
 //! - Wins finished it the turn before the win: civvis-t12-20261207T052538Z
 //!   (Gongju, t152), civvis-t11-20261207T075432Z (Jiaodong, t158) and
 //!   civvis-t12-20261207T082552Z (Nekhen, t169).
@@ -242,6 +245,31 @@ impl AdvancedAi {
         })
     }
 
+    /// The Production one clearing pays into a long build.
+    ///
+    /// For a Diplomatic Victory point wonder (`diplo-wonder-takes-the-chops`)
+    /// a tile the city works is priced in full: `chop-spares-the-worked-tile`
+    /// keeps a worked Forest's yield for the rest of the game, but the wonder
+    /// decides the game within it. A worked hills Rainforest gives up one Food
+    /// a turn and pays its whole clearing into the wonder now.
+    pub(super) fn long_build_chop_payout(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        operation: &str,
+        diplo_wonder: bool,
+    ) -> f64 {
+        if !diplo_wonder {
+            return self.chop_production_payout(g, pid, pos, operation);
+        }
+        g.builder_operation_payout(pid, pos, operation)
+            .into_iter()
+            .filter(|(yield_type, _)| yield_type == "production")
+            .map(|(_, amount)| amount)
+            .sum()
+    }
+
     /// Every owned tile within reach of `from` whose clearing would pay
     /// Production into a long build.
     pub(super) fn long_build_chop_candidates(
@@ -276,7 +304,9 @@ impl AdvancedAi {
                     .builder_operations(pid, *pos)
                     .into_iter()
                     .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
-                    .map(|operation| self.chop_production_payout(g, pid, *pos, &operation))
+                    .map(|operation| {
+                        self.long_build_chop_payout(g, pid, *pos, &operation, build.diplo_wonder)
+                    })
                     .fold(0.0_f64, f64::max);
                 if payout <= 0.0 {
                     continue;
@@ -374,8 +404,14 @@ impl AdvancedAi {
                 .into_iter()
                 .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
                 .max_by(|left, right| {
-                    self.chop_production_payout(g, pid, from, left)
-                        .total_cmp(&self.chop_production_payout(g, pid, from, right))
+                    self.long_build_chop_payout(g, pid, from, left, best.diplo_wonder)
+                        .total_cmp(&self.long_build_chop_payout(
+                            g,
+                            pid,
+                            from,
+                            right,
+                            best.diplo_wonder,
+                        ))
                         .then(right.cmp(left))
                 })?;
             let purpose = if best.space_race {
@@ -699,6 +735,35 @@ mod tests {
             Some(true)
         );
         assert_eq!(g.map.tiles[&woods].feature, None, "cleared into the Statue");
+    }
+
+    /// `chop-spares-the-worked-tile` keeps a worked Forest from a district,
+    /// but not from the Statue: the wonder pays for the yield it gives up.
+    #[test]
+    fn a_worked_forest_still_feeds_the_statue() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        ai.enable_chop_spares_the_worked_tile();
+        let owned = g.cities[&city].owned_tiles.len();
+        g.cities.get_mut(&city).unwrap().pop = owned as _;
+        assert!(ai.chop_spares(&g, wood), "fixture: the Forest is worked");
+
+        build(&mut g, city, campus(), 10_000.0);
+        assert!(ai
+            .best_long_build_chop(&g, 0, wood, GrandStrategy::Science)
+            .is_none());
+
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+        let statue = statue(&g, city);
+        build(&mut g, city, statue, 10_000.0);
+        let before = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&wood].feature, None, "cleared into the Statue");
+        assert!(g.cities[&city].production > before);
     }
 
     /// A Statue the city finishes inside the long-build floor keeps its
