@@ -3019,8 +3019,13 @@ function syncRatedPlayerFloors(hud) {
   }
   const names = [...hud.querySelectorAll(".diplomacy-player")];
   const ratings = [...hud.querySelectorAll(".diplomacy-elo-value")];
-  const key = `${document.fonts?.status}|${names.map(cell => cell.textContent).join()}|` +
-    ratings.map(cell => cell.textContent).join();
+  // The widest handle and the widest rating are the same whichever rows hold
+  // them, and the rows of a close game change places on most turns: the key
+  // lists the texts in their own order, not the table's. In the table's
+  // order, 18 repaints of 28 measured both columns again for a table that
+  // had only been re-sorted (civvis.ai on a 4 GB laptop, 2026-12-06).
+  const texts = cells => cells.map(cell => cell.textContent).sort().join();
+  const key = `${document.fonts?.status}|${texts(names)}|${texts(ratings)}`;
   if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;
   ratedPlayerFloorKey = key;
   let moved = false;
