@@ -599,10 +599,11 @@ to 2s before the sim starts"):
   all 88 samples until the engine answered at 10.8 s, the note up from
   2.0 s reading 0% to 98% and gone in the sample the engine answered; the
   world turning in every sample after, and the engine's own turns from
-  0.8 s after its answer, the recording playing on until it was level.
-  The same visit before: turning from its first frame (a sixth of the way
-  round by the engine's answer), the note 326 px below the centre of an
-  813 px window, 33 px tall.
+  0.9 s after its answer, the recording playing on until the engine was
+  level with its 28 turns. The same visit before: turning from its first
+  frame (a sixth of the way round by the engine's answer), the note 326 px
+  below the centre of an 813 px window, 33 px tall, and the engine's own
+  turns 0.7 s after its answer, level with 26.
 
 The whole of it on civvis.ai, a first visit through a 3 Mbit/s line over
 HTTP/2 with the page on the line too, three runs before and three after
