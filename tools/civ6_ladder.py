@@ -1088,6 +1088,10 @@ CAMPUS_DISTRICTS = frozenset(
 #: Plot types that hold a district entry and are not a built specialty district.
 UNCOUNTED_DISTRICTS = frozenset({"DISTRICT_CITY_CENTER", "DISTRICT_WONDER"})
 
+#: The districts that raise a city's housing ceiling past its Granary: the
+#: Aqueduct and Rome's Bath (`data/districts.json`, `replaces: aqueduct`).
+AQUEDUCT_DISTRICTS = frozenset({"DISTRICT_AQUEDUCT", "DISTRICT_BATH"})
+
 #: The bands `religion_marks` counts landed spreads in: (first turn, last turn).
 SPREAD_BANDS = ((1, 50), (51, 100), (101, 150), (151, None))
 
@@ -1128,9 +1132,31 @@ def _boards_at(events_path: Path, marks: tuple[int, ...], field: str
     return first, last
 
 
+def _growth_count(cities: list[dict], field: str, held) -> int | None:
+    """How many of our cities `held(value)` is true of, or None when no city
+    carries a readable `field` (a board from a mod predating the export)."""
+    read = [city[field] for city in cities
+            if isinstance(city.get(field), (int, float)) and not isinstance(city.get(field), bool)]
+    return sum(1 for value in read if held(value)) if read else None
+
+
 def _economy_reading(board: dict) -> dict:
     """One mark's economy. Rival figures are the best per field, so they may
-    come from different rivals, and cover only the rivals this seat has met."""
+    come from different rivals, and cover only the rivals this seat has met.
+
+    ⭐ The growth counts (2026-12-07). At Deity our cities hold as many
+    people as the best rival's only in count: at t100 the rival makes 2.5x
+    our production a city and holds 1.5x our population a city, 1.4-1.6x net
+    of its +80% production handicap. A census of 40 Deity games' boards
+    (2026-12-01..07, duels and six-player games alike) found 42% of our
+    cities housing-capped at t50 and 52% at t100, and 53% short of Amenities
+    at t100; in 24 of them, 68 of the 92 capped cities at t100 already had
+    their Granary and 15 an Aqueduct. `housing_capped` counts
+    our cities whose growth the host slows for housing
+    (`housing_growth_mult` under 1: 0.5 one under the ceiling, 0.25 at it);
+    `amenity_short` those with fewer Amenities than they need; `granaries`
+    and `aqueducts` those holding the building and a finished Aqueduct or
+    Bath."""
     cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
     finished = [district.get("type")
                 for city in cities
@@ -1141,6 +1167,9 @@ def _economy_reading(board: dict) -> dict:
     stats = board.get("public_stats") or {}
     routes = board.get("trade_routes")
     rivals = [rival for rival in board.get("rivals") or [] if isinstance(rival, dict)]
+    amenity_read = [city for city in cities
+                    if all(isinstance(city.get(key), (int, float)) and not isinstance(city.get(key), bool)
+                           for key in ("amenities", "amenities_needed"))]
 
     def best(read) -> float | None:
         known = [value for value in map(read, rivals) if value is not None]
@@ -1155,6 +1184,14 @@ def _economy_reading(board: dict) -> dict:
         "campuses": sum(1 for kind in finished if kind in CAMPUS_DISTRICTS),
         "trade_routes": len(routes) if isinstance(routes, list) else None,
         "trade_capacity": _readable_metric(board.get("trade_capacity")),
+        "housing_capped": _growth_count(cities, "housing_growth_mult", lambda mult: 0 <= mult < 1),
+        "amenity_short": (sum(1 for city in amenity_read if city["amenities"] < city["amenities_needed"])
+                          if amenity_read else None),
+        "granaries": (sum(1 for city in cities if "BUILDING_GRANARY" in (city.get("buildings") or []))
+                      if any(isinstance(city.get("buildings"), list) for city in cities) else None),
+        "aqueducts": sum(1 for city in cities if any(
+            isinstance(district, dict) and district.get("type") in AQUEDUCT_DISTRICTS
+            and district.get("complete") is not False for district in city.get("districts") or [])),
         # `public_stats`, not `rivals[].cities`: that list holds only the
         # cities this seat has seen.
         "rival_cities": best(lambda rival: _readable_metric(
