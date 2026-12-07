@@ -18,7 +18,7 @@ concurrency:
   group: wasm-inline-experiment-${{ github.ref }}
   cancel-in-progress: true
 env:
-  TURN: '40'
+  TURN: '120'
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scale: [1, 3, 6, 12]
+        scale: [1, 6, 12]
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -103,13 +103,13 @@ jobs:
           done
       - name: Speed, interleaved rounds
         run: |
-          for round in 1 2 3; do
+          for round in 1 2 3 4; do
             for d in arms/scale-*; do
               k=${d##*-}
               node .github/wasm-inline-experiment/bench.mjs "$d/civvis.wasm" "$TURN" 8 \
-                > "runs/run-default-$k-$round.json" || true
+                > "runs/run-default-$k-$round.json" 2> "runs/run-default-$k-$round.err" || true
               node --no-liftoff --no-wasm-lazy-compilation .github/wasm-inline-experiment/bench.mjs "$d/civvis.wasm" "$TURN" 8 \
-                > "runs/run-optimised-$k-$round.json" || true
+                > "runs/run-optimised-$k-$round.json" 2> "runs/run-optimised-$k-$round.err" || true
               echo "round $round scale $k: $(cat "runs/run-default-$k-$round.json") | $(cat "runs/run-optimised-$k-$round.json")"
             done
           done
@@ -123,5 +123,5 @@ jobs:
           name: inline-experiment-report
           path: |
             report.md
-            runs/*.json
+            runs
           retention-days: 14

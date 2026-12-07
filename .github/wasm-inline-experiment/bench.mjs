@@ -11,7 +11,9 @@ const [file, turnArg, countArg] = process.argv.slice(2);
 const target = Number(turnArg || 30);
 const count = Number(countArg || 8);
 const t0 = performance.now();
-const { instance } = await WebAssembly.instantiate(readFileSync(file), {});
+// Compiled synchronously: with eager compilation (--no-wasm-lazy-compilation) an awaited
+// instantiate leaves nothing holding Node's event loop open, and the process exits silently.
+const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file)), {});
 const engine = instance.exports;
 const instantiateMs = performance.now() - t0;
 
