@@ -289,6 +289,9 @@ class TheLiveScreens(unittest.TestCase):
         # lane by lane, the victory each game aimed for.
         self.assertIn("r[OURS]", script)
         self.assertIn("lanes.get(r[VICTORY])[r[ARM]]", script)
+        # A share's spread never collapses to nothing on a lane nobody won.
+        self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
+        self.assertIn("(xs.length + 2)", script)
         self.assertIn('pick.diplo !== "any"', script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("screens();", render)

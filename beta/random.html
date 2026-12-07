@@ -2341,8 +2341,11 @@
       // mean less the off arm's, the lanes averaged by their games
       // (1 / (1/off + 1/on)), with the 95% interval; a lane holding fewer
       // than two games in either arm is left out, and the answer is null
-      // under ten games in either arm.
-      const laned = (rs, read) => {
+      // under ten games in either arm. A share (`binary`, read as 0 or 100)
+      // takes its spread off (k + 1) / (n + 2): a lane none of whose games
+      // either arm won has no spread of its own, and Wald's interval on it
+      // would read a certain 0 where it knows nothing.
+      const laned = (rs, read, binary = false) => {
         const lanes = new Map();
         for (const r of rs) {
           const v = read(r);
@@ -2351,7 +2354,11 @@
           lanes.get(r[VICTORY])[r[ARM]].push(v);
         }
         let sum = 0, weight = 0, spread = 0, offs = 0, ons = 0;
-        const variance = (xs, m) => xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1);
+        const variance = (xs, m) => {
+          if (!binary) return xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1);
+          const p = (m / 100 * xs.length + 1) / (xs.length + 2);
+          return 1e4 * p * (1 - p);
+        };
         for (const [off, on] of lanes.values()) {
           if (off.length < 2 || on.length < 2) continue;
           const m0 = mean(off), m1 = mean(on);
@@ -2380,7 +2387,7 @@
           won: [won(arm(0)), won(arm(1))],
           cities: [cities(0), cities(1)],
           science: [science(0), science(1)],
-          wonGap: laned(rs, (r) => 100 * r[WON]),
+          wonGap: laned(rs, (r) => 100 * r[WON], true),
           scienceGap: laned(rs, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
         };
       }).sort((a, b) => b.last - a.last);
