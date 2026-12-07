@@ -251,7 +251,8 @@ class TheReligiousRace(unittest.TestCase):
 
         script = PAGE[PAGE.index("// ---- The religious race, week by week"):PAGE.index("const faith = () =>")]
         read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
-        self.assertEqual(read, ["follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"])
+        self.assertEqual(read, ["faith50", "faith100", "follow100", "follow150", "rel_progress",
+                                "mahabodhi_offered", "mahabodhi_built"])
         for field in read + ["level", "diplo", "won", "day", "victory"]:
             self.assertIn(field, civs_page.FIELDS)
         # The fourth target is the Religious one.

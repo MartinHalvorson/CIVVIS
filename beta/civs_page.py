@@ -295,6 +295,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     - `dvp_short`, the Diplomatic Victory points we stood short of twenty on
       the game's last reading, 0 for a game we won with them
       (`clock_margin`'s Diplomatic lane, off the last run that holds it).
+    - `faith50` and `faith100`, our Faith a turn at turns 50 and 100, whole
+      (`economy_marks`, read from 2026-12-07 on).
     - `follow100` and `follow150`, the cities of every civilization that
       follow our religion at turns 100 and 150 (`religion_marks.at`), 0
       before we found one.
@@ -366,6 +368,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "statue_started": statue["started"] if statue else -1,
             "statue_built": statue["built"] if statue else -1,
             "dvp_short": short,
+            "faith50": _count(at50.get("faith")),
+            "faith100": _count(at100.get("faith")),
             "follow100": following.get("100", -1),
             "follow150": following.get("150", -1),
             "rel_progress": religious,
@@ -1034,6 +1038,7 @@ def game_rows(
 PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
             ("capped100", -1), ("short100", -1),
             ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1),
+            ("faith50", -1), ("faith100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
