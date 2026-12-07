@@ -309,8 +309,8 @@ impl Game {
     /// across the whole cylinder. The ray consumes both values, and retaining
     /// the winning comparison avoids measuring the same three images again.
     ///
-    /// A Möbius strip has its seam north and south instead, and the copy
-    /// across it is the tile turned over.
+    /// A Möbius strip's seam is east and west too, but the copy across it is
+    /// the tile turned over.
     pub(super) fn unwrapped_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
         if self.map.turns_over() {
             return self.map.mobius_toward(from, to);

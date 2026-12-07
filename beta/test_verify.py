@@ -367,6 +367,106 @@ def gone_within(pid: int, seconds: float) -> bool:
 
 
 @unittest.skipIf(sys.platform == "win32", "Windows ties a child to us with a job object instead")
+class ScriptAheadTests(unittest.TestCase):
+    """A simulator page's own script is asked for from the page's head by
+    the address its loader asks for, or the gate says why not."""
+
+    SCRIPT = "assets/app_debugger.js?v=" + "ab" * 32
+    READS = """<script>const ahead = document.querySelector('meta[name="civvis-script-ahead"]');</script>"""
+
+    def page(self, given, loader, reads: bool = True) -> str:
+        return (
+            "<head>"
+            + (f'<meta name="civvis-script-ahead" content="{given}">' if given is not None else "")
+            + (self.READS if reads else "")
+            + "</head><body>"
+            + (f'<script data-lazy-script="{loader}">load()</script>' if loader is not None else "")
+            + "</body>")
+
+    def test_a_page_given_its_loaders_address_passes(self) -> None:
+        self.assertIsNone(verify.ahead_problem(self.page(self.SCRIPT, self.SCRIPT)))
+
+    def test_a_page_from_before_it_asked_passes_as_it_was_published(self) -> None:
+        self.assertIsNone(verify.ahead_problem(self.page(None, self.SCRIPT, reads=False)))
+
+    def test_a_page_that_asks_and_is_given_nothing_is_refused(self) -> None:
+        self.assertIn("not given the one script", verify.ahead_problem(self.page(None, self.SCRIPT)))
+        self.assertIn("not given the one script", verify.ahead_problem(self.page(self.SCRIPT, None)))
+
+    def test_another_address_than_the_loaders_is_a_second_download(self) -> None:
+        other = "assets/app_debugger.js?v=" + "cd" * 32
+        self.assertIn("one script, twice", verify.ahead_problem(self.page(other, self.SCRIPT)))
+
+    def test_an_address_with_no_version_is_refused(self) -> None:
+        bare = "assets/app_debugger.js"
+        self.assertIn("not a content-versioned script", verify.ahead_problem(self.page(bare, bare)))
+
+    def test_an_address_nothing_reads_is_refused(self) -> None:
+        self.assertIn("never reads", verify.ahead_problem(self.page(self.SCRIPT, self.SCRIPT, reads=False)))
+
+    def test_an_address_after_the_script_that_reads_it_is_refused(self) -> None:
+        late = (
+            "<head>" + self.READS + f'<meta name="civvis-script-ahead" content="{self.SCRIPT}">'
+            + f'</head><body><script data-lazy-script="{self.SCRIPT}">load()</script></body>')
+        self.assertIn("runs before the address", verify.ahead_problem(late))
+
+    def test_the_viewer_reads_the_address_the_publish_writes(self) -> None:
+        root = pathlib.Path(verify.__file__).resolve().parent.parent
+        viewer = (root / "web" / "index.html").read_text(encoding="utf-8")
+        publish = (root / "beta" / "publish.sh").read_text(encoding="utf-8")
+        self.assertIn('meta[name="civvis-script-ahead"]', viewer)
+        self.assertIn('<meta name="civvis-script-ahead" content="{lazy[0]}">', publish)
+        # One definition of which pages run the script before their first
+        # frame: the head asks for it on those, and the loader writes its tag
+        # on those.
+        self.assertEqual(viewer.count("window.CIVVIS_DEBUGGER_AHEAD"), 3)
+        self.assertIn("if (window.CIVVIS_DEBUGGER_AHEAD) {", viewer)
+
+
+class SheetsAfterTheWorldTests(unittest.TestCase):
+    """A first visit's picture sheets are asked for once its world's file is
+    in, or the gate says how early they were."""
+
+    def test_sheets_asked_for_after_the_file_pass(self) -> None:
+        self.assertIsNone(verify.sheets_problem({"world": 640.0, "sheets": [641.5, 641.5, 642.0, 642.1]}))
+
+    def test_a_sheet_asked_for_while_the_file_is_on_its_way_is_named(self) -> None:
+        problem = verify.sheets_problem({"world": 640.0, "sheets": [180.2, 180.4, 650.0, 651.0]})
+        self.assertIn("2 of its first frame's 4 picture sheets", problem)
+        self.assertIn("at 180 ms, the file in at 640 ms", problem)
+
+    def test_a_visit_with_no_file_or_no_sheet_is_not_a_pass(self) -> None:
+        self.assertIn("no world's file", verify.sheets_problem(None))
+        self.assertIn("no world's file", verify.sheets_problem({"world": None, "sheets": [5.0]}))
+        self.assertIn("none of its first frame's picture sheets", verify.sheets_problem({"world": 640.0, "sheets": []}))
+
+    def test_the_gates_server_holds_a_worlds_file_and_nothing_else(self) -> None:
+        root = pathlib.Path(tempfile.mkdtemp(prefix="civvis-held-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        bank = root / "assets" / "openings"
+        bank.mkdir(parents=True)
+        (bank / "7.json.gz").write_bytes(b"world")
+        (bank / "7.turns.json.gz").write_bytes(b"turns")
+        handler = __import__("functools").partial(verify.Handler, directory=str(root))
+        server = verify.Server(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(setattr, verify.Handler, "world_seconds", 0.0)
+        verify.Handler.world_seconds = 0.4
+
+        def seconds(path: str) -> float:
+            began = time.monotonic()
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}{path}", timeout=10) as answer:
+                answer.read()
+            return time.monotonic() - began
+
+        self.assertGreaterEqual(seconds("/assets/openings/7.json.gz?v=1"), 0.4)
+        self.assertLess(seconds("/assets/openings/7.turns.json.gz?v=1"), 0.3)
+        verify.Handler.world_seconds = 0.0
+        self.assertLess(seconds("/assets/openings/7.json.gz?v=1"), 0.3)
+
+
 class TetherTests(unittest.TestCase):
     """A child is tethered to the process that started it, however that
     process ends (operator 2026-11-29, of the headless browsers four killed

@@ -2072,7 +2072,7 @@ pub fn generate_with_script_and_leader_starts(
         num_natural_wonders
     };
     let mut wm = if topology == MapTopology::Mobius {
-        // Walled east and west, and closed north to south with a half turn.
+        // Walled north and south, and closed east to west with a half turn.
         WorldMap::mobius(width, height)
     } else if let Some(solid) = topology.solid() {
         WorldMap::solid(

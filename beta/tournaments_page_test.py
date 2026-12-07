@@ -704,7 +704,7 @@ class TournamentsPage(unittest.TestCase):
             '          <a class="site-link sub-link" href="../three-fronts" '
             'title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>\n'
             '          <a class="site-link sub-link" href="../at-worlds-end" '
-            'title="Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.">CIVVIS: At World\'s End</a>\n'
+            'title="Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.">CIVVIS: At World\'s End</a>\n'
             '        </div>\n'
             '      </div>\n'
             "    </nav>",
@@ -1233,9 +1233,10 @@ class Drawn(unittest.TestCase):
         # One table: every row runs from the player through Civilization
         # VI's four columns, a category each (operator 2026-12-05: "games
         # from this tourney should update the respective cateorgy for our elo
-        # scoring and win rates"), and the twelve of CIVVIS self-play.
+        # scoring and win rates"), and the thirteen of CIVVIS self-play
+        # (with Diplo + Religion off since 2026-12-06).
         self.assertEqual(drawn["tables"], 1)
-        self.assertEqual(set(drawn["widths"]), {3 + 4 + 12})
+        self.assertEqual(set(drawn["widths"]), {3 + 4 + 13})
         self.assertEqual(self.dev.console, [])
 
     def test_the_elo_table_scrolls_sideways_inside_its_card(self):

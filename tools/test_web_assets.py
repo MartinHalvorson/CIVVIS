@@ -543,29 +543,35 @@ expect(column[0].dataset.fitClipped === "true" && !column[1].dataset.fitClipped,
 MOBIUS_SCENARIOS = r"""
 const S = 36, SQ3 = Math.sqrt(3);
 const localStorage = {getItem() { return null; }, setItem() {}};
+const REDUCED_MOTION_QUERY = {matches: true};
+let state = null;
+const cam = {x: 0, y: 0, scale: 1};
 __SOURCE__
 function expect(condition, message) { if (!condition) throw Error(message); }
 const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+const near = (a, b) => a.every((value, index) => Math.abs(value - b[index]) < 1e-9);
 const axial = (col, row) => [col - Math.floor(row / 2), row];
 const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
-mobiusSync({map: {shape: "mobius", width: 8, height: 11}});
-expect(MOBIUS_H === 11 && MOBIUS_W === 8, "a strip is taken up");
+mobiusSync({map: {shape: "mobius", width: 11, height: 7}});
+expect(MOBIUS_H === 7 && MOBIUS_W === 11, "a strip is taken up");
 // On the sheet a position is itself, and its key is the plain one.
 expect(same(mobiusFold(axial(3, 4)), axial(3, 4)), "on the sheet");
 expect(mobiusKey(axial(3, 4)) === axial(3, 4).join(","), "plain key");
-// Up past the top row is the bottom row of the opposite side.
-for (let col = 0; col < 8; col++) {
-  expect(same(mobiusFold(axial(col, -1)), axial(7 - col, 10)), "north of the top, column " + col);
-  expect(same(mobiusFold(axial(col, 11)), axial(7 - col, 0)), "south of the bottom, column " + col);
-  expect(same(mobiusFold(axial(col, 3 - 22)), axial(col, 3)), "twice round is home");
+expect(!mobiusOffSheet(axial(0, 3)) && !mobiusOffSheet(axial(10, 3)), "both end columns are on it");
+expect(mobiusOffSheet(axial(-1, 3)) && mobiusOffSheet(axial(11, 3)), "and the next ones are not");
+// East past the last column is the first column, upside down.
+for (let row = 0; row < 7; row++) {
+  expect(same(mobiusFold(axial(11, row)), axial(0, 6 - row)), "east of the east edge, row " + row);
+  expect(same(mobiusFold(axial(-1, row)), axial(10, 6 - row)), "west of the west edge, row " + row);
+  expect(same(mobiusFold(axial(3 + 22, row)), axial(3, row)), "twice round is home");
   for (const turns of [-2, -1, 1, 2])
-    expect(same(mobiusFold(mobiusImage(axial(col, 3), turns)), axial(col, 3)), "a copy folds back");
+    expect(same(mobiusFold(mobiusImage(axial(3, row), turns)), axial(3, row)), "a copy folds back");
 }
-// The north-west corner touches the south-east one, and every tile off the
+// The north-east corner touches the south-west one, and every tile off the
 // two walls has six different neighbours, each of which has it back.
-expect(mobiusDist(axial(0, 0), axial(7, 10)) === 1, "corner to corner");
-expect(mobiusDist(axial(0, 0), axial(0, 10)) > 1, "not the corner below");
-for (let row = 0; row < 11; row++) for (let col = 1; col < 7; col++) {
+expect(mobiusDist(axial(10, 0), axial(0, 6)) === 1, "corner to corner");
+expect(mobiusDist(axial(10, 0), axial(0, 0)) > 1, "not the corner across the seam's other end");
+for (let row = 1; row < 6; row++) for (let col = 0; col < 11; col++) {
   const at = axial(col, row);
   const around = DIRS.map(d => mobiusFold([at[0] + d[0], at[1] + d[1]]));
   expect(new Set(around.map(p => p.join(","))).size === 6, "six neighbours at " + at);
@@ -581,32 +587,82 @@ for (const turns of [-1, 1, 2]) {
   expect(Math.abs(point.x - S * SQ3 * (copy[0] + copy[1] / 2)) < 1e-6
       && Math.abs(point.y - S * 1.5 * copy[1]) < 1e-6, "glide " + turns);
 }
-// Ghost rows: the top four rows again below the bottom, the bottom four
-// above the top, each with its edges read east for west.
+// Ghost columns: the west four columns again east of the east edge, the east
+// four west of the west edge, each with its edges read north for south.
 const tiles = [];
-for (let row = 0; row < 11; row++) for (let col = 0; col < 8; col++)
+for (let row = 0; row < 7; row++) for (let col = 0; col < 11; col++)
   tiles.push({pos: axial(col, row), river_edges: [true, false, false, false, false, false],
               cliff_edges: [false, true, false, false, false, false]});
 const sheet = mobiusSheetTiles(tiles);
-expect(sheet.length === tiles.length + 2 * 4 * 8, "eight rows of ghosts");
+expect(sheet.length === tiles.length + 2 * 4 * 7, "eight columns of ghosts");
 expect(mobiusSheetTiles(tiles) === sheet, "kept while the tiles are the same");
 for (const ghost of sheet.slice(tiles.length)) {
-  expect(ghost.pos[1] < 0 || ghost.pos[1] >= 11, "a ghost is off the sheet");
-  expect(mobiusRowIsDrawn(ghost.pos[1]), "and in a row that is drawn");
-  expect(ghost.river_edges[3] && !ghost.river_edges[0], "east is west");
-  expect(ghost.cliff_edges[2] && !ghost.cliff_edges[1], "north-east is north-west");
+  expect(mobiusOffSheet(ghost.pos), "a ghost is off the sheet");
+  expect(mobiusCellIsDrawn(ghost.pos), "and in a column that is drawn");
+  expect(ghost.river_edges[0] && !ghost.river_edges[3], "east is still east");
+  expect(ghost.cliff_edges[5] && !ghost.cliff_edges[1], "north-east is south-east");
 }
-expect(!mobiusRowIsDrawn(-5) && !mobiusRowIsDrawn(15), "no further than four rows");
-// A unit in those rows is drawn twice and is one unit.
-const units = [{id: 1, pos: axial(2, 1)}, {id: 2, pos: axial(2, 5)}, {id: 3, pos: axial(6, 9)}];
+expect(!mobiusCellIsDrawn(axial(-5, 3)) && !mobiusCellIsDrawn(axial(15, 3)), "no further than four columns");
+// A unit in those columns is drawn twice and is one unit.
+const units = [{id: 1, pos: axial(1, 2)}, {id: 2, pos: axial(5, 3)}, {id: 3, pos: axial(9, 5)}];
 const drawn = mobiusWithGhosts(units);
-expect(drawn.length === 5, "two of three stand in rows drawn twice");
-expect(drawn[3].id === 1 && same(drawn[3].pos, axial(5, 12)) && drawn[3].mobiusGhost === 1, "below");
-expect(drawn[4].id === 3 && same(drawn[4].pos, axial(1, -2)) && drawn[4].mobiusGhost === -1, "above");
-// A route over the seam is chained straight on into the ghost rows.
-const from = mobiusUnitMapPoint(axial(3, 0), null, null, 0);
-const over = mobiusUnitMapPoint(mobiusFold(axial(3, -1)), from.x, from.y, 0);
-expect(over.turn === -1 && Math.abs(over.y + S * 1.5) < 1e-6, "one row up, not ten down");
+expect(drawn.length === 5, "two of three stand in columns drawn twice");
+expect(drawn[3].id === 1 && same(drawn[3].pos, axial(12, 4)) && drawn[3].mobiusGhost === 1, "east");
+expect(drawn[4].id === 3 && same(drawn[4].pos, axial(-2, 1)) && drawn[4].mobiusGhost === -1, "west");
+// A route over the seam is chained straight on into the ghost columns.
+const from = mobiusUnitMapPoint(axial(10, 2), null, null, 0);
+const over = mobiusUnitMapPoint(mobiusFold(axial(11, 2)), from.x, from.y, 0);
+expect(over.turn === 1 && Math.abs(over.x - from.x - S * SQ3) < 1e-6 && Math.abs(over.y - from.y) < 1e-6,
+       "one column on, not ten back");
+// A camera panned past the seam goes on from the far end, turned over, and
+// the drag that took it there is carried with it.
+cam.x = mobiusSeamX(true) + 3 * S * SQ3; cam.y = S * 1.5;
+const drag = {cx: cam.x + 10, cy: cam.y + 20, lastX: cam.x, lastY: cam.y};
+expect(mobiusPanCut(drag), "cut over the seam");
+expect(Math.abs(cam.x - (mobiusSeamX(true) + 3 * S * SQ3 - mobiusPeriod())) < 1e-6, "at the west end");
+expect(Math.abs(cam.y - (mobiusMirrorY() - S * 1.5)) < 1e-6, "upside down");
+expect(Math.abs(drag.cx - cam.x - 10) < 1e-6 && Math.abs(drag.cy - cam.y - 20) < 1e-6, "drag carried");
+expect(!mobiusPanCut(), "and no further cut on the sheet");
+// The 3D band stands upright across the front, north at the top and east to
+// the right, nearer the viewer than anything else.
+const point = [0, 0, 0], other = [0, 0, 0];
+mobiusStripModel(0, 1, 0, point);
+expect(Math.abs(point[0]) < 1e-9 && point[1] < -0.99 && point[2] > 0.5, "north edge on top of the front");
+mobiusStripModel(0, -1, 0, point);
+expect(point[2] < -0.5 && Math.abs(point[1] + 1) < 1e-9, "south edge below it, straight down");
+mobiusStripModel(0.3, 0, 0, point);
+expect(point[0] > 0, "east is to the right");
+for (let step = -20; step <= 20; step++) {
+  const round = step / 20 * Math.PI / 2;
+  const lean = Math.abs(mobiusStripTwist(round, 0) - Math.PI / 2);
+  expect(lean < 0.1, "upright round the front and sides, " + round);
+  if (Math.abs(round) <= MOBIUS_STRIP_UPRIGHT * Math.PI) expect(lean < 1e-12, "exactly upright, " + round);
+}
+// The whole half twist is behind: at the back the band lies flat.
+mobiusStripModel(Math.PI - 1e-9, 1, 0, point);
+expect(Math.abs(point[2]) < 1e-6 && point[1] > 0, "flat at the very back");
+// One side: a lap on with across reversed is the same point of the band.
+for (const round of [-2.5, -1, 0, 0.7, 3]) for (const across of [-1, -0.3, 0.8]) {
+  mobiusStripModel(round, across, 0, point);
+  mobiusStripModel(round + 2 * Math.PI, -across, 0, other);
+  expect(near(point, other), "a lap on is the other face, " + round + " " + across);
+  // Flipped, the band is where it was and every point has gone to the other
+  // side of the middle line: the face that was away is toward the viewer.
+  mobiusStripModel(round, across, Math.PI, point);
+  mobiusStripModel(round, -across, 0, other);
+  expect(near(point, other), "flipped, " + round + " " + across);
+}
+mobiusStripModel(0, 1, Math.PI, point);
+expect(point[2] < -0.5, "flipped, north is at the bottom of the front");
+// Flip goes over, and pressed again comes back.
+expect(mobiusStripFace() === 0, "starts on the first side");
+mobiusFlip();
+expect(mobiusStripFace() === 1 && Math.abs(mobiusStripRoll - Math.PI) < 1e-12, "flipped over");
+mobiusFlip();
+expect(mobiusStripFace() === 0 && Math.abs(mobiusStripRoll - 2 * Math.PI) < 1e-12, "and back");
+// A new world starts the right way up.
+mobiusSync({seed: 9, map: {shape: "mobius", width: 11, height: 7}});
+expect(mobiusStripRoll === 0, "a new strip is not flipped");
 // Any other world is left alone.
 mobiusSync({map: {shape: "flat", width: 8, height: 11}});
 expect(MOBIUS_H === 0 && mobiusSheetTiles(tiles) === tiles && mobiusWithGhosts(units) === units,
@@ -617,11 +673,12 @@ console.log("mobius checks passed");
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
-    """Operator, 2026-12-03: "going up past the 'north pole' introduces the
-    character to the bottom of the opposite side of the world map ... for say
-    the top 4 and bottom 4 rows, these can be a copy of each other. so a unit
-    can appear twice on the map". The page's seam arithmetic is the engine's
-    (`hex::mobius_canon`), checked here on its own."""
+    """Operator, 2026-12-03: "for say the top 4 and bottom 4 rows, these can
+    be a copy of each other. so a unit can appear twice on the map"; and
+    2026-12-06: the strip closes east to west like a 4P flat world, stands
+    upright at the front with its twist behind, and flips inside out. The
+    page's seam arithmetic is the engine's (`hex::mobius_canon`), checked here
+    on its own, and the 3D band's shape after it."""
 
     def test_the_seam_the_ghost_rows_and_the_second_copy(self):
         source = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
@@ -632,12 +689,17 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("mobius checks passed", done.stdout)
 
+    def test_the_flip_button_is_in_the_minimap(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertRegex(page, r'<button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip"')
+
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
                      "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
                      "mobiusVeilSeams();", "mobiusCameraCut(pos);", "mobiusFollowCut(subject);",
-                     "mobiusSwap() ||"):
+                     "mobiusSwap() ||", "mobiusPanCut(dragState);", "mobiusPanCut();",
+                     "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):
             self.assertIn(call, app)
 
 
@@ -1180,6 +1242,49 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory fit checks passed", done.stdout)
+
+
+VICTORY_ROAD_TURNS_SCENARIOS = r"""
+__BLOCK__
+const victoryMetric = (player, road) => player.victories[road] || {progress:0};
+const reportedTurn = () => 100;
+const near = (actual, wanted, note) => {
+  if (!(Math.abs(actual - wanted) < 1e-9) && actual !== wanted)
+    throw new Error(`${note}: got ${actual}, wanted ${wanted}`);
+};
+const seat = (road, progress, eta) => ({victories:{[road]:{progress}}, victory_eta:eta});
+// The server's clock wins whenever it has one.
+near(victoryRoadTurns(seat("science", 90, [["science", 12]]), "science"), 12, "priced road");
+// Below three quarters the meter says nothing: a duel starts at half the
+// Domination meter.
+near(victoryRoadTurns(seat("domination", 50), "domination"), Infinity, "a duel's own capital");
+near(victoryRoadTurns(seat("religious", 74), "religious"), Infinity, "under the floor");
+// Past it, the pace that got the seat there, straight for most roads...
+near(victoryRoadTurns(seat("domination", 80), "domination"), 25, "linear meter");
+// ...and on the square of the turn for Diplomatic points.
+near(victoryRoadTurns(seat("diplomatic", 80), "diplomatic"), 100 * (Math.sqrt(1.25) - 1), "points on the square");
+near(victoryRoadTurns(seat("diplomatic", 100), "diplomatic"), 0, "a full meter");
+near(victoryRoadTurns(seat("score", 99), "score"), Infinity, "score is the turn limit");
+console.log("victory road turns checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheVictoryTrackerReadsAMeterOnlyNearTheEnd(unittest.TestCase):
+    """The tracker orders its roads by the soonest finish. Where the server has
+    no clock, the page reads the public meter; 151 recorded host games fixed
+    when that is worth reading and how fast Diplomatic points come in."""
+
+    def test_the_meter_fallback(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = source.index("const VICTORY_METER_READ_FROM = ")
+        end = source.index("\n}\n", source.index("function victoryRoadTurns(")) + 3
+        done = subprocess.run(
+            [NODE, "-e", VICTORY_ROAD_TURNS_SCENARIOS.replace("__BLOCK__", source[start:end])],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("victory road turns checks passed", done.stdout)
 
 
 CULTURE_RANK_SCENARIOS = r"""

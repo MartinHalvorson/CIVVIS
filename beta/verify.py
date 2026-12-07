@@ -310,6 +310,55 @@ def moves_from(address: str) -> list:
     return went
 
 
+def ahead_problem(page: str) -> str | None:
+    """Why a published viewer's simulator pages would not get their own
+    script early, or get it twice; `None` when they would get it once.
+
+    Those pages run one script more before their first frame, which the
+    page's loader writes a tag for at the end of the page
+    (`data-lazy-script`). A page whose head script asks for it up there is
+    given its address (`civvis-script-ahead`, beta/publish.sh), and it has to
+    be the address the tag asks for, version and all: any other is a second
+    download of 110 KB on the pages that wait for it. A page from before its
+    head script asked has neither, and is as it was published."""
+    reads = 'meta[name="civvis-script-ahead"]' in page
+    given = re.findall(r'<meta name="civvis-script-ahead" content="([^"]*)">', page)
+    if not reads:
+        return "the published viewer is given a script to ask for early that it never reads" if given else None
+    lazy = re.findall(r'<script data-lazy-script="([^"]*)">', page)
+    if len(lazy) != 1 or len(given) != 1:
+        return "the published viewer's head is not given the one script its simulator pages run before their first frame"
+    if given[0] != lazy[0]:
+        return f"the published viewer's head asks for {given[0]} and its loader for {lazy[0]}: one script, twice"
+    if not re.fullmatch(r"assets/[^\"?#]+\.js\?v=[0-9a-f]{64}", lazy[0]):
+        return f"the published viewer's simulator pages ask for {lazy[0]}, which is not a content-versioned script"
+    if page.index(given[0]) > page.index('meta[name="civvis-script-ahead"]'):
+        return "the published viewer's head script runs before the address it reads is in the page"
+    return None
+
+
+def sheets_problem(timing: dict | None) -> str | None:
+    """Why a first visit's picture sheets did not wait for its world's file,
+    or `None`: `timing` is, in the page's own milliseconds, when the world's
+    file was in (`world`) and when each sheet was asked for (`sheets`).
+
+    The first frame cannot be drawn without the world's file, and over
+    HTTP/3 a server shares a line among everything asked for at one
+    priority, so a sheet asked for while the file is on its way is sent
+    beside it (`FIRST_FRAME_SHEETS` in web/assets/app.js)."""
+    if not timing or not isinstance(timing.get("world"), (int, float)):
+        return "a first visit with its engine held back was sent no world's file of the bank"
+    sheets = [asked for asked in timing.get("sheets") or [] if isinstance(asked, (int, float))]
+    if not sheets:
+        return "a first visit with its engine held back asked for none of its first frame's picture sheets"
+    early = [asked for asked in sheets if asked < timing["world"]]
+    if early:
+        return (
+            f"a first visit asked for {len(early)} of its first frame's {len(sheets)} picture sheets "
+            f"while its world's file was still on its way (at {min(early):.0f} ms, the file in at {timing['world']:.0f} ms)")
+    return None
+
+
 def page_at(address: str) -> str:
     """The page an address is, by its present address."""
     return (moves_from(address) or [address])[-1]
@@ -456,6 +505,11 @@ def required(mount: str, pages=None) -> list:
 #: and fails nothing.
 RECORDED_ENGINE_SECONDS = 90.0
 RECORDED_TURNS_WANTED = 6
+#: And how long that visit's world's file is held before it is sent: long
+#: enough that the viewer's scripts have run by then, as they have on a slow
+#: line, so that what the page asks for meanwhile can be told from what it
+#: asks for once the file is in (`sheets_problem`).
+WORLD_FILE_SECONDS = 0.5
 
 
 # --------------------------------------------------------------- the server
@@ -477,6 +531,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     #: under way is sent at whatever this says now.
     engine_seconds = 0.0
 
+    #: How many seconds a world's file of the bank is held before it is sent
+    #: (`WORLD_FILE_SECONDS`, on the visits made with the engine held back).
+    world_seconds = 0.0
+
     #: How many of the bank's files have gone out as their brotli copies.
     bank_copies_sent = 0
 
@@ -491,8 +549,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         copy, as JSON the browser decodes on the way in. So the visits this
         check makes read the bytes a visitor's browser is sent."""
         path = self.path.split("?", 1)[0].split("#", 1)[0]
-        if (re.search(r"/assets/openings/[^/]+\.json\.gz$", path)
-                and re.search(r"\bbr\b", self.headers.get("Accept-Encoding", ""))):
+        banked = re.search(r"/assets/openings/[^/]+\.json\.gz$", path)
+        if banked and not path.endswith(".turns.json.gz") and Handler.world_seconds:
+            time.sleep(Handler.world_seconds)
+        if banked and re.search(r"\bbr\b", self.headers.get("Accept-Encoding", "")):
             copy = pathlib.Path(self.translate_path(path)[:-len(".gz")] + ".br")
             if copy.is_file():
                 source = copy.open("rb")
@@ -1321,6 +1381,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    problem = ahead_problem(page)
+    if problem:
+        print(f"    {problem}", file=sys.stderr)
+        return 1
 
     if not check_version(
         shim,
@@ -1681,6 +1745,7 @@ def main(argv: list[str] | None = None) -> int:
             begun when `query` is given, and read on when it is `None`."""
             if query is not None:
                 Handler.engine_seconds = RECORDED_ENGINE_SECONDS
+                Handler.world_seconds = WORLD_FILE_SECONDS
                 dev.call("Page.navigate", {"url": f"{url}?{query}"})
             seen = {}
             deadline = time.time() + args.seconds
@@ -1764,6 +1829,21 @@ def main(argv: list[str] | None = None) -> int:
         if recorded_turns:
             print("==> a first visit again, its engine held back")
             recorded_problem = recording_problem("played=check", "a first visit")
+            # Its first frame's picture sheets waited for its world's file,
+            # which this server held back for that (`WORLD_FILE_SECONDS`),
+            # on a build whose shim tells the page a file is on its way. The
+            # shim alone decides that the check is made: a page that stops
+            # listening to it is what the check is for.
+            if not recorded_problem and "CIVVIS_WORLD_FILE" in shim:
+                recorded_problem = sheets_problem(dev.evaluate(
+                    "(() => { const all = performance.getEntriesByType('resource'); "
+                    "const world = all.find((entry) => /\\/assets\\/openings\\/[^?]*\\.json\\.gz/.test(entry.name) "
+                    "&& !/\\.turns\\./.test(entry.name)); "
+                    "const sheets = all.filter((entry) => "
+                    "/\\/civ6-(unit-flags|yield-icons|city-banner-shields|unit-flag-plates)\\.[a-z]+(\\?|$)/.test(entry.name)); "
+                    "return { world: world ? world.responseEnd : null, sheets: sheets.map((entry) => entry.startTime) }; })()"))
+                if not recorded_problem:
+                    print("    its first frame's picture sheets were asked for once its world's file was in")
 
         # One of the simulator's other pages, the same way. It opens on a
         # world of its own, made by a request it posts before anything else,
@@ -1779,6 +1859,25 @@ def main(argv: list[str] | None = None) -> int:
             recorded_problem = drawn_problem(after, f"the {baked_mode} page")
             if not recorded_problem:
                 print("    its world was drawn from the bank, and is the world the engine then made")
+            # The script that page runs before its first frame was asked for
+            # from the page's head first (`ahead_problem`). Whether the
+            # loader's tag then takes that answer is the browser's cache's
+            # doing and cannot be read here: this server lets a browser keep
+            # nothing (`end_headers`), so the tag asks again, where the site
+            # sends the script to be kept for a year and it is one request
+            # (fifteen live first visits, 2026-12-06, three of them with the
+            # script still arriving when the tag was written).
+            if not recorded_problem and 'meta[name="civvis-script-ahead"]' in page:
+                asked = dev.evaluate(
+                    "performance.getEntriesByType('resource')"
+                    ".filter((entry) => /\\/app_debugger\\.js/.test(entry.name))"
+                    ".map((entry) => entry.initiatorType)") or []
+                if asked[:1] != ["link"]:
+                    recorded_problem = (
+                        f"the {baked_mode} page asked for the script its first frame waits on "
+                        f"{'only at the end of the page' if asked[:1] == ['script'] else f'as {asked}'}, not from its head")
+                else:
+                    print("    the script its first frame waits on was asked for from the page's head")
         # And the page that is watched and not played, as the first visit
         # was: its world is baked as its first civilization sees it and its
         # first turns are recorded so, the shim having told the engine whose
@@ -1789,6 +1888,7 @@ def main(argv: list[str] | None = None) -> int:
             recorded_problem = recording_problem(
                 f"mode={recorded_mode}&played=check", f"the {recorded_mode} page")
         Handler.engine_seconds = 0.0
+        Handler.world_seconds = 0.0
         if bank_copied and (recorded_turns or baked_mode):
             print("    the bank's files went to this browser " + (
                 f"as their brotli copies ({Handler.bank_copies_sent}), as the site sends them"

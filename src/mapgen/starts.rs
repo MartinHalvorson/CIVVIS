@@ -426,7 +426,7 @@ pub(super) enum MapDistanceRow<'a> {
         from: Pos,
         width: i32,
     },
-    /// A Möbius strip, which closes north to south and not east to west.
+    /// A Möbius strip, which closes east to west upside down.
     Strip {
         from: Pos,
         width: i32,
@@ -1952,11 +1952,10 @@ fn offset_walk_reaches(
         return wm.distance(centre, other) <= GOODY_RANGE;
     }
     if wm.turns_over() {
-        // A strip is walled where a cylinder wraps and closes where a
-        // cylinder ends: the same walk, to the tile and to its two copies
-        // over the seam.
-        let [north, south] = hex::mobius_images(other, wm.width, wm.height);
-        return [other, north, south].into_iter().any(|other| {
+        // A strip closes where a cylinder does, upside down: the same walk,
+        // to the tile and to its two copies over the seam.
+        let [west, east] = hex::mobius_images(other, wm.width, wm.height);
+        return [other, west, east].into_iter().any(|other| {
             let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
             (low..=high).contains(&dq)
                 && (low..=high).contains(&dr)
