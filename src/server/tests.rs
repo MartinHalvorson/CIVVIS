@@ -2649,7 +2649,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // The worlds those settings make: a Pangaea of four is a Tiny world, and
     // two seats are a Duel's, both laid flat. The AI Debugger (operator,
     // 2026-11-26: "lets use flat map on debugger") is the stock world laid
-    // flat: its four seats and its map, on a flat world's dimensions.
+    // flat: its seats and its map, on a flat world's dimensions.
     let stock = stock_opening_params(11);
     let debugged = new_game_params(&stock, &json!({"map_topology": "flat", "spectate": false}));
     assert_eq!(debugged.num_players, stock.num_players);
@@ -9651,19 +9651,21 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     assert!(EMBEDDED_INDEX.contains("flex: 0 0 auto; margin: 12px 0 10px; padding: 7px;"));
 }
 
-/// The first world a civvis.ai visitor ever waits on is the smallest
-/// stock one: four majors on the Tiny Tennis Ball globe, sized by the
-/// shipped table, with a hot equator and cold poles,
-/// spectated, at Online speed, one seat at a time. The browser build's
+/// The first world a civvis.ai visitor ever waits on is the stock one: six
+/// majors on a Small Continents planet, sized by the shipped table, with a
+/// hot equator and cold poles, spectated, at Online speed, one seat at a
+/// time (operator, 2026-12-06: "change civvis.ai default to 6p continents
+/// planet map"). The browser build's
 /// `wasm::opening_params` is this function with the page's seed, so the
 /// contract is tested here, where the suite actually runs.
 #[test]
-fn the_stock_opening_world_is_the_tiny_tennis_ball_exhibition() {
+fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     let params = stock_opening_params(7);
     let size = MapSize::for_players(params.num_players);
 
-    assert_eq!(params.num_players, 4);
-    assert_eq!(params.map_script, MapScript::TeninsBall);
+    assert_eq!(params.num_players, 6);
+    assert_eq!(size.id, "small");
+    assert_eq!(params.map_script, MapScript::Continents);
     assert_eq!(params.map_topology, MapTopology::Planet);
     assert_eq!(params.map_poles, MapPoles::Poles);
     assert!(params.map_poles.has_poles());

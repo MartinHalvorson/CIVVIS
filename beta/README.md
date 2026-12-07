@@ -254,9 +254,11 @@ and a list of function indices.
 
 ### What a visitor lands on
 
-An AI-only simulation on the stock opening world: four free-for-all majors on
-the Tiny Tennis Ball planet, its heat scattered rather than banded by latitude,
-with an Ancient start, Online game speed, and every victory condition enabled.
+An AI-only simulation on the stock opening world: six free-for-all majors on
+a Small Continents planet (operator, 2026-12-06: "change civvis.ai default to
+6p continents planet map"; it was four on the Tiny Tennis Ball planet), hot at
+the equator and cold at the poles, with an Ancient start, Online game speed,
+and every victory condition enabled.
 It is the world the desktop launchers open too, and the one that asks nothing
 of somebody who has just arrived. `stock_opening_params` in `src/server.rs`
 describes it. The site and every server open at Max Speed "Max" (unpaced; a
