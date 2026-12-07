@@ -177,11 +177,11 @@ class RecordTest(unittest.TestCase):
             self.assertIsNone(summary["by_player"])
             self.assertEqual(ladder.result_row(ladder.result_entry(summary))["outcome"], "unfinished")
 
-    def test_the_victory_switches_read_as_the_site_reads_them(self) -> None:
-        sys.path.insert(0, str(t13.HERE.parent / "beta"))
-        import research_page
+    def test_the_victory_switches_are_where_the_site_reads_them(self) -> None:
+        # beta/research_page.py `victories`: the game's own switches, `seat.victories`.
         summary = t13.ledger_summary(table(), REAL)
-        self.assertEqual(research_page.victories(summary), {"diplomatic": False, "religious": True})
+        self.assertEqual(summary["seat"]["victories"], {"diplomatic": False, "religious": True})
+        self.assertEqual(summary["victories_off"], ["VICTORY_DIPLOMATIC"])
 
     def test_the_tally_counts_seats_and_wins(self) -> None:
         stock = t13.Deal(t13.TESTS[0], (), "siege")
