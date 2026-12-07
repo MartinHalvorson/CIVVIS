@@ -23,7 +23,10 @@
 //! wartime modernization goal (the one-generation upgrade at least two of our
 //! land soldiers wait on, already researched only while a major war is on)
 //! takes the slot of the open Rocketry goal when all of these hold:
-//! - a city of ours was attacked within [`FAR_ROCKET_ATTACK_MEMORY`] turns;
+//! - the war has reached a city of ours: the plan names it threatened, it was
+//!   attacked within [`FAR_ROCKET_ATTACK_MEMORY`] turns, or it stands damaged
+//!   (a one-shot replay of a single board has no frame-to-frame attack
+//!   reading, so the board's own two signals count too);
 //! - the upgrade and its unknown prerequisites cost at most
 //!   [`FAR_ROCKET_UPGRADE_TURNS`] turns of our Science;
 //! - Rocketry and its unknown prerequisites still cost at least
@@ -56,8 +59,21 @@ pub(super) struct FarRocketUpgrade {
     pub rocket_cost: f64,
     /// Our Science a turn.
     pub science: f64,
-    /// The most recently attacked city of ours.
+    /// The city of ours the war has reached.
     pub city: u32,
+    /// How the board shows the war at that city.
+    pub signal: FarRocketSignal,
+}
+
+/// How the board shows a major war at one of our cities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FarRocketSignal {
+    /// The strategic plan names it as the threatened city.
+    Threatened,
+    /// It was attacked on this turn, within [`FAR_ROCKET_ATTACK_MEMORY`].
+    Attacked(u32),
+    /// It stands damaged now (city or walls below full).
+    Damaged,
 }
 
 impl AdvancedAi {
@@ -68,6 +84,7 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
+        plan: &StrategicPlan,
         rocket_goal: Option<&str>,
         modernization_goal: Option<Name>,
     ) -> Option<FarRocketUpgrade> {
@@ -75,25 +92,42 @@ impl AdvancedAi {
             return None;
         }
         let rocket = Name::new(rocket_goal?);
-        let tech = modernization_goal?;
-        if g.players[pid].techs.contains(&tech) || g.players[pid].techs.contains(&rocket) {
+        if g.players[pid].techs.contains(&rocket) {
             return None;
         }
-        let city = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                let attacked = g.cities[cid].last_attacked;
-                attacked > 0 && g.turn.saturating_sub(attacked) <= FAR_ROCKET_ATTACK_MEMORY
-            })
-            .max_by_key(|cid| (g.cities[cid].last_attacked, std::cmp::Reverse(*cid)))?;
+        let Some(tech) = modernization_goal.filter(|tech| !g.players[pid].techs.contains(tech))
+        else {
+            self.far_rocket_keeps_the_slot(
+                "no army upgrade is owed at war: no major war, or fewer than two land soldiers \
+                 wait on one generation"
+                    .to_string(),
+            );
+            return None;
+        };
+        let Some((city, signal)) = Self::far_rocket_war_at_our_city(g, pid, plan) else {
+            self.far_rocket_keeps_the_slot(format!(
+                "{} is owed, but no city of ours is threatened, damaged or attacked within \
+                 {FAR_ROCKET_ATTACK_MEMORY} turns",
+                tech.as_str().replace('_', " ")
+            ));
+            return None;
+        };
         let science = Self::empire_science(g, pid).max(1.0);
         let upgrade_cost = Self::war_remaining_research_cost(g, pid, tech);
         if upgrade_cost > FAR_ROCKET_UPGRADE_TURNS * science {
+            self.far_rocket_keeps_the_slot(format!(
+                "{} is {:.1} turns of our {science:.0} Science, over {FAR_ROCKET_UPGRADE_TURNS}",
+                tech.as_str().replace('_', " "),
+                upgrade_cost / science
+            ));
             return None;
         }
         let rocket_cost = Self::war_remaining_research_cost(g, pid, rocket);
         if rocket_cost < FAR_ROCKET_MIN_TURNS * science {
+            self.far_rocket_keeps_the_slot(format!(
+                "Rocketry is {:.1} turns of our {science:.0} Science, under {FAR_ROCKET_MIN_TURNS}",
+                rocket_cost / science
+            ));
             return None;
         }
         Some(FarRocketUpgrade {
@@ -102,7 +136,49 @@ impl AdvancedAi {
             rocket_cost,
             science,
             city,
+            signal,
         })
+    }
+
+    /// The city of ours a major war has reached, read from one board: the
+    /// plan's threatened city first, then the most recently attacked city
+    /// (the live decider's own frame-to-frame reading), then a city standing
+    /// damaged.
+    pub(super) fn far_rocket_war_at_our_city(
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<(u32, FarRocketSignal)> {
+        if let Some(cid) = plan
+            .threatened_city
+            .filter(|cid| g.cities.get(cid).is_some_and(|city| city.owner == pid))
+        {
+            return Some((cid, FarRocketSignal::Threatened));
+        }
+        let ours = g.player_city_ids(pid);
+        if let Some(cid) = ours
+            .iter()
+            .copied()
+            .filter(|cid| {
+                let attacked = g.cities[cid].last_attacked;
+                attacked > 0 && g.turn.saturating_sub(attacked) <= FAR_ROCKET_ATTACK_MEMORY
+            })
+            .max_by_key(|cid| (g.cities[cid].last_attacked, std::cmp::Reverse(*cid)))
+        {
+            return Some((cid, FarRocketSignal::Attacked(g.cities[&cid].last_attacked)));
+        }
+        ours.into_iter()
+            .find(|cid| {
+                let city = &g.cities[cid];
+                city.hp < CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city)
+            })
+            .map(|cid| (cid, FarRocketSignal::Damaged))
+    }
+
+    /// Journal why an open Rocketry goal keeps the slot with the gene on.
+    fn far_rocket_keeps_the_slot(&self, why: String) {
+        think!(self.journal(), Research, Detail, "Rocketry keeps the research slot";
+               "war-upgrade-outranks-the-far-rocket: {why}");
     }
 
     /// The journal reason for a research step this gene chose.
@@ -111,13 +187,17 @@ impl AdvancedAi {
         pick: &FarRocketUpgrade,
         step: &str,
     ) -> String {
+        let city = &g.cities[&pick.city].name;
+        let war = match pick.signal {
+            FarRocketSignal::Threatened => format!("{city} is the plan's threatened city"),
+            FarRocketSignal::Attacked(turn) => format!("{city} was attacked on turn {turn}"),
+            FarRocketSignal::Damaged => format!("{city} stands damaged"),
+        };
         format!(
             "war-upgrade-outranks-the-far-rocket: the {step} step toward {}, the army's next \
-             generation at war; {} was attacked on turn {}, the upgrade is {:.1} turns of our \
-             {:.0} Science and Rocketry {:.0}",
+             generation at war; {war}, the upgrade is {:.1} turns of our {:.0} Science and \
+             Rocketry {:.0}",
             pick.tech.as_str().replace('_', " "),
-            g.cities[&pick.city].name,
-            g.cities[&pick.city].last_attacked,
             pick.upgrade_cost / pick.science,
             pick.science,
             pick.rocket_cost / pick.science,

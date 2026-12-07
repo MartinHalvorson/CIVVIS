@@ -443,6 +443,7 @@ impl AdvancedAi {
             let far_rocket_upgrade = self.war_upgrade_before_the_far_rocket(
                 g,
                 pid,
+                plan,
                 rival_launch_goal,
                 wartime_modernization_goal,
             );

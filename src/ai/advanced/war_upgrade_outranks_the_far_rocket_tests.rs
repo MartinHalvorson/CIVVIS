@@ -1,5 +1,5 @@
 use super::war_upgrade_outranks_the_far_rocket::{
-    FAR_ROCKET_ATTACK_MEMORY, FAR_ROCKET_MIN_TURNS, FAR_ROCKET_UPGRADE_TURNS,
+    FarRocketSignal, FAR_ROCKET_ATTACK_MEMORY, FAR_ROCKET_MIN_TURNS, FAR_ROCKET_UPGRADE_TURNS,
 };
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
@@ -98,10 +98,27 @@ fn researched(ai: &mut AdvancedAi, g: &mut Game, plan: &StrategicPlan) -> String
         .to_string()
 }
 
+fn quiet_plan() -> StrategicPlan {
+    StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: 0,
+        rush: false,
+    }
+}
+
 fn pick(ai: &AdvancedAi, g: &Game) -> Option<Name> {
+    pick_with(ai, g, &quiet_plan())
+}
+
+fn pick_with(ai: &AdvancedAi, g: &Game, plan: &StrategicPlan) -> Option<Name> {
     ai.war_upgrade_before_the_far_rocket(
         g,
         0,
+        plan,
         ai.rival_launch_rocketry_goal(g, 0),
         ai.wartime_modernization_tech(g, 0),
     )
@@ -200,7 +217,7 @@ fn no_rocketry_goal_or_no_war_answers_none() {
     ai.enable_war_upgrade_outranks_the_far_rocket();
     let modernization = ai.wartime_modernization_tech(&g, 0);
     assert_eq!(
-        ai.war_upgrade_before_the_far_rocket(&g, 0, None, modernization),
+        ai.war_upgrade_before_the_far_rocket(&g, 0, &quiet_plan(), None, modernization),
         None
     );
     g.players[1].science_projects.clear();
@@ -213,4 +230,34 @@ fn no_rocketry_goal_or_no_war_answers_none() {
     g.at_war.clear();
     assert_eq!(ai.wartime_modernization_tech(&g, 0), None);
     assert_eq!(pick(&ai, &g), None);
+}
+
+#[test]
+fn a_threatened_or_damaged_city_reads_the_war_from_one_board() {
+    let (mut g, mut ai, _) = board();
+    ai.enable_war_upgrade_outranks_the_far_rocket();
+    let cid = capital(&g);
+    g.cities.get_mut(&cid).unwrap().last_attacked = 0;
+    assert_eq!(pick(&ai, &g), None);
+    // The plan names the capital threatened.
+    let mut threatened = quiet_plan();
+    threatened.threatened_city = Some(cid);
+    assert_eq!(
+        AdvancedAi::far_rocket_war_at_our_city(&g, 0, &threatened),
+        Some((cid, FarRocketSignal::Threatened))
+    );
+    assert_eq!(
+        pick_with(&ai, &g, &threatened).as_deref(),
+        Some("machinery")
+    );
+    // A rival's city named threatened is not ours.
+    threatened.threatened_city = Some(cid + 1_000);
+    assert_eq!(pick_with(&ai, &g, &threatened), None);
+    // The capital stands damaged.
+    g.cities.get_mut(&cid).unwrap().hp = 150;
+    assert_eq!(
+        AdvancedAi::far_rocket_war_at_our_city(&g, 0, &quiet_plan()),
+        Some((cid, FarRocketSignal::Damaged))
+    );
+    assert_eq!(pick(&ai, &g).as_deref(), Some("machinery"));
 }
