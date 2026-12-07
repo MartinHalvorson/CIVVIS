@@ -436,6 +436,16 @@ impl AdvancedAi {
                 wartime_modernization_goal.as_deref(),
             );
             let rival_launch_goal = rival_launch_goal.or(rocketry_race_goal);
+            // `war-upgrade-outranks-the-far-rocket`: the wartime army upgrade a
+            // few turns of research away takes a far Rocketry goal's slot while
+            // a city of ours is under attack. `None` with the gene off. See
+            // `advanced/war_upgrade_outranks_the_far_rocket.rs`.
+            let far_rocket_upgrade = self.war_upgrade_before_the_far_rocket(
+                g,
+                pid,
+                rival_launch_goal,
+                wartime_modernization_goal,
+            );
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
             let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
@@ -748,6 +758,12 @@ impl AdvancedAi {
                 _ if first_launch_goal.is_some() => first_launch_goal,
                 // `rival-launch-outranks-the-army-upgrade`: a rival's landed
                 // launch puts Rocketry ahead of the modernization chain.
+                // `war-upgrade-outranks-the-far-rocket`: a cheap army upgrade
+                // at war ahead of a far Rocketry goal. See
+                // `advanced/war_upgrade_outranks_the_far_rocket.rs`.
+                _ if far_rocket_upgrade.is_some() => {
+                    far_rocket_upgrade.map(|pick| pick.tech.as_str())
+                }
                 _ if rival_launch_goal.is_some() => rival_launch_goal,
                 // `education-follows-the-library`: Education (or a step at
                 // most two short of it) takes the modernization's slot, behind
@@ -1300,6 +1316,11 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
+                            } else if let Some(pick) = far_rocket_upgrade
+                                .as_ref()
+                                .filter(|pick| pick.tech.as_str() == goal)
+                            {
+                                Self::war_upgrade_far_rocket_reason(g, pick, step)
                             } else if rival_launch_goal == Some(goal)
                                 && self.rival_launch_rocketry_goal(g, pid).is_none()
                             {
