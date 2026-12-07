@@ -6057,6 +6057,14 @@ pub const GENES: &[Gene] = &[
     // game, so its healthy ring holds. Opt-in; see
     // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
     Gene { tag: "duel-capital-ring-holds-the-one-blow", field: "duel_capital_ring_holds_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_ring_holds_the_one_blow, disable: AdvancedAi::disable_duel_capital_ring_holds_the_one_blow },
+    // An assigned Diplomacy lane leading the Diplomatic Victory Points was
+    // turned to "countering a rival close to winning, ahead of the lane" in
+    // 3 of 40 reviewed T11 games (2026-12-06/07): a Science counter to a
+    // launcher, or a Conquest counter held at "Holding the urgent denial ...
+    // < 1.5x" (1352 against 2394, 1124 against 1938, 336 against 1985). The
+    // lane keeps the plan. Opt-in; see
+    // `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+    Gene { tag: "diplomacy-lane-outlasts-the-denial", field: "diplomacy_lane_outlasts_the_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomacy_lane_outlasts_the_denial, disable: AdvancedAi::disable_diplomacy_lane_outlasts_the_denial },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

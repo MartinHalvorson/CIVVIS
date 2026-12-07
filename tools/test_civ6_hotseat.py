@@ -2246,6 +2246,112 @@ class UnattendedTableTest(unittest.TestCase):
             self.assertEqual(monitor.result, {"kind": "defeat", "turn": 90, "ours": False})
 
 
+class RivalModsTableTest(unittest.TestCase):
+    """Operator 2026-12-06 (T13): "2 firaxis prince, 2 civvis, 2 of whatever mod
+    we are testing. rotate each test". A mod is on for the whole game, so an
+    unattended table names the AI mod its Firaxis AI seats play with."""
+
+    REAL_STRATEGY = "99D9DDFE-85FB-2D92-1893-92A015B5899A"
+
+    def table(self, **overrides) -> argparse.Namespace:
+        return game_args(**{"players": 6, "civvis_seats": 2, "leader": None, "map": "Continents.lua",
+                            "map_size": "MAPSIZE_SMALL", "difficulty": "DIFFICULTY_PRINCE", **overrides})
+
+    def test_the_mods_reach_the_install(self) -> None:
+        config = hotseat.hotseat_config(self.table(rival_mods=["real-strategy"]),
+                                        Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        self.assertEqual(config["RivalMods"], ["real-strategy"])
+        self.assertIn(self.REAL_STRATEGY, config["RivalModIds"])
+        plain = hotseat.hotseat_config(self.table(), Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        self.assertEqual(plain["RivalMods"], [], "Firaxis' own AI unless asked")
+        self.assertFalse(install.person_facing(config), "an unattended table's install takes it")
+
+    def read(self, raw, **overrides) -> tuple[str | None, argparse.Namespace]:
+        args = self.table(rival_mods=raw, **overrides)
+        with patch.object(hotseat.rival_mods, "problem", lambda name: None):
+            return hotseat.read_rival_mods(args), args
+
+    def test_the_flag_is_read_as_registry_names(self) -> None:
+        wrong, args = self.read("rhai, real-strategy")
+        self.assertIsNone(wrong)
+        self.assertEqual(args.rival_mods, ["real-strategy", "rhai"])
+        wrong, args = self.read("")
+        self.assertIsNone(wrong)
+        self.assertEqual(args.rival_mods, [])
+        wrong, _ = self.read("real-strategies")
+        self.assertIn("unknown rival AI mod", wrong)
+
+    def test_only_an_unattended_table_with_a_firaxis_seat_takes_one(self) -> None:
+        wrong, _ = self.read("real-strategy", civvis_seats=None)
+        self.assertIn("unattended table", wrong)
+        wrong, _ = self.read("real-strategy", civvis_seats=6)
+        self.assertIn("Firaxis AI seat", wrong)
+
+    def test_a_mod_this_host_has_not_fetched_is_refused(self) -> None:
+        args = self.table(rival_mods="ai-plus")
+        with patch.object(hotseat.rival_mods, "problem", lambda name: f"{name} is not fetched"):
+            self.assertEqual(hotseat.read_rival_mods(args), "ai-plus is not fetched")
+
+    def test_main_refuses_before_anything_starts(self) -> None:
+        with patch.object(hotseat, "run") as run:
+            self.assertEqual(hotseat.main(["--players", "4", "--rival-mods", "real-strategy",
+                                           "--leader", "random"]), 2)
+            self.assertEqual(hotseat.main(["--civvis-seats", "2", "--players", "6",
+                                           "--rival-mods", "no-such-mod"]), 2)
+            run.assert_not_called()
+
+    def monitor(self, run_dir: Path, mods: list[str]) -> "hotseat.Monitor":
+        lines: list[str] = []
+        monitor = hotseat.Monitor(run_dir, "hs", [0, 1], self.table(rival_mods=mods), lines.append)
+        monitor.lines = lines
+        self.addCleanup(monitor.close)
+        return monitor
+
+    def seat(self, run_dir: Path, **event) -> None:
+        seat_dir = run_dir / "hs-p0"
+        seat_dir.mkdir(exist_ok=True)
+        with (seat_dir / "events.jsonl").open("a") as out:
+            out.write(json.dumps({"kind": "seat", "civ": "CIVILIZATION_GAUL", **event}) + "\n")
+
+    def test_the_mod_the_game_has_on_is_read_back_and_recorded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            monitor = self.monitor(run_dir, ["real-strategy"])
+            self.seat(run_dir, rival_mods=[self.REAL_STRATEGY])
+            monitor.poll()
+            self.assertIsNone(monitor.setup_fault)
+            self.assertEqual(monitor.rival_mods_active, ["real-strategy"])
+            self.assertTrue(any("rival AI mods on, read back" in line for line in monitor.lines))
+            record = hotseat.table_record(monitor, self.table(rival_mods=["real-strategy"]),
+                                          [0, 1], {})
+            self.assertEqual((record["rival_mods"], record["rival_mods_active"]),
+                             (["real-strategy"], ["real-strategy"]))
+
+    def test_another_opponent_than_asked_is_a_setup_fault(self) -> None:
+        for asked, reported in ((["real-strategy"], []), ([], [self.REAL_STRATEGY])):
+            with tempfile.TemporaryDirectory() as tmp:
+                run_dir = Path(tmp)
+                monitor = self.monitor(run_dir, asked)
+                self.seat(run_dir, rival_mods=reported)
+                monitor.poll()
+                self.assertIn("rival AI mods", monitor.setup_fault or "", (asked, reported))
+
+    def test_a_seat_that_says_nothing_is_unverified_not_wrong(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            monitor = self.monitor(run_dir, ["real-strategy"])
+            self.seat(run_dir)
+            monitor.poll()
+            self.assertIsNone(monitor.setup_fault)
+            self.assertIsNone(monitor.rival_mods_active)
+
+    def test_a_resumed_table_keeps_its_own_mods(self) -> None:
+        self.assertIn("rival_mods", hotseat.SAVE_OWN)
+        self.assertEqual(hotseat.normalised("rival_mods", "rhai,real-strategy"), ["real-strategy", "rhai"])
+        self.assertEqual(hotseat.raw("rival_mods", ["real-strategy"]), "real-strategy")
+        self.assertEqual(hotseat.settings_from_config({"RivalMods": ["rhai"]})["rival_mods"], ["rhai"])
+
+
 class CoverTest(unittest.TestCase):
     """Operator 2026-11-26: a person's hotseat game plays like single player --
     a cover over every turn that is not theirs, and no hand-over screen."""
