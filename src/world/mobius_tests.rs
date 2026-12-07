@@ -91,7 +91,9 @@ fn east_of_the_last_column_is_the_first_column_upside_down() {
         assert_eq!(east(-1), east(1));
         // And on foot, a column at a time: every step is onto a neighbour,
         // the walker is upside down after one length of the strip, and home,
-        // for the first time, after two.
+        // for the first time, after two; the middle row is its own mirror,
+        // so a walker along it is on its own tile again after one.
+        let home = if row == height / 2 { width } else { 2 * width };
         let mut at = start;
         for cols in 1..=2 * width {
             let next = world.folded(hex::offset_to_axial(3 + cols, row));
@@ -102,7 +104,7 @@ fn east_of_the_last_column_is_the_first_column_upside_down() {
             at = next;
             assert_eq!(
                 at == start,
-                cols == 2 * width,
+                cols % home == 0,
                 "column {cols} from {start:?}"
             );
         }
