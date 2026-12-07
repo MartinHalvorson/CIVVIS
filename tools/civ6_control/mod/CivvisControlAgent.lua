@@ -2136,6 +2136,38 @@ CivvisMajorProduction = function()
 	return out;
 end;
 
+-- What a rival AI mod is thinking, read every 5th turn for the `turn` record
+-- (operator 2026-12-06: "please get real strategy working correctly so we can
+-- playtest this"). The seat's `rival_mods` says only that the game LOADED a
+-- mod; Real Strategy works through its gameplay script, which keeps each
+-- major's chosen strategy in `ExposedMembers.RST.Data` (RealStrategy.lua:51,
+-- "to access data in FireTuner") and re-chooses it at most every
+-- RST_STRATEGY_NUM_TURNS_MUST_BE_ACTIVE turns. A script that failed to load,
+-- or stopped, leaves that table empty or stale, which tools/civ6_play.py
+-- (`rival_ai_reading`) records in the run summary. Keyed by player id as a
+-- string, like `major_production`; nil on other turns and in a game without
+-- Real Strategy. Reporting only: CIVVIS never reads the `turn` record, so a
+-- rival's strategy cannot leak into play.
+-- A bare global: the main chunk is at its local ceiling.
+CivvisRivalAi = function(turn)
+	if type(turn) ~= "number" or turn % 5 ~= 0 then return nil; end
+	local data = try(function() return ExposedMembers.RST.Data; end, nil);
+	if type(data) ~= "table" then return nil; end
+	local out, any = {}, false;
+	for _, id in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+		local row = try(function() return data[id]; end, nil);
+		if type(row) == "table" then
+			local strategy, refreshed = row.ActiveStrategy, row.TurnRefreshStrategy;
+			out[tostring(id)] = {
+				strategy = type(strategy) == "string" and strategy or nil,
+				refreshed = type(refreshed) == "number" and refreshed or nil,
+			};
+			any = true;
+		end
+	end
+	return any and out or nil;
+end;
+
 -- BEGIN city power observation
 -- Shipped DLC/Expansion2/UI/Additions/CityPanelPower.lua:36,42-54 reads
 -- these same accessors. Keep host readings separate: an active project can
@@ -29867,6 +29899,8 @@ local function applyOrders(player, pid, turn, rows)
 		rival_best_all = rivalTopAll,
 		majors = majorCount,
 		-- Operator restart rule only; see CivvisMajorProduction.
+		-- Reporting only; see CivvisRivalAi.
+		rival_ai = CivvisRivalAi(turn),
 		major_production = CivvisMajorProduction(),
 		local_player = pid,
 		lead = (rivalTop ~= nil and ourScore >= 0) and (ourScore - rivalTop) or nil,
@@ -30721,6 +30755,8 @@ local function playTurn(player, pid, turn)
 		rival_best_all = rivalTopAll,
 		majors = majorCount,
 		-- Operator restart rule only; see CivvisMajorProduction.
+		-- Reporting only; see CivvisRivalAi.
+		rival_ai = CivvisRivalAi(turn),
 		major_production = CivvisMajorProduction(),
 		local_player = pid,
 		-- Positive means we would win a score victory at the turn limit against
