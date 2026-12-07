@@ -86,6 +86,39 @@
 //! space-only arm uses a Builder the host already shows on the right plot,
 //! without sending other Builders away from their existing jobs.
 //!
+//! ## The third gene: `diplo-wonder-takes-the-chops`
+//!
+//! The leg of a wonder that pays Diplomatic Victory points
+//! ([`super::diplo_wonder_claim::diplomatic_points`]: the Statue of Liberty,
+//! Mahabodhi, Potala) alone, while the Diplomatic victory is on. A wonder
+//! like that is a long build under the same [`LONG_BUILD_TURNS`] floor; the
+//! Builder may come from [`SPACE_RACE_RADIUS`] away, and a clearing need save
+//! only [`DIPLO_WONDER_CHOP_TURNS_SAVED`] turn. Its tiles rank after the space
+//! race and before every other long build. With only this gene on, no other
+//! district, wonder or space-race build is a long build.
+//!
+//! *Why (live T11/T12, Diplomatic victory on, 2026-12-06/07).* The Statue of
+//! Liberty decides those games, and it often goes up in a small coastal city,
+//! the only one with a free coast tile beside its Harbor:
+//! - civvis-t11-20261207T093543Z (Deity) lost to Norway's Culture victory at
+//!   t159 on 16 points. Beja (14-23 Production) had the Statue at about 520
+//!   of 620, some four turns short of the twenty points; its two unimproved
+//!   rainforests within three tiles, cleared at t134, would have paid about
+//!   25 Production each at Online (`Game::builder_operation_payout`, base 10
+//!   scaled by speed and progress).
+//! - Wins finished it the turn before the win: civvis-t12-20261207T052538Z
+//!   (Gongju, t152), civvis-t11-20261207T075432Z (Jiaodong, t158) and
+//!   civvis-t12-20261207T082552Z (Nekhen, t169).
+//! - Six Statue cities of 2026-12-06/07 at the build's first turn: Beja two
+//!   rainforests, Edfu two forests, Gongju one forest, and none in Nekhen,
+//!   Jiaodong or Esztergom (marsh, reef, oasis and floodplain pay no
+//!   Production). A forest pays about 50 at t130-140, three turns of a
+//!   15-Production city.
+//!
+//! The paired read above priced the district leg early in the game; this leg
+//! acts only once the wonder is at the head, from Civil Engineering for the
+//! Statue (live t114-161).
+//!
 //! ⚠ The gene is off by default and inert while off:
 //! [`AdvancedAi::chop_feeds_the_long_build_step`] returns `None` before
 //! reading anything, so a game plays byte-identically.
@@ -125,6 +158,12 @@ pub(super) const LONG_BUILD_RADIUS: i32 = 3;
 /// workable radius of the project city and a turn of walking beyond it.
 pub(super) const SPACE_RACE_RADIUS: i32 = 6;
 
+/// `diplo-wonder-takes-the-chops`: the fewest turns of the city's own
+/// Production a clearing must replace to be worth a trip for a Diplomatic
+/// Victory point wonder. A rainforest pays about half a forest, and the
+/// Statue is often built in a small city where one turn is all it saves.
+pub(super) const DIPLO_WONDER_CHOP_TURNS_SAVED: f64 = 1.0;
+
 /// The long build at the head of one city's queue.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct LongBuild {
@@ -134,6 +173,9 @@ pub(super) struct LongBuild {
     pub(super) per_turn: f64,
     /// A space-race project, or the Spaceport itself.
     pub(super) space_race: bool,
+    /// `diplo-wonder-takes-the-chops`: a wonder that pays Diplomatic Victory
+    /// points, with the Diplomatic victory on.
+    pub(super) diplo_wonder: bool,
 }
 
 /// One qualifying tile, ranked.
@@ -144,6 +186,7 @@ pub(super) struct LongBuildChop {
     /// Turns of the owning city's Production the clearing replaces.
     pub(super) turns_saved: f64,
     pub(super) space_race: bool,
+    pub(super) diplo_wonder: bool,
     /// What the ordinary Builder ranking thinks this tile is worth improved.
     pub(super) improvement_value: f64,
     pub(super) distance: i32,
@@ -167,8 +210,20 @@ impl AdvancedAi {
             Item::Wonder { .. } => false,
             _ => return None,
         };
-        // `chop-feeds-the-space-race` runs the space-race leg alone.
-        if !space_race && !self.chop_feeds_the_long_build {
+        // `diplo-wonder-takes-the-chops` runs the leg of a wonder that pays
+        // Diplomatic Victory points alone, while that victory is on.
+        let diplo_wonder = !space_race
+            && self.diplo_wonder_takes_the_chops
+            && g.victory_conditions.diplomatic
+            && matches!(item, Item::Wonder { .. })
+            && super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0;
+        // `chop-feeds-the-space-race` runs the space-race leg alone; neither
+        // it nor the whole errand on, `diplo-wonder-takes-the-chops` alone
+        // leaves a space-race build to the ordinary queue.
+        if space_race && !self.chop_feeds_the_space_race && !self.chop_feeds_the_long_build {
+            return None;
+        }
+        if !space_race && !diplo_wonder && !self.chop_feeds_the_long_build {
             return None;
         }
         let remaining = g.item_cost_for_city(pid, cid, item) - city.production;
@@ -183,6 +238,7 @@ impl AdvancedAi {
             remaining,
             per_turn,
             space_race,
+            diplo_wonder,
         })
     }
 
@@ -200,7 +256,13 @@ impl AdvancedAi {
             let Some(build) = self.chop_long_build(g, pid, cid) else {
                 continue;
             };
-            let radius = if build.space_race {
+            // On the native seat the scoped space chop (`native_space_chop.rs`)
+            // owns the space-race leg; the errand reaches here then only for
+            // `diplo-wonder-takes-the-chops`.
+            if build.space_race && self.native_space_chop_is_scoped(g, pid) {
+                continue;
+            }
+            let radius = if build.space_race || build.diplo_wonder {
                 SPACE_RACE_RADIUS
             } else {
                 LONG_BUILD_RADIUS
@@ -221,7 +283,12 @@ impl AdvancedAi {
                 }
                 // A clearing cannot save more turns than the item has left.
                 let turns_saved = payout.min(build.remaining) / build.per_turn.max(1.0);
-                if !build.space_race && turns_saved < LONG_BUILD_TURNS_SAVED {
+                let least_saved = if build.diplo_wonder {
+                    DIPLO_WONDER_CHOP_TURNS_SAVED
+                } else {
+                    LONG_BUILD_TURNS_SAVED
+                };
+                if !build.space_race && turns_saved < least_saved {
                     continue;
                 }
                 let improvement_value = self
@@ -243,6 +310,7 @@ impl AdvancedAi {
                     payout,
                     turns_saved,
                     space_race: build.space_race,
+                    diplo_wonder: build.diplo_wonder,
                     improvement_value,
                     distance,
                 });
@@ -265,6 +333,7 @@ impl AdvancedAi {
                 right
                     .space_race
                     .cmp(&left.space_race)
+                    .then(right.diplo_wonder.cmp(&left.diplo_wonder))
                     .then(right.turns_saved.total_cmp(&left.turns_saved))
                     .then(left.improvement_value.total_cmp(&right.improvement_value))
                     .then(left.distance.cmp(&right.distance))
@@ -283,12 +352,19 @@ impl AdvancedAi {
         uid: u32,
         strategy: GrandStrategy,
     ) -> Option<bool> {
-        if !self.chop_feeds_the_long_build && !self.chop_feeds_the_space_race {
+        if !self.chop_feeds_the_long_build
+            && !self.chop_feeds_the_space_race
+            && !self.diplo_wonder_takes_the_chops
+        {
             return None;
         }
         if self.native_space_chop_is_scoped(g, pid) {
             self.note_native_ready_space_chop(g, pid, uid);
-            return None;
+            // The Diplomatic wonder leg still runs; the candidate loop keeps
+            // the space-race builds out of it on this seat.
+            if !self.diplo_wonder_takes_the_chops {
+                return None;
+            }
         }
         let from = g.units.get(&uid)?.pos;
         let best = self.best_long_build_chop(g, pid, from, strategy)?;
@@ -304,6 +380,8 @@ impl AdvancedAi {
                 })?;
             let purpose = if best.space_race {
                 "the space race"
+            } else if best.diplo_wonder {
+                "a Diplomatic Victory point wonder (diplo-wonder-takes-the-chops)"
             } else {
                 "the long build"
             };
@@ -535,6 +613,113 @@ mod tests {
     }
 
     /// The space-race gene alone clears for a project and for nothing else.
+    #[test]
+    fn diplo_wonder_takes_the_chops_is_a_native_opt_in_off_in_both_controllers() {
+        opt_in_off_in_both_controllers("diplo-wonder-takes-the-chops", |ai| {
+            ai.diplo_wonder_takes_the_chops
+        });
+    }
+
+    fn statue(g: &Game, city: u32) -> Item {
+        Item::Wonder {
+            wonder: crate::name!("statue_of_liberty"),
+            pos: g.cities[&city].pos,
+        }
+    }
+
+    /// Alone, the gene clears into a Diplomatic Victory point wonder with the
+    /// Diplomatic victory on, and into nothing else: not a district, not a
+    /// space-race project, not the Statue with that victory off.
+    #[test]
+    fn the_diplo_wonder_gene_alone_clears_only_into_the_statue() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+
+        for item in [campus(), satellite()] {
+            build(&mut g, city, item, 10_000.0);
+            assert_eq!(ai.chop_long_build(&g, 0, city), None);
+            assert_eq!(
+                ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+                None
+            );
+            assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
+        }
+
+        let statue = statue(&g, city);
+        build(&mut g, city, statue.clone(), 10_000.0);
+        g.victory_conditions.diplomatic = false;
+        assert_eq!(
+            ai.chop_long_build(&g, 0, city),
+            None,
+            "Diplomatic victory off"
+        );
+        g.victory_conditions.diplomatic = true;
+        let long = ai
+            .chop_long_build(&g, 0, city)
+            .expect("the Statue is a long build");
+        assert!(long.diplo_wonder && !long.space_race);
+
+        ai.disable_diplo_wonder_takes_the_chops();
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None,
+            "off, nothing is read"
+        );
+        ai.enable_diplo_wonder_takes_the_chops();
+        let before = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&wood].feature, None, "the Forest is cleared");
+        assert!(g.cities[&city].production > before, "into the Statue");
+    }
+
+    /// On the native seat the scoped space chop keeps the space-race leg:
+    /// the errand, run for the Diplomatic wonder leg, leaves a space project
+    /// alone and still clears into the Statue.
+    #[test]
+    fn on_the_native_seat_the_diplo_leg_leaves_the_space_chop_scoped() {
+        let (mut g, mut ai, city, builder, woods) = native_launch();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+        assert!(ai.native_space_chop_is_scoped(&g, 0));
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
+
+        let statue = statue(&g, city);
+        build(&mut g, city, statue, 10_000.0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&woods].feature, None, "cleared into the Statue");
+    }
+
+    /// A Statue the city finishes inside the long-build floor keeps its
+    /// Forest, as any other wonder does.
+    #[test]
+    fn a_statue_nearly_done_keeps_its_forest() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+        let statue = statue(&g, city);
+        let per_turn = g.city_yields(city).production.max(1.0);
+        build(&mut g, city, statue, per_turn * (LONG_BUILD_TURNS - 1.0));
+        assert_eq!(ai.chop_long_build(&g, 0, city), None);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
+    }
+
     #[test]
     fn the_space_race_gene_alone_ignores_a_district() {
         let (mut g, mut ai, city, builder, wood) = fixture();

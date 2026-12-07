@@ -6964,6 +6964,10 @@ pub struct AdvancedAi {
     /// `chop-feeds-the-long-build` alone. A Builder clears into a space-race
     /// project or the Spaceport and into nothing else. Opt-in.
     chop_feeds_the_space_race: bool,
+    /// `diplo-wonder-takes-the-chops`: the Diplomatic Victory point wonder
+    /// leg of `chop-feeds-the-long-build` alone, with the Diplomatic victory
+    /// on. See `advanced/chop_feeds_the_long_build.rs`. Opt-in.
+    diplo_wonder_takes_the_chops: bool,
     /// `cold-war-before-conservation`: a Culture target on a six-slot
     /// government takes only the road to Cold War until it is known. See
     /// `advanced/cold_war_before_conservation.rs`. Opt-in.
