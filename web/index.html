@@ -4923,10 +4923,17 @@
      of the boxes in the player hud. stuff like elo, start, now, delta, etc
      the boxes are too small"). The 5px inset above is the room the figure
      keeps inside it; the Elo floors count it (widestPlayerHudText reads the
-     field's padding) and the odds floors were sized for it. */
+     field's padding) and the odds floors were sized for it. Each cell is a
+     <button>, and the app's buttons round their corners at 9px; with the
+     cell's overflow hidden that rounded the tile off with it, its ring cut
+     away at the corners, so these stand square, as the value cells do, and
+     the tile's own 4px corners are the ones that show (operator, 2026-12-06:
+     "the corners look different on the column boxes that were change
+     (elo-now cols at least). please make sure these match the rest of the
+     cols"). */
   #playerhud .diplomacy-identity:is([data-hud-col="elo"], [data-hud-col="elo_delta"],
       [data-hud-col="win_start"], [data-hud-col="win_delta"], [data-hud-col="win"]) {
-    align-self: stretch;
+    align-self: stretch; border-radius: 0;
   }
   #playerhud .diplomacy-odds-trend { justify-content: center; text-align: center; }
   #playerhud .diplomacy-age .civ-age { display: block; color: #c7d3ce; font-weight: 850; }
@@ -4983,6 +4990,13 @@
     border-radius: 4px; background: #000000a6;
     box-shadow: inset 0 0 0 1.5px var(--stat-color, currentColor);
   }
+  /* An identity field carries a hairline at its left for the column edge; a
+     value cell has none. Inside a leader's tile that line drew a stripe down
+     the tile's left side and set the ring a pixel in from the edge, so a tile
+     from Elo to Now goes without it and is ringed edge to edge, as PROD's is.
+     The figures stand at the right, or the trend at the centre, so the pixel
+     it frees moves none of them. */
+  #playerhud .diplomacy-identity.category-leader .diplomacy-identity-field { border-left-width: 0; }
   /* A truncated name still reads; a truncated number lies. The identity column
      is allowed to ellipsize and gives up width first, so every Elo score stays whole
      down to a narrow desktop. */
@@ -5080,10 +5094,12 @@
     flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px;
     padding: 0 3px 2px; overflow-y: auto; overscroll-behavior: contain;
   }
-  /* "Dec 4 start, 128 games, avg 187 turns" with Reset at its right. A panel
-     too narrow for that on one line breaks it after the start and never
-     inside a part: Reset floats beside the first line, which is as tall as
-     the control, and the games take the whole of the second. */
+  /* "128 games, avg 187 turns" with Reset at its right; the day the record
+     began is only its tooltip now (operator, 2026-12-06: "drop Dec 6 starts
+     from the arena stats. lets just reclaim the space"). The games are one
+     part, never broken inside: Reset floats beside the first line, which is
+     as tall as the control, and a panel too narrow for both puts the games
+     under it. */
   .sim-stats-summary-row { flex: 0 0 auto; display: flow-root; min-width: 0; overflow: hidden; }
   .sim-stats-summary { min-width: 0; color: #c7d3ce; font-size: var(--type-label); line-height: 1.5; }
   .sim-stats-summary::first-line { line-height: 1.9; }
