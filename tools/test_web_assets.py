@@ -2711,15 +2711,15 @@ expect(!/[^S] Arena Stats|>Arena Stats/.test(titled), "the old title is still pr
 // Before any game there is no record, so no day.
 reads("No finished games yet", null, "an empty record");
 
-// The first game a record counts stamps the day, and the day stands before
-// the games.
+// The first game a record counts stamps the day. The day is the summary's
+// tooltip, and the line itself gives only the games (operator, 2026-12-06:
+// "drop Dec 6 starts from the arena stats. lets just reclaim the space").
 recordSimulationResult(state, "first", [0]);
 expect(simulationStats.civ.since === now, "the first game did not stamp the start");
-reads("Nov 21 start, 1 game, avg 120 turns", "This record began Nov 21, 2026", "one game");
-// The start and the games are two parts, each kept whole, so a narrow panel
-// breaks the line between them. Reset is written ahead of both: it floats
-// beside the first line.
-expect(summary().parts === "<span>Nov 21 start,</span> <span>1 game, avg 120 turns</span>",
+reads("1 game, avg 120 turns", "This record began Nov 21, 2026", "one game");
+// The games are one part, kept whole, and no day stands before them. Reset
+// is written ahead of the summary: it floats beside the first line.
+expect(summary().parts === "<span>1 game, avg 120 turns</span>",
   `the summary's parts are ${summary().parts}`);
 expect(/<div class="sim-stats-summary-row"><button class="sim-stats-clear"[^>]*>Reset<\/button><div class="sim-stats-summary"/
   .test(summary().markup), "Reset is not ahead of the summary it floats beside");
@@ -2731,7 +2731,7 @@ now = new Date(2026, 10, 23, 9, 30).getTime();
 state = world(180);
 recordSimulationResult(state, "second", [1]);
 expect(simulationStats.civ.since === began, "a later game moved the start");
-reads("Nov 21 start, 2 games, avg 150 turns", "This record began Nov 21, 2026", "two games");
+reads("2 games, avg 150 turns", "This record began Nov 21, 2026", "two games");
 
 // Reset drops the day with the rest; the next game begins a new record.
 clearSimulationStats("civ");
@@ -2739,17 +2739,17 @@ expect(simulationStats.civ === undefined, "Reset left a record behind");
 reads("No finished games yet", null, "a reset record");
 now = new Date(2027, 0, 5, 0, 5).getTime();
 recordSimulationResult(state, "third", [0]);
-reads("Jan 5 start, 1 game, avg 180 turns", "This record began Jan 5, 2027", "a record begun in January");
+reads("1 game, avg 180 turns", "This record began Jan 5, 2027", "a record begun in January");
 
 // Each mode keeps its own record and its own day.
 now = new Date(2027, 0, 9, 23, 55).getTime();
 state = {...world(40), map: {script: "battlefield"}};
 recordSimulationResult(state, "fourth", [1]);
-reads("Jan 9 start, 1 game, avg 40 turns", "This record began Jan 9, 2027", "the Tactics record");
+reads("1 game, avg 40 turns", "This record began Jan 9, 2027", "the Tactics record");
 expect(simulationStats.civ.since === new Date(2027, 0, 5, 0, 5).getTime(), "Tactics moved the Civ start");
 
-// A record kept before the stamp existed has no day to give. It prints none,
-// and counting another game does not date the games already in it.
+// A record kept before the stamp existed has no day to give. Its tooltip
+// gives none, and counting another game does not date the games already in it.
 state = world(200);
 simulationStats.civ = {games: 5, turns: 500, civs: {}, agents: {}, victories: {}};
 reads("5 games, avg 100 turns", null, "a record with no saved start");
@@ -2779,7 +2779,9 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
     """Operator, 2026-11-21: "change "arena stats" to CIVVIS Arena Stats. add a
     MM-DD start before games". And 2026-12-06: "change arena start to Dec 4
     format. so it doesn't look like a record": "12-04 start" read as a 12–4
-    record beside the ledger's own records. Also that day: "have victory types,
+    record beside the ledger's own records. Later that day: "drop Dec 6 starts
+    from the arena stats. lets just reclaim the space": the day leaves the
+    summary's line and is its tooltip only. Also that day: "have victory types,
     strategies, civs all on the same line in that order", and "lest put arena
     stats below victory tracker. bottom third for arena stats. top two thirds
     for victory tracker".
@@ -2857,7 +2859,7 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
                       page)
         self.assertIn('{selector:"#victoryhud .sim-stats-controls", min:7, max:11, slack:8, parentWidth:true},', source)
 
-    def test_the_title_and_the_start_before_the_games(self):
+    def test_the_title_and_the_games_with_the_start_in_the_tooltip(self):
         script = (ASSETS / "app_arena.js").read_text(encoding="utf-8")
         done = subprocess.run(
             [NODE, "-e", ARENA_STATS_SCENARIOS.replace("__SCRIPT__", script)],
