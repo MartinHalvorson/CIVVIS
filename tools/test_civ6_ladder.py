@@ -3394,6 +3394,7 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             "science": 40.26, "trade_capacity": 2,
             "trade_routes": [{"trader": 1}],
             "public_stats": {"population": 30, "production": 61.04},
+            "faith_per_turn": 12.04,
             "cities_following_religion": 4,
             "cities": [{"name": "Rome", "original_owner": 0}],
             "rivals": [],
@@ -3421,7 +3422,7 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
         ])
         self.assertEqual(set(marks), {"50"})
         self.assertEqual(marks["50"], {
-            "cities": 1, "population": 30, "science": 40.3, "production": 61.0,
+            "cities": 1, "population": 30, "science": 40.3, "production": 61.0, "faith": 12.0,
             "districts": 0, "campuses": 0, "trade_routes": 1, "trade_capacity": 2,
             "housing_capped": None, "amenity_short": None, "granaries": None, "aqueducts": 0,
             "rival_cities": 9, "rival_population": 50,
@@ -3477,11 +3478,11 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
 
     def test_an_unreadable_figure_is_unknown_and_never_negative(self):
         mark = self._read(civ6_ladder.economy_marks, [self._board(
-            50, science=-1, trade_capacity=-1,
+            50, science=-1, trade_capacity=-1, faith_per_turn=-1,
             public_stats={"population": -1, "production": -1},
             trade_routes=None,
             rivals=[{"science": -1, "public_stats": {"city_count": -1}}])])["50"]
-        for field in ("population", "science", "production", "trade_routes",
+        for field in ("population", "science", "production", "faith", "trade_routes",
                       "trade_capacity", "rival_cities", "rival_science",
                       "rival_population", "rival_production"):
             self.assertIsNone(mark[field], field)

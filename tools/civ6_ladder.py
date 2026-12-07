@@ -1156,7 +1156,15 @@ def _economy_reading(board: dict) -> dict:
     (`housing_growth_mult` under 1: 0.5 one under the ceiling, 0.25 at it);
     `amenity_short` those with fewer Amenities than they need; `granaries`
     and `aqueducts` those holding the building and a finished Aqueduct or
-    Bath."""
+    Bath.
+
+    ⭐ `faith`, our Faith a turn (2026-12-07). In 97 live religious-lane
+    games not invaded by t60 (2026-11-18..12-07), the 40 we won made about
+    twice the losses' Faith a turn at every mark: a median 20 against 11 at
+    t50, 65 against 34 at t75, 134 against 70 at t100, on 4 against 3, 7
+    against 5 and 9 against 7 cities. The losses also banked less (83, 164,
+    216 against 112, 221, 349), so the Faith was not going unspent: they
+    earned less. Our own only: a rival's Faith is not on the board."""
     cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
     finished = [district.get("type")
                 for city in cities
@@ -1180,6 +1188,7 @@ def _economy_reading(board: dict) -> dict:
         "population": _readable_metric(stats.get("population")),
         "science": _readable_rate(board.get("science")),
         "production": _readable_rate(stats.get("production")),
+        "faith": _readable_rate(board.get("faith_per_turn")),
         "districts": len(finished),
         "campuses": sum(1 for kind in finished if kind in CAMPUS_DISTRICTS),
         "trade_routes": len(routes) if isinstance(routes, list) else None,

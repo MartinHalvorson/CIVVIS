@@ -1134,12 +1134,13 @@
         </section>
         <section class="res-section" id="civ-faith" aria-labelledby="civ-faith-title">
           <h3 class="rank-title" id="civ-faith-title">The religious race, week by week</h3>
-          <p class="rank-sub" id="civ-faith-sub">Games aiming at a Religious victory, by the week each began: the cities following our religion, how far our losses got, and the Mahabodhi Temple.</p>
+          <p class="rank-sub" id="civ-faith-sub">Games aiming at a Religious victory, by the week each began: our Faith a turn, the cities following our religion, how far our losses got, and the Mahabodhi Temple.</p>
           <div class="civ-gap-grid" id="civ-faith-grid"></div>
           <p class="civ-none" id="civ-faith-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
+              Faith a turn is ours on the first board of turn 50 and of turn 100, the median of the week&#8217;s games that reached that turn; recorded from December 7, 2026.
               Cities following are every civilization&#8217;s cities whose majority follows our religion on the first board of turn 100 and of turn 150, the median of the week&#8217;s games that reached that turn; a game with no religion yet counts none.
               The way to a Religious victory is, on the last board of a game we lost, each major civilization&#8217;s share of the cities our religion still needed there, ourselves included, averaged: 100% is the victory.
               The Mahabodhi Temple (two Apostles, two Diplomatic Victory points) is ours to build from the first board on which a city of ours can build it, and built from the first on which one holds it, in any of a game&#8217;s runs; recorded from December 7, 2026.
@@ -2191,8 +2192,8 @@
     // the targets), under the Diplomatic pick. Cities following at turns 100
     // and 150 are one blue, light then dark; the Mahabodhi Temple reuses the
     // Statue's ramp.
-    const [FOLLOW100, FOLLOW150, REL_PROGRESS, MAHA_OFFERED, MAHA_BUILT] =
-      ["follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"].map(F);
+    const [FAITH50, FAITH100, FOLLOW100, FOLLOW150, REL_PROGRESS, MAHA_OFFERED, MAHA_BUILT] =
+      ["faith50", "faith100", "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"].map(F);
     const RELIGIOUS = 4;
     const faith = () => {
       const grid = document.getElementById("civ-faith-grid");
@@ -2222,13 +2223,15 @@
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
           games: rs.length,
           won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
+          faith50: middle(rs.map((r) => r[FAITH50]).filter((v) => v >= 0)),
+          faith100: middle(rs.map((r) => r[FAITH100]).filter((v) => v >= 0)),
           follow100: middle(rs.map((r) => r[FOLLOW100]).filter((v) => v >= 0)),
           follow150: middle(rs.map((r) => r[FOLLOW150]).filter((v) => v >= 0)),
           progress: middle(rs.filter((r) => !r[WON] && r[REL_PROGRESS] >= 0).map((r) => r[REL_PROGRESS])),
           offered: share(rs, MAHA_OFFERED),
           built: share(rs, MAHA_BUILT),
         };
-      }).filter((w) => w.follow100 || w.follow150 || w.progress || w.offered);
+      }).filter((w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered);
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -2242,8 +2245,13 @@
       none.hidden = true;
       const top = (key) => Math.max(0, ...weeks.filter((w) => w[key]).map((w) => w[key][0]));
       const followTop = ceiling(Math.max(top("follow100"), top("follow150")), 10, 60);
+      const faithTop = ceiling(Math.max(top("faith50"), top("faith100")), 50, 200);
       const whole = (v) => Math.round(v) + "%";
       grid.replaceChildren(
+        // Drawn once a week holds the reading (recorded from December 7, 2026).
+        ...(weeks.some((w) => w.faith50 || w.faith100) ? [panel("Our Faith a turn", weeks,
+          [["Turn 50, the median", OFFER_INK, "faith50"], ["Turn 100, the median", BUILT_INK, "faith100"]],
+          faithTop, [0, faithTop / 2, faithTop], (v) => Math.round(v) + " Faith")] : []),
         panel("Cities following our religion", weeks,
           [["Turn 100, the median", OFFER_INK, "follow100"], ["Turn 150, the median", BUILT_INK, "follow150"]],
           followTop, [0, followTop / 2, followTop], (v) => Math.round(v) + " cities"),
@@ -2257,7 +2265,7 @@
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Following at t100", "Following at t150", "Losses: the way", "Mahabodhi ours to build", "Mahabodhi built"]) {
+      for (const h of ["Week of", "Games", "Won", "Faith at t50", "Faith at t100", "Following at t100", "Following at t150", "Losses: the way", "Mahabodhi ours to build", "Mahabodhi built"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2269,7 +2277,7 @@
       const cities = (v) => String(Math.round(v));
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
-        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.follow100, cities), cell(w.follow150, cities),
+        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.faith50, cities), cell(w.faith100, cities), cell(w.follow100, cities), cell(w.follow150, cities),
           cell(w.progress, whole), cell(w.offered, whole), cell(w.built, whole)]) {
           tr.append(el("td", "", text));
         }
