@@ -11830,6 +11830,11 @@ pub struct AdvancedAi {
     /// from us is worth striking for the civilian. See
     /// `advanced/taken_settler_is_retaken.rs`. Off by default.
     taken_settler_is_retaken: bool,
+    /// `unfriendly-soldiers-make-a-neighbour`: an unfriendly or denouncing
+    /// major's soldier seen within five tiles of one of our cities makes it
+    /// `near-rival-deterrence`'s neighbour. See
+    /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`. Off by default.
+    unfriendly_soldiers_make_a_neighbour: bool,
     /// `taken-settler-is-retaken`: each civilian taken from us, by its
     /// captor and identity (`civilian_identity`), and the turn it was taken.
     taken_civilians: BTreeMap<(usize, i64), u32>,
@@ -13583,6 +13588,11 @@ mod stuck_trade_slot_reclaims_the_market;
 mod tagma_timing_needs_the_edge;
 /// `taken-settler-is-retaken`: see `advanced/taken_settler_is_retaken.rs`.
 mod taken_settler_is_retaken;
+/// `unfriendly-soldiers-make-a-neighbour`: see
+/// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+mod unfriendly_soldiers_make_a_neighbour;
+#[cfg(test)]
+mod unfriendly_soldiers_make_a_neighbour_tests;
 /// `the-worked-backlog-gets-its-builder-first`: a worked backlog two or more
 /// tiles ahead of the Builder charges calls a Builder ahead of the other
 /// idle-queue claims. See
@@ -14350,6 +14360,7 @@ impl AdvancedAi {
             trader_braves_the_far_raid: false,
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
+            unfriendly_soldiers_make_a_neighbour: false,
             threatened_war_holds_the_claims: false,
             ..Default::default()
         }
