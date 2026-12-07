@@ -10219,6 +10219,10 @@ pub struct AdvancedAi {
     /// the allocation left short takes Reserve soldiers within twelve tiles;
     /// see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
     reserve_marches_to_the_short_defence: bool,
+    /// `religion-seat-claims-the-mahabodhi`: a Religious seat's wonder claim
+    /// takes the Mahabodhi Temple (two Apostles, two Diplomatic Victory
+    /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
+    religion_seat_claims_the_mahabodhi: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
