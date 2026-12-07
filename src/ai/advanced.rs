@@ -7326,7 +7326,7 @@ pub struct AdvancedAi {
     /// Rocketry hold ends at the racer's first landed project. See
     /// `advanced/disrupt_from_the_first_landing.rs`. Off by default.
     disrupt_from_the_first_landing: bool,
-    /// `defender-gold-outlasts-the-full-garrison`: a 3x unfriendly or
+    /// `defender-gold-outlasts-the-full-garrison`: a 2x unfriendly or
     /// denouncing capital watch keeps one defender's Gold past a full
     /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     /// Off by default.

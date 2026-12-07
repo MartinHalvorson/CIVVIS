@@ -23,7 +23,10 @@
 //! | 2-3x | unfriendly or denouncing | 13 | 8 | 3 (23%) |
 //! | 2x or more | any other | 9 | 3 | 0 |
 //!
-//! That is the case the reserve lapses in. Three of the 46 games were lost
+//! Both unfriendly bands together: 21 of 56 (38%). That is the case the
+//! reserve lapses in; the line sits at twice our power, the capital watch's
+//! own, because the ratio flickers turn to turn (Inca read 3.9x, 2.9x and
+//! 3.1x at t16-18 below). Three of the 46 games were lost
 //! to an elimination before turn 35, and in two of them
 //! `gold-buys-the-idle-trader` spent 80 Gold on a Trader in exactly it:
 //! 20261206T165935Z t16 (Japan 3.7x, unfriendly, a soldier three tiles from
@@ -38,7 +41,7 @@ use super::*;
 
 /// The watched major's power over ours at or above which an unfriendly or
 /// denouncing major keeps one defender's Gold past a full garrison.
-pub(crate) const FULL_GARRISON_RESERVE_RATIO: f64 = 3.0;
+pub(crate) const FULL_GARRISON_RESERVE_RATIO: f64 = 2.0;
 
 impl AdvancedAi {
     /// Whether the watch's `rival`, at `ratio` times our power, keeps one
@@ -88,7 +91,7 @@ impl AdvancedAi {
             "defender-gold-outlasts-the-full-garrison: {} is {attitude} and fields {ratio:.1}x our \
              power near the unwalled capital; {CAPITAL_GARRISON} of ours stand at it, and {reserve:.0} \
              of {:.0} Gold stays for one more; such a watch preceded its declaration within 15 turns \
-             in 42% of rival-turns in our Deity games",
+             in 38% of rival-turns in our Deity games",
             g.players[rival].civ, g.players[pid].gold);
     }
 }

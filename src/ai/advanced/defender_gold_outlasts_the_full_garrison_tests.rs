@@ -158,7 +158,7 @@ fn defender_gold_outlasts_the_full_garrison_is_opt_in() {
 /// the Gold buys the Hill; with the gene one defender's price stays, the
 /// Hill waits until the bank holds both, and the journal names the gene.
 #[test]
-fn a_full_garrison_keeps_one_defenders_gold_against_an_unfriendly_3x_watch() {
+fn a_full_garrison_keeps_one_defenders_gold_against_an_unfriendly_watch() {
     let Some((mut game, capital, hill)) = full_garrison() else {
         panic!("fixture: two majors, a capital and a buyable Hill");
     };
@@ -207,10 +207,10 @@ fn a_full_garrison_keeps_one_defenders_gold_against_an_unfriendly_3x_watch() {
     assert_eq!(tile_pick(&mut ai, &rich), Some(hill), "Gold above it buys");
 }
 
-/// A denouncing major counts; under three times our power, a neutral or
+/// A denouncing major counts; under twice our power, a neutral or
 /// friendly major, and one whose attitude the host does not give do not.
 #[test]
-fn only_a_3x_unfriendly_or_denouncing_watch_keeps_it() {
+fn only_a_2x_unfriendly_or_denouncing_watch_keeps_it() {
     let Some((game, _, _)) = full_garrison() else {
         panic!("fixture: two majors, a capital and a buyable Hill");
     };
@@ -219,8 +219,11 @@ fn only_a_3x_unfriendly_or_denouncing_watch_keeps_it() {
     assert!(reserve(&mut armed(), &denounced) > 0.0, "denouncing");
 
     let mut weaker = game.clone();
-    power(&mut weaker, 1, 290.0);
-    assert_eq!(reserve(&mut armed(), &weaker), 0.0, "2.9x");
+    power(&mut weaker, 1, 190.0);
+    assert_eq!(reserve(&mut armed(), &weaker), 0.0, "1.9x");
+    let mut band = game.clone();
+    power(&mut band, 1, 250.0);
+    assert!(reserve(&mut armed(), &band) > 0.0, "2.5x");
 
     for state in [Some("NEUTRAL"), Some("FRIENDLY"), None] {
         let mut calm = game.clone();

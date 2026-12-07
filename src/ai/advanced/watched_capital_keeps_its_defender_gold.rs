@@ -74,7 +74,7 @@ impl AdvancedAi {
         let (rival, ratio) = self.capital_watched_major_power(g, pid)?;
         let missing = capital_walls_before_the_surprise::CAPITAL_GARRISON
             .saturating_sub(Self::capital_garrison(g, pid, capital));
-        // `defender-gold-outlasts-the-full-garrison`: a 3x unfriendly watch
+        // `defender-gold-outlasts-the-full-garrison`: a 2x unfriendly watch
         // keeps one defender's price past a full garrison (`missing` 0). See
         // `advanced/defender_gold_outlasts_the_full_garrison.rs`.
         if missing == 0 && !self.defender_gold_outlasts_the_garrison(g, pid, rival, ratio) {
