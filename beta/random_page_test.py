@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories"]),
+     ["civ-victories", "civ-gap"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -194,6 +194,26 @@ class TheCharts(unittest.TestCase):
         shower = PAGE.index('document.querySelectorAll(".rnd-group[data-slot]")')
         for key, slot, *_ in GROUPS:
             self.assertLess(shower, PAGE.rindex(f'document.getElementById("{slot}")'))
+
+
+class TheEarlyGap(unittest.TestCase):
+    """The early gap, week by week (2026-12-07): drawn off Civ Analytics' game
+    rows, so each publish fills it, and empty the day a mark it reads leaves
+    the rows. Every field it reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The early gap, week by week"):PAGE.index("const gap = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["cities50", "rival_cities50", "science100", "invaded"])
+        for field in read + ["level", "diplo", "won", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_is_drawn_with_the_victories_and_follows_the_same_picks(self):
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("gap();", render)
+        self.assertIn('id="civ-gap-figures"', group("civs"))
 
 
 class TheEloLevels(unittest.TestCase):
