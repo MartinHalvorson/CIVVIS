@@ -5108,11 +5108,22 @@ function spinAvailable() {
   if (Number.isInteger(state?.view_player)) return false;
   return !state || mapWrapsX();
 }
+// On civvis.ai a first visit's world is on screen before the engine that will
+// play it has arrived (beta/shim.js, "baked"), and it turned while it waited:
+// a world in motion with nothing playing it, which read as a game that had
+// started and stalled (operator 2026-12-06: "lets not spin the world while the
+// simulation is loaded. keep still, then spin"). The page that drew the world
+// says its engine is loading and says when it has answered
+// (`CIVVIS_ENGINE_LOADING`); the world holds still in between and turns from
+// then. A page that draws no world ahead of its engine never says so.
+function engineLoading() {
+  return window.CIVVIS_ENGINE_LOADING === true;
+}
 // Whether it is turning this instant. Anything that is deliberately pointing
 // the camera somewhere — a flight, a zoom, a followed unit, a hand on the
 // world — has the wheel, and the spin picks up again when that lets go.
 function spinRunning() {
-  return WORLD_SPIN && SPEC && !!state && spinAvailable() &&
+  return WORLD_SPIN && SPEC && !!state && spinAvailable() && !engineLoading() &&
     !dragState && !touchGesture && !cameraFlight && !cameraZoom &&
     !cameraFollowManual;
 }
