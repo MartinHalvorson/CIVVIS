@@ -7303,6 +7303,13 @@ pub struct AdvancedAi {
     /// rather than handing each its own tile. See
     /// `advanced/duel_capital_calls_the_garrisons.rs`. Off by default.
     duel_capital_calls_the_garrisons: bool,
+    /// `duel-capital-ring-holds-the-one-blow`: in a native two-player
+    /// Domination and Score game at war, a healthy soldier within two of our
+    /// threatened original capital keeps holding the walls where one blow at
+    /// the top of the roll removes it, rather than being released to the heal
+    /// rotation by `walls-release-the-one-blow`. See
+    /// `advanced/duel_capital_ring_holds_the_one_blow.rs`. Off by default.
+    duel_capital_ring_holds_the_one_blow: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12540,6 +12547,10 @@ mod diplo_statue_harbor;
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
 mod duel_capital_calls_the_garrisons_tests;
+/// `duel-capital-ring-holds-the-one-blow`: see the module.
+mod duel_capital_ring_holds_the_one_blow;
+#[cfg(test)]
+mod duel_capital_ring_holds_the_one_blow_tests;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -14280,6 +14291,7 @@ impl AdvancedAi {
             culture_and_religion_race_the_congress: false,
             claimed_granary_keeps_the_queue: false,
             duel_capital_calls_the_garrisons: false,
+            duel_capital_ring_holds_the_one_blow: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,

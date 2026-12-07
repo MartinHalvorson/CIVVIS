@@ -51,8 +51,10 @@ impl AdvancedAi {
         }
         // `walls-release-the-one-blow`: a ring defender one blow removes is
         // released to the rotation; see `walls_one_blow_units`.
+        // `duel-capital-ring-holds-the-one-blow`: not beside our threatened
+        // original capital in a duel at war; see that module.
         if self.walls_release_the_one_blow && self.walls_one_blow.contains(&uid) {
-            return false;
+            return self.duel_ring_holds_the_one_blow(g, pid, uid);
         }
         g.player_city_ids(pid).into_iter().any(|cid| {
             let at = g.cities[&cid].pos;
@@ -116,7 +118,7 @@ impl AdvancedAi {
 
     /// Whether a hostile land soldier at war with us stands within
     /// [`WALL_THREAT_REACH`] of `at`.
-    fn walls_threatened(g: &Game, pid: usize, at: Pos) -> bool {
+    pub(super) fn walls_threatened(g: &Game, pid: usize, at: Pos) -> bool {
         g.wdisk(at, WALL_THREAT_REACH).into_iter().any(|tile| {
             g.unit_ids_at(tile).iter().any(|id| {
                 g.units.get(id).is_some_and(|enemy| {

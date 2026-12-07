@@ -3128,6 +3128,8 @@ impl AdvancedAi {
             // `defenders-hold-the-walls`: so does a threatened city's healthy
             // defender. See `advanced/defenders_hold_the_walls.rs`.
             if !wounded && self.holds_the_walls(g, pid, uid) {
+                // `duel-capital-ring-holds-the-one-blow`: journal only.
+                self.note_duel_ring_hold(g, pid, uid, here);
                 continue;
             }
             // A healthy explorer is not a garrison either. The same summed
