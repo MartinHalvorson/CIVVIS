@@ -410,9 +410,14 @@ to 2s before the sim starts"):
   `web/index.html`), one definition the loader reads too. Three first
   visits of each to `/three-fronts` over HTTP/2, alternating (the page
   handed over off the line in both): the world drawn at 1.85 to 1.87 s
-  where it was 2.23 to 2.36 s. `verify.py` holds the address to the
-  loader's (another is a second download) and checks on a simulator page,
-  in a browser, that the script was asked for from the head, once.
+  where it was 2.23 to 2.36 s. The loader's tag takes the head's answer by
+  way of the browser's cache, the script being sent to be kept (a server
+  that forbids keeping it is asked twice): one request in each of fifteen
+  live first visits, three of them made as the page now makes it, with the
+  script still arriving when the tag was written (the world at 1.82 to
+  1.84 s). `verify.py` holds the address to the loader's (another is a
+  second download) and checks on a simulator page, in a browser, that the
+  script was asked for from the head.
 - **The browser keeps the compiled engine.** It does so only for a module
   compiled from the network's own response. `worker.js` counts the
   download's bytes on a second reading of that response (`clone()`); from

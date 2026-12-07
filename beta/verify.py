@@ -1811,18 +1811,24 @@ def main(argv: list[str] | None = None) -> int:
             if not recorded_problem:
                 print("    its world was drawn from the bank, and is the world the engine then made")
             # The script that page runs before its first frame was asked for
-            # from the page's head (`ahead_problem`), and once.
+            # from the page's head first (`ahead_problem`). Whether the
+            # loader's tag then takes that answer is the browser's cache's
+            # doing and cannot be read here: this server lets a browser keep
+            # nothing (`end_headers`), so the tag asks again, where the site
+            # sends the script to be kept for a year and it is one request
+            # (fifteen live first visits, 2026-12-06, three of them with the
+            # script still arriving when the tag was written).
             if not recorded_problem and 'meta[name="civvis-script-ahead"]' in page:
                 asked = dev.evaluate(
                     "performance.getEntriesByType('resource')"
                     ".filter((entry) => /\\/app_debugger\\.js/.test(entry.name))"
                     ".map((entry) => entry.initiatorType)") or []
-                if asked != ["link"]:
+                if asked[:1] != ["link"]:
                     recorded_problem = (
                         f"the {baked_mode} page asked for the script its first frame waits on "
-                        f"{'at the end of the page' if asked == ['script'] else f'as {asked}'}, not once from its head")
+                        f"{'only at the end of the page' if asked[:1] == ['script'] else f'as {asked}'}, not from its head")
                 else:
-                    print("    the script its first frame waits on was asked for from the page's head, once")
+                    print("    the script its first frame waits on was asked for from the page's head")
         # And the page that is watched and not played, as the first visit
         # was: its world is baked as its first civilization sees it and its
         # first turns are recorded so, the shim having told the engine whose

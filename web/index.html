@@ -33,7 +33,9 @@
     // sheets, which app.js had just asked for. Three first visits to
     // /three-fronts through a 3 Mbit/s line (2026-12-06): asked for at
     // 1.46 s and in at 2.4 s, with the world's own file in since 1.7 s and
-    // the world drawn at 2.6 to 2.7 s.
+    // the world drawn at 2.6 to 2.7 s. The loader's tag takes this answer
+    // from the browser's cache, which the published script is sent to be
+    // kept in; a server that forbids keeping it is asked a second time.
     const query = new URLSearchParams(location.search);
     window.CIVVIS_DEBUGGER_AHEAD = Boolean(
       (window.CIVVIS_PAGE_MODE && window.CIVVIS_PAGE_MODE !== "watch") ||
