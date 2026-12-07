@@ -5557,6 +5557,12 @@ pub const GENES: &[Gene] = &[
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
     // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
     Gene { tag: "diplo-wonder-takes-skyscrapers", field: "diplo_wonder_takes_skyscrapers", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_skyscrapers, disable: AdvancedAi::disable_diplo_wonder_takes_skyscrapers },
+    // `diplo-wonder-takes-the-chops`: the Diplomatic Victory point wonder leg
+    // of `chop-feeds-the-long-build` alone: a Builder clears a forest or
+    // rainforest, or harvests a resource, into the Statue of Liberty,
+    // Mahabodhi or Potala with the Diplomatic victory on. See
+    // `advanced/chop_feeds_the_long_build.rs`.
+    Gene { tag: "diplo-wonder-takes-the-chops", field: "diplo_wonder_takes_the_chops", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_the_chops, disable: AdvancedAi::disable_diplo_wonder_takes_the_chops },
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
     // rival is at war with us or fields at least our power. See
