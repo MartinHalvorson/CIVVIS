@@ -3128,8 +3128,6 @@ impl AdvancedAi {
             // `defenders-hold-the-walls`: so does a threatened city's healthy
             // defender. See `advanced/defenders_hold_the_walls.rs`.
             if !wounded && self.holds_the_walls(g, pid, uid) {
-                // `duel-capital-ring-holds-the-one-blow`: journal only.
-                self.note_duel_ring_hold(g, pid, uid, here);
                 continue;
             }
             // A healthy explorer is not a garrison either. The same summed
@@ -3176,6 +3174,12 @@ impl AdvancedAi {
                 continue;
             }
             if !(wounded || exposed) {
+                continue;
+            }
+            // `duel-capital-ring-holds-the-one-blow`: nor, in a duel at war,
+            // a healthy soldier beside our original capital. See
+            // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+            if !wounded && self.duel_ring_holds(g, pid, uid, here) {
                 continue;
             }
             // `wounded-ship-sails-on`: neutral water heals a ship nothing, so

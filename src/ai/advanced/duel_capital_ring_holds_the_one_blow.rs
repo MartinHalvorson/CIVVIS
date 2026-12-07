@@ -1,21 +1,22 @@
-//! `duel-capital-ring-holds-the-one-blow`: in a duel at war, a healthy
-//! soldier beside our threatened original capital keeps holding its walls
-//! even where one blow at the top of the roll would remove it.
+//! `duel-capital-ring-holds-the-one-blow`: in a duel at war, the heal
+//! rotation leaves a healthy soldier beside our original capital on its post,
+//! even where the danger field reads one blow there as removing it.
 //!
-//! `defenders-hold-the-walls` keeps a healthy soldier within two of a
-//! threatened city of ours on its post: the heal rotation leaves it there and
-//! the danger at its stand dooms none of its blows.
-//! `walls-release-the-one-blow` releases from that hold any such soldier
-//! whose own tile one visible blow at the top of its roll removes, so the
-//! rotation walks it out "to heal" at full health. In a six-player game that
-//! saves the unit for the next city. In a two-player game whose rules leave
-//! only Domination and Score, the rival needs one city, our original capital,
-//! and the turn it falls is the turn we lose. Against a Deity army every tile
-//! around the capital reads one-blow lethal, so the release empties the whole
-//! ring at once. A soldier that dies on the ring still takes a blow that would
-//! have landed on the city and keeps an enemy off a tile it could take the
-//! city from. Most duel wars end in peace after about nine turns (34 of 65 on
-//! 2026-12-05/06), so each turn the capital holds is worth more than the unit.
+//! The battle planner's rotation (`rotate_wounded`) walks a unit out "to
+//! heal" when it is wounded (under `ROTATE_HP`) or exposed: the danger field
+//! at its stand meets its health. The field charges every enemy blow that can
+//! reach a tile to every unit at once, so against a Deity army every tile
+//! around our capital reads lethal, even with the nearest enemy soldier seven
+//! tiles off. The planner already keeps a healthy siege member, a healthy
+//! explorer and a healthy defender of a city with an enemy soldier within two
+//! (`defenders-hold-the-walls`) on their posts for that reason. In a
+//! two-player game whose rules leave only Domination and Score, the rival needs
+//! one city, our original capital, and the turn it falls is the turn we lose.
+//! A soldier walked off its ring to a quiet tile is no defence there. A
+//! soldier that holds takes a blow that would have landed on the city, keeps
+//! an enemy off a tile it could take the city from, and shoots back. Most duel
+//! wars end in peace after about nine turns (34 of 65 on 2026-12-05/06), so
+//! each turn the capital holds is worth more than the unit.
 //!
 //! **Why (live T11/T12 Lv 8 Deity duels, 2026-12-05..07).**
 //! - Deity duels went 3 for 84; 53 of the losses were the rival's Conquest.
@@ -31,34 +32,36 @@
 //!   Chaturmukha, four tiles out; t142 did the same to a Knight. Soldiers
 //!   within two of the capital went 5, 3, 2, 1 while the army stayed at 15
 //!   to 17, and the capital fell at t146.
-//! - `civvis-t12-20261207T022808Z` (Mapuche), with
-//!   `duel-capital-calls-the-garrisons` on: Warriors at 100 hp rotated out
-//!   at danger 100. The Anvil read "0 on the ring, crossbowman in the city"
-//!   on the turn Wak Kab'nal fell (t100).
+//! - `civvis-t12-20261206T100951Z` t168: with the nearest enemy soldier seven
+//!   tiles from Aachen, seven full-health soldiers within two of it (Field
+//!   Cannons, an Artillery, Pike and Shot, a Cuirassier) rotated out "to heal"
+//!   at danger 100, one of them eleven tiles away.
+//! - `civvis-t11-20261207T022218Z` (Immortal, our power 812 against 810 at
+//!   t150): full-health Crouching Tigers rotated out at t153-154 with two or
+//!   three soldiers left within two of the capital, which fell at t154.
 //!
 //! **What the gene does.** With the gene on, in a native duel
 //! (`DangerField::native_duel_city_trade`) at war with a major, while we hold
-//! our original capital and a hostile land soldier stands within
-//! `WALL_THREAT_REACH` of it: a soldier `walls-release-the-one-blow` listed,
-//! standing within `WALL_DEFENDER_REACH` of that capital, still holds the
-//! walls (`holds_the_walls`). It still needs the health and class that
-//! `defenders-hold-the-walls` asks of any defender, so a wounded soldier
-//! (under `ROTATE_HP`) still rotates out.
+//! our original capital: the rotation does not walk out a land soldier of
+//! ours that is exposed but not wounded and stands within
+//! `WALL_DEFENDER_REACH` of that capital. It is left to the steps after the
+//! rotation (the Anvil's posts, the ladder), as a defender holding the walls
+//! is. The wounded still rotate, and nothing else about its strikes changes.
 //!
 //! Off, nothing changes. Grep the journal for
 //! `duel-capital-ring-holds-the-one-blow:`.
 
-use super::battle_planner::DangerField;
+use super::battle_planner::{DangerField, ROTATE_HP};
 use super::defenders_hold_the_walls::WALL_DEFENDER_REACH;
 use super::*;
 
 impl AdvancedAi {
-    /// Whether `uid` holds our original capital's walls in a duel at war,
-    /// although one blow removes it there: the gene is on, the game is a
-    /// native duel, we are at war with a major, `uid` stands within
-    /// [`WALL_DEFENDER_REACH`] of our original capital, and a hostile land
-    /// soldier threatens that capital. False otherwise.
-    pub(super) fn duel_ring_holds_the_one_blow(&self, g: &Game, pid: usize, uid: u32) -> bool {
+    /// Whether the heal rotation leaves `uid` on our original capital's ring:
+    /// the gene is on, the game is a native duel, we are at war with a major,
+    /// and `uid` is a healthy (at or over [`ROTATE_HP`]) land soldier of ours
+    /// standing within [`WALL_DEFENDER_REACH`] of our original capital, which
+    /// we hold. `danger` is the field's reading at its stand, for the journal.
+    pub(super) fn duel_ring_holds(&self, g: &Game, pid: usize, uid: u32, danger: f64) -> bool {
         if !self.duel_capital_ring_holds_the_one_blow
             || !DangerField::native_duel_city_trade(g, pid)
         {
@@ -67,7 +70,13 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&uid) else {
             return false;
         };
-        if unit.owner != pid {
+        let spec = &g.rules.units[unit.kind];
+        if unit.owner != pid
+            || unit.hp < ROTATE_HP
+            || spec.class != "military"
+            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            || g.is_embarked(unit)
+        {
             return false;
         }
         let at_war = g.players.iter().any(|other| {
@@ -78,34 +87,21 @@ impl AdvancedAi {
                 && !other.is_free_city
                 && g.is_at_war(pid, other.id)
         });
-        at_war
-            && g.player_city_ids(pid).into_iter().any(|cid| {
-                let city = &g.cities[&cid];
-                city.is_capital
-                    && city.original_owner == pid
-                    && g.wdist(city.pos, unit.pos) <= WALL_DEFENDER_REACH
-                    && Self::walls_threatened(g, pid, city.pos)
-            })
-    }
-
-    /// The journal line for a soldier the heal rotation leaves on our
-    /// original capital's ring because of this gene: listed by
-    /// `walls-release-the-one-blow` and held all the same. Nothing for any
-    /// other soldier or with the gene off.
-    pub(super) fn note_duel_ring_hold(&self, g: &Game, pid: usize, uid: u32, danger: f64) {
-        if !(self.walls_release_the_one_blow
-            && self.walls_one_blow.contains(&uid)
-            && self.duel_ring_holds_the_one_blow(g, pid, uid))
-        {
-            return;
-        }
-        let Some(unit) = g.units.get(&uid) else {
-            return;
+        let Some(capital) = g.player_city_ids(pid).into_iter().find(|cid| {
+            let city = &g.cities[cid];
+            city.is_capital && city.original_owner == pid
+        }) else {
+            return false;
         };
+        let out = g.wdist(g.cities[&capital].pos, unit.pos);
+        if !at_war || out > WALL_DEFENDER_REACH {
+            return false;
+        }
         crate::think!(self.journal(), Military, Decision,
             "Battle plan: the {} at {:?} holds our original capital's ring", unit.kind, unit.pos;
-            "duel-capital-ring-holds-the-one-blow: {} hp, danger {danger:.0} at its stand; in a two-player game the capital's fall ends the game, so walls-release-the-one-blow does not walk it out",
-            unit.hp;
+            "duel-capital-ring-holds-the-one-blow: {} hp, {out} tile(s) from {}, danger {danger:.0} at its stand; in a two-player game the capital's fall ends the game, so the rotation does not walk it out",
+            unit.hp, g.cities[&capital].name;
             unit.pos);
+        true
     }
 }
