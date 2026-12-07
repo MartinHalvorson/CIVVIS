@@ -525,7 +525,6 @@
   .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
   .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
   .fair-elo-table td.is-value small { margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; }
-  .fair-elo-table td.is-stand { color: var(--muted); }
   .fair-elo-table td.is-none, .fair-elo-table tr.is-mods td { color: var(--faint); font-weight: 400; }
   .fair-elo-table td.is-none { text-align: right; }
   .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
@@ -815,7 +814,14 @@
          merged results. fill out as completely as possible"): its head is
          this page's, the title and at the right the page with the ratings
          over time; under it the block every copy shares. The section stays
-         hidden on a page that was not given a record. -->
+         hidden on a page that was not given a record. Home's copy ranks by
+         the verification games alone (`data-elo-verified` round it;
+         operator, 2026-12-07: "civvis elo rankings on home/ should be based
+         only on the verification games played against firaxis. not on self
+         play", and "lets make lv 4 prince firaxis ai baseline at 1000.
+         everything else works off of that"): the Civilization VI columns,
+         each fitted from those games with Lv 4 Prince at 1000, and no
+         self-play. -->
     <section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>
       <header class="res-side-head">
         <div class="res-side-name">
@@ -851,7 +857,7 @@
           </div>
         </div>
       </div>
-      <div class="res-section">
+      <div class="res-section" data-elo-verified>
         <!-- elo-table: begin
              ELO Rankings, the same on Home, Tournaments and ELO Rankings:
              the rules in this page's style and the script after the
@@ -1192,12 +1198,24 @@
   // measures it, an agent's in self-play and a level's or a person's in
   // Civilization VI. The record is ELO Rankings' own (`beta/elo_page.py`),
   // written into the page's `elo-data` slot when the site is published.
+  //
+  // A page that wraps the block in `data-elo-verified` (Home) ranks by the
+  // verification games alone (operator 2026-12-07: "civvis elo rankings on
+  // home/ should be based only on the verification games played against
+  // firaxis. not on self play", and "lets make lv 4 prince firaxis ai
+  // baseline at 1000. everything else works off of that"): the Civilization
+  // VI columns only, each from the record's `verified`, where the strategies
+  // and the levels are fitted together from those games with Lv 4 Prince
+  // held at 1000, no simulator figure read; no self-play columns and no
+  // people, whose hot seat games are not games against the Firaxis AI.
   // Every figure arrives through textContent.
   (() => {
     let data = null;
     try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
     const table = document.querySelector(".elo-table");
     if (!table || !data || typeof data !== "object") return;
+    const VERIFIED = !!table.closest("[data-elo-verified]");
+    const proven = data.verified && typeof data.verified === "object" ? data.verified : {};
     const el = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -1240,7 +1258,7 @@
     const controlView = (key) => setups[key] || APART[key] || FOUR_PLAYER[STANDS[key]] || null;
     const controlStandsIn = (key) => !setups[key] && !!FOUR_PLAYER[STANDS[key]];
     const rowsOf = (view) => (view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : []);
-    const benchmarkOf = (key) => (controlView(key) && controlView(key).firaxis) || null;
+    const benchmarkOf = (key) => (VERIFIED ? proven[key] : controlView(key) && controlView(key).firaxis) || null;
     // The strategies the benchmark rated in Civilization VI: each from the
     // games its victory lane played there (`elo_page.seats`).
     const seatsOf = (key) => (benchmarkOf(key) && Array.isArray(benchmarkOf(key).agents) ? benchmarkOf(key).agents : []).filter((a) => a && a.now);
@@ -1267,7 +1285,7 @@
     const level = (n, name) => entry("level:" + n, { kind: "level", level: n, name: "Lv " + n + " " + name, tilt: "Classic Firaxis AI", cheating: n - FAIR });
     const agent = (a) => entry("agent:" + a.id, { kind: "agent", name: a.name, tilt: a.tilt, cheating: 0 });
     for (const [n, name] of LEVELS) level(n, name);
-    for (const [key] of SELF) {
+    for (const [key] of VERIFIED ? [] : SELF) {
       const view = selfView(key);
       if (!view) continue;
       for (const r of rowsOf(view)) {
@@ -1278,6 +1296,18 @@
       }
     }
     for (const [key] of CONTROL) {
+      // From the games alone: each player's figure stands in the record as
+      // it is, Prince's the baseline.
+      if (VERIFIED) {
+        const fitted = proven[key];
+        for (const l of fitted && Array.isArray(fitted.levels) ? fitted.levels : []) {
+          if (l) level(l.level, l.name).at.control[key] = { ...reading(l), baseline: !!l.baseline };
+        }
+        for (const a of fitted && Array.isArray(fitted.agents) ? fitted.agents : []) {
+          if (a) agent(a).at.control[key] = { ...reading(a), levels: Array.isArray(a.levels) ? a.levels : [] };
+        }
+        continue;
+      }
       const view = controlView(key);
       if (!view) continue;
       const levels = view.firaxis && Array.isArray(view.firaxis.levels) ? view.firaxis.levels : [];
@@ -1296,9 +1326,9 @@
     const MODS = { kind: "mods", name: "Mods", tilt: "None rated yet", cheating: null, at: { control: {}, self: {} } };
     const head = table.querySelector("thead"), body = table.querySelector("tbody");
     // The two parts of the columns, in the order they stand.
-    const SIDES = ["control", "self"];
+    const SIDES = VERIFIED ? ["control"] : ["control", "self"];
     const columnsOf = { control: CONTROL, self: SELF };
-    const sideHead = { control: "Civilization VI · computer control", self: "CIVVIS self-play" };
+    const sideHead = { control: VERIFIED ? "Civilization VI · verification games" : "Civilization VI · computer control", self: "CIVVIS self-play" };
     const sideName = { control: "Civilization VI", self: "CIVVIS self-play" };
     // A line down the table where a game's columns begin, and a stronger one
     // where a part does.
@@ -1311,7 +1341,17 @@
       if (!x) return "";
       const interval = x.margin ? "; 95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) : "";
       const fourPlayer = controlStandsIn(column[0]) ? " (read against the four-player fit)" : "";
-      const what = x.stand
+      const record = (levels) => (levels.length ? " (" + levels.map(([n, games, wins]) => "Lv " + n + ": " + wins + " of " + games).join(", ") + ")" : "");
+      const what = VERIFIED
+        ? (x.baseline
+          ? "the baseline, held at 1000: every figure in this column is measured from it. Our seat won " + x.wins + " of " + x.games
+            + " verification games against " + metOf(column[0]) + " of it"
+          : r.kind === "level"
+          ? "our seat won " + x.wins + " of " + x.games + " verification games against " + metOf(column[0]) + " of it"
+          : "won " + x.wins + " of " + x.games + " verification games, each against " + metOf(column[0]) + " of the classic Firaxis AI"
+            + record(x.levels))
+          + ", rated from these games alone"
+        : x.stand
         ? "the simulator’s stand-in for it, our agent with the level’s handicap (" + x.stand + "), rated at these tables"
         : r.kind === "level"
         ? "our seat won " + x.wins + " of " + x.games + " benchmark games against " + metOf(column[0]) + " of it" + fourPlayer + readAt(column[0])
@@ -1319,7 +1359,7 @@
         ? "won " + x.wins + " of " + x.games + (x.games === 1 ? " game" : " games") + " against the Civ AI Agents in Civilization VI"
         : side === "control"
         ? "won " + x.wins + " of " + x.games + " benchmark games, each against " + metOf(column[0]) + " of the classic Firaxis AI"
-          + (x.levels.length ? " (" + x.levels.map(([n, games, wins]) => "Lv " + n + ": " + wins + " of " + games).join(", ") + ")" : "")
+          + record(x.levels)
           + ", rated against the levels’ figures in this column" + fourPlayer
         : "won " + x.wins + " of " + x.games + " rated tables";
       return sideName[side] + ", " + column[2] + ", " + column[1] + ": " + what + interval;
@@ -1331,7 +1371,8 @@
     // no figure anywhere, the highest first. At a tie an agent stands above
     // a level, and a level above a person.
     const rank = { agent: 0, level: 1, person: 2 };
-    const OPEN = "both:" + SELF[0][0];
+    // From the games alone, the page opens on Civilization VI's Diplo off.
+    const OPEN = VERIFIED ? "control:" + CONTROL[0][0] : "both:" + SELF[0][0];
     const figure = (r, sort) => {
       const [side, key] = sort.split(":");
       const of = (where) => (r.at[where][key] ? r.at[where][key].elo : null);
@@ -1351,7 +1392,9 @@
     // alone; then the game each column was played at; then the columns, each
     // a button that sorts the table by it.
     const titleOf = (side, column) => column[2] + ", " + column[1] + ": " + (side === "control"
-      ? (CONTROL_SAYS[column[0]] ? CONTROL_SAYS[column[0]] + ", " : "") + "measured in Civilization VI under computer control (the benchmark) and in hot seat games"
+      ? (CONTROL_SAYS[column[0]] ? CONTROL_SAYS[column[0]] + ", " : "") + (VERIFIED
+        ? "the verification games in Civilization VI alone, Lv 4 Prince the baseline at 1000"
+        : "measured in Civilization VI under computer control (the benchmark) and in hot seat games")
       : column[0].startsWith("pangaea4") ? "CIVVIS self-play at the four-player tables the ratings began with"
       : "CIVVIS self-play" + (/^continents6_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone"
         : CONTROL_SAYS[column[0]] ? ", " + CONTROL_SAYS[column[0]] : ""))
@@ -1447,7 +1490,31 @@
     const seated = [...new Set(CONTROL.flatMap(([key]) => seatsOf(key).map((a) => a.name)))];
     const met = CONTROL.flatMap(([key]) => (controlView(key) && Array.isArray(controlView(key).people) ? controlView(key).people : []))
       .reduce((n, p) => n + (p.games || 0), 0);
-    table.querySelector("[data-elo-note]").textContent =
+    // From the games alone: the games each column counted, and how they are read.
+    const counted = CONTROL.filter(([key]) => proven[key]);
+    const waits = counted.filter(([key]) => !(Array.isArray(proven[key].levels) && proven[key].levels.length));
+    const fromGames = () => (counted.length
+      ? "Civilization VI alone: the verification games of the last " + proven[counted[0][0]].days + " days"
+        + (newest ? " through " + day(newest) : "") + ", each game in the column of its own category, " + boards.map((game) => {
+          const heads = counted.filter(([, , at]) => at === game).map(([key, head]) => count(proven[key].games) + " " + head);
+          return heads.length ? game + " " + listed(heads) : null;
+        }).filter(Boolean).join("; ") + "."
+      : "No verification games of late.")
+      + " No self-play figure is read. In each column the CIVVIS AI strategies, each from the games its victory lane played, and the"
+      + " classic Firaxis AI's levels, five of it at a six-player table and one in a duel, are rated together from those games alone,"
+      + " with Lv 4 Prince held at 1000: the baseline every other figure is measured from."
+      + (waits.length ? " " + listed(waits.map(([, head, game]) => game + " " + head)) + (waits.length === 1 ? " has" : " have")
+        + " had no game against Lv 4 Prince in that time, so nothing there can be measured from it yet." : "")
+      + " The Scale of Cheating counts the steps of the bonuses Civilization VI hands its own AI over Prince; the CIVVIS AI plays with none."
+      + " ± is the 95% margin of error.";
+    if (VERIFIED) {
+      table.querySelector(".elo-sub").textContent = "CIVVIS AI strategies and the classic Firaxis AI on one Elo scale, from the verification "
+        + "games in Civilization VI alone: Lv 4 Prince is the baseline at 1000, and every other figure is measured from it. Any column sorts. "
+        + "Scale of Cheating: the bonuses Civilization VI hands its own AI, 0 at Prince to 4 at Deity.";
+      for (const chip of table.querySelectorAll(".elo-kind.is-person")) chip.hidden = true;
+      table.querySelector("table").setAttribute("aria-label", "ELO of every player, from the verification games in Civilization VI alone");
+    }
+    table.querySelector("[data-elo-note]").textContent = VERIFIED ? fromGames() :
       (fitted.length ? "CIVVIS self-play, simulator tables of 250 turns, Online, at each setup: " + fitted.join(", ") + "." : "")
       + (waiting.length ? " Not yet rated: " + waiting.join(", ") + "." : "")
       + " A victory alone that nobody reaches by the turn limit is settled on score."
@@ -1481,15 +1548,17 @@
   // noncheating 6P continents no diplo elo standings in one table on the
   // middle. a third noncheating new table with 6P continents no diplo no
   // religion"). In each, the players the operator named ("Firaxis Prince,
-  // our noncheating strategies, and any noncheating mods"), each by the
-  // figure that measures it, as the one table opens: a CIVVIS AI strategy by
-  // its self-play fit at the setup (`setups`; until a setup's fit is
-  // published, by its Civilization VI figure there, if it has one),
-  // Civilization VI's own AI at Lv 4 Prince by the benchmark's games in that
-  // category, or, with none in the window, by the simulator's stand-in for
-  // it, the scale's anchor. People are not AI and stand in the one table
-  // alone; the mods' row holds their place, none rated yet. Every figure
-  // arrives through textContent.
+  // our noncheating strategies, and any noncheating mods"), each from the
+  // verification games alone, as the one table under it (2026-12-07:
+  // "civvis elo rankings on home/ should be based only on the verification
+  // games played against firaxis. not on self play"): the record's
+  // `verified`, where the CIVVIS AI strategies and the levels are rated
+  // together from their games in Civilization VI, Lv 4 Prince held at 1000
+  // ("lets make lv 4 prince firaxis ai baseline at 1000. everything else
+  // works off of that"). A setup with no game against Prince of late has
+  // nothing measured from it and waits, its rows dashes. People are not AI;
+  // the mods' row holds their place, none rated yet. Every figure arrives
+  // through textContent.
   (() => {
     let data = null;
     try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
@@ -1504,46 +1573,32 @@
     const count = (n) => Number(n).toLocaleString("en-US");
     const figure = (x) => (x.bound === "upper" ? "≤" : "") + Math.round(x.elo) + (x.bound === "lower" ? "+" : "");
     const interval = (x) => (x.margin ? "; 95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) : "");
-    const setups = data.setups && typeof data.setups === "object" ? data.setups : {};
-    const apart = data.control && typeof data.control === "object" ? data.control : {};
+    const proven = data.verified && typeof data.verified === "object" ? data.verified : {};
     const SAYS = { continents6: "6P Continents Online", continents6_no_diplo: "6P Continents Online, Diplo off",
       continents6_no_diplo_religion: "6P Continents Online, Diplo + Religion off" };
-    // Lv 4 Prince: Civilization VI hands its own AI no bonus there.
+    // Lv 4 Prince: Civilization VI hands its own AI no bonus there, and it is the baseline.
     const PRINCE = 4;
     let drawn = 0;
     for (const card of block.querySelectorAll("[data-fair]")) {
       const key = card.dataset.fair;
-      const view = setups[key] || null;
-      const civ6 = (view && view.firaxis) || (apart[key] && apart[key].firaxis) || null;
+      const fitted = proven[key] || null;
       const says = SAYS[key] || key;
       const rows = [];
-      const strategies = view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : [];
-      for (const r of strategies) {
-        if (r.kind === "agent") rows.push({ kind: "agent", name: r.name, tilt: r.tilt, x: r,
-          said: "CIVVIS self-play, " + says + ": won " + count(r.wins) + " of " + count(r.games) + " rated tables" + interval(r) });
+      for (const a of fitted && Array.isArray(fitted.agents) ? fitted.agents : []) {
+        if (a) rows.push({ kind: "agent", name: a.name, tilt: a.tilt, x: a,
+          said: "Civilization VI, " + says + ": won " + count(a.wins) + " of " + count(a.games)
+            + " verification games against the classic Firaxis AI" + interval(a) });
       }
-      if (!strategies.length && civ6 && Array.isArray(civ6.agents)) {
-        for (const a of civ6.agents) {
-          if (a && a.now) rows.push({ kind: "agent", name: a.name, tilt: a.tilt, x: a.now,
-            said: "Civilization VI, " + says + ": won " + count(a.now.wins) + " of " + count(a.now.games)
-              + " benchmark games against the classic Firaxis AI" + interval(a.now) });
-        }
-      }
-      const levels = civ6 && Array.isArray(civ6.levels) ? civ6.levels : [];
-      const measured = levels.find((l) => l && l.level === PRINCE && l.now);
-      const stand = view && Array.isArray(view.simulator) ? view.simulator.find((l) => l && l.level === PRINCE) : null;
-      rows.push(measured
-        ? { kind: "level", name: "Lv 4 Prince", tilt: "Classic Firaxis AI", x: measured.now,
-            said: "Civilization VI, " + says + ": our seat won " + count(measured.now.wins) + " of " + count(measured.now.games)
-              + " benchmark games against five of it in the last " + civ6.days + " days" + interval(measured.now) }
-        : stand
-        ? { kind: "level", name: "Lv 4 Prince", tilt: "Classic Firaxis AI", x: { elo: stand.elo, margin: stand.margin, bound: "" }, stand: true,
-            said: "No Lv 4 Prince benchmark games in " + says + (civ6 ? " in the last " + civ6.days + " days" : "")
-              + ": the simulator’s stand-in for it, the scale’s anchor, rated at these tables" }
-        : { kind: "level", name: "Lv 4 Prince", tilt: "Classic Firaxis AI", x: null,
-            said: "No Lv 4 Prince benchmark games in " + says + " yet" });
+      const prince = fitted && Array.isArray(fitted.levels) ? fitted.levels.find((l) => l && l.level === PRINCE) : null;
+      rows.push(prince
+        ? { kind: "level", name: "Lv 4 Prince", tilt: "Firaxis AI · baseline", x: prince,
+            said: "Civilization VI, " + says + ": the baseline, held at 1000, every figure here measured from it. Our seat won "
+              + count(prince.wins) + " of " + count(prince.games) + " verification games against five of it in the last " + fitted.days + " days" }
+        : { kind: "level", name: "Lv 4 Prince", tilt: "Firaxis AI · baseline", x: null,
+            said: fitted ? "No game against Lv 4 Prince in " + says + " in the last " + fitted.days + " days: nothing here can be measured from it yet"
+              : "No verification games in " + says + " of late" });
       // A setup nobody is rated at yet keeps its card: its rows wait as dashes.
-      const any = rows.some((r) => r.x);
+      const any = !!prince;
       rows.sort((a, b) => (!a.x - !b.x) || ((b.x ? b.x.elo : 0) - (a.x ? a.x.elo : 0)) || (a.kind === "agent" ? -1 : 1));
       rows.push({ kind: "mods", name: "Mods", tilt: "None rated yet", x: null,
         said: "Mods of Civilization VI’s AI that play with no bonus: none is rated yet" });
@@ -1555,23 +1610,20 @@
         row.title = r.name + " · Scale of Cheating 0\n" + r.said;
         row.append(make("td", "is-n", r.x ? String(++place) : ""));
         const name = make("td", "is-ident", r.name);
-        if (r.tilt) name.append(make("small", "", r.stand ? r.tilt + " · stand-in" : r.tilt));
+        if (r.tilt) name.append(make("small", "", r.tilt));
         row.append(name);
-        const value = make("td", r.x ? (r.stand ? "is-value is-stand" : "is-value") : "is-none", r.x ? figure(r.x) : "–");
+        const value = make("td", r.x ? "is-value" : "is-none", r.x ? figure(r.x) : "–");
         if (r.x && r.x.margin) value.append(make("small", "", "±" + Math.round(r.x.margin)));
         row.append(value);
         body.append(row);
       }
-      const tables = view && view.strategies && view.strategies.tables;
-      card.querySelector("[data-fair-count]").textContent = tables ? count(tables) + " self-play tables"
-        : any && civ6 && civ6.games ? count(civ6.games) + " Civ VI games" : "not yet rated";
+      card.querySelector("[data-fair-count]").textContent = any ? count(fitted.games) + " Civ VI games" : "not yet rated";
       if (any) drawn++;
     }
     if (!drawn) return;
     block.querySelector("[data-fair-sub]").textContent = "Civilization VI’s own AI at Lv 4 Prince, where the game hands it no bonus, "
-      + "the CIVVIS AI strategies, and the mods of its AI that play with none. A CIVVIS AI by its self-play fit at that setup, "
-      + "Prince by the benchmark’s games in Civilization VI or, with none of late, the simulator’s stand-in for it. "
-      + "± is the 95% margin of error.";
+      + "the CIVVIS AI strategies, and the mods of its AI that play with none, from the verification games in Civilization VI alone: "
+      + "Lv 4 Prince is the baseline at 1000, and every other figure is measured from it. ± is the 95% margin of error.";
     block.hidden = false;
   })();
   </script>
