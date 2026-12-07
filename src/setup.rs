@@ -798,11 +798,11 @@ impl MapScript {
             // Land Only's ground, less the seam between the two lobes and the
             // border across the waist of each.
             Self::MirrorTennisBall => 74,
-            // Four continents a little under a tenth of the globe each, and
+            // Four continents of about a twentieth of the globe each, and
             // the ten islands between them. Laid out rather than aimed for:
             // `mapgen::mirror_world::continents` sets the sizes, and this is
             // what they come to on the world the type is offered at.
-            Self::MirrorContinents => 36,
+            Self::MirrorContinents => 30,
             // Four faces of ground and six borders between them, a third of
             // which are sea channels three tiles across.
             Self::Tetrahedron => 86,

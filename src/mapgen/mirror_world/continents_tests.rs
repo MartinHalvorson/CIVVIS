@@ -150,12 +150,12 @@ fn the_half_turns_carry_the_globe_and_its_layout_onto_itself() {
                 size(&layout.big),
             );
             assert!(small >= 7, "frequency {frequency}: an island of {small}");
-            // The proportions a coastline cannot draw its way out of: at a
-            // four-player world's size and above, a large island is at least
-            // half as big again as a small one and a continent at least half
-            // as big again as a large island. (They are about three times and
-            // three and a half.) On a coarser globe an island is a few tiles
-            // across whatever the world's size, and only the order holds.
+            // The proportions. At a four-player world's size and above a
+            // large island is nearly three small ones and a continent about
+            // two and a half large islands; half as big again is asked of
+            // both, which leaves the coastlines their room. On a coarser
+            // globe an island is a few tiles across whatever the world's
+            // size, and only the order is asked.
             if frequency >= 16 {
                 assert!(
                     2 * big >= 3 * small,

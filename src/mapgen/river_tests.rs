@@ -125,13 +125,13 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 42] = [
         1013,
         GLOBE,
         MapScript::MirrorContinents,
-        0xb8c7_a20d_34d2_ea43,
+        0x3e93_0b1a_85eb_8978,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorContinents,
-        0xe2ea_cffe_8d55_4b7c,
+        0x547d_2200_cb54_cb00,
     ),
     // The Tetrahedron is its own solid whatever shape it is asked with. Its
     // lattice is trig of its own (`sphere::flat_rhombus_point`), and so is

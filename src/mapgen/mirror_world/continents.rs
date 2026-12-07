@@ -43,20 +43,23 @@ use super::*;
 
 /// How far a continent reaches from its middle, as an angle, before its
 /// coastline is drawn. The continents' middles are 109 degrees apart; this is
-/// a little under 30.
-const MAINLAND_REACH: f64 = 0.52;
+/// 26. It is kept small on purpose: a continent that had room for every city
+/// a civilization wants would leave the islands unsettled, and in play on a
+/// continent a third larger the islands were settled late and the small ones
+/// not at all.
+const MAINLAND_REACH: f64 = 0.45;
 
 /// How much of that reach the coastline may add or take away.
 const MAINLAND_SWELL: f64 = 0.22;
 
 /// How far a small island reaches from its middle: this angle, or this many
 /// tiles where the globe is coarse enough for that to be more.
-const SMALL_REACH: f64 = 0.15;
+const SMALL_REACH: f64 = 0.17;
 const SMALL_REACH_TILES: f64 = 2.0;
 /// And never more than this, however coarse: past it an island would close
 /// the sea between itself and its neighbours.
 const SMALL_REACH_MOST: f64 = 0.22;
-const SMALL_SWELL: f64 = 0.2;
+const SMALL_SWELL: f64 = 0.16;
 
 /// The ground a small island has whatever its coastline does: its middle and
 /// the ring round it.
