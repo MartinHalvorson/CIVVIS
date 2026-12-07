@@ -700,6 +700,18 @@ impl AdvancedAi {
                     *counter,
                     &rival_culture_pressures,
                 )
+                // `diplomacy-lane-outlasts-the-denial`: a Diplomacy lane
+                // leading the points is not turned to a Science counter or
+                // a Conquest counter its army lacks the edge to declare.
+                // False with the gene off. See
+                // `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+                && !self.diplomacy_lane_outlasts_the_denial_for(
+                    g,
+                    pid,
+                    active_victory_target,
+                    *rival,
+                    *counter,
+                )
         }) {
             // `denial-outranks-expansion`: the same answer the branch below
             // gives, reached before the lane can say "keep expanding". A
