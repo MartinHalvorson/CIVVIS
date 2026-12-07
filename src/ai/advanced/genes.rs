@@ -6073,6 +6073,13 @@ pub const GENES: &[Gene] = &[
     // a median 6 turns before launching. The hold ends at the first landed
     // project. Opt-in; see `advanced/disrupt_from_the_first_landing.rs`.
     Gene { tag: "disrupt-from-the-first-landing", field: "disrupt_from_the_first_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_disrupt_from_the_first_landing, disable: AdvancedAi::disable_disrupt_from_the_first_landing },
+    // Live T11/T12 Deity 12-05..07, turns 10-60: with the capital unwalled and
+    // two of ours at it (the defender-Gold reserve lapsed), a 3x major's
+    // soldier within eight tiles declared within 15 turns in 18 of 43
+    // rival-turns when unfriendly or denouncing, 0 of 9 otherwise; two early
+    // eliminations bought a Trader there. One defender's Gold stays. Opt-in;
+    // see `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+    Gene { tag: "defender-gold-outlasts-the-full-garrison", field: "defender_gold_outlasts_the_full_garrison", kind: Kind::OptIn, enable: AdvancedAi::enable_defender_gold_outlasts_the_full_garrison, disable: AdvancedAi::disable_defender_gold_outlasts_the_full_garrison },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

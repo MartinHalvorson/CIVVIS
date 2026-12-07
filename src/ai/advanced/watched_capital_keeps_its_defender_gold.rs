@@ -56,7 +56,9 @@ impl AdvancedAi {
             .max(self.native_capital_crossbow_reserve(g, pid))
     }
 
-    /// (rival, ratio, missing soldiers, reserve) while the reserve holds.
+    /// (rival, ratio, missing soldiers, reserve) while the reserve holds;
+    /// missing 0 when `defender-gold-outlasts-the-full-garrison` holds one
+    /// defender's price past a full garrison.
     fn watched_capital_reserve_detail(
         &self,
         g: &Game,
@@ -72,7 +74,10 @@ impl AdvancedAi {
         let (rival, ratio) = self.capital_watched_major_power(g, pid)?;
         let missing = capital_walls_before_the_surprise::CAPITAL_GARRISON
             .saturating_sub(Self::capital_garrison(g, pid, capital));
-        if missing == 0 {
+        // `defender-gold-outlasts-the-full-garrison`: a 3x unfriendly watch
+        // keeps one defender's price past a full garrison (`missing` 0). See
+        // `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+        if missing == 0 && !self.defender_gold_outlasts_the_garrison(g, pid, rival, ratio) {
             return None;
         }
         // A soldier of ours on the City Center takes the purchase slot, and
@@ -92,7 +97,7 @@ impl AdvancedAi {
             })
             .filter(|price| price.is_finite() && *price > 0.0)
             .min_by(f64::total_cmp)?;
-        Some((rival, ratio, missing, cheapest * missing as f64))
+        Some((rival, ratio, missing, cheapest * missing.max(1) as f64))
     }
 
     /// Journal the reserve once a purchase phase. No-op with the gene off or
@@ -112,6 +117,10 @@ impl AdvancedAi {
         else {
             return;
         };
+        if missing == 0 {
+            self.note_full_garrison_reserve(g, pid, rival, ratio, reserve);
+            return;
+        }
         think!(self.journal(), Economy, Detail,
             "The treasury keeps the capital's defender Gold";
             "watched-capital-keeps-its-defender-gold: {} fields {ratio:.1}x our power near the \

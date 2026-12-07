@@ -444,6 +444,9 @@ impl AdvancedAi {
         /// Opt-in gene `disrupt-from-the-first-landing`; see
         /// `advanced/disrupt_from_the_first_landing.rs`.
         disrupt_from_the_first_landing => enable_disrupt_from_the_first_landing, disable_disrupt_from_the_first_landing;
+        /// Opt-in gene `defender-gold-outlasts-the-full-garrison`; see
+        /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+        defender_gold_outlasts_the_full_garrison => enable_defender_gold_outlasts_the_full_garrison, disable_defender_gold_outlasts_the_full_garrison;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
