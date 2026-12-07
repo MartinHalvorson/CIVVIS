@@ -136,7 +136,8 @@ fn the_published_science_clock_expects_growth_and_the_planner_does_not() {
     let (planner_finish, shown_finish) = (planner.finish_turn.unwrap(), shown.finish_turn.unwrap());
     assert!(shown_finish < planner_finish);
     assert!(
-        shown_finish > 100.0 + g.science_victory_points_needed(0) * YieldGrowth::EXPECTED.flight,
+        shown_finish
+            > 100.0 + g.science_victory_points_needed(0) * YieldGrowth::EXPECTED.flight_unlaunched,
         "no amount of growth skips the flight"
     );
     assert_eq!(shown.bottleneck, planner.bottleneck);
@@ -155,7 +156,60 @@ fn a_published_flight_counts_the_lasers_still_to_come() {
     );
     assert_eq!(
         published(&g, VictoryTarget::Science).finish_turn,
-        Some(180.0 + 5.0 * YieldGrowth::EXPECTED.flight)
+        Some(180.0 + 5.0 * YieldGrowth::EXPECTED.flight_in_progress)
+    );
+}
+
+#[test]
+fn a_long_science_clock_bends_toward_the_pivot_and_a_short_one_does_not() {
+    let g = world();
+    // Online's pivot is 75 turns.
+    assert_eq!(bent_turns(&g, 40.0, 0.5), 40.0);
+    assert_eq!(bent_turns(&g, 75.0, 0.5), 75.0);
+    assert!((bent_turns(&g, 300.0, 0.5) - 150.0).abs() < 1e-9);
+    assert_eq!(bent_turns(&g, 300.0, 1.0), 300.0, "no bend is no change");
+    assert!(
+        bent_turns(&g, 301.0, 0.5) > bent_turns(&g, 300.0, 0.5),
+        "order is kept"
+    );
+}
+
+#[test]
+fn the_flat_planner_and_the_audit_grid_carry_no_calibration() {
+    for growth in [YieldGrowth::FLAT, YieldGrowth::uniform(1.5)] {
+        assert_eq!(growth.flight_unlaunched, 1.0);
+        assert_eq!(growth.flight_in_progress, 1.0);
+        assert_eq!(growth.science_bend, 1.0);
+        assert_eq!(growth.domination_scale, 1.0);
+        assert_eq!(growth.religious_scale, 1.0);
+        assert_eq!(growth.diplomacy_power, None);
+    }
+}
+
+#[test]
+fn a_published_diplomatic_clock_reads_the_points_on_the_square_of_the_turn() {
+    let mut g = world();
+    g.turn = 150;
+    g.players[0].dvp = 0;
+    assert_eq!(
+        published(&g, VictoryTarget::Diplomacy).finish_turn,
+        None,
+        "no points, no clock"
+    );
+    g.players[0].dvp = 10;
+    // Half the points by turn 150 is all of them by 150 × √2.
+    let shown = published(&g, VictoryTarget::Diplomacy);
+    assert!((shown.finish_turn.unwrap() - 150.0 * 2f64.sqrt()).abs() < 1e-9);
+    assert!(shown.committed);
+    assert_eq!(
+        forecast(&g, VictoryTarget::Diplomacy).finish_turn,
+        None,
+        "the planner still waits for an observed pace"
+    );
+    g.players[0].dvp = 20;
+    assert_eq!(
+        published(&g, VictoryTarget::Diplomacy).finish_turn,
+        Some(150.0)
     );
 }
 
@@ -317,7 +371,7 @@ fn favor_without_earned_points_does_not_predict_a_diplomatic_win() {
         dvp: 10,
     };
     g.players[0].dvp = 18;
-    let estimate = AdvancedAi::forecast_diplomacy(&g, 0, Some(&before));
+    let estimate = AdvancedAi::forecast_diplomacy(&g, 0, Some(&before), YieldGrowth::FLAT);
     assert!(estimate.finish_turn.unwrap() > f64::from(g.turn));
     assert!(estimate.committed);
 }

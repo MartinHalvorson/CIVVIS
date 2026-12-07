@@ -497,6 +497,38 @@
      chart at the top of home/ too, above the benchmarks"): the one table,
      the same as Tournaments' and ELO Rankings' (`.elo-table`, below). */
   .home-elo { margin: 0 0 26px; }
+  /* The non-cheating AI, three short rankings over the one table
+     (operator, 2026-12-06: "one home/ above the larger elo table, lets add
+     smaller list. first: 6P continents elo rankings of noncheating AI, then
+     noncheating 6P continents no diplo elo standings in one table on the
+     middle. a third noncheating new table with 6P continents no diplo no
+     religion. this top section is the noncheating section so it can include
+     Firaxis Prince, our noncheating strategies, and any noncheating mods"):
+     side by side, left to right in that order, one under another on a
+     narrow screen. A row is tinted as in the one table below it. */
+  .fair-elo { display: grid; gap: 8px; min-width: 0; }
+  .fair-elo[hidden] { display: none; }
+  .fair-elo-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 4px 2px 0; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.3; }
+  .fair-elo-title small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .fair-elo-sub { margin: 0 2px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+  .fair-elo-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+  @media (max-width: 859px) { .fair-elo-trio { grid-template-columns: minmax(0, 1fr); } }
+  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+  .fair-elo-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; line-height: 1.3; }
+  .fair-elo-head small { color: var(--faint); font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .fair-elo-table td { height: 27px; padding: 0 6px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); white-space: nowrap; }
+  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
+  .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
+  .fair-elo-table td.is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
+  .fair-elo-table td.is-ident { max-width: 0; width: 100%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
+  .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
+  .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
+  .fair-elo-table td.is-value small { margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; }
+  .fair-elo-table td.is-stand { color: var(--muted); }
+  .fair-elo-table td.is-none, .fair-elo-table tr.is-mods td { color: var(--faint); font-weight: 400; }
+  .fair-elo-table td.is-none { text-align: right; }
+  .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
   /* elo-table: begin
      ELO Rankings, one table (operator 2026-11-28: "merge the home elo
      ranking and the elo chart together into the same elo ranking table and
@@ -791,6 +823,34 @@
         </div>
         <p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>
       </header>
+      <!-- The non-cheating AI, three short rankings over the one table
+           (operator, 2026-12-06: "one home/ above the larger elo table,
+           lets add smaller list ... this top section is the noncheating
+           section so it can include Firaxis Prince, our noncheating
+           strategies, and any noncheating mods"): 6P Continents, then with
+           the Diplomatic victory off in the middle, then with the
+           Religious victory off as well. Every player in them stands at 0
+           on the Scale of Cheating. The script after the one table's draws
+           them from the same `elo-data` record; until it does they stay
+           hidden. -->
+      <div class="fair-elo" hidden>
+        <h3 class="fair-elo-title">Non-cheating AI <small>Scale of Cheating 0</small></h3>
+        <p class="fair-elo-sub" data-fair-sub>Civilization VI&#8217;s own AI at Lv 4 Prince, where the game hands it no bonus, the CIVVIS AI strategies, and the mods of its AI that play with none.</p>
+        <div class="fair-elo-trio">
+          <div class="res-section fair-elo-card" data-fair="continents6">
+            <h4 class="fair-elo-head" id="fair-elo-continents6">6P Continents <small data-fair-count></small></h4>
+            <table class="fair-elo-table" aria-labelledby="fair-elo-continents6"><tbody></tbody></table>
+          </div>
+          <div class="res-section fair-elo-card" data-fair="continents6_no_diplo">
+            <h4 class="fair-elo-head" id="fair-elo-continents6_no_diplo">6P Continents, No Diplo <small data-fair-count></small></h4>
+            <table class="fair-elo-table" aria-labelledby="fair-elo-continents6_no_diplo"><tbody></tbody></table>
+          </div>
+          <div class="res-section fair-elo-card" data-fair="continents6_no_diplo_religion">
+            <h4 class="fair-elo-head" id="fair-elo-continents6_no_diplo_religion">6P Continents, No Diplo, No Religion <small data-fair-count></small></h4>
+            <table class="fair-elo-table" aria-labelledby="fair-elo-continents6_no_diplo_religion"><tbody></tbody></table>
+          </div>
+        </div>
+      </div>
       <div class="res-section">
         <!-- elo-table: begin
              ELO Rankings, the same on Home, Tournaments and ELO Rankings:
@@ -1117,9 +1177,12 @@
   // should update the respective cateorgy for our elo scoring and win
   // rates"): 6P Continents with the Diplomatic victory off, with it on, with
   // the Religious victory off as well, and the 2P Pangaea duel for
-  // Domination; a game rates the levels in its own column and no other. The
-  // last two have no setup of their own in self-play, and their record
-  // (`control`) names the fit our seat is read at (`fit`). Then CIVVIS self-play, a column a setup, each a fit of its own
+  // Domination; a game rates the levels in its own column and no other. A
+  // category with no setup of its own in self-play, the duel, and Diplo +
+  // Religion off until its fit is published (operator 2026-12-06: "a third
+  // noncheating new table with 6P continents no diplo no religion"), is in
+  // the record's `control`, which names the fit our seat is read at (`fit`).
+  // Then CIVVIS self-play, a column a setup, each a fit of its own
   // (`strategy_elo --setup`, the record's `setups`), and the four-player
   // Pangaea fits the ratings began with (the record itself and `off`). A
   // level's figure in self-play is the simulator's stand-in for it, our
@@ -1154,7 +1217,7 @@
     // religion on)"), with Home's two, the four-player fits, between them.
     const SIX = "6P Continents Online", FOUR = "4P Pangaea", TWO = "2P Pangaea";
     const SELF = [
-      ["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX],
+      ["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX], ["continents6_no_diplo_religion", "Diplo + Religion off", SIX],
       ["continents6_science", "Science", SIX], ["continents6_culture", "Culture", SIX], ["continents6_religion", "Religion", SIX],
       ["continents6_diplomacy", "Diplomacy", SIX], ["continents6_domination", "Domination", SIX], ["continents6_score", "Score", SIX],
       ["pangaea4_no_diplo", "Diplo off", FOUR], ["pangaea4", "Diplo on", FOUR],
@@ -1290,7 +1353,8 @@
     const titleOf = (side, column) => column[2] + ", " + column[1] + ": " + (side === "control"
       ? (CONTROL_SAYS[column[0]] ? CONTROL_SAYS[column[0]] + ", " : "") + "measured in Civilization VI under computer control (the benchmark) and in hot seat games"
       : column[0].startsWith("pangaea4") ? "CIVVIS self-play at the four-player tables the ratings began with"
-      : "CIVVIS self-play" + (/_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone" : ""))
+      : "CIVVIS self-play" + (/^continents6_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone"
+        : CONTROL_SAYS[column[0]] ? ", " + CONTROL_SAYS[column[0]] : ""))
       + ". Sort the table by this column";
     const top = el("tr"), groups = el("tr"), names = el("tr");
     for (const [cls, text, title] of [["is-n", "", ""], ["is-ident", "Player", ""],
@@ -1407,6 +1471,109 @@
     if (card) card.hidden = false;
   })();
   // elo-table: end
+  </script>
+  <script>
+  // The non-cheating AI (`.fair-elo`, Home's own): three short rankings over
+  // the one table, of every player at 0 on its Scale of Cheating. A card a
+  // setup, in the operator's order: 6P Continents, 6P Continents with the
+  // Diplomatic victory off, and with the Religious victory off as well
+  // (2026-12-06: "first: 6P continents elo rankings of noncheating AI, then
+  // noncheating 6P continents no diplo elo standings in one table on the
+  // middle. a third noncheating new table with 6P continents no diplo no
+  // religion"). In each, the players the operator named ("Firaxis Prince,
+  // our noncheating strategies, and any noncheating mods"), each by the
+  // figure that measures it, as the one table opens: a CIVVIS AI strategy by
+  // its self-play fit at the setup (`setups`; until a setup's fit is
+  // published, by its Civilization VI figure there, if it has one),
+  // Civilization VI's own AI at Lv 4 Prince by the benchmark's games in that
+  // category, or, with none in the window, by the simulator's stand-in for
+  // it, the scale's anchor. People are not AI and stand in the one table
+  // alone; the mods' row holds their place, none rated yet. Every figure
+  // arrives through textContent.
+  (() => {
+    let data = null;
+    try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
+    const block = document.querySelector(".fair-elo");
+    if (!block || !data || typeof data !== "object") return;
+    const make = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text != null) node.textContent = text;
+      return node;
+    };
+    const count = (n) => Number(n).toLocaleString("en-US");
+    const figure = (x) => (x.bound === "upper" ? "≤" : "") + Math.round(x.elo) + (x.bound === "lower" ? "+" : "");
+    const interval = (x) => (x.margin ? "; 95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) : "");
+    const setups = data.setups && typeof data.setups === "object" ? data.setups : {};
+    const apart = data.control && typeof data.control === "object" ? data.control : {};
+    const SAYS = { continents6: "6P Continents Online", continents6_no_diplo: "6P Continents Online, Diplo off",
+      continents6_no_diplo_religion: "6P Continents Online, Diplo + Religion off" };
+    // Lv 4 Prince: Civilization VI hands its own AI no bonus there.
+    const PRINCE = 4;
+    let drawn = 0;
+    for (const card of block.querySelectorAll("[data-fair]")) {
+      const key = card.dataset.fair;
+      const view = setups[key] || null;
+      const civ6 = (view && view.firaxis) || (apart[key] && apart[key].firaxis) || null;
+      const says = SAYS[key] || key;
+      const rows = [];
+      const strategies = view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : [];
+      for (const r of strategies) {
+        if (r.kind === "agent") rows.push({ kind: "agent", name: r.name, tilt: r.tilt, x: r,
+          said: "CIVVIS self-play, " + says + ": won " + count(r.wins) + " of " + count(r.games) + " rated tables" + interval(r) });
+      }
+      if (!strategies.length && civ6 && Array.isArray(civ6.agents)) {
+        for (const a of civ6.agents) {
+          if (a && a.now) rows.push({ kind: "agent", name: a.name, tilt: a.tilt, x: a.now,
+            said: "Civilization VI, " + says + ": won " + count(a.now.wins) + " of " + count(a.now.games)
+              + " benchmark games against the classic Firaxis AI" + interval(a.now) });
+        }
+      }
+      const levels = civ6 && Array.isArray(civ6.levels) ? civ6.levels : [];
+      const measured = levels.find((l) => l && l.level === PRINCE && l.now);
+      const stand = view && Array.isArray(view.simulator) ? view.simulator.find((l) => l && l.level === PRINCE) : null;
+      rows.push(measured
+        ? { kind: "level", name: "Lv 4 Prince", tilt: "Classic Firaxis AI", x: measured.now,
+            said: "Civilization VI, " + says + ": our seat won " + count(measured.now.wins) + " of " + count(measured.now.games)
+              + " benchmark games against five of it in the last " + civ6.days + " days" + interval(measured.now) }
+        : stand
+        ? { kind: "level", name: "Lv 4 Prince", tilt: "Classic Firaxis AI", x: { elo: stand.elo, margin: stand.margin, bound: "" }, stand: true,
+            said: "No Lv 4 Prince benchmark games in " + says + (civ6 ? " in the last " + civ6.days + " days" : "")
+              + ": the simulator’s stand-in for it, the scale’s anchor, rated at these tables" }
+        : { kind: "level", name: "Lv 4 Prince", tilt: "Classic Firaxis AI", x: null,
+            said: "No Lv 4 Prince benchmark games in " + says + " yet" });
+      // A setup nobody is rated at yet keeps its card: its rows wait as dashes.
+      const any = rows.some((r) => r.x);
+      rows.sort((a, b) => (!a.x - !b.x) || ((b.x ? b.x.elo : 0) - (a.x ? a.x.elo : 0)) || (a.kind === "agent" ? -1 : 1));
+      rows.push({ kind: "mods", name: "Mods", tilt: "None rated yet", x: null,
+        said: "Mods of Civilization VI’s AI that play with no bonus: none is rated yet" });
+      const body = card.querySelector("tbody");
+      body.textContent = "";
+      let place = 0;
+      for (const r of rows) {
+        const row = make("tr", "is-" + r.kind);
+        row.title = r.name + " · Scale of Cheating 0\n" + r.said;
+        row.append(make("td", "is-n", r.x ? String(++place) : ""));
+        const name = make("td", "is-ident", r.name);
+        if (r.tilt) name.append(make("small", "", r.stand ? r.tilt + " · stand-in" : r.tilt));
+        row.append(name);
+        const value = make("td", r.x ? (r.stand ? "is-value is-stand" : "is-value") : "is-none", r.x ? figure(r.x) : "–");
+        if (r.x && r.x.margin) value.append(make("small", "", "±" + Math.round(r.x.margin)));
+        row.append(value);
+        body.append(row);
+      }
+      const tables = view && view.strategies && view.strategies.tables;
+      card.querySelector("[data-fair-count]").textContent = tables ? count(tables) + " self-play tables"
+        : any && civ6 && civ6.games ? count(civ6.games) + " Civ VI games" : "not yet rated";
+      if (any) drawn++;
+    }
+    if (!drawn) return;
+    block.querySelector("[data-fair-sub]").textContent = "Civilization VI’s own AI at Lv 4 Prince, where the game hands it no bonus, "
+      + "the CIVVIS AI strategies, and the mods of its AI that play with none. A CIVVIS AI by its self-play fit at that setup, "
+      + "Prince by the benchmark’s games in Civilization VI or, with none of late, the simulator’s stand-in for it. "
+      + "± is the 95% margin of error.";
+    block.hidden = false;
+  })();
   </script>
   <script>
   // The video tiles. A tile's video is its `data-video`, and the fastest

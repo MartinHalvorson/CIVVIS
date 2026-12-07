@@ -453,6 +453,7 @@ none, read none of these.
 |---|---|---|
 | `continents6` | 6, Continents | all six |
 | `continents6-no-diplo` | 6, Continents | all but Diplomatic |
+| `continents6-no-diplo-religion` | 6, Continents | all but Diplomatic and Religious |
 | `continents6-science` | 6, Continents | Science alone |
 | `continents6-culture` | 6, Continents | Culture alone |
 | `continents6-religion` | 6, Continents | Religious alone |
@@ -470,7 +471,11 @@ stock tables) is mostly a reading of score.
 
 The stock and diplo-off fits are four-player tables on the default map
 (Pangaea); `continents6` and `continents6-no-diplo` are the same two games at
-the benchmark's own size and map.
+the benchmark's own size and map. `continents6-no-diplo-religion` is the third kind of 6P
+Continents game the tournaments play (T11's "no diplo or religion"), and the
+third of Home's non-cheating tables (operator 2026-12-06: "a third
+noncheating new table with 6P continents no diplo no religion"); once its fit
+is published, the benchmark's games of that kind are read against it.
 
 ## What the Civilization VI mapping does and does not prove
 
