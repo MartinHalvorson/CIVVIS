@@ -51,7 +51,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 40] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 42] = [
     (1013, GLOBE, MapScript::Continents, 0x26b5_f44f_3d6a_e460),
     (1037, GLOBE, MapScript::Continents, 0xdb3f_9c1f_adca_1c76),
     (4242, GLOBE, MapScript::Continents, 0x8b06_a92d_812b_9e29),
@@ -118,6 +118,20 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 40] = [
         GLOBE,
         MapScript::MirrorTennisBall,
         0x0772_eb8f_88f1_640f,
+    ),
+    // Mirror Continents draws its coastlines with trig of its own as well:
+    // every swell of one is a sine across the globe.
+    (
+        1013,
+        GLOBE,
+        MapScript::MirrorContinents,
+        0x3e93_0b1a_85eb_8978,
+    ),
+    (
+        31337,
+        GLOBE,
+        MapScript::MirrorContinents,
+        0x547d_2200_cb54_cb00,
     ),
     // The Tetrahedron is its own solid whatever shape it is asked with. Its
     // lattice is trig of its own (`sphere::flat_rhombus_point`), and so is
@@ -213,6 +227,7 @@ fn rolls_a_world(script: MapScript) -> bool {
         | MapScript::DuelPangaea
         | MapScript::MirrorPlanet
         | MapScript::MirrorTennisBall
+        | MapScript::MirrorContinents
         | MapScript::Tetrahedron
         | MapScript::MobiusStrip => true,
         // Fixed geography: the ground comes from a stored plan, not from
@@ -251,7 +266,7 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 46] = [
+const EVERY_MAP_SCRIPT: [MapScript; 47] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -269,6 +284,7 @@ const EVERY_MAP_SCRIPT: [MapScript; 46] = [
     MapScript::DuelPangaea,
     MapScript::MirrorPlanet,
     MapScript::MirrorTennisBall,
+    MapScript::MirrorContinents,
     MapScript::Tetrahedron,
     MapScript::MobiusStrip,
     MapScript::Battlefield,

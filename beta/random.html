@@ -544,8 +544,9 @@
   .rnd-civs .civ-tip strong { display: block; color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; }
   /* The early gap, week by week: four small charts on one week axis, two
      across, one on a phone. CIVVIS is blue and the rival orange, the pair
-     the chronology's colour-blind check passed on this panel; a week of
-     fewer than ten games is faint. */
+     the chronology's colour-blind check passed on this panel, and the
+     Amenity shortfall green, its third hue; a week of fewer than ten games
+     is faint. */
   .rnd-civs .civ-gap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
   @media (max-width: 719px) { .rnd-civs .civ-gap-grid { grid-template-columns: minmax(0, 1fr); } }
   .rnd-civs .civ-gap-grid[hidden] { display: none; }
@@ -1082,7 +1083,12 @@
              five (the Religious lane), none with Diplomatic off under 40% of
              the leader's science at turn 100, 3% when invaded before turn 50
              against 14% never invaded. It follows the Games and Diplomatic
-             victory picks, not Days: every week on record. -->
+             victory picks, not Days: every week on record. The fifth chart
+             (2026-12-07) is why our cities are small: at Deity the rival's
+             city makes 2.5x our production and holds 1.5x our people, and a
+             census of 40 games' boards found half our cities housing-capped
+             and half short of Amenities at turn 100 (`housing_capped`,
+             `amenity_short` in the run summary's `economy_marks`). -->
         <section class="res-section" id="civ-gap" aria-labelledby="civ-gap-title">
           <h3 class="rank-title" id="civ-gap-title">The early gap, week by week</h3>
           <p class="rank-sub" id="civ-gap-sub">Each week&#8217;s games, by the Monday it began, from the first week of ten games. A figure over fewer than ten games is a faint dot off the line. Days does not apply.</p>
@@ -1093,6 +1099,7 @@
             <p class="rank-note">
               Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
+              A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100, recorded from December 7, 2026.
             </p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
           </details>
@@ -1875,8 +1882,8 @@
     // picked, every day, put in the week (Monday, UTC) each began. A mark a
     // game lacks is -1 in its row (`invaded` is -1 unread, 0 never), and a
     // week's figure counts only the games that hold it.
-    const [CITIES, RIVAL, SCIENCE, INVADED] = ["cities50", "rival_cities50", "science100", "invaded"].map(F);
-    const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926";
+    const [CITIES, RIVAL, SCIENCE, INVADED, CAPPED, SHORT] = ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"].map(F);
+    const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926", AMENITY_INK = "#199e70";
     const svg = (tag, attrs) => {
       const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
@@ -1907,6 +1914,8 @@
         const rival = read(rs, RIVAL, (v) => v >= 0);
         const science = read(rs, SCIENCE, (v) => v >= 0);
         const invaded = read(rs, INVADED, (v) => v >= 0);
+        const capped = read(rs, CAPPED, (v) => v >= 0);
+        const short = read(rs, SHORT, (v) => v >= 0);
         return {
           monday,
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
@@ -1917,6 +1926,8 @@
           science: science.length ? [median(science), science.length] : null,
           invaded: invaded.length ? [100 * invaded.filter((t) => t > 0 && t < 50).length / invaded.length, invaded.length] : null,
           won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
+          capped: capped.length ? [mean(capped), capped.length] : null,
+          short: short.length ? [mean(short), short.length] : null,
         };
       });
     };
@@ -2002,6 +2013,7 @@
       const scienceTop = ceiling(top("science"), 20, 60);
       const invadedTop = ceiling(top("invaded"), 10, 30);
       const wonTop = ceiling(top("won"), 10, 30);
+      const growthTop = ceiling(Math.max(top("capped"), top("short")), 20, 60);
       const half = (t, unit) => [0, Math.round(t / 2 / unit) * unit, t];
       const one = (v) => v.toFixed(1);
       const whole = (v) => Math.round(v) + "%";
@@ -2014,11 +2026,15 @@
           invadedTop, half(invadedTop, 5), whole, "%"),
         panel("CIVVIS won", weeks, [["Share of the games", CIVVIS_INK, "won"]],
           wonTop, half(wonTop, 5), whole, "%"),
+        // Recorded from 2026-12-07: an earlier week holds no reading.
+        panel("Our cities at turn 100 that cannot grow freely", weeks,
+          [["Housing-capped, the mean share", CIVVIS_INK, "capped"], ["Short of Amenities, the mean share", AMENITY_INK, "short"]],
+          growthTop, half(growthTop, 10), whole, "%"),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Cities at 50", "Rival at 50", "Science at 100", "Invaded before 50"]) {
+      for (const h of ["Week of", "Games", "Won", "Cities at 50", "Rival at 50", "Science at 100", "Invaded before 50", "Capped at 100", "Short at 100"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2029,7 +2045,8 @@
       const cell = (fig, show) => (fig ? show(fig[0]) : "–");
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
-        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.cities, one), cell(w.rival, one), cell(w.science, whole), cell(w.invaded, whole)]) {
+        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.cities, one), cell(w.rival, one), cell(w.science, whole), cell(w.invaded, whole),
+          cell(w.capped, whole), cell(w.short, whole)]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);

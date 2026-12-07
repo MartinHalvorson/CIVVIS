@@ -3423,9 +3423,32 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
         self.assertEqual(marks["50"], {
             "cities": 1, "population": 30, "science": 40.3, "production": 61.0,
             "districts": 0, "campuses": 0, "trade_routes": 1, "trade_capacity": 2,
+            "housing_capped": None, "amenity_short": None, "granaries": None, "aqueducts": 0,
             "rival_cities": 9, "rival_population": 50,
             "rival_science": 90.0, "rival_production": 300.0,
         })
+
+    def test_the_growth_counts_read_our_cities_the_way_the_host_slows_them(self):
+        """Housing-capped is the host's own growth multiplier under 1 (0.5 one
+        under the ceiling, 0.25 at it, 0 well over); Amenity-short is fewer
+        Amenities than needed; an Aqueduct is a finished Aqueduct or Bath."""
+        cities = [
+            {"housing_growth_mult": 1, "amenities": 2, "amenities_needed": 2,
+             "buildings": ["BUILDING_GRANARY"],
+             "districts": [{"type": "DISTRICT_AQUEDUCT", "complete": True}]},
+            {"housing_growth_mult": 0.5, "amenities": 1, "amenities_needed": 2,
+             "buildings": ["BUILDING_GRANARY"],
+             "districts": [{"type": "DISTRICT_BATH", "complete": True}]},
+            {"housing_growth_mult": 0.25, "amenities": 0, "amenities_needed": 1,
+             "buildings": [], "districts": [{"type": "DISTRICT_AQUEDUCT", "complete": False}]},
+            {"housing_growth_mult": 0, "amenities": 3, "amenities_needed": 2, "buildings": ["BUILDING_MONUMENT"]},
+            # A city the export could not read is not counted either way.
+            {"housing_growth_mult": True, "amenities": None, "amenities_needed": 2},
+        ]
+        mark = self._read(civ6_ladder.economy_marks, [self._board(100, cities=cities)])["100"]
+        self.assertEqual(
+            {key: mark[key] for key in ("cities", "housing_capped", "amenity_short", "granaries", "aqueducts")},
+            {"cities": 5, "housing_capped": 3, "amenity_short": 2, "granaries": 2, "aqueducts": 2})
 
     def test_only_finished_specialty_districts_count(self):
         cities = [{"districts": [

@@ -283,6 +283,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       best rival's.
     - `victory`, the victory the seat was set to aim for, a place in
       `TARGETS` counted from 1.
+    - `capped100` and `short100`, the whole percent of our cities at turn
+      100 whose growth the host slows for housing, and that have fewer
+      Amenities than they need (`housing_capped`, `amenity_short`, read from
+      2026-12-07 on: a game before that has neither).
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
@@ -306,11 +310,19 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         at50, at100 = boards.get("50") or {}, boards.get("100") or {}
         ours, best = _count(at100.get("science")), at100.get("rival_science")
         share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
+        cities100 = _count(at100.get("cities"))
+
+        def of_cities(field: str) -> int:
+            held = _count(at100.get(field))
+            return round(100 * held / cities100) if held >= 0 and cities100 > 0 else -1
+
         out[key] = {
             "cities50": _count(at50.get("cities")),
             "rival_cities50": _count(at50.get("rival_cities")),
             "science100": share,
             "victory": TARGETS.index(target) + 1 if target else 0,
+            "capped100": of_cities("housing_capped"),
+            "short100": of_cities("amenity_short"),
         }
     return out
 
@@ -958,7 +970,8 @@ def game_rows(
 
 #: The fields `progress` adds to a row after the cities and the faith, each
 #: with what it reads when no summary holds it.
-PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0)]
+PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
+            ("capped100", -1), ("short100", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 
 

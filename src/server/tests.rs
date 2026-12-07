@@ -401,8 +401,11 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         named += 1;
         let script = crate::setup::MapScript::from_id(map)
             .unwrap_or_else(|| panic!("a set world names a map the engine does not draw: {map}"));
+        // The menu's option for it, marked or not: the stock world's own map
+        // is the one the menu opens on.
         assert!(
-            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">"))
+                || EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\" selected>")),
             "a set world names a map the menu does not offer: {map}"
         );
         assert_eq!(
@@ -527,6 +530,7 @@ fn the_map_menu_lists_every_world_under_one_of_four_headings() {
         (MapScript::DuelPangaea, MapMenuGroup::Comp),
         (MapScript::MirrorPlanet, MapMenuGroup::Comp),
         (MapScript::MirrorTennisBall, MapMenuGroup::Comp),
+        (MapScript::MirrorContinents, MapMenuGroup::Comp),
         (MapScript::Tetrahedron, MapMenuGroup::Geometric),
     ] {
         assert_eq!(script.menu_group(), group, "{script:?}");
@@ -2649,7 +2653,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // The worlds those settings make: a Pangaea of four is a Tiny world, and
     // two seats are a Duel's, both laid flat. The AI Debugger (operator,
     // 2026-11-26: "lets use flat map on debugger") is the stock world laid
-    // flat: its four seats and its map, on a flat world's dimensions.
+    // flat: its seats and its map, on a flat world's dimensions.
     let stock = stock_opening_params(11);
     let debugged = new_game_params(&stock, &json!({"map_topology": "flat", "spectate": false}));
     assert_eq!(debugged.num_players, stock.num_players);
@@ -4934,6 +4938,7 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
         ("duel_pangaea", 2),
         ("mirror_planet", 4),
         ("mirror_tennis_ball", 4),
+        ("mirror_continents", 4),
     ] {
         let asked = new_game_params(
             &current(),
@@ -9651,19 +9656,21 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     assert!(EMBEDDED_INDEX.contains("flex: 0 0 auto; margin: 12px 0 10px; padding: 7px;"));
 }
 
-/// The first world a civvis.ai visitor ever waits on is the smallest
-/// stock one: four majors on the Tiny Tennis Ball globe, sized by the
-/// shipped table, with a hot equator and cold poles,
-/// spectated, at Online speed, one seat at a time. The browser build's
+/// The first world a civvis.ai visitor ever waits on is the stock one: six
+/// majors on a Small Continents planet, sized by the shipped table, with a
+/// hot equator and cold poles, spectated, at Online speed, one seat at a
+/// time (operator, 2026-12-06: "change civvis.ai default to 6p continents
+/// planet map"). The browser build's
 /// `wasm::opening_params` is this function with the page's seed, so the
 /// contract is tested here, where the suite actually runs.
 #[test]
-fn the_stock_opening_world_is_the_tiny_tennis_ball_exhibition() {
+fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     let params = stock_opening_params(7);
     let size = MapSize::for_players(params.num_players);
 
-    assert_eq!(params.num_players, 4);
-    assert_eq!(params.map_script, MapScript::TeninsBall);
+    assert_eq!(params.num_players, 6);
+    assert_eq!(size.id, "small");
+    assert_eq!(params.map_script, MapScript::Continents);
     assert_eq!(params.map_topology, MapTopology::Planet);
     assert_eq!(params.map_poles, MapPoles::Poles);
     assert!(params.map_poles.has_poles());

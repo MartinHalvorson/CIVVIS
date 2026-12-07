@@ -206,7 +206,7 @@ class TheEarlyGap(unittest.TestCase):
 
         script = PAGE[PAGE.index("// ---- The early gap, week by week"):PAGE.index("const gap = () =>")]
         read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
-        self.assertEqual(read, ["cities50", "rival_cities50", "science100", "invaded"])
+        self.assertEqual(read, ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"])
         for field in read + ["level", "diplo", "won", "day"]:
             self.assertIn(field, civs_page.FIELDS)
 
