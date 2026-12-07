@@ -233,6 +233,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `trader-braves-the-far-raid` | off (unmeasured) | Opt-in gene `trader-braves-the-far-raid`; see `advanced/trader_braves_the_far_raid.rs`. | 1 \| 1 |
 | `unbreachable-capital-yields-the-front` | off (unmeasured) | Opt-in gene `unbreachable-capital-yields-the-front`; see `advanced/unbreachable_capital_yields_the_front.rs`. | 1 \| 1 |
 | `unfriendly-soldiers-make-a-neighbour` | off (unmeasured) | Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see `advanced/unfriendly_soldiers_make_a_neighbour.rs`. | 1 \| 1 |
+| `walls-down-stack-keeps-the-melee` | off (unmeasured) | Opt-in gene `walls-down-stack-keeps-the-melee`; see `advanced/walls_down_stack_keeps_the_melee.rs`. | 1 \| 1 |
 | `war-front-walls-climb-the-tiers` | off (unmeasured) | Opt-in gene `war-front-walls-climb-the-tiers`; see `advanced/war_front_walls_climb.rs`. | 1 \| 1 |
 | `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
 

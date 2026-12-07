@@ -1115,6 +1115,9 @@ impl AdvancedAi {
         /// Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see
         /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
         unfriendly_soldiers_make_a_neighbour => enable_unfriendly_soldiers_make_a_neighbour, disable_unfriendly_soldiers_make_a_neighbour;
+        /// Opt-in gene `walls-down-stack-keeps-the-melee`; see
+        /// `advanced/walls_down_stack_keeps_the_melee.rs`.
+        walls_down_stack_keeps_the_melee => enable_walls_down_stack_keeps_the_melee, disable_walls_down_stack_keeps_the_melee;
     }
 
     toggles! {
