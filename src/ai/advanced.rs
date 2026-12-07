@@ -45,6 +45,11 @@ mod builders;
 mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
+/// `defender-gold-outlasts-the-full-garrison`: see
+/// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+mod defender_gold_outlasts_the_full_garrison;
+#[cfg(test)]
+mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
@@ -7321,6 +7326,11 @@ pub struct AdvancedAi {
     /// Rocketry hold ends at the racer's first landed project. See
     /// `advanced/disrupt_from_the_first_landing.rs`. Off by default.
     disrupt_from_the_first_landing: bool,
+    /// `defender-gold-outlasts-the-full-garrison`: a 2x unfriendly or
+    /// denouncing capital watch keeps one defender's Gold past a full
+    /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+    /// Off by default.
+    defender_gold_outlasts_the_full_garrison: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -14319,6 +14329,7 @@ impl AdvancedAi {
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
+            defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,

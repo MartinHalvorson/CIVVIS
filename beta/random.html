@@ -1104,6 +1104,34 @@
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
           </details>
         </section>
+        <!-- The Statue of Liberty, week by week (2026-12-07): the four
+             Diplomatic Victory points the near-misses lacked. Live Deity, six
+             players, Diplomatic victory on, 2026-11-16..12-07: the Science lane
+             won 72 of 260 (67 Diplomatic), the Religious lane 23 of 93 (10
+             Diplomatic). 27 of the 37 losses whose summary carries
+             `clock_margin` ended within four points of twenty; read board by
+             board, the Statue was never ours to build in 11, offered and never
+             started in 6, started and unfinished in 6, built in 4; the 4 of 10
+             Diplomatic wins that built it started it at t126-139. It reads the
+             rows' `statue_offered`, `statue_started`, `statue_built` and
+             `dvp_short` (`civ6_ladder.diplo_wonder_marks`, `clock_margin`),
+             recorded from 2026-12-07, for the Games pick's level and only games
+             with the Diplomatic victory on; the funnel is one blue stepped
+             light to dark (an ordinal ramp, validated on the panel). -->
+        <section class="res-section" id="civ-statue" aria-labelledby="civ-statue-title">
+          <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty, week by week</h3>
+          <p class="rank-sub" id="civ-statue-sub">Games with the Diplomatic victory on, by the week each began: how often the Statue of Liberty was ours to build, started and built, when, and how short our losses ended.</p>
+          <div class="civ-gap-grid" id="civ-statue-grid"></div>
+          <p class="civ-none" id="civ-statue-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading, recorded from December 7, 2026.
+              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A figure over fewer than ten games is a faint dot off the line; the Diplomatic victory pick and Days do not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-statue-figures"></div>
+          </details>
+        </section>
         <details class="fine">
         <summary>How it is counted</summary>
         <p class="rank-note">
@@ -2055,6 +2083,93 @@
       figures.replaceChildren(table);
     };
 
+    // ---- The Statue of Liberty, week by week: the games at the level
+    // picked with the Diplomatic victory on, put in the week each began. A
+    // turn is 0 for a game whose readings never saw it, -1 for no reading.
+    const [OFFERED, STARTED, BUILT, DVP_SHORT] = ["statue_offered", "statue_started", "statue_built", "dvp_short"].map(F);
+    // The funnel is one blue, light to dark: ours to build, started, built.
+    const [OFFER_INK, START_INK, BUILT_INK] = ["#b6d5f8", "#6aabf1", "#2370cd"];
+    const statue = () => {
+      const grid = document.getElementById("civ-statue-grid");
+      const none = document.getElementById("civ-statue-none");
+      const figures = document.getElementById("civ-statue-figures");
+      const lv = Number(pick.games);
+      const rows = pick.games === "self" || !GAMES || OFFERED < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[DIPLO] === 1 && r[OFFERED] >= 0);
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const share = (rs, at) => [100 * rs.filter((r) => r[at] > 0).length / rs.length, rs.length];
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
+          offered: share(rs, OFFERED),
+          started: share(rs, STARTED),
+          built: share(rs, BUILT),
+          startedAt: middle(rs.map((r) => r[STARTED]).filter((v) => v > 0)),
+          builtAt: middle(rs.map((r) => r[BUILT]).filter((v) => v > 0)),
+          short: middle(rs.filter((r) => !r[WON] && r[DVP_SHORT] >= 0).map((r) => r[DVP_SHORT])),
+        };
+      });
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game with the Diplomatic victory on holds this reading yet: it is recorded from December 7, 2026.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const top = (key) => Math.max(0, ...weeks.filter((w) => w[key]).map((w) => w[key][0]));
+      const turnTop = ceiling(Math.max(top("startedAt"), top("builtAt")), 50, 200);
+      const shortTop = ceiling(top("short"), 2, 8);
+      const whole = (v) => Math.round(v) + "%";
+      grid.replaceChildren(
+        panel("The Statue of Liberty by the game’s end", weeks,
+          [["Ours to build", OFFER_INK, "offered"], ["Started", START_INK, "started"], ["Built", BUILT_INK, "built"]],
+          100, [0, 50, 100], whole, "%"),
+        panel("The turn it was started, and built", weeks,
+          [["Started, the median", START_INK, "startedAt"], ["Built, the median", BUILT_INK, "builtAt"]],
+          turnTop, [0, turnTop / 2, turnTop], (v) => "Turn " + Math.round(v)),
+        panel("Our losses: Diplomatic points short of twenty", weeks, [["The median", CIVVIS_INK, "short"]],
+          shortTop, [0, shortTop / 2, shortTop], (v) => v.toFixed(1) + " points"),
+      );
+      // The figures, newest week first.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Games", "Won", "Ours to build", "Started", "Built", "Started on", "Built on", "Points short"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const cell = (fig, show) => (fig ? show(fig[0]) : "–");
+      const turn = (v) => "t" + Math.round(v);
+      for (const w of [...weeks].reverse()) {
+        const tr = el("tr");
+        for (const text of [w.label, fmt(w.games), whole(w.won[0]), whole(w.offered[0]), whole(w.started[0]), whole(w.built[0]),
+          cell(w.startedAt, turn), cell(w.builtAt, turn), cell(w.short, (v) => v.toFixed(1))]) {
+          tr.append(el("td", "", text));
+        }
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
     const render = () => {
       for (const [id, key] of BOXES) {
@@ -2075,6 +2190,7 @@
       list(document.getElementById("civ-victories"), c.beliefs ? targeted(c.victory) : [],
         c.beliefs ? "No game here has the victory it aimed for on record." : "A self-play seat records no victory it aimed for.");
       gap();
+      statue();
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");

@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap"]),
+     ["civ-victories", "civ-gap", "civ-statue"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -214,6 +214,29 @@ class TheEarlyGap(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("gap();", render)
         self.assertIn('id="civ-gap-figures"', group("civs"))
+
+
+class TheStatue(unittest.TestCase):
+    """The Statue of Liberty, week by week (2026-12-07): drawn off Civ
+    Analytics' game rows, so each publish fills it, only for games played
+    with the Diplomatic victory on. Every field it reads is one `civs_page`
+    writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The Statue of Liberty, week by week"):PAGE.index("const statue = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["statue_offered", "statue_started", "statue_built", "dvp_short"])
+        for field in read + ["level", "diplo", "won", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_only_diplomatic_games_and_is_drawn_with_the_gap(self):
+        script = PAGE[PAGE.index("const statue = () =>"):PAGE.index("const BOXES = [")]
+        self.assertIn("r[DIPLO] === 1", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("statue();", render)
+        self.assertIn('id="civ-statue-figures"', group("civs"))
 
 
 class TheEloLevels(unittest.TestCase):
