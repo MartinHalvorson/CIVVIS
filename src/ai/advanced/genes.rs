@@ -7452,7 +7452,7 @@ pub const GENES: &[Gene] = &[
     // 4.5%. It makes the deterrent's neighbour. Opt-in; see
     // `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
     Gene { tag: "unfriendly-soldiers-make-a-neighbour", field: "unfriendly_soldiers_make_a_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_unfriendly_soldiers_make_a_neighbour, disable: AdvancedAi::disable_unfriendly_soldiers_make_a_neighbour },
-    // Live T11/T12 since 12-05: 6 of 521 stacked-soldiers-step-apart steps
+    // Live T11/T12 since 12-05: 5 of 521 stacked-soldiers-step-apart steps
     // moved a melee soldier off our walls-down centre with an enemy within
     // three tiles and kept a Shooter at least five weaker in melee (the
     // city's defence without walls); Buda, a capital, fell the next turn.

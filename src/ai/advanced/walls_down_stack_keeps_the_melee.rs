@@ -21,19 +21,18 @@
 //! native duel capital's own keeper already chose.
 //!
 //! **Why (live T11/T12 games since 2026-12-05).** Of 521
-//! `stacked-soldiers-step-apart` steps, 6 stepped a melee soldier off a
+//! `stacked-soldiers-step-apart` steps, 5 stepped a melee soldier off a
 //! walls-down centre of ours with an enemy within three tiles and kept a
-//! Shooter worth at least five less in melee. One was the capital
+//! Shooter whose melee lent the city at least five less. One was the capital
 //! `civvis-t12-20261207T085410Z` Buda at t73: Buda bought a Heavy Chariot,
 //! the Anvil read "the heavy_chariot holds the unwalled city and stays
 //! inside | anvil-garrisons-its-melee: melee 28 inside against the archer's
 //! 15; no walls stand", and this cleanup then moved the Chariot to (46, 27)
 //! at frame 0 while the Archer kept the centre; the Archer still had two
 //! moves and fired from it in frame 1. Buda (170 of 200 damage at t73) fell
-//! at t74. The other five: Xi'an t56, t58 and t60 (`064351Z`, a Deity duel;
-//! Heavy Chariot for an Archer each time; Xi'an fell at t60), Constantinople
-//! t106 (`035951Z`, Pikeman for a Crossbowman) and Râ-Kedet t143 (`013226Z`,
-//! Musketman for a Field Cannon).
+//! at t74. The other four: Xi'an t56, t58 and t60 (`064351Z`, a Deity duel;
+//! Heavy Chariot for an Archer each time; Xi'an fell at t60) and
+//! Constantinople t106 (`035951Z`, Pikeman for a Crossbowman).
 //!
 //! Stateless. Grep the journal for `walls-down-stack-keeps-the-melee:`.
 
@@ -92,7 +91,7 @@ impl AdvancedAi {
             plain(g.units[&keeper].kind.as_str()), plain(g.units[&shooter].kind.as_str());
             "walls-down-stack-keeps-the-melee: no walls stand and {enemies} enemy soldier(s) are \
              within {STEP_OUT_THREAT_TILES} tiles; melee {:.0} inside against the {}'s {:.0} (a \
-             gain of {GARRISON_GAIN:.0} or more is the bar); 6 of 521 live step-apart steps kept \
+             gain of {GARRISON_GAIN:.0} or more is the bar); 5 of 521 live step-apart steps kept \
              the Shooter here, Buda fell the next turn",
             unit(keeper).strength, plain(g.units[&shooter].kind.as_str()), unit(shooter).strength);
     }
