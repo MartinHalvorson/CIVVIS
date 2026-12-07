@@ -6065,6 +6065,14 @@ pub const GENES: &[Gene] = &[
     // lane keeps the plan. Opt-in; see
     // `advanced/diplomacy_lane_outlasts_the_denial.rs`.
     Gene { tag: "diplomacy-lane-outlasts-the-denial", field: "diplomacy_lane_outlasts_the_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomacy_lane_outlasts_the_denial, disable: AdvancedAi::disable_diplomacy_lane_outlasts_the_denial },
+    // `disrupt-waits-for-the-match-point` withholds Disrupt Rocketry until a
+    // racer's third space project. In 214 live Deity operations (12-05..07)
+    // a pillaged pad delayed the racer's next project by a median +6 turns
+    // (Moon), +1 (Mars, +4.5 mean) and +4 (Expedition) against clean gaps of
+    // the same age, and the winner of a Science loss landed its third project
+    // a median 6 turns before launching. The hold ends at the first landed
+    // project. Opt-in; see `advanced/disrupt_from_the_first_landing.rs`.
+    Gene { tag: "disrupt-from-the-first-landing", field: "disrupt_from_the_first_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_disrupt_from_the_first_landing, disable: AdvancedAi::disable_disrupt_from_the_first_landing },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
