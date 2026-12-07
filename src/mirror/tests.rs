@@ -13167,7 +13167,8 @@ fn a_city_states_city_reaches_the_board_and_blocks_the_ring_civ6_refuses() {
     });
 
     // Seed 2 leaves room on this 12x12 board for a city-state seat.
-    let recon = rebuild_from_state(&snapshot, &state, 4, 2, 500, 0);
+    let seed = crate::rng::fixture_seed("MIRRORMINORCITY", 4);
+    let recon = rebuild_from_state(&snapshot, &state, 4, seed, 500, 0);
     assert_eq!(
         recon.placed_minor_cities, 1,
         "the city-state's city must be planted"

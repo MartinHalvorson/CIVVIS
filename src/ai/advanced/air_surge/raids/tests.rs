@@ -5,7 +5,8 @@ fn fixture() -> (Game, AdvancedAi, u32) {
 }
 
 fn fixture_with_players(players: usize) -> (Game, AdvancedAi, u32) {
-    let mut g = Game::new_full(players, 40, 24, 936101, 650, 0, false);
+    let seed = crate::rng::fixture_seed("AIRSURGERAIDS", 936103);
+    let mut g = Game::new_full(players, 40, 24, seed, 650, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

@@ -151,7 +151,8 @@ mod tests {
     /// wonder at (17, 6); rival 2 holds another block beyond it with a wonder
     /// at (29, 6). Both slot Music Censorship. Our band starts at home.
     fn two_closed_rivals() -> (Game, u32, Pos, Pos) {
-        let mut game = Game::new_full(3, 40, 16, 472_501, 250, 0, false);
+        let seed = crate::rng::fixture_seed("BANDSWAITATTHEDOOR", 472_502);
+        let mut game = Game::new_full(3, 40, 16, seed, 250, 0, false);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
         }

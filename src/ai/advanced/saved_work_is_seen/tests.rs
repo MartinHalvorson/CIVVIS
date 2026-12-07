@@ -4,7 +4,7 @@ use super::*;
 /// A Science seat whose one city sits idle with no bank of its own, and a
 /// host reading of saved work on a Warrior one Production short.
 fn idle_city_with_host_saved_warrior() -> (Game, u32, Item, f64) {
-    let (mut g, city) = strategic_wonder_fixture(6_402, "great_library");
+    let (mut g, city) = strategic_wonder_fixture(6_404, "great_library");
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),
     };

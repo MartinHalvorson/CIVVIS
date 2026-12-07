@@ -449,7 +449,8 @@ fn advanced_ai_spends_nau_charge_only_on_an_open_foreign_feitoria_site() {
 
 #[test]
 fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
-    let (mut game, cities) = game_with_capitals(2, 89_107);
+    let seed = crate::rng::fixture_seed("NAUFEITORIAROUTE", 89_108);
+    let (mut game, cities) = game_with_capitals(2, seed);
     let foreign_city = cities[1];
     let center = game.cities[&foreign_city].pos;
     let sites: Vec<Pos> = game.cities[&foreign_city]

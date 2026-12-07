@@ -776,7 +776,8 @@ fn incremental_policy_score_matches_both_counterfactual_sides() {
 /// A quiet one-player world with a lone Scout, so nothing else on the map
 /// can move the unit or attack it while its whereabouts are recorded.
 fn scouted_world() -> (Game, Vec<Pos>, u32) {
-    let mut g = Game::new_full(1, 20, 12, 5, 300, 0, true);
+    let seed = crate::rng::fixture_seed("SCOUTEDWORLD", 8);
+    let mut g = Game::new_full(1, 20, 12, seed, 300, 0, true);
     // Nothing else on the map, so the only thing the record can be
     // measuring is the Scout's own itinerary.
     g.units.clear();
@@ -7254,7 +7255,7 @@ fn skipping_the_prophet_race_refuses_the_reservation_the_prize_gate_leaves_open(
         1,
         24,
         16,
-        crate::rng::fixture_seed("HOLYSITE", 91_773),
+        crate::rng::fixture_seed("HOLYSITE", 91_774),
         120,
         0,
         false,
@@ -10373,7 +10374,8 @@ fn a_refused_shot_no_longer_shadows_the_legal_one() {
 /// turn.
 #[test]
 fn an_archer_steps_once_and_shoots_in_the_same_turn() {
-    let mut g = Game::new_full(2, 24, 16, 37_108, 30, 0, false);
+    let seed = crate::rng::fixture_seed("ARCHERSTEPSHOOT", 37_109);
+    let mut g = Game::new_full(2, 24, 16, seed, 30, 0, false);
     for unit in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(unit);
     }
@@ -12149,7 +12151,7 @@ fn one_queued_spaceport_reserves_the_empire_launch_site() {
         1,
         30,
         20,
-        crate::rng::fixture_seed("SPACEPORT", 324_009),
+        crate::rng::fixture_seed("SPACEPORT", 324_012),
         100,
         0,
         false,

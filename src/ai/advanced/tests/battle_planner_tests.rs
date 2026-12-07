@@ -3452,7 +3452,8 @@ fn the_empire_reserves_one_launch_pad_in_the_city_that_would_run_the_race() {
 /// moment the Earth Satellite raises the stage's pad count to two.
 #[test]
 fn a_pad_beyond_the_race_stage_earns_no_science_bonus() {
-    let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
+    let seed = crate::rng::fixture_seed("SURPLUSPAD", 5_418);
+    let mut game = Game::new(2, 32, 24, seed, 250, 0);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -4310,7 +4311,7 @@ fn named_victory_builders_raise_a_lagging_citys_production_foundation() {
 
 #[test]
 fn never_an_empty_queue_2_uses_a_legal_civilian_below_hard_veto() {
-    let (mut game, city, _) = empire_with_a_capital(79_125);
+    let (mut game, city, _) = empire_with_a_capital(79_141);
     clear_barbarian_fixture(&mut game);
     game.at_war.clear();
     let plan = StrategicPlan {
@@ -6362,7 +6363,7 @@ fn basil_stages_hippodromes_then_resumes_them_at_divine_right() {
         2,
         24,
         16,
-        crate::rng::fixture_seed("BASIL", 111),
+        crate::rng::fixture_seed("BASIL", 114),
         200,
         0,
         false,
@@ -6449,7 +6450,7 @@ fn the_barbarian_scout_exemption_is_native() {
 #[test]
 fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
     let run = |bounty: bool| -> (Option<u32>, i64) {
-        let (mut game, home) = camp_bounty_board(90_079);
+        let (mut game, home) = camp_bounty_board(90_080);
         let barb = game.barb_pid.unwrap();
         let camp = open_ground_at(&game, home, 6);
         // A spawn tick far in the future keeps THIS camp from raising
@@ -6868,7 +6869,8 @@ fn a_congress_dvp_jump_does_not_retask_an_active_domination_siege() {
 /// against 23 of the two-hop shape the shipped guard already covers.
 #[test]
 fn the_whole_turn_guard_refuses_a_three_hop_loop_that_the_shipped_one_allows() {
-    let mut game = Game::new(2, 24, 16, 82, 80, 0);
+    let seed = crate::rng::fixture_seed("THREEHOPLOOP", 83);
+    let mut game = Game::new(2, 24, 16, seed, 80, 0);
     let [a, b, c] = hex_triangle(&game).expect("fixture offers three adjacent open land tiles");
 
     for (guard, expected) in [(false, true), (true, false)] {
@@ -8817,7 +8819,8 @@ fn the_culture_forecast_prices_the_bar_that_is_still_moving() {
     let mut ai = AdvancedAi::new();
     ai.enable_culture_lane_forecast();
 
-    let mut game = Game::new(4, 40, 26, 8_602, 250, 0);
+    let seed = crate::rng::fixture_seed("CULTUREFORECAST", 8_603);
+    let mut game = Game::new(4, 40, 26, seed, 250, 0);
     game.turn = 60;
     game.found_city_for(0, (12, 10), None);
     for rival in 1..4 {
@@ -9414,7 +9417,8 @@ fn defensible_sites_is_a_registered_reversible_opt_in() {
 fn an_isolated_site_is_penalised_and_the_penalty_is_bounded() {
     let mut ai = AdvancedAi::new();
     ai.enable_defensible_sites();
-    let mut game = Game::new(2, 60, 40, 6_102, 250, 0);
+    let seed = crate::rng::fixture_seed("ISOLATEDSITE", 6_104);
+    let mut game = Game::new(2, 60, 40, seed, 250, 0);
     game.found_city_for(0, (10, 20), None);
 
     // Inside the empire: no isolation penalty at all.
