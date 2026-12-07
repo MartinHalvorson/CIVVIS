@@ -24,12 +24,13 @@
 //!   in 14 of 21.
 //!
 //! That contradicts the match point's reading ("no disruption visibly
-//! delayed a winner"). Its hold also runs into the racer's fastest stage: the
-//! winner of each of the 27 Science losses landed its third project a median
-//! of 6 turns before the expedition launched (0 to 21). In
+//! delayed a winner"). Its hold also runs into the racer's fastest stage.
+//! Science took 69 of our 93 six-player Deity losses; in the 26 still on disk
+//! the winner landed its third project a median of 6 turns before the
+//! expedition launched (0 to 21). In
 //! `civvis-t12-20261206T062517Z` America landed Mars and the expedition on
 //! the same turn (t163); from t110 our Spies in its cities ran 24 Listening
-//! Posts and 6 Gain Sources there and no Disrupt. Across the 27 losses, while
+//! Posts and 6 Gain Sources there and no Disrupt. Across the 26 losses, while
 //! the winner had landed one or two projects, Spies in its cities ran 59
 //! Listening Posts and 31 Gain Sources against 23 Disrupts; once it had landed
 //! three, 54 Disrupts against 13 other operations.
