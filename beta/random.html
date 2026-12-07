@@ -1158,7 +1158,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
-              Each bar is the 95% interval: Wilson&#8217;s for the share won, the mean&#8217;s for cities and science. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. The table gives the share too, and each of its pairs is off / on. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+              Each bar is the 95% interval: Wilson&#8217;s for the share won, the mean&#8217;s for cities and science. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -2337,12 +2337,41 @@
       };
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const isoOf = (d) => new Date(d * 864e5).toISOString().slice(0, 10);
+      // On less off, lane by lane: in each victory aimed for, the on arm's
+      // mean less the off arm's, the lanes averaged by their games
+      // (1 / (1/off + 1/on)), with the 95% interval; a lane holding fewer
+      // than two games in either arm is left out, and the answer is null
+      // under ten games in either arm.
+      const laned = (rs, read) => {
+        const lanes = new Map();
+        for (const r of rs) {
+          const v = read(r);
+          if (v === null) continue;
+          if (!lanes.has(r[VICTORY])) lanes.set(r[VICTORY], [[], []]);
+          lanes.get(r[VICTORY])[r[ARM]].push(v);
+        }
+        let sum = 0, weight = 0, spread = 0, offs = 0, ons = 0;
+        const variance = (xs, m) => xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1);
+        for (const [off, on] of lanes.values()) {
+          if (off.length < 2 || on.length < 2) continue;
+          const m0 = mean(off), m1 = mean(on);
+          const w = 1 / (1 / off.length + 1 / on.length);
+          sum += w * (m1 - m0);
+          weight += w;
+          spread += w * w * (variance(off, m0) / off.length + variance(on, m1) / on.length);
+          offs += off.length;
+          ons += on.length;
+        }
+        if (!weight || offs < FEW || ons < FEW) return null;
+        const d = sum / weight, h = 1.96 * Math.sqrt(spread) / weight;
+        return { value: d, lo: d - h, hi: d + h };
+      };
       const genes = [...byGene.entries()].map(([place, rs]) => {
         const arm = (on) => rs.filter((r) => r[ARM] === on);
         const days = rs.map((r) => r[DAY]);
         const cities = (on) => averaged(arm(on).map((r) => r[CITIES]).filter((v) => v >= 0));
         const science = (on) => averaged(arm(on).map((r) => r[OURS]).filter((v) => v >= 0));
-        const shared = (on) => averaged(arm(on).map((r) => r[SCIENCE]).filter((v) => v >= 0));
+
         return {
           name: GAMES.screens[place - 1],
           from: day(isoOf(first + Math.min(...days))),
@@ -2351,7 +2380,8 @@
           won: [won(arm(0)), won(arm(1))],
           cities: [cities(0), cities(1)],
           science: [science(0), science(1)],
-          shared: [shared(0), shared(1)],
+          wonGap: laned(rs, (r) => 100 * r[WON]),
+          scienceGap: laned(rs, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
         };
       }).sort((a, b) => b.last - a.last);
       if (!genes.length) {
@@ -2425,11 +2455,10 @@
         bars("Our science a turn at turn 100", "science", scienceTop, [0, scienceTop / 2, scienceTop],
           (f) => Math.round(f.value) + " science (" + Math.round(f.lo) + "–" + Math.round(f.hi) + ")", ""),
       );
-      // The figures, every screen, newest first: on less off, with its 95%
-      // interval for the share won.
+      // The figures, every screen, newest first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Cities at 50", "Science at 100", "Share of the best"]) {
+      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Cities at 50", "Science at 100", "On less off"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2438,18 +2467,13 @@
       thead.append(head);
       const tbody = el("tbody");
       const both = (pair, show) => pair.map((f) => (f ? show(f) : "–")).join(" / ");
+      const gap = (g, f) => (f ? (f.value > 0 ? "+" : "") + f.value.toFixed(1) + " (" + f.lo.toFixed(0) + " to " + f.hi.toFixed(0) + ")"
+        : g.won[0] && g.won[1] ? "too few games" : "–");
       for (const g of genes) {
-        const [off, on] = g.won;
-        // Wald's interval for the difference, over arms of ten games or more.
-        let gap = off && on ? "too few games" : "–";
-        if (off && on && off.n >= FEW && on.n >= FEW) {
-          const d = on.value - off.value;
-          const h = 1.96 * Math.sqrt(off.value * (100 - off.value) / off.n + on.value * (100 - on.value) / on.n);
-          gap = (d > 0 ? "+" : "") + d.toFixed(1) + " (" + (d - h).toFixed(0) + " to " + (d + h).toFixed(0) + ")";
-        }
         const tr = el("tr");
         for (const text of [g.name, g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
-          both(g.won, (f) => share(f.value)), gap, both(g.cities, (f) => f.value.toFixed(1)), both(g.science, (f) => String(Math.round(f.value))), both(g.shared, (f) => share(f.value))]) {
+          both(g.won, (f) => share(f.value)), gap(g, g.wonGap), both(g.cities, (f) => f.value.toFixed(1)),
+          both(g.science, (f) => String(Math.round(f.value))), gap(g, g.scienceGap)]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);
