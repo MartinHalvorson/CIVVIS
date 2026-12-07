@@ -401,8 +401,11 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         named += 1;
         let script = crate::setup::MapScript::from_id(map)
             .unwrap_or_else(|| panic!("a set world names a map the engine does not draw: {map}"));
+        // The menu's option for it, marked or not: the stock world's own map
+        // is the one the menu opens on.
         assert!(
-            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">"))
+                || EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\" selected>")),
             "a set world names a map the menu does not offer: {map}"
         );
         assert_eq!(
