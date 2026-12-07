@@ -1915,6 +1915,7 @@ class SimulationWorldRotation(unittest.TestCase):
         scenarios = r'''
 const WORLD_SPIN_STORAGE_KEY = "spin", saved = new Map([["spin", "1"]]);
 const localStorage = {getItem:k => saved.has(k) ? saved.get(k) : null, setItem:(k,v) => saved.set(k, v)};
+const window = {};
 let state = {}, SPEC = false, WORLD_SPIN = true;
 let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = null;
 let cameraFollowManual = false, wraps = true, worldSpinPeriodMs = 36000;
@@ -1969,6 +1970,41 @@ expect(!WORLD_SPIN && saved.get("spin") === "0", "the next world overrode the bu
 '''
         done = subprocess.run([NODE, "-e", block + scenarios], capture_output=True, text=True, timeout=15)
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_world_drawn_ahead_of_its_engine_holds_still_until_the_engine_has_loaded(self):
+        """Operator, 2026-12-06: "lets not spin the world while the simulation
+        is loaded. keep still, then spin".
+
+        On civvis.ai a first visit's world is on screen while its engine
+        downloads (beta/shim.js), and it turned all the while. The page that
+        drew it says the engine is loading, and the world holds still until
+        that flag comes down. `beta/shim_test.py` holds the other half: the
+        shim raising the flag and lowering it when the engine answers."""
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = source.index("function spinAvailable()")
+        block = source[start:source.index("function updateSpinButton()", start)]
+        scenarios = r'''
+const window = {}, REDUCED_MOTION_QUERY = {matches:false};
+let state = {}, SPEC = true, WORLD_SPIN = true;
+let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = null;
+let cameraFollowManual = false;
+function mapWrapsX() { return true; }
+function tetraNetIsOpen() { return false; }
+function expect(condition, message) { if (!condition) throw Error(message); }
+// A page that draws no world ahead of its engine never raises the flag.
+expect(spinRunning(), "a simulation's world does not turn");
+window.CIVVIS_ENGINE_LOADING = true;
+expect(!spinRunning(), "the world turns while its engine is loading");
+// Waiting is not a choice: the control stays live and the choice stays made.
+expect(spinAvailable() && WORLD_SPIN, "waiting on the engine took the control or the choice away");
+window.CIVVIS_ENGINE_LOADING = false;
+expect(spinRunning(), "the world did not turn once its engine had loaded");
+'''
+        done = subprocess.run([NODE, "-e", block + scenarios], capture_output=True, text=True, timeout=15)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shim = (REPO / "beta" / "shim.js").read_text(encoding="utf-8")
+        self.assertIn("window.CIVVIS_ENGINE_LOADING = true", shim)
+        self.assertIn("window.CIVVIS_ENGINE_LOADING = false", shim)
 
     def test_the_speed_bar_runs_from_a_halt_to_one_turn_a_second(self):
         source = (ASSETS / "app.js").read_text(encoding="utf-8")

@@ -582,6 +582,27 @@ to 2s before the sim starts"):
   is being played (`civvis-engine-ready`: the page has been handed its first
   recorded turn, or the engine has answered), and
   `web/assets/app_clock.js` holds the clock at zero until then.
+- **The engine's loading is said at the centre of the screen, and the world
+  holds still for it.** The note of the download was a line of small type
+  at the foot of the window, and on the curtain the tail of its smallest
+  line; the world behind it turned all the while, and read as a game that
+  had started and stalled. The note is now a card at the centre of the
+  screen in large type (`#civvis-engine-note`: the words, a bar of how much
+  of the engine has arrived, and "First turns from a recording" while that
+  is what is moving), and the curtain carries the same words and bar on a
+  line of their own. The shim says the engine is loading
+  (`CIVVIS_ENGINE_LOADING`, raised with the baked world and lowered when
+  the engine answers), and `spinRunning` in `web/assets/app.js` keeps the
+  world from turning in between, through its recorded turns as well. On a
+  first visit of the lane's own build with the engine sent over eight
+  seconds (2026-12-06): the world on screen at 1.2 s and facing one way in
+  all 88 samples until the engine answered at 10.8 s, the note up from
+  2.0 s reading 0% to 98% and gone in the sample the engine answered; the
+  world turning in every sample after, and the engine's own turns from
+  0.8 s after its answer, the recording playing on until it was level.
+  The same visit before: turning from its first frame (a sixth of the way
+  round by the engine's answer), the note 326 px below the centre of an
+  813 px window, 33 px tall.
 
 The whole of it on civvis.ai, a first visit through a 3 Mbit/s line over
 HTTP/2 with the page on the line too, three runs before and three after

@@ -1307,6 +1307,13 @@
   // told again when it has answered (`engineAnswered`); the stopwatch holds
   // at zero in between (web/assets/app_clock.js, `engineAwaited`).
   if (baked) window.CIVVIS_ENGINE_AWAITED = true;
+  // And the world holds still until the engine itself has answered, through
+  // its recorded first turns as well: a world that turned while its engine
+  // was on its way looked like a game already running (operator 2026-12-06:
+  // "lets not spin the world while the simulation is loaded. keep still,
+  // then spin"). The page reads this before every turn of the world
+  // (web/assets/app.js, `engineLoading`), and `engineAnswered` lowers it.
+  if (baked) window.CIVVIS_ENGINE_LOADING = true;
 
   // Which baked answer a request is, the first time it is asked: the page's
   // opening read of the world (whatever its viewer id, which the answer does
@@ -2107,6 +2114,22 @@
     '<div class="civvis-beta-mark">CIVVIS</div>' +
     '<div class="civvis-beta-note">Starting a new world</div>' +
     '<div class="civvis-beta-detail">Runs in this browser</div>';
+  // What the engine is doing, in words and as a bar of how much of it has
+  // arrived: the same on the curtain and over a world drawn ahead of its
+  // engine (`engineNoteSoon`), and written by `engineSay`.
+  function engineProgress() {
+    const progress = document.createElement("div");
+    progress.className = "civvis-engine-progress";
+    progress.innerHTML =
+      '<div class="civvis-engine-words"></div>' +
+      '<div class="civvis-engine-bar"><div></div></div>';
+    return progress;
+  }
+  const curtainProgress = engineProgress();
+  // The curtain is up for a world being made as well: the line keeps its
+  // place, out of sight, until the engine has something to say.
+  curtainProgress.style.visibility = "hidden";
+  curtain.insertBefore(curtainProgress, curtain.lastChild);
   const style = document.createElement("style");
   style.textContent = `
     #civvis-beta-loading {
@@ -2121,7 +2144,27 @@
     .civvis-beta-mark { font-size: 40px; letter-spacing: 0.34em; text-indent: 0.34em; }
     .civvis-beta-note { font-size: 13px; letter-spacing: 0.18em; color: #6f8279; text-transform: uppercase; }
     .civvis-beta-detail { font: 12px/1.4 system-ui, sans-serif; color: #9eaea6; }
-    @media (prefers-reduced-motion: reduce) { #civvis-beta-loading { transition: none; } }
+    .civvis-engine-progress { width: min(360px, calc(100vw - 96px)); text-align: center; }
+    .civvis-engine-words { font: 600 20px/1.3 system-ui, sans-serif; letter-spacing: 0.01em; color: #d7b66a; }
+    .civvis-engine-bar {
+      height: 4px; margin-top: 12px; border-radius: 2px; overflow: hidden;
+      background: rgba(215, 182, 106, 0.22);
+    }
+    .civvis-engine-bar > div { width: 0; height: 100%; background: #d7b66a; transition: width 200ms linear; }
+    #civvis-engine-note {
+      position: fixed; left: 50%; top: 50%; z-index: 99998; transform: translate(-50%, -50%);
+      box-sizing: border-box; max-width: calc(100vw - 32px); padding: 20px 28px;
+      border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
+      background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
+      pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
+    }
+    .civvis-engine-more { margin-top: 10px; font: 13px/1.3 system-ui, sans-serif; color: #9eaea6; text-align: center; }
+    .civvis-engine-more:empty { display: none; }
+    @keyframes civvis-engine-note-in { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #civvis-beta-loading, .civvis-engine-bar > div { transition: none; }
+      #civvis-engine-note { animation: none; }
+    }
   `;
   const LOADING_NOTICE_DELAY_MS = 350;
   let loadingFinished = false;
@@ -2160,12 +2203,19 @@
   // clock running and nothing moving, which looked like a game that never
   // started (operator 2026-11-27: "sometimes has map and clock starts but
   // nothing moving"). So the page says what it is waiting for and how far it
-  // has got, under the curtain while it is up and in a note over the world
+  // has got, on the curtain while it is up and in a note over the world
   // once it has gone, from a moment after the world is handed over until
   // the engine answers. A download that broke and is being asked for again
   // says so. The moment is short enough that a still world is explained
   // before it looks stuck, and the note fades in, so an engine that arrives
   // just as it would have appeared does not flash it.
+  //
+  // The note stands at the centre of the screen in large type, over a bar
+  // of how much of the engine has arrived. It was a line of small type
+  // along the foot of the window, and on the curtain the last words of its
+  // smallest line, and a world waiting on its engine read as one that had
+  // stalled (operator 2026-12-06: "lets have 'loading the game engine' more
+  // visible. center of screen when that needs to happen").
   const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
   let engineNote = null;
@@ -2187,19 +2237,29 @@
       ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
       : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
-  // While the opening turns are being shown from the build's recording, the
-  // note says that too: what is moving is not yet the engine's own play.
-  function engineSays() {
-    const words = engineWords();
-    const playing = !report.ready && report.played && report.played.turns > 0;
-    return playing && words ? words + " · first turns from a recording" : words;
+  // How much of the engine has arrived, of 1; `null` while that is not known.
+  function engineShare() {
+    const load = engineLoad;
+    if (!load || load.failed) return null;
+    if (load.done) return 1;
+    return load.bytes && engineBytes ? Math.min(0.99, load.bytes / engineBytes) : null;
   }
   function engineSay() {
     if (report.ready) return;
-    const words = engineSays();
-    const detail = curtain.querySelector(".civvis-beta-detail");
-    if (detail) detail.textContent = "Runs in this browser" + (words ? " · " + words : "");
-    if (engineNote) engineNote.textContent = words;
+    const share = engineShare();
+    for (const progress of [curtainProgress, engineNote && engineNote.firstChild]) {
+      if (!progress) continue;
+      // The note is only ever up for an engine on its way, and says so before
+      // the engine's thread has said anything of its download.
+      const words = engineWords() || (progress === curtainProgress ? "" : "Loading the game engine");
+      progress.style.visibility = words ? "" : "hidden";
+      progress.firstChild.textContent = words;
+      progress.lastChild.firstChild.style.width = `${100 * (share || 0)}%`;
+    }
+    // While the opening turns are being shown from the build's recording, the
+    // note says that too: what is moving is not yet the engine's own play.
+    const playing = report.played && report.played.turns > 0;
+    if (engineNote) engineNote.lastChild.textContent = playing ? "First turns from a recording" : "";
   }
   // How long until the engine is expected to answer, in milliseconds, from
   // how fast its download has been arriving lately; `null` while that is not
@@ -2282,28 +2342,18 @@
       engineNote.id = "civvis-engine-note";
       engineNote.setAttribute("role", "status");
       engineNote.setAttribute("aria-live", "polite");
-      engineNote.textContent = engineSays() || "Loading the game engine";
-      const look = document.createElement("style");
-      look.textContent = `
-        #civvis-engine-note {
-          position: fixed; left: 50%; bottom: 64px; z-index: 99998; transform: translateX(-50%);
-          max-width: calc(100vw - 32px); padding: 7px 14px; border: 1px solid rgba(215, 182, 106, 0.45);
-          border-radius: 999px; background: rgba(7, 17, 15, 0.88); color: #d7b66a;
-          font: 13px/1.3 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
-          overflow: hidden; text-overflow: ellipsis; pointer-events: none;
-          animation: civvis-engine-note-in 300ms ease both;
-        }
-        @keyframes civvis-engine-note-in { from { opacity: 0; } }
-        @media (prefers-reduced-motion: reduce) { #civvis-engine-note { animation: none; } }`;
-      document.head.appendChild(look);
+      const more = document.createElement("div");
+      more.className = "civvis-engine-more";
+      engineNote.append(engineProgress(), more);
+      engineSay();
+      document.head.appendChild(style);
       document.body.appendChild(engineNote);
     }, ENGINE_NOTE_DELAY_MS);
   }
   function dropEngineNote() {
     clearTimeout(engineNoteTimer);
     engineNoteTimer = null;
-    const detail = curtain.querySelector(".civvis-beta-detail");
-    if (detail) detail.textContent = "Runs in this browser";
+    curtainProgress.style.visibility = "hidden";
     if (engineNote) engineNote.remove();
     engineNote = null;
   }
@@ -2321,6 +2371,8 @@
   // (`playedAhead`).
   function engineAnswered() {
     report.ready = true;
+    // The world may turn from here (`CIVVIS_ENGINE_LOADING`).
+    if (window.CIVVIS_ENGINE_LOADING === true) window.CIVVIS_ENGINE_LOADING = false;
     dropEngineNote();
     if (played && played.never()) played = null;
     worldPlaying();
