@@ -281,6 +281,14 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       turns (`civ6_ladder.ECONOMY_MARK_TURNS`).
     - `science100`, our science a turn at turn 100 as a whole percent of the
       best rival's.
+    - `science_ours100`, our own science a turn at turn 100, whole. It tells
+      a Deity win from a loss as well as the share does (on 397 Deity games
+      of 2026-11-28..12-07 both rank a win over a loss 71% of the time; for
+      the Science and Religious seats ours does better, 75% and 72%) with
+      less noise (a spread of 0.49 of its mean against the share's 0.60),
+      since the share also carries how strong the best rival happened to
+      be: a live screen reads a change in our play off it in about a third
+      fewer games.
     - `victory`, the victory the seat was set to aim for, a place in
       `TARGETS` counted from 1.
     - `capped100` and `short100`, the whole percent of our cities at turn
@@ -369,6 +377,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "cities50": _count(at50.get("cities")),
             "rival_cities50": _count(at50.get("rival_cities")),
             "science100": share,
+            "science_ours100": ours,
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1059,7 +1068,7 @@ def game_rows(
 PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
             ("capped100", -1), ("short100", -1),
             ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1),
-            ("faith50", -1), ("faith100", -1),
+            ("faith50", -1), ("faith100", -1), ("science_ours100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
             ("screen", 0), ("arm", -1)]
