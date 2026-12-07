@@ -4269,9 +4269,10 @@ fn major_teams(game: &Game) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// The stock opening world: four majors playing themselves out on the Tiny
-/// Tennis Ball globe, with a hot equator and cold poles, one
-/// seat at a time.
+/// The stock opening world: six majors playing themselves out on a Small
+/// Continents planet, with a hot equator and cold poles, one seat at a time
+/// (operator, 2026-12-06: "change civvis.ai default to 6p continents planet
+/// map"). It was four on the Tiny Tennis Ball globe.
 ///
 /// This is the one description of "the game nobody has decided anything
 /// about yet". The browser build opens every civvis.ai visit on it (see
@@ -4281,11 +4282,12 @@ fn major_teams(game: &Game) -> Vec<Option<usize>> {
 /// held to it by test. Tweak this function to change what a first visit
 /// loads into.
 fn stock_opening_params(seed: u64) -> Params {
-    let size = MapSize::for_players(4);
+    let num_players = 6;
+    let size = MapSize::for_players(num_players);
     let map_topology = MapTopology::Planet;
     let (width, height) = size.dimensions(map_topology);
     Params {
-        num_players: 4,
+        num_players,
         width,
         height,
         seed,
@@ -4299,7 +4301,7 @@ fn stock_opening_params(seed: u64) -> Params {
         // `--turn-structure simultaneous`; it is simply not selectable
         // from here.
         turn_structure: TurnStructure::Sequential,
-        map_script: MapScript::TeninsBall,
+        map_script: MapScript::Continents,
         map_topology,
         // A first visit opens on latitude-banded heat: hot at the equator,
         // cold at the poles. Explicit setup choices still take precedence.

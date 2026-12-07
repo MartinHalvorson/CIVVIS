@@ -1619,7 +1619,7 @@ def wait_for_server(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8766)
-    parser.add_argument("--players", type=int, default=4)
+    parser.add_argument("--players", type=int, default=6)
     # A board size is nobody's default here. `civvis play` derives width,
     # height and the city-state count from the seat count and world shape
     # through `MapSize::for_players`, so leaving these unset keeps the engine
@@ -1632,7 +1632,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--map",
         choices=MAP_TYPES,
-        default="tenins_ball",
+        default="continents",
     )
     parser.add_argument("--shape", choices=MAP_SHAPES, default="planet")
     # These defaults are not free choices: `verify_default_contract` in
