@@ -7483,9 +7483,10 @@ pub const GENES: &[Gene] = &[
     // seat researched Mass Production, Industrialization and Steam Power at
     // war with Greece's Bombards at Seoul while Iron Working and Machinery
     // (the Crossbowman for ten Archers) were under two turns of its Science,
-    // and six cities fell t105-t115. While a city of ours was attacked within
-    // 5 turns, the wartime army upgrade within 3 turns of Science takes the
-    // slot of a Rocketry at least 15 turns away. See
+    // and six cities fell t105-t115. While the war has reached a city of ours
+    // (the plan's threatened city, attacked within 5 turns, or damaged), the
+    // wartime army upgrade within 5 turns of Science takes the slot of a
+    // Rocketry at least 15 turns away. See
     // `advanced/war_upgrade_outranks_the_far_rocket.rs`.
     Gene { tag: "war-upgrade-outranks-the-far-rocket", field: "war_upgrade_outranks_the_far_rocket", kind: Kind::OptIn, enable: AdvancedAi::enable_war_upgrade_outranks_the_far_rocket, disable: AdvancedAi::disable_war_upgrade_outranks_the_far_rocket },
 ];

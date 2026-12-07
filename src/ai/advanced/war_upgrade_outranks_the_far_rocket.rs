@@ -42,7 +42,7 @@ use super::*;
 pub(super) const FAR_ROCKET_ATTACK_MEMORY: u32 = 5;
 
 /// The army upgrade's whole remaining path, in turns of our Science.
-pub(super) const FAR_ROCKET_UPGRADE_TURNS: f64 = 3.0;
+pub(super) const FAR_ROCKET_UPGRADE_TURNS: f64 = 5.0;
 
 /// Rocketry's whole remaining path, in turns of our Science, at or past which
 /// the beeline is far enough to wait for the upgrade.
