@@ -8262,6 +8262,11 @@ pub struct AdvancedAi {
     /// lake. See `advanced/first_ship_sails_from_open_water.rs`. Off by
     /// default.
     first_ship_sails_from_open_water: bool,
+    /// `faith-bank-raises-the-chapel`: a Conquest or Recovery seat holding
+    /// 600 Faith that no soldier is sold for puts its Plaza's next building,
+    /// toward the Grand Master's Chapel, at the head of the Plaza city's
+    /// queue. See `advanced/faith_bank_raises_the_chapel.rs`. Off by default.
+    faith_bank_raises_the_chapel: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
     /// only when it launches the sea scout within 15 turns. See
@@ -13533,6 +13538,11 @@ mod early_conquest;
 mod edge_unit_takes_the_soft_city;
 /// `emptied-camp-is-taken`: see `advanced/emptied_camp_is_taken.rs`.
 mod emptied_camp_is_taken;
+/// `faith-bank-raises-the-chapel`: see
+/// `advanced/faith_bank_raises_the_chapel.rs`.
+mod faith_bank_raises_the_chapel;
+#[cfg(test)]
+mod faith_bank_raises_the_chapel_tests;
 /// `first-ship-closes-the-dark-age`: see
 /// `advanced/first_ship_closes_the_age.rs`.
 mod first_ship_closes_the_age;
@@ -14349,6 +14359,7 @@ impl AdvancedAi {
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             first_ship_sails_from_open_water: false,
+            faith_bank_raises_the_chapel: false,
             // ---- append: g-k ----------------------------------------
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
@@ -29463,6 +29474,11 @@ impl AdvancedAi {
             // `capital-campus-before-the-plaza`: the capital's first Campus,
             // then its Library, ahead of the Plaza and the shortfall. Exact
             // no-op while the gene is off. See `advanced/capital_campus_claim.rs`.
+            // `faith-bank-raises-the-chapel`: a stranded Faith bank's Chapel,
+            // war or not (the war is when its soldiers count). Exact no-op
+            // while the gene is off. See
+            // `advanced/faith_bank_raises_the_chapel.rs`.
+            self.claim_queue_for_the_chapel(g, pid, &plan);
             if !war_holds {
                 self.claim_capital_campus(g, pid, &plan);
             }
