@@ -110,6 +110,54 @@ fn a_science_seat_claims_only_the_four_point_wonder() {
     );
 }
 
+/// `religion-seat-claims-the-mahabodhi`: a Religious seat's claim takes the
+/// Mahabodhi Temple, with the Statue's gene or without it, and nothing else
+/// changes: off, another target, or no base claim, and it is not claimed.
+#[test]
+fn a_religious_seat_claims_the_mahabodhi_for_its_apostles() {
+    let (game, city, mahabodhi) = mahabodhi_board();
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_diplo_seat_wonder_claim();
+    assert!(
+        seat.diplo_wonder_item(&game, 0, city, &plan).is_none(),
+        "off: nothing"
+    );
+    seat.enable_culture_and_religion_build_the_statue();
+    assert!(
+        seat.diplo_wonder_item(&game, 0, city, &plan).is_none(),
+        "the Statue's gene alone passes over the two points"
+    );
+    seat.enable_religion_seat_claims_the_mahabodhi();
+    let (item, points, turns) = seat
+        .diplo_wonder_item(&game, 0, city, &plan)
+        .expect("the Religious seat wants the Mahabodhi Temple");
+    assert_eq!(item, mahabodhi);
+    assert_eq!(points, 2.0);
+    assert!(turns <= DIPLO_WONDER_MAX_TURNS);
+
+    // The gene alone arms the claim, for the Mahabodhi Temple.
+    let mut alone = AdvancedAi::targeting(VictoryTarget::Religion);
+    alone.enable_diplo_seat_wonder_claim();
+    alone.enable_religion_seat_claims_the_mahabodhi();
+    assert!(alone.diplo_wonder_claim_on(&game));
+    let mut claimed = game.clone();
+    alone.claim_diplo_wonder(&mut claimed, 0, &plan);
+    assert_eq!(claimed.cities[&city].queue.first(), Some(&mahabodhi));
+    assert!(alone.diplo_wonder_holds(&claimed, 0, city, &plan, &mahabodhi));
+
+    // Another target, or no base claim: nothing.
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.enable_diplo_seat_wonder_claim();
+    science.enable_science_seat_builds_the_statue();
+    science.enable_religion_seat_claims_the_mahabodhi();
+    assert!(science.diplo_wonder_item(&game, 0, city, &plan).is_none());
+    let mut bare = AdvancedAi::targeting(VictoryTarget::Religion);
+    bare.enable_religion_seat_claims_the_mahabodhi();
+    assert!(!bare.diplo_wonder_claim_on(&game));
+    assert!(bare.diplo_wonder_item(&game, 0, city, &plan).is_none());
+}
+
 #[test]
 fn a_wonder_without_points_is_not_claimed() {
     let (game, city) = strategic_wonder_fixture(6_404, "pyramids");

@@ -218,6 +218,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `racer-chart-buys-the-passage` | off (unmeasured) | Opt-in gene `racer-chart-buys-the-passage`: while the racer chart hunts an unseen Science racer, the passage gate's military hold is waived; see `advanced/racer_chart_buys_the_passage.rs`. | 1 \| 1 |
 | `racer-friend-lapses-at-the-edge` | off (unmeasured) | Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps its friends lets a racing rival's friendship lapse once our army clears the lane's launcher edge against it; see `advanced/racer_friend_lapses_at_the_edge.rs`. | 1 \| 1 |
 | `racer-seat-claims-the-competition` | off (unmeasured) | Opt-in gene `racer-seat-claims-the-competition`; see `advanced/diplo_competition_claim.rs`. | 1 \| 1 |
+| `religion-seat-claims-the-mahabodhi` | off (unmeasured) | Opt-in gene `religion-seat-claims-the-mahabodhi`; see `advanced/diplo_wonder_claim.rs`. | 1 \| 1 |
 | `reserve-marches-to-the-short-defence` | off (unmeasured) | Opt-in gene `reserve-marches-to-the-short-defence`; see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`. | 1 \| 1 |
 | `retainers-prices-the-coming-garrisons` | off (unmeasured) | Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`. | 1 \| 1 |
 | `saved-envoys-work-the-takeover` | off (unmeasured) | Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is placed toward the city-state whose next paying step is nearest; see `advanced/saved_envoys_work_the_takeover.rs`. | 1 \| 1 |
