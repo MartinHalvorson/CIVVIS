@@ -112,12 +112,44 @@ elif [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ]; then
   python3 "$repo_root/tools/wasm_gene_prune.py" "$engine_tree"
 fi
 
-echo "==> building the engine for wasm32 from $short"
+# LLVM inlines a private function with one caller whatever its size (a
+# fixed bonus of 15000 against an instruction cost of 5, so up to some 3,000
+# instructions), and under LTO nearly every function of the crate is private.
+# The engine's big routines came out as single functions of 50 to 330 KB of
+# WebAssembly: the advanced AI's turn (`take_turn_inner`, 275 phases), the
+# observer, map generation. A browser compiles each one whole when it gets
+# hot. On a 4 GB laptop the largest took 1.5 to 3 minutes of a background
+# core and held 180 to 250 MB of compiler memory all that time, while the AI
+# ran unoptimised (measured 2026-12-06, docs/VIEWER_SMOOTHNESS.md).
+#
+# The bonus is a constant, not an option. Every other term of LLVM's inline
+# cost is an option, so each is multiplied by the same factor here: the
+# ordinary decisions (a call within so many instructions of the threshold)
+# are the same, and the fixed bonus covers that factor less code. A phase
+# called once stays a function of its own. `CIVVIS_WASM_INLINE_SCALE=1` is
+# LLVM's own inliner. Only the engine's own crate and only this wasm build;
+# the native binary is built as before.
+inline_scale="${CIVVIS_WASM_INLINE_SCALE:-1}"
+inline_args=()
+if [ "$inline_scale" != 1 ]; then
+  [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
+    || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
+  # LLVM's -O3 values: threshold, hint, cold callee, hot and locally hot call
+  # site, cold call site, cost of an instruction and of a call in the callee.
+  for knob in inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45 \
+      hot-callsite-threshold=3000 locally-hot-callsite-threshold=525 \
+      inline-cold-callsite-threshold=45 inline-instr-cost=5 inline-call-penalty=25; do
+    inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
+  done
+fi
+
+echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
 (
   cd "$engine_tree"
   CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" \
     cargo rustc --lib \
-    --target wasm32-unknown-unknown --release --crate-type cdylib
+    --target wasm32-unknown-unknown --release --crate-type cdylib \
+    ${inline_args[@]+-- "${inline_args[@]}"}
 )
 
 raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}/wasm32-unknown-unknown/release/civvis.wasm"
