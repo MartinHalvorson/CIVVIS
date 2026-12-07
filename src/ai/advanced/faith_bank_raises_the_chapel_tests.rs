@@ -308,3 +308,19 @@ fn live_faith_soldiers_come_from_the_host_menu_only() {
     ai.claim_queue_for_the_chapel(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue, before);
 }
+
+/// A wonder under way keeps its city's queue: captured board
+/// `civvis-t11-20261207T102309Z` t138, where the first build displaced Sparta's
+/// Chichen Itza.
+#[test]
+fn a_wonder_under_way_keeps_its_queue() {
+    let (mut g, cid, plan) = board();
+    let center = g.cities[&cid].pos;
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::Wonder {
+        wonder: name!("pyramids"),
+        pos: center,
+    }];
+    let before = g.cities[&cid].queue.clone();
+    armed(true).claim_queue_for_the_chapel(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue, before);
+}

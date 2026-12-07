@@ -163,8 +163,11 @@ impl AdvancedAi {
                 return None;
             }
             if let Some(head) = city.queue.first() {
-                let wonder = matches!(head, Item::Building { building }
-                    if g.rules.buildings[building].wonder);
+                // A wonder is its own item kind; a wonder-flagged building
+                // counts too.
+                let wonder = matches!(head, Item::Wonder { .. })
+                    || matches!(head, Item::Building { building }
+                        if g.rules.buildings[building].wonder);
                 let finishing = city.production + production + f64::EPSILON
                     >= g.item_cost_for_city(pid, cid, head);
                 let soldier = matches!(head, Item::Unit { unit }
@@ -242,6 +245,7 @@ impl AdvancedAi {
             Item::Building { building } => building.as_str().replace('_', " "),
             Item::Unit { unit } => unit.as_str().replace('_', " "),
             Item::District { district, .. } => district.as_str().replace('_', " "),
+            Item::Wonder { wonder, .. } => wonder.as_str().replace('_', " "),
             other => format!("{other:?}"),
         };
         let displaced = before.as_ref().map_or_else(
