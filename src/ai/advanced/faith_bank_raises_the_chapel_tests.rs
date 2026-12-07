@@ -221,3 +221,90 @@ fn a_head_finishing_this_turn_keeps_its_queue() {
     armed(true).claim_queue_for_the_chapel(&mut g, 0, &plan);
     assert_eq!(head(&g, cid), Some("warrior"));
 }
+
+/// The claimed Plaza building holds the head against routine rescoring while
+/// the bank still waits on the Chapel, and lets go when it no longer does.
+#[test]
+fn the_claimed_building_holds_while_the_bank_waits() {
+    let (g, cid, plan) = board();
+    let throne = Item::Building {
+        building: name!("warlords_throne"),
+    };
+    assert!(!armed(false).chapel_claim_holds(&g, 0, cid, &plan, &throne));
+    let ai = armed(true);
+    assert!(ai.chapel_claim_holds(&g, 0, cid, &plan, &throne));
+    let warrior = Item::Unit {
+        unit: name!("warrior"),
+    };
+    assert!(!ai.chapel_claim_holds(&g, 0, cid, &plan, &warrior));
+
+    let mut science = plan.clone();
+    science.strategy = GrandStrategy::Science;
+    assert!(!ai.chapel_claim_holds(&g, 0, cid, &science, &throne));
+
+    let mut spent = g.clone();
+    spent.players[0].faith = CHAPEL_FAITH_BANK / 2.0 - 1.0;
+    assert!(!ai.chapel_claim_holds(&spent, 0, cid, &plan, &throne));
+
+    let mut built = g.clone();
+    built
+        .cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(name!("warlords_throne"));
+    assert!(
+        !ai.chapel_claim_holds(&built, 0, cid, &plan, &throne),
+        "the Throne stands; the next tier is the Chapel"
+    );
+    let chapel = Item::Building {
+        building: name!("grand_masters_chapel"),
+    };
+    assert!(ai.chapel_claim_holds(&built, 0, cid, &plan, &chapel));
+}
+
+/// Live, only the host's menus say whether Faith buys a soldier: a Theocracy
+/// city exported without a menu does not answer through the model.
+#[test]
+fn live_faith_soldiers_come_from_the_host_menu_only() {
+    let (mut g, cid, plan) = board();
+    g.players[0].government = Some("theocracy".to_string());
+    let ai = armed(true);
+    let modelled = ai.faith_buys_a_soldier(&g, 0);
+
+    // The capital's exported menu quotes only a Missionary for Faith.
+    let menu_city = cid;
+    let entry = |faith: Option<f64>| crate::game::HostPurchaseEntry {
+        gold: Some(100.0),
+        faith,
+    };
+    let missionary = Game::production_block_key(&Item::Unit {
+        unit: name!("missionary"),
+    });
+    std::sync::Arc::make_mut(&mut g.host_purchasable)
+        .entry(menu_city)
+        .or_default()
+        .insert(missionary, entry(Some(150.0)));
+    assert!(
+        !ai.faith_buys_a_soldier(&g, 0),
+        "the host quotes no soldier for Faith (the model said {modelled})"
+    );
+    let mut on = g.clone();
+    ai.claim_queue_for_the_chapel(&mut on, 0, &plan);
+    assert_eq!(head(&on, cid), Some("warlords_throne"));
+
+    let warrior = Game::production_block_key(&Item::Unit {
+        unit: name!("warrior"),
+    });
+    std::sync::Arc::make_mut(&mut g.host_purchasable)
+        .entry(menu_city)
+        .or_default()
+        .insert(warrior, entry(Some(80.0)));
+    assert!(
+        ai.faith_buys_a_soldier(&g, 0),
+        "the host quotes a Warrior for Faith"
+    );
+    let before = g.cities[&cid].queue.clone();
+    ai.claim_queue_for_the_chapel(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue, before);
+}

@@ -22860,6 +22860,11 @@ impl AdvancedAi {
                 self.capped_aqueduct_holds(g, pid, cid, plan, item)
                     || self.capped_neighborhood_holds(g, pid, cid, plan, item)
             });
+            // `faith-bank-raises-the-chapel`: the claimed Plaza building
+            // finishes while the Faith bank still waits on the Chapel.
+            let faith_chapel_commitment = committed
+                .as_ref()
+                .is_some_and(|(_, item)| self.chapel_claim_holds(g, pid, cid, plan, item));
             // `campus-building-claims-the-queue`: the claimed Campus building
             // finishes while the Campus still names it.
             let campus_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
@@ -22926,6 +22931,7 @@ impl AdvancedAi {
                     || space_person_commitment
                     || backlog_builder_commitment
                     || capped_aqueduct_commitment
+                    || faith_chapel_commitment
                     || campus_building_commitment
                     || sanctuary_commitment
                     || air_resource_colony_commitment
@@ -22958,6 +22964,7 @@ impl AdvancedAi {
                     || space_person_commitment
                     || backlog_builder_commitment
                     || capped_aqueduct_commitment
+                    || faith_chapel_commitment
                     || campus_building_commitment
                     || sanctuary_commitment
                     || air_resource_colony_commitment

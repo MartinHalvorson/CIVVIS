@@ -39,8 +39,10 @@
 //! when
 //! - the bank holds at least [`CHAPEL_FAITH_BANK`] Faith (the spender's
 //!   modelled floor),
-//! - no land combat unit is on our Faith purchase list (the host's own menu
-//!   in a live game), and
+//! - no land combat unit is on our Faith purchase list: live, only the host's
+//!   own menus count, because the engine's model lets Theocracy buy soldiers
+//!   with Faith and the host never did (a city exported without a menu would
+//!   otherwise answer through the model and hide the gap), and
 //! - no city of ours holds a Grand Master's Chapel or has a Plaza building at
 //!   the head of its queue,
 //!
@@ -48,7 +50,8 @@
 //! the head of its queue. That is the Warlord's Throne, then the Chapel; a
 //! Plaza that already holds another first-tier building goes straight to the
 //! Chapel (`BasicAi::plaza_building_item_for`). The displaced item keeps its
-//! progress.
+//! progress, and routine rescoring leaves the claimed building at the head
+//! while the bank still waits on the Chapel (`chapel_claim_holds`).
 //!
 //! The claim waits when:
 //! - the building would take more than [`CHAPEL_MAX_STANDARD_TURNS`] standard
@@ -65,20 +68,45 @@ use super::*;
 /// modelled floor `military_faith_spending` itself starts at.
 pub(crate) const CHAPEL_FAITH_BANK: f64 = 600.0;
 
-/// The longest the claimed Plaza building may take, in standard turns.
-pub(crate) const CHAPEL_MAX_STANDARD_TURNS: u32 = 20;
+/// The longest the claimed Plaza building may take, in standard turns (20 on
+/// the Online speed the live games run). Captured board
+/// `civvis-t11-20261206T164434Z` t174: Pharsalos's Chapel was quoted at 12
+/// Online turns with 601 Faith stranded; a bank keeps growing all game (upper
+/// quartile peak 4,438), so the Chapel repays more than one displaced build.
+pub(crate) const CHAPEL_MAX_STANDARD_TURNS: u32 = 30;
 
 impl AdvancedAi {
-    /// Whether a land combat unit is on our Faith purchase list now.
+    /// Whether a land combat unit can already be bought with Faith. Live, only
+    /// the host's purchase menus count: a city whose export carried no menu
+    /// says nothing, because the engine's model would answer for it, and the
+    /// model lets Theocracy buy soldiers with Faith, which the host never
+    /// quoted (472 Theocracy readings in 30 live games, 2026-12-05..07). With
+    /// no host menu at all (the simulator) the model's legal purchases answer.
     pub(super) fn faith_buys_a_soldier(&self, g: &Game, pid: usize) -> bool {
+        let soldier = |spec: &crate::rules::UnitSpec| {
+            spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+        };
+        let cities = g.player_city_ids(pid);
+        if cities
+            .iter()
+            .any(|cid| g.host_purchasable.contains_key(cid))
+        {
+            return cities.iter().any(|cid| {
+                g.host_purchasable.get(cid).is_some_and(|menu| {
+                    g.rules.units.iter().any(|(unit, spec)| {
+                        soldier(spec)
+                            && menu
+                                .get(&Game::production_block_key(&Item::Unit { unit: *unit }))
+                                .is_some_and(|entry| entry.faith.is_some())
+                    })
+                })
+            });
+        }
         self.legal_purchase_actions(g, pid).iter().any(|action| {
             let Action::Buy { unit, currency, .. } = action else {
                 return false;
             };
-            let spec = &g.rules.units[unit];
-            currency == "faith"
-                && spec.class == "military"
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            currency == "faith" && soldier(&g.rules.units[unit])
         })
     }
 
@@ -149,6 +177,41 @@ impl AdvancedAi {
             }
             Some((cid, item, turns))
         })
+    }
+
+    /// Whether the queue head `item` of `cid` is a Plaza building this gene
+    /// still wants: the Plaza's next tier toward the Chapel, on a Conquest or
+    /// Recovery plan, with no Chapel standing, no soldier on the Faith menu
+    /// and at least half the claim's bank still banked. Routine rescoring
+    /// leaves such a head alone. Always false with the gene off.
+    pub(super) fn chapel_claim_holds(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !self.faith_bank_raises_the_chapel
+            || !matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            )
+            || g.players[pid].faith < CHAPEL_FAITH_BANK / 2.0
+            || BasicAi::plaza_building_item_for(g, pid, cid, false).as_ref() != Some(item)
+        {
+            return false;
+        }
+        let chapel = crate::name!("grand_masters_chapel");
+        !g.player_city_ids(pid).into_iter().any(|other| {
+            g.cities[&other].buildings.iter().any(|held| {
+                *held == chapel
+                    || g.rules
+                        .buildings
+                        .get(held)
+                        .is_some_and(|spec| spec.replaces == Some(chapel))
+            })
+        }) && !self.faith_buys_a_soldier(g, pid)
     }
 
     /// `faith-bank-raises-the-chapel`: put the claim at the head of its
