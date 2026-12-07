@@ -1158,7 +1158,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
-              Each bar is the 95% interval: Wilson&#8217;s for the share won, the mean&#8217;s for cities and science. Science at turn 100 is ours as a share of the best rival&#8217;s we had met; of the early figures it tells a Deity win from a loss best, so it moves before the share won can. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+              Each bar is the 95% interval: Wilson&#8217;s for the share won, the mean&#8217;s for cities and science. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. The table gives the share too, and each of its pairs is off / on. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -2305,7 +2305,7 @@
     // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
     // the Diplomatic pick, over every day. Off is the light step of the
     // Statue's ramp and on the dark one: a gene's control, then the gene.
-    const [SCREEN, ARM] = ["screen", "arm"].map(F);
+    const [SCREEN, ARM, OURS] = ["screen", "arm", "science_ours100"].map(F);
     const SCREENS_DRAWN = 6;
     const screens = () => {
       const grid = document.getElementById("civ-screens-grid");
@@ -2341,7 +2341,8 @@
         const arm = (on) => rs.filter((r) => r[ARM] === on);
         const days = rs.map((r) => r[DAY]);
         const cities = (on) => averaged(arm(on).map((r) => r[CITIES]).filter((v) => v >= 0));
-        const science = (on) => averaged(arm(on).map((r) => r[SCIENCE]).filter((v) => v >= 0));
+        const science = (on) => averaged(arm(on).map((r) => r[OURS]).filter((v) => v >= 0));
+        const shared = (on) => averaged(arm(on).map((r) => r[SCIENCE]).filter((v) => v >= 0));
         return {
           name: GAMES.screens[place - 1],
           from: day(isoOf(first + Math.min(...days))),
@@ -2350,6 +2351,7 @@
           won: [won(arm(0)), won(arm(1))],
           cities: [cities(0), cities(1)],
           science: [science(0), science(1)],
+          shared: [shared(0), shared(1)],
         };
       }).sort((a, b) => b.last - a.last);
       if (!genes.length) {
@@ -2420,14 +2422,14 @@
           (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
         bars("Our cities at turn 50", "cities", citiesTop, [0, citiesTop / 2, citiesTop],
           (f) => f.value.toFixed(1) + " cities (" + f.lo.toFixed(1) + "–" + f.hi.toFixed(1) + ")", ""),
-        bars("Our science at turn 100, share of the best rival’s", "science", scienceTop, [0, scienceTop / 2, scienceTop],
-          (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
+        bars("Our science a turn at turn 100", "science", scienceTop, [0, scienceTop / 2, scienceTop],
+          (f) => Math.round(f.value) + " science (" + Math.round(f.lo) + "–" + Math.round(f.hi) + ")", ""),
       );
       // The figures, every screen, newest first: on less off, with its 95%
       // interval for the share won.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Gene", "Ran", "Games off / on", "Won off / on", "On less off", "Cities at 50 off / on", "Science at 100 off / on"]) {
+      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Cities at 50", "Science at 100", "Share of the best"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2447,7 +2449,7 @@
         }
         const tr = el("tr");
         for (const text of [g.name, g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
-          both(g.won, (f) => share(f.value)), gap, both(g.cities, (f) => f.value.toFixed(1)), both(g.science, (f) => share(f.value))]) {
+          both(g.won, (f) => share(f.value)), gap, both(g.cities, (f) => f.value.toFixed(1)), both(g.science, (f) => String(Math.round(f.value))), both(g.shared, (f) => share(f.value))]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);
