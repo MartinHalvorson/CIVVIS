@@ -277,7 +277,7 @@ class TheLiveScreens(unittest.TestCase):
 
         script = PAGE[PAGE.index("// ---- Live screens, gene by gene"):PAGE.index("const screens = () =>")]
         read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
-        self.assertEqual(read, ["screen", "arm"])
+        self.assertEqual(read, ["screen", "arm", "science_ours100"])
         for field in read + ["level", "diplo", "won", "day", "cities50", "science100"]:
             self.assertIn(field, civs_page.FIELDS)
 

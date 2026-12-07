@@ -310,7 +310,7 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
                                          "cities50", "rival_cities50", "science100", "victory", "capped100", "short100",
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
-                                         "faith50", "faith100",
+                                         "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
                                          "screen", "arm"])
         self.assertEqual(out["first"], "2026-11-20")
@@ -322,7 +322,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 13
+        unread = [-1] * 14
         self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, *unread, 1, 1],
                                        [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, *unread, 0, -1],
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, *unread, 0, -1]])
@@ -397,7 +397,7 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4,
                                       "capped100": 43, "short100": 100,
                                       "statue_offered": 131, "statue_started": 140, "statue_built": 166, "dvp_short": 2,
-                                      "faith50": 20, "faith100": 131,
+                                      "faith50": 20, "faith100": 131, "science_ours100": 51,
                                       "follow100": 9, "follow150": 14, "rel_progress": 61,
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
@@ -406,7 +406,7 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
                                        "capped100": -1, "short100": -1,
                                        "statue_offered": -1, "statue_started": -1, "statue_built": -1, "dvp_short": -1,
-                                       "faith50": -1, "faith100": -1,
+                                       "faith50": -1, "faith100": -1, "science_ours100": 5,
                                        "follow100": -1, "follow150": -1, "rel_progress": -1,
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
                                        "screen": "", "arm": -1})
