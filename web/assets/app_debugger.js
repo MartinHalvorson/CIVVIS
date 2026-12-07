@@ -11882,26 +11882,26 @@ if (FRONTS) {
 //
 // A game of four on the Möbius Strip world, played from the first seat like
 // any game under the debugger (Auto-play plays the seat for whoever would
-// sooner watch). The world is the game: off the top of the map is the bottom
-// of its other side, so there is no far end to be safe behind. The page adds
-// a log of who has been over the edge, read off the frames it is sent:
-// a unit last seen in the rows at one end and now in the rows at the other
-// has crossed. Nothing is asked of the engine, and what the seat cannot see
+// sooner watch). The world is the game: off the east side of the map is its
+// west side, upside down, so there is no far end to be safe behind. The page
+// adds a log of who has been over the edge, read off the frames it is sent:
+// a unit last seen in the columns at one end and now in the columns at the
+// other has crossed. Nothing is asked of the engine, and what the seat cannot see
 // is not in the log.
 const WORLDSEND = (() => {
   try { return DEBUG_PANE === null && window.CIVVIS_PAGE_MODE === "worldsend"; }
   catch (_) { return false; }
 })();
 if (WORLDSEND) document.documentElement.classList.add("worldsend");
-// What the log shows and the most it keeps, and how many rows a unit may be
-// from the edge, before and after together, for a move to be a crossing.
+// What the log shows and the most it keeps, and how many columns a unit may
+// be from the edge, before and after together, for a move to be a crossing.
 const WORLDSEND_LINES = 5, WORLDSEND_KEPT = 200, WORLDSEND_REACH = 12;
 const worldsend = {
   world: null,      // the world (seed) everything below was read from
   turn: null,       // the turn last read
   view: undefined,  // the eyes it was read through
   seen: new Map(),  // unit id -> where it last stood
-  wound: new Map(), // unit id -> times over the top, less times over the bottom
+  wound: new Map(), // unit id -> times over the east edge, less times over the west
   tally: new Map(), // player id -> crossings seen
   lines: [],
   round: null,      // the first unit seen home again the right way up
@@ -11938,12 +11938,12 @@ const WORLDSEND_STYLE = `
   #worldsend .we-none { color: var(--faint, #82958e); }
 `;
 
-// Which way a move went over the edge: 1 off the top, -1 off the bottom, and
-// 0 for a move that stayed on the sheet.
-function worldsendCrossing(from, to, rows) {
-  const a = from[1], b = to[1];
-  if (b - a > rows / 2 && a + (rows - b) <= WORLDSEND_REACH) return 1;
-  if (a - b > rows / 2 && b + (rows - a) <= WORLDSEND_REACH) return -1;
+// Which way a move went over the edge: 1 off the east side, -1 off the west,
+// and 0 for a move that stayed on the sheet.
+function worldsendCrossing(from, to, columns) {
+  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2);
+  if (a - b > columns / 2 && (columns - a) + b <= WORLDSEND_REACH) return 1;
+  if (b - a > columns / 2 && a + (columns - b) <= WORLDSEND_REACH) return -1;
   return 0;
 }
 
@@ -11963,14 +11963,14 @@ function worldsendRead() {
     if (!Array.isArray(unit.pos)) continue;
     seen.set(unit.id, unit.pos);
     const was = worldsend.seen.get(unit.id);
-    const way = telling && was ? worldsendCrossing(was, unit.pos, MOBIUS_H) : 0;
+    const way = telling && was ? worldsendCrossing(was, unit.pos, MOBIUS_W) : 0;
     if (!way) continue;
     worldsend.tally.set(unit.owner, (worldsend.tally.get(unit.owner) || 0) + 1);
     const wound = (worldsend.wound.get(unit.id) || 0) + way;
     worldsend.wound.set(unit.id, wound);
     const whose = `${civPossessive(civName(unit.owner))} ${titleCase(unit.kind || "unit")}`;
     worldsend.lines.push({turn: state.turn, at: unit.pos.slice(0, 2), owner: unit.owner,
-      text: `${whose} went off the ${way > 0 ? "top" : "bottom"} of the map and is at the ${way > 0 ? "bottom" : "top"}, turned over.`});
+      text: `${whose} went off the ${way > 0 ? "east" : "west"} side of the map and is in the ${way > 0 ? "west" : "east"}, upside down.`});
     // Once over the edge is the other side of the world. Twice the same way
     // is home again, the right way up.
     if (Math.abs(wound) === 2 && !worldsend.round)
@@ -12028,7 +12028,7 @@ function worldsendMount() {
       <button type="button" class="we-strip"></button>
       <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
     <div class="we-body" id="worldsend-body">
-      <p class="we-how">Off the top of the map is the bottom of its other side. Over the edge, as far as this seat has seen:</p>
+      <p class="we-how">Off the east side of the map is its west side, upside down. Over the edge, as far as this seat has seen:</p>
       <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>
       <div class="we-round" hidden></div>
       <div class="we-log" aria-live="polite"></div>

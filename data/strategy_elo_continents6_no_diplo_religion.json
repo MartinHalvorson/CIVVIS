@@ -1,0 +1,119 @@
+{
+  "diplomatic": false,
+  "ladder": {},
+  "map": "continents",
+  "players": 6,
+  "prince_elo": 1000.0,
+  "protocol": 1,
+  "ratings": {
+    "civ6:prince": {
+      "bound": "upper",
+      "elo": 1000.0,
+      "games": 287,
+      "margin95": 0.0,
+      "sd": 0.0,
+      "wins": 0
+    },
+    "forward": {
+      "bound": "",
+      "elo": 1725.6,
+      "games": 302,
+      "margin95": 46.0,
+      "sd": 23.4,
+      "wins": 58
+    },
+    "holy": {
+      "bound": "",
+      "elo": 1601.0,
+      "games": 287,
+      "margin95": 61.0,
+      "sd": 30.9,
+      "wins": 28
+    },
+    "jack": {
+      "bound": "",
+      "elo": 1712.5,
+      "games": 288,
+      "margin95": 47.0,
+      "sd": 24.1,
+      "wins": 52
+    },
+    "moonshot": {
+      "bound": "",
+      "elo": 1816.8,
+      "games": 288,
+      "margin95": 39.0,
+      "sd": 19.9,
+      "wins": 87
+    },
+    "oldguard": {
+      "bound": "",
+      "elo": 1130.4,
+      "games": 274,
+      "margin95": 171.0,
+      "sd": 87.4,
+      "wins": 1
+    },
+    "siege": {
+      "bound": "",
+      "elo": 1733.4,
+      "games": 295,
+      "margin95": 46.0,
+      "sd": 23.6,
+      "wins": 58
+    },
+    "stock": {
+      "bound": "upper",
+      "elo": 1000.0,
+      "games": 287,
+      "margin95": 0.0,
+      "sd": 0.0,
+      "wins": 0
+    },
+    "swing": {
+      "bound": "",
+      "elo": 1630.7,
+      "games": 285,
+      "margin95": 63.0,
+      "sd": 32.3,
+      "wins": 33
+    },
+    "tourist": {
+      "bound": "",
+      "elo": 1969.6,
+      "games": 288,
+      "margin95": 37.0,
+      "sd": 18.8,
+      "wins": 163
+    },
+    "wheels": {
+      "bound": "upper",
+      "elo": 1001.8,
+      "games": 286,
+      "margin95": 16.0,
+      "sd": 8.1,
+      "wins": 0
+    }
+  },
+  "reference": "stock",
+  "runs": [
+    {
+      "run": "2026-12-06-noncheating-seed",
+      "tables": 480
+    }
+  ],
+  "setup": "continents6-no-diplo-religion",
+  "speed": "online",
+  "tables": 480,
+  "turns": 250,
+  "victories": {
+    "culture": 169,
+    "science": 311
+  },
+  "victory_conditions": [
+    "science",
+    "culture",
+    "domination",
+    "score"
+  ]
+}

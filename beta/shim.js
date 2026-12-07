@@ -336,7 +336,7 @@
       fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
         victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
       // CIVVIS: At World's End is four civilizations on the Möbius Strip
-      // world: islands along a sheet whose top is its bottom turned over
+      // world: islands on a sheet whose east side is its west side upside down
       // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
       // continents / islands type map where players sail around").
       worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
@@ -1184,6 +1184,13 @@
     const read = bakedFile(url)
       .then((opening) => (opening && opening.state && opening.rules && opening.gene_program ? opening : null))
       .catch(() => null);
+    // The page is told that this file is on its way, and when it is in or
+    // lost. Until then it does not ask for what it would ask for at the
+    // file's own priority, the first frame's picture sheets
+    // (`FIRST_FRAME_SHEETS` in web/assets/app.js): over HTTP/3 a server
+    // shares a line among everything asked for at one priority, and the
+    // world's file is what the first frame cannot be drawn without.
+    window.CIVVIS_WORLD_FILE = read.then(() => {});
     // The address of this world's recorded first turns, if the build
     // recorded them (`playRecorded`), and the recording itself, asked for
     // here: with the world, at low priority, and before the engine's thread

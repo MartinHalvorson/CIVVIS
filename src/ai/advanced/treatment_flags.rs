@@ -432,6 +432,9 @@ impl AdvancedAi {
         /// Opt-in gene `claimed-granary-keeps-the-queue`; see
         /// `advanced/claimed_granary_keeps_the_queue.rs`.
         claimed_granary_keeps_the_queue => enable_claimed_granary_keeps_the_queue, disable_claimed_granary_keeps_the_queue;
+        /// Opt-in gene `duel-capital-calls-the-garrisons`; see
+        /// `advanced/duel_capital_calls_the_garrisons.rs`.
+        duel_capital_calls_the_garrisons => enable_duel_capital_calls_the_garrisons, disable_duel_capital_calls_the_garrisons;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

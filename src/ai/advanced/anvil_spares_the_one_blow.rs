@@ -33,6 +33,9 @@
 //! `spared-soldiers-come-to-the-capital` narrows step 2 at our original
 //! capital: a soldier standing more than two tiles out is not offered its own
 //! tile. See `advanced/spared_soldiers_come_to_the_capital.rs`.
+//! `duel-capital-calls-the-garrisons` does the same in a duel at war, and
+//! calls in a soldier holding a quiet city of ours too. See
+//! `advanced/duel_capital_calls_the_garrisons.rs`.
 
 use super::battle_planner::DangerField;
 use super::spared_soldiers_come_to_the_capital::CAPITAL_STAND_OFF;
@@ -77,7 +80,9 @@ pub(super) struct Spared {
 /// Rewrite `orders` (the Anvil's posts for `city`) as the module docs say.
 /// With `stand_off` (`spared-soldiers-come-to-the-capital`), a soldier
 /// standing farther than that from the city, outside our other cities, is not
-/// offered its own tile.
+/// offered its own tile. The live step calls
+/// [`spare_the_one_blow_calling`]; the tests read this one.
+#[cfg(test)]
 pub(super) fn spare_the_one_blow(
     g: &Game,
     pid: usize,
@@ -86,6 +91,24 @@ pub(super) fn spare_the_one_blow(
     orders: &mut BTreeMap<u32, Pos>,
     field: &mut DangerField,
     stand_off: Option<i32>,
+) -> Spared {
+    spare_the_one_blow_calling(g, pid, city, members, orders, field, stand_off, None)
+}
+
+/// [`spare_the_one_blow`], and with `garrisons_called`
+/// (`duel-capital-calls-the-garrisons`) a soldier standing off in another
+/// city of ours is not offered its own tile either, unless that city is one
+/// of the set (in its own fight).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spare_the_one_blow_calling(
+    g: &Game,
+    pid: usize,
+    city: Pos,
+    members: &[u32],
+    orders: &mut BTreeMap<u32, Pos>,
+    field: &mut DangerField,
+    stand_off: Option<i32>,
+    garrisons_called: Option<&BTreeSet<Pos>>,
 ) -> Spared {
     let mut spared = Spared::default();
     let soldiers: Vec<u32> = members
@@ -146,11 +169,15 @@ pub(super) fn spare_the_one_blow(
             .collect();
         // `spared-soldiers-come-to-the-capital`: a soldier farther out than
         // `stand_off` is not offered its own tile, unless it holds the City
-        // Center of another city of ours.
-        let stands_off = stand_off.is_some_and(|limit| g.wdist(here, city) > limit)
-            && !g
-                .city_at(here)
-                .is_some_and(|cid| g.cities[&cid].owner == pid);
+        // Center of another city of ours. `duel-capital-calls-the-garrisons`:
+        // only a city in its own fight keeps it.
+        let holds_a_city = g
+            .city_at(here)
+            .is_some_and(|cid| g.cities[&cid].owner == pid);
+        let keeps_its_city =
+            holds_a_city && garrisons_called.is_none_or(|kept| kept.contains(&here));
+        let stands_off =
+            stand_off.is_some_and(|limit| g.wdist(here, city) > limit) && !keeps_its_city;
         if here != city && !taken.contains(&here) && !options.contains(&here) && !stands_off {
             options.push(here);
         }
@@ -198,9 +225,24 @@ impl AdvancedAi {
         let mut field = DangerField::with_reach(g, pid, self.strike_reach);
         let mut orders = std::mem::take(&mut self.anvil_orders);
         // `spared-soldiers-come-to-the-capital`: `None` with the gene off or
-        // away from our original capital.
-        let stand_off = self.capital_stand_off(g, pid, cid);
-        let spared = spare_the_one_blow(g, pid, city, members, &mut orders, &mut field, stand_off);
+        // away from our original capital. `duel-capital-calls-the-garrisons`:
+        // `None` with the gene off and outside a duel at war.
+        let called = self.duel_garrisons_called(g, pid, cid);
+        let stand_off = if called.is_some() {
+            Some(CAPITAL_STAND_OFF)
+        } else {
+            self.capital_stand_off(g, pid, cid)
+        };
+        let spared = spare_the_one_blow_calling(
+            g,
+            pid,
+            city,
+            members,
+            &mut orders,
+            &mut field,
+            stand_off,
+            called.as_ref(),
+        );
         self.anvil_orders = orders;
         if !self.journal().wants(crate::reasoning::Level::Decision) {
             return;
@@ -223,6 +265,16 @@ impl AdvancedAi {
         for (uid, here, to) in spared.called_in {
             let kind = g.units[&uid].kind.to_string();
             let out = g.wdist(here, city);
+            if called.is_some() {
+                let from = g.city_at(here).map_or(String::new(), |other| {
+                    format!(" from {}", g.cities[&other].name)
+                });
+                think!(self.journal(), Military, Decision,
+                    "Anvil at {name}: the {kind} {out} tiles out{from} comes in to {to:?}";
+                    "duel-capital-calls-the-garrisons: in a two-player game at war the original capital's fall ends the game; no member keeps a tile past {CAPITAL_STAND_OFF} out, nor a quiet city of ours";
+                    to);
+                continue;
+            }
             think!(self.journal(), Military, Decision,
                 "Anvil at {name}: the {kind} {out} tiles out comes in to {to:?}";
                 "spared-soldiers-come-to-the-capital: our original capital does not leave a posted soldier standing off past {CAPITAL_STAND_OFF} tiles";

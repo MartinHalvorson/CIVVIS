@@ -851,13 +851,13 @@ pub enum Topology {
     /// who is adjacent, how far apart, which way is that — this shape answers
     /// by stopping at the wall.
     Rectangle,
-    /// A Möbius strip: a sheet walled east and west whose north edge is its
-    /// own south edge, turned over.
+    /// A Möbius strip: a sheet walled north and south whose east edge is its
+    /// own west edge, turned over.
     ///
-    /// Walking off the top arrives at the bottom of the opposite side: the
-    /// north-west corner is the south-east one. There is nothing to wrap east
-    /// to west, so every helper that asks whether the world does is told no,
-    /// and the seam is the one [`WorldMap::fold`] closes
+    /// Walking off the east side arrives at the west side upside down: the
+    /// north-east corner meets the south-west one. The seam is not a
+    /// cylinder's, so every helper that asks whether the world wraps east to
+    /// west is told no, and the seam is the one [`WorldMap::fold`] closes
     /// ([`hex::mobius_canon`]). The sheet has an odd number of rows, which is
     /// what lets its mirror image be the same hex grid.
     Mobius,
@@ -954,8 +954,8 @@ impl WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Rectangle, None)
     }
 
-    /// A Möbius strip: the same rectangle of tiles, walled east and west,
-    /// whose north edge is its south edge turned over. A strip has an odd
+    /// A Möbius strip: the same rectangle of tiles, walled north and south,
+    /// whose east edge is its west edge turned over. A strip has an odd
     /// number of rows (see [`Topology::Mobius`]); an even `height` is built
     /// one row taller.
     pub fn mobius(width: i32, height: i32) -> WorldMap {
@@ -1057,7 +1057,9 @@ impl WorldMap {
     ///
     /// A cylinder's two longitudes are one longitude and a globe closes on
     /// itself through its own geometry; a bounded arena has a wall there
-    /// instead, and is the only shape that answers `false`. The browser needs
+    /// instead. A Möbius strip comes back round upside down, which is not
+    /// where it began, so it answers `false` too and its seam is drawn and
+    /// measured by the code that knows it is a strip. The browser needs
     /// this to know whether the chart it draws may be unrolled at all, so it
     /// is read off the built map rather than off the setup — a loaded save
     /// answers too.
@@ -1078,8 +1080,8 @@ impl WorldMap {
     /// the position stays outside the grid, and the tile lookup that every
     /// caller does next is what turns it into "there is nothing that way".
     ///
-    /// A Möbius strip is walled east and west too, and closes north to south
-    /// instead: a step past the top arrives at the bottom, turned over.
+    /// A Möbius strip closes east to west as a cylinder does, but turned
+    /// over: a step past the east side arrives at the west side, upside down.
     #[inline]
     fn fold(&self, pos: Pos) -> Pos {
         Self::fold_on(self.topology, self.width, self.height, pos)
@@ -1094,7 +1096,7 @@ impl WorldMap {
         }
     }
 
-    /// Whether this is a Möbius strip: a sheet whose north edge is its south
+    /// Whether this is a Möbius strip: a sheet whose east edge is its west
     /// edge, turned over.
     #[inline]
     pub fn turns_over(&self) -> bool {
@@ -1114,9 +1116,9 @@ impl WorldMap {
     /// strip and its distance, so a straight line to it is the short way
     /// round. `to` itself wins a tie.
     pub(crate) fn mobius_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
-        let [north, south] = hex::mobius_images(to, self.width, self.height);
+        let [west, east] = hex::mobius_images(to, self.width, self.height);
         let mut best = (to, hex::distance(from, to));
-        for copy in [north, south] {
+        for copy in [west, east] {
             let distance = hex::distance(from, copy);
             if distance < best.1 {
                 best = (copy, distance);
@@ -1357,7 +1359,7 @@ impl WorldMap {
     ) -> usize {
         if self.sphere().is_some()
             || (self.topology.wraps_east_west() && 2 * radius >= self.width)
-            || (self.topology == Topology::Mobius && 2 * radius >= self.height)
+            || (self.topology == Topology::Mobius && 2 * radius >= self.width)
         {
             return self
                 .disk(center, radius)
@@ -1395,9 +1397,9 @@ impl WorldMap {
         if folded {
             out.sort_unstable();
             out.dedup();
-            // A strip is short the way it closes, so a ring half its length
-            // across meets itself coming back: a cell that folds onto a tile
-            // nearer than `radius` by the other way round is not on the ring.
+            // A ring half a strip's length across meets itself coming back
+            // round the far side: a cell that folds onto a tile nearer than
+            // `radius` by the other way round is not on the ring.
             if self.topology == Topology::Mobius {
                 out.retain(|pos| self.distance(center, *pos) == radius);
             }

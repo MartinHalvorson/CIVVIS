@@ -90,7 +90,7 @@ class HistoryTest(unittest.TestCase):
         tool = (history.ROOT / "src" / "bin" / "strategy_elo.rs").read_text(encoding="utf-8")
         named = {name.replace("-", "_") for name in __import__("re").findall(r'Setup\s*\{\s*name:\s*"([a-z0-9-]+)"', tool)}
         self.assertEqual(named, set(history.SETUPS))
-        self.assertEqual(len(history.SETUPS), 10)
+        self.assertEqual(len(history.SETUPS), 11)
 
     def test_a_named_setup_fit_once_published_must_have_its_history(self):
         with tempfile.TemporaryDirectory() as tmp:
