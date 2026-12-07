@@ -324,3 +324,31 @@ fn a_wonder_under_way_keeps_its_queue() {
     armed(true).claim_queue_for_the_chapel(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue, before);
 }
+
+/// The claimed Plaza building is exempt from `upkeep-waits-for-the-income`:
+/// its Gold of upkeep is what turns the stranded Faith into soldiers.
+#[test]
+fn the_claimed_building_skips_the_upkeep_wait() {
+    let (mut g, cid, plan) = board();
+    g.turn =
+        g.standard_duration(super::upkeep_waits_for_the_income::UPKEEP_FROM_STANDARD_TURN) + 10;
+    g.players[0].gold = 10.0;
+    g.players[0].gold_per_turn = -5.0;
+    let throne = Item::Building {
+        building: name!("warlords_throne"),
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_upkeep_waits_for_the_income();
+    assert!(
+        ai.upkeep_waits_for(&g, 0, cid, &throne, false, &plan),
+        "without the gene the Throne waits for the income"
+    );
+    ai.enable_faith_bank_raises_the_chapel();
+    assert!(!ai.upkeep_waits_for(&g, 0, cid, &throne, false, &plan));
+    let mut science = plan.clone();
+    science.strategy = GrandStrategy::Science;
+    assert!(
+        ai.upkeep_waits_for(&g, 0, cid, &throne, false, &science),
+        "with no claim to hold, the wait stands"
+    );
+}

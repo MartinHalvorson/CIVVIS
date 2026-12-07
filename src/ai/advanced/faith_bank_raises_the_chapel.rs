@@ -51,7 +51,12 @@
 //! Plaza that already holds another first-tier building goes straight to the
 //! Chapel (`BasicAi::plaza_building_item_for`). The displaced item keeps its
 //! progress, and routine rescoring leaves the claimed building at the head
-//! while the bank still waits on the Chapel (`chapel_claim_holds`).
+//! while the bank still waits on the Chapel (`chapel_claim_holds`). The hold
+//! also waives `upkeep-waits-for-the-income` for that building: on captured
+//! boards `civvis-t11-20261207T051242Z` t171 and `civvis-t12-20261207T021100Z`
+//! t193 the wait set the claimed Warlord's Throne aside for its 1 Gold of
+//! upkeep and the governor trained an AT Crew and a Machine Gun instead, with
+//! 607 and 604 Faith stranded.
 //!
 //! The claim waits when:
 //! - the building would take more than [`CHAPEL_MAX_STANDARD_TURNS`] standard
@@ -195,7 +200,12 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
+        // The production valuation asks this of every item through the upkeep
+        // wait, so the item's kind is read before anything else.
+        let plaza = crate::name!("government_plaza");
         if !self.faith_bank_raises_the_chapel
+            || !matches!(item, Item::Building { building }
+                if g.rules.buildings.get(building).is_some_and(|spec| spec.district == Some(plaza)))
             || !matches!(
                 plan.strategy,
                 GrandStrategy::Conquest | GrandStrategy::Recovery
