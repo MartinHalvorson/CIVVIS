@@ -6050,6 +6050,21 @@ pub const GENES: &[Gene] = &[
     // game, so its members come in. Opt-in; see
     // `advanced/duel_capital_calls_the_garrisons.rs`.
     Gene { tag: "duel-capital-calls-the-garrisons", field: "duel_capital_calls_the_garrisons", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_calls_the_garrisons, disable: AdvancedAi::disable_duel_capital_calls_the_garrisons },
+    // Live T11/T12 Deity duels 12-05..07: in 13 of 19 Conquest losses the
+    // Anvil left soldiers 4-14 tiles off our original capital in the last 12
+    // turns (264 rewrites) after the heal rotation walked them out at full
+    // health on a summed danger reading. In a duel the capital's fall ends the
+    // game, so its healthy ring holds. Opt-in; see
+    // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+    Gene { tag: "duel-capital-ring-holds-the-one-blow", field: "duel_capital_ring_holds_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_ring_holds_the_one_blow, disable: AdvancedAi::disable_duel_capital_ring_holds_the_one_blow },
+    // An assigned Diplomacy lane leading the Diplomatic Victory Points was
+    // turned to "countering a rival close to winning, ahead of the lane" in
+    // 3 of 40 reviewed T11 games (2026-12-06/07): a Science counter to a
+    // launcher, or a Conquest counter held at "Holding the urgent denial ...
+    // < 1.5x" (1352 against 2394, 1124 against 1938, 336 against 1985). The
+    // lane keeps the plan. Opt-in; see
+    // `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+    Gene { tag: "diplomacy-lane-outlasts-the-denial", field: "diplomacy_lane_outlasts_the_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomacy_lane_outlasts_the_denial, disable: AdvancedAi::disable_diplomacy_lane_outlasts_the_denial },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

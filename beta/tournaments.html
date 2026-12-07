@@ -608,6 +608,11 @@
   .tour-bench td { color: var(--muted); }
   .tour-bench td.is-all b { color: #fff; font-weight: 700; }
 
+  /* Wins by player (operator 2026-12-06, T13: "lets track the total wins
+     by player"): a tournament whose tables seat several AIs, each a player,
+     drawn as the benchmark's levels are. */
+  .tour-bench td.is-kind { color: var(--faint); }
+
   /* The games just finished, newest first. */
   .tour-latest { margin: 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.5; }
   .tour-latest li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--border); }
@@ -994,6 +999,36 @@
       return box;
     };
 
+    // Wins by player (operator 2026-12-06, T13: "lets track the total wins
+    // by player"): each player's wins, the tables it sat at, its seats and
+    // its wins per seat, most wins first (`beta/tournaments_page.py`
+    // `by_player`). A CIVVIS agent has a seat at a table, the Firaxis AI's
+    // test four, so the rate a seat is what compares them.
+    const standings = (t) => {
+      const players = list(t.players && t.players.players);
+      if (!players.length) return null;
+      const table = el("table", "tour-bench");
+      const head = el("tr");
+      ["Player", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => head.append(el("th", "", name)));
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      for (const p of players) {
+        const tr = el("tr");
+        const wins = el("td", "is-all");
+        wins.append(el("b", "", String(p.wins)));
+        tr.append(el("th", "", p.name), el("td", "is-kind", p.kind === "civvis" ? "CIVVIS" : p.kind === "ai" ? "Civ VI AI" : ""),
+          wins, el("td", "", String(p.games)), el("td", "", String(p.seats)),
+          el("td", "", p.share == null ? "–" : p.share.toFixed(1) + "%"));
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      const box = el("div", "tour-bench-box");
+      box.append(el("p", "tour-latest-title", "Wins by player"), table,
+        el("p", "tour-legend", "Over " + plural(t.players.games, "table", "tables") + ". A CIVVIS agent has one seat at a table and the AI being tested four; a player as strong as the rest wins a sixth of its seats (16.7%)."));
+      return box;
+    };
+
     // A tournament's hyperparameters (operator 2026-11-23: "please spell
     // out the tourney hyperparameters for each tourney clearly"): every
     // setting its games were played under, a name and its value to a line,
@@ -1067,6 +1102,7 @@
       if (settings) body.append(settings);
       body.append(strip(t, true), counts(t));
       if (bench(t.benchmark)) body.append(bench(t.benchmark));
+      if (standings(t)) body.append(standings(t));
       body.append(el("p", "tour-meta", [t.conditions, "started " + t.start,
         t.wall ? "wall time " + t.wall : "", t.run ? "run time " + t.run : "", t.note].filter(Boolean).join(" · ")));
       const results = list(t.results);
@@ -1175,6 +1211,7 @@
         const settings = hyper(t);
         if (settings) cell.append(settings);
         cell.append(strip(t, false), counts(t, [t.idea, t.note].filter(Boolean).join(" ")));
+        if (standings(t)) cell.append(standings(t));
         if (video(t)) cell.append(video(t));
         games.append(cell);
         body.append(tr, games);

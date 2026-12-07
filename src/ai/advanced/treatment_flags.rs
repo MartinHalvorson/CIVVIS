@@ -435,6 +435,12 @@ impl AdvancedAi {
         /// Opt-in gene `duel-capital-calls-the-garrisons`; see
         /// `advanced/duel_capital_calls_the_garrisons.rs`.
         duel_capital_calls_the_garrisons => enable_duel_capital_calls_the_garrisons, disable_duel_capital_calls_the_garrisons;
+        /// Opt-in gene `duel-capital-ring-holds-the-one-blow`; see
+        /// `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+        duel_capital_ring_holds_the_one_blow => enable_duel_capital_ring_holds_the_one_blow, disable_duel_capital_ring_holds_the_one_blow;
+        /// Opt-in gene `diplomacy-lane-outlasts-the-denial`; see
+        /// `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+        diplomacy_lane_outlasts_the_denial => enable_diplomacy_lane_outlasts_the_denial, disable_diplomacy_lane_outlasts_the_denial;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
