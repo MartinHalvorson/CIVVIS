@@ -140,6 +140,30 @@ stood in a reading by its Diplomatic switch alone, so the duels (one AI,
 another map) and the Religious-off games moved the 6P Continents Diplo off
 rating. A game whose table is none of the four (T10's three players, a duel
 set up otherwise) is in no reading.
+
+**From the verification games alone** (operator 2026-12-07: "civvis elo
+rankings on home/ should be based only on the verification games played
+against firaxis. not on self play", and "lets make lv 4 prince firaxis ai
+baseline at 1000. everything else works off of that"). Every figure above
+that is measured in Civilization VI still leans on self-play: a level is
+placed by reading our seat at its twin's simulator rating, and an agent is
+rated against the levels so placed. Home ranks by a second reading, `verified`,
+that uses no simulator figure at all. In each category, the agents (a lane's
+games are its twin's, as above) and the levels are fitted together from the
+benchmark games of the last `VERIFIED_DAYS` days, on the model above (our
+seat wins a game against `k` AIs rated `r` with probability
+`s / (s + k * 10^(r / 400))`), with Lv 4 Prince held at 1000
+(`BASELINE_LEVEL`, `BASELINE`): Civilization VI hands its own AI no bonus
+there, and every other figure is measured from it. Each other player has the
+pair of imaginary games `strategy_elo` gives every entrant, one won and one
+lost, here against a player at the baseline, so one never beaten or never a
+winner still has a finite rating, shown as a bound. A margin is the fit's
+own, from the curvature of the likelihood. A category with no game against
+Prince in the window cannot be measured from it, and has no figures; a
+player whose games never lead to Prince's, through the games of the others,
+has none either. The window is longer than the levels' week above because
+the games are all the fit has: most are at Deity, and Prince, where every
+game is a win, is met only a few times a week.
 """
 
 from __future__ import annotations
@@ -242,6 +266,20 @@ def rivals_of(ending: dict) -> int:
 #: benchmark game, and the fewest games a point on its line is drawn from.
 WINDOW_DAYS = 7
 MIN_GAMES = 3
+
+#: The reading from the verification games alone (`verified`): the level
+#: every figure there is measured from and its rating, the days back from
+#: the newest benchmark game it is fitted over, and its categories, a key
+#: each as ELO Rankings' Civilization VI columns are keyed, with the table
+#: of win rates whose games each holds (`benchmark_games`' `table`), in the
+#: order those columns stand.
+BASELINE_LEVEL = 4
+BASELINE = 1000.0
+VERIFIED_DAYS = 30
+VERIFIED = {
+    "continents6_no_diplo": "off", "continents6": "on",
+    "continents6_no_diplo_religion": "religion_off", "pangaea2_domination": "duel",
+}
 
 #: Half-width of the 95% interval in standard deviations (`strategies::MARGIN_Z`).
 MARGIN_Z = 1.96
@@ -592,6 +630,132 @@ def firaxis(games: list[dict], points: list[dict], names: dict[str, dict[str, st
     }
 
 
+def solved(matrix: list[list[float]], vector: list[float]) -> list[float]:
+    """`x` with `matrix @ x == vector`, by elimination: the fits here have a
+    handful of players, and the matrix is the curvature of a likelihood with
+    every player's imaginary pair in it, so it is never singular."""
+    n = len(vector)
+    rows = [list(row) + [vector[i]] for i, row in enumerate(matrix)]
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda r: abs(rows[r][col]))
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        for r in range(n):
+            if r != col and rows[r][col]:
+                f = rows[r][col] / rows[col][col]
+                rows[r] = [a - f * b for a, b in zip(rows[r], rows[col])]
+    return [rows[i][n] / rows[i][i] for i in range(n)]
+
+
+def fit_verified(games: list[dict]) -> dict | None:
+    """Our agents and the Firaxis levels rated together from their games in
+    Civilization VI alone, Lv 4 Prince held at `BASELINE`: `None` when no
+    game in `games` was against Prince. Each game is our agent (`twin`)
+    against `rivals` AIs at `level`, won or not. Every player but Prince has
+    the imaginary pair, one game won and one lost against a player at the
+    baseline. A player whose games never lead to Prince's is left out: the
+    games say nothing of where it stands from Prince. Returns the levels
+    highest first and the agents strongest first, each `elo`, `margin`,
+    `bound`, `games` and `wins`, a level's wins being our seat's against it,
+    and an agent's record level by level, `[level, games, wins]`."""
+    anchor = ("level", BASELINE_LEVEL)
+    links: dict[tuple, set] = {}
+    for g in games:
+        a, b = ("agent", g["twin"]), ("level", g["level"])
+        links.setdefault(a, set()).add(b)
+        links.setdefault(b, set()).add(a)
+    if anchor not in links:
+        return None
+    reached, todo = {anchor}, [anchor]
+    while todo:
+        for other in links[todo.pop()] - reached:
+            reached.add(other)
+            todo.append(other)
+    tables = [(("agent", g["twin"]), ("level", g["level"]), int(g.get("rivals") or RIVALS), bool(g["won"]))
+              for g in games if ("agent", g["twin"]) in reached]
+    free = sorted(reached - {anchor}, key=lambda p: (p[0], str(p[1])))
+    at = {p: i for i, p in enumerate(free)}
+    elo = {p: BASELINE for p in reached}
+    curve: list[list[float]] = []
+    for _ in range(100):
+        slope = [0.0] * len(free)
+        curve = [[0.0] * len(free) for _ in free]
+
+        def meet(us: tuple, them: tuple, k: int, won: bool) -> None:
+            # Our side wins with probability 1 / (1 + k * 10^((them - us) / 400)).
+            p = 1 / (1 + k * strength(elo[them] - elo[us]))
+            sides = [(p_, s) for p_, s in ((us, 1), (them, -1)) if p_ in at]
+            for p_, s in sides:
+                slope[at[p_]] += s * ((1 if won else 0) - p) * LN
+                for q_, t in sides:
+                    curve[at[p_]][at[q_]] += s * t * p * (1 - p) * LN * LN
+
+        for us, them, k, won in tables:
+            meet(us, them, k, won)
+        for p_ in free:
+            q = 1 / (1 + strength(BASELINE - elo[p_]))
+            slope[at[p_]] += (1 - 2 * q) * LN
+            curve[at[p_]][at[p_]] += 2 * q * (1 - q) * LN * LN
+        step = solved(curve, slope)
+        for p_ in free:
+            elo[p_] += max(-400.0, min(400.0, step[at[p_]]))
+        if max((abs(s) for s in step), default=0) < 1e-6:
+            break
+    spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
+    played: dict[tuple, list[int]] = {}
+    record: dict[str, dict[int, list[int]]] = {}
+    for us, them, _, won in tables:
+        for p_, scored in ((us, won), (them, won)):
+            tally = played.setdefault(p_, [0, 0])
+            tally[0] += 1
+            tally[1] += 1 if scored else 0
+        mine = record.setdefault(us[1], {}).setdefault(them[1], [0, 0])
+        mine[0] += 1
+        mine[1] += 1 if won else 0
+
+    def rating(p_: tuple) -> dict:
+        n, wins = played[p_]
+        if p_ == anchor:
+            return {"elo": BASELINE, "margin": 0, "bound": "", "games": n, "wins": wins, "baseline": True}
+        # An agent never beaten is at least its figure; a level our seat
+        # always beat is at most its own, and the other way round.
+        never_lost, never_won = (wins == n, wins == 0) if p_[0] == "agent" else (wins == 0, wins == n)
+        return {"elo": round(elo[p_], 1), "margin": round(MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))),
+                "bound": "lower" if never_lost else "upper" if never_won else "", "games": n, "wins": wins}
+
+    levels = [{"level": p_[1], "name": ranks.CIV6_RUNGS[p_[1] - 1].title(), **rating(p_)}
+              for p_ in sorted((p_ for p_ in reached if p_[0] == "level"), key=lambda p_: -p_[1])]
+    ours = [{"id": p_[1], **rating(p_), "levels": [[n, *record[p_[1]][n]] for n in sorted(record[p_[1]], reverse=True)]}
+            for p_ in reached if p_[0] == "agent"]
+    return {"levels": levels, "agents": sorted(ours, key=lambda a: (-a["elo"], a["id"]))}
+
+
+def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) -> dict:
+    """Every category (`VERIFIED`) from its own benchmark games of the last
+    `VERIFIED_DAYS` days back from the newest benchmark game of any, rated
+    by `fit_verified`, the agents named from the roster (`names`): `None` for
+    a category with no game in the window, and a category with no game
+    against Prince keeps its count with no figures."""
+    if not games:
+        return {key: None for key in VERIFIED}
+    to = max(g["at"] for g in games)
+    since = to - datetime.timedelta(days=VERIFIED_DAYS)
+    out: dict[str, dict | None] = {}
+    for key, table in VERIFIED.items():
+        mine = [g for g in games if g.get("table") == table and since < g["at"] <= to]
+        if not mine:
+            out[key] = None
+            continue
+        fitted = fit_verified(mine) or {"levels": [], "agents": []}
+        for agent in fitted["agents"]:
+            shown = (names or {}).get(agent["id"], {"name": agent["id"], "tilt": ""})
+            agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
+        met = [int(g.get("rivals") or RIVALS) for g in mine]
+        out[key] = {"to": to.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": VERIFIED_DAYS, "games": len(mine),
+                    "rated": sum(a["games"] for a in fitted["agents"]),
+                    "rivals": max(sorted(set(met)), key=met.count), "baseline": BASELINE_LEVEL, **fitted}
+    return out
+
+
 def agents(source: pathlib.Path, points: list[dict]) -> list[dict]:
     """The top agents by the newest fit, each with its rating at every fit."""
     if not points:
@@ -696,6 +860,9 @@ def record(source: pathlib.Path) -> dict | None:
     # Benchmark games whose run does not say how the Diplomatic victory was
     # set: in neither reading.
     out["unswitched"] = sum(1 for g in games if g["diplo"] is None) if games is not None else 0
+    # Home's ranking: every category from its games in Civilization VI
+    # alone, Lv 4 Prince the baseline at 1000, no simulator figure read.
+    out["verified"] = verified(games, names) if games is not None else None
     return out
 
 
