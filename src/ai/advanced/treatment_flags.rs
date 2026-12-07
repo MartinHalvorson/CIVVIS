@@ -441,6 +441,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplomacy-lane-outlasts-the-denial`; see
         /// `advanced/diplomacy_lane_outlasts_the_denial.rs`.
         diplomacy_lane_outlasts_the_denial => enable_diplomacy_lane_outlasts_the_denial, disable_diplomacy_lane_outlasts_the_denial;
+        /// Opt-in gene `disrupt-from-the-first-landing`; see
+        /// `advanced/disrupt_from_the_first_landing.rs`.
+        disrupt_from_the_first_landing => enable_disrupt_from_the_first_landing, disable_disrupt_from_the_first_landing;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

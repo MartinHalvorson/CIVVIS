@@ -3584,6 +3584,10 @@ impl AdvancedAi {
             // the racer's last projects. See `advanced/disrupt_waits_for_the_match_point.rs`.
             let mut legal =
                 self.withhold_early_disrupts(g, spy_id, g.legal_spy_actions(pid, spy_id));
+            // `disrupt-from-the-first-landing`: journal a disruption this
+            // gene alone leaves on the menu. See
+            // `advanced/disrupt_from_the_first_landing.rs`.
+            self.journal_first_landing_release(g, spy_id, &legal);
             if !g.host_inbound_spy_posts.is_empty() {
                 // Both special posts and the fallback scorer choose from this
                 // same plan menu. A confirmed inbound Spy is not an available
