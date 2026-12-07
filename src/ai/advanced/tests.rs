@@ -25109,6 +25109,9 @@ fn named_victory_targets_make_industrial_production_foundational() {
 // See `advanced/settler_walk_deadline.rs`: an opening Settler out of a city
 // past the deadline founds the best legal site within reach.
 
+use super::settler_walk_deadline::overdue::{
+    OVERDUE_SETTLER_HOLD_STANDARD, OVERDUE_SETTLER_RADIUS,
+};
 use super::settler_walk_deadline::{
     SETTLER_WALK_DEADLINE_RADIUS, SETTLER_WALK_DEADLINE_STEP_MARGIN,
     SETTLER_WALK_DEADLINE_VALUE_SHARE,
@@ -25276,6 +25279,158 @@ fn turns_spent_walking_to_shelter_count_on_the_walk_clock_only_with_the_gene() {
     assert_eq!(
         on, 2,
         "on, every stepped turn after the first counts as a turn out"
+    );
+}
+
+// ── overdue-settler-founds-what-it-reaches ───────────────────────────────
+//
+// See `advanced/settler_walk_deadline.rs`: half again past its deadline a
+// Settler holds one legal site within four tiles, with no value floor, and
+// founds there.
+
+#[test]
+fn an_overdue_settler_holds_a_site_within_reach_only_with_the_gene() {
+    let (mut game, settler) = walk_deadline_board(93_301);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    assert!(overdue > AdvancedAi::settler_walk_deadline_turns(&game));
+    game.turn = overdue + 5;
+    let mut ai = AdvancedAi::new();
+    walk_out(&mut ai, &game, settler, overdue);
+    rested(&mut game, settler);
+    assert_eq!(
+        ai.overdue_settler_step(&mut game, 0, settler),
+        None,
+        "off, the overdue step leaves the walk to the deadline and the search"
+    );
+    assert!(ai.overdue_settler_sites.is_empty());
+    ai.enable_overdue_settler_founds_what_it_reaches();
+    // One turn short of the overdue clock: nothing happens yet.
+    walk_out(&mut ai, &game, settler, overdue - 1);
+    rested(&mut game, settler);
+    assert_eq!(ai.overdue_settler_step(&mut game, 0, settler), None);
+    walk_out(&mut ai, &game, settler, overdue);
+    let start = game.units[&settler].pos;
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site lies within four tiles of open ground");
+    assert!(game.wdist(start, site) <= OVERDUE_SETTLER_RADIUS);
+    let cities = game.cities.len();
+    rested(&mut game, settler);
+    assert_eq!(
+        ai.overdue_settler_step(&mut game, 0, settler),
+        Some(true),
+        "on, the overdue Settler founds or walks toward its held site"
+    );
+    if game.cities.len() == cities {
+        assert_eq!(
+            ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos),
+            Some(site),
+            "the site is held"
+        );
+        assert_eq!(ai.settler_targets.get(&settler), Some(&site));
+        assert!(game.wdist(game.units[&settler].pos, site) < game.wdist(start, site));
+        // The next turn keeps the same site rather than picking again.
+        game.turn += 1;
+        rested(&mut game, settler);
+        ai.overdue_settler_step(&mut game, 0, settler);
+        assert!(
+            game.cities.len() > cities
+                || ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos) == Some(site),
+            "the held site survives the next turn until the city stands"
+        );
+    }
+}
+
+#[test]
+fn an_overdue_settler_steps_onto_an_adjacent_site_in_reach_and_founds() {
+    let (mut game, settler) = walk_deadline_board(93_302);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    game.turn = overdue + 5;
+    let mut ai = AdvancedAi::new();
+    ai.enable_overdue_settler_founds_what_it_reaches();
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site within reach");
+    // Stand the Settler beside the site on ground it can leave with
+    // movement to spare.
+    let beside = game
+        .wdisk(site, 1)
+        .into_iter()
+        .filter(|pos| *pos != site)
+        .find(|pos| {
+            game.map
+                .get(*pos)
+                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                && game.city_at(*pos).is_none()
+                && game.unit_ids_at(*pos).is_empty()
+                && {
+                    let mut probe = game.clone();
+                    probe.units.get_mut(&settler).unwrap().pos = *pos;
+                    probe.units.get_mut(&settler).unwrap().moves_left = 2.0;
+                    probe.can_move(settler, site) && probe.step_cost_for(settler, *pos, site) < 2.0
+                }
+        })
+        .expect("open ground beside the site");
+    game.units.get_mut(&settler).unwrap().pos = beside;
+    assert!(
+        !ai.settler_legal_among(&game, 0, settler, vec![site])
+            .is_empty(),
+        "the site is still legal from beside it"
+    );
+    // A barbarian two tiles off the site puts it in a raider's reach.
+    let barb = game.barb_pid.expect("barbarian seat");
+    let raider_at = game
+        .wdisk(site, 2)
+        .into_iter()
+        .filter(|pos| game.wdist(*pos, site) == 2 && game.wdist(*pos, beside) >= 2)
+        .find(|pos| {
+            game.map
+                .get(*pos)
+                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                && game.city_at(*pos).is_none()
+                && game.unit_ids_at(*pos).is_empty()
+        })
+        .expect("open ground two tiles off the site");
+    game.spawn_test_unit("warrior", barb, raider_at);
+    walk_out(&mut ai, &game, settler, overdue);
+    ai.overdue_settler_sites.insert(settler, (site, game.turn));
+    rested(&mut game, settler);
+    assert_eq!(ai.overdue_settler_step(&mut game, 0, settler), Some(true));
+    assert!(
+        game.city_at(site)
+            .is_some_and(|cid| game.cities[&cid].owner == 0),
+        "the Settler stepped onto its adjacent site and founded it at once"
+    );
+    assert!(!game.units.contains_key(&settler));
+    assert!(ai.overdue_settler_sites.is_empty());
+}
+
+#[test]
+fn an_overdue_hold_is_released_at_its_limit_and_the_site_set_aside() {
+    let (mut game, settler) = walk_deadline_board(93_303);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    game.turn = overdue + 40;
+    let mut ai = AdvancedAi::new();
+    ai.enable_overdue_settler_founds_what_it_reaches();
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site within reach");
+    let limit = game.standard_duration(OVERDUE_SETTLER_HOLD_STANDARD).max(1);
+    ai.overdue_settler_sites
+        .insert(settler, (site, game.turn - limit));
+    walk_out(&mut ai, &game, settler, overdue);
+    rested(&mut game, settler);
+    ai.overdue_settler_step(&mut game, 0, settler);
+    assert!(
+        ai.settler_dead_sites
+            .get(&settler)
+            .is_some_and(|sites| sites.contains_key(&site)),
+        "a site held to its limit is set aside for this Settler"
+    );
+    assert_ne!(
+        ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos),
+        Some(site),
+        "another site is picked"
     );
 }
 

@@ -9404,6 +9404,14 @@ pub struct AdvancedAi {
     /// Recovery instead. See `advanced/losing_war_skips_expansion.rs`. Off by
     /// default.
     losing_war_skips_expansion: bool,
+    /// `overdue-settler-founds-what-it-reaches`: a Settler half again past
+    /// its walk deadline holds one legal site within four tiles, with no
+    /// value floor, and founds there. See
+    /// `advanced/settler_walk_deadline.rs`. Off by default.
+    overdue_settler_founds_what_it_reaches: bool,
+    /// The site each overdue Settler holds under
+    /// `overdue-settler-founds-what-it-reaches`, and the turn it was named.
+    overdue_settler_sites: BTreeMap<u32, (Pos, u32)>,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -14001,6 +14009,7 @@ impl AdvancedAi {
         self.settler_relaxed_targets.clear();
         self.stalled_settler_floor.clear();
         self.stalled_settler_locks.clear();
+        self.overdue_settler_sites.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -14186,6 +14195,11 @@ impl AdvancedAi {
             .stalled_settler_locks
             .iter()
             .filter_map(|(uid, lock)| map.get(uid).map(|new| (*new, *lock)))
+            .collect();
+        self.overdue_settler_sites = self
+            .overdue_settler_sites
+            .iter()
+            .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();
