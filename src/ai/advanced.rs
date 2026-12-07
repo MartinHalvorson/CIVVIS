@@ -13588,11 +13588,6 @@ mod stuck_trade_slot_reclaims_the_market;
 mod tagma_timing_needs_the_edge;
 /// `taken-settler-is-retaken`: see `advanced/taken_settler_is_retaken.rs`.
 mod taken_settler_is_retaken;
-/// `unfriendly-soldiers-make-a-neighbour`: see
-/// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
-mod unfriendly_soldiers_make_a_neighbour;
-#[cfg(test)]
-mod unfriendly_soldiers_make_a_neighbour_tests;
 /// `the-worked-backlog-gets-its-builder-first`: a worked backlog two or more
 /// tiles ahead of the Builder charges calls a Builder ahead of the other
 /// idle-queue claims. See
@@ -13612,6 +13607,11 @@ mod threatened_lane_lends_the_army;
 /// `threatened-war-holds-the-claims`: see
 /// `advanced/threatened_war_holds_the_claims.rs`.
 mod threatened_war_holds_the_claims;
+/// `unfriendly-soldiers-make-a-neighbour`: see
+/// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+mod unfriendly_soldiers_make_a_neighbour;
+#[cfg(test)]
+mod unfriendly_soldiers_make_a_neighbour_tests;
 
 /// `breaker-walks-under-a-shield`: the early conquest opening's breaker walks
 /// stacked with a melee body of its force, and the force strikes the walls
