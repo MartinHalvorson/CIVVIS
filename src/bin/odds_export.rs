@@ -58,6 +58,8 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
                                 forecast.finish_turn,
                                 forecast.confidence,
                                 forecast.bottleneck,
+                                forecast.optimistic_finish_turn,
+                                forecast.preparation_turns,
                             ])
                         })
                         .collect();
@@ -75,6 +77,12 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
                            races.diplomatic, races.domination],
                 "exoplanet": [races.exoplanet_distance, races.exoplanet_distance_target,
                               races.exoplanet_speed],
+                "projects": player.science_projects.iter().collect::<Vec<_>>(),
+                "dvp": player.dvp,
+                "tourism": game.tourism_per_turn(*pid),
+                "visitors": game.foreign_tourists(*pid),
+                "domestic": game.domestic_tourists(*pid),
+                "religion": player.religion.as_deref(),
                 "clocks": clocks,
                 "published": AdvancedAi::victory_clocks(game, *pid)
                     .into_iter()

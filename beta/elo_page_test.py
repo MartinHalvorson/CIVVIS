@@ -471,6 +471,35 @@ class Readings(unittest.TestCase):
         self.assertEqual(self.record(self.tree(1000.0, 1300.0), games)["control"], {})
         self.assertEqual(self.record(root, self.games(True))["control"], {})
 
+    def test_a_kind_with_its_own_fit_published_is_read_at_that_fit(self):
+        # Operator 2026-12-06: "a third noncheating new table with 6P
+        # continents no diplo no religion". Once the setup with both
+        # victories off has a fit of its own, its games are read there,
+        # against it, and no longer against the Diplomatic-off fit under
+        # `control`; the duels, with no setup of their own, stay there.
+        self.assertIn("continents6_no_diplo_religion", elo_page.SETUPS)
+        self.assertIsNone(elo_page.SETUPS["continents6_no_diplo_religion"])
+        root = self.tree(1000.0, 1300.0)
+        for name, jack in (("continents6_no_diplo", 1400.0), ("continents6_no_diplo_religion", 1700.0),
+                           ("pangaea2_no_religion", 1250.0)):
+            (root / f"data/strategy_elo_{name}.json").write_text(json.dumps({"tables": 60, "players": 6, "setup": name, "ratings": {
+                "jack": {"elo": jack, "sd": 10.0, "margin95": 20.0, "games": 60, "wins": 10}}}), encoding="utf-8")
+            (root / f"data/strategy_elo_{name}_history.json").write_text(
+                json.dumps({"points": [point("2026-11-20T00:00:00Z", jack=(jack, 20, ""))]}), encoding="utf-8")
+        games = sorted(self.games(False) + self.games(False, "religion_off") + self.games(False, "duel", rivals=1),
+                       key=lambda g: g["at"])
+        record = self.record(root, games)
+        both = record["setups"]["continents6_no_diplo_religion"]
+        self.assertEqual([r["elo"] for r in both["strategies"]["rows"]], [1700.0])
+        # Its own 18 games, our seat at its own fit's twin: one win in six,
+        # level with it.
+        self.assertEqual((both["firaxis"]["games"], both["firaxis"]["rivals"]), (18, 5))
+        self.assertAlmostEqual(both["firaxis"]["levels"][0]["now"]["elo"], 1700.0, delta=0.5)
+        self.assertEqual(both["people"], [])
+        self.assertEqual(list(record["control"]), ["pangaea2_domination"])
+        # The Diplomatic-off reading still holds only its own.
+        self.assertEqual(record["setups"]["continents6_no_diplo"]["firaxis"]["games"], 18)
+
     def test_each_published_setup_is_a_reading_of_its_own(self):
         # Operator 2026-11-27: "6p Continents Online (Diplo off, Diplo on,
         # science, culture, religion, diplomacy, domination, score) , 2P
