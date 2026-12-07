@@ -306,7 +306,7 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}):
             out = civs_page.game_rows(BETA.parent, [{}], held, {"a": 41})
         self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
-                                         "cities50", "rival_cities50", "science100", "victory"])
+                                         "cities50", "rival_cities50", "science100", "victory", "capped100", "short100"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -314,8 +314,9 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1], [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0]])
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, -1, -1],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, -1, -1],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, -1, -1]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -350,21 +351,27 @@ class TheRecord(unittest.TestCase):
 
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
-        board = lambda cities, rivals, science, best: {"cities": cities, "rival_cities": rivals, "science": science, "rival_science": best}
+        board = lambda cities, rivals, science, best, **growth: {"cities": cities, "rival_cities": rivals, "science": science, "rival_science": best, **growth}
         with tempfile.TemporaryDirectory() as scratch:
             repo = ledger(scratch, [], {
                 # The first run reaches turn 50; its reload holds turn 100
                 # and its own turn 50, which the first run's outranks.
                 first: ([], {"economy_marks": {"50": board(4, 5, 11.5, 65.7)}, "victory_target": "religious"}),
-                first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(7, 9, 51.0, 183.0)}}),
+                # Its turn 100 counts 3 of 7 cities housing-capped and all 7
+                # short of Amenities.
+                first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
+                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7)}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science.
                 second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0)}, "victory_target": "space"}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20")])
-        self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4})
-        self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0})
+        self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4,
+                                      "capped100": 43, "short100": 100})
+        # A summary from before 2026-12-07 holds no growth counts.
+        self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
+                                       "capped100": -1, "short100": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
 
