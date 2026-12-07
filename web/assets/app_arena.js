@@ -34,8 +34,8 @@
 //
 // A record also knows the day it began: `since` is stamped with the first
 // game it counts, and Reset drops it with the rest so the next game starts a
-// new one. A record kept before the stamp existed has no day to give, and
-// prints none rather than a guess.
+// new one. The summary's tooltip gives it. A record kept before the stamp
+// existed has no day to give, and gives none rather than a guess.
 const SIMULATION_STATS_KEY = "civvis-simulation-stats-v1";
 const SIM_STATS_VIEW_KEY = "civvis-sim-stats-view-v1";
 // In the order the buttons stand, on one line (operator, 2026-12-06: "have
@@ -161,21 +161,21 @@ function simulationStatsStart(since) {
   const short = `${SIM_STATS_MONTHS[day.getMonth()]} ${day.getDate()}`;
   return {short, full: `${short}, ${day.getFullYear()}`};
 }
-// The persistent record under the victory tracker: the day this mode's record
-// began, its games and average length, then the win–loss ledger by
-// civilization or by player strategy, or its wins by victory type — whichever
-// view was chosen last.
+// The persistent record under the victory tracker: this mode's games and
+// average length, then the win–loss ledger by civilization or by player
+// strategy, or its wins by victory type — whichever view was chosen last.
 function simulationStatsSection() {
   const mode = simulationStatsMode();
   const bucket = simulationStats[mode];
   const games = bucket?.games || 0;
   const modeLabel = mode === "tactics" ? "Tactics" : "Civvis";
-  // Two parts, each kept whole: a panel too narrow for both on one line
-  // breaks between them, after the start.
+  // The games alone, kept whole. The day the record began no longer stands
+  // before them (operator, 2026-12-06: "drop Dec 6 starts from the arena
+  // stats. lets just reclaim the space"): it is the summary's tooltip, which
+  // takes no room.
   const start = games ? simulationStatsStart(bucket.since) : null;
   const summary = games
-    ? `${start ? `<span>${start.short} start,</span> ` : ""}` +
-      `<span>${games} game${games === 1 ? "" : "s"}, avg ${Math.round(bucket.turns / games)} turns</span>`
+    ? `<span>${games} game${games === 1 ? "" : "s"}, avg ${Math.round(bucket.turns / games)} turns</span>`
     : "No finished games yet";
   const table = bucket?.[SIM_STATS_VIEWS[simStatsView].table || simStatsView] || {};
   // A Civ AI Agent's row carries the rating it plays at beside its record.
