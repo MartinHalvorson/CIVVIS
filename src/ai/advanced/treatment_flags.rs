@@ -836,6 +836,9 @@ impl AdvancedAi {
         /// Opt-in gene `racer-seat-claims-the-competition`; see
         /// `advanced/diplo_competition_claim.rs`.
         racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
+        /// Opt-in gene `religion-seat-claims-the-mahabodhi`; see
+        /// `advanced/diplo_wonder_claim.rs`.
+        religion_seat_claims_the_mahabodhi => enable_religion_seat_claims_the_mahabodhi, disable_religion_seat_claims_the_mahabodhi;
         /// Opt-in gene `reserve-marches-to-the-short-defence`; see
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
