@@ -95,6 +95,15 @@ pairs in the order of `HYPERPARAMETERS`, the same for every tournament so
 two of them read side by side. A definition may carry its own, used when
 the list has no line for its number.
 
+A tournament whose tables seat several players, each an AI of its own,
+counts its wins by player (operator 2026-12-06, T13: "lets track the total
+wins by player"). Its definition says `by_player`, and each of its games'
+run summaries on the ledger names who sat at the table and who won it
+(`by_player`, written by `tools/civ6_t13.py`): the CIVVIS agents a seat each,
+the Firaxis AI's test four. A series carries `players`, each player's wins,
+the tables it sat at, its seats and its wins per seat, most wins first. A
+player as strong as the rest wins a sixth of its seats at a six-seat table.
+
 Like the home page's civ table this reads a branch every finished game
 writes to, from inside the script that publishes the whole site. So a
 definition or a line it cannot count costs the page its record, said on
@@ -313,8 +322,40 @@ def benchmark(played: list, days: int = 7) -> dict:
     return {"days": [day[5:] for day in recent], "levels": levels}
 
 
+def by_player(played: list, seated: dict) -> dict | None:
+    """Wins by player over a series' games, or `None` when none of its games'
+    summaries names its players. `seated` answers each run's `by_player`
+    block (who sat at the table: a name, its kind and its seats; and who
+    won), asked of the run a game ended in and, where that one does not say,
+    of its first. Each player's tables, seats, wins, and wins per seat in
+    percent, most wins first, then the better rate, then by name."""
+    rows: dict[str, dict] = {}
+    read = 0
+    for key, result in played:
+        block = seated.get(result.get("tag") or key) or seated.get(key)
+        if not isinstance(block, dict) or not isinstance(block.get("players"), list):
+            continue
+        read += 1
+        for player in block["players"]:
+            if not isinstance(player, dict) or not isinstance(player.get("name"), str) or not player["name"]:
+                continue
+            seats = player.get("seats")
+            row = rows.setdefault(player["name"], {"name": player["name"], "kind": player.get("kind") or "",
+                                                   "games": 0, "seats": 0, "wins": 0})
+            row["games"] += 1
+            row["seats"] += seats if isinstance(seats, int) and seats > 0 else 1
+        if block.get("winner") in rows:
+            rows[block["winner"]]["wins"] += 1
+    if not rows:
+        return None
+    for row in rows.values():
+        row["share"] = round(100 * row["wins"] / row["seats"], 1) if row["seats"] else None
+    ordered = sorted(rows.values(), key=lambda row: (-row["wins"], -(row["share"] or 0), row["name"]))
+    return {"games": read, "players": ordered}
+
+
 def series_view(row: dict, spec: dict, number: int | None, names: list[str], videos: dict, descriptions: dict,
-                listed: dict) -> dict:
+                listed: dict, seated: dict | None = None) -> dict:
     """A series as the page draws it: the table's row and its games.
     `number` is the tournament's, or `None` for the benchmark."""
     games = [game(result, names) for _, result in row["played"]]
@@ -352,6 +393,7 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
         ] if len(levels) > 1 else [],
         "results": games,
         **({"benchmark": benchmark(row["played"])} if spec.get("indefinite") else {}),
+        **({"players": by_player(row["played"], seated or {})} if spec.get("by_player") else {}),
     }
 
 
@@ -375,14 +417,17 @@ def passed_over(spec: dict, rows: list[dict]) -> bool:
 
 
 def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict | None = None,
-           descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {}) -> dict:
+           descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {},
+           seating=lambda tags: {}) -> dict:
     """The page's three lists of tournaments, the benchmark and its
     categories, and the totals over every tournament's games. `videos`,
     `descriptions` and `listed` are the definitions file's own: a result
     video's address, a short description and the hyperparameters, by the
     number of their tournament. `switches` answers each run's victory
     switches (`research_page.victories_of`), which tell a category's games
-    from the benchmark's (`home_rankings.tournament_series`)."""
+    from the benchmark's (`home_rankings.tournament_series`), and `seating`
+    each run's players and winner (`by_player`), for a definition that counts
+    its wins by player."""
     series = ranks.tournament_series(rows, specs, detail=True, switches=switches) or []
     started = {row["definition"] for row in series}
     videos = videos if isinstance(videos, dict) else {}
@@ -396,7 +441,13 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     # benchmark's series left out of the count (`series` is newest first).
     numbers = {row["id"]: place for place, row in enumerate(
         sorted((row for row in series if not benched(row)), key=lambda row: row["id"]), 1)}
-    views = [series_view(row, specs[row["definition"]], numbers[row["id"]], names, videos, descriptions, listed)
+    # The players of every game of a definition that counts wins by
+    # player, read in one pass.
+    asked = sorted({tag for row in series if not benched(row) and specs[row["definition"]].get("by_player")
+                    for key, result in row["played"] for tag in (result.get("tag") or key, key)})
+    seated = seating(asked) if asked else {}
+    views = [series_view(row, specs[row["definition"]], numbers[row["id"]], names, videos, descriptions, listed,
+                         seated)
              for row in series if not benched(row)]
     # The benchmark: its newest series (an indefinite definition has one).
     bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed)
@@ -462,7 +513,8 @@ def tournaments(source: pathlib.Path) -> dict | None:
         civs = source / "data" / "civs.json"
         names = list(json.loads(civs.read_text(encoding="utf-8"))) if civs.is_file() else []
         return record(rows, specs, names, defined.get("videos"), defined.get("descriptions"),
-                      defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags))
+                      defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags),
+                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"tournaments_page: the tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None
