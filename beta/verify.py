@@ -1831,9 +1831,10 @@ def main(argv: list[str] | None = None) -> int:
             recorded_problem = recording_problem("played=check", "a first visit")
             # Its first frame's picture sheets waited for its world's file,
             # which this server held back for that (`WORLD_FILE_SECONDS`),
-            # on a build whose shim tells the page a file is on its way.
-            viewer = (dist / lane / "assets" / "app.js").read_text(encoding="utf-8")
-            if not recorded_problem and "CIVVIS_WORLD_FILE" in shim and "CIVVIS_WORLD_FILE" in viewer:
+            # on a build whose shim tells the page a file is on its way. The
+            # shim alone decides that the check is made: a page that stops
+            # listening to it is what the check is for.
+            if not recorded_problem and "CIVVIS_WORLD_FILE" in shim:
                 recorded_problem = sheets_problem(dev.evaluate(
                     "(() => { const all = performance.getEntriesByType('resource'); "
                     "const world = all.find((entry) => /\\/assets\\/openings\\/[^?]*\\.json\\.gz/.test(entry.name) "
