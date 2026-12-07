@@ -95,15 +95,16 @@ fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
             "seed {seed}: ice on a world with no poles"
         );
         let sails = |pos: Pos| rules.is_water(&wm.tiles[&pos]);
+        let column = |pos: Pos| hex::axial_to_offset(pos.0, pos.1).0;
         let crossings = wm
             .tiles
             .keys()
             .copied()
-            .filter(|pos| pos.1 == 0 && sails(*pos))
+            .filter(|pos| column(*pos) == 0 && sails(*pos))
             .flat_map(|pos| {
                 wm.neighbors(pos)
                     .into_iter()
-                    .filter(|other| other.1 == wm.height - 1)
+                    .filter(|other| column(*other) == wm.width - 1)
                     .collect::<Vec<_>>()
             })
             .filter(|pos| sails(*pos))
@@ -119,8 +120,8 @@ fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
             largest.len(),
             water.len()
         );
-        assert!(largest.iter().any(|pos| pos.1 == 0));
-        assert!(largest.iter().any(|pos| pos.1 == wm.height - 1));
+        assert!(largest.iter().any(|pos| column(*pos) == 0));
+        assert!(largest.iter().any(|pos| column(*pos) == wm.width - 1));
     }
 }
 

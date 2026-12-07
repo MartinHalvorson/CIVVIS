@@ -705,8 +705,8 @@ every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
 "add a minigame - CIVVIS: At World's End that plays a 4P game on a Mobius
 strip. small continents / islands type map where players sail around"),
 the last game under Minigames/: a game of four played from the first seat
-on the Möbius Strip world, where off the top of the map is the bottom of
-its other side, with a log of who has been seen going over the edge
+on the Möbius Strip world, where off the east side of the map is its west
+side, upside down, with a log of who has been seen going over the edge
 (`docs/SIM_DEBUGGER.md`, "CIVVIS: At World's End").
 
 `/edge-of-tomorrow` is Edge of Tomorrow, the first game under Minigames/
