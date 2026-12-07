@@ -1149,6 +1149,20 @@
             <div class="civ-gap-wide" id="civ-faith-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
+          <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
+          <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against its games with it off: how often CIVVIS won, our cities at turn 50, and our science at turn 100.</p>
+          <div class="civ-gap-grid" id="civ-screens-grid"></div>
+          <p class="civ-none" id="civ-screens-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
+              Each bar is the 95% interval: Wilson&#8217;s for the share won, the mean&#8217;s for cities and science. Science at turn 100 is ours as a share of the best rival&#8217;s we had met; of the early figures it tells a Deity win from a loss best, so it moves before the share won can. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+            </p>
+            <div class="civ-gap-wide" id="civ-screens-figures"></div>
+          </details>
+        </section>
         <details class="fine">
         <summary>How it is counted</summary>
         <p class="rank-note">
@@ -2287,6 +2301,161 @@
       figures.replaceChildren(table);
     };
 
+    // ---- Live screens, gene by gene: every game the live ladder dealt an
+    // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
+    // the Diplomatic pick, over every day. Off is the light step of the
+    // Statue's ramp and on the dark one: a gene's control, then the gene.
+    const [SCREEN, ARM] = ["screen", "arm"].map(F);
+    const SCREENS_DRAWN = 6;
+    const screens = () => {
+      const grid = document.getElementById("civ-screens-grid");
+      const none = document.getElementById("civ-screens-none");
+      const figures = document.getElementById("civ-screens-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || SCREEN < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && r[SCREEN] > 0 && r[ARM] >= 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const byGene = new Map();
+      for (const r of rows) {
+        if (!byGene.has(r[SCREEN])) byGene.set(r[SCREEN], []);
+        byGene.get(r[SCREEN]).push(r);
+      }
+      // A share won with Wilson's 95% interval; a mean with its own.
+      const won = (rs) => {
+        const n = rs.length, k = rs.reduce((a, r) => a + r[WON], 0);
+        if (!n) return null;
+        const p = k / n, z = 1.96, d = 1 + z * z / n, c = p + z * z / (2 * n);
+        const h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+        return { value: 100 * p, lo: 100 * (c - h) / d, hi: 100 * (c + h) / d, n, k };
+      };
+      const averaged = (xs) => {
+        const n = xs.length;
+        if (!n) return null;
+        const m = mean(xs), sd = n > 1 ? Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1)) : 0;
+        const h = 1.96 * sd / Math.sqrt(n);
+        return { value: m, lo: Math.max(0, m - h), hi: m + h, n };
+      };
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const isoOf = (d) => new Date(d * 864e5).toISOString().slice(0, 10);
+      const genes = [...byGene.entries()].map(([place, rs]) => {
+        const arm = (on) => rs.filter((r) => r[ARM] === on);
+        const days = rs.map((r) => r[DAY]);
+        const cities = (on) => averaged(arm(on).map((r) => r[CITIES]).filter((v) => v >= 0));
+        const science = (on) => averaged(arm(on).map((r) => r[SCIENCE]).filter((v) => v >= 0));
+        return {
+          name: GAMES.screens[place - 1],
+          from: day(isoOf(first + Math.min(...days))),
+          to: day(isoOf(first + Math.max(...days))),
+          last: Math.max(...days),
+          won: [won(arm(0)), won(arm(1))],
+          cities: [cities(0), cities(1)],
+          science: [science(0), science(1)],
+        };
+      }).sort((a, b) => b.last - a.last);
+      if (!genes.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat is never screened." : "No game here was dealt an arm of a live screen.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const drawn = genes.slice(0, SCREENS_DRAWN);
+      const ARMS = [["Gene off, the control", OFFER_INK], ["Gene on", BUILT_INK]];
+      // One small chart: a band per gene, its name above two bars, off then
+      // on, each a 95% interval through a dot at the figure.
+      const bars = (name, key, top, ticks, say, unit) => {
+        const fig = el("figure", "civ-gap-panel");
+        fig.append(el("p", "civ-gap-name", name));
+        const legend = el("p", "civ-gap-key");
+        for (const [label, ink] of ARMS) {
+          const s = el("span", "", label);
+          s.style.setProperty("--key", ink);
+          legend.append(s);
+        }
+        fig.append(legend);
+        const W = 320, L = 8, R = 8, T = 4, B = 20, BAND = 34;
+        const H = T + BAND * drawn.length + B;
+        const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
+        const x = (v) => L + (W - L - R) * Math.min(v, top) / top;
+        for (const t of ticks) {
+          root.append(svg("line", { class: "grid", x1: x(t), x2: x(t), y1: T, y2: H - B }));
+          const label = svg("text", { class: "tick", x: x(t), y: H - 5, "text-anchor": t === 0 ? "start" : t === top ? "end" : "middle" });
+          label.textContent = t + (t ? unit : "");
+          root.append(label);
+        }
+        for (const [i, g] of drawn.entries()) {
+          const y0 = T + BAND * i;
+          const label = svg("text", { class: "tick", x: L, y: y0 + 10 });
+          label.textContent = g.name;
+          root.append(label);
+          for (const [a, [armName, ink]] of ARMS.entries()) {
+            const fig = g[key][a];
+            if (!fig) continue;
+            const y = y0 + 18 + 8 * a;
+            root.append(svg("line", { class: "line", x1: x(fig.lo), x2: x(fig.hi), y1: y, y2: y, stroke: ink }));
+            root.append(svg("circle", { class: "dot" + (fig.n < FEW ? " is-few" : ""), cx: x(fig.value), cy: y, r: 3.5, fill: ink }));
+            const hit = svg("rect", { class: "hit", x: x(fig.lo) - 4, y: y - 5, width: Math.max(8, x(fig.hi) - x(fig.lo) + 8), height: 10 });
+            tipped(hit, say(fig), g.name + ", " + armName.toLowerCase() + ": " + plural(fig.n, "game", "games")
+              + ", " + g.from + " to " + g.to + ". The bar is the 95% interval.");
+            root.append(hit);
+          }
+        }
+        fig.append(root);
+        return fig;
+      };
+      // The scale fits the arms of ten games or more: a thinner arm's bar,
+      // faint, stops at the edge.
+      const tops = (key, unit, least) => {
+        const figs = drawn.flatMap((g) => g[key].filter(Boolean));
+        const held = figs.filter((f) => f.n >= FEW);
+        return ceiling(Math.max(0, ...(held.length ? held : figs).map((f) => f.hi)), unit, least);
+      };
+      const wonTop = tops("won", 10, 30), citiesTop = tops("cities", 1, 4), scienceTop = tops("science", 20, 60);
+      const share = (v) => Math.round(v) + "%";
+      grid.replaceChildren(
+        bars("CIVVIS won", "won", wonTop, [0, wonTop / 2, wonTop],
+          (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
+        bars("Our cities at turn 50", "cities", citiesTop, [0, citiesTop / 2, citiesTop],
+          (f) => f.value.toFixed(1) + " cities (" + f.lo.toFixed(1) + "–" + f.hi.toFixed(1) + ")", ""),
+        bars("Our science at turn 100, share of the best rival’s", "science", scienceTop, [0, scienceTop / 2, scienceTop],
+          (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
+      );
+      // The figures, every screen, newest first: on less off, with its 95%
+      // interval for the share won.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Gene", "Ran", "Games off / on", "Won off / on", "On less off", "Cities at 50 off / on", "Science at 100 off / on"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const both = (pair, show) => pair.map((f) => (f ? show(f) : "–")).join(" / ");
+      for (const g of genes) {
+        const [off, on] = g.won;
+        // Wald's interval for the difference, over arms of ten games or more.
+        let gap = off && on ? "too few games" : "–";
+        if (off && on && off.n >= FEW && on.n >= FEW) {
+          const d = on.value - off.value;
+          const h = 1.96 * Math.sqrt(off.value * (100 - off.value) / off.n + on.value * (100 - on.value) / on.n);
+          gap = (d > 0 ? "+" : "") + d.toFixed(1) + " (" + (d - h).toFixed(0) + " to " + (d + h).toFixed(0) + ")";
+        }
+        const tr = el("tr");
+        for (const text of [g.name, g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
+          both(g.won, (f) => share(f.value)), gap, both(g.cities, (f) => f.value.toFixed(1)), both(g.science, (f) => share(f.value))]) {
+          tr.append(el("td", "", text));
+        }
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
     const render = () => {
       for (const [id, key] of BOXES) {
@@ -2309,6 +2478,7 @@
       gap();
       statue();
       faith();
+      screens();
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");

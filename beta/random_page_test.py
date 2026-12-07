@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -266,6 +266,32 @@ class TheReligiousRace(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("faith();", render)
         self.assertIn('id="civ-faith-figures"', group("civs"))
+
+class TheLiveScreens(unittest.TestCase):
+    """Live screens, gene by gene (2026-12-07): each screened gene's two arms
+    off Civ Analytics' game rows, so each publish fills it. Every field it
+    reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- Live screens, gene by gene"):PAGE.index("const screens = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["screen", "arm"])
+        for field in read + ["level", "diplo", "won", "day", "cities50", "science100"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_only_dealt_games_and_is_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const screens = () =>"):PAGE.index("const BOXES = [")]
+        self.assertIn("r[SCREEN] > 0 && r[ARM] >= 0", script)
+        self.assertIn("GAMES.screens[place - 1]", script)
+        # Science at turn 100 is the gap chart's own reading of the rows.
+        self.assertIn("r[SCIENCE]", script)
+        self.assertIn('pick.diplo !== "any"', script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("screens();", render)
+        self.assertIn('id="civ-screens-figures"', group("civs"))
+
 
 class TheEloLevels(unittest.TestCase):
     def test_each_reading_has_its_benchmark_and_simulator_side_by_side(self):
