@@ -6743,7 +6743,7 @@ fn browser_standings_city_count_opens_that_empires_cities_under_its_row() {
     // it only to its share of the map, and scrolls past that.
     assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_CITY_LIST_MAP_SHARE = .6;"));
     assert!(EMBEDDED_INDEX.contains("const rows = Math.max(1, majors.length + cityRowsShown);"));
-    assert!(EMBEDDED_INDEX.contains("const requestedHeight = playerHudContentHeight(rows);"));
+    assert!(EMBEDDED_INDEX.contains("Math.min(playerHudContentHeight(rows),"));
 }
 
 #[test]
@@ -8121,12 +8121,27 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // needs both offsets, staggered by one row per row held above it.
     assert!(EMBEDDED_INDEX.contains("top: calc(var(--pin-head, 0) * var(--hud-row-pitch));"));
     assert!(EMBEDDED_INDEX.contains("bottom: calc(var(--pin-tail, 0) * var(--hud-row-pitch));"));
-    // The standings grow through every civilization shown in the ribbon,
-    // with a two-seat floor that keeps the turn counter visible before a
-    // world arrives. The default height still ends at the final row, but a
-    // dragged height answers to nothing except the map area itself: the
-    // old two-fifths ratio and roster-content ceilings are deliberately
-    // absent from the players widget.
+    // The standings grow a row a civilization up to four (operator
+    // 2026-12-06: "default the player hud height to show 4 rows of civs and
+    // no more space if there are just 4 civs in the game"), with a two-seat
+    // floor that keeps the turn counter visible before a world arrives. The
+    // default height ends under the last row it shows, with no room kept
+    // past it, but a dragged height answers to nothing except the map area
+    // itself: the old two-fifths ratio and roster-content ceilings are
+    // deliberately absent from the players widget.
+    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_DEFAULT_ROWS = 4;"));
+    assert!(EMBEDDED_INDEX.contains(
+        "return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));"
+    ));
+    // What the masthead spends besides its rows is read off the drawn table,
+    // so a fourth row ends at the masthead's edge at every type size, and the
+    // horizontal scrollbar, while there is one, gets its room.
+    assert!(EMBEDDED_INDEX.contains("let playerHudChrome = PLAYER_HUD_CHROME_HEIGHT;"));
+    assert!(EMBEDDED_INDEX.contains("function measurePlayerHudChrome(hud) {"));
+    assert!(EMBEDDED_INDEX.contains("const chrome = measurePlayerHudChrome(hud);"));
+    assert!(
+        EMBEDDED_INDEX.contains("if (plateNeed !== turnPlateNeed || chrome !== playerHudChrome) {")
+    );
     assert!(EMBEDDED_INDEX
         .contains("height: min(var(--player-hud-height, 106px), var(--player-hud-max-height));"));
     assert!(EMBEDDED_INDEX.contains("--player-hud-max-height: calc(100% - 8px);"));
@@ -8140,9 +8155,8 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // (85284faba).
     assert!(EMBEDDED_INDEX
         .contains("const floor = PLAYER_HUD_MIN_HEIGHT + (SPEC ? playerHudRowPitch() : 0);"));
-    assert!(EMBEDDED_INDEX.contains(
-        "return Math.max(floor, PLAYER_HUD_CHROME_HEIGHT + rows * playerHudRowPitch());"
-    ));
+    assert!(EMBEDDED_INDEX
+        .contains("return Math.max(floor, playerHudChrome + rows * playerHudRowPitch());"));
     assert!(EMBEDDED_INDEX.contains(
         "minHeight:PLAYER_HUD_MIN_HEIGHT,\n            avoidsSidebar:true, fullWidth:true}"
     ));
@@ -8159,7 +8173,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
         !EMBEDDED_INDEX.contains("--player-hud-content-height"),
         "the roster ceiling is retired"
     );
-    assert!(EMBEDDED_INDEX.contains("const requestedHeight = playerHudContentHeight(rows);"));
+    assert!(EMBEDDED_INDEX.contains("Math.min(playerHudContentHeight(rows),"));
     assert!(EMBEDDED_INDEX
         .contains("if (state && hudLayoutGesture?.name !== \"players\") drawPlayerHud();"));
     assert!(EMBEDDED_INDEX.contains(
@@ -9966,8 +9980,10 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
 /// under Max Speed (operator 2026-11-24: "these are game settings and so
 /// should be more highly visible"), fitted on its own so it keeps its size.
 ///
-/// A short roster's table ends above the box's last row, so the masthead's
-/// automatic height takes the box's measured content as a floor; a dragged
+/// A short roster's table can end above the box's turn count, so the
+/// masthead's automatic height takes the box's measured content down to that
+/// count as a floor. The list under it is covered until the box is pulled
+/// taller (operator 2026-12-06: four rows "and no more space"); a dragged
 /// height is still the viewer's own.
 ///
 /// A tourney's Mode is two lines (operator 2026-11-26: "change mode to (2
@@ -10006,7 +10022,7 @@ fn browser_turn_plate_names_the_mode_and_the_point_of_view() {
         "{selector:\"#playerhud .turn-setup-line\", min:8, max:12, slack:4},",
         ".has-live-time .turn-setup-line { padding-bottom: 4px; border-bottom: 1px solid #d7b66a24; }",
         "function measureTurnPlateNeed(hud) {",
-        "const last = plate?.querySelector(\".turn-settings\")?.lastElementChild;",
+        "const count = plate?.querySelector(\".turn-count\");",
         "const plateNeed = measureTurnPlateNeed(hud);",
         "if (!HUD_LAYOUT.players) pickPlayerHudHeight();",
     ] {
@@ -12276,7 +12292,7 @@ fn a_hundred_civ_world_keeps_the_map_and_paints_only_the_tiles_that_carry_ink() 
     assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_DEFAULT_MAP_SHARE = .42;"));
     assert!(EMBEDDED_INDEX.contains("function playerHudSeatHeight(seats, mapHeight) {"));
     assert!(EMBEDDED_INDEX.contains(
-        "Math.min(requestedHeight, seatHeight + cityRowsShown * playerHudRowPitch()))}px`"
+        "playerHudSeatHeight(majors.length, mapArea.clientHeight) + cityRowsShown * playerHudRowPitch()))}px`"
     ));
     // The turn box's floor under a short table answers to the same share.
     assert!(EMBEDDED_INDEX.contains(
