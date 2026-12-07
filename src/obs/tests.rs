@@ -2594,7 +2594,8 @@ fn world_politics_is_silent_on_a_battlefield() {
 /// the tiles), and only the first observation a frame makes marks its tiles.
 #[test]
 fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
-    let mut game = Game::new(3, 32, 20, 77_001, 60, 0);
+    let seed = crate::rng::fixture_seed("MARKEDFRAME", 77_002);
+    let mut game = Game::new(3, 32, 20, seed, 60, 0);
     let mut positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
     positions.sort();
     {

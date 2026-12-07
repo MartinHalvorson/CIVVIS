@@ -1,13 +1,16 @@
 //! Rivers: tracing them down the land, and the edges they run along.
 //!
 //! River edges (`canonical_river_edge`, `connected_river_edges`), the value
-//! each plot offers a river, tracing one (`trace_river`), whether an edge
+//! each plot offers a river, walking one (`trace_river`), whether an edge
 //! reaches an outlet, `generate_rivers`, and removing rivers that run along
 //! a water boundary.
 //!
-//! Moved verbatim out of `mapgen.rs` (2026-11-05). `mapgen.rs` re-exports
-//! everything here, so every path is unchanged; items the rest of `mapgen`
-//! uses are `pub(super)`.
+//! The walk and its four passes are `RiversLakes.lua`'s `DoRiver` and
+//! `AddRivers`. The script names a river's direction by compass point, which
+//! a globe does not have, so here a direction is counted in turns: every
+//! step of a river on a hex grid turns a sixth of a turn left or right, and
+//! the count of them is the heading. On a flat map that is the script's rule
+//! exactly, and it reads the same on any world whose tiles are hexes.
 
 use super::*;
 
@@ -23,7 +26,7 @@ pub(super) fn canonical_river_edge(a: Pos, b: Pos) -> RiverEdge {
 /// adjacent hexes A/B, each endpoint also touches one common neighbor C; the
 /// four possible continuations are A/C and B/C at those two vertices.
 ///
-/// Generation itself walks corners rather than edges (see [`corner_steps`]);
+/// Generation itself walks corners rather than edges (see [`river_steps`]);
 /// this is how the assertions read a finished river network back.
 #[cfg(test)]
 pub(super) fn connected_river_edges(wm: &WorldMap, edge: RiverEdge) -> Vec<RiverEdge> {
@@ -42,27 +45,18 @@ pub(super) fn connected_river_edges(wm: &WorldMap, edge: RiverEdge) -> Vec<River
     connected.into_iter().collect()
 }
 
-/// Civ VI's `GetRiverValueAtPlot`: a tile's own elevation weighted twenty to
-/// one against its six surroundings, deserts drawing the flow toward them and
-/// the map edge pushing it away. A river runs to the lowest value it can see.
+/// Civ VI's `GetRiverValueAtPlot`, less its roll: a tile's own elevation
+/// weighted twenty to one against its six surroundings, deserts drawing the
+/// flow toward them and the map edge pushing it away. A river runs to the
+/// lowest value it can see. The script adds a random 0 to 9 every time it
+/// looks a plot up, and so does [`trace_river`].
 ///
-/// Two departures from the Lua, both forced by what our terrain does and does
-/// not record:
-///
-/// * **The continental slope is added back.** Civ VI reads its rivers off a
-///   fractal height field and keeps only four rungs of it in the terrain; we
-///   generate the four rungs directly, so between two flat plains tiles there
-///   is no telling which way is downhill. A greedy flow on ground with no
-///   gradient is a random walk that only stops when it blunders into the sea —
-///   which is exactly what it did, wandering 300 tiles across a continent that
-///   is 40 wide. Depth inland stands in for the height the terrain forgot.
-/// * **The jitter is rolled once per tile** rather than once per lookup, so the
-///   field a river descends is a fixed landscape rather than noise that
-///   re-rolls underneath it. Terrain does not move while a river crosses it.
-fn river_values(wm: &WorldMap, rng: &mut Rng, inland: &impl Fn(Pos) -> i32) -> Vec<i32> {
+/// The script also sends a river toward a cliff or a Natural Wonder. Neither
+/// is on the map yet when a stock script lays its rivers, so neither is read.
+pub(super) fn river_values(wm: &WorldMap) -> Vec<i32> {
     let mut values = vec![0; wm.tiles.len()];
     for (index, pos) in wm.tiles.keys().copied().enumerate() {
-        let mut sum = plot_elevation(wm, pos) * 20 + inland(pos) * RIVER_INLAND_SLOPE;
+        let mut sum = plot_elevation(wm, pos) * 20;
         for direction in wm.around(pos) {
             match wm.tiles.get(&direction) {
                 None => sum += 40,
@@ -74,74 +68,119 @@ fn river_values(wm: &WorldMap, rng: &mut Rng, inland: &impl Fn(Pos) -> i32) -> V
                 }
             }
         }
-        sum += rng.randint(0, 9);
         values[index] = sum;
     }
     values
 }
 
+/// One step of a river: the two tiles whose shared edge it runs along, named
+/// by the bank they are on, the tile at the far end of that edge, and the
+/// heading, in sixths of a turn to the right of the river's first step.
+#[derive(Clone, Copy)]
+struct RiverStep {
+    left: Pos,
+    right: Pos,
+    revealed: Pos,
+    heading: i32,
+}
+
+impl RiverStep {
+    fn edge(self) -> RiverEdge {
+        canonical_river_edge(self.left, self.right)
+    }
+
+    /// The corner the step arrives at.
+    fn corner(self) -> RiverCorner {
+        canonical_corner(self.left, self.right, self.revealed)
+    }
+}
+
+/// Every way a river can leave `corner`. A river that is just starting may
+/// take any of the three edges that meet there. One already under way came
+/// in along one of them and may turn left or right, a sixth of a turn either
+/// way: left keeps its left bank and runs round it, right its right bank.
+fn river_steps(wm: &WorldMap, corner: RiverCorner, last: Option<RiverStep>) -> Vec<RiverStep> {
+    let ways = match last {
+        None => {
+            let (a, b, c) = corner;
+            vec![(a, b, c, 0), (b, c, a, 0), (a, c, b, 0)]
+        }
+        Some(last) => vec![
+            (last.left, last.revealed, last.right, last.heading - 1),
+            (last.revealed, last.right, last.left, last.heading + 1),
+        ],
+    };
+    let mut steps = Vec::new();
+    for (left, right, behind, heading) in ways {
+        for revealed in shared_neighbors(wm, left, right) {
+            if revealed != behind {
+                steps.push(RiverStep {
+                    left,
+                    right,
+                    revealed,
+                    heading,
+                });
+            }
+        }
+    }
+    steps
+}
+
 /// Walk one river down from its headwater, Civ VI's `DoRiver`.
 ///
-/// Each step crosses to the corner whose newly revealed tile lies lowest, at a
-/// twelfth's discount for holding a straight course. The walk ends at water —
-/// the sea it drains into, or the river it joins — and a walk that ends
-/// anywhere else is thrown away rather than drawn, because a channel that
-/// peters out in open country is not a river. That single rule is what keeps
-/// the map free of the dangling stubs an upstream trace leaves behind.
-fn trace_river(
+/// The first step runs to whichever of the three tiles round the headwater
+/// lies lowest, and sets the river's direction. Each step after it turns left
+/// or right toward the lower of the two tiles ahead, with two rules that keep
+/// a course: a step back along the river's first direction costs a twelfth
+/// less, and a step straight against it is never taken. So a river may swing
+/// a third of a turn either side of the way it set out and no further, which
+/// is what carries it across a plain the terrain gives it no slope on.
+///
+/// The walk ends where the script's does: at water, at a river already laid,
+/// or at the edge of the map. Every segment walked is kept.
+pub(super) fn trace_river(
     wm: &WorldMap,
     start: RiverCorner,
     values: &[i32],
-    joined: &BTreeSet<RiverCorner>,
+    on_a_river: &BTreeSet<RiverCorner>,
     is_water: &impl Fn(Pos) -> bool,
-    limit: usize,
-) -> Option<(Vec<RiverEdge>, RiverEnding)> {
+    rng: &mut Rng,
+) -> Vec<RiverEdge> {
     let mut course: Vec<RiverEdge> = Vec::new();
-    let mut visited: BTreeSet<RiverCorner> = BTreeSet::new();
+    let mut walked: BTreeSet<RiverCorner> = BTreeSet::from([start]);
     let mut corner = start;
-    let mut previous: Option<RiverEdge> = None;
-    let mut last_pivot: Option<Pos> = None;
-    visited.insert(corner);
-    while course.len() < limit {
-        let mut best: Option<(i32, RiverEdge, Pos, RiverCorner, Option<Pos>)> = None;
-        for (edge, revealed, next) in corner_steps(wm, corner) {
-            // A segment is the boundary between two land tiles: a channel that
-            // ran along a shoreline would be a river with the sea for a bank.
-            if is_water(edge.0) || is_water(edge.1) || visited.contains(&next) {
+    let mut last: Option<RiverStep> = None;
+    loop {
+        let mut best: Option<(i32, RiverStep)> = None;
+        for step in river_steps(wm, corner, last) {
+            let heading = step.heading.rem_euclid(6);
+            if heading == 3 {
                 continue;
             }
-            let pivot = previous.and_then(|before| shared_tile(before, edge));
-            let mut value = wm
-                .tiles
-                .index_of(revealed)
-                .and_then(|index| values.get(index))
-                .copied()
-                .unwrap_or(i32::MAX);
-            if let (Some(pivot), Some(last)) = (pivot, last_pivot) {
-                if pivot != last {
-                    value = value * 11 / 12;
-                }
-            }
-            if best.as_ref().is_none_or(|(best, ..)| value < *best) {
-                best = Some((value, edge, revealed, next, pivot));
+            let Some(index) = wm.tiles.index_of(step.revealed) else {
+                continue;
+            };
+            let value = values[index] + rng.below(10) as i32;
+            // `value * 11 / 12` on the script's real numbers, in twelfths.
+            let cost = if last.is_some() && heading == 0 {
+                value * 11
+            } else {
+                value * 12
+            };
+            if best.is_none_or(|(lowest, _)| cost < lowest) {
+                best = Some((cost, step));
             }
         }
-        let (_, edge, revealed, next, pivot) = best?;
-        course.push(edge);
-        // The far corner of this last segment is where the channel meets the
-        // water: a river mouth, or a confluence with the river it joins.
-        if is_water(revealed) {
-            return Some((course, RiverEnding::Sea));
+        let Some((_, step)) = best else {
+            return course;
+        };
+        course.push(step.edge());
+        corner = step.corner();
+        if is_water(step.revealed) || on_a_river.contains(&corner) || !walked.insert(corner) {
+            return course;
         }
-        if joined.contains(&next) {
-            return Some((course, RiverEnding::Confluence));
-        }
-        visited.insert(next);
-        previous = Some(edge);
-        last_pivot = pivot;
-        corner = next;
+        last = Some(step);
     }
-    None
 }
 
 #[cfg(test)]
@@ -157,6 +196,8 @@ pub(super) fn river_edge_has_outlet(
             .any(|next| is_water(next.0) != is_water(next.1))
 }
 
+/// Civ VI's `AddRivers`. `land` is every land tile in the order the script
+/// walks its plots, south to north.
 pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
     let water_tiles: Vec<Pos> = wm
         .tiles
@@ -200,9 +241,9 @@ pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
             .unwrap_or(0)
     };
 
-    // The landmass a headwater stands on sets that river's budget: Civ VI
-    // rations river edges per continent, not per world, so an island does not
-    // inherit a mainland's allowance.
+    // A plot's area is the landmass it stands on, and the last two passes
+    // ration river edges by area, so an island does not inherit a mainland's
+    // allowance.
     let land_set: BTreeSet<Pos> = land.iter().copied().collect();
     let landmasses = connected_components(wm, &land_set);
     let mut landmass_of = vec![usize::MAX; wm.tiles.len()];
@@ -211,146 +252,61 @@ pub(super) fn generate_rivers(wm: &mut WorldMap, land: &[Pos], rng: &mut Rng) {
             landmass_of[wm.tiles.index_of(*pos).unwrap()] = index;
         }
     }
-    let budget: Vec<usize> = landmasses
-        .iter()
-        .map(|landmass| landmass.len() / RIVER_PLOTS_PER_EDGE + 1)
-        .collect();
-    // The trunks do not get to spend the whole allowance: a fifth of it is
-    // held back so the tributary pass has something left to run on. Without
-    // the reserve the trunks eat the budget and every river on the map is an
-    // only child.
-    let trunk_budget: Vec<usize> = budget.iter().map(|edges| edges * 4 / 5).collect();
-    let mut spent = vec![0usize; landmasses.len()];
+    let mut edges = vec![0usize; landmasses.len()];
 
-    let mut values = river_values(wm, rng, &distance_to_sea);
-    // A channel longer than a lap of the world is a runaway, not a river.
-    let limit = (wm.width as usize + wm.height as usize) * 2;
-
+    let values = river_values(wm);
     let mut rivers: BTreeSet<RiverEdge> = BTreeSet::new();
-    let mut confluences: BTreeSet<RiverCorner> = BTreeSet::new();
+    let mut on_a_river: BTreeSet<RiverCorner> = BTreeSet::new();
     let mut fresh_water = vec![false; wm.tiles.len()];
 
-    // Civ VI's four passes of `AddRivers`, in order. The first two seed the
-    // highlands and a thin scatter of the deep interior; the last two go back
-    // over any landmass still short of its allowance, with the spacing rules
-    // relaxed by half so a river-poor continent can be topped up. A fifth pass
-    // of our own then hangs tributaries off what those four laid.
-    for pass in 0..5 {
-        let tributary = pass == 4;
-        let (source_range, sea_range) = if pass < 2 || tributary {
+    // The script's four passes, in order. The first seeds every highland and
+    // the second a thin scatter of the interior, both held apart only by the
+    // spacing rules. The last two go back over any landmass still short of
+    // its allowance, highlands first, with the spacing halved.
+    for pass in 0..4 {
+        let (source_range, sea_range) = if pass < 2 {
             (RIVER_SOURCE_RANGE, RIVER_SEA_WATER_RANGE)
         } else {
             (RIVER_SOURCE_RANGE / 2, RIVER_SEA_WATER_RANGE / 2)
         };
-        // Civ VI walks the map in index order, which spends a landmass's whole
-        // allowance on whichever corner of it the scan reaches first. Ours is
-        // a real cap on every pass rather than a top-up on the last two, so the
-        // order has to be drawn rather than read off the grid — otherwise every
-        // river on the map is a northern one.
-        let mut sources: Vec<Pos> = land.to_vec();
-        for index in (1..sources.len()).rev() {
-            sources.swap(index, rng.below(index + 1));
-        }
-        for source in sources {
-            let Some(tile) = wm.tiles.get(&source) else {
-                continue;
-            };
+        for &source in land {
+            let tile = &wm.tiles[&source];
             let highland = tile.terrain == "mountain" || tile.hills;
             let landmass = landmass_of[wm.tiles.index_of(source).unwrap()];
-            let allowance = if tributary {
-                budget[landmass]
-            } else {
-                trunk_budget[landmass]
+            // `GetRiverEdgeCount() < GetPlotCount() / plotsPerRiverEdge + 1`.
+            let short = edges[landmass] * RIVER_PLOTS_PER_EDGE
+                < landmasses[landmass].len() + RIVER_PLOTS_PER_EDGE;
+            let qualifies = match pass {
+                0 => highland,
+                1 => distance_to_sea(source) > 1 && rng.below(8) == 0,
+                2 => highland && short,
+                _ => short,
             };
-            // The allowance binds on every pass, not just the last two. Civ VI
-            // lets its highland pass run unchecked and relies on the source
-            // spacing to hold the count down; ours has denser highlands than
-            // that assumption survives, and `RIVER_PLOTS_PER_EDGE` is the
-            // density knob the game already declares — so it is used as one.
-            let qualifies = spent[landmass] < allowance
-                && match pass {
-                    0 | 2 => highland,
-                    1 => distance_to_sea(source) > 1 && rng.below(8) == 0,
-                    _ => true,
-                };
-            if !qualifies {
-                continue;
-            }
-            // Every headwater rises away from the sea it is going to reach.
-            // Where it stands relative to the rivers already laid is what
-            // decides which kind of river it becomes: a trunk rises clear of
-            // all of them, a tributary deliberately within reach of one but
-            // never on its bank, so that it has a country of its own to cross
-            // before it arrives.
-            if distance_to_sea(source) <= sea_range {
-                continue;
-            }
-            let reach = if tributary {
-                RIVER_TRIBUTARY_REACH
-            } else {
-                source_range
-            };
-            let within_reach = wm
-                .disk(source, reach)
-                .into_iter()
-                .any(|near| fresh_water[wm.tiles.index_of(near).unwrap()]);
-            let on_the_bank = tributary
-                && wm
-                    .disk(source, RIVER_TRIBUTARY_CLEARANCE)
+            // A headwater rises clear of the rivers already laid, which is
+            // what spaces them out, and away from the sea it will run to.
+            if !qualifies
+                || wm
+                    .disk(source, source_range)
                     .into_iter()
-                    .any(|near| fresh_water[wm.tiles.index_of(near).unwrap()]);
-            if within_reach != tributary || on_the_bank {
+                    .any(|near| fresh_water[wm.tiles.index_of(near).unwrap()])
+                || distance_to_sea(source) <= sea_range
+            {
                 continue;
             }
             let Some(start) = inland_corner(wm, source, &is_water) else {
                 continue;
             };
-            // A river may be joined, but it may not be branched off of: a new
-            // channel starting on an existing one is the offshoot, not the
-            // tributary.
-            if confluences.contains(&start) {
+            // A river may be joined, but it may not be branched off of.
+            if on_a_river.contains(&start) {
                 continue;
             }
-            let Some((course, ending)) =
-                trace_river(wm, start, &values, &confluences, &is_water, limit)
-            else {
-                continue;
-            };
-            // The tributary pass exists to produce confluences. A channel it
-            // seeded that found its own way to the coast is just another trunk
-            // crowding the one it started beside, so it is not laid at all.
-            if course.len() < RIVER_MIN_COURSE || (tributary && ending != RiverEnding::Confluence) {
-                continue;
-            }
-            for edge in &course {
-                rivers.insert(*edge);
+            let course = trace_river(wm, start, &values, &on_a_river, &is_water, rng);
+            edges[landmass] += course.len();
+            for edge in course {
+                rivers.insert(edge);
                 fresh_water[wm.tiles.index_of(edge.0).unwrap()] = true;
                 fresh_water[wm.tiles.index_of(edge.1).unwrap()] = true;
-                confluences.extend(corners_of_edge(wm, *edge));
-            }
-            spent[landmass] += course.len();
-            // Sink the valley this river just cut, so the next one starting
-            // within reach of it runs down into it as a tributary instead of
-            // laying a second trunk alongside.
-            let mut basin = vec![0; wm.tiles.len()];
-            let mut basin_tiles = Vec::new();
-            for bank in course.iter().flat_map(|edge| [edge.0, edge.1]) {
-                for near in wm.disk(bank, RIVER_VALLEY_REACH) {
-                    let fall = RIVER_VALLEY_DEPTH
-                        * (RIVER_VALLEY_REACH + 1 - wm.distance(bank, near))
-                        / (RIVER_VALLEY_REACH + 1);
-                    let index = wm.tiles.index_of(near).unwrap();
-                    if fall > basin[index] {
-                        if basin[index] == 0 {
-                            basin_tiles.push(index);
-                        }
-                        basin[index] = fall;
-                    }
-                }
-            }
-            for index in basin_tiles {
-                values[index] -= basin[index];
-                basin[index] = 0;
+                on_a_river.extend(corners_of_edge(wm, edge));
             }
         }
     }

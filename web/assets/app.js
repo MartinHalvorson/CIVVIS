@@ -18682,18 +18682,12 @@ function skyResourceCells(body, cells) {
   return sites;
 }
 // What the Earth carries on a thousand tiles of its land, which is what an
-// off-world figure in the catalogue is a multiple of. Stone, copper, salt and
-// mercury are a census of the stock generator taken on 2026-11-11: twenty
-// worlds across Continents, Pangaea and the Tennis Ball at three sizes, 29,300
-// land tiles. Aluminum and uranium are not left to that lottery:
-// `place_strategic_quotas` in `src/mapgen.rs` tops every strategic resource up
-// to one deposit per ninety land tiles, and the page tests hold this line to
-// that number.
-const SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT = 90;
+// off-world figure in the catalogue is a multiple of. A census of the stock
+// generator taken on 2026-12-06, when its resources began following the game's
+// own `ResourceGenerator.lua`: twenty planets across Continents, Pangaea and
+// the Tennis Ball at three sizes, 37,611 land tiles.
 const SKY_EARTH_DEPOSITS_PER_1000_LAND = {
-  stone:4.03, copper:2.31, salt:1.03, mercury:.48,
-  aluminum:1000 / SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT,
-  uranium:1000 / SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT,
+  stone:22.33, copper:8.99, salt:2.42, mercury:2.21, aluminum:6.46, uranium:4.41,
 };
 // The game's seed as one integer, whatever the server sent it as. It is read
 // and never drawn from: seeding the sky cannot move a single roll on the Earth.

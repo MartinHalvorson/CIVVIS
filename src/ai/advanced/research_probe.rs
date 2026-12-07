@@ -361,7 +361,8 @@ fn a_settler_on_a_site_it_can_no_longer_found_retires_it_and_moves_on() {
 /// their established selection path.
 #[test]
 fn a_live_settler_refuses_a_loyalty_doomed_target_before_walking_there() {
-    let mut game = Game::new_full(2, 40, 24, 91_775, 250, 0, false);
+    let seed = crate::rng::fixture_seed("DOOMEDTARGETWALK", 91_776);
+    let mut game = Game::new_full(2, 40, 24, seed, 250, 0, false);
     game.current = 0;
     for pid in 0..2 {
         let settler = game
@@ -609,7 +610,8 @@ fn a_live_settler_rechecks_cached_loyalty_when_it_arrives() {
 /// retired-site set and may found on the very plot just rejected.
 #[test]
 fn a_live_settler_holds_when_every_new_target_is_loyalty_doomed() {
-    let mut game = Game::new_full(2, 40, 24, 91_776, 250, 0, false);
+    let seed = crate::rng::fixture_seed("DOOMEDTARGETHOLD", 91_779);
+    let mut game = Game::new_full(2, 40, 24, seed, 250, 0, false);
     game.current = 0;
     for pid in 0..2 {
         let settler = game
@@ -1529,7 +1531,8 @@ fn a_live_conquest_denial_needs_a_known_city_target() {
 /// city; sixteen cities were lost. See `no_elective_war`.
 #[test]
 fn the_live_seat_does_not_open_an_elective_war() {
-    let mut game = Game::new_full(2, 24, 16, 7_932, 300, 0, false);
+    let seed = crate::rng::fixture_seed("NOELECTIVEWAR", 7_933);
+    let mut game = Game::new_full(2, 24, 16, seed, 300, 0, false);
     for pid in 0..2 {
         let settler = game
             .player_unit_ids(pid)
