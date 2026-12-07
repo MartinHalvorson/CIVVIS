@@ -7306,6 +7306,12 @@ pub struct AdvancedAi {
     /// rather than handing each its own tile. See
     /// `advanced/duel_capital_calls_the_garrisons.rs`. Off by default.
     duel_capital_calls_the_garrisons: bool,
+    /// `duel-capital-ring-holds-the-one-blow`: in a native two-player
+    /// Domination and Score game at war, the heal rotation leaves a healthy
+    /// land soldier within two of our original capital on its post, even where
+    /// the danger field reads its stand as lethal. See
+    /// `advanced/duel_capital_ring_holds_the_one_blow.rs`. Off by default.
+    duel_capital_ring_holds_the_one_blow: bool,
     /// Opt-in gene `diplomacy-lane-outlasts-the-denial`: a Diplomacy lane
     /// that leads the Diplomatic Victory Points keeps the plan rather than
     /// turn it to a Science counter or a Conquest counter its army lacks the
@@ -12548,6 +12554,10 @@ mod diplo_statue_harbor;
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
 mod duel_capital_calls_the_garrisons_tests;
+/// `duel-capital-ring-holds-the-one-blow`: see the module.
+mod duel_capital_ring_holds_the_one_blow;
+#[cfg(test)]
+mod duel_capital_ring_holds_the_one_blow_tests;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -14288,6 +14298,7 @@ impl AdvancedAi {
             culture_and_religion_race_the_congress: false,
             claimed_granary_keeps_the_queue: false,
             duel_capital_calls_the_garrisons: false,
+            duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
