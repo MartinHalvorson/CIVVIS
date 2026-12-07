@@ -171,7 +171,8 @@ mod tests {
     }
 
     fn board(native: bool) -> (Game, AdvancedAi, u32, u32, u32) {
-        let mut g = Game::new(2, 40, 24, 94_245, 250, 0);
+        let seed = crate::rng::fixture_seed("FRONTIERWALL", 94_247);
+        let mut g = Game::new(2, 40, 24, seed, 250, 0);
         for pid in [0, 1] {
             for unit in g.player_unit_ids(pid) {
                 g.remove_unit(unit);

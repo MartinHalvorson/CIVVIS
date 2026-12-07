@@ -120,6 +120,11 @@ pub mod trig {
     pub fn atan2(y: f64, x: f64) -> f64 {
         libm::atan2(y, x)
     }
+
+    #[inline]
+    pub fn atanh(x: f64) -> f64 {
+        libm::atanh(x)
+    }
 }
 
 /// Exact distances are precomputed out to this radius for every tile. It

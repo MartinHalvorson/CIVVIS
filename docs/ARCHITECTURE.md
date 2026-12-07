@@ -26,7 +26,12 @@ CLI / HTTP server / browser / WASM / evaluation tools
   world of four flat faces with a three-sided tile at each corner. Rules ask
   either one only for neighbours, distances and directions. The six world types Civilization VI ships are
   drawn by a port of its own map scripts in `src/mapgen/shipped/`, held to the
-  scripts' output by the fixtures beside it.
+  scripts' output by the fixtures beside it. Rivers, sea ice, coastal lowlands
+  and resources follow the game's map utilities on every world type
+  (`src/mapgen/rivers.rs`, `ice.rs`, `lowlands.rs`, `resources.rs`), and
+  `src/mapgen/rows.rs` gives those passes the rows and latitudes a script
+  expects on any shape; a stock globe's are those of the Mercator chart its
+  script drew on (`src/mapgen/stock.rs`).
 - **Game** — `src/game.rs`, with `src/game/` beside it. `Game` owns
   authoritative state: players, map,
   units, cities, diplomacy, victory state, event log, and the serialized RNG.

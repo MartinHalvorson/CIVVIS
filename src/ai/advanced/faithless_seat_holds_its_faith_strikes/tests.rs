@@ -10,7 +10,8 @@ use crate::ai::Ai;
 use crate::reasoning::Journal;
 
 fn fixture(target: VictoryTarget) -> (Game, AdvancedAi) {
-    let mut g = Game::new_full(4, 40, 24, 372101, 250, 0, false);
+    let seed = crate::rng::fixture_seed("FAITHLESSSEAT", 372103);
+    let mut g = Game::new_full(4, 40, 24, seed, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

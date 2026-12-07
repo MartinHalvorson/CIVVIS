@@ -112,7 +112,7 @@ fn a_science_seat_claims_only_the_four_point_wonder() {
 
 #[test]
 fn a_wonder_without_points_is_not_claimed() {
-    let (game, city) = strategic_wonder_fixture(6_402, "pyramids");
+    let (game, city) = strategic_wonder_fixture(6_404, "pyramids");
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
     let mut seat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     seat.enable_diplo_seat_wonder_claim();

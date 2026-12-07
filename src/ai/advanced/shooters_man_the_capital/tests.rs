@@ -75,7 +75,8 @@ fn gene_on() -> AdvancedAi {
 /// capital in sight.
 fn watch_board() -> (Game, Pos) {
     let home = at(10, 10);
-    let mut g = flat_board(11, &[home, at(28, 10), at(20, 18)]);
+    let seed = crate::rng::fixture_seed("SHOOTERSWATCH", 14);
+    let mut g = flat_board(seed, &[home, at(28, 10), at(20, 18)]);
     let cid = g.city_at(home).expect("our capital");
     {
         let city = g.cities.get_mut(&cid).unwrap();

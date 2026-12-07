@@ -2,7 +2,7 @@ use super::super::tests::{strategic_wonder_fixture, wonder_plan};
 use super::*;
 
 fn paused_wonder() -> (Game, AdvancedAi, u32, Item, StrategicPlan) {
-    let (mut g, city) = strategic_wonder_fixture(6_402, "great_library");
+    let (mut g, city) = strategic_wonder_fixture(6_404, "great_library");
     let item = Item::Wonder {
         wonder: crate::name!("great_library"),
         pos: g.wonder_sites(city, "great_library")[0],
