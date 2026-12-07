@@ -287,26 +287,48 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       100 whose growth the host slows for housing, and that have fewer
       Amenities than they need (`housing_capped`, `amenity_short`, read from
       2026-12-07 on: a game before that has neither).
+    - `statue_offered`, `statue_started` and `statue_built`, the turn the
+      Statue of Liberty (four Diplomatic Victory points) was first ours to
+      build, first in a queue of ours and first ours, 0 when the game's
+      readings never saw it (`civ6_ladder.diplo_wonder_marks`, the earliest
+      of its runs').
+    - `dvp_short`, the Diplomatic Victory points we stood short of twenty on
+      the game's last reading, 0 for a game we won with them
+      (`clock_margin`'s Diplomatic lane, off the last run that holds it).
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
     played through). A figure no summary holds is -1, a target 0; a game
     with no summary at all is not in the answer."""
     tags = sorted({tag for game in games for tag in game[1]})
-    read = research_page.summaries(source, tags, lambda summary: (summary.get("economy_marks"), summary.get("victory_target")))
+    read = research_page.summaries(source, tags, lambda summary: (
+        summary.get("economy_marks"), summary.get("victory_target"),
+        summary.get("diplo_wonder_marks"), summary.get("clock_margin")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
             continue
         boards: dict[str, dict] = {}
         target = None
+        statue: dict[str, int] | None = None
+        short = -1
         for tag in game_tags:
-            economy, aim = read.get(tag, (None, None))
+            economy, aim, wonders, clock = read.get(tag, (None, None, None, None))
             if isinstance(economy, dict):
                 for mark, board in economy.items():
                     if isinstance(board, dict):
                         boards.setdefault(str(mark), board)
             target = target or (aim if aim in TARGETS else None)
+            if isinstance(wonders, dict):
+                seen = wonders.get("statue_of_liberty") or {}
+                statue = statue or {"offered": 0, "started": 0, "built": 0}
+                for step in statue:
+                    turn = _count(seen.get(step))
+                    if turn > 0 and (statue[step] == 0 or turn < statue[step]):
+                        statue[step] = turn
+            diplomatic = ((clock or {}).get("lanes") or {}).get("diplomatic") if isinstance(clock, dict) else None
+            if isinstance(diplomatic, dict) and _count(diplomatic.get("points_short")) >= 0:
+                short = round(diplomatic["points_short"])
         at50, at100 = boards.get("50") or {}, boards.get("100") or {}
         ours, best = _count(at100.get("science")), at100.get("rival_science")
         share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
@@ -323,6 +345,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
+            "statue_offered": statue["offered"] if statue else -1,
+            "statue_started": statue["started"] if statue else -1,
+            "statue_built": statue["built"] if statue else -1,
+            "dvp_short": short,
         }
     return out
 
@@ -971,7 +997,8 @@ def game_rows(
 #: The fields `progress` adds to a row after the cities and the faith, each
 #: with what it reads when no summary holds it.
 PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
-            ("capped100", -1), ("short100", -1)]
+            ("capped100", -1), ("short100", -1),
+            ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 
 
