@@ -54,9 +54,9 @@ test's.
 Run it on the live host once T12 is done ("After T12 finishes"), with the
 single-player lanes idle: a table needs the game (`gamelock`) and waits for it
 (the hot seat harness answers 6 while another run holds Civ VI), and the
-mods must be fetched on the host (`tools/civ6_control/rival_mods.py fetch
-real-strategy rhai ai-plus`). A file `~/civvis-civ6-runs/t13/STOP` ends
-`play` after the table being played.
+mods must be fetched on the host (`tools/civ6_control/rival_mods.py status`
+says which are; `fetch NAME` gets one). A file `~/civvis-civ6-runs/t13/STOP`
+ends `play` after the table being played.
 """
 
 from __future__ import annotations
