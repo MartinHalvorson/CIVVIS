@@ -194,6 +194,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-skyscrapers` | off (unmeasured) | `diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`. | 1 \| 1 |
+| `diplomacy-lane-outlasts-the-denial` | off (unmeasured) | Opt-in gene `diplomacy-lane-outlasts-the-denial`; see `advanced/diplomacy_lane_outlasts_the_denial.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
 | `duel-capital-calls-the-garrisons` | off (unmeasured) | Opt-in gene `duel-capital-calls-the-garrisons`; see `advanced/duel_capital_calls_the_garrisons.rs`. | 1 \| 1 |
 | `duel-capital-keeps-the-guard` | off (unmeasured) | Opt-in gene `duel-capital-keeps-the-guard`; see `advanced/objective_board/duel_capital_keeps_the_guard.rs`. | 1 \| 1 |
