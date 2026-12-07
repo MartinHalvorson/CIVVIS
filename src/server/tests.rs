@@ -7912,13 +7912,16 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "a live frame frees the repeat guard for the next result"
     );
     for arena_stats_contract in [
-        // The panel is titled for the product, and its summary opens with
-        // the day the record began, stamped with the first game it counts.
+        // The panel is titled for the product. The day the record began is
+        // stamped with the first game it counts and is the summary's tooltip;
+        // the line itself gives only the games (operator, 2026-12-06: "drop
+        // Dec 6 starts from the arena stats. lets just reclaim the space").
         "<span>CIVVIS Arena&nbsp;Stats</span>",
         "if (!bucket.games) bucket.since = Date.now();",
-        "`${start ? `<span>${start.short} start,</span> ` : \"\"}` +",
-        // A narrow panel breaks the summary after the start: Reset floats
-        // beside the first line and the games take the second.
+        "? `<span>${games} game${games === 1 ? \"\" : \"s\"}, avg ${Math.round(bucket.turns / games)} turns</span>`",
+        "${start ? ` title=\"This record began ${start.full}\"` : \"\"}",
+        // Reset floats beside the summary's first line, and the games, one
+        // part, never break inside.
         ".sim-stats-summary-row .sim-stats-clear { float: right; margin-left: 6px; }",
         ".sim-stats-summary > span { white-space: nowrap; }",
         // And the title stands on two lines there, fitted by its real run.
@@ -7948,6 +7951,10 @@ fn browser_orders_controls_interface_setup_and_logs() {
             "Arena Stats contract is missing: {arena_stats_contract}"
         );
     }
+    assert!(
+        !EMBEDDED_INDEX.contains("${start.short} start,"),
+        "the day the Arena Stats record began is its tooltip, not part of its line"
+    );
     let arena_stats_summary = EMBEDDED_INDEX
         .find("`<div class=\"sim-stats-summary-row\">` +")
         .expect("Arena Stats summary row");
