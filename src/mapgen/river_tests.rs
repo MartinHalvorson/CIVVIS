@@ -125,8 +125,9 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 40] = [
     (1013, GLOBE, MapScript::Tetrahedron, 0xe2f7_9d3d_b6dc_596e),
     (31337, GLOBE, MapScript::Tetrahedron, 0xce3b_ef26_6d26_59a3),
     // A strip whatever shape is asked for, like the mirror worlds above.
-    (1013, FLAT, MapScript::MobiusStrip, 0x5a88_699b_43d5_9ac6),
-    (31337, GLOBE, MapScript::MobiusStrip, 0xc14c_04fb_4c02_8202),
+    // Closed east to west since 2026-12-06, drawn the script's own way round.
+    (1013, FLAT, MapScript::MobiusStrip, 0x32b7_7c86_95fb_51c0),
+    (31337, GLOBE, MapScript::MobiusStrip, 0x8c3b_b94b_80b8_9222),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
