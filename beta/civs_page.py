@@ -307,6 +307,11 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     - `mahabodhi_offered` and `mahabodhi_built`, the turn the Mahabodhi
       Temple (two Apostles) was first ours to build and first ours, 0 when
       the game's readings never saw it, as the Statue's.
+    - `screen` and `arm`, the gene the live ladder screened in the game and
+      the arm it dealt the game, 1 for the gene on and 0 off
+      (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
+      continuation inherits its game's arm, so the first run that names a
+      screen leads; an unscreened game reads "" and -1.
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
@@ -316,7 +321,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     read = research_page.summaries(source, tags, lambda summary: (
         summary.get("economy_marks"), summary.get("victory_target"),
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
-        summary.get("religion_marks")))
+        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -328,8 +333,11 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         short = -1
         religious = -1
         following: dict[str, int] = {}
+        screen, arm = "", -1
         for tag in game_tags:
-            economy, aim, wonders, clock, faith = read.get(tag, (None,) * 5)
+            economy, aim, wonders, clock, faith, gene, dealt = read.get(tag, (None,) * 7)
+            if not screen and isinstance(gene, str) and gene and dealt in ("on", "off"):
+                screen, arm = gene, int(dealt == "on")
             if isinstance(economy, dict):
                 for mark, board in economy.items():
                     if isinstance(board, dict):
@@ -375,6 +383,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "rel_progress": religious,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
+            "screen": screen,
+            "arm": arm,
         }
     return out
 
@@ -953,7 +963,8 @@ def game_rows(
     `invaded` are the snapshots, the summaries answering for the games they
     do not hold). After them comes what `progress` read (`PROGRESS`: -1 for
     a figure no summary holds, 0 for no target), the targets being places
-    in `targets` counted from 1. `finished` is the finished games of each
+    in `targets` counted from 1, and the screened gene a place in `screens`
+    counted from 1, 0 for a game no screen dealt an arm. `finished` is the finished games of each
     level, those without a reading among them. `capital_settlement` pools
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
@@ -974,6 +985,14 @@ def game_rows(
     marks = progress(source, games)
     switched = research_page.switches(source, sorted({tag for game in games for tag in game[1]}))
     names: list[str] = []
+    screens: list[str] = []
+
+    def screened(gene) -> int:
+        if not gene:
+            return 0
+        if gene not in screens:
+            screens.append(gene)
+        return screens.index(gene) + 1
 
     def place(belief: str | None) -> int:
         if not belief:
@@ -1011,7 +1030,8 @@ def game_rows(
             place(religion.get("founder")),
             place(religion.get("follower")),
             invaded.get(key, -1),
-            *(reached.get(field, unread) for field, unread in PROGRESS),
+            *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
+              for field, unread in PROGRESS),
         ]))
     if not counted:
         return None
@@ -1025,6 +1045,7 @@ def game_rows(
         "fields": FIELDS,
         "first": first,
         "names": names,
+        "screens": screens,
         "rows": out,
         "finished": finished,
         "capital_settlement": capital_settlement,
@@ -1040,7 +1061,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1),
             ("faith50", -1), ("faith100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
-            ("mahabodhi_offered", -1), ("mahabodhi_built", -1)]
+            ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
+            ("screen", 0), ("arm", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 
 
