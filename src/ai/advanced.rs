@@ -7304,10 +7304,9 @@ pub struct AdvancedAi {
     /// `advanced/duel_capital_calls_the_garrisons.rs`. Off by default.
     duel_capital_calls_the_garrisons: bool,
     /// `duel-capital-ring-holds-the-one-blow`: in a native two-player
-    /// Domination and Score game at war, a healthy soldier within two of our
-    /// threatened original capital keeps holding the walls where one blow at
-    /// the top of the roll removes it, rather than being released to the heal
-    /// rotation by `walls-release-the-one-blow`. See
+    /// Domination and Score game at war, the heal rotation leaves a healthy
+    /// land soldier within two of our original capital on its post, even where
+    /// the danger field reads its stand as lethal. See
     /// `advanced/duel_capital_ring_holds_the_one_blow.rs`. Off by default.
     duel_capital_ring_holds_the_one_blow: bool,
     // ---- append: e-f ------------------------------------------------

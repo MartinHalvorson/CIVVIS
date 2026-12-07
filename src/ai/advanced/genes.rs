@@ -6052,10 +6052,10 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "duel-capital-calls-the-garrisons", field: "duel_capital_calls_the_garrisons", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_calls_the_garrisons, disable: AdvancedAi::disable_duel_capital_calls_the_garrisons },
     // Live T11/T12 Deity duels 12-05..07: in 13 of 19 Conquest losses the
     // Anvil left soldiers 4-14 tiles off our original capital in the last 12
-    // turns (264 rewrites) after `walls-release-the-one-blow` released them
-    // from the walls and the heal rotation walked them out at full health.
-    // In a duel the capital's fall ends the game, so its ring holds. Opt-in;
-    // see `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+    // turns (264 rewrites) after the heal rotation walked them out at full
+    // health on a summed danger reading. In a duel the capital's fall ends the
+    // game, so its healthy ring holds. Opt-in; see
+    // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
     Gene { tag: "duel-capital-ring-holds-the-one-blow", field: "duel_capital_ring_holds_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_ring_holds_the_one_blow, disable: AdvancedAi::disable_duel_capital_ring_holds_the_one_blow },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
