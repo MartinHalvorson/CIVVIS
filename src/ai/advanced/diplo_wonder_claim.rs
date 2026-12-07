@@ -704,6 +704,15 @@ impl AdvancedAi {
         }
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
+        // `religion-seat-claims-the-mahabodhi`: the journal names the lane's
+        // own reason, the two Apostles.
+        let (purpose, gene) = if self.religion_claims_the_mahabodhi(g)
+            && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
+        {
+            ("its two Apostles", "religion-seat-claims-the-mahabodhi")
+        } else {
+            ("the Diplomatic victory", "diplo-seat-wonder-claim")
+        };
         if g.apply(
             pid,
             &Action::Produce {
@@ -714,8 +723,8 @@ impl AdvancedAi {
         .is_ok()
         {
             think!(self.journal(), Cities, Decision,
-                   "{name} claims the {} for the Diplomatic victory", Self::plain_item(&item);
-                   "diplo-seat-wonder-claim: {points:.0} of the twenty points, \
+                   "{name} claims the {} for {purpose}", Self::plain_item(&item);
+                   "{gene}: {points:.0} of the twenty points, \
                     {production:.0} Production, {turns:.1} turns, ahead of {}",
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));
