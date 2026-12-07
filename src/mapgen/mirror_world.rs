@@ -981,12 +981,13 @@ pub(super) fn seat(
     // last on the axis two mirrors share, where it has one.
     //
     // A lobe world has one tile to a lobe that has fewer copies than four,
-    // the middle of its waist, and a face world has its fewest where a turn's
-    // axis comes out of the solid. Where the tiles with fewer copies are that
+    // the middle of its waist, a face world has its fewest where a turn's
+    // axis comes out of the solid, and a continent world has the middles of
+    // its six small islands. Where the tiles with fewer copies are that
     // few the odd ones are seated first: a reflection's worth seated earlier
     // is drawn to the same quiet ground and would leave that tile too near a
     // neighbour to use.
-    let odd_first = matches!(symmetry.kind, Kind::Lobes | Kind::Faces);
+    let odd_first = matches!(symmetry.kind, Kind::Lobes | Kind::Faces | Kind::Continents);
     // How many copies a tile of this world can have, fewest first.
     let sizes: Vec<usize> = sector
         .iter()

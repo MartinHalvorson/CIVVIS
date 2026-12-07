@@ -312,8 +312,8 @@ three half-turns that carry a Tennis Ball's lobes carry the four onto each
 other. One continent is rolled with a coastline drawn from the seed, and the
 other three are that continent again. The capital is put within two tiles of
 the continent's middle, on the same tile of all four, so the capitals are
-nearly the same distance apart as the continents are (26 to 28 tiles at four
-players).
+nearly the same distance apart as the continents are (about 26 tiles at four
+players, give or take two).
 
 * **Six small islands**, one midway between each two continents, where a
   half-turn's axis comes out of the globe. About a dozen tiles: one city.
