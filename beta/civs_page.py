@@ -295,6 +295,16 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     - `dvp_short`, the Diplomatic Victory points we stood short of twenty on
       the game's last reading, 0 for a game we won with them
       (`clock_margin`'s Diplomatic lane, off the last run that holds it).
+    - `follow100` and `follow150`, the cities of every civilization that
+      follow our religion at turns 100 and 150 (`religion_marks.at`), 0
+      before we found one.
+    - `rel_progress`, the whole percent of the way to a Religious victory on
+      the game's last reading: each major's share of the cities we still
+      need there, ourselves included (`clock_margin`'s Religious lane, its
+      `progress`, off the last run that holds it).
+    - `mahabodhi_offered` and `mahabodhi_built`, the turn the Mahabodhi
+      Temple (two Apostles) was first ours to build and first ours, 0 when
+      the game's readings never saw it, as the Statue's.
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
@@ -303,7 +313,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     tags = sorted({tag for game in games for tag in game[1]})
     read = research_page.summaries(source, tags, lambda summary: (
         summary.get("economy_marks"), summary.get("victory_target"),
-        summary.get("diplo_wonder_marks"), summary.get("clock_margin")))
+        summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
+        summary.get("religion_marks")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -311,24 +322,30 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         boards: dict[str, dict] = {}
         target = None
         statue: dict[str, int] | None = None
+        mahabodhi: dict[str, int] | None = None
         short = -1
+        religious = -1
+        following: dict[str, int] = {}
         for tag in game_tags:
-            economy, aim, wonders, clock = read.get(tag, (None, None, None, None))
+            economy, aim, wonders, clock, faith = read.get(tag, (None,) * 5)
             if isinstance(economy, dict):
                 for mark, board in economy.items():
                     if isinstance(board, dict):
                         boards.setdefault(str(mark), board)
             target = target or (aim if aim in TARGETS else None)
             if isinstance(wonders, dict):
-                seen = wonders.get("statue_of_liberty") or {}
-                statue = statue or {"offered": 0, "started": 0, "built": 0}
-                for step in statue:
-                    turn = _count(seen.get(step))
-                    if turn > 0 and (statue[step] == 0 or turn < statue[step]):
-                        statue[step] = turn
-            diplomatic = ((clock or {}).get("lanes") or {}).get("diplomatic") if isinstance(clock, dict) else None
+                statue = _earliest(statue, wonders.get("statue_of_liberty"), ("offered", "started", "built"))
+                mahabodhi = _earliest(mahabodhi, wonders.get("mahabodhi_temple"), ("offered", "built"))
+            lanes = ((clock or {}).get("lanes") or {}) if isinstance(clock, dict) else {}
+            diplomatic, race = lanes.get("diplomatic"), lanes.get("religious")
             if isinstance(diplomatic, dict) and _count(diplomatic.get("points_short")) >= 0:
                 short = round(diplomatic["points_short"])
+            if isinstance(race, dict) and _count(race.get("progress")) >= 0:
+                religious = round(100 * race["progress"])
+            marks = (faith or {}).get("at") if isinstance(faith, dict) else None
+            for mark, board in (marks or {}).items():
+                if isinstance(board, dict) and _count(board.get("cities_following")) >= 0:
+                    following.setdefault(str(mark), round(board["cities_following"]))
         at50, at100 = boards.get("50") or {}, boards.get("100") or {}
         ours, best = _count(at100.get("science")), at100.get("rival_science")
         share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
@@ -349,8 +366,26 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "statue_started": statue["started"] if statue else -1,
             "statue_built": statue["built"] if statue else -1,
             "dvp_short": short,
+            "follow100": following.get("100", -1),
+            "follow150": following.get("150", -1),
+            "rel_progress": religious,
+            "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
+            "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
         }
     return out
+
+
+def _earliest(held: dict[str, int] | None, seen, steps: tuple[str, ...]) -> dict[str, int]:
+    """A wonder's turns (`civ6_ladder.diplo_wonder_marks`) merged over a
+    game's runs: each step the earliest positive turn any run read, 0 for a
+    step no run saw."""
+    held = held or dict.fromkeys(steps, 0)
+    seen = seen if isinstance(seen, dict) else {}
+    for step in steps:
+        turn = _count(seen.get(step))
+        if turn > 0 and (held[step] == 0 or turn < held[step]):
+            held[step] = turn
+    return held
 
 
 # --- The turn a game was first invaded ---------------------------------------
@@ -998,7 +1033,9 @@ def game_rows(
 #: with what it reads when no summary holds it.
 PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
             ("capped100", -1), ("short100", -1),
-            ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1)]
+            ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1),
+            ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
+            ("mahabodhi_offered", -1), ("mahabodhi_built", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 
 

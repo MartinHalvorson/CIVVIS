@@ -307,7 +307,8 @@ class TheRecord(unittest.TestCase):
             out = civs_page.game_rows(BETA.parent, [{}], held, {"a": 41})
         self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
                                          "cities50", "rival_cities50", "science100", "victory", "capped100", "short100",
-                                         "statue_offered", "statue_started", "statue_built", "dvp_short"])
+                                         "statue_offered", "statue_started", "statue_built", "dvp_short",
+                                         "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -315,9 +316,10 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, -1, -1, -1, -1, -1, -1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1]])
+        unread = [-1] * 11
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, *unread],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, *unread],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, *unread]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -359,16 +361,24 @@ class TheRecord(unittest.TestCase):
                 # and its own turn 50, which the first run's outranks.
                 # Its Statue of Liberty was offered on turn 131; the reload
                 # started it on 140 and built it on 166, and ended the game
-                # two Diplomatic Victory points short.
+                # two Diplomatic Victory points short. 9 cities followed our
+                # religion at turn 100, which the reload's own turn 100 does
+                # not outrank; the reload holds turn 150 (14) and ends the
+                # game 61% of the way to a Religious victory. The Mahabodhi
+                # Temple was offered on 64 and never built.
                 first: ([], {"economy_marks": {"50": board(4, 5, 11.5, 65.7)}, "victory_target": "religious",
-                             "diplo_wonder_marks": {"statue_of_liberty": {"offered": 131, "started": None, "built": None}},
-                             "clock_margin": {"lanes": {"diplomatic": {"points_short": 5.0}}}}),
+                             "diplo_wonder_marks": {"statue_of_liberty": {"offered": 131, "started": None, "built": None},
+                                                    "mahabodhi_temple": {"offered": 64, "started": None, "built": None}},
+                             "clock_margin": {"lanes": {"diplomatic": {"points_short": 5.0},
+                                                        "religious": {"progress": 0.333}}},
+                             "religion_marks": {"at": {"100": {"cities_following": 9, "converted": 0}}}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
                     7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7)},
                     "diplo_wonder_marks": {"statue_of_liberty": {"offered": 150, "started": 140, "built": 166}},
-                    "clock_margin": {"lanes": {"diplomatic": {"points_short": 2.0}}}}),
+                    "clock_margin": {"lanes": {"diplomatic": {"points_short": 2.0}, "religious": {"progress": 0.614}}},
+                    "religion_marks": {"at": {"100": {"cities_following": 3}, "150": {"cities_following": 14}}}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science.
                 second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0)}, "victory_target": "space"}),
@@ -377,12 +387,16 @@ class TheRecord(unittest.TestCase):
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20")])
         self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4,
                                       "capped100": 43, "short100": 100,
-                                      "statue_offered": 131, "statue_started": 140, "statue_built": 166, "dvp_short": 2})
+                                      "statue_offered": 131, "statue_started": 140, "statue_built": 166, "dvp_short": 2,
+                                      "follow100": 9, "follow150": 14, "rel_progress": 61,
+                                      "mahabodhi_offered": 64, "mahabodhi_built": 0})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
                                        "capped100": -1, "short100": -1,
-                                       "statue_offered": -1, "statue_started": -1, "statue_built": -1, "dvp_short": -1})
+                                       "statue_offered": -1, "statue_started": -1, "statue_built": -1, "dvp_short": -1,
+                                       "follow100": -1, "follow150": -1, "rel_progress": -1,
+                                       "mahabodhi_offered": -1, "mahabodhi_built": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
 
