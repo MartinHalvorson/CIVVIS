@@ -401,6 +401,7 @@ pub enum MapScript {
     DuelPangaea,
     MirrorPlanet,
     MirrorTennisBall,
+    MirrorContinents,
     Tetrahedron,
     MobiusStrip,
     Battlefield,
@@ -452,6 +453,7 @@ impl MapScript {
             Self::DuelPangaea => "duel_pangaea",
             Self::MirrorPlanet => "mirror_planet",
             Self::MirrorTennisBall => "mirror_tennis_ball",
+            Self::MirrorContinents => "mirror_continents",
             Self::Tetrahedron => "tetrahedron",
             Self::MobiusStrip => "mobius_strip",
             Self::Battlefield => "battlefield",
@@ -624,7 +626,10 @@ impl MapScript {
     pub const fn is_mirror_world(self) -> bool {
         matches!(
             self,
-            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall
+            Self::DuelPangaea
+                | Self::MirrorPlanet
+                | Self::MirrorTennisBall
+                | Self::MirrorContinents
         )
     }
 
@@ -637,9 +642,10 @@ impl MapScript {
     /// it is named for. Every other world type can be laid out on any shape.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
-            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => {
-                Some(MapTopology::Planet)
-            }
+            Self::DuelPangaea
+            | Self::MirrorPlanet
+            | Self::MirrorTennisBall
+            | Self::MirrorContinents => Some(MapTopology::Planet),
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
             _ => None,
@@ -664,6 +670,8 @@ impl MapScript {
     ///
     /// Mirror Tennis Ball's quarters are carried onto each other by half-turns
     /// about three axes, none of them the polar one, so it scatters too.
+    /// Mirror Continents' four continents are carried onto each other by the
+    /// same three half-turns, and scatters for the same reason.
     ///
     /// The Möbius Strip world has no poles to band by: its top row is its
     /// bottom row once it has been round the seam, so a cold top would meet a
@@ -672,7 +680,11 @@ impl MapScript {
     pub const fn scatters_climate(self) -> bool {
         matches!(
             self,
-            Self::MirrorPlanet | Self::MirrorTennisBall | Self::Tetrahedron | Self::MobiusStrip
+            Self::MirrorPlanet
+                | Self::MirrorTennisBall
+                | Self::MirrorContinents
+                | Self::Tetrahedron
+                | Self::MobiusStrip
         )
     }
 
@@ -684,9 +696,15 @@ impl MapScript {
     /// the tile that is the pass across the lobe's waist, and the one place a
     /// city-state can stand equally near both civilizations of the lobe
     /// (`mapgen::mirror_world::lobes`).
+    ///
+    /// Mirror Continents takes the next even one for the same tile. Each of
+    /// its six small islands is centred on one of those axes, and the tile
+    /// there is the middle of the island: the one place on it that is the
+    /// same distance from both of the continents it lies between
+    /// (`mapgen::mirror_world::continents`).
     pub const fn frequency_built(self, frequency: i32) -> i32 {
         match self {
-            Self::MirrorTennisBall => frequency + frequency % 2,
+            Self::MirrorTennisBall | Self::MirrorContinents => frequency + frequency % 2,
             _ => frequency,
         }
     }
@@ -702,7 +720,10 @@ impl MapScript {
             | Self::Continents
             | Self::SmallContinents
             | Self::Islands => MapMenuGroup::Original,
-            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => MapMenuGroup::Comp,
+            Self::DuelPangaea
+            | Self::MirrorPlanet
+            | Self::MirrorTennisBall
+            | Self::MirrorContinents => MapMenuGroup::Comp,
             Self::Tetrahedron | Self::MobiusStrip => MapMenuGroup::Geometric,
             _ => MapMenuGroup::Expanded,
         }
@@ -777,6 +798,11 @@ impl MapScript {
             // Land Only's ground, less the seam between the two lobes and the
             // border across the waist of each.
             Self::MirrorTennisBall => 74,
+            // Four continents of about a twentieth of the globe each, and
+            // the ten islands between them. Laid out rather than aimed for:
+            // `mapgen::mirror_world::continents` sets the sizes, and this is
+            // what they come to on the world the type is offered at.
+            Self::MirrorContinents => 30,
             // Four faces of ground and six borders between them, a third of
             // which are sea channels three tiles across.
             Self::Tetrahedron => 86,
@@ -1131,7 +1157,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 23] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1233,6 +1259,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 23] = [
         name: "Mirror Tennis Ball",
         description: "A Tennis Ball whose two lobes are the same board, each lobe split across its waist by mountains or sea with a few crossings: four identical quarters for four civilizations, two to a lobe. Two civilizations open on opposite lobes. Its climates are scattered, not banded.",
         script: MapScript::MirrorTennisBall,
+    },
+    MapScriptSpec {
+        id: "mirror_continents",
+        name: "Mirror Continents",
+        description: "A globe of four identical continents for four civilizations, each the same distance from the other three, and every civilization opens on the same spot of its own. Between each two continents is a small island, and between each three a large one: fertile ground with Tribal Villages and luxuries no continent has, reached over shallow water. City-states stand on the continents, four at a time; an odd pair take two opposite small islands. Its climates are scattered, not banded.",
+        script: MapScript::MirrorContinents,
     },
     MapScriptSpec {
         id: "tetrahedron",

@@ -736,6 +736,7 @@ fn flat_land(
         MapScript::DuelPangaea
         | MapScript::MirrorPlanet
         | MapScript::MirrorTennisBall
+        | MapScript::MirrorContinents
         | MapScript::Tetrahedron => {
             unreachable!("a mirror world is drawn on a globe by its base script")
         }

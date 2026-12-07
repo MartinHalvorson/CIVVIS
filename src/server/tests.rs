@@ -530,6 +530,7 @@ fn the_map_menu_lists_every_world_under_one_of_four_headings() {
         (MapScript::DuelPangaea, MapMenuGroup::Comp),
         (MapScript::MirrorPlanet, MapMenuGroup::Comp),
         (MapScript::MirrorTennisBall, MapMenuGroup::Comp),
+        (MapScript::MirrorContinents, MapMenuGroup::Comp),
         (MapScript::Tetrahedron, MapMenuGroup::Geometric),
     ] {
         assert_eq!(script.menu_group(), group, "{script:?}");
@@ -4937,6 +4938,7 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
         ("duel_pangaea", 2),
         ("mirror_planet", 4),
         ("mirror_tennis_ball", 4),
+        ("mirror_continents", 4),
     ] {
         let asked = new_game_params(
             &current(),

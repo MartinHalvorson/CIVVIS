@@ -201,6 +201,8 @@ pub(in crate::mapgen) struct Faces {
     /// Water that is part of the world's design and not its border: the seam
     /// between a Tennis Ball's lobes. A tetrahedron has none.
     pub(super) sea: BTreeSet<Pos>,
+    /// A continent world's continents and islands. No other world has any.
+    pub(in crate::mapgen) layout: Option<super::continents::Layout>,
 }
 
 /// Steps from a set of tiles to every tile, by a flood from all of them at
@@ -347,6 +349,7 @@ impl Faces {
             middles,
             reach: n as f64 / 2.0,
             sea: BTreeSet::new(),
+            layout: None,
         })
     }
 
@@ -381,6 +384,9 @@ impl Faces {
             middles: self.middles.clone(),
             reach: self.reach,
             sea: self.sea.clone(),
+            // Every copy of a continent is a continent, and of an island an
+            // island, so the layout is the same whichever board is kept.
+            layout: self.layout.clone(),
         }
     }
 
@@ -458,6 +464,11 @@ impl Faces {
     /// has them down its middle line; a sixfold one has the one tile at its
     /// very middle.
     pub(super) fn first_seat_fits(&self, pos: Pos) -> bool {
+        if let Some(layout) = &self.layout {
+            // A continent world says where itself: about the middle of a
+            // continent, as near one neighbour as another.
+            return layout.heart.contains(&pos);
+        }
         let slack = (self.depth / 3).max(2);
         self.off_edge.get(&pos).copied().unwrap_or(0) >= self.depth - slack
             && self.copies(pos).len() == 4
@@ -568,6 +579,10 @@ impl Faces {
         barrier.ground = barrier.open.clone();
         // A lobe world's seam is sea whatever was rolled there.
         barrier.water.extend(self.sea.iter().copied());
+        // And a continent world's islands are ground whatever was.
+        if let Some(layout) = &self.layout {
+            barrier.ground.extend(layout.islands());
+        }
         barrier
     }
 }
