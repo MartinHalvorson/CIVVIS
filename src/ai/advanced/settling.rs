@@ -2653,6 +2653,13 @@ impl AdvancedAi {
             }
             return false;
         }
+        // `overdue-settler-founds-what-it-reaches`: a walker half again past
+        // its deadline holds one legal site within four tiles, with no value
+        // floor, and founds there. `None` with the gene off. See
+        // `advanced/settler_walk_deadline.rs`.
+        if let Some(acted) = self.overdue_settler_step(g, pid, uid) {
+            return acted;
+        }
         // See `settler_walk_deadline`: a walker past its deadline founds the
         // best legal site within reach before the target search runs.
         if self.settler_walk_deadline {

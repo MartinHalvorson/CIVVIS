@@ -6556,6 +6556,13 @@ pub const GENES: &[Gene] = &[
     // A stale Recovery does not hand a losing major war to Expansion. See
     // `advanced/losing_war_skips_expansion.rs`.
     Gene { tag: "losing-war-skips-expansion", field: "losing_war_skips_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_losing_war_skips_expansion, disable: AdvancedAi::disable_losing_war_skips_expansion },
+    // Tourney T11 2026-12-06 (expansion-gap-settlers-held, 6 of 40 games):
+    // with the walk deadline, its all-game clock and both stalled-settler
+    // genes armed, Settlers still walked 30-87 turns; the deadline's two-tile
+    // reach and half-the-target floor found nothing past the deadline. Half
+    // again past it, the Settler holds one legal site within four tiles, no
+    // floor, and founds. Opt-in; see `advanced/settler_walk_deadline.rs`.
+    Gene { tag: "overdue-settler-founds-what-it-reaches", field: "overdue_settler_founds_what_it_reaches", kind: Kind::OptIn, enable: AdvancedAi::enable_overdue_settler_founds_what_it_reaches, disable: AdvancedAi::disable_overdue_settler_founds_what_it_reaches },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
