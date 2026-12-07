@@ -21,7 +21,8 @@ fn agent(gene: bool) -> AdvancedAi {
 
 /// A Settler beside its capital, carrying a host id, before any step.
 fn board() -> (Game, u32, Pos) {
-    let mut g = Game::new_full(2, 30, 18, 9_204, 120, 0, false);
+    let seed = crate::rng::fixture_seed("NAMEDSITE", 9_208);
+    let mut g = Game::new_full(2, 30, 18, seed, 120, 0, false);
     let settler = g
         .player_unit_ids(0)
         .into_iter()

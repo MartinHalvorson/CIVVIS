@@ -17510,9 +17510,9 @@ fn the_sky_carries_its_own_way_about() {
 
 /// The Moon and Mars are tiled to the Earth's scale and seeded with
 /// resources each game. A deposit count is a multiple of what the Earth
-/// carries on the same amount of land, so the page's figure for the Earth's
-/// strategic supply has to be the generator's own quota and its tile count
-/// the globe's own formula, not numbers that merely started out equal.
+/// carries on the same amount of land, so the page's tile count has to be the
+/// globe's own formula, not a number that merely started out equal, and its
+/// figures for the Earth are a census of the generator, strategics included.
 #[test]
 fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     for (world, deposits) in [
@@ -17551,9 +17551,9 @@ fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     ));
     assert_eq!(crate::sphere::Sphere::tiles_for(18), 10 * 18 * 18 + 2);
     assert!(EMBEDDED_INDEX.contains("counts.push([resource, Math.max(1, whole + extra)]);"));
-    assert!(EMBEDDED_INDEX.contains("const SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT = 90;"));
-    assert!(include_str!("../mapgen.rs")
-        .contains("let quota = (num_major_spawns + 1).max(land.len() / 90);"));
+    assert!(EMBEDDED_INDEX.contains(
+        "stone:22.33, copper:8.99, salt:2.42, mercury:2.21, aluminum:6.46, uranium:4.41,"
+    ));
 
     // A new game or a new Earth size rebuilds the world rather than reusing
     // the last game's.

@@ -165,7 +165,8 @@ fn a_host_refused_tile_offers_no_improvements() {
 /// Builder was ordered onto the founded Prophet's tile 25 turns running.
 #[test]
 fn a_great_persons_plot_offers_nothing_and_blocks_the_civilian_layer() {
-    let mut game = Game::new(2, 24, 16, 2, 200, 0);
+    let seed = crate::rng::fixture_seed("GREATPERSONPLOT", 3);
+    let mut game = Game::new(2, 24, 16, seed, 200, 0);
     let centre = game
         .map
         .tiles

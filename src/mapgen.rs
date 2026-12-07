@@ -16,10 +16,14 @@ use crate::{hex, Pos};
 mod canals;
 mod cliffs;
 mod earth;
+mod ice;
 mod lakes;
+mod lowlands;
 mod mirror_world;
 mod natural_wonders;
+mod resources;
 mod rivers;
+mod rows;
 pub mod shipped;
 mod starts;
 mod stock;
@@ -29,6 +33,7 @@ use earth::*;
 use lakes::*;
 use natural_wonders::*;
 use rivers::*;
+use rows::Rows;
 use shipped::StockScript;
 pub use starts::*;
 use stock::*;
@@ -2132,14 +2137,16 @@ pub fn generate_with_script_and_leader_starts(
     }
 
     // Every stock script stamps its continents before the relief pass whose
-    // volcanoes and mountains follow the seams between them. Keep the planning
-    // on a clone: the legacy main-stream draw stays at its original point
-    // below, so unrelated seeded geography does not reroll.
+    // volcanoes and mountains follow the seams between them. CIVVIS's own
+    // world types have no such pass and stamp theirs once the lakes are in,
+    // in time for the resources that are dealt out by continent.
     let stamps_continents = stamps_continents_before_relief(script, width, height);
     if stamps_continents {
-        let mut continent_rng = rng.clone();
-        assign_continents(&mut wm, &land, num_continents, &mut continent_rng);
+        assign_continents(&mut wm, &land, num_continents, rng);
     }
+    // The rows the passes below band the world by: a stock globe's are its
+    // chart's. See `mapgen/rows.rs`.
+    let rows = Rows::of(stock_ground.as_ref().and_then(|ground| ground.chart));
 
     let land_list: Vec<Pos> = land.iter().cloned().collect();
 
@@ -2152,7 +2159,6 @@ pub fn generate_with_script_and_leader_starts(
     let coast_painted = stock_ground
         .as_ref()
         .is_some_and(|ground| ground.coast_painted);
-    let is_stock = stock_ground.is_some();
     let mut table_hills = None;
     let mut mountain_terrain = if script.is_fixed_geography() {
         paint_earth(&mut wm, &land, poles, earth.as_ref(), rng)
@@ -2295,18 +2301,12 @@ pub fn generate_with_script_and_leader_starts(
     // Coastal cliffs are shared edge features rather than tile terrain. On
     // any board the game could itself make they are laid by the stock rule
     // once the ice is down (`add_cliffs`, below). An arena, and a board under
-    // Duel, still rolls them here, one edge in three: an arena's ground is
+    // Duel, rolls them here instead, one edge in three: an arena's ground is
     // repainted by hand afterwards and its battles were tuned on these
-    // shores, and the small boards are fixtures whose worlds are kept as they
-    // were.
-    //
-    // CIVVIS's own world types used to roll here at every size. Their dice
-    // are still thrown, so the rivers, wonders and resources of every seeded
-    // world of theirs fall where they always did; a stock world is drawn
-    // afresh by its script and has no such history to keep.
+    // shores, and the small boards are fixtures the stock rule was not
+    // written for.
     let stock_cliffs = !script.is_battlefield() && width * height >= SMALLEST_STOCK_PLOTS;
-    if !is_stock {
-        let mut cliff_edges = Vec::new();
+    if !stock_cliffs {
         for &pos in &land_list {
             if wm.tiles[&pos].terrain == "mountain" {
                 continue;
@@ -2318,13 +2318,8 @@ pub fn generate_with_script_and_leader_starts(
                     .is_some_and(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean"))
                     && rng.chance(0.35)
                 {
-                    cliff_edges.push((pos, neighbor));
+                    wm.set_cliff_edge(pos, neighbor, true);
                 }
-            }
-        }
-        if !stock_cliffs {
-            for (land, water) in cliff_edges {
-                wm.set_cliff_edge(land, water, true);
             }
         }
     }
@@ -2334,7 +2329,12 @@ pub fn generate_with_script_and_leader_starts(
     // it drains into, so it has the one mouth a river has. Walking the corner
     // graph (rather than the tile-center graph) keeps every consecutive segment
     // joined at a hex corner and never sends a channel through a tile.
-    generate_rivers(&mut wm, &land_list, rng);
+    let plots: Vec<Pos> = rows
+        .south_to_north(&wm)
+        .into_iter()
+        .filter(|pos| land.contains(pos))
+        .collect();
+    generate_rivers(&mut wm, &plots, rng);
 
     // --- lakes and inland seas, in the stock order: the rivers already have
     // their outlets, so nothing that floods now can dam one. `add_lakes` only
@@ -2365,57 +2365,20 @@ pub fn generate_with_script_and_leader_starts(
     // In particular, floodplains are placed only after any edge that became a
     // water boundary has been removed, so they cannot outlive their river.
     remove_water_boundary_rivers(&mut wm);
-    let land_list: Vec<Pos> = land.iter().cloned().collect();
 
-    // Tribal Villages are placed last now (`add_goodies`), but this pass's
-    // draws stay: dropping them would redraw the terrain, wonders, and
-    // resources of every seeded world for a rule that touches none of those.
-    if !script.is_battlefield() {
-        for pos in &land_list {
-            let tile = &wm.tiles[pos];
-            if tile.terrain != "mountain" && !tile.has_river() {
-                rng.f64();
-            }
-        }
-    }
-
-    // --- polar features
-    // Polar sea ice occupies both Ocean and Coast. Latitude controls density,
-    // leaving navigable gaps instead of drawing an artificial solid wall. A
-    // world with no poles has no cold end for it to form on, so it forms none:
-    // the ends of a poleless world are as open as its middle, which is most of
-    // what the setting is for.
-    let polar_water: Vec<Pos> = if poles.has_poles() && !script.is_battlefield() {
-        wm.tiles
-            .iter()
-            .filter(|(position, tile)| {
-                matches!(tile.terrain.as_str(), "coast" | "ocean")
-                    && wm.polar_fraction(**position) > 0.82
-            })
-            .map(|(position, _)| *position)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    for position in polar_water {
-        let chance = ((wm.polar_fraction(position) - 0.82) / 0.18 * 0.72).clamp(0.0, 0.72);
-        if rng.chance(chance) {
-            wm.tiles.get_mut(&position).unwrap().feature = Some("ice".into());
-        }
+    // --- sea ice, by the shipped rule (`mapgen/ice.rs`). A world with no
+    // poles has no cold end for it to form on, so it forms none: the ends of
+    // a poleless world are as open as its middle, which is most of what the
+    // setting is for.
+    if poles.has_poles() && !script.is_battlefield() {
+        ice::add_ice(&mut wm, rows, rng);
     }
 
     // --- vegetative, wetland and river-basin features, and the reefs that
     // supply the Campus's major Gathering Storm adjacency source.
-    // `iNumLandPlots`, which `AddFeatures` counts as it scans: passable land
-    // no feature has claimed. It sets the fissure budget further down.
-    let open_land = land
-        .iter()
-        .filter(|pos| {
-            let tile = &wm.tiles[*pos];
-            tile.terrain != "mountain" && tile.feature.is_none()
-        })
-        .count();
-    add_features(&mut wm, &land, rng);
+    // The walk returns `iNumLandPlots`, the open land it counted, which sets
+    // the oasis and fissure budgets further down.
+    let open_land = add_features(&mut wm, &land, rows, rng);
 
     // --- cliffs, where the stock scripts lay them: after the features, so
     // the sea ice a cliff gives way to is already on the map.
@@ -2433,9 +2396,12 @@ pub fn generate_with_script_and_leader_starts(
         rng,
     );
 
-    // --- Geothermal Fissures, in the stock position: after the wonders, so a
-    // wonder never has to give way to one.
+    // --- Oases and Geothermal Fissures, in the stock position
+    // (`AddFeaturesFromContinents`): after the wonders, so a wonder never has
+    // to give way to one, and an oasis is rolled only where nothing now
+    // stands beside it.
     if !script.is_battlefield() {
+        add_oases(&mut wm, rows, open_land, rng);
         let desired_fissures = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_FISSURE
         } else {
@@ -2445,115 +2411,20 @@ pub fn generate_with_script_and_leader_starts(
         add_geothermal_fissures(&mut wm, &land, &seams, desired_fissures, rng);
     }
 
-    // --- resources. The battlefield places none — no lottery, no strategic
-    // floors, no artifacts: its ground is terrain to fight over, not to work.
-    let all_pos: Vec<Pos> = if script.is_battlefield() {
-        Vec::new()
-    } else {
-        wm.tiles.keys().cloned().collect()
-    };
-    for pos in all_pos {
-        let (terrain, feature) = {
-            let t = &wm.tiles[&pos];
-            (t.terrain, t.feature)
-        };
-        let natural_wonder = feature
-            .as_ref()
-            .and_then(|f| rules.features.get(f))
-            .map(|f| f.natural_wonder)
-            .unwrap_or(false);
-        if !rules.is_passable(&wm.tiles[&pos])
-            || natural_wonder
-            || feature.as_deref() == Some("oasis")
-            || feature.as_deref() == Some("marsh")
-            || feature.as_deref() == Some("volcanic_soil")
-        {
-            continue;
-        }
-        if rng.chance(0.13) {
-            let hills = wm.tiles[&pos].hills;
-            let valid: Vec<Name> = rules
-                .resources
-                .iter()
-                .filter(|(_, s)| {
-                    // The shipped placement is a union: a listed feature on
-                    // the tile, or a listed terrain on a featureless tile —
-                    // and hills-only spawns (Sheep) respect the tile's form.
-                    let by_feature = feature
-                        .as_ref()
-                        .map(|feature| s.feature.contains(feature))
-                        .unwrap_or(false);
-                    let by_terrain = feature.is_none() && s.terrain.contains(&terrain);
-                    (by_feature || by_terrain) && s.hills.is_none_or(|want| want == hills)
-                })
-                .map(|(name, _)| *name)
-                .collect();
-            let water = rules.is_water(&wm.tiles[&pos]);
-            if let Some(pick) = weighted_resource_pick(rules, &valid, water, rng) {
-                wm.tiles.get_mut(&pos).unwrap().resource = Some(pick);
-            }
-        }
-    }
-
+    // --- coastal lowlands, where the stock scripts mark them: once every
+    // feature that sways the score is down. An arena has no rising sea.
     if !script.is_battlefield() {
-        place_strategic_quotas(
-            rules,
-            &mut wm,
-            &land,
-            num_major_spawns,
-            &BTreeSet::new(),
-            rng,
-        );
+        lowlands::mark_coastal_lowlands(&mut wm, rules, rows);
     }
 
-    if stamps_continents {
-        // `assign_continents` historically used one phase draw here. Its early
-        // tectonic plan uses a cloned stream, so retain the main-stream draw
-        // at the original point and preserve every later random roll.
-        if !land.is_empty() && num_continents > 0 {
-            let _ = rng.below(land.len());
-        }
-    } else {
+    // --- resources, by the shipped rule (`mapgen/resources.rs`), which deals
+    // luxuries and strategics out by continent. The battlefield places none:
+    // its ground is terrain to fight over, not to work.
+    if !stamps_continents {
         assign_continents(&mut wm, &land, num_continents, rng);
     }
-
-    // Gathering Storm marks only a subset of flat coastal land as vulnerable
-    // 1 m, 2 m, or 3 m Coastal Lowland. The stock generator derives these
-    // bands from its elevation field; this deterministic coordinate hash is
-    // the equivalent for CIVVIS's biome generator and does not perturb the
-    // seeded gameplay RNG stream.
-    let coastal_candidates: Vec<Pos> = wm
-        .tiles
-        .iter()
-        .filter(|(_, tile)| {
-            !tile.hills
-                && rules.is_passable(tile)
-                && !rules.is_water(tile)
-                && tile
-                    .feature
-                    .as_ref()
-                    .and_then(|feature| rules.features.get(feature))
-                    .is_none_or(|feature| !feature.natural_wonder)
-        })
-        .filter(|(position, _)| {
-            wm.neighbors(**position).into_iter().any(|neighbor| {
-                // Sea level is what rises, so a lake shore is not lowland
-                // however low it lies.
-                wm.tiles
-                    .get(&neighbor)
-                    .is_some_and(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean"))
-            })
-        })
-        .map(|(position, _)| *position)
-        .collect();
-    for position in coastal_candidates {
-        let hash = (position.0 as i64)
-            .wrapping_mul(73_856_093)
-            .wrapping_add((position.1 as i64).wrapping_mul(19_349_663))
-            .unsigned_abs();
-        if !hash.is_multiple_of(5) {
-            wm.tiles.get_mut(&position).unwrap().coastal_lowland = (hash % 3 + 1) as u8;
-        }
+    if !script.is_battlefield() {
+        resources::place_resources(&mut wm, rules, script, rows, rng);
     }
 
     // --- the arena's own ground, laid over whatever the world passes made of
@@ -2596,48 +2467,6 @@ pub fn generate_with_script_and_leader_starts(
         return (wm, spawns);
     }
     (wm, spawns)
-}
-
-/// Draw one eligible resource using the game's separate land and sea weights.
-///
-/// A zero weight is not an equally likely entry: it means the ordinary map
-/// lottery does not place that resource. This keeps artifacts out of the early
-/// pass so their per-civilization quota owns them, and preserves the extreme
-/// Fish (23) / Whale (1) difference in the shipped sea table.
-fn weighted_resource_pick(
-    rules: &Rules,
-    candidates: &[Name],
-    water: bool,
-    rng: &mut Rng,
-) -> Option<Name> {
-    let total = candidates
-        .iter()
-        .map(|name| {
-            let spec = &rules.resources[name];
-            if water {
-                spec.sea_frequency as usize
-            } else {
-                spec.frequency as usize
-            }
-        })
-        .sum::<usize>();
-    if total == 0 {
-        return None;
-    }
-    let mut draw = rng.below(total);
-    for name in candidates {
-        let spec = &rules.resources[name];
-        let weight = if water {
-            spec.sea_frequency as usize
-        } else {
-            spec.frequency as usize
-        };
-        if draw < weight {
-            return Some(*name);
-        }
-        draw -= weight;
-    }
-    unreachable!("a positive resource-weight total must select a candidate")
 }
 
 /// World Age, which the stock scripts pass to every elevation percentile.
@@ -3253,7 +3082,6 @@ fn oasis_ground_and_ring_are_valid(wm: &WorldMap, pos: Pos) -> bool {
     })
 }
 
-#[cfg(test)]
 fn oasis_site_is_valid(wm: &WorldMap, pos: Pos) -> bool {
     wm.get(pos).is_some_and(|tile| tile.feature.is_none())
         && oasis_ground_and_ring_are_valid(wm, pos)
@@ -3271,12 +3099,42 @@ fn within_share(count: usize, considered: usize, percent: usize) -> bool {
     considered == 0 || (count * 100).div_ceil(considered) <= percent
 }
 
-fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rng: &mut Rng) {
-    let (width, height) = (wm.width, wm.height);
+/// `FeatureGenerator:AddFeatures`: floodplains, then one walk of the map that
+/// rolls a reef on each stretch of shallow water and marsh, rainforest or
+/// woods, in that order, on each plot of open land. Returns `iNumLandPlots`,
+/// the open land the walk counted, which the oasis and fissure budgets are
+/// measured against afterwards.
+fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut Rng) -> usize {
+    let order = rows.south_to_north(wm);
+    let height = rows.count(wm);
+    // `iEquator`, and the rainforest's reach either side of it: twenty
+    // degrees of a map that is a hundred and eighty from edge to edge.
     let equator = (height + 1) / 2;
+    let tropics = (20.0 * f64::from(height) / 180.0).max(2.0);
 
-    let mut considered_land = 0;
+    // Floodplains come first (`TerrainBuilder.GenerateFloodplains`), on flat
+    // ground beside a river. Every such desert tile floods.
+    // 🟡 The Grassland and Plains variants stand in for river size, which
+    // this generator does not model.
+    for pos in &order {
+        let tile = &wm.tiles[pos];
+        if !land.contains(pos) || tile.hills || tile.feature.is_some() || !tile.has_river() {
+            continue;
+        }
+        let floodplain = match tile.terrain.as_str() {
+            "desert" => Some("floodplains"),
+            "grassland" if rng.chance(0.18) => Some("grassland_floodplains"),
+            "plains" if rng.chance(0.18) => Some("plains_floodplains"),
+            _ => None,
+        };
+        if let Some(feature) = floodplain {
+            wm.tiles.get_mut(pos).unwrap().feature = Some(feature.into());
+        }
+    }
+
+    let mut land_plots = 0;
     let mut jungle_candidates = 0;
+    let (mut reefable, mut reefs) = (0, 0);
     // Start each counter at what the world already carries, so the shipped
     // share caps measure the whole map rather than only this pass. Nothing a
     // rolled script places before now is vegetation, so those worlds start at
@@ -3288,113 +3146,24 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rng: &mut Rng) {
             .filter(|pos| wm.tiles[*pos].feature.as_deref() == Some(feature))
             .count()
     };
-    let (mut jungles, mut forests, mut marshes, mut oases) =
-        (count("jungle"), count("forest"), count("marsh"), 0);
+    let (mut jungles, mut forests, mut marshes) =
+        (count("jungle"), count("forest"), count("marsh"));
 
-    for row in 0..height {
-        for col in 0..width {
-            let pos = hex::offset_to_axial(col, row);
-            if !land.contains(&pos) {
-                continue;
-            }
-            let (terrain, hills, river, has_feature) = {
-                let tile = &wm.tiles[&pos];
-                (
-                    tile.terrain,
-                    tile.hills,
-                    tile.has_river(),
-                    tile.feature.is_some(),
-                )
-            };
-            if terrain == "mountain" {
-                continue;
-            }
-            considered_land += 1;
-            if has_feature {
-                continue;
-            }
-            // Every desert tile bordering a river floods, as in the stock
-            // generator.
-            // 🟡 The Grassland and Plains variants stand in for river size,
-            // which this generator does not model.
-            if river {
-                let floodplain = match terrain.as_str() {
-                    "desert" => Some("floodplains"),
-                    "grassland" if rng.chance(0.18) => Some("grassland_floodplains"),
-                    "plains" if rng.chance(0.18) => Some("plains_floodplains"),
-                    _ => None,
-                };
-                if let Some(feature) = floodplain {
-                    wm.tiles.get_mut(&pos).unwrap().feature = Some(feature.into());
-                    continue;
-                }
-            }
-
-            if terrain == "desert" && !hills && !river {
-                if within_share(oases, considered_land, OASIS_PERCENT) && rng.below(4) == 1 {
-                    wm.tiles.get_mut(&pos).unwrap().feature = Some("oasis".into());
-                    oases += 1;
-                }
-                continue;
-            }
-
-            // Marsh, then Rainforest, then Woods — the shipped precedence.
-            if terrain == "grassland"
-                && !hills
-                && within_share(marshes, considered_land, MARSH_PERCENT)
-                && (rng.below(450) as i32)
-                    <= cluster_score(adjacent_feature_count(wm, pos, "marsh"))
-            {
-                wm.tiles.get_mut(&pos).unwrap().feature = Some("marsh".into());
-                marshes += 1;
-                continue;
-            }
-
-            // Rainforest keeps to twenty degrees either side of the equator.
-            // A globe measures that on the sphere; a flat map counts rows.
-            let tropical = if wm.sphere().is_some() {
-                wm.polar_fraction(pos) <= 20.0 / 90.0
-            } else {
-                (row - equator).abs() <= (20 * height / 180).max(2)
-            };
-            if tropical && matches!(terrain.as_str(), "grassland" | "plains") {
-                jungle_candidates += 1;
-                if within_share(jungles, jungle_candidates, JUNGLE_PERCENT)
-                    && (rng.below(450) as i32)
-                        <= cluster_score(adjacent_feature_count(wm, pos, "jungle"))
-                {
-                    let tile = wm.tiles.get_mut(&pos).unwrap();
-                    // Rainforest leaves the ground beneath it Plains.
-                    tile.terrain = "plains".into();
-                    tile.feature = Some("jungle".into());
-                    jungles += 1;
-                    continue;
-                }
-            }
-
-            if matches!(terrain.as_str(), "grassland" | "plains" | "tundra")
-                && within_share(forests, considered_land, FOREST_PERCENT)
-                && (rng.below(450) as i32)
-                    <= cluster_score(adjacent_feature_count(wm, pos, "forest"))
-            {
-                wm.tiles.get_mut(&pos).unwrap().feature = Some("forest".into());
-                forests += 1;
-            }
+    for pos in order {
+        let (terrain, hills, has_feature) = {
+            let tile = &wm.tiles[&pos];
+            (tile.terrain, tile.hills, tile.feature.is_some())
+        };
+        if terrain == "mountain" || has_feature {
+            continue;
         }
-    }
+        let from_equator = (rows.row(wm, pos) - equator).abs();
 
-    // Reefs favour warm water and thin out where they are already dense, so
-    // they form scattered banks rather than a border around every continent.
-    let mut reefable = 0;
-    let mut reefs = 0;
-    for row in 0..height {
-        for col in 0..width {
-            let pos = hex::offset_to_axial(col, row);
-            let latitude = wm.polar_fraction(pos);
-            let eligible = wm
-                .get(pos)
-                .is_some_and(|tile| tile.terrain == "coast" && tile.feature.is_none());
-            if !eligible || latitude >= 0.78 * 0.9 {
+        if !land.contains(&pos) {
+            // Reefs favour warm water and thin out where they are already
+            // dense, so they form scattered banks rather than a border round
+            // every continent.
+            if terrain != "coast" || rows.latitude(wm, pos) >= 0.78 * 0.9 {
                 continue;
             }
             reefable += 1;
@@ -3408,19 +3177,65 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rng: &mut Rng) {
                 3 | 4 => 175,
                 _ => 10_000,
             };
-            // Warm water first: on a flat map that is the distance in rows
-            // from the equator, and on a globe the same distance measured
-            // around the sphere instead.
-            let from_equator = if wm.sphere().is_some() {
-                (latitude * (height as f64 - 1.0) / 2.0) as i32
-            } else {
-                (row - equator).abs()
-            };
-            let score = 3 * from_equator + crowding;
-            if (rng.below(200) as i32) >= score {
+            if (rng.below(200) as i32) >= 3 * from_equator + crowding {
                 wm.tiles.get_mut(&pos).unwrap().feature = Some("reef".into());
                 reefs += 1;
             }
+            continue;
+        }
+        land_plots += 1;
+
+        // Marsh, then Rainforest, then Woods — the shipped precedence.
+        if terrain == "grassland"
+            && !hills
+            && within_share(marshes, land_plots, MARSH_PERCENT)
+            && (rng.below(450) as i32) <= cluster_score(adjacent_feature_count(wm, pos, "marsh"))
+        {
+            wm.tiles.get_mut(&pos).unwrap().feature = Some("marsh".into());
+            marshes += 1;
+            continue;
+        }
+
+        if f64::from(from_equator) <= tropics && matches!(terrain.as_str(), "grassland" | "plains")
+        {
+            jungle_candidates += 1;
+            if within_share(jungles, jungle_candidates, JUNGLE_PERCENT)
+                && (rng.below(450) as i32)
+                    <= cluster_score(adjacent_feature_count(wm, pos, "jungle"))
+            {
+                let tile = wm.tiles.get_mut(&pos).unwrap();
+                // Rainforest leaves the ground beneath it Plains.
+                tile.terrain = "plains".into();
+                tile.feature = Some("jungle".into());
+                jungles += 1;
+                continue;
+            }
+        }
+
+        if matches!(terrain.as_str(), "grassland" | "plains" | "tundra")
+            && within_share(forests, land_plots, FOREST_PERCENT)
+            && (rng.below(450) as i32) <= cluster_score(adjacent_feature_count(wm, pos, "forest"))
+        {
+            wm.tiles.get_mut(&pos).unwrap().feature = Some("forest".into());
+            forests += 1;
+        }
+    }
+    land_plots
+}
+
+/// Oases, where `FeatureGenerator:AddFeaturesFromContinents` rolls them: once
+/// the woods, the wonders and everything else an oasis may not stand beside
+/// are down, one chance in four on each site that is still legal, up to their
+/// share of the open land.
+fn add_oases(wm: &mut WorldMap, rows: Rows, land_plots: usize, rng: &mut Rng) {
+    let mut oases = 0;
+    for pos in rows.south_to_north(wm) {
+        if oasis_site_is_valid(wm, pos)
+            && within_share(oases, land_plots, OASIS_PERCENT)
+            && rng.below(4) == 1
+        {
+            wm.tiles.get_mut(&pos).unwrap().feature = Some("oasis".into());
+            oases += 1;
         }
     }
 }
@@ -3480,39 +3295,6 @@ fn corners_of_edge(wm: &WorldMap, edge: RiverEdge) -> Vec<RiverCorner> {
         .collect()
 }
 
-/// Every way a river standing at `corner` can continue: the edge the step
-/// lays, the tile that step reveals, and the corner it arrives at. Three
-/// tiles meet at a corner, so there are three edges to cross and the walk
-/// arrives at one of three corners — one of which is where it came from.
-fn corner_steps(wm: &WorldMap, corner: RiverCorner) -> Vec<(RiverEdge, Pos, RiverCorner)> {
-    let (a, b, c) = corner;
-    let mut steps = Vec::new();
-    for (x, y, behind) in [(a, b, c), (b, c, a), (a, c, b)] {
-        for revealed in shared_neighbors(wm, x, y) {
-            if revealed == behind {
-                continue;
-            }
-            steps.push((
-                canonical_river_edge(x, y),
-                revealed,
-                canonical_corner(x, y, revealed),
-            ));
-        }
-    }
-    steps
-}
-
-/// The single tile two consecutive river segments have in common — the one the
-/// channel bends around. A river holds a straight course by alternating which
-/// of its two banks the next bend pivots on; pivoting on the same tile twice
-/// running curls it back on itself.
-fn shared_tile(first: RiverEdge, second: RiverEdge) -> Option<Pos> {
-    let pair = [second.0, second.1];
-    let mut common = [first.0, first.1].into_iter().filter(|p| pair.contains(p));
-    let only = common.next();
-    common.next().is_none().then_some(only).flatten()
-}
-
 /// Civ VI's `GetPlotElevation`: the four-rung ladder its river flow reads off
 /// the terrain. Water sits at the bottom, which is what makes a flow that
 /// always steps to the lowest ground run downhill to the sea.
@@ -3527,11 +3309,6 @@ fn plot_elevation(wm: &WorldMap, pos: Pos) -> i32 {
         },
     }
 }
-
-/// How steeply the land is taken to rise as it leaves the sea. A river only
-/// runs somewhere because the ground it starts on is higher than the ground it
-/// ends on, and this is the term that says so.
-const RIVER_INLAND_SLOPE: i32 = 3;
 
 /// A corner of `pos` with dry land on all three sides, Civ VI's
 /// `GetInlandCorner`. A river has to start somewhere it can run between two
@@ -3553,16 +3330,6 @@ fn inland_corner(wm: &WorldMap, pos: Pos, is_water: &impl Fn(Pos) -> bool) -> Op
     None
 }
 
-/// Where a traced channel came to rest.
-#[derive(PartialEq, Eq, Clone, Copy)]
-enum RiverEnding {
-    /// At the coast. This is the river's mouth, and it is the only one it has.
-    Sea,
-    /// On a river already laid. From the confluence down, the tributary drains
-    /// through the trunk and out of the trunk's mouth.
-    Confluence,
-}
-
 /// Civ VI's `RIVER_PLOTS_PER_EDGE`: a landmass is worth about one river edge
 /// per twelve of its land tiles.
 const RIVER_PLOTS_PER_EDGE: usize = 12;
@@ -3573,129 +3340,21 @@ const RIVER_PLOTS_PER_EDGE: usize = 12;
 /// spaces rivers out instead of letting them mat together.
 const RIVER_SOURCE_RANGE: i32 = 4;
 
-/// `RIVER_SEA_WATER_RANGE_DEFAULT`: how far a headwater must sit from the sea,
-/// so that a river has a country to cross before it gets there.
+/// `seaWaterRangeDefault`: how far a headwater must sit from the sea, so that
+/// a river has a country to cross before it gets there.
 const RIVER_SEA_WATER_RANGE: i32 = 3;
 
-/// How far a finished river pulls the country either side of it downhill, and
-/// by how much at its own banks.
-///
-/// A river carves the ground it runs through, and the land it has carved
-/// drains into it — which is the whole reason tributaries exist rather than
-/// every stream cutting its own private line to the coast. Without this a
-/// generated map is all trunks and no branches: each river is laid against an
-/// untouched landscape that gives it no reason to prefer the valley already
-/// there. The drop tapers to nothing at the edge of the basin, so what a later
-/// flow feels is a slope toward the river rather than a cliff at its bank.
-const RIVER_VALLEY_DEPTH: i32 = 15;
-const RIVER_VALLEY_REACH: i32 = 3;
-
-/// How near an existing river a tributary's headwater is sought, and how much
-/// ground it must have to itself before it gets there. A source closer than
-/// the clearance would join within a segment or two, which is a fork in a
-/// river rather than a river of its own.
-const RIVER_TRIBUTARY_REACH: i32 = 6;
-const RIVER_TRIBUTARY_CLEARANCE: i32 = 3;
-
-/// The fewest segments worth drawing. A headwater that rises two tiles from
-/// the coast reaches it almost at once, and what that leaves on the map is a
-/// nick in the shoreline rather than a river — most visibly on the island
-/// scripts, where scarcely any ground sits far enough inland to do better.
-/// Those sources are passed over instead.
-const RIVER_MIN_COURSE: usize = 4;
-
-/// Top every strategic resource up to a supply the map can actually sustain.
-///
-/// Civ VI does not leave strategic supply to the same per-tile lottery it uses
-/// for luxuries: its resource script places each strategic resource against a
-/// quota derived from the land area and the number of civilizations, because
-/// an empire that never finds Iron cannot train or upgrade into a single unit
-/// on the Swordsman line. Rolling them against the whole 52-entry catalog put
-/// **one** Iron and **one** Horses deposit on a 957-tile six-player map, which
-/// left the Swordsman, Knight, Man-at-Arms and Musketman branches unbuildable
-/// for everyone and armies of Warriors and Archers still in the field in the
-/// Industrial era.
-///
-/// The eligibility test is the shipped one used by the lottery above, so this
-/// changes how many deposits appear, never where they are allowed to appear.
-fn place_strategic_quotas(
-    rules: &Rules,
-    wm: &mut WorldMap,
-    land: &BTreeSet<Pos>,
-    num_major_spawns: usize,
-    reserved: &BTreeSet<Pos>,
-    rng: &mut Rng,
-) {
-    // Enough for every civilization to hold a source with some left to fight
-    // over, and enough on a large map that the deposits are not all in one
-    // empire's borders.
-    let quota = (num_major_spawns + 1).max(land.len() / 90);
-    let strategics: Vec<Name> = rules
-        .resources
-        .iter()
-        .filter(|(_, spec)| spec.class == "strategic")
-        .map(|(name, _)| *name)
-        .collect();
-    let land_list: Vec<Pos> = land.iter().cloned().collect();
-    for resource in strategics {
-        let spec = &rules.resources[&resource];
-        let placed = wm
-            .tiles
-            .values()
-            .filter(|tile| tile.resource.as_deref() == Some(resource.as_str()))
-            .count();
-        let mut wanted = quota.saturating_sub(placed);
-        if wanted == 0 {
-            continue;
-        }
-        let mut candidates: Vec<Pos> = land_list
-            .iter()
-            .copied()
-            .filter(|pos| !reserved.contains(pos))
-            .filter(|pos| {
-                let tile = &wm.tiles[pos];
-                if tile.resource.is_some() || !rules.is_passable(tile) {
-                    return false;
-                }
-                let natural_wonder = tile
-                    .feature
-                    .as_deref()
-                    .and_then(|feature| rules.features.get(feature))
-                    .is_some_and(|feature| feature.natural_wonder);
-                if natural_wonder {
-                    return false;
-                }
-                let by_feature = tile
-                    .feature
-                    .as_ref()
-                    .is_some_and(|feature| spec.feature.contains(feature));
-                let by_terrain = tile.feature.is_none() && spec.terrain.contains(&tile.terrain);
-                (by_feature || by_terrain) && spec.hills.is_none_or(|want| want == tile.hills)
-            })
-            .collect();
-        while wanted > 0 && !candidates.is_empty() {
-            let pick = rng.below(candidates.len());
-            let pos = candidates.swap_remove(pick);
-            wm.tiles.get_mut(&pos).unwrap().resource = Some(Name::new(&resource));
-            wanted -= 1;
-        }
-    }
-}
-
-/// Antiquity Sites and Shipwrecks are allocated per civilization rather than
-/// rolled per tile: the shipped `ARCHAEOLOGY_SITES_PER_CIV_LAND` is **6** and
-/// `ARCHAEOLOGY_SITES_PER_CIV_SEA` is **2**, so a standard eight-player map
-/// carries 48 dig sites and 16 wrecks. The per-tile lottery still rolls them
-/// as before and this tops the map up to the quota afterwards, on the same
-/// eligibility test every other resource uses — so this changes how many
-/// appear and never where they are allowed to appear.
+/// Antiquity Sites and Shipwrecks are counted out per civilization, not
+/// spread by frequency: the shipped `ARCHAEOLOGY_SITES_PER_CIV_LAND` is **6**
+/// and `ARCHAEOLOGY_SITES_PER_CIV_SEA` is **2**, so a standard eight-player
+/// map carries 48 dig sites and 16 wrecks. `ResourceGenerator.lua` leaves the
+/// class out, and this places it on the same eligibility test every other
+/// resource uses.
 ///
 /// It runs **after the seats are chosen**, and deliberately so. Every earlier
-/// pass feeds the start-placement search: freeing tiles that the lottery would
-/// have filled lets `place_strategic_quotas` seat more deposits, which draws
-/// more from the shared stream, which moves the spawns. A Tiny map lost the
-/// shipped 10-14 separation band that way. Nothing after this point reads the
-/// stream, so the quota is invisible to the layout.
+/// pass feeds the start-placement search, and a draw from the shared stream
+/// there moves the spawns. Nothing after this point reads the stream, so the
+/// quota is invisible to the layout.
 fn place_artifact_quotas(
     rules: &Rules,
     wm: &mut WorldMap,
@@ -3726,10 +3385,8 @@ fn place_artifact_quotas(
             .copied()
             .filter(|pos| wm.tiles[pos].resource.as_deref() == Some(resource.as_str()))
             .collect();
-        // The lottery rolls Artifacts like any other resource, which undershoots
-        // on an ocean-heavy map and overshoots badly on a land-heavy one — a
-        // Land Only world rolled 66 dig sites against a quota of 48. Trim as
-        // readily as top up, so the map ends on the shipped number either way.
+        // A world that arrives with its artifacts already down is trimmed as
+        // readily as topped up, so the map ends on the shipped number.
         while standing.len() > quota {
             let pick = rng.below(standing.len());
             let pos = standing.swap_remove(pick);
@@ -3935,6 +3592,9 @@ mod river_tests;
 
 #[cfg(test)]
 mod stock_tests;
+
+#[cfg(test)]
+mod shipped_rules_tests;
 
 #[cfg(test)]
 mod mobius_tests;

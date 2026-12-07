@@ -4,6 +4,8 @@ use super::*;
 /// and Warrior moved onto a water tile beside dry land, as the live Māori
 /// start places them. Returns the game and the Settler's id.
 fn maori_at_sea(seed: u64) -> (Game, u32) {
+    // `CIVVIS_FIXTURE_SEED_MAORISEA<seed>` re-picks one of the listed worlds.
+    let seed = crate::rng::fixture_seed(&format!("MAORISEA{seed}"), seed);
     let mut g = Game::new_full(2, 40, 24, seed, 250, 0, false);
     g.players[0].civ = "Maori".to_string();
     let settler = g
@@ -61,7 +63,7 @@ fn play_until_a_city(mut g: Game, mut ai: AdvancedAi, turns: u32) -> (Game, bool
 /// capital. Whatever the cause, the seat must hold a city within three turns.
 #[test]
 fn an_embarked_maori_settler_founds_the_capital() {
-    for seed in [936_731u64, 41_003, 77_219] {
+    for seed in [936_731u64, 41_004, 77_219] {
         let (g, settler) = maori_at_sea(seed);
         assert!(
             g.is_embarked(&g.units[&settler]),
@@ -75,7 +77,7 @@ fn an_embarked_maori_settler_founds_the_capital() {
 /// The same with the live seat's settler genes on.
 #[test]
 fn an_embarked_maori_settler_founds_under_the_live_settler_genes() {
-    for seed in [936_731u64, 41_003, 77_219] {
+    for seed in [936_731u64, 41_004, 77_219] {
         let (g, _) = maori_at_sea(seed);
         let mut ai = AdvancedAi::new();
         for tag in [
@@ -152,7 +154,7 @@ fn live_settler_ai(sails: bool) -> AdvancedAi {
 /// without the gene and `MOVE_TO` for the Settler with it.
 #[test]
 fn a_fogged_sea_start_sails_toward_the_middle() {
-    for seed in [936_731u64, 41_003] {
+    for seed in [936_731u64, 41_004] {
         let (mut g, settler, start) = maori_in_the_fog(seed);
         let centre = (g.map.width / 2, g.map.height / 2);
         let stock = live_settler_ai(false);
@@ -194,7 +196,7 @@ fn the_voyage_is_only_for_a_cityless_seat_at_sea() {
             "a seat with a city does not sail"
         );
     }
-    let (mut g, settler) = maori_at_sea(41_003);
+    let (mut g, settler) = maori_at_sea(41_004);
     let home = g
         .map
         .tiles
@@ -374,7 +376,7 @@ fn version_two_leaves_a_land_start_and_a_seat_with_a_city_alone() {
     let mut ai = live_settler_ai(false);
     ai.enable_founding_voyage_2();
     // A Settler on dry land: no voyage, and its soldier is not touched.
-    let (mut g, settler) = maori_at_sea(41_003);
+    let (mut g, settler) = maori_at_sea(41_004);
     let home = g
         .map
         .tiles
@@ -398,7 +400,7 @@ fn version_two_leaves_a_land_start_and_a_seat_with_a_city_alone() {
         .collect();
     assert_eq!(before, after, "a land start is unchanged");
     // A seat that holds a city does not sail, at sea or not.
-    let (mut g, settler) = maori_at_sea(41_003);
+    let (mut g, settler) = maori_at_sea(41_004);
     let land = g
         .map
         .tiles
@@ -429,7 +431,7 @@ fn version_two_leaves_a_land_start_and_a_seat_with_a_city_alone() {
 
 #[test]
 fn version_two_takes_the_soldier_on_the_fogged_sea_start_too() {
-    for seed in [936_731u64, 41_003] {
+    for seed in [936_731u64, 41_004] {
         let (g, settler, _) = maori_in_the_fog(seed);
         let soldiers: Vec<u32> = g
             .player_unit_ids(0)
@@ -848,7 +850,7 @@ fn version_three_sails_back_for_land_it_has_seen() {
 fn version_three_leaves_a_land_start_and_a_seat_with_a_city_alone() {
     let mut ai = live_settler_ai(false);
     ai.enable_founding_voyage_3();
-    let (mut g, settler) = maori_at_sea(41_003);
+    let (mut g, settler) = maori_at_sea(41_004);
     let home = g
         .map
         .tiles

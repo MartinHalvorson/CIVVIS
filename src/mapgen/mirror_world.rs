@@ -981,14 +981,29 @@ pub(super) fn seat(
     // last on the axis two mirrors share, where it has one.
     //
     // A lobe world has one tile to a lobe that has fewer copies than four,
-    // the middle of its waist, so there the odd ones are seated first: a
-    // reflection's worth seated earlier is drawn to the same quiet ground and
-    // would leave that tile too near a neighbour to use.
-    let odd_first = symmetry.kind == Kind::Lobes;
+    // the middle of its waist, and a face world has its fewest where a turn's
+    // axis comes out of the solid. Where the tiles with fewer copies are that
+    // few the odd ones are seated first: a reflection's worth seated earlier
+    // is drawn to the same quiet ground and would leave that tile too near a
+    // neighbour to use.
+    let odd_first = matches!(symmetry.kind, Kind::Lobes | Kind::Faces);
+    // How many copies a tile of this world can have, fewest first.
+    let sizes: Vec<usize> = sector
+        .iter()
+        .map(|pos| symmetry.copies(*pos).len())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let mut minors: Vec<Pos> = Vec::new();
     while minors.len() < num_minor_spawns {
         let owed = num_minor_spawns - minors.len();
-        let odd = owed % symmetry.sectors();
+        // The odd ones: what is left of the seats owed once every larger
+        // reflection has taken all it can.
+        let odd = sizes
+            .windows(2)
+            .map(|pair| owed % pair[1])
+            .find(|left| *left != 0)
+            .unwrap_or(0);
         let spaced = |pos: Pos, copies: &[Pos]| {
             copies.iter().enumerate().all(|(index, copy)| {
                 majors

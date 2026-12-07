@@ -2,7 +2,8 @@ use super::*;
 use crate::game::{HostUnitFacts, HostUnitUpgrade, HostUnitUpgradeResource};
 
 fn fixture() -> (Game, AdvancedAi, u32) {
-    let mut g = Game::new_full(2, 24, 16, 59006400, 250, 0, false);
+    let seed = crate::rng::fixture_seed("CAPITALWATCHSLINGER", 59006401);
+    let mut g = Game::new_full(2, 24, 16, seed, 250, 0, false);
     g.units.clear();
     g.barb_camps.clear();
     g.at_war.clear();

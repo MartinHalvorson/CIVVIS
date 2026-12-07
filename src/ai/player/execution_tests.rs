@@ -401,8 +401,9 @@ fn a_founding_refused_for_another_reason_blocks_no_site() {
 #[test]
 fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
     use crate::ai::Ai as _;
+    let seed = crate::rng::fixture_seed("REFUSEDSITEFRAMES", 9);
     let fresh = || {
-        let game = Game::new_full(2, 24, 16, 8, 20, 0, false);
+        let game = Game::new_full(2, 24, 16, seed, 20, 0, false);
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge_universe();
         assert!(ai.uses_player_observation());
@@ -438,7 +439,8 @@ fn every_frame_of_a_turn_honours_the_seats_refused_sites() {
 #[test]
 fn a_seat_is_never_refused_the_same_city_site_twice() {
     use crate::ai::Ai as _;
-    let mut game = Game::new_full(2, 24, 16, 8, 20, 0, false);
+    let seed = crate::rng::fixture_seed("REFUSEDSITETWICE", 9);
+    let mut game = Game::new_full(2, 24, 16, seed, 20, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()

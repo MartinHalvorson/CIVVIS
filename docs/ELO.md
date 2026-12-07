@@ -477,6 +477,46 @@ third of Home's non-cheating tables (operator 2026-12-06: "a third
 noncheating new table with 6P continents no diplo no religion"); once its fit
 is published, the benchmark's games of that kind are read against it.
 
+## Home: from the verification games alone
+
+Home ranks by Civilization VI's games and nothing else (operator 2026-12-07:
+"civvis elo rankings on home/ should be based only on the verification games
+played against firaxis. not on self play", and "lets make lv 4 prince
+firaxis ai baseline at 1000. everything else works off of that"). The
+benchmark figures above still lean on self-play: a level is placed by reading
+our seat at its twin's simulator rating, and an agent is rated against the
+levels so placed. Home's reading (`elo_page.verified`) reads no simulator
+figure. In each category it rates the agents (a lane's games are its twin's)
+and the levels together from the benchmark games of the last 30 days, on the
+benchmark's model (our seat wins against `k` AIs rated `r` with probability
+`s / (s + k·10^(r/400))`), with Lv 4 Prince held at 1000: Civilization VI
+hands its own AI no bonus there, and every other figure is measured from it.
+Each other player gets the usual imaginary pair, one game won and one lost,
+here against a player at 1000. A category with no game against Prince in the
+window has no figures, because nothing in it can be measured from Prince:
+6P Continents with the Diplomatic and the Religious victory off had never met
+Prince on 2026-12-07. Home's one table shows only the Civilization VI columns
+of this reading, and its three non-cheating tables are read from it too.
+Tournaments and ELO Rankings keep the whole table.
+
+The first reading (2026-12-07, every benchmark game since 2026-11-19):
+
+| Player | 6P Diplo off | 6P Diplo on | 2P duel |
+|---|---:|---:|---:|
+| Lv 8 Deity | 1722 ±174 | 1470 ±166 | 1781 ±207 |
+| HolyRoller | 1714 ±175 | 1572 ±169 | – |
+| MoonshotMaven | 1543 ±154 | 1591 ±162 | – |
+| Lv 7 Immortal | 1550 ±196 | 1405 ±201 | 1541 ±241 |
+| Lv 6 Emperor | 1334 ±179 | 1060 ±208 | 1413 ±220 |
+| SiegeTheDay | – | – | 1288 ±175 |
+| Lv 5 King | 1156 ±194 | 1052 ±215 | 989 ±244 |
+| Lv 4 Prince | 1000 | 1000 | 1000 |
+
+The levels come out in Civilization VI's order without being made to (King
+and Prince in the duel are within each other's margin), and the 6P
+Continents Deity reads about 250 points weaker with the Diplomatic victory
+on, where our seat wins a quarter of its Deity games, than off.
+
 ## What the Civilization VI mapping does and does not prove
 
 It measures, in our engine, what each rung's *handicap* is worth: the yield

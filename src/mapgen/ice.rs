@@ -1,0 +1,127 @@
+//! Sea ice, laid the way `FeatureGenerator:AddIceToMap` lays it (Gathering
+//! Storm).
+//!
+//! The game wants a fixed share of the map under ice
+//! (`GlobalParameters.ICE_TILES_PERCENT`, 15) and grows it from the edge of
+//! the world inward. The share that never melts goes down first, scattered
+//! along the first and last rows on open water. Each sea-level rise the
+//! climate can reach then gets its own layer, last rise first: the water
+//! already touching ice is collected, and each such tile freezes on a roll
+//! that favours a tile with more ice round it and spares one beside land.
+//! Seven layers on, the ice is a ragged band a few rows deep with open leads
+//! along the coasts.
+//!
+//! On a globe the first and last rows are the polar caps, so the ice grows
+//! outward from the two poles ([`Rows::on_edge`]), and the share is counted
+//! over the rows a flat map would have iced: the outermost fifteen percent.
+
+use super::rows::Rows;
+use crate::rng::Rng;
+use crate::world::{Tile, WorldMap};
+use crate::Pos;
+
+/// `GlobalParameters.ICE_TILES_PERCENT` (`Expansion2_GlobalParameters.xml`).
+const ICE_TILES_PERCENT: f64 = 15.0;
+
+/// `RandomEvents.IceLoss` for the seven `SEA_LEVEL` events, mildest first
+/// (`Expansion2_RandomEvents.xml`): the share of the ice each rise has melted
+/// by the time it arrives.
+const ICE_LOSS: [f64; 7] = [10.0, 20.0, 30.0, 40.0, 55.0, 70.0, 85.0];
+
+/// `TerrainBuilder.CanHaveFeature(plot, g_FEATURE_ICE)`: open Coast or Ocean
+/// (`Feature_ValidTerrains`).
+fn can_freeze(tile: &Tile) -> bool {
+    matches!(tile.terrain.as_str(), "coast" | "ocean") && tile.feature.is_none()
+}
+
+/// `IsAdjacentToLandPlot`.
+fn beside_land(wm: &WorldMap, pos: Pos) -> bool {
+    wm.neighbors(pos).into_iter().any(|neighbor| {
+        wm.tiles
+            .get(&neighbor)
+            .is_some_and(|tile| !matches!(tile.terrain.as_str(), "coast" | "ocean" | "lake"))
+    })
+}
+
+fn adjacent_ice(wm: &WorldMap, pos: Pos) -> usize {
+    wm.neighbors(pos)
+        .into_iter()
+        .filter(|neighbor| {
+            wm.tiles
+                .get(neighbor)
+                .is_some_and(|tile| tile.feature.as_deref() == Some("ice"))
+        })
+        .count()
+}
+
+fn freeze(wm: &mut WorldMap, pos: Pos) {
+    wm.tiles.get_mut(&pos).unwrap().feature = Some("ice".into());
+}
+
+/// `iTargetIceTiles`. A flat map's is the script's own sum. A globe's is the
+/// tiles that lie where a flat map's ice would: under the outermost rows
+/// that make up the same share of the world's height.
+fn target_tiles(wm: &WorldMap, rows: Rows) -> f64 {
+    if wm.sphere().is_none() {
+        return wm.tiles.len() as f64 * ICE_TILES_PERCENT / 100.0;
+    }
+    wm.tiles
+        .keys()
+        .filter(|pos| rows.latitude(wm, **pos) > 1.0 - ICE_TILES_PERCENT / 100.0)
+        .count() as f64
+}
+
+pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, rng: &mut Rng) {
+    let target = target_tiles(wm, rows);
+    let order = rows.south_to_north(wm);
+
+    // Phase one: the ice no rise melts, on the edge rows, clear of land.
+    let permanent = target * (100.0 - ICE_LOSS[ICE_LOSS.len() - 1]) / 100.0;
+    let edge: Vec<Pos> = order
+        .iter()
+        .copied()
+        .filter(|pos| {
+            rows.on_edge(wm, *pos) && can_freeze(&wm.tiles[pos]) && !beside_land(wm, *pos)
+        })
+        .collect();
+    if !edge.is_empty() {
+        let percent = 100.0 * permanent / edge.len() as f64;
+        for pos in edge {
+            if rng.below(100) as f64 <= percent {
+                freeze(wm, pos);
+            }
+        }
+    }
+
+    // Phase two: one layer for each rise, the last to melt laid first.
+    for phase in (0..ICE_LOSS.len()).rev() {
+        let share = if phase == 0 {
+            ICE_LOSS[0]
+        } else {
+            ICE_LOSS[phase] - ICE_LOSS[phase - 1]
+        };
+        let wanted = target * share / 100.0;
+        // The whole layer is chosen against the ice as it stood before it.
+        let candidates: Vec<(Pos, usize, bool)> = order
+            .iter()
+            .filter(|pos| can_freeze(&wm.tiles[*pos]))
+            .filter_map(|pos| {
+                let ice = adjacent_ice(wm, *pos);
+                (ice > 0).then(|| (*pos, ice, beside_land(wm, *pos)))
+            })
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        let percent = 100.0 * wanted / candidates.len() as f64;
+        for (pos, ice, beside_land) in candidates {
+            let mut needed = percent + 10.0 * ice as f64;
+            if beside_land {
+                needed /= 5.0;
+            }
+            if rng.below(100) as f64 <= needed {
+                freeze(wm, pos);
+            }
+        }
+    }
+}

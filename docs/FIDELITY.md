@@ -928,8 +928,59 @@ gave 9.8%, 24.3% and 204 (`a_standard_continents_world_has_the_live_games_relief
 The port follows Civilization V's public `CvFractal.cpp`, which takes the same
 arguments in the same order. 🟡 The engine's random stream is not exposed, so a
 seed is not the same world here and there; the worlds come from the same rules.
-Rivers, floodplains, sea ice, resources and start positions are still CIVVIS's
-own passes, each modelled on its shipped counterpart and none a port.
+Rivers, sea ice, coastal lowlands and resources followed on 2026-12-06 (next
+section). Floodplains and start positions are still CIVVIS's own passes.
+
+## Closed: rivers, sea ice, lowlands and resources follow the shipped utilities, and a globe reads its script off a Mercator chart
+
+Read against `DLC/Expansion2/Maps/Utility` on 2026-12-06. The 2026-11-22 port
+drew a stock world's land, relief and climate by the script and left what the
+script does next to passes of CIVVIS's own. Those passes now follow
+`RiversLakes.lua`, `FeatureGenerator.lua`, `CoastalLowlands.lua` and
+`ResourceGenerator.lua`, on every world type and every shape.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| River course (`RiversLakes.lua:96`, `DoRiver`) | each step turns left or right to the lower plot ahead, valued with a fresh 0 to 9 roll (`:76`); a step against the river's first direction is never taken (`:254`) and a step along it costs a twelfth less (`:266`); the river ends at water or another river and every segment is kept | no direction rule, so an inland slope and a sunk valley were added to stop a river wandering; one roll per tile; rivers under 4 segments discarded |
+| River count (`RiversLakes.lua:300`, `AddRivers`) | four passes in plot order; the first two are held apart by spacing alone and only the last two ration edges by landmass (`:319`, `:324`) | the ration applied to every pass, a fifth held back, and a fifth pass of CIVVIS's own for tributaries |
+| Sea ice (`FeatureGenerator.lua:253`, `AddIceToMap`) | 15% of the map (`ICE_TILES_PERCENT`) as a target: a permanent share on the first and last rows, then seven layers grown on water touching ice at `percent + 10 per ice neighbour` (`:375`), a fifth of that beside land | every sea tile past 82% of the way to the pole, at up to 72% |
+| Open land (`FeatureGenerator.lua:134`) | `iNumLandPlots` counts passable land with no feature, which is what the Marsh, Woods and Oasis shares are measured against | counted land under features too |
+| Oasis (`FeatureGenerator.lua:167`) | rolled after the Natural Wonders, one in four (`:183`) on each legal site | rolled with the Woods, then removed where a later feature made it illegal |
+| Floodplains | flat ground only | hills too |
+| Coastal lowlands (`CoastalLowlands.lua:19`, `:100`) | every flat coastal plot scored (Marsh 1000, else 500, +200 on a river, +50 per Marsh, Floodplains or water neighbour, -50 per Hills or Mountain, 0 beside a Volcano or Lake); the top 45% (`CLIMATE_CHANGE_PERCENT_COASTAL_LOWLANDS`) marked in thirds as 1, 2 and 3 m | a hash of the tile's position against a 9%, 18% and 27% threshold |
+| Land luxuries (`ResourceGenerator.lua:159`) | one shuffled list drawn down four to a continent, so a type grows on one continent; each takes `30% x plots x 19.33% / 4` plots (`:261`), scored `500 / ((neighbours + 1) x 3.75) + 0..99` | every tile rolled 13% for any resource at all, by `Frequency` |
+| Sea luxuries (`ResourceGenerator.lua:331`) | `Resource_SeaLuxuries` types for the script and size, a cold band and a warm one (`:429`), each plot rolled against `85 + 5 x occurrences` (`:498`) | the same 13% roll |
+| Strategics (`ResourceGenerator.lua:508`) | every continent gets every type by its `Frequency`, out of `30% x 21.7%` of its plots (`:603`) and never fewer than one; offshore Oil by the sea rule (`:674`). The shipped weight table stops at eight continents, the most a Huge map has, and gives the eighth nothing; a CIVVIS world past Huge with more than eight shares evenly | the 13% roll, then a quota of `max(players + 1, land / 90)` of each |
+| Bonus resources (`ResourceGenerator.lua:849`, `:973`) | `30% x (100 - 21.7 - 19.33)%` of the plots that can hold one, split by `Frequency`, and by `SeaFrequency x 1.25` at sea; one with two of its kind beside it is removed (`:1098`) | the 13% roll |
+
+A globe has no rows for a script to band its climate, ice and resources by,
+and no rectangle for it to draw on. Before this change each tile read the plot
+under its longitude and latitude, which squeezes a rectangle's top and bottom
+rows into the poles: land at the poles, continents pinched toward them, and a
+Tundra belt a few tiles round. A stock globe now reads its script as what a
+Civilization VI map is, a Mercator chart of its world. The script draws on a
+chart as many plots wide as the globe has tiles round its equator and five
+eighths as tall, the proportion every shipped size has, which reaches 69
+degrees north and south. Each tile reads the plot under it on that chart, so
+shapes keep their angles and a continent is the size the script drew it. The
+two caps past the chart are open sea on the four scripts whose world lies in
+an ocean, since a stray island on the chart's last row would otherwise run on
+to the pole; Inland Sea and Lakes, which are land to their edges, read the
+last row there. Rows, latitude and scan order for every later pass come from the same
+chart (`src/mapgen/rows.rs`), so a globe's ice grows from its two caps, its
+rainforest and reefs band its equator, and its sea luxuries split into cold
+and warm water as a flat map's do.
+
+🟡 The dice are CIVVIS's, and Lua's `table.sort` leaves equal scores in an
+order of its own, so a seed is not plot for plot the game's world. 🟡 A river's
+direction is counted in turns here, not named by compass point, and each step
+is valued by the plot at the far end of the edge it lays; the script values a
+plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
+`FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
+unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
+`Lakes.lua` places its own lakes; both worlds still take the common passes.
+🟡 Start positions remain CIVVIS's own: the engine's region division is
+compiled.
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -1231,19 +1282,19 @@ Read against the shipped rows on 2026-11-09.
 
 ## Resolved: resource placement follows the shipped weights
 
-`Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement
-lottery. CIVVIS now exports both columns from the shipped database and draws
-each valid land or sea resource by its matching weight. That restores important
-ratios such as Stone and Wheat at 10 versus Copper, Deer, Sheep and Bananas at
-4, and Fish at 23 versus Whales and Pearls at 1.
+`Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement.
+CIVVIS exports both columns from the shipped database, and since 2026-12-06
+`src/mapgen/resources.rs` spends them the way `ResourceGenerator.lua` does (see
+"rivers, sea ice, lowlands and resources follow the shipped utilities" above):
+a class's share of the map is split among its types by weight, so Stone and
+Wheat at 10 outnumber Copper, Deer, Sheep and Bananas at 4, and Fish at 23
+outnumber Crabs. Before that a single lottery drew each tile's resource by the
+same weights.
 
-The normal lottery excludes resources with a zero applicable weight. That is
-intentional: artifacts remain assigned only by their later, dedicated quota
-pass instead of becoming accidental ordinary resources. The fidelity audit
-compares every exported land and sea weight against the installed game data; a
-mapgen test pins the full shipped table and checks the weighted draws, including
-the zero-weight case. Existing stock-map start and spawn properties continue to
-exercise the changed generator without relaxed spacing thresholds.
+A resource with a zero weight is not placed by the generator. That is
+intentional: artifacts are assigned only by their later, dedicated quota pass.
+The fidelity audit compares every exported land and sea weight against the
+installed game data, and a mapgen test pins the full shipped table.
 
 ## Swept clean: the systematic comparisons already run
 
