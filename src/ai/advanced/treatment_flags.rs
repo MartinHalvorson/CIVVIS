@@ -561,6 +561,9 @@ impl AdvancedAi {
         /// Opt-in gene `first-ship-sails-from-open-water`; see
         /// `advanced/first_ship_sails_from_open_water.rs`.
         first_ship_sails_from_open_water => enable_first_ship_sails_from_open_water, disable_first_ship_sails_from_open_water;
+        /// Opt-in gene `faith-bank-raises-the-chapel`; see
+        /// `advanced/faith_bank_raises_the_chapel.rs`.
+        faith_bank_raises_the_chapel => enable_faith_bank_raises_the_chapel, disable_faith_bank_raises_the_chapel;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.

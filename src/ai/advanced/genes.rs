@@ -6355,6 +6355,14 @@ pub const GENES: &[Gene] = &[
     // open water builds or buys it first; with none in time, as before. See
     // `advanced/first_ship_sails_from_open_water.rs`.
     Gene { tag: "first-ship-sails-from-open-water", field: "first_ship_sails_from_open_water", kind: Kind::OptIn, enable: AdvancedAi::enable_first_ship_sails_from_open_water, disable: AdvancedAi::disable_first_ship_sails_from_open_water },
+    // `faith-bank-raises-the-chapel`: live Deity duels 12-05..07, 17 of 39
+    // held 600+ Faith at war and 20 banked 1,000+, but only the Grand
+    // Master's Chapel puts soldiers on the host's Faith menu (none in 30
+    // games without it, Theocracy included) and 2 duels built it: the Plaza's
+    // tier claim needs an idle queue and is skipped at war. A Conquest or
+    // Recovery seat with 600 stranded Faith puts its Plaza's next building at
+    // the head of the queue. See `advanced/faith_bank_raises_the_chapel.rs`.
+    Gene { tag: "faith-bank-raises-the-chapel", field: "faith_bank_raises_the_chapel", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_bank_raises_the_chapel, disable: AdvancedAi::disable_faith_bank_raises_the_chapel },
     // ---- append: g-k ------------------------------------------------
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns

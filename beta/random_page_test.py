@@ -285,8 +285,13 @@ class TheLiveScreens(unittest.TestCase):
         script = PAGE[PAGE.index("const screens = () =>"):PAGE.index("const BOXES = [")]
         self.assertIn("r[SCREEN] > 0 && r[ARM] >= 0", script)
         self.assertIn("GAMES.screens[place - 1]", script)
-        # Science at turn 100 is the gap chart's own reading of the rows.
-        self.assertIn("r[SCIENCE]", script)
+        # Science at turn 100 is our own a turn, and the differences are taken
+        # lane by lane, the victory each game aimed for.
+        self.assertIn("r[OURS]", script)
+        self.assertIn("lanes.get(r[VICTORY])[r[ARM]]", script)
+        # A share's spread never collapses to nothing on a lane nobody won.
+        self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
+        self.assertIn("(xs.length + 2)", script)
         self.assertIn('pick.diplo !== "any"', script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("screens();", render)
