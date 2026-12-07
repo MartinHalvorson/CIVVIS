@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -238,6 +238,33 @@ class TheStatue(unittest.TestCase):
         self.assertIn("statue();", render)
         self.assertIn('id="civ-statue-figures"', group("civs"))
 
+
+
+class TheReligiousRace(unittest.TestCase):
+    """The religious race, week by week (2026-12-07): drawn off Civ
+    Analytics' game rows, so each publish fills it, only for games aimed at
+    a Religious victory, under the Diplomatic pick. Every field it reads is
+    one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The religious race, week by week"):PAGE.index("const faith = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"])
+        for field in read + ["level", "diplo", "won", "day", "victory"]:
+            self.assertIn(field, civs_page.FIELDS)
+        # The fourth target is the Religious one.
+        self.assertEqual(civs_page.TARGETS.index("religious") + 1, 4)
+        self.assertIn("const RELIGIOUS = 4;", script)
+
+    def test_it_counts_only_religious_games_and_is_drawn_with_the_statue(self):
+        script = PAGE[PAGE.index("const faith = () =>"):PAGE.index("const BOXES = [")]
+        self.assertIn("r[VICTORY] === RELIGIOUS", script)
+        self.assertIn('pick.diplo !== "any"', script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("faith();", render)
+        self.assertIn('id="civ-faith-figures"', group("civs"))
 
 class TheEloLevels(unittest.TestCase):
     def test_each_reading_has_its_benchmark_and_simulator_side_by_side(self):

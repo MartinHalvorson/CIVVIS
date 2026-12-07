@@ -32,7 +32,7 @@ use std::cmp::Reverse;
 
 /// The garrison's melee strength must beat the post holder's by at least
 /// this much to take the post (a Scout for a Slinger is not worth a swap).
-const GARRISON_GAIN: f64 = 5.0;
+pub(super) const GARRISON_GAIN: f64 = 5.0;
 
 /// A land soldier whose garrison lends a city its melee strength: military,
 /// on land and not embarked, no ranged attack, and able to fight in melee.

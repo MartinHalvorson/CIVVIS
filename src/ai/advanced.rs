@@ -11849,6 +11849,10 @@ pub struct AdvancedAi {
     /// `near-rival-deterrence`'s neighbour. See
     /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`. Off by default.
     unfriendly_soldiers_make_a_neighbour: bool,
+    /// `walls-down-stack-keeps-the-melee`: a stack on our walls-down centre
+    /// under threat keeps its melee soldier and steps the Shooter out. See
+    /// `advanced/walls_down_stack_keeps_the_melee.rs`. Off by default.
+    walls_down_stack_keeps_the_melee: bool,
     /// `taken-settler-is-retaken`: each civilian taken from us, by its
     /// captor and identity (`civilian_identity`), and the turn it was taken.
     taken_civilians: BTreeMap<(usize, i64), u32>,
@@ -13626,6 +13630,11 @@ mod threatened_war_holds_the_claims;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
+/// `walls-down-stack-keeps-the-melee`: see
+/// `advanced/walls_down_stack_keeps_the_melee.rs`.
+mod walls_down_stack_keeps_the_melee;
+#[cfg(test)]
+mod walls_down_stack_keeps_the_melee_tests;
 
 /// `breaker-walks-under-a-shield`: the early conquest opening's breaker walks
 /// stacked with a melee body of its force, and the force strikes the walls
@@ -14376,6 +14385,7 @@ impl AdvancedAi {
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
             unfriendly_soldiers_make_a_neighbour: false,
+            walls_down_stack_keeps_the_melee: false,
             threatened_war_holds_the_claims: false,
             ..Default::default()
         }
