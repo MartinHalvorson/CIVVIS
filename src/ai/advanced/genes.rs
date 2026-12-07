@@ -6041,6 +6041,15 @@ pub const GENES: &[Gene] = &[
     // claimed Granary keeps the head. See
     // `advanced/claimed_granary_keeps_the_queue.rs`.
     Gene { tag: "claimed-granary-keeps-the-queue", field: "claimed_granary_keeps_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_granary_keeps_the_queue, disable: AdvancedAi::disable_claimed_granary_keeps_the_queue },
+    // `duel-capital-calls-the-garrisons`: in the last ten turns of 2026-12-05/06's
+    // live Deity duels lost by Conquest, the Anvil's one-blow rewrite at our
+    // original capital handed 271 posts to members standing in our other
+    // cities and 79 to members three or more tiles out in the field, against
+    // 135 within two; at each fall a median 2 soldiers stood beside the
+    // capital and 8 four or more out. In a duel the capital's fall ends the
+    // game, so its members come in. Opt-in; see
+    // `advanced/duel_capital_calls_the_garrisons.rs`.
+    Gene { tag: "duel-capital-calls-the-garrisons", field: "duel_capital_calls_the_garrisons", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_calls_the_garrisons, disable: AdvancedAi::disable_duel_capital_calls_the_garrisons },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
