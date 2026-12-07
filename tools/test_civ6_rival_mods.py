@@ -182,6 +182,80 @@ class FetchAndSyncTest(unittest.TestCase):
         self.assertFalse(rival_mods.sync(self.root / "absent", []))
 
 
+class WorkshopTest(unittest.TestCase):
+    """A Workshop mod comes through the local Steam client (`steam_workshop`), and
+    is pinned like a GitHub release: by its content digest."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.item = write_files(self.root / "steam" / "3019772473")
+        self.mod = rival_mods.RivalMod(
+            name="fake-workshop", title="Fake Workshop AI",
+            mod_id="11111111-2222-3333-4444-555555555555", modinfo="FakeAI.modinfo",
+            digest=rival_mods.content_digest(self.item), release="Workshop 2024-03-12",
+            workshop_id=3019772473, workshop_updated=1710201600)
+        for patcher in (patch.dict(rival_mods.REGISTRY, {"fake-workshop": self.mod}),
+                        patch.dict("os.environ", {rival_mods.HOME_ENV: str(self.root / "home")})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.asked = []
+
+    def downloader(self, item_id):
+        self.asked.append(item_id)
+        return {"folder": str(self.item), "time_updated": 1710201600}
+
+    def test_a_workshop_mod_is_fetched_through_steam_and_verified(self) -> None:
+        self.assertEqual(self.mod.source, "Steam Workshop item 3019772473")
+        target = rival_mods.fetch("fake-workshop", downloader=self.downloader)
+        self.assertEqual(self.asked, [3019772473])
+        self.assertEqual(target, self.root / "home" / "fake-workshop")
+        self.assertIsNone(rival_mods.problem("fake-workshop"))
+
+    def test_an_updated_item_is_refused_until_it_is_pinned_again(self) -> None:
+        (self.item / "ai.sql").write_text("UPDATE AiFavoredItems SET Value = 2;\n")
+        with self.assertRaisesRegex(ValueError, "changed since it was pinned"):
+            rival_mods.fetch("fake-workshop", downloader=self.downloader)
+        self.assertFalse((self.root / "home" / "fake-workshop").exists())
+
+    def test_a_legacy_single_file_item_is_unzipped(self) -> None:
+        import zipfile
+        legacy = self.root / "legacy.zip"
+        with zipfile.ZipFile(legacy, "w") as archive_file:
+            for rel, text in FILES.items():
+                archive_file.writestr(rel, text)
+        rival_mods.fetch("fake-workshop", downloader=lambda _id: {"folder": str(legacy)})
+        self.assertIsNone(rival_mods.problem("fake-workshop"))
+
+    def test_a_zip_path_leaving_its_folder_is_refused(self) -> None:
+        import zipfile
+        legacy = self.root / "evil.zip"
+        with zipfile.ZipFile(legacy, "w") as archive_file:
+            archive_file.writestr("../escape.lua", "x")
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            rival_mods.fetch("fake-workshop", downloader=lambda _id: {"folder": str(legacy)})
+
+    def test_inspect_describes_what_a_pin_needs(self) -> None:
+        info = rival_mods.inspect(3019772473, downloader=self.downloader,
+                                  details=lambda ids: {3019772473: {
+                                      "title": "RomanHoliday's AI Rework (RHAI)",
+                                      "time_updated": 1710201600, "subscriptions": 55297}})
+        self.assertEqual(info["digest"], self.mod.digest)
+        self.assertEqual(info["title"], "RomanHoliday's AI Rework (RHAI)")
+        [modinfo] = info["modinfos"]
+        self.assertEqual(modinfo["modinfo"], "FakeAI.modinfo")
+        self.assertEqual(modinfo["mod_id"], "11111111-2222-3333-4444-555555555555")
+        self.assertEqual(modinfo["name"], "Fake AI")
+        self.assertEqual(modinfo["actions"], {"UpdateDatabase": 1})
+
+    def test_every_registered_mod_names_one_source(self) -> None:
+        for mod in rival_mods.REGISTRY.values():
+            self.assertNotEqual(bool(mod.workshop_id), bool(mod.repository), mod.name)
+            self.assertIn(mod.kind, ("ai", "difficulty"), mod.name)
+            self.assertRegex(mod.digest, r"^[0-9a-f]{64}$", mod.name)
+
+
 class InstallTest(unittest.TestCase):
     """The installer puts the rivals beside CIVVIS Control, and only for the run
     that names them (the same fixture as test_civ6_control_install's)."""
