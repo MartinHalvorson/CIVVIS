@@ -11,19 +11,18 @@
 //! (`Player::observed_diplomatic_state`), which no simulated board carries,
 //! so off them the gene is an exact no-op.
 //!
-//! **Why (45 live T11/T12 Deity six-player games, 2026-12-05..07).** 50 wars
-//! were declared on us. In the 20 turns before each, the declarer had a known
-//! city within ten tiles of ours in 32, the base gene's neighbour; in 12 more
-//! it had none, but it was unfriendly or had denounced us, out-gunned us,
-//! and had a soldier within five tiles of one of our cities; 6 had neither.
-//! Over turns 20-180, 391 rival-turns at peace carried that sign with no
-//! near city (34 of the 45 games), and 48 of them (12.3%) were followed by a
-//! declaration on us within ten turns: 24 of 101 (23.8%) at turns 30-79 and
-//! 17 of 264 (6.4%) from turn 80. The base gene's own neighbour, sampled
-//! every fifth turn, declared within ten turns at 4.2% (59 of 1,411), and a
-//! rival at peace with neither sign and a neutral or better attitude at 0.1%
-//! (1 of 673). The radius barely matters (11.1% at three tiles, 11.0% at
-//! eight); five keeps the sample of the census.
+//! **Why (46 live T11/T12 Deity six-player games launched 2026-12-05..07).**
+//! 53 wars were declared on us. In the 20 turns before each, the declarer
+//! had a known city within ten tiles of ours in 35, the base gene's
+//! neighbour; in 11 more it had none, but it was unfriendly or had
+//! denounced us, out-gunned us, and had a land soldier (this module's test)
+//! within five tiles of one of our cities; 7 had neither. Over turns 20-180,
+//! 250 rival-turns at peace in 26 of the games carried that sign with no
+//! near city, and 43 of them (17.2%) were followed by a declaration on us
+//! within ten turns: 24 of 104 (23.1%) at turns 30-79 and 12 of 120 (10.0%)
+//! from turn 80. The base gene's own neighbour (a known city within ten
+//! tiles, at peace) was followed by one within ten turns in 322 of 7,164
+//! rival-turns (4.5%).
 //!
 //! The declarations cost: wars opened on us at 3x our power or more cost a
 //! city within 30 turns in 17 of 24, and the games that lost a city to a
@@ -137,7 +136,7 @@ impl AdvancedAi {
         Some(format!(
             "{} is {state} and its {} stands {gap} tile(s) from our nearest city with none of its \
              known cities within {DETERRENCE_NEAR_TILES}; such a sign preceded a declaration on us \
-             within ten turns in 12.3% of rival-turns in our Deity games",
+             within ten turns in 17.2% of rival-turns in our Deity games",
             g.players[rival].civ,
             g.units[&uid].kind.as_str().replace('_', " ")
         ))
