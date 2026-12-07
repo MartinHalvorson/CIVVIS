@@ -1109,6 +1109,9 @@ impl AdvancedAi {
         /// civilian it took from us is struck for the civilian; see
         /// `advanced/taken_settler_is_retaken.rs`.
         taken_settler_is_retaken => enable_taken_settler_is_retaken, disable_taken_settler_is_retaken;
+        /// Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see
+        /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+        unfriendly_soldiers_make_a_neighbour => enable_unfriendly_soldiers_make_a_neighbour, disable_unfriendly_soldiers_make_a_neighbour;
     }
 
     toggles! {
