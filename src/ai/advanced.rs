@@ -7317,6 +7317,10 @@ pub struct AdvancedAi {
     /// turn it to a Science counter or a Conquest counter its army lacks the
     /// edge to declare. See `advanced/diplomacy_lane_outlasts_the_denial.rs`.
     diplomacy_lane_outlasts_the_denial: bool,
+    /// `disrupt-from-the-first-landing`: the match point's broad Disrupt
+    /// Rocketry hold ends at the racer's first landed project. See
+    /// `advanced/disrupt_from_the_first_landing.rs`. Off by default.
+    disrupt_from_the_first_landing: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12417,6 +12421,10 @@ mod medina_quarter;
 
 /// `disrupt-before-the-sources`: see `advanced/disrupt_before_the_sources.rs`.
 mod disrupt_before_the_sources;
+/// `disrupt-from-the-first-landing`: see `advanced/disrupt_from_the_first_landing.rs`.
+mod disrupt_from_the_first_landing;
+#[cfg(test)]
+mod disrupt_from_the_first_landing_tests;
 /// `disrupt-waits-for-the-match-point`: see `advanced/disrupt_waits_for_the_match_point.rs`.
 mod disrupt_waits_for_the_match_point;
 /// `disrupt-waits-for-the-sources`: see `advanced/disrupt_waits_for_the_sources.rs`.
@@ -14300,6 +14308,7 @@ impl AdvancedAi {
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
+            disrupt_from_the_first_landing: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
