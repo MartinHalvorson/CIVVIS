@@ -419,6 +419,41 @@ const CIV6_UNIT_ICON_TYPES = [
 const CIV6_UNIT_ICON_INDEX = new Map(
   CIV6_UNIT_ICON_TYPES.map((type, index) => [type, index]));
 const CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_COLUMNS = 12;
+// The first frame's picture sheets wait for the world's file, when one is on
+// its way.
+//
+// On a first visit to the published page the world comes from a file the
+// shim asked for when it ran (`CIVVIS_WORLD_FILE` in beta/shim.js), and on a
+// slow line that file is still arriving when this script runs. Over HTTP/3,
+// which is how a browser reaches civvis.ai, the server shares a line among
+// everything asked for at one priority, so the sheets' 138 KB came in beside
+// the world's file and the world waited for both; the recorded first turns,
+// asked for at low priority, waited behind the sheets as well. One first
+// visit through a 3 Mbit/s line (2026-12-06): this script in at 1.25 s, the
+// sheets asked for at 1.27 s, and the world's file and the last sheet in
+// together at 2.14 s, where the file alone had 0.4 s to go. Over HTTP/2 a
+// server sends what was asked for first, the world's file, so nothing moves
+// there.
+//
+// So with a file on its way the sheets are asked for when it is in, or after
+// `FIRST_FRAME_SHEETS_WAIT_MS` on a line so slow that it is not. With none
+// (the engine is here already, or is all there is to wait for, or there is
+// no shim) they are asked for as this script runs, as they always were.
+const FIRST_FRAME_SHEETS = [];
+const FIRST_FRAME_SHEETS_WAIT_MS = 3000;
+let FIRST_FRAME_SHEETS_HELD = Boolean(window.CIVVIS_WORLD_FILE && typeof window.CIVVIS_WORLD_FILE.then === "function");
+function firstFrameSheet(ask) {
+  if (FIRST_FRAME_SHEETS_HELD) FIRST_FRAME_SHEETS.push(ask);
+  else ask();
+}
+function askFirstFrameSheets() {
+  FIRST_FRAME_SHEETS_HELD = false;
+  for (const ask of FIRST_FRAME_SHEETS.splice(0)) ask();
+}
+if (FIRST_FRAME_SHEETS_HELD) {
+  window.CIVVIS_WORLD_FILE.then(askFirstFrameSheets, askFirstFrameSheets);
+  setTimeout(askFirstFrameSheets, FIRST_FRAME_SHEETS_WAIT_MS);
+}
 const CIV6_UNIT_ICON_ATLAS = new Image();
 const CIV6_UNIT_ICON_CACHE = new Map();
 // Where each silhouette actually sits inside its cell. Civilization VI authors
@@ -452,7 +487,7 @@ CIV6_UNIT_ICON_ATLAS.onload = () => {
 // where at low priority they came anywhere from 2.9 to 7.7 s, and the world
 // and its first move were no later for it.
 CIV6_UNIT_ICON_ATLAS.fetchPriority = "high";
-CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png";
+firstFrameSheet(() => { CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png"; });
 
 // One pass over the loaded atlas rather than a hand-kept table of rectangles:
 // tools/civ6_unit_glyphs.py can add or re-cut a cell without a second list
@@ -10782,7 +10817,7 @@ CIV6_YIELD_ICON_ATLAS.onload = () => {
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
-CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png";
+firstFrameSheet(() => { CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png"; });
 function civ6YieldIconReady(kind) {
   return CIV6_YIELD_ICON_ATLAS_READY && CIV6_YIELD_ICON_INDEX.has(kind);
 }
@@ -13822,7 +13857,7 @@ CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
-CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png";
+firstFrameSheet(() => { CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png"; });
 function drawCiv6CityBannerWallShields(context, x, y, width) {
   if (!CIV6_CITY_BANNER_WALL_SHIELDS_READY) return;
   const height = width * CIV6_CITY_BANNER_WALL_SHIELDS_HEIGHT /
@@ -14373,7 +14408,7 @@ CIV6_FLAG_PLATE_ATLAS.onload = () => {
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
-CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png";
+firstFrameSheet(() => { CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png"; });
 
 // Which flag a unit stands on. Fortified and embarked are states the base game
 // answers before it looks at the unit at all; below that the ruleset's own

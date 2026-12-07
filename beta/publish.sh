@@ -738,11 +738,26 @@ page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"
 # head, they are asked for with the page's first bytes. cache_bust.py versions
 # these links with the tags they stand for, so each is one request.
 named = re.findall(r'<script src="(assets/[^"?#]+\.js)"></script>', page)
+# One script more is the first frame's on the simulator's own pages
+# (/debugger, /three-fronts and the rest): app_debugger.js, which the page's
+# loader writes a tag for at the end (`data-lazy-script`) on those pages only,
+# so that the front page never downloads it. A link here would ask for it on
+# every page. The page is given its address instead (`civvis-script-ahead`),
+# and its head script asks for it there on the pages that run it
+# (`CIVVIS_DEBUGGER_AHEAD` in web/index.html, with what leaving it to the tag
+# cost). cache_bust.py versions the address with the tag's, so the two are
+# one request, and verify.py holds them to that. A page from before its head
+# script read the address is given none.
+lazy = re.findall(r'<script data-lazy-script="(assets/[^"?#]+\.js)">', page)
+ahead = (
+    f'\n<meta name="civvis-script-ahead" content="{lazy[0]}">'
+    if len(lazy) == 1 and 'meta[name="civvis-script-ahead"]' in page else "")
 if named:
     page = page.replace(
         '\n<script src="shim.js"></script>',
         '\n<script src="shim.js"></script>'
-        + "".join(f'\n<link rel="preload" href="{src}" as="script">' for src in named),
+        + "".join(f'\n<link rel="preload" href="{src}" as="script">' for src in named)
+        + ahead,
         1,
     )
 
