@@ -337,6 +337,28 @@ def ahead_problem(page: str) -> str | None:
     return None
 
 
+def sheets_problem(timing: dict | None) -> str | None:
+    """Why a first visit's picture sheets did not wait for its world's file,
+    or `None`: `timing` is, in the page's own milliseconds, when the world's
+    file was in (`world`) and when each sheet was asked for (`sheets`).
+
+    The first frame cannot be drawn without the world's file, and over
+    HTTP/3 a server shares a line among everything asked for at one
+    priority, so a sheet asked for while the file is on its way is sent
+    beside it (`FIRST_FRAME_SHEETS` in web/assets/app.js)."""
+    if not timing or not isinstance(timing.get("world"), (int, float)):
+        return "a first visit with its engine held back was sent no world's file of the bank"
+    sheets = [asked for asked in timing.get("sheets") or [] if isinstance(asked, (int, float))]
+    if not sheets:
+        return "a first visit with its engine held back asked for none of its first frame's picture sheets"
+    early = [asked for asked in sheets if asked < timing["world"]]
+    if early:
+        return (
+            f"a first visit asked for {len(early)} of its first frame's {len(sheets)} picture sheets "
+            f"while its world's file was still on its way (at {min(early):.0f} ms, the file in at {timing['world']:.0f} ms)")
+    return None
+
+
 def page_at(address: str) -> str:
     """The page an address is, by its present address."""
     return (moves_from(address) or [address])[-1]
@@ -483,6 +505,11 @@ def required(mount: str, pages=None) -> list:
 #: and fails nothing.
 RECORDED_ENGINE_SECONDS = 90.0
 RECORDED_TURNS_WANTED = 6
+#: And how long that visit's world's file is held before it is sent: long
+#: enough that the viewer's scripts have run by then, as they have on a slow
+#: line, so that what the page asks for meanwhile can be told from what it
+#: asks for once the file is in (`sheets_problem`).
+WORLD_FILE_SECONDS = 0.5
 
 
 # --------------------------------------------------------------- the server
@@ -504,6 +531,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     #: under way is sent at whatever this says now.
     engine_seconds = 0.0
 
+    #: How many seconds a world's file of the bank is held before it is sent
+    #: (`WORLD_FILE_SECONDS`, on the visits made with the engine held back).
+    world_seconds = 0.0
+
     #: How many of the bank's files have gone out as their brotli copies.
     bank_copies_sent = 0
 
@@ -518,8 +549,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         copy, as JSON the browser decodes on the way in. So the visits this
         check makes read the bytes a visitor's browser is sent."""
         path = self.path.split("?", 1)[0].split("#", 1)[0]
-        if (re.search(r"/assets/openings/[^/]+\.json\.gz$", path)
-                and re.search(r"\bbr\b", self.headers.get("Accept-Encoding", ""))):
+        banked = re.search(r"/assets/openings/[^/]+\.json\.gz$", path)
+        if banked and not path.endswith(".turns.json.gz") and Handler.world_seconds:
+            time.sleep(Handler.world_seconds)
+        if banked and re.search(r"\bbr\b", self.headers.get("Accept-Encoding", "")):
             copy = pathlib.Path(self.translate_path(path)[:-len(".gz")] + ".br")
             if copy.is_file():
                 source = copy.open("rb")
@@ -1712,6 +1745,7 @@ def main(argv: list[str] | None = None) -> int:
             begun when `query` is given, and read on when it is `None`."""
             if query is not None:
                 Handler.engine_seconds = RECORDED_ENGINE_SECONDS
+                Handler.world_seconds = WORLD_FILE_SECONDS
                 dev.call("Page.navigate", {"url": f"{url}?{query}"})
             seen = {}
             deadline = time.time() + args.seconds
@@ -1795,6 +1829,20 @@ def main(argv: list[str] | None = None) -> int:
         if recorded_turns:
             print("==> a first visit again, its engine held back")
             recorded_problem = recording_problem("played=check", "a first visit")
+            # Its first frame's picture sheets waited for its world's file,
+            # which this server held back for that (`WORLD_FILE_SECONDS`),
+            # on a build whose shim tells the page a file is on its way.
+            viewer = (dist / lane / "assets" / "app.js").read_text(encoding="utf-8")
+            if not recorded_problem and "CIVVIS_WORLD_FILE" in shim and "CIVVIS_WORLD_FILE" in viewer:
+                recorded_problem = sheets_problem(dev.evaluate(
+                    "(() => { const all = performance.getEntriesByType('resource'); "
+                    "const world = all.find((entry) => /\\/assets\\/openings\\/[^?]*\\.json\\.gz/.test(entry.name) "
+                    "&& !/\\.turns\\./.test(entry.name)); "
+                    "const sheets = all.filter((entry) => "
+                    "/\\/civ6-(unit-flags|yield-icons|city-banner-shields|unit-flag-plates)\\.[a-z]+(\\?|$)/.test(entry.name)); "
+                    "return { world: world ? world.responseEnd : null, sheets: sheets.map((entry) => entry.startTime) }; })()"))
+                if not recorded_problem:
+                    print("    its first frame's picture sheets were asked for once its world's file was in")
 
         # One of the simulator's other pages, the same way. It opens on a
         # world of its own, made by a request it posts before anything else,
@@ -1839,6 +1887,7 @@ def main(argv: list[str] | None = None) -> int:
             recorded_problem = recording_problem(
                 f"mode={recorded_mode}&played=check", f"the {recorded_mode} page")
         Handler.engine_seconds = 0.0
+        Handler.world_seconds = 0.0
         if bank_copied and (recorded_turns or baked_mode):
             print("    the bank's files went to this browser " + (
                 f"as their brotli copies ({Handler.bank_copies_sent}), as the site sends them"

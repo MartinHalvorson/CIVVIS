@@ -423,6 +423,50 @@ class ScriptAheadTests(unittest.TestCase):
         self.assertIn("if (window.CIVVIS_DEBUGGER_AHEAD) {", viewer)
 
 
+class SheetsAfterTheWorldTests(unittest.TestCase):
+    """A first visit's picture sheets are asked for once its world's file is
+    in, or the gate says how early they were."""
+
+    def test_sheets_asked_for_after_the_file_pass(self) -> None:
+        self.assertIsNone(verify.sheets_problem({"world": 640.0, "sheets": [641.5, 641.5, 642.0, 642.1]}))
+
+    def test_a_sheet_asked_for_while_the_file_is_on_its_way_is_named(self) -> None:
+        problem = verify.sheets_problem({"world": 640.0, "sheets": [180.2, 180.4, 650.0, 651.0]})
+        self.assertIn("2 of its first frame's 4 picture sheets", problem)
+        self.assertIn("at 180 ms, the file in at 640 ms", problem)
+
+    def test_a_visit_with_no_file_or_no_sheet_is_not_a_pass(self) -> None:
+        self.assertIn("no world's file", verify.sheets_problem(None))
+        self.assertIn("no world's file", verify.sheets_problem({"world": None, "sheets": [5.0]}))
+        self.assertIn("none of its first frame's picture sheets", verify.sheets_problem({"world": 640.0, "sheets": []}))
+
+    def test_the_gates_server_holds_a_worlds_file_and_nothing_else(self) -> None:
+        root = pathlib.Path(tempfile.mkdtemp(prefix="civvis-held-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        bank = root / "assets" / "openings"
+        bank.mkdir(parents=True)
+        (bank / "7.json.gz").write_bytes(b"world")
+        (bank / "7.turns.json.gz").write_bytes(b"turns")
+        handler = __import__("functools").partial(verify.Handler, directory=str(root))
+        server = verify.Server(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(setattr, verify.Handler, "world_seconds", 0.0)
+        verify.Handler.world_seconds = 0.4
+
+        def seconds(path: str) -> float:
+            began = time.monotonic()
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}{path}", timeout=10) as answer:
+                answer.read()
+            return time.monotonic() - began
+
+        self.assertGreaterEqual(seconds("/assets/openings/7.json.gz?v=1"), 0.4)
+        self.assertLess(seconds("/assets/openings/7.turns.json.gz?v=1"), 0.3)
+        verify.Handler.world_seconds = 0.0
+        self.assertLess(seconds("/assets/openings/7.json.gz?v=1"), 0.3)
+
+
 class TetherTests(unittest.TestCase):
     """A child is tethered to the process that started it, however that
     process ends (operator 2026-11-29, of the headless browsers four killed

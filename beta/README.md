@@ -380,21 +380,26 @@ to 2s before the sim starts"):
   the four at high priority. Three first visits of each through the same
   line, alternating: in by 2.3 to 2.9 s where they had come at 2.9 to 7.7 s,
   the world and its first move no later.
-- **And after the world's file.** `app.js` asked for the four sheets as it
-  ran, when the world's file was often still on its way. Over HTTP/2 a
-  server sends what was asked for first, so the sheets came after it and
-  nothing was lost. Over HTTP/3, which is how a browser reaches civvis.ai,
-  it shares the line among everything asked for at one priority: the sheets
-  came in beside the world's file, and the recorded turns, asked for at low
-  priority, waited behind both. `app.js` now asks for the sheets when the
-  world is in hand (`askFirstFrameSheets`, at `boot`'s first answer, or
-  after 3 s on a page whose world is not on its way). Four first visits of
-  each to the stock page over HTTP/3 through a 3 Mbit/s line, alternating
+- **And after the world's file, when one is on its way.** `app.js` asked
+  for the four sheets as it ran, when a first visit's world's file was often
+  still arriving. Over HTTP/2 a server sends what was asked for first, so
+  the sheets came after it and nothing was lost. Over HTTP/3, which is how
+  a browser reaches civvis.ai, it shares the line among everything asked
+  for at one priority: the sheets came in beside the world's file, and the
+  recorded turns, asked for at low priority, waited behind both. The shim
+  now tells the page that a world's file is on its way
+  (`CIVVIS_WORLD_FILE`), and `app.js` asks for the sheets when it is in
+  (`FIRST_FRAME_SHEETS`), or after 3 s on a line so slow that it is not. A
+  page with no file on its way (the engine is already here, or there is no
+  shim) asks as the script runs, as before. Four first visits of each to
+  the stock page over HTTP/3 through a 3 Mbit/s line, alternating
   (2026-12-06, the page itself handed over off the line in both): the world
   drawn at 1.53 to 1.72 s where it was 1.65 to 2.12 s, the first move at
   1.64 to 1.79 s where it was 2.03 to 2.23 s, and the last sheet in at 1.95
   to 2.15 s where it was 1.85 to 2.02 s. The sheets are 0.1 s later and the
-  simulation starts 0.4 s sooner.
+  simulation starts 0.4 s sooner. `verify.py` holds a first visit's world's
+  file back for half a second and refuses a build whose page asks for a
+  sheet meanwhile.
 - **A simulator page's own script is asked for with the others.**
   `/debugger`, `/three-fronts` and the rest run `app_debugger.js` (110 KB)
   before their first frame. The front page never runs it, so its tag is

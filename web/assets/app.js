@@ -419,36 +419,41 @@ const CIV6_UNIT_ICON_TYPES = [
 const CIV6_UNIT_ICON_INDEX = new Map(
   CIV6_UNIT_ICON_TYPES.map((type, index) => [type, index]));
 const CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_COLUMNS = 12;
-// The first frame's picture sheets are asked for once the world is in hand
-// (`boot`, when its first answer arrives), and not as this script runs.
+// The first frame's picture sheets wait for the world's file, when one is on
+// its way.
 //
 // On a first visit to the published page the world comes from a file the
-// shim asked for when it ran, and on a slow line that file is still on its
-// way when this script runs. Over HTTP/3, which is how a browser reaches
-// civvis.ai, the server shares a line among everything asked for at one
-// priority, so the sheets' 138 KB came in beside the world's file and the
-// world waited for both: one first visit through a 3 Mbit/s line
-// (2026-12-06), this script in at 1.25 s, the sheets asked for at 1.27 s,
-// and the world's file and the last sheet in together at 2.14 s, where the
-// file alone had 0.4 s to go. Over HTTP/2 a server sends what was asked for
-// first, the world's file, so nothing moves there.
+// shim asked for when it ran (`CIVVIS_WORLD_FILE` in beta/shim.js), and on a
+// slow line that file is still arriving when this script runs. Over HTTP/3,
+// which is how a browser reaches civvis.ai, the server shares a line among
+// everything asked for at one priority, so the sheets' 138 KB came in beside
+// the world's file and the world waited for both; the recorded first turns,
+// asked for at low priority, waited behind the sheets as well. One first
+// visit through a 3 Mbit/s line (2026-12-06): this script in at 1.25 s, the
+// sheets asked for at 1.27 s, and the world's file and the last sheet in
+// together at 2.14 s, where the file alone had 0.4 s to go. Over HTTP/2 a
+// server sends what was asked for first, the world's file, so nothing moves
+// there.
 //
-// A page whose world is not on its way (the engine is already here, or is
-// all there is to wait for) asks after `FIRST_FRAME_SHEETS_WAIT_MS` at the
-// latest, so the sheets never wait on an engine's download.
+// So with a file on its way the sheets are asked for when it is in, or after
+// `FIRST_FRAME_SHEETS_WAIT_MS` on a line so slow that it is not. With none
+// (the engine is here already, or is all there is to wait for, or there is
+// no shim) they are asked for as this script runs, as they always were.
 const FIRST_FRAME_SHEETS = [];
 const FIRST_FRAME_SHEETS_WAIT_MS = 3000;
-let FIRST_FRAME_SHEETS_ASKED = false;
+let FIRST_FRAME_SHEETS_HELD = Boolean(window.CIVVIS_WORLD_FILE && typeof window.CIVVIS_WORLD_FILE.then === "function");
 function firstFrameSheet(ask) {
-  if (FIRST_FRAME_SHEETS_ASKED) ask();
-  else FIRST_FRAME_SHEETS.push(ask);
+  if (FIRST_FRAME_SHEETS_HELD) FIRST_FRAME_SHEETS.push(ask);
+  else ask();
 }
 function askFirstFrameSheets() {
-  if (FIRST_FRAME_SHEETS_ASKED) return;
-  FIRST_FRAME_SHEETS_ASKED = true;
+  FIRST_FRAME_SHEETS_HELD = false;
   for (const ask of FIRST_FRAME_SHEETS.splice(0)) ask();
 }
-setTimeout(askFirstFrameSheets, FIRST_FRAME_SHEETS_WAIT_MS);
+if (FIRST_FRAME_SHEETS_HELD) {
+  window.CIVVIS_WORLD_FILE.then(askFirstFrameSheets, askFirstFrameSheets);
+  setTimeout(askFirstFrameSheets, FIRST_FRAME_SHEETS_WAIT_MS);
+}
 const CIV6_UNIT_ICON_ATLAS = new Image();
 const CIV6_UNIT_ICON_CACHE = new Map();
 // Where each silhouette actually sits inside its cell. Civilization VI authors
@@ -7142,7 +7147,6 @@ async function boot() {
     // Its failure is this boot's failure, reported where it is awaited below.
     openingRead.catch(() => {});
     RULES = await fetchJSON("/rules");
-    askFirstFrameSheets(); // the world is in hand: its file brought this answer
     await pageScriptsRan; // app_palette.js: what follows calls into later scripts
     GENE_PROGRAM = await geneProgramRead;
     // The engine's stock opening setup: the single description of the world

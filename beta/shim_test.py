@@ -486,6 +486,10 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     opening = dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json())")
     assert opening.get("baked") == "opening", opening
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
+    # The page is told that the world's file was on its way, and when it is
+    # in: what it would ask for at the file's own priority waits for this
+    # (`FIRST_FRAME_SHEETS` in web/assets/app.js).
+    assert dev.evaluate("window.CIVVIS_WORLD_FILE.then((told) => told === undefined ? 'in' : 'told')") == "in"
     assert dev.evaluate("fetch('/gene-program').then(r => r.json())") == {"baked": "genes"}
     calls = dev.evaluate("window.workerCalls")
     assert "/state?painted=&viewer=x&think=0&planet=1" in calls and "/rules" in calls, calls
@@ -524,6 +528,8 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     assert BAKED_SEED not in dev.evaluate("window.workerSeeds")
     # No picture is drawn ahead of this engine, so nothing is awaited.
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED === undefined")
+    # And no file is on its way that the page should hold anything for.
+    assert dev.evaluate("window.CIVVIS_WORLD_FILE === undefined")
     dev.evaluate("window.releaseRuntime(), true")
 
 
