@@ -6,7 +6,8 @@ const HOME: Pos = (12, 10);
 const TAKER: Pos = (13, 10);
 
 fn breach() -> (Game, AdvancedAi, u32, u32, u32, u32) {
-    let mut g = Game::new_full(2, 40, 24, 59, 250, 0, false);
+    let seed = crate::rng::fixture_seed("BREACHEDCAPITAL", 60);
+    let mut g = Game::new_full(2, 40, 24, seed, 250, 0, false);
     g.units.clear();
     g.map.clear_rivers();
     g.barb_camps.clear();

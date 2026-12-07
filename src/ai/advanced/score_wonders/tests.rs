@@ -27,7 +27,8 @@ fn plan(turn: u32) -> StrategicPlan {
 /// build stands ten Production from done, so every race is a few turns.
 /// Returns the game and our capital.
 fn three_cities(turn: u32) -> (Game, u32) {
-    let mut g = Game::new_full(2, 40, 26, 170_412, 170, 0, false);
+    let seed = crate::rng::fixture_seed("SCOREWONDERS", 170_415);
+    let mut g = Game::new_full(2, 40, 26, seed, 170, 0, false);
     g.current = 0;
     g.game_speed = crate::setup::GameSpeed::Online;
     let settlers: Vec<_> = g

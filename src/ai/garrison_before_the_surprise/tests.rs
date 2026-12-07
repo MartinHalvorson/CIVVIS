@@ -6,7 +6,8 @@ use std::sync::Arc;
 /// a met major's soldiers two tiles from the capital: `rival_soldiers` of
 /// them, so the rival's power against ours is the fixture's knob.
 fn threatened_capital(rival_soldiers: usize) -> (Game, Pos, u32) {
-    let mut g = Game::new_full(2, 24, 16, 91_784, 250, 0, false);
+    let seed = crate::rng::fixture_seed("GARRISONSURPRISE", 91_786);
+    let mut g = Game::new_full(2, 24, 16, seed, 250, 0, false);
     g.current = 0;
     let settler = g
         .player_unit_ids(0)

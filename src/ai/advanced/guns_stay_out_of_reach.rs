@@ -229,7 +229,8 @@ mod tests {
     /// A grassland field, our trebuchet at (16, 10), a Babylonian Line
     /// Infantry at (20, 10) seen by a warrior of ours behind it, at war.
     fn fixture() -> (Game, AdvancedAi, u32, u32) {
-        let mut g = Game::new_full(2, 40, 24, 377300, 500, 0, false);
+        let seed = crate::rng::fixture_seed("GUNSSTAYOUTOFREACH", 377301);
+        let mut g = Game::new_full(2, 40, 24, seed, 500, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
             g.remove_unit(uid);
         }

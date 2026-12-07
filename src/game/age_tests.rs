@@ -4,7 +4,8 @@ use super::{Action, Emergency, Game, Item, TradeRoute};
 use crate::name::Name;
 
 fn two_player_game() -> Game {
-    Game::new_full(2, 30, 18, 515, 300, 0, false)
+    let seed = crate::rng::fixture_seed("AGETWOPLAYER", 516);
+    Game::new_full(2, 30, 18, seed, 300, 0, false)
 }
 
 fn finish_minimum_era_countdown(game: &mut Game) {

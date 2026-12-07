@@ -2,7 +2,8 @@ use super::*;
 use crate::ai::advanced::VictoryTarget;
 
 fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<u32>) {
-    let mut g = Game::new_full(2, 40, 24, 377300, 500, 0, false);
+    let seed = crate::rng::fixture_seed("AIRCITYASSAULT", 377301);
+    let mut g = Game::new_full(2, 40, 24, seed, 500, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

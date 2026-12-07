@@ -842,6 +842,11 @@ fn play(seed: u64, set: Set, arm: Arm) -> Held {
                     || (struck && (arm.v2 || g.wdist(unit.pos, post.at) == 1));
                 if !on_post {
                     held.posts_broken += 1;
+                    eprintln!(
+                        "post broken: {set:?} board {seed}, {arm:?}, turn {}: the {} at {:?} is \
+                         off its {:?} post {:?}",
+                        g.turn, unit.kind, unit.pos, post.role, post.at
+                    );
                 }
             }
             held.empty_centre_turns += g
@@ -918,11 +923,14 @@ fn add(total: &mut Held, one: &Held) {
 /// off draw nothing, and version two forms no hold against raiders.
 #[test]
 fn paired_posed_defences_four_arms() {
+    // `CIVVIS_FIXTURE_SEED_POSEDDEFENCES` moves every board on by that many.
+    let shift = crate::rng::fixture_seed("POSEDDEFENCES", 200);
     let boards: Vec<(Set, u64)> = (1..=96)
         .map(|seed| (Set::Light, seed))
         .chain((1001..=1064).map(|seed| (Set::Force, seed)))
         .chain((2001..=2032).map(|seed| (Set::Raiders, seed)))
         .chain((3001..=3032).map(|seed| (Set::Outclassed, seed)))
+        .map(|(set, seed)| (set, seed + shift))
         .collect();
     let workers = 4;
     let rows: Vec<(Set, u64, [Held; 4])> = std::thread::scope(|scope| {
