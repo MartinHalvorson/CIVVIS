@@ -80,7 +80,9 @@ pub(super) struct Spared {
 /// Rewrite `orders` (the Anvil's posts for `city`) as the module docs say.
 /// With `stand_off` (`spared-soldiers-come-to-the-capital`), a soldier
 /// standing farther than that from the city, outside our other cities, is not
-/// offered its own tile.
+/// offered its own tile. The live step calls
+/// [`spare_the_one_blow_calling`]; the tests read this one.
+#[cfg(test)]
 pub(super) fn spare_the_one_blow(
     g: &Game,
     pid: usize,
