@@ -129,9 +129,13 @@ Religious victory off as well (`religion_off`), and the 2P Pangaea duel for
 Domination and Score (`duel`). Each kind is a reading of its own, so a level
 has a rating in each: `on` and `off` are the two readings above, and the
 other two stand under `control` (`CONTROL`), each read against the nearest
-published fit of our seat's twin, since no setup is fitted with both
-victories off or for Domination alone at two players: the six-player
-Diplomatic-off fit, and the two-player Religion-off one. Before, a game
+published fit of our seat's twin while no setup of its own is fitted: the
+six-player Diplomatic-off fit for both victories off, and the two-player
+Religion-off one for the duels. The setup with both victories off has a fit
+of its own from 2026-12-06 (`continents6-no-diplo-religion`, operator: "a
+third noncheating new table with 6P continents no diplo no religion"); once
+it is published, that kind's games are read there, under `setups`, against
+it. Before, a game
 stood in a reading by its Diplomatic switch alone, so the duels (one AI,
 another map) and the Religious-off games moved the 6P Continents Diplo off
 rating. A game whose table is none of the four (T10's three players, a duel
@@ -166,9 +170,14 @@ NO_DIPLO_PUBLISHED = pathlib.Path("data/strategy_elo_no_diplo.json")
 #: off, religion on). we can elo for each"), each with its published fit and
 #: history. The benchmark games are 6P Continents Online, so the Firaxis levels
 #: and the people's hot seat games are read beside the two of those whose
-#: Diplomatic victory matches theirs (`True`: on, `False`: off).
+#: Diplomatic victory matches theirs (`True`: on, `False`: off). The setup
+#: with the Diplomatic and the Religious victory both off (operator
+#: 2026-12-06: "a third noncheating new table with 6P continents no diplo no
+#: religion") is a kind of game `CONTROL` names too: once its own fit is
+#: published, its benchmark games are read there, against it.
 SETUPS = {
-    "continents6_no_diplo": False, "continents6": True, "continents6_science": None, "continents6_culture": None,
+    "continents6_no_diplo": False, "continents6": True, "continents6_no_diplo_religion": None,
+    "continents6_science": None, "continents6_culture": None,
     "continents6_religion": None, "continents6_diplomacy": None, "continents6_domination": None,
     "continents6_score": None, "pangaea2_no_religion": None, "pangaea2": None,
 }
@@ -176,11 +185,13 @@ SETUPS = {
 #: Diplomatic switch's reading holds: six-player Continents games with the
 #: Religious victory on.
 TABLES = {True: "on", False: "off"}
-#: The kinds of game Civilization VI is played at that no setup is fitted
-#: for, a column each on ELO Rankings beside the two above: the table of win
-#: rates whose games it holds, and the published setup whose fit stands for
-#: our seat's twin there, the nearest one played (the same players and map,
-#: the Diplomatic or the Religious victory off as the games have it).
+#: The kinds of game Civilization VI is played at beyond the two above, a
+#: column each on ELO Rankings: the table of win rates whose games it holds,
+#: and the published setup whose fit stands for our seat's twin there until
+#: the kind has a fit of its own, the nearest one played (the same players
+#: and map, the Diplomatic or the Religious victory off as the games have
+#: it). A kind that is a setup with its fit published is read at that fit,
+#: under `setups`, and not here.
 CONTROL = {
     "continents6_no_diplo_religion": ("religion_off", "continents6_no_diplo"),
     "pangaea2_domination": ("duel", "pangaea2_no_religion"),
@@ -666,13 +677,17 @@ def record(source: pathlib.Path) -> dict | None:
         published = pathlib.Path(f"data/strategy_elo_{name}.json")
         fits = history(source, published, pathlib.Path(f"data/strategy_elo_{name}_history.json"))
         if fits:
-            out["setups"][name] = reading(source, fits, published, split.get(diplo) if diplo is not None else None,
+            # A kind of game of its own (`CONTROL`) brings its own games.
+            own = by_table(CONTROL[name][0]) if name in CONTROL else split.get(diplo) if diplo is not None else None
+            out["setups"][name] = reading(source, fits, published, own,
                                           played[diplo] if diplo is not None else None)
     # The kinds of game no setup is fitted for, each from its own games
     # against the nearest setup's fit of our seat's twin (`fit`).
     out["control"] = {}
     names = ranks.roster(source)
     for name, (table, setup) in CONTROL.items():
+        if name in out["setups"]:
+            continue
         fits = history(source, pathlib.Path(f"data/strategy_elo_{setup}.json"),
                        pathlib.Path(f"data/strategy_elo_{setup}_history.json"))
         rated_there = firaxis(by_table(table), fits, names) if fits and games is not None else None

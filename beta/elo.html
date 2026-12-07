@@ -1035,9 +1035,12 @@
   // should update the respective cateorgy for our elo scoring and win
   // rates"): 6P Continents with the Diplomatic victory off, with it on, with
   // the Religious victory off as well, and the 2P Pangaea duel for
-  // Domination; a game rates the levels in its own column and no other. The
-  // last two have no setup of their own in self-play, and their record
-  // (`control`) names the fit our seat is read at (`fit`). Then CIVVIS self-play, a column a setup, each a fit of its own
+  // Domination; a game rates the levels in its own column and no other. A
+  // category with no setup of its own in self-play, the duel, and Diplo +
+  // Religion off until its fit is published (operator 2026-12-06: "a third
+  // noncheating new table with 6P continents no diplo no religion"), is in
+  // the record's `control`, which names the fit our seat is read at (`fit`).
+  // Then CIVVIS self-play, a column a setup, each a fit of its own
   // (`strategy_elo --setup`, the record's `setups`), and the four-player
   // Pangaea fits the ratings began with (the record itself and `off`). A
   // level's figure in self-play is the simulator's stand-in for it, our
@@ -1072,7 +1075,7 @@
     // religion on)"), with Home's two, the four-player fits, between them.
     const SIX = "6P Continents Online", FOUR = "4P Pangaea", TWO = "2P Pangaea";
     const SELF = [
-      ["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX],
+      ["continents6_no_diplo", "Diplo off", SIX], ["continents6", "Diplo on", SIX], ["continents6_no_diplo_religion", "Diplo + Religion off", SIX],
       ["continents6_science", "Science", SIX], ["continents6_culture", "Culture", SIX], ["continents6_religion", "Religion", SIX],
       ["continents6_diplomacy", "Diplomacy", SIX], ["continents6_domination", "Domination", SIX], ["continents6_score", "Score", SIX],
       ["pangaea4_no_diplo", "Diplo off", FOUR], ["pangaea4", "Diplo on", FOUR],
@@ -1208,7 +1211,8 @@
     const titleOf = (side, column) => column[2] + ", " + column[1] + ": " + (side === "control"
       ? (CONTROL_SAYS[column[0]] ? CONTROL_SAYS[column[0]] + ", " : "") + "measured in Civilization VI under computer control (the benchmark) and in hot seat games"
       : column[0].startsWith("pangaea4") ? "CIVVIS self-play at the four-player tables the ratings began with"
-      : "CIVVIS self-play" + (/_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone" : ""))
+      : "CIVVIS self-play" + (/^continents6_(science|culture|religion|diplomacy|domination|score)$/.test(column[0]) ? ", that victory alone"
+        : CONTROL_SAYS[column[0]] ? ", " + CONTROL_SAYS[column[0]] : ""))
       + ". Sort the table by this column";
     const top = el("tr"), groups = el("tr"), names = el("tr");
     for (const [cls, text, title] of [["is-n", "", ""], ["is-ident", "Player", ""],
