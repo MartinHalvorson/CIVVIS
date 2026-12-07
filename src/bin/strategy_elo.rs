@@ -81,6 +81,12 @@
 //! strategy_elo --setup continents6-science --run 2026-11-27-abc1234 \
 //!   --add-games 240 --jobs 6
 //! ```
+//!
+//! `continents6-no-diplo-religion` has the Diplomatic and the Religious
+//! victory both off, the third kind of 6P Continents game the tournaments
+//! play (T11's "no diplo or religion") and the third of Home's non-cheating
+//! tables (operator 2026-12-06: "a third noncheating new table with 6P
+//! continents no diplo no religion").
 use civvis::ai::{Ai, BasicAi};
 use civvis::game::VictoryConditions;
 use civvis::game::{Action, Game, GameOptions};
@@ -125,11 +131,17 @@ const fn but(at: usize) -> [bool; 6] {
     on[at] = false;
     on
 }
+const fn but_two(at: usize, also: usize) -> [bool; 6] {
+    let mut on = but(at);
+    on[also] = false;
+    on
+}
 
 /// The ratings Tournaments shows, a column each: 6P Continents Online with
-/// every victory on and with the Diplomatic victory off, and with each
-/// victory alone; 2P Pangaea with the Religious victory on and off.
-const SETUPS: [Setup; 10] = [
+/// every victory on, with the Diplomatic victory off, with the Diplomatic
+/// and the Religious victory off, and with each victory alone; 2P Pangaea
+/// with the Religious victory on and off.
+const SETUPS: [Setup; 11] = [
     Setup {
         name: "continents6",
         players: 6,
@@ -141,6 +153,12 @@ const SETUPS: [Setup; 10] = [
         players: 6,
         map: MapScript::Continents,
         victories: but(3),
+    },
+    Setup {
+        name: "continents6-no-diplo-religion",
+        players: 6,
+        map: MapScript::Continents,
+        victories: but_two(3, 2),
     },
     Setup {
         name: "continents6-science",
