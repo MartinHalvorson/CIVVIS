@@ -460,7 +460,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         render = function("app.js", "render")
         taken = render.index("  state = st;\n")
         owed = render.index("  renderOwesMapPaint = true;\n")
-        cleared = render.index("  renderOwesMapPaint = false;\n  draw(); drawSide(newWorld); drawMini();")
+        cleared = render.index("  renderOwesMapPaint = false;\n  draw(); drawMini();")
         self.assertLess(taken, owed)
         self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
         self.assertLess(owed, cleared)
@@ -486,6 +486,36 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "renderOwesMapPaint = false; changes = false; out.push([refreshMapArea(), did.splice(0)]);\n"
             "console.log(JSON.stringify(out));")
         self.assertEqual(said, [[True, ["viewport", "map", "chart"]], [True, ["viewport"]], [False, ["viewport"]]])
+
+    def test_the_panels_that_move_the_map_area_are_laid_before_the_globe(self):
+        # The standings fit the map area to their rows. Laid after the paint, a
+        # refit wiped the canvas and painted the globe and the chart again: four
+        # globes in a first visit's first render on a 4 GB laptop, two of them
+        # 93 and 138 ms (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
+        render = function("app.js", "render")
+        paint = render.index("  renderOwesMapPaint = false;\n  draw(); drawMini();")
+        self.assertLess(render.index("  drawSide(newWorld); drawPlayerHud();\n"), paint)
+        self.assertEqual(render.count("drawPlayerHud();"), 1)
+        self.assertEqual(render.count("drawSide(newWorld);"), 1)
+
+    @unittest.skipUnless(NODE, "needs node to run the page's code")
+    def test_a_reframe_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
+        said = node(
+            "let renderOwesMapPaint = false, cameraFlight = null, cameraZoom = null;\n"
+            "let pangaeaOverviewAutoFrame = false, watchedEmpireAutoFrame = false;\n"
+            "const watchedEmpireSubjectsCache = {}, cam = {x: 0, y: 0}, did = [];\n"
+            "function planetMap() { return false; }\n"
+            "function cameraCenterForWorld(x, y) { return [x + 1, y + 1]; }\n"
+            "function clampCameraY(y) { return y; }\n"
+            "function draw() { did.push('map'); }\n"
+            "function drawMini() { did.push('chart'); }\n"
+            + function("app.js", "reframeCurrentMapFocus") +
+            "const out = [];\n"
+            "reframeCurrentMapFocus([10, 20]); out.push([cam.x, cam.y, did.splice(0)]);\n"
+            "renderOwesMapPaint = true; reframeCurrentMapFocus([30, 40]); out.push([cam.x, cam.y, did.splice(0)]);\n"
+            "console.log(JSON.stringify(out));")
+        # The camera moves either way; only the paint waits for `render`.
+        self.assertEqual(said, [[11, 21, ["map", "chart"]], [31, 41, []]])
 
 
 if __name__ == "__main__":

@@ -738,7 +738,7 @@ class RoadEstimates(unittest.TestCase):
 class ChartClock(unittest.TestCase):
     def test_a_turn_s_chart_restarts_the_chart_painter_s_clock(self):
         render = function("app.js", "render")
-        painted = render.index("draw(); drawSide(newWorld); drawMini(); drawPlayerHud();")
+        painted = render.index("  renderOwesMapPaint = false;\n  draw(); drawMini();")
         clock = render.index("lastMiniDraw = lastIdleDraw = performance.now();")
         self.assertLess(painted, clock)
 

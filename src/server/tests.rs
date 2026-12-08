@@ -4074,7 +4074,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let state_assignment = render.find("state = st;").expect("install delivered state");
     let full_frame = render
         .find(
-            "draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
+            "drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
         )
         .expect("map, minimap, HUDs, and controls must repaint together");
     assert!(state_assignment < full_frame);
@@ -12127,7 +12127,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     // A skipped paint is owed: when the camera stops the chart catches up.
     assert!(tick.contains("if (!cameraMoving && miniBehindCamera) {"));
     // Every turn still gets its complete chart, outside this budget.
-    assert!(EMBEDDED_INDEX.contains("draw(); drawSide(newWorld); drawMini(); drawPlayerHud();"));
+    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
 #[test]
@@ -12140,7 +12140,7 @@ fn a_turn_paints_the_map_once_and_a_frame_keeps_what_it_has_worked_out() {
         .and_then(|tail| tail.split("function drawCaptureChoice").next())
         .expect("render");
     let painted = render
-        .find("draw(); drawSide(newWorld); drawMini();")
+        .find("  renderOwesMapPaint = false;\n  draw(); drawMini();")
         .expect("the turn's paint");
     let clock = render
         .find("lastIdleDraw = performance.now();")
@@ -15787,7 +15787,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
         .find("  drawSoloHud();")
         .expect("the arrangement must be part of the render pass");
     let frame = EMBEDDED_INDEX
-        .find("draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar();")
+        .find("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
         .expect("the complete frame");
     assert!(solo < frame);
 

@@ -9252,8 +9252,13 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
   drawSoloHud();
+  // The deck and the standings are laid first: the standings fit the map area
+  // to the rows they hold, and a refit after the map was painted wiped the
+  // canvas and painted the globe and the chart again, on every first visit
+  // and every turn that moved it (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
+  drawSide(newWorld); drawPlayerHud();
   renderOwesMapPaint = false;
-  draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
+  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   // That was a complete paint, so the animation loop's clocks start from it:
   // otherwise animTick paints the same world (and the chart) again at once, and
@@ -36658,7 +36663,8 @@ function reframeCurrentMapFocus(world) {
   const [x, y] = cameraCenterForWorld(world[0], world[1]);
   cam.x = x;
   cam.y = keepFocus ? y : clampCameraY(y);
-  draw(); drawMini();
+  // `render` paints from this camera once its panels are laid.
+  if (!renderOwesMapPaint) { draw(); drawMini(); }
 }
 function cameraTargetFor(pos, scale = cam.scale) {
   if (planetMap()) {
