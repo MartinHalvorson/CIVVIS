@@ -25351,6 +25351,61 @@ fn an_overdue_settler_holds_a_site_within_reach_only_with_the_gene() {
 }
 
 #[test]
+fn the_held_turns_clock_makes_a_sheltered_walk_overdue_only_with_the_gene() {
+    let (mut game, settler) = walk_deadline_board(93_305);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    // The walk began on turn one; the game is past the overdue clock, but the
+    // Settler spent most of it in a city or afloat: three turns out on land.
+    game.turn = overdue + 5;
+    assert_eq!(
+        AdvancedAi::new().overdue_settler_clock(&game, 1, 3),
+        3,
+        "off, the clock reads the turns out"
+    );
+    let mut old = AdvancedAi::new();
+    old.enable_overdue_settler_founds_what_it_reaches();
+    walk_out(&mut old, &game, settler, 3);
+    rested(&mut game, settler);
+    assert_eq!(
+        old.overdue_settler_step(&mut game, 0, settler),
+        None,
+        "on the turns-out clock a sheltered walk is never overdue"
+    );
+    assert!(old.overdue_settler_sites.is_empty());
+    let mut ai = AdvancedAi::new();
+    ai.enable_overdue_clock_counts_the_held_turns();
+    assert_eq!(ai.overdue_settler_clock(&game, 1, 3), overdue + 4);
+    assert_eq!(
+        ai.overdue_settler_clock(&game, game.turn, 3),
+        3,
+        "never less than the turns out"
+    );
+    // A walk that began inside the clock is left alone.
+    ai.settler_walk_clock
+        .insert(settler, (game.turn + 1 - overdue, game.turn, 3));
+    rested(&mut game, settler);
+    assert_eq!(ai.overdue_settler_step(&mut game, 0, settler), None);
+    walk_out(&mut ai, &game, settler, 3);
+    let start = game.units[&settler].pos;
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site lies within four tiles of open ground");
+    let cities = game.cities.len();
+    rested(&mut game, settler);
+    assert_eq!(
+        ai.overdue_settler_step(&mut game, 0, settler),
+        Some(true),
+        "on, every turn since the walk began counts and the overdue step runs"
+    );
+    assert!(
+        game.cities.len() > cities
+            || (ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos) == Some(site)
+                && game.wdist(game.units[&settler].pos, site) < game.wdist(start, site)),
+        "the Settler founds or walks to the held site"
+    );
+}
+
+#[test]
 fn an_overdue_settler_steps_onto_an_adjacent_site_in_reach_and_founds() {
     let (mut game, settler) = walk_deadline_board(93_303);
     let overdue = AdvancedAi::overdue_settler_turns(&game);

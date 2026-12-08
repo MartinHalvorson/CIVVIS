@@ -9455,6 +9455,11 @@ pub struct AdvancedAi {
     /// The site each overdue Settler holds under
     /// `overdue-settler-founds-what-it-reaches`, and the turn it was named.
     overdue_settler_sites: BTreeMap<u32, (Pos, u32)>,
+    /// `overdue-clock-counts-the-held-turns`: the overdue Settler step runs,
+    /// and its clock counts every game turn since the walk began, the turns
+    /// sheltering in a city or waiting afloat included. See
+    /// `advanced/settler_walk_deadline.rs`. Off by default.
+    overdue_clock_counts_the_held_turns: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
