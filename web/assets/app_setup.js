@@ -2249,6 +2249,51 @@ function wipeUnitFlagSheet() {
   };
 }
 
+// ---- The globe's programs compile while the first world's panels are drawn
+//
+// `planetGpuMapResources` links the globe's ground and ocean programs and asks
+// at once whether they linked, and that answer waits for the graphics process
+// to compile them: 226, 243 and 287 ms of the first world's render in three
+// boots of the live page on a 4 GB laptop (2026-12-08). That render draws the
+// deck and the standings before the globe (`render` in app.js), about a second
+// of the page's thread there, so the two are linked as the deck is drawn and
+// compile meanwhile (`KHR_parallel_shader_compile`); they are asked about
+// where they always were, and the wait was 4-14 ms. It is done only when the
+// globe's GPU path would draw this world and has not made its programs, and a
+// program linked early is used only for the same shaders and attribute names.
+{
+  const link = planetGpuMapLink, side = drawSide;
+  let early = null;
+  planetGpuMapLink = function (gl, vertex, fragment, attributes) {
+    const held = early?.gl === gl ? early.links.get(vertex) : null;
+    if (held) {
+      early.links.delete(vertex);
+      if (held.fragment === fragment && held.attributes === attributes.join()) return held.linked;
+      gl.deleteShader(held.linked.vertex);
+      gl.deleteShader(held.linked.fragment);
+      gl.deleteProgram(held.linked.program);
+    }
+    return link(gl, vertex, fragment, attributes);
+  };
+  drawSide = function (...given) {
+    if (!early && PLANET_GPU_MAP && PLANET_GPU?.map === undefined && state?.map &&
+        !planetGpuMapDeclines(planetCameraBase())) {
+      const gl = createPlanetGpu()?.gl;
+      if (gl && typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext &&
+          gl.getParameter(gl.MAX_VERTEX_ATTRIBS) >= 10 && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 2) {
+        early = {gl, links: new Map()};
+        for (const [vertex, fragment, attributes] of [
+          [PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS, PLANET_GPU_MAP_GROUND_ATTRIBUTES],
+          [PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS, ["aCorner"]]]) {
+          early.links.set(vertex, {fragment, attributes: attributes.join(),
+                                   linked: link(gl, vertex, fragment, attributes)});
+        }
+      }
+    }
+    return side.apply(this, given);
+  };
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call

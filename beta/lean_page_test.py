@@ -45,7 +45,7 @@ ASSETS = WEB / "assets"
 LEAN = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
 AFTER_LEAN = "// ---- On a lean page a unit's flag is stamped from one sheet of pictures"
 FLAGS = AFTER_LEAN
-AFTER_FLAGS = "// ── deferred cross-file init"
+AFTER_FLAGS = "// ---- The globe's programs compile while the first world's panels are drawn"
 NODE = shutil.which("node")
 
 
