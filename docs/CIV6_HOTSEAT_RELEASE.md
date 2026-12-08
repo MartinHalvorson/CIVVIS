@@ -198,7 +198,13 @@ The question a player asks first, so the answer with its evidence:
    Deity, and the game's own record read Continents, Small, start 2, Online,
    six rows at Deity. The CIVVIS rows' AI bonuses did NOT take in that game:
    the bonus script stopped at load (docs/CIV6_HOTSEAT_HANDICAP.md, "The
-   first live game"), fixed since and not yet seen live. The window says
+   first live game"). Fixed by #6841 and seen the same day
+   (`hotseat-20261208T132457Z`, from `fc1a208c`): every CIVVIS row "AI
+   bonuses on (9 effects), Deity", its 4 extra Warriors placed, the table read
+   back as before. City-states and barbarians have no difficulty of their own
+   to match: every rule that reads a player's difficulty is on the major-civ
+   trait (Leaders.xml), and the only other is the AI's extra starting units
+   (Eras.xml), which the CIVVIS rows get. The window says
    "Starting your game" meanwhile.
    Seen twenty-two times in the real game by the fifth rebuild, starting 41
    to 52 seconds after Play (section 2); on a first start ever it starts
