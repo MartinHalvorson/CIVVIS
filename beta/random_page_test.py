@@ -216,6 +216,27 @@ class TheEarlyGap(unittest.TestCase):
         self.assertIn('id="civ-gap-figures"', group("civs"))
 
 
+class TheLeadAtFifty(unittest.TestCase):
+    """Won, by our cities against the biggest rival's at turn 50
+    (2026-12-08): the early gap against the result, off fields the gap
+    already reads, so it has the whole record and costs the rows nothing."""
+
+    def test_the_bands_cover_every_lead_once(self):
+        bands = PAGE[PAGE.index("const LEAD_BANDS = "):PAGE.index("const CIVVIS_INK")]
+        self.assertIn('[["2+ behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]]', bands)
+
+    def test_it_counts_games_holding_both_readings_under_the_picks(self):
+        script = PAGE[PAGE.index("const gap = () =>"):PAGE.index("// ---- The Statue of Liberty, week by week")]
+        self.assertIn("r[LEVEL] === lv && (pick.diplo === \"any\" || r[DIPLO] === (pick.diplo === \"on\" ? 1 : 0))", script)
+        self.assertIn("r[CITIES] >= 0 && r[RIVAL] >= 0", script)
+        self.assertIn("r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi", script)
+        self.assertIn('bars("Won, by our cities against the biggest rival’s at turn 50"', script)
+        # The table splits the wins by seat, a seat with ten games or more.
+        self.assertIn('["Lead at turn 50", "Games", "Won", ...aims.map(([name]) => name + ", won")]', script)
+        self.assertIn(".length >= FEW", script)
+        self.assertIn("figures.replaceChildren(table, byLead);", script)
+
+
 class TheStatue(unittest.TestCase):
     """The Statue of Liberty, week by week (2026-12-07): drawn off Civ
     Analytics' game rows, so each publish fills it, only for games played
