@@ -1202,4 +1202,152 @@ do
 	assert(select(3, env.ExposedMembers.CivvisObserver.kept()) == 0 and env.ExposedMembers.CivvisObserver.hold(0) == true)
 end
 
+-- 6. Their own map's layers stay (CivvisHotseatView.lua; owner 2026-12-07:
+-- "ensure we can see our own map during hotseat playtesting"). ---------------
+-- A game where the view contexts say they draw the held seat's layers, and the
+-- HUD lists its panels: the minimap's among them.
+local PANELS = { "PlotToolTip", "StatusMessagePanel", "NotificationPanel", "WorldTracker", "MinimapPanel",
+	"CityPanel", "UnitPanel", "ActionPanel" }
+local function viewGame(armed, extra, listable)
+	local views, panels = {}, {}
+	local cover, world, did, handlers, env = load(config(extra or { HotseatSeeThrough = true }), function(env)
+		env.ExposedMembers.CivvisView = { armed = armed }
+		env.LuaEvents.CivvisViewSeat = setmetatable({}, { __call = function(_, seat)
+			views[#views + 1] = tostring(seat)
+		end })
+		local children = {}
+		for _, id in ipairs(PANELS) do
+			panels[id] = { hidden = false, y = 0 }
+			local p = panels[id]
+			children[#children + 1] = {
+				GetID = function() return id end,
+				IsHidden = function() return p.hidden end,
+				SetHide = function(self, hide) p.hidden = hide end,
+				SetOffsetVal = function(self, x, y) p.y = y end,
+			}
+		end
+		local find = env.ContextPtr.LookUpControl
+		env.ContextPtr.LookUpControl = function(self, path)
+			local control = find(self, path)
+			if path == "/InGame/HUD" and listable ~= false and control ~= nil then
+				control.GetChildren = function() return children end
+			end
+			return control
+		end
+	end)
+	return cover, world, did, handlers, env, views, panels
+end
+local ALL = { CityBannerManager = true, UnitFlagManager = true, WorldViewIconsManager = true, MapPinManager = true }
+do
+	local cover, world, did, handlers, env, views, panels = viewGame(ALL)
+	start(handlers, world)
+	-- The seat is named the moment it is held: their own turn, before any wait.
+	assert(table.concat(views, " ") == "0" and env.ExposedMembers.CivvisView.seat == 0 and cover.viewSeat == 0,
+		"named with the hold: " .. table.concat(views, " "))
+	personEnds(handlers, world)
+	assert(cover.viewHeld())
+	-- Banners and flags, resource icons, map pins: on screen, theirs.
+	for _, path in ipairs({ "/InGame/BannerAndFlags", "/InGame/WorldViewIconsManager", "/InGame/MapPinManager" }) do
+		assert(world.hidden[path] ~= true, path .. " stays")
+	end
+	-- Everything else the map builds for the playing seat: hidden as before.
+	for _, path in ipairs({ "/InGame/PlotInfo", "/InGame/DistrictPlotIconManager", "/InGame/TourismBannerManager",
+			"/InGame/SelectedUnit", "/InGame/SelectedMapPinContainer", "/InGame/DiplomacyRibbon",
+			"/InGame/TopLevelHUD", "/InGame/Screens" }) do
+		assert(world.hidden[path] == true, path .. " hidden")
+	end
+	-- The minimap: the HUD's other panels hidden and below the window one by
+	-- one; the group itself and the minimap's panel left alone.
+	assert(world.hidden["/InGame/HUD"] ~= true and world.offset["/InGame/HUD"] == nil, "the group stays")
+	for id, p in pairs(panels) do
+		if id == "MinimapPanel" then
+			assert(p.hidden == false and p.y == 0, "the minimap stays where it is")
+		else
+			assert(p.hidden == true and p.y == 30000, id .. " hidden and below the window")
+		end
+	end
+	assert(world.offset["/InGame/TopLevelHUD"] == 30000 and world.offset["/InGame/Screens"] == 30000)
+	-- A CIVVIS screen's bulk show brings the group back: the panels stay hidden
+	-- (each its own), the frame after as well.
+	panels.UnitPanel.hidden = false
+	handlers.update(0.016)
+	assert(panels.UnitPanel.hidden == true and panels.UnitPanel.y == 30000 and panels.MinimapPanel.hidden == false)
+	-- The seat changes: the hold stays, so does the view seat (nothing to build again).
+	seatBegins(handlers, world, 1)
+	seatBegins(handlers, world, 2)
+	for _ = 1, 10 do handlers.update(0.016) end
+	assert(table.concat(views, " ") == "0", "named once: " .. table.concat(views, " "))
+	assert(world.hidden["/InGame/BannerAndFlags"] ~= true)
+	-- Their turn: everything back where it was, and still their seat named.
+	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers.LocalPlayerChanged(0, 2)
+	handlers.LocalPlayerTurnBegin()
+	world.paused[0] = false
+	handlers.PlayerChange_Close(0)
+	assert(cover.glass == nil)
+	for id, p in pairs(panels) do assert(p.hidden == false and p.y == 0, id .. " back") end
+	assert(world.hidden["/InGame/PlotInfo"] == false and world.offset["/InGame/TopLevelHUD"] == 0)
+	local down = last(did, "hotseat_see_through")
+	assert(down:find('"on":false', 1, true)
+		and down:find('"view_drawn":"HUD+BannerAndFlags+WorldViewIconsManager+MapPinManager"', 1, true), down)
+	assert(table.concat(views, " ") == "0" and env.ExposedMembers.CivvisView.seat == 0)
+	-- The context going away lets the seat go.
+	handlers.shutdown()
+	assert(table.concat(views, " ") == "0 nil" and env.ExposedMembers.CivvisView.seat == nil)
+end
+-- A context that is not armed (another mod's replacement won, or the shipped
+-- script did not load): what it holds is hidden as before; so is a group
+-- with one of its two contexts armed.
+do
+	local cover, world, did, handlers = viewGame({ UnitFlagManager = true, WorldViewIconsManager = true })
+	start(handlers, world)
+	personEnds(handlers, world)
+	assert(world.hidden["/InGame/BannerAndFlags"] == true, "the city banners would be the CIVVIS seat's")
+	assert(world.hidden["/InGame/MapPinManager"] == true)
+	assert(world.hidden["/InGame/WorldViewIconsManager"] ~= true)
+end
+-- Nothing armed, the HUD's panels not listable: exactly the wait it was.
+do
+	local cover, world, did, handlers, env, views, panels = viewGame({}, nil, false)
+	start(handlers, world)
+	personEnds(handlers, world)
+	assert(#did.hides == #GROUPS and #did.offsets == #STAGED, "every group hidden, the three staged")
+	assert(world.hidden["/InGame/HUD"] == true and world.offset["/InGame/HUD"] == 30000)
+	assert(panels.MinimapPanel.hidden == false and panels.UnitPanel.hidden == false, "no panel touched")
+	assert(last(did, "hotseat_see_through"):find('"on":true', 1, true))
+	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers.LocalPlayerTurnBegin()
+	world.paused[0] = false
+	handlers.PlayerChange_Close(0)
+	assert(cover.glass == nil)
+	assert(last(did, "hotseat_see_through"):find('"view_drawn":""', 1, true))
+end
+-- No hold (`HotseatSeeThroughHold = false`: this side alone keeps the fog):
+-- nobody named, every layer hidden as before, armed or not.
+do
+	local cover, world, did, handlers, env, views, panels = viewGame(ALL,
+		{ HotseatSeeThrough = true, HotseatSeeThroughHold = false })
+	start(handlers, world)
+	personEnds(handlers, world)
+	assert(#views == 0 and env.ExposedMembers.CivvisView.seat == nil and not cover.viewHeld())
+	assert(#did.hides == #GROUPS and world.hidden["/InGame/BannerAndFlags"] == true
+		and world.hidden["/InGame/HUD"] == true and panels.MinimapPanel.hidden == false)
+end
+-- A stand-aside lets the hold go over a CIVVIS seat's turn: the view seat
+-- goes with it (that seat's own layers, the game as it is), and comes back
+-- with the hold at the person's next turn.
+do
+	local cover, world, did, handlers, env, views = viewGame(ALL)
+	start(handlers, world)
+	personEnds(handlers, world)
+	seatBegins(handlers, world, 1)
+	cover.lift("yield_quiet", true)
+	assert(cover.glass == nil and cover.holding == nil and env.ExposedMembers.CivvisView.seat == nil,
+		"let go: " .. tostring(cover.holding))
+	assert(table.concat(views, " ") == "0 nil")
+	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers.LocalPlayerChanged(0, 1)
+	assert(env.ExposedMembers.CivvisView.seat == 0 and table.concat(views, " ") == "0 nil 0")
+end
+
 print("hotseat_see_through_test: ok")

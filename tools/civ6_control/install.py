@@ -408,6 +408,27 @@ HOTSEAT_OBSERVER_ACTION = """		<!-- The see-through wait only (install.py): whos
 """
 
 
+#: The see-through wait only, beside the observer: the map's own layers (unit
+#: flags, city banners, resource icons, map pins) drawn for the person whose
+#: fog is held, not for the CIVVIS seat that is playing (CivvisHotseatView.lua,
+#: owner 2026-12-07: "ensure we can see our own map during hotseat
+#: playtesting"). One script in front of the shipped one in each context; it
+#: loads that one unchanged. No LoadOrder: where another mod replaces one of
+#: these contexts it wins, this one never reports itself armed, and the cover
+#: keeps that layer hidden through the wait as it did before.
+HOTSEAT_VIEW = "CivvisHotseatView"
+HOTSEAT_VIEW_CONTEXTS = ("UnitFlagManager", "CityBannerManager", "WorldViewIconsManager", "MapPinManager")
+HOTSEAT_VIEW_ACTIONS = "".join(
+    f"""		<!-- The see-through wait only (install.py): {context} drawn for the person. -->
+		<ReplaceUIScript id="CivvisHotseatView{context}">
+			<Properties>
+				<LuaContext>{context}</LuaContext>
+				<LuaReplace>{HOTSEAT_VIEW}.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
+""" for context in HOTSEAT_VIEW_CONTEXTS)
+
+
 HOTSEAT_HANDICAP = "CivvisHotseatHandicap"
 HOTSEAT_HANDICAP_ACTIONS = """		<UpdateDatabase id="CivvisHotseatHandicapModifiers">
 			<Properties><LoadOrder>100000</LoadOrder></Properties>
@@ -567,7 +588,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                      for name in names + ([HOTSEAT_COVER] if cover else [])
                      + ([HOTSEAT_WATCH] if watch else []))
     if see_through:
-        listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n"
+        listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n\t\t<File>{HOTSEAT_VIEW}.lua</File>\n"
     if handicap:
         listed += "".join(f"\t\t<File>{HOTSEAT_HANDICAP}.{ext}</File>\n"
                           for ext in ("lua", "sql"))
@@ -575,7 +596,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
-               + (HOTSEAT_OBSERVER_ACTION if see_through else "")
+               + (HOTSEAT_OBSERVER_ACTION + HOTSEAT_VIEW_ACTIONS if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
                + (HOTSEAT_HANDICAP_ACTIONS if handicap else ""))
     return text.replace("\t</InGameActions>", actions + "\t</InGameActions>", 1)
@@ -835,8 +856,8 @@ def _write_mod(target: Path, config: dict) -> None:
         elif src.stem == FRONT_LOBBY:
             # Never a file of its own: `front_menu` appends it to the menu script.
             continue
-        elif src.stem == HOTSEAT_OBSERVER:
-            # In no install but a see-through game's. It reads no settings.
+        elif src.stem in (HOTSEAT_OBSERVER, HOTSEAT_VIEW):
+            # In no install but a see-through game's. Neither reads settings.
             if see_through:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_WATCH:
