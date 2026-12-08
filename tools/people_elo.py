@@ -5,6 +5,9 @@ page rates them from.
 
     people_elo.py record <run_dir>                   # a finished hotseat game
     people_elo.py record <run_dir> --winner person   # one that ended by concession
+    people_elo.py record <run_dir> --name dev        # a single player run CIVVIS closed out for dev
+    people_elo.py add --name dev --difficulty deity --kind no-diplo --won
+                                                     # a game dev played in Civilization VI itself
     people_elo.py list                               # the record, as the branch holds it
     people_elo.py ratings                            # each person's Elo, as the page fits it
 
@@ -57,6 +60,36 @@ the first ending stands.
 agent at its published Elo when the game began, on the model the agents
 themselves are fitted on. `ratings` prints that fit from this checkout.
 
+**The official games** (operator 2026-12-08: "only can count official games
+played against firaxis ai (single player or hotseat setups). should have dev
+elo in the ranking as well. dev is from my play. should have dev+<ai
+strategy> as an option too for the overall gameplay of me starting games and
+having ai close out the game. something like Dev+HolyRoller"). Home's
+scoreboard rates a person from their games against Civilization VI's own AI
+alone (`beta/elo_page.py`, `official_games`), so a line of such a game says
+what that fit reads beyond the fields above:
+
+    "firaxis": the Firaxis AI seats at the table (1 or more),
+    "victories_off": the victory types switched off (its category),
+    "agent_cheat_level": the AI bonuses each of `agents` was given, in order,
+    "rival_mods": the AI mods the Firaxis seats played, when any,
+    "closer": the agent that played the person's game out (`Dev+HolyRoller`),
+    "winner": `person`, an agent at the table, or `firaxis`
+
+Three ways in:
+
+- a hot seat table with Firaxis AI seats (`civ6_hotseat.py --name dev
+  --firaxis-seats N`) is recorded as any hot seat game is, with those fields;
+- `record <run_dir> --name dev` on a single player run (`civ6_play.py`, which
+  has no person of its own: `--load-save` or `--attach-running` on the game
+  the person began) is the game CIVVIS closed out for them: the run's lane is
+  the `closer`, its five rivals the Firaxis seats;
+- `add` is a game the person played in Civilization VI by themselves, which
+  no harness saw: its level, its kind (one of the four the benchmark plays:
+  `all`, `no-diplo`, `no-diplo-religion`, 6P Continents Small Online; `duel`,
+  the 2P Pangaea duel for Domination and Score) and who won, with `--closer`
+  for one an agent finished. The line says it was entered by hand (`source`).
+
 What is not recorded: a `--auto-human` test stub's game, an unattended table
 (no person at it: refused here even under a `--name`), and a game whose person
 was not named (`--name`).
@@ -84,6 +117,28 @@ PERSON = "person"
 CIVVIS = "civvis"
 #: The flagship plays a CIVVIS seat no `--agents` names (`civ6_hotseat.STRATEGY`).
 FLAGSHIP = "jack"
+#: `winner` when a Firaxis AI seat at the table won.
+FIRAXIS = "firaxis"
+#: The four kinds of game the benchmark plays (`beta/research_page.py`,
+#: `rate_table`), as `add` names them: the table and the victories off.
+SIX = {"players": 6, "map": "Continents.lua", "map_size": "MAPSIZE_SMALL", "speed": "GAMESPEED_ONLINE"}
+KINDS = {
+    "all": {**SIX, "victories_off": []},
+    "no-diplo": {**SIX, "victories_off": ["VICTORY_DIPLOMATIC"]},
+    "no-diplo-religion": {**SIX, "victories_off": ["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"]},
+    "duel": {"players": 2, "map": "Pangaea.lua", "map_size": "MAPSIZE_DUEL", "speed": "GAMESPEED_ONLINE",
+             "victories_off": ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"]},
+}
+#: A single player run's lane to the roster agent that plays it
+#: (`beta/elo_page.py` TWINS, `civ6_hotseat.AGENT_LANES`); any other lane is
+#: the flagship's.
+LANE_AGENTS = {"science": "moonshot", "culture": "tourist", "religious": "holy", "religion": "holy",
+               "diplomatic": "swing", "diplomacy": "swing", "domination": "siege"}
+#: The roster agents a seat in Civilization VI can play (`civ6_hotseat.AGENT_LANES`).
+CLOSERS = ("jack", "holy", "tourist", "moonshot", "siege", "swing")
+#: `--difficulty` as `add` takes it, to the game's own name.
+DIFFICULTIES = {"prince": "DIFFICULTY_PRINCE", "king": "DIFFICULTY_KING", "emperor": "DIFFICULTY_EMPEROR",
+                "immortal": "DIFFICULTY_IMMORTAL", "deity": "DIFFICULTY_DEITY"}
 #: `victory` for a game nobody won by the game's own rules.
 CONCESSION = "concession"
 #: `victory` for the person eliminated while CIVVIS seats played on: no
@@ -142,18 +197,21 @@ def game_row(summary: dict, *, winner: str | None = None, victory: str | None = 
     if not person:
         raise NotRecorded("no person is named for this game (civ6_hotseat.py --name, or --name here)")
     agents = table_agents(summary)
+    seats = [int(seat) for seat in summary.get("civvis_seats") or []]
+    # Civ VI's own AI at the person's table (`civ6_hotseat.py
+    # --firaxis-seats`): every seat that is neither theirs nor ours.
+    firaxis = max(0, int(summary.get("players") or 0) - len(seats) - 1) if seats else 0
     if not agents:
         raise NotRecorded("the summary names no CIVVIS seat: not a person's hotseat table")
-    seats = [int(seat) for seat in summary.get("civvis_seats") or []]
     result = summary.get("result") if isinstance(summary.get("result"), dict) else None
     if winner is not None:
         if winner == CIVVIS and len(set(agents)) == 1:
             winner = agents[0]
         # At a table of several agents `civvis` stays as it is: the person
         # lost, to no one agent in particular (a resignation).
-        if winner not in (PERSON, CIVVIS) and winner not in agents:
+        if winner not in (PERSON, CIVVIS) and winner not in agents and not (winner == FIRAXIS and firaxis):
             raise NotRecorded(f"--winner {winner}: not `person`, not `civvis` and not at the "
-                              f"table ({', '.join(agents)})")
+                              f"table ({', '.join(agents + [FIRAXIS] * bool(firaxis))})")
         victory = victory or CONCESSION
         turn = (result or {}).get("turn") or summary.get("turn")
     elif result is None:
@@ -168,16 +226,28 @@ def game_row(summary: dict, *, winner: str | None = None, victory: str | None = 
             if won_seat is None or int(won_seat) not in seats:
                 raise NotRecorded("the summary does not say which CIVVIS seat won")
             winner = agents[seats.index(int(won_seat))]
+        elif result.get("person") is False and firaxis:
+            # Named, and neither the person nor one of ours: a Firaxis AI seat.
+            winner = FIRAXIS
         elif result.get("person") is False:
             raise NotRecorded(f"team {result.get('team')} won (players {result.get('members')}): neither "
                               "the person nor a CIVVIS seat. Say who won with --winner")
+        elif firaxis and result.get("person") is not True:
+            raise NotRecorded("the table had Firaxis AI seats and its record does not say whether the person "
+                              f"won: say who did with --winner person or --winner {FIRAXIS}")
         else:
             winner = PERSON
         victory = victory or result.get("victory_type") or result.get("victory")
         turn = result.get("turn")
+    elif result.get("kind") == "defeat" and firaxis:
+        raise NotRecorded("every CIVVIS seat is out and the game goes on between the person and the Firaxis "
+                          f"AI: record it when it ends, or say who won with --winner person or --winner {FIRAXIS}")
     elif result.get("kind") == "defeat":
         # Every CIVVIS seat eliminated with the game still on: the person's.
         winner, victory, turn = PERSON, victory or "VICTORY_CONQUEST", result.get("turn")
+    elif result.get("kind") == "eliminated" and firaxis and not result.get("ours"):
+        raise NotRecorded("the person is out and the game goes on with Firaxis AI seats in it: say who won "
+                          f"it with --winner {FIRAXIS} or --winner <agent>")
     elif result.get("kind") == "eliminated":
         # The person eliminated while CIVVIS seats played on: theirs lost, to
         # the seat that took their last city where the game said which, else
@@ -219,6 +289,101 @@ def game_row(summary: dict, *, winner: str | None = None, victory: str | None = 
         # Only where the run said: a game recorded before runs did is the same
         # line recorded again.
         row["genome"] = genome
+    if firaxis:
+        # An official game (the module's own words): what Home's scoreboard
+        # reads of it. A table of agents alone is the line it always was.
+        given = summary.get("seat_cheat_levels") if isinstance(summary.get("seat_cheat_levels"), dict) else {}
+        row.update({"firaxis": firaxis, "victories_off": list(off) if isinstance(off, list) else None,
+                    "agent_cheat_level": [int(given.get(str(seat)) or 0) for seat in seats]})
+        if summary.get("rival_mods"):
+            row["rival_mods"] = list(summary["rival_mods"])
+    return row
+
+
+def lane_agent(target) -> str:
+    """The roster agent that plays a single player run's lane."""
+    return LANE_AGENTS.get(str(target or "").lower(), FLAGSHIP)
+
+
+def closed_row(summary: dict, *, name: str | None, winner: str | None = None, closer: str | None = None) -> dict:
+    """The line of a game a person began and CIVVIS closed out for them
+    (`Dev+HolyRoller`), from the single player run that played it out
+    (`civ6_play.py`'s summary: `--load-save` or `--attach-running` on the
+    person's game). The run has no person of its own, so `name` says whose
+    game it was; `closer` is the run's lane's agent unless given. The game is
+    the person's side's when the run won it, and a Firaxis AI's when a rival
+    did or our seat was eliminated; `winner` (`person` or `firaxis`) says for
+    a run that ended any other way."""
+    if not name:
+        raise NotRecorded("a single player run names no person: say whose game CIVVIS closed out with --name")
+    seat = summary.get("seat") if isinstance(summary.get("seat"), dict) else {}
+    outcome = summary.get("outcome") if isinstance(summary.get("outcome"), dict) else {}
+    players = seat.get("players")
+    if not isinstance(players, int) or players < 2:
+        raise NotRecorded("the run's summary has no seat record: nothing says what table it played at")
+    if winner is None:
+        if outcome.get("kind") == "victory":
+            winner = PERSON if outcome.get("won") else FIRAXIS
+        elif outcome.get("kind") == "defeat":
+            winner = FIRAXIS
+        else:
+            raise NotRecorded("the run declared no ending: say who won with --winner person or "
+                              f"--winner {FIRAXIS}")
+    elif winner not in (PERSON, FIRAXIS):
+        raise NotRecorded(f"--winner {winner}: a single player game is `person`'s or `{FIRAXIS}`'s")
+    closer = closer or lane_agent(summary.get("victory_target"))
+    if closer not in CLOSERS:
+        raise NotRecorded(f"--closer {closer}: not an agent a seat can play ({', '.join(CLOSERS)})")
+    off = summary.get("victories_off")
+    if not isinstance(off, list):
+        said = seat.get("victories") if isinstance(seat.get("victories"), dict) else None
+        off = (sorted(f"VICTORY_{switch.upper()}" for switch, on in said.items() if on is False)
+               if said is not None else None)
+    row = {
+        "tag": summary.get("tag"), "at": summary.get("started_utc"), "ended": summary.get("finished_utc"),
+        "person": name, "closer": closer, "leader": seat.get("leader"), "agents": [], "winner": winner,
+        "victory": outcome.get("victory_type") or (ELIMINATION if outcome.get("kind") == "defeat" else CONCESSION),
+        "turn": outcome.get("turn") or summary.get("last_turn"),
+        "players": players, "firaxis": players - 1, "map": seat.get("map"), "map_size": seat.get("size"),
+        "speed": seat.get("speed") or summary.get("speed"), "difficulty": summary.get("difficulty"),
+        "victories_off": off, "diplomatic": "VICTORY_DIPLOMATIC" not in off if isinstance(off, list) else None,
+        "agent_cheat_level": [],
+    }
+    if summary.get("rival_mods"):
+        row["rival_mods"] = list(summary["rival_mods"])
+    return row
+
+
+def added_row(*, name: str, difficulty: str, kind: str, won: bool, closer: str | None = None,
+              mods: list[str] | None = None, at: str | None = None, turn: int | None = None,
+              victory: str | None = None, leader: str | None = None, tag: str | None = None) -> dict:
+    """The line of a game a person played in Civilization VI by themselves
+    (`add`): single player against the Firaxis AI at one of the four tables
+    the benchmark plays, with nothing of ours watching. `closer` is the agent
+    that played it out for them, where one did."""
+    if kind not in KINDS:
+        raise NotRecorded(f"--kind {kind}: one of {', '.join(KINDS)}")
+    if difficulty not in DIFFICULTIES:
+        raise NotRecorded(f"--difficulty {difficulty}: one of {', '.join(DIFFICULTIES)} (below Prince the game "
+                          "hands the person bonuses, and no scale here rates that)")
+    if closer is not None and closer not in CLOSERS:
+        raise NotRecorded(f"--closer {closer}: not an agent a seat can play ({', '.join(CLOSERS)})")
+    if not at:
+        raise NotRecorded("the game needs the moment it began (--at 2026-12-08T01:00:00Z)")
+    table = KINDS[kind]
+    off = list(table["victories_off"])
+    row = {
+        "tag": tag or f"person-{name}-{''.join(ch for ch in at if ch.isalnum())}", "at": at, "ended": None,
+        "person": name, "leader": leader, "agents": [], "winner": PERSON if won else FIRAXIS,
+        "victory": victory, "turn": turn, "players": table["players"], "firaxis": table["players"] - 1,
+        "map": table["map"], "map_size": table["map_size"], "speed": table["speed"],
+        "difficulty": DIFFICULTIES[difficulty], "victories_off": off,
+        "diplomatic": "VICTORY_DIPLOMATIC" not in off, "agent_cheat_level": [], "source": "by hand",
+    }
+    if closer:
+        row["closer"] = closer
+    if mods:
+        row["rival_mods"] = list(mods)
     return row
 
 
@@ -319,6 +484,16 @@ def publish(row: dict, *, branch: str = LEDGER_BRANCH, repo: Path | None = None,
 
 def said(row: dict) -> str:
     """One game as a sentence."""
+    if row.get("firaxis"):
+        who = str(row.get("person")) + (f"+{row['closer']}" if row.get("closer") else "")
+        level = str(row.get("difficulty") or "").removeprefix("DIFFICULTY_").title()
+        mods = f" on {', '.join(row['rival_mods'])}" if row.get("rival_mods") else ""
+        table = [*(row.get("agents") or []), f"{row['firaxis']} Firaxis AI{mods} at {level}"]
+        off = ", ".join(str(v).removeprefix("VICTORY_").title() for v in row.get("victories_off") or []) or "none"
+        ending = ("won" if row.get("winner") == PERSON else "lost to the Firaxis AI" if row.get("winner") == FIRAXIS
+                  else f"lost to {row.get('winner')}")
+        return (f"{row.get('at') or '?'}  {who} {ending} against {', '.join(table)}  ({row.get('players')} players, "
+                f"{str(row.get('map') or '').removesuffix('.lua')}, victories off: {off})  [{row.get('tag')}]")
     against = ", ".join(row.get("agents") or [])
     won = row.get("winner") == PERSON
     if row.get("winner") == CIVVIS:
@@ -360,18 +535,49 @@ def main(argv: list[str] | None = None) -> int:
                      help="`person`, `civvis` or an agent at the table: who won a game the "
                           "game itself did not end (a concession)")
     rec.add_argument("--victory", default=None, help=f"how (default {CONCESSION} with --winner)")
-    rec.add_argument("--name", default=None, help="the person, for a game started without --name")
+    rec.add_argument("--name", default=None, help="the person, for a game started without --name, and "
+                                                  "for a single player run CIVVIS closed out for them")
+    rec.add_argument("--closer", default=None, choices=CLOSERS,
+                     help="the agent that closed a single player run out (default: its lane's)")
     rec.add_argument("--dry-run", action="store_true", help="print the line; push nothing")
-    for name in ("record", "list", "ratings"):
-        parser = rec if name == "record" else sub.add_parser(
+    add = sub.add_parser("add", help="put a game the person played in Civilization VI itself on the record")
+    add.add_argument("--name", required=True, help="the person (dev)")
+    add.add_argument("--difficulty", required=True, choices=sorted(DIFFICULTIES), help="the Firaxis AI's level")
+    add.add_argument("--kind", required=True, choices=sorted(KINDS), help="the table: one the benchmark plays")
+    ending = add.add_mutually_exclusive_group(required=True)
+    ending.add_argument("--won", action="store_true", help="the person (or the agent closing out for them) won")
+    ending.add_argument("--lost", action="store_true", help="a Firaxis AI won, or the person was eliminated")
+    add.add_argument("--closer", default=None, choices=CLOSERS,
+                     help="the agent that played the game out for the person (Dev+HolyRoller: holy)")
+    add.add_argument("--mods", default="", metavar="NAME[,...]", help="the AI mods the Firaxis seats played")
+    add.add_argument("--at", default=None, metavar="UTC", help="when it began (default now), 2026-12-08T01:00:00Z")
+    add.add_argument("--turn", type=int, default=None)
+    add.add_argument("--victory", default=None, help="how it was won (VICTORY_TECHNOLOGY, ...)")
+    add.add_argument("--leader", default=None)
+    add.add_argument("--tag", default=None, help="the line's name (default person-<name>-<when>)")
+    add.add_argument("--dry-run", action="store_true", help="print the line; push nothing")
+    for name in ("record", "add", "list", "ratings"):
+        parser = rec if name == "record" else add if name == "add" else sub.add_parser(
             name, help="the record on the branch" if name == "list" else "each person's Elo")
         parser.add_argument("--branch", default=LEDGER_BRANCH)
         parser.add_argument("--repo", type=Path, default=REPO)
     args = ap.parse_args(argv)
-    if args.command == "record":
+    if args.command in ("record", "add"):
         try:
-            summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
-            row = game_row(summary, winner=args.winner, victory=args.victory, name=args.name)
+            if args.command == "add":
+                import datetime  # noqa: PLC0415 - only a line entered by hand needs the clock
+                now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                row = added_row(name=args.name, difficulty=args.difficulty, kind=args.kind, won=args.won,
+                                closer=args.closer, mods=[m for m in args.mods.split(",") if m.strip()],
+                                at=args.at or now, turn=args.turn, victory=args.victory, leader=args.leader,
+                                tag=args.tag)
+            else:
+                summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
+                if "civvis_seats" not in summary and isinstance(summary.get("seat"), dict):
+                    # A single player run: the game CIVVIS closed out for the person.
+                    row = closed_row(summary, name=args.name, winner=args.winner, closer=args.closer)
+                else:
+                    row = game_row(summary, winner=args.winner, victory=args.victory, name=args.name)
         except (OSError, ValueError) as error:
             print(f"people_elo: not recorded: {error}", file=sys.stderr)
             return 2
