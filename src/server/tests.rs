@@ -12372,9 +12372,8 @@ fn a_hundred_civ_world_keeps_the_map_and_paints_only_the_tiles_that_carry_ink() 
         "Math.min(requestedHeight, seatHeight + cityRowsShown * playerHudRowPitch()))}px`"
     ));
     // The turn box's floor under a short table answers to the same share.
-    assert!(EMBEDDED_INDEX.contains(
-        "Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE))"
-    ));
+    assert!(EMBEDDED_INDEX
+        .contains("Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE))"));
     // A table past every stock world builds only the seats near what shows.
     assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_WINDOW_MIN_SEATS = 30;"));
     assert!(EMBEDDED_INDEX.contains(
