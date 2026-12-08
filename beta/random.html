@@ -1092,7 +1092,12 @@
              city makes 2.5x our production and holds 1.5x our people, and a
              census of 40 games' boards found half our cities housing-capped
              and half short of Amenities at turn 100 (`housing_capped`,
-             `amenity_short` in the run summary's `economy_marks`). -->
+             `amenity_short` in the run summary's `economy_marks`). The sixth
+             (2026-12-08) is that gap against the result: at Deity a game
+             level with or ahead of the biggest rival in cities at turn 50
+             won two to three times as often as one 2+ behind, on every seat
+             (Religious 10% -> 40% level; duels 1 of 299 behind), and half
+             the games were 2+ behind. -->
         <section class="res-section" id="civ-gap" aria-labelledby="civ-gap-title">
           <h3 class="rank-title" id="civ-gap-title">The early gap, week by week</h3>
           <p class="rank-sub" id="civ-gap-sub">Each week&#8217;s games, by the Monday it began, from the first week of ten games. A figure over fewer than ten games is a faint dot off the line. Days does not apply.</p>
@@ -1104,6 +1109,7 @@
               Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
               A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100, recorded from December 7, 2026.
+              The lead at turn 50 is our cities less the most any rival we had met held, over every week&#8217;s games that hold both; its table splits the wins by the victory each game aimed for.
             </p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
           </details>
@@ -2043,6 +2049,8 @@
     // game lacks is -1 in its row (`invaded` is -1 unread, 0 never), and a
     // week's figure counts only the games that hold it.
     const [CITIES, RIVAL, SCIENCE, INVADED, CAPPED, SHORT] = ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"].map(F);
+    // Our cities at turn 50 less the most a met rival held: every game once.
+    const LEAD_BANDS = [["2+ behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]];
     const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926", AMENITY_INK = "#199e70";
     const svg = (tag, attrs) => {
       const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -2175,6 +2183,12 @@
       const invadedTop = ceiling(top("invaded"), 10, 30);
       const wonTop = ceiling(top("won"), 10, 30);
       const growthTop = ceiling(Math.max(top("capped"), top("short")), 20, 60);
+      const lv = Number(pick.games);
+      const read = GAMES.rows.filter((r) => r[LEVEL] === lv && (pick.diplo === "any" || r[DIPLO] === (pick.diplo === "on" ? 1 : 0))
+        && r[CITIES] >= 0 && r[RIVAL] >= 0);
+      const leading = (rs, lo, hi) => rs.filter((r) => r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi);
+      const wonOf = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
+      const leads = LEAD_BANDS.map(([label, lo, hi]) => ({ label, share: wonOf(leading(read, lo, hi)) }));
       const half = (t, unit) => [0, Math.round(t / 2 / unit) * unit, t];
       const one = (v) => v.toFixed(1);
       const whole = (v) => Math.round(v) + "%";
@@ -2191,6 +2205,15 @@
         panel("Our cities at turn 100 that cannot grow freely", weeks,
           [["Housing-capped, the mean share", CIVVIS_INK, "capped"], ["Short of Amenities, the mean share", AMENITY_INK, "short"]],
           growthTop, half(growthTop, 10), whole, "%"),
+        // ⭐ Won, by our cities against the biggest rival's at turn 50
+        // (2026-12-08): every game at the level and switch picked, pooled
+        // over the weeks. Live Deity 2026-08-25..12-08, every seat: 2+ behind
+        // 7% won (817 games), 1 behind 9% (421), level 14% (228), ahead 19%
+        // (85); Domination duels 1 of 299 behind, 8 of 115 level or ahead.
+        // Half the games are 2+ behind.
+        ...(leads.some((b) => b.share) ? [bars("Won, by our cities against the biggest rival’s at turn 50", "Share of the games won, every week", leads,
+          CIVVIS_INK, (v) => whole(v) + " won", (b) => b.label === "Level" ? "as many cities as the biggest rival at turn 50"
+            : b.label === "Ahead" ? "more cities than any rival at turn 50" : b.label + " the biggest rival in cities at turn 50")] : []),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
@@ -2213,7 +2236,31 @@
         tbody.append(tr);
       }
       table.append(thead, tbody);
-      figures.replaceChildren(table);
+      // The lead at turn 50: each band's games, its wins, and each seat's
+      // wins, a seat that aimed for one victory, with ten games or more.
+      const aims = ((GAMES.targets || [])).map((name, i) => [name, i + 1])
+        .filter(([, lane]) => read.filter((r) => r[VICTORY] === lane).length >= FEW);
+      const byLead = el("table", "civ-gap-table");
+      const leadHead = el("tr");
+      for (const h of ["Lead at turn 50", "Games", "Won", ...aims.map(([name]) => name + ", won")]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        leadHead.append(th);
+      }
+      const leadThead = el("thead");
+      leadThead.append(leadHead);
+      const leadBody = el("tbody");
+      const of = (fig) => (fig ? whole(fig[0]) + " of " + fmt(fig[1]) : "–");
+      for (const [label, lo, hi] of LEAD_BANDS) {
+        const rs = leading(read, lo, hi);
+        const tr = el("tr");
+        for (const text of [label, fmt(rs.length), of(wonOf(rs)), ...aims.map(([, lane]) => of(wonOf(rs.filter((r) => r[VICTORY] === lane))))]) {
+          tr.append(el("td", "", text));
+        }
+        leadBody.append(tr);
+      }
+      byLead.append(leadThead, leadBody);
+      figures.replaceChildren(table, byLead);
     };
 
     // ---- The Statue of Liberty, week by week: the games at the level
