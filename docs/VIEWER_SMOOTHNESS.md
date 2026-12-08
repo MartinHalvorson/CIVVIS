@@ -573,6 +573,81 @@ the page out once more a turn than it must (`mapAreaSize` under
 `refitMapAreaToChrome`, 4% of the profile), and the sky's frame is measured
 with a forced layout (`observedFrameRect`, 2%). Only Edge was measured.
 
+## A turn's repaint on a 4 GB laptop (2026-12-06)
+
+Same laptop, `/test` at `099bc04` (lean), headless Edge at 1536x864 and a
+pixel ratio of 1.25, the page's files served from the laptop. The operator's
+own browser had the site open and running the whole time and the laptop was
+paging (commit 8.0 to 8.6 GB of 10.8, 30 to 300 MB free), so every time below
+is high for it and no two windows are alike. What is compared is counts: how
+often a thing happened to the same turns of the same world.
+
+**Where a turn goes.** A 15 s profile of play (some 7 turns, 14 frames a
+second): `render` is 24% of the page's thread, about 520 ms a turn, and
+`drawPlayerHud` is the largest piece of it (1,387 ms of the 15 s). The page
+is laid out 20 times and restyled 30 times for each repaint
+(`Performance.getMetrics`, 20 repaints). A trace of five repaints says who
+asked:
+
+| forced by | layouts | ms | style passes | ms |
+|---|---|---|---|---|
+| the type fitter (`responsiveFit`) | 15 | 918 | 15 | 195 |
+| the Player and Elo floors (`widestPlayerHudText`) | 8 | 118 | | |
+| the victory tracker (`fitVictoryTracker`) | 5 | 104 | | |
+| the sky's frame (`observedFrameRect`) | 11 | 98 | 18 | 260 |
+| the column bars (`syncPlayerHudColumnGrips`) | 5 | 92 | | |
+| the map area (`mapAreaSize`) | 4 | 13 | 5 | 81 |
+| all of them | 114 | 1,457 | 151 | 721 |
+
+Every one is a layout of the whole document (root node 2; 1,137 objects, 10
+to 75 of them dirty). The fitter's are the dear ones, 61 ms each for 63
+dirty objects.
+
+**The change.** The Player and Elo columns are held to their widest content,
+"measured when the table changes rather than on every repaint"
+(`syncRatedPlayerFloors`). The measurement was remembered under a key that
+listed the names and ratings in the table's order, and a re-sorted table was
+therefore a changed one. The key lists each column's texts in their own
+order.
+
+Published and changed pages, alternating in one browser, read from the first
+turn at or past 8 to the first at or past 32 of game 132624161:
+
+| | published | published | published | changed |
+|---|---|---|---|---|
+| repaints | 28 | 28 | 28 | 28 |
+| repaints that measured the floors again | 18 | 18 | 18 | 0 |
+| probes of the page (`widestPlayerHudText`) | 36 | 36 | 36 | 0 |
+
+Each of those was a probe span for every name and every rating appended to
+the body, a layout to read them, and their removal. Two more windows of the
+changed page, taken with the row keys of the next paragraph in it as well,
+measured the floors again on 0 repaints of 26 and 0 of 28. The frame rate
+of these windows follows the laptop and not the page (3.7, 3.6 and 5.9 a
+second published, 14.8 changed in a moment when turns came three times as
+fast); the claim here is the count.
+
+**Tried and not kept.** Giving each standings row its seat as a `data-key`,
+so that a row follows its seat instead of being rewritten as the seat that
+now ranks there, on the reasoning that rewritten names put whole name
+columns back through the fitter. The fitter's work did not follow it: 65 and
+132 fitted runs a repaint published (at 0.95 and 0.24 turns a second), 130
+and 94 keyed (at 0.24 and 0.49), which is the turn rate of each window and
+not the page. The slower the turns, the more of the fitter's passes are the
+ones that fit everything from nothing.
+
+**Not done.** That is the largest thing left: the fitter fits every run from
+nothing a second after each turn and at least every four seconds, two or
+three layouts of the whole document each time, and on a computer where a
+turn takes three seconds that is every turn. The sky's frame is still
+measured by forcing a style pass (`observedFrameRect` under `syncSkyNav`),
+and the victory tracker and the column bars each force a layout a turn.
+
+`a8ab.py` (one browser, alternating pages, windows by turn) with
+`a8-keys-install.js` and `a8-layoutscope.py`, beside the rest of the rig
+(`~/tools/civvis-web-perf` on the laptop), are the comparison and the
+counts.
+
 ## The engine's biggest function (2026-12-07)
 
 The engine reaches the page as one WebAssembly module (15 MB, 3.3 MB under
@@ -622,3 +697,4 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
+||||||| 5ee8d88

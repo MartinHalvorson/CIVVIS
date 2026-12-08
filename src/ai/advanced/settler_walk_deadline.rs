@@ -138,6 +138,37 @@
 //! tile underfoot when even that is refused, and else holds. The flee and
 //! the threatened-tile retreat still run first. Off, every path is
 //! byte-identical.
+//!
+//! ## `overdue-clock-counts-the-held-turns` (2026-12-07)
+//!
+//! Live T11 (Lv 8/7/6, Online), six more of 40 reviewed games named the same
+//! gap after `overdue-settler-founds-what-it-reaches` was armed (062733Z,
+//! 092320Z, 093543Z, 123907Z, 125521Z, 20261208T042502Z; it is in every
+//! game's `genome_treatments.forced`). It fired in ONE of them. The reason is
+//! its clock: it reads the walk clock's turns *out of a city on land*, and a
+//! turn sheltering in one of our cities or waiting afloat is not one.
+//!
+//! - 123907Z: Settler 983047 left at t53 and the gene took its site at t93,
+//!   "27 turns out of a city against 24": 40 game turns, 13 of them not
+//!   counted. It founded at t99.
+//! - 062733Z: Settler 1179659 walked t55-t115 (60 turns) and the gene never
+//!   fired; `settler-shelters-from-the-war` kept it in Tervanna or Aduatuca
+//!   on most turns t55-t64 while Mapuche soldiers stood 3-6 tiles off.
+//! - 125521Z (an island start): Settlers 2883596 (t95-t121), 3211283
+//!   (t102-t129) and 3604488 (t109-t137) each spent 25-28 game turns out, with
+//!   turns "holds for a naval escort" afloat, and none read 24.
+//! - 20261208T042502Z: Settler 2359296 walked t88-t113, sheltering and called
+//!   back for its guard, and founded at t114 without the gene firing.
+//!
+//! The gene runs the same overdue step (it needs
+//! `overdue-settler-founds-what-it-reaches` neither on nor off) on a clock of
+//! every game turn since the walk began, never less than the turns out. The
+//! step itself is unchanged: it still runs after the flee, the threatened-
+//! tile retreat and the war shelter, and still waits while the Settler is
+//! afloat, so it never walks a sheltering Settler into an enemy soldier's
+//! reach; it takes the nearest legal ground once the shelter or the crossing
+//! ends instead of resuming a ten-tile march. Off, every path is
+//! byte-identical.
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast, VictoryTarget};

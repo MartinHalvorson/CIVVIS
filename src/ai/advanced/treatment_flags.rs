@@ -676,6 +676,9 @@ impl AdvancedAi {
         /// Opt-in gene `overdue-settler-founds-what-it-reaches`; see
         /// `advanced/settler_walk_deadline.rs`.
         overdue_settler_founds_what_it_reaches => enable_overdue_settler_founds_what_it_reaches, disable_overdue_settler_founds_what_it_reaches;
+        /// Opt-in gene `overdue-clock-counts-the-held-turns`; see
+        /// `advanced/settler_walk_deadline.rs`.
+        overdue_clock_counts_the_held_turns => enable_overdue_clock_counts_the_held_turns, disable_overdue_clock_counts_the_held_turns;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -1124,6 +1127,9 @@ impl AdvancedAi {
         /// Opt-in gene `walls-down-stack-keeps-the-melee`; see
         /// `advanced/walls_down_stack_keeps_the_melee.rs`.
         walls_down_stack_keeps_the_melee => enable_walls_down_stack_keeps_the_melee, disable_walls_down_stack_keeps_the_melee;
+        /// Opt-in gene `war-upgrade-outranks-the-far-rocket`; see
+        /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
+        war_upgrade_outranks_the_far_rocket => enable_war_upgrade_outranks_the_far_rocket, disable_war_upgrade_outranks_the_far_rocket;
     }
 
     toggles! {
