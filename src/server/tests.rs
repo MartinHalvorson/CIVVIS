@@ -12916,6 +12916,50 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     assert!(!viewer_path("/doctor-strange-2"));
 }
 
+/// Doctor Strange's climb flips to a log scale (operator, 2026-12-08: "add
+/// an option to flip doc strange civvis graph to a log scale on y axis").
+#[test]
+fn doctor_stranges_climb_flips_to_a_log_scale_up_the_side() {
+    // One button in the climb's corner, pressed or not, and the page's one
+    // answer to it.
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("<button class=\"strange-scale\" data-strange=\"scale\" aria-pressed=\"${strange.log}\"")
+            .count(),
+        1
+    );
+    assert!(EMBEDDED_INDEX.contains("else if (action === \"scale\") strangeScaleFlip();"));
+    // The log scale is of one more than the number, so none of something
+    // has a place on it, and what stands on it reads back as the number.
+    let scale = EMBEDDED_INDEX
+        .split("function strangeClimbScale(log) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("the climb's scale");
+    assert!(scale.contains("if (!log) return {log: false, to: value => value, from: at => at,"));
+    assert!(
+        scale.contains("const to = value => Math.sign(value) * Math.log10(1 + Math.abs(value));")
+    );
+    assert!(scale.contains("from: at => Math.sign(at) * (10 ** Math.abs(at) - 1),"));
+    // Every point of the climb is put up the side through the scale, and
+    // the range it eases in is the scale's own, begun again when it flips.
+    assert!(EMBEDDED_INDEX.contains("const scale = strangeClimbScale(strange.log);"));
+    assert!(EMBEDDED_INDEX.contains(
+        "const py = value => plot.bottom - (scale.to(value) - range.bottom) / Math.max(1e-9, range.top - range.bottom) * (plot.bottom - plot.top);"
+    ));
+    assert!(EMBEDDED_INDEX
+        .contains("strange.climbRange.key === key && strange.climbRange.log === scale.log"));
+    let flip = EMBEDDED_INDEX
+        .split("function strangeScaleFlip(log = !strange.log) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("the scale's flip");
+    assert!(flip.contains("strange.climbRange = null;"));
+    // The page remembers which scale it was left on.
+    assert!(flip.contains("localStorage.setItem(STRANGE_LOG_KEY, strange.log ? \"1\" : \"0\");"));
+    assert!(EMBEDDED_INDEX.contains("log: strangeLogKept(), scaleAt: null,"));
+}
+
 #[test]
 fn next_spectator_game_preserves_settings_and_watched_player() {
     let mut params = current();
