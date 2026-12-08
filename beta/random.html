@@ -568,6 +568,7 @@
   .rnd-civs .civ-gap-table th:first-child, .rnd-civs .civ-gap-table td:first-child { text-align: left; }
   .rnd-civs .civ-gap-table th { color: var(--muted); font-weight: 600; }
   .rnd-civs .civ-gap-table td { color: var(--text); }
+  .rnd-civs .civ-gap-table .civ-verdict { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .civ-gap-wide { overflow-x: auto; }
 
   /* From Win Analytics. */
@@ -1190,6 +1191,7 @@
             <p class="rank-note">
               A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
               Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 50, the early gap&#8217;s reading: at Deity such a game is won about a third as often, and a gene that keeps the rivals off shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+              The verdict reads the on less off intervals: won more or less, or invaded less or more, once an interval leaves zero; a screen can stop once the share won cannot be 8 points higher with the gene on, the least a screen is run to find; otherwise it names about how many more games each arm needs to rule out that much, at the difference it has shown so far.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
@@ -2682,9 +2684,34 @@
       const both = (pair, show) => pair.map((f) => (f ? show(f) : "–")).join(" / ");
       const gap = (g, f) => (f ? (f.value > 0 ? "+" : "") + f.value.toFixed(1) + " (" + f.lo.toFixed(0) + " to " + f.hi.toFixed(0) + ")"
         : g.won[0] && g.won[1] ? "too few games" : "–");
+      // What a screen has told so far, and whether it can stop: a share won
+      // WORTH points higher with the gene on is the least a screen is run to
+      // find (about two-thirds of a Deity lane's own win rate).
+      const WORTH = 8;
+      const verdict = (g) => {
+        const won = g.wonGap, inv = g.invadedGap;
+        if (!won) return g.won[0] && g.won[1] ? "too few games" : "–";
+        const told = [];
+        if (won.lo > 0) told.push("won more");
+        if (won.hi < 0) told.push("won less");
+        if (inv && inv.hi < 0) told.push("invaded less");
+        if (inv && inv.lo > 0) told.push("invaded more");
+        if (told.length) return told.join(", ");
+        if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";
+        if (won.value >= WORTH) return "keep going: may be +" + WORTH + " or more";
+        // Each arm's games scale the interval's half-width as 1/sqrt(n).
+        const arm = (g.won[0].n + g.won[1].n) / 2;
+        const half = (won.hi - won.lo) / 2;
+        const more = Math.ceil(arm * ((half / (WORTH - won.value)) ** 2 - 1) / 10) * 10;
+        return "keep going: " + fmt(more) + " more games an arm";
+      };
       for (const g of genes) {
         const tr = el("tr");
-        for (const text of [g.name, g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
+        // The verdict sits under the gene's name, so the table keeps its width.
+        const name = el("td", "", g.name);
+        name.append(el("span", "civ-verdict", verdict(g)));
+        tr.append(name);
+        for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
           both(g.won, (f) => share(f.value)), gap(g, g.wonGap), both(g.invaded, (f) => share(f.value)), gap(g, g.invadedGap),
           both(g.science, (f) => String(Math.round(f.value))), gap(g, g.scienceGap)]) {
           tr.append(el("td", "", text));
