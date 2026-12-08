@@ -195,6 +195,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `defender-gold-outlasts-the-full-garrison` | off (unmeasured) | Opt-in gene `defender-gold-outlasts-the-full-garrison`; see `advanced/defender_gold_outlasts_the_full_garrison.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-skyscrapers` | off (unmeasured) | `diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`. | 1 \| 1 |
+| `science-ladder-takes-the-merchant-republic` | off (unmeasured) | `science-ladder-takes-the-merchant-republic`: see `advanced/science_ladder_takes_the_merchant_republic.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-the-chops` | off (unmeasured) | `diplo-wonder-takes-the-chops`: see `advanced/chop_feeds_the_long_build.rs`. | 1 \| 1 |
 | `diplomacy-lane-outlasts-the-denial` | off (unmeasured) | Opt-in gene `diplomacy-lane-outlasts-the-denial`; see `advanced/diplomacy_lane_outlasts_the_denial.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |

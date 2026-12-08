@@ -8436,6 +8436,11 @@ pub struct AdvancedAi {
     /// `government-ladder-2`: keep climbing, and keep climbing longer while
     /// the field out-slots us. See `government_ladder_rung`.
     government_ladder_2: bool,
+    /// Opt-in gene `science-ladder-takes-the-merchant-republic`: under
+    /// `government-ladder-2`, a Science aim on Monarchy or Theocracy takes
+    /// Exploration as its rung before the eight-slot gate. See
+    /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+    science_ladder_takes_the_merchant_republic: bool,
     /// Choose a government by its remaining civic cost per extra policy slot,
     /// reserving time to use the upgrade. See `government_ladder`.
     government_ladder_3: bool,
@@ -12696,6 +12701,10 @@ mod culture_defensive_research;
 /// Two Deity habits: chase eurekas with Builders and with the production
 /// queue. Two opt-in genes; see `advanced/deity_habits.rs`.
 mod deity_habits;
+/// `science-ladder-takes-the-merchant-republic`: a Science aim on Monarchy or
+/// Theocracy climbs to Exploration first. See
+/// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+mod science_ladder_takes_the_merchant_republic;
 
 /// Boost-aware research: research what is already boosted, wait out an
 /// eureka a short node would outrun, and buy the permission the other
