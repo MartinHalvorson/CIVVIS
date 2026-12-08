@@ -5607,6 +5607,7 @@ fn current() -> Params {
         difficulty: crate::game::default_difficulty(),
         speed: crate::game::default_speed(),
         teams: Vec::new(),
+        cheat_levels: Vec::new(),
         leader_pool: LeaderPool::Civ6,
         civs: Vec::new(),
         supervised: false,
@@ -5671,6 +5672,84 @@ fn new_game_takes_a_difficulty_and_a_leader_and_refuses_nonsense() {
     assert_eq!(majors.len(), 4);
     let unique: std::collections::BTreeSet<&str> = majors.iter().copied().collect();
     assert_eq!(unique.len(), 4, "two majors were seated as {majors:?}");
+}
+
+/// ⭐ A new game can deal any seat its own place on the scale of cheating
+/// (operator, 2026-12-08: "we should be able to add this capability to any of
+/// the ais"): `cheat_levels` in the request, in the command line's spelling,
+/// as a bare number or as a list. One level is every seat no person holds;
+/// nonsense deals nobody one; and the levels reach the game's seats, its
+/// state and a restored table alike.
+#[test]
+fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
+    let mut current = current();
+    current.num_players = 4;
+    let ask = |body: Value| new_game_params(&current, &body).cheat_levels;
+    // A played table: seat 0 is the person's, and one level skips it.
+    assert_eq!(
+        ask(json!({"cheat_levels": 5})),
+        [None, Some(5), Some(5), Some(5)]
+    );
+    assert_eq!(
+        ask(json!({"cheat_levels": "6"})),
+        [None, Some(6), Some(6), Some(6)]
+    );
+    assert_eq!(
+        ask(json!({"cheat_levels": 5, "spectate": true})),
+        [Some(5); 4]
+    );
+    // Seat by seat, `-` or null for the game's own rung.
+    assert_eq!(
+        ask(json!({"cheat_levels": "0,5,-,6"})),
+        [Some(0), Some(5), None, Some(6)]
+    );
+    assert_eq!(
+        ask(json!({"cheat_levels": [4, null, 6, "-"]})),
+        [Some(4), None, Some(6), None]
+    );
+    // Off the scale, the wrong count, or not a level at all: nobody is dealt one.
+    for nonsense in [
+        json!(7),
+        json!("5,5"),
+        json!("deity"),
+        json!([5]),
+        json!(true),
+        json!(-1),
+    ] {
+        assert!(
+            ask(json!({"cheat_levels": nonsense.clone()})).is_empty(),
+            "{nonsense}"
+        );
+    }
+    // Absent keeps the table's own; a new seat count starts from none.
+    let dealt = new_game_params(&current, &json!({"cheat_levels": "0,5,-,6"}));
+    assert_eq!(
+        new_game_params(&dealt, &json!({})).cheat_levels,
+        dealt.cheat_levels
+    );
+    assert!(new_game_params(&dealt, &json!({"num_players": 6}))
+        .cheat_levels
+        .is_empty());
+
+    let mut params = dealt;
+    params.difficulty = "prince".to_string();
+    let session = Session::new(params);
+    let game = &session.game;
+    assert_eq!(
+        game.seat_cheat_levels,
+        std::collections::BTreeMap::from([(0, 0), (1, 5), (3, 6)])
+    );
+    assert_eq!(game.handicap_yield_pct(1).production, 100.0);
+    assert_eq!(game.handicap_combat_strength(3), 6.0);
+    assert_eq!(
+        game.handicap_combat_strength(2),
+        0.0,
+        "an undealt seat plays Prince"
+    );
+    assert_eq!(
+        session.state()["seat_cheat_levels"],
+        json!({"0": 0, "1": 5, "3": 6})
+    );
 }
 
 /// A save name becomes a path, so it is checked rather than trusted.

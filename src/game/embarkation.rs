@@ -13,6 +13,11 @@ use super::*;
 impl Game {
     /// Flat Combat Strength this seat receives from the difficulty setting.
     pub fn handicap_combat_strength(&self, pid: usize) -> f64 {
+        if self.seat_cheat_level(pid).is_some() {
+            return self
+                .ai_handicap_spec(pid)
+                .map_or(0.0, |spec| spec.ai_combat_strength);
+        }
         if !self.takes_handicap(pid) {
             return 0.0;
         }
