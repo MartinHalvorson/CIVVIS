@@ -1028,25 +1028,22 @@ to 75, about 45 s a window:
 | per window | published | changed |
 |---|---|---|
 | time in the fitter | 9.3, 4.7, 8.4 s | 1.2, 3.9, 1.5 s |
-| passes started by the clock alone | 21, 25, 24 | 0, 0, 0 |
+| passes started by a tick of the clock | 21, 25, 24 | 0, 0, 0 |
+| of them full, and the longest | 4, 5, 5; 2.2, 1.1, 1.5 s | none |
 | passes started by the host readout | 5, 5, 3 | 0, 0, 0 |
-| full passes outside a turn's task | 10, 9, 9 | 1, 5, 4 |
-| their time | 4.2, 2.4, 6.5 s | 0.1, 3.6, 1.1 s |
+| settle passes, each in a frame of its own | 0, 0, 0 | 0, 2, 1 |
 | pauses between turns with a fitter pass in them | 12 or more each | 0, 1, 1 |
 
-A pause between turns is a frame gap over 100 ms with no turn drawn in it.
-The log kept 12 of them a window. An earlier run of the first two changes
-without the third gave 2.1, 1.9 and 2.7 s in the fitter, against 5.1, 4.9
-and 4.5 s published.
+A pause between turns is a frame gap over 100 ms with no turn drawn in
+it, and the log kept 12 of them a window. An earlier run of the first two
+changes without the third gave 2.1, 1.9 and 2.7 s in the fitter, against
+5.1, 4.9 and 4.5 s published.
 
 The laptop was paging, so the times vary from window to window, and
 turns came at different rates. The counts of passes do not depend on
-either. What is left of the full passes between turns comes in two kinds:
-- the strategy and research lines, which are written in a task of their
-  own just after a turn;
-- the settle pass, when turns come more than four seconds apart. The
-  changed window with a 3.6 s total was the slowest of the six, at a turn
-  every 11 s, and one settle pass in it took 1.9 s.
+either. What is left between turns is the settle pass, when turns come
+more than four seconds apart. The two changed windows that had one ran a
+turn every 7 and 8 s, and the longest settle pass took 1.9 s.
 
 Tried and not kept: passing over the clock alone, with the one-second
 settle. In three 44 s windows its fitter took 2.8 to 4.0 s, against 5.0 to
