@@ -346,6 +346,10 @@ class TheLiveScreens(unittest.TestCase):
         self.assertIn("(xs.length + 2)", script)
         # Invaded before turn 50 is the early gap chart's own reading.
         self.assertIn("r[INVADED] > 0 && r[INVADED] < 50", script)
+        # The verdict reads the lane-by-lane intervals and the stop rule.
+        self.assertIn("const WORTH = 8;", script)
+        self.assertIn('if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";', script)
+        self.assertIn('name.append(el("span", "civ-verdict", verdict(g)));', script)
         self.assertIn('pick.diplo !== "any"', script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("screens();", render)
