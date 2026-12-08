@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -344,6 +344,33 @@ class TheArmy(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("army();", render)
         self.assertIn('id="civ-army-figures"', group("civs"))
+
+
+class TheVolume(unittest.TestCase):
+    """Where the games go, week by week (2026-12-08): each week's games at the
+    level by the victory the seat aimed for, a panel a seat on one scale, off
+    Civ Analytics' rows, so each publish fills it."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        for field in ["victory", "won", "level", "diplo", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_a_seat_a_panel_on_one_scale_and_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const volume = () =>"):PAGE.index("// ---- How the games end")]
+        self.assertIn("GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0)", script)
+        # Games a day over the week's days on record, so the newest week,
+        # still being played, reads like the others.
+        self.assertIn("const days = Math.min(monday + 6, first + newest) - Math.max(monday, first) + 1;", script)
+        self.assertIn("week[name] = [mine.length / days, rs.length];", script)
+        # Only the seats dealt a game in the last two weeks get a panel.
+        self.assertIn("r[VICTORY] === lane && r[DAY] > newest - 14", script)
+        # One top for every panel, so the seats compare.
+        self.assertIn("const top = ceiling(Math.max(0, ...weeks.flatMap(", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("volume();", render)
+        self.assertIn('id="civ-volume-figures"', group("civs"))
 
 
 class TheEndings(unittest.TestCase):
