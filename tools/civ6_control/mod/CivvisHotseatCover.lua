@@ -1164,6 +1164,11 @@ end
 --    window (CivvisControlAutoClose.lua, `CivvisCoverQueue.stage`), and while
 --    one of the screens that is no popup is up (the leader screens) the cover
 --    is simply opaque again.
+--  * WHAT IS THE PERSON'S IS (since 2026-12-08, `GLASS_VIEW`). Their own city
+--    banners, unit flags, resource icons and map pins stay, drawn for their
+--    seat by the shipped contexts behind CivvisHotseatView.lua, and so does
+--    their minimap (the HUD's other panels hidden one by one). A layer whose
+--    context does not say so stays hidden as above.
 -- Without the key none of this runs and the cover is exactly as it was.
 CivvisHotseatCover.glass = nil;  -- while see-through: the person's view and hands (glassUp)
 -- Kept hidden while see-through. Containers and contexts by the paths the

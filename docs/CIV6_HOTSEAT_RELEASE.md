@@ -300,12 +300,13 @@ player wants.
   fog, while CIVVIS and any Civ VI AI seats play: the wheel zooms it, a left
   drag or the arrow keys move it (and the screen edges, where you have edge
   panning on), and nothing can be clicked. A bar along the top says whose
-  turn it is and about how long is left. Until your turn begins the game's
-  panels, the city banners, the unit flags, the resource icons and the map
-  pins are hidden (they would be the CIVVIS seat's), so what you see is the
-  land, the cities and the units themselves, as your own civilization sees
-  them: nothing another seat has explored, and no move of theirs outside
-  what you can see. (A unit the game starts to draw where you see nothing,
+  turn it is and about how long is left. Your own city banners, unit flags,
+  resource icons, map pins and minimap stay on screen, drawn for your own
+  civilization (since 2026-12-08; before that they were hidden for the whole
+  wait and you saw only the land, the cities and the units). The game's other
+  panels are hidden until your turn begins (they would be the CIVVIS
+  seat's). What you see is your own civilization's view: nothing another
+  seat has explored, and no move of theirs outside what you can see. (A unit the game starts to draw where you see nothing,
   such as one a CIVVIS city has just built or a barbarian attacking it
   while the round turns over, is taken off your screen again within a
   moment; before 2026-12-05 it stood there until a later turn.) As your turn ends the view
