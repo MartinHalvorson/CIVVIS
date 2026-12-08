@@ -859,6 +859,7 @@ every map-area change and canvas resize of a first visit:
 |---|---|---|---|
 | live `/test/` | 229 → 230 px | 1259×598 → 1259×596 | 737 ms |
 | through the relay | 228 → 229 px | 1260×544 → 1260×543 | 46 ms |
+| through the relay, this change | 228 px, held | 1260×544, kept | no resize |
 
 Two boot profiles show the same call from the same refit (`drawPlayerHud` →
 `refitMapAreaToChrome` → `syncMapViewport`), at 1.6 s and 5.1 s.
