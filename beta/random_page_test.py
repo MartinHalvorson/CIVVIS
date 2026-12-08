@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -292,6 +292,31 @@ class TheSpaceRace(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("space();", render)
         self.assertIn('id="civ-space-figures"', group("civs"))
+
+
+class TheScienceMakeup(unittest.TestCase):
+    """What our science is made of, week by week (2026-12-08): the Science
+    games' turn-100 mark off Civ Analytics' rows, so each publish fills it.
+    Every field it reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- What our science is made of"):PAGE.index("const makeup = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["cities100", "campuses100", "population100"])
+        for field in read + ["science_ours100", "level", "diplo", "day", "victory"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_only_science_games_and_is_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const makeup = () =>"):PAGE.index("// ---- Live screens, gene by gene")]
+        self.assertIn("r[VICTORY] === SPACE_LANE", script)
+        # Citizens per city divide by cities the row holds.
+        self.assertIn("r[POPULATION100] / r[CITIES100]", script)
+        self.assertIn("held = rs.filter((r) => r[CITIES100] > 0)", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("makeup();", render)
+        self.assertIn('id="civ-makeup-figures"', group("civs"))
 
 
 class TheLiveScreens(unittest.TestCase):
