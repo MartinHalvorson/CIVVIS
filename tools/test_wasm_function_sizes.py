@@ -63,7 +63,7 @@ class FunctionSizesTest(unittest.TestCase):
             names.write_text("0:f\n1:small\n2:_ZN6civvis3big17h0123456789abcdefE\n", encoding="utf-8")
             err = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                self.assertEqual(sizes.main([str(path), "--map", str(names), "--max-kb", "64"]), 1)
+                self.assertEqual(sizes.main([str(path), "--map", str(names), "--max-kb", "64"]), 3)
                 self.assertEqual(sizes.main([str(path), "--map", str(names), "--max-kb", "80"]), 0)
             self.assertIn("civvis::big", err.getvalue())
 

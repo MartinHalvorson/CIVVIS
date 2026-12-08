@@ -12,8 +12,8 @@ world is starting to play.
     python3 tools/wasm_function_sizes.py civvis.wasm --map functions.map --max-kb 160
 
 `--map` is Binaryen's `--symbolmap` output (`index:name`, as
-`beta/publish.sh --symbols-out` keeps it), for names. `--max-kb` exits 1 when
-any body is larger, naming it: `beta/publish.sh` runs that over every engine it
+`beta/publish.sh --symbols-out` keeps it), for names. `--max-kb` exits 3 when
+any body is larger, naming it (1 and 2 stay Python's and argparse's own): `beta/publish.sh` runs that over every engine it
 builds. `--json` prints the summary as one JSON object.
 """
 from __future__ import annotations
@@ -177,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("module", type=Path)
     parser.add_argument("--map", type=Path, default=None, help="Binaryen --symbolmap output, for names")
     parser.add_argument("--top", type=int, default=12)
-    parser.add_argument("--max-kb", type=float, default=None, help="exit 1 when a body is larger")
+    parser.add_argument("--max-kb", type=float, default=None, help="exit 3 when a body is larger")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     names = read_map(args.map) if args.map else {}
@@ -197,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
             for row in over:
                 print(f"too large: #{row['index']} {row['name'][:160]} is {row['bytes'] / 1024:.1f} KB "
                       f"(the most is {args.max_kb:g} KB)", file=sys.stderr)
-            return 1
+            return 3
     return 0
 
 

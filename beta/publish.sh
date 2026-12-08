@@ -207,8 +207,18 @@ size_args=(--top 5 --max-kb "${CIVVIS_WASM_FUNCTION_MAX_KB:-160}")
 if [ -n "$symbols_out" ] && [ -f "$symbols_out/functions.map" ]; then
   size_args+=(--map "$symbols_out/functions.map")
 fi
-python3 "$repo_root/tools/wasm_function_sizes.py" "$out/civvis.wasm" "${size_args[@]}" \
-  || echo "::warning::the engine has a function over ${CIVVIS_WASM_FUNCTION_MAX_KB:-160} KB: a slow computer's browser holds hundreds of MB to optimise it (docs/VIEWER_SMOOTHNESS.md, \"The engine's biggest function\")"
+# It exits 3 for a function over the limit; anything else it says is about
+# the report itself and is no verdict on the engine.
+size_tool="$repo_root/tools/wasm_function_sizes.py"
+if [ -f "$size_tool" ]; then
+  size_status=0
+  python3 "$size_tool" "$out/civvis.wasm" "${size_args[@]}" || size_status=$?
+  if [ "$size_status" = 3 ]; then
+    echo "::warning::the engine has a function over ${CIVVIS_WASM_FUNCTION_MAX_KB:-160} KB: a slow computer's browser holds hundreds of MB to optimise it (docs/VIEWER_SMOOTHNESS.md, \"The engine's biggest function\")"
+  elif [ "$size_status" != 0 ]; then
+    echo "(the size report could not read the engine: exit $size_status)"
+  fi
+fi
 
 echo "==> assembling the pages"
 # The viewer's two scripts of its own are the lane's like the rest of it: the
