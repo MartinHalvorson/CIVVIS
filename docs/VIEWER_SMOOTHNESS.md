@@ -707,3 +707,29 @@ for the graphics thread: 331 to 947 ms on the resize that follows the HUD's
 first change of the map area, in a turn's render after the first. In 30 s of
 play (turns 5 to 46) there was none. Making the map area settle before the
 globe is first drawn would take those away.
+
+## A turn's globe was painted, wiped and painted again (2026-12-08)
+
+Same 4 GB laptop and relay. A script added before the page's own wrapped
+`draw()` and `render()`, and logged every globe paint with the render it
+belonged to. `render` painted the map first and the panels after it, and
+the standings fit the map area to the rows they hold. When that refit
+moved the map area, it wiped the canvas, and `refreshMapArea` painted the
+globe and the chart again. That happens on every first visit, and on every
+turn on which a civilization is met or falls. A camera reframed for the
+standings' new edge painted once more on its own.
+
+The deck and the standings are now laid before the map is painted, while
+`render` still owes the paint. Neither a refit nor a reframe paints on
+that way through: the canvas is sized and the camera placed first, then
+the globe is painted once. It is still one task, so the map, chart,
+panels and controls still show the same state in the same frame.
+
+| one boot each, globe paints in a render | published | changed |
+|---|---|---|
+| first render | 4 (894, 93, 17, 13 ms) | 1 (1,025 ms) |
+| second render | 3 (149, 138, 11 ms) | 1 (87 ms) |
+| third render | 1 (112 ms) | 1 (254 ms) |
+
+The claim is the count. The laptop was paging, so one paint's length
+follows the laptop more than the code.
