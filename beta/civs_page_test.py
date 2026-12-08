@@ -246,6 +246,42 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(re.findall(r'(?:href|src)="(/[^"]*)"', PAGE), [])
 
 
+class APageGetsTheFieldsItReads(unittest.TestCase):
+    """Each page embeds only the row fields its script names (2026-12-08:
+    both pages carried every field, and the test lane went over its bundle
+    budget)."""
+
+    DATA = {"games": {"fields": ["level", "won", "flight", "religion"], "first": "2026-11-20",
+                      "rows": [[8, 1, 3, 22], [6, 0, -1, 0]], "names": ["Tithe"]},
+            "civs": {"games": 2}}
+
+    def test_a_field_the_page_never_names_is_left_out_in_order(self):
+        page = 'const [LEVEL, WON] = ["level", "won"].map(F); const R = F("religion");'
+        out = civs_page.for_page(self.DATA, page)
+        self.assertEqual(out["games"]["fields"], ["level", "won", "religion"])
+        self.assertEqual(out["games"]["rows"], [[8, 1, 22], [6, 0, 0]])
+        # Everything else in the record rides as it was.
+        self.assertEqual(out["games"]["names"], ["Tithe"])
+        self.assertEqual(out["civs"], {"games": 2})
+        # The record handed in is not changed.
+        self.assertEqual(self.DATA["games"]["fields"], ["level", "won", "flight", "religion"])
+
+    def test_a_page_naming_every_field_or_a_record_without_rows_is_untouched(self):
+        page = '"level" "won" "flight" "religion"'
+        self.assertIs(civs_page.for_page(self.DATA, page), self.DATA)
+        self.assertIsNone(civs_page.for_page(None, page))
+        self.assertEqual(civs_page.for_page({"civs": {}}, page), {"civs": {}})
+
+    def test_each_real_page_names_every_field_it_looks_up(self):
+        # A page looks fields up only through `F`, by a name in quotes; a
+        # field named any other way would be cut from its rows.
+        for name in ("civs.html", "random.html"):
+            page = (BETA / name).read_text(encoding="utf-8")
+            self.assertIn("GAMES.fields.indexOf(name)", page)
+            self.assertNotRegex(page, r"\bF\((?!\")[^)]")
+            self.assertNotIn("fields[", page)
+
+
 class TheRecord(unittest.TestCase):
     def test_the_record_is_the_tree_the_games_the_self_play_and_the_civs(self):
         tree = {"level": 8, "games": 2, "tree": [[0, 2, 1]], "items": ["Scout"]}

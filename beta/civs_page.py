@@ -1382,6 +1382,29 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     return out
 
 
+def for_page(data: dict | None, page: str) -> dict | None:
+    """The record with each game row cut to the fields `page` names.
+
+    ⭐ WHY (2026-12-08). Civ Analytics and the Unreviewed Gen AI Charts both
+    embed the game rows, one per game since 2026-08-25 (5,511 on the test
+    lane), and each new field cost both pages a copy: the four space-race
+    fields of #6860 took the test lane's bundle to 26,312,572 bytes, over its
+    26,214,400 budget, and stopped its publish. A page looks a field up by its
+    name in quotes (`F("level")`, `["faith50", "faith100"].map(F)`), so a
+    field it never names is one it cannot read: Civ Analytics names 13 of 44,
+    the charts page 39. `fields` names what is kept, in order, so `F` still
+    finds every field the page reads.
+    """
+    games = (data or {}).get("games")
+    if not isinstance(games, dict) or not games.get("rows"):
+        return data
+    keep = [i for i, field in enumerate(games["fields"]) if f'"{field}"' in page]
+    if len(keep) == len(games["fields"]):
+        return data
+    return {**data, "games": {**games, "fields": [games["fields"][i] for i in keep],
+                              "rows": [[row[i] for i in keep] for row in games["rows"]]}}
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -1447,7 +1470,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
-    data = record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text)
+    data = for_page(record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
