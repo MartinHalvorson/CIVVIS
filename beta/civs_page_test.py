@@ -289,6 +289,18 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(held["g"]["religion"], {"turn": 30, "founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"})
         self.assertEqual(held["h"], {"cities": [1], "pantheon": None, "religion": None})
 
+    def test_a_game_ends_in_the_victory_of_the_run_that_counts(self):
+        """The best outcome any run reached, as `build_games` counts it: a
+        defeat outranks a rival's victory, and an unfinished run none."""
+        ended = civs_page.endings([
+            run("w", "unfinished"), run("w-cont1", "win", victory="VICTORY_TECHNOLOGY"),
+            run("r", "rival_victory", victory="VICTORY_CULTURE"),
+            run("d", "rival_victory", victory="VICTORY_RELIGIOUS"), run("d-cont1", "defeat"),
+            run("s", "unfinished"),
+            run("x", "rival_victory", victory="VICTORY_NOT_A_KIND")])
+        self.assertEqual(ended, {"w": 1, "r": 2, "d": 0, "s": 0, "x": 0})
+        self.assertEqual(len(civs_page.ENDINGS), len(civs_page.TARGET_NAMES))
+
     def test_a_row_per_game_with_its_level_switch_result_day_cities_and_faith(self):
         games = [("a", ["a"], True, "2026-11-20", 8), ("b", ["b"], False, "2026-11-22", 8),
                  ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6)]
@@ -306,8 +318,12 @@ class TheRecord(unittest.TestCase):
                           "screen": "free-shot-is-taken", "arm": 1},
                     "b": {"screen": "", "arm": -1}}), \
                 mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}):
-            out = civs_page.game_rows(BETA.parent, [{}], held, {"a": 41})
-        self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
+            # "a" was won with a Diplomatic victory; "b"'s continuation ended in
+            # a rival's Science victory; "c" names no victory.
+            out = civs_page.game_rows(BETA.parent, [
+                run("a", "win", victory="VICTORY_DIPLOMATIC"), run("b", "unfinished"),
+                run("b-cont1", "rival_victory", victory="VICTORY_TECHNOLOGY"), run("c", "defeat")], held, {"a": 41})
+        self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", "ended",
                                          "cities50", "rival_cities50", "science100", "victory", "capped100", "short100",
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
@@ -324,9 +340,9 @@ class TheRecord(unittest.TestCase):
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
         unread = [-1] * 22
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, *unread, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, *unread, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, *unread, 0, -1]])
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 3, 6, 5, 81, 1, *unread, 1, 1],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, 0, -1],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 0, -1]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 

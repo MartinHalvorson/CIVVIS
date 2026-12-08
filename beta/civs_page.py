@@ -263,6 +263,33 @@ def written_marks(data: dict) -> str:
 TARGETS = research_page.VICTORIES
 TARGET_NAMES = ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]
 
+#: The victories a game can end in, ours or a rival's (a ledger row's
+#: `victory`), in `TARGET_NAMES`' order.
+ENDINGS = ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS",
+           "VICTORY_CONQUEST", "VICTORY_SCORE"]
+
+
+def endings(rows: list[dict]) -> dict[str, int]:
+    """The victory each game ended in, a place in `ENDINGS` counted from 1,
+    0 when its ending run names none (an elimination, a game conceded or
+    stopped). The ending run is the one `research_page.build_games` counts:
+    the best outcome any of the game's runs reached, the first such run.
+
+    ⭐ How the seats win (2026-12-08). Of the Science seat's 86 Deity wins
+    from 2026-11-16 to 12-08 in six-player games, 71 were Diplomatic
+    victories and 15 Science victories, while a rival's Science victory
+    ended half its games (277 of 527). With the Diplomatic victory on it won
+    26% then 47% (2026-11-30 on); with it off, 2% then 9%."""
+    best: dict[str, dict] = {}
+    for row in rows:
+        key = row.get("game") or row.get("tag")
+        if not key or row.get("outcome") not in ranks.OUTCOMES:
+            continue
+        if key not in best or ranks.OUTCOMES.index(row["outcome"]) < ranks.OUTCOMES.index(best[key]["outcome"]):
+            best[key] = row
+    return {key: ENDINGS.index(row["victory"]) + 1 if row.get("victory") in ENDINGS else 0
+            for key, row in best.items()}
+
 
 def _count(value) -> int:
     """A count off a board, or -1 when the board does not hold one."""
@@ -1039,6 +1066,7 @@ def game_rows(
     invaded = invaded or {}
     invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
     marks = progress(source, games)
+    ended = endings(rows)
     switched = research_page.switches(source, sorted({tag for game in games for tag in game[1]}))
     names: list[str] = []
     screens: list[str] = []
@@ -1086,6 +1114,7 @@ def game_rows(
             place(religion.get("founder")),
             place(religion.get("follower")),
             invaded.get(key, -1),
+            ended.get(key, 0),
             *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
               for field, unread in PROGRESS),
         ]))
@@ -1122,7 +1151,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("army50", -1), ("army100", -1),
             ("screen", 0), ("arm", -1)]
-FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
+FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", "ended",
+          *(field for field, _ in PROGRESS)]
 
 
 # --- The self-play seats ------------------------------------------------------
