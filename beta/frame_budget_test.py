@@ -948,5 +948,26 @@ class ChartClock(unittest.TestCase):
         self.assertLess(painted, clock)
 
 
+class StandingsMapHeight(unittest.TestCase):
+    """Before its patch the standings read the map area's height once.
+
+    A second read after `playerHudRowPitch` restyled the page laid the whole
+    page out again (2026-12-08); the patch's own read pays that layout. The
+    panels in the map area are absolutely positioned, so nothing between the
+    reads can resize it. Later calls of `pickPlayerHudHeight` read afresh."""
+
+    def test_one_read_before_the_patch(self):
+        hud = function("app.js", "drawPlayerHud")
+        before = hud[:hud.index("patchHudMarkup(hud, html);")]
+        self.assertEqual(before.count("mapArea.clientHeight"), 2)
+        self.assertIn("const mapHeight = mapArea.clientHeight;", before)
+        self.assertIn("const pickPlayerHudHeight = (height = mapArea.clientHeight) =>", before)
+        self.assertIn("playerHudSeatHeight(majors.length, mapHeight)", before)
+        self.assertIn("(mapHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight)", before)
+        self.assertIn("if (!HUD_LAYOUT.players) {\n    pickPlayerHudHeight(mapHeight);", before)
+        after = hud[hud.index("patchHudMarkup(hud, html);"):]
+        self.assertIn("if (!HUD_LAYOUT.players) pickPlayerHudHeight();", after)
+
+
 if __name__ == "__main__":
     unittest.main()
