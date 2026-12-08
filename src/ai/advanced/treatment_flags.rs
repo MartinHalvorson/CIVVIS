@@ -676,6 +676,9 @@ impl AdvancedAi {
         /// Opt-in gene `overdue-settler-founds-what-it-reaches`; see
         /// `advanced/settler_walk_deadline.rs`.
         overdue_settler_founds_what_it_reaches => enable_overdue_settler_founds_what_it_reaches, disable_overdue_settler_founds_what_it_reaches;
+        /// Opt-in gene `overdue-clock-counts-the-held-turns`; see
+        /// `advanced/settler_walk_deadline.rs`.
+        overdue_clock_counts_the_held_turns => enable_overdue_clock_counts_the_held_turns, disable_overdue_clock_counts_the_held_turns;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.

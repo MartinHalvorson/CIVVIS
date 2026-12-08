@@ -273,8 +273,11 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertIn("starts by itself", labels["quick"])
         for word in ("map", "leader", "Civ VI"):
             self.assertIn(word, labels["mine"], "the other line reads as the way to choose")
-        for word in ("6 players", "Small", "Pangaea", "Online", "random leader"):
+        for word in ("single-player game", "random leader", "bonuses Civ VI gives its own AI"):
             self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
+        # The table's words are the harness's, which the window spells out so
+        # it can start without importing the harness.
+        self.assertIn(hotseat.QUICK_TABLE_WORDS, window.QUICK_NOTE)
         with tempfile.TemporaryDirectory() as temporary:
             saved = Path(temporary) / "options.json"
             window.Options(setup="mine").save(saved)
