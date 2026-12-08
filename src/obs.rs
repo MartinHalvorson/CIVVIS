@@ -607,6 +607,9 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         // panel could not tell a reloaded page which difficulty the game on
         // screen was started at, and offered to restart it at the stock one.
         "difficulty": g.difficulty,
+        // The seats dealt their own place on the scale of cheating (0 to 6,
+        // `Game::seat_cheat_levels`), by seat. Empty on an ordinary table.
+        "seat_cheat_levels": g.seat_cheat_levels,
         "world_era": g.world_era,
         // The bomb is invented once, for the whole world. This says only that
         // somebody has finished the research that unlocks nuclear devices —

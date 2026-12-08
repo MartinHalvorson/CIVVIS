@@ -54,9 +54,13 @@ impl Game {
         Ok(())
     }
 
-    /// Below Prince a human is paid more for clearing a Barbarian camp.
+    /// Below Prince a human is paid more for clearing a Barbarian camp. A
+    /// seat dealt its own cheat level is on the AI's side of the bargain.
     pub(super) fn human_camp_gold(&self, pid: usize) -> f64 {
-        if self.is_human_seat(pid) && self.takes_handicap(pid) {
+        if self.is_human_seat(pid)
+            && self.takes_handicap(pid)
+            && self.seat_cheat_level(pid).is_none()
+        {
             self.difficulty_spec().human_camp_gold
         } else {
             0.0

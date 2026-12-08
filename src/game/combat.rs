@@ -687,6 +687,11 @@ impl Game {
 
     /// Percentage added to this seat's experience awards.
     pub fn handicap_xp_pct(&self, pid: usize) -> f64 {
+        if self.seat_cheat_level(pid).is_some() {
+            return self
+                .ai_handicap_spec(pid)
+                .map_or(0.0, |spec| spec.ai_xp_pct);
+        }
         if !self.takes_handicap(pid) {
             return 0.0;
         }

@@ -1499,7 +1499,7 @@ end
 -- not say it twice. Called first in `announce`: an entry made during any
 -- seat's turn is in the record before seat 0's next `hotseat_turn`, which is
 -- where the harness checks that every bonus seat reported (Monitor.note_turn).
-CivvisHotseatScreen.HANDICAP_NUMBERS = { "level", "attachments", "added", "pending", "saved", "requested" };
+CivvisHotseatScreen.HANDICAP_NUMBERS = { "level", "attachments", "added", "pending", "saved", "requested", "base" };
 function CivvisHotseatScreen.relayHandicap()
 	local shared = ExposedMembers and ExposedMembers.CivvisHandicapReports;
 	if type(shared) ~= "table" then return 0; end

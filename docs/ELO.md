@@ -404,7 +404,11 @@ game helps a player. Civilization VI hands its own AI its bonuses by level,
 in steps over Prince, where it hands it none (`data/difficulties.json`: at
 each step more yield, experience and free units, and from Emperor Combat
 Strength), and the scale is the count of those steps, which
-`beta/elo_table_test.py` holds to that file. An agent is rated unhandicapped
+`beta/elo_table_test.py` holds to that file. Since 2026-12-08 the scale runs
+two steps past Deity (operator: "add a lv 5 and lv 6 on the cheat scale (so
+what a lv 9 ai and a lv 10 ai would cheat at)"): Lv 9 at 5 and Lv 10 at 6
+each keep a row above Mods, unrated until games are played against them
+([CHEAT_SCALE.md](CHEAT_SCALE.md)). An agent is rated unhandicapped
 and a person plays as people do, so both stand at 0; that is what makes the
 column worth reading beside the Elo, a Deity AI at 4 against an agent at 0.
 There a level rated keeps its row whether or not the window holds a game of

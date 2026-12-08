@@ -817,14 +817,21 @@ def _write_mod(target: Path, config: dict) -> None:
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
-    handicap = bool(config.get("Hotseat") and config.get("HotseatAgentCheatLevels"))
+    handicap = bool(config.get("Hotseat") and (config.get("HotseatAgentCheatLevels")
+                                               or config.get("HotseatFiraxisCheatLevels")))
     for src in sorted(MOD_SOURCE.iterdir()):
         if src.stem == HOTSEAT_HANDICAP:
             if handicap:
                 if src.suffix == ".lua":
+                    # `--firaxis-cheat-level`: the rows Civ VI's own AI plays, and
+                    # the level their Difficulty already gives them.
+                    raised = {key: config[key] for key in ("HotseatFiraxisCheatLevels",
+                                                           "HotseatFiraxisBaseLevel")
+                              if config.get("HotseatFiraxisCheatLevels") and key in config}
                     _write_script(target / src.name, prelude({
-                        "HotseatAgentCheatLevels": config["HotseatAgentCheatLevels"],
+                        "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                        **raised,
                     }) + installed_lua(src.read_text()))
                 else:
                     shutil.copy2(src, target / src.name)
