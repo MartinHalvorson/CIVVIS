@@ -308,7 +308,7 @@ class TheRecord(unittest.TestCase):
                  ("e", ["e"], True, "2026-11-19", 8)]
         held = {
             "a": {"cities": [1, 12, 25], "pantheon": "BELIEF_DIVINE_SPARK",
-                  "religion": {"founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"}},
+                  "religion": {"turn": 22, "founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"}},
             "b": {"cities": [1, 30], "pantheon": "BELIEF_DIVINE_SPARK", "religion": None},
             "c": {"cities": [1], "pantheon": None, "religion": None},
             "e": {"cities": [1, 9, 14], "pantheon": None, "religion": None},
@@ -327,7 +327,7 @@ class TheRecord(unittest.TestCase):
             out = civs_page.game_rows(BETA.parent, [
                 run("a", "win", victory="VICTORY_DIPLOMATIC"), run("b", "unfinished"),
                 run("b-cont1", "rival_victory", victory="VICTORY_TECHNOLOGY"), run("c", "defeat")], held, {"a": 41})
-        self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", "ended",
+        self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
                                          "cities50", "rival_cities50", "science100", "victory", "capped100", "short100",
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
@@ -344,9 +344,10 @@ class TheRecord(unittest.TestCase):
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
         unread = [-1] * 22
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 3, 6, 5, 81, 1, *unread, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 0, -1]])
+        # "a" founded its religion on turn 22; "b" and "c" none.
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, 1, 1],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, 0, -1],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 0, -1]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 

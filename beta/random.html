@@ -1138,12 +1138,13 @@
         </section>
         <section class="res-section" id="civ-faith" aria-labelledby="civ-faith-title">
           <h3 class="rank-title" id="civ-faith-title">The religious race, week by week</h3>
-          <p class="rank-sub" id="civ-faith-sub">Games aiming at a Religious victory, by the week each began: our Faith a turn, the cities following our religion, how far our losses got, and the Mahabodhi Temple.</p>
+          <p class="rank-sub" id="civ-faith-sub">Games aiming at a Religious victory, by the week each began: our religion by turn 35 and its worth, our Faith a turn, cities following it, how far our losses got, and the Mahabodhi Temple.</p>
           <div class="civ-gap-grid" id="civ-faith-grid"></div>
           <p class="civ-none" id="civ-faith-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
+              A religion of ours by turn 35 is the share of the week&#8217;s games that founded one by then, off each game&#8217;s log, so it has history; the bars put every game of the pick, all weeks together, by the turn our religion was founded. On the Deity Religious seat&#8217;s games from November 16 to December 8, one founded by turn 25 won 25% of them, on turns 26 to 30 22% and on 31 to 35 24%; the 45 that founded later or never won none. Its median turn rose from 24 in the week of November 16 to 31 from December 4.
               Faith a turn is ours on the first board of turn 50 and of turn 100, the median of the week&#8217;s games that reached that turn; recorded from December 7, 2026.
               Cities following are every civilization&#8217;s cities whose majority follows our religion on the first board of turn 100 and of turn 150, the median of the week&#8217;s games that reached that turn; a game with no religion yet counts none.
               The way to a Religious victory is, on the last board of a game we lost, each major civilization&#8217;s share of the cities our religion still needed there, ourselves included, averaged: 100% is the victory.
@@ -2307,6 +2308,11 @@
     const [FAITH50, FAITH100, FOLLOW100, FOLLOW150, REL_PROGRESS, MAHA_OFFERED, MAHA_BUILT] =
       ["faith50", "faith100", "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"].map(F);
     const RELIGIOUS = 4;
+    // ⭐ When our religion was founded (2026-12-08), off every game's log: a
+    // Religious seat that founds after turn 35, or never, has not won.
+    const RELIGION_TURN = F("religion");
+    const FOUNDED_BY = 35;
+    const FOUNDING_BANDS = [["By 25", 1, 26], ["26–30", 26, 31], ["31–35", 31, 36], ["36 or later", 36, Infinity], ["None", 0, 1]];
     const faith = () => {
       const grid = document.getElementById("civ-faith-grid");
       const none = document.getElementById("civ-faith-none");
@@ -2342,8 +2348,16 @@
           progress: middle(rs.filter((r) => !r[WON] && r[REL_PROGRESS] >= 0).map((r) => r[REL_PROGRESS])),
           offered: share(rs, MAHA_OFFERED),
           built: share(rs, MAHA_BUILT),
+          by35: RELIGION_TURN < 0 ? null
+            : [100 * rs.filter((r) => r[RELIGION_TURN] > 0 && r[RELIGION_TURN] <= FOUNDED_BY).length / rs.length, rs.length],
+          founded: middle(RELIGION_TURN < 0 ? [] : rs.map((r) => r[RELIGION_TURN]).filter((v) => v > 0)),
         };
-      }).filter((w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered);
+      }).filter((w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered || w.by35);
+      // Every week of the pick together, by the turn our religion was founded.
+      const founding = RELIGION_TURN < 0 ? [] : FOUNDING_BANDS.map(([label, lo, hi]) => {
+        const g = rows.filter((r) => r[RELIGION_TURN] >= lo && r[RELIGION_TURN] < hi);
+        return { label, share: g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null };
+      });
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -2360,6 +2374,10 @@
       const faithTop = ceiling(Math.max(top("faith50"), top("faith100")), 50, 200);
       const whole = (v) => Math.round(v) + "%";
       grid.replaceChildren(
+        ...(weeks.some((w) => w.by35) ? [panel("A religion of ours by turn " + FOUNDED_BY, weeks, [["Share of the games", CIVVIS_INK, "by35"]],
+          100, [0, 50, 100], whole, "%")] : []),
+        ...(founding.some((b) => b.share) ? [bars("Won, by the turn our religion was founded", "Share of the games won, every week", founding,
+          CIVVIS_INK, whole, (b) => b.label === "None" ? "no religion of ours" : "our religion founded " + (b.label.startsWith("By") ? "by turn 25" : "on turn " + b.label))] : []),
         // Drawn once a week holds the reading (recorded from December 7, 2026).
         ...(weeks.some((w) => w.faith50 || w.faith100) ? [panel("Our Faith a turn", weeks,
           [["Turn 50, the median", OFFER_INK, "faith50"], ["Turn 100, the median", BUILT_INK, "faith100"]],
@@ -2377,7 +2395,7 @@
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Faith at t50", "Faith at t100", "Following at t100", "Following at t150", "Losses: the way", "Mahabodhi ours to build", "Mahabodhi built"]) {
+      for (const h of ["Week of", "Games", "Won", "Religion by t35", "Founded, median turn", "Faith at t50", "Faith at t100", "Following at t100", "Following at t150", "Losses: the way", "Mahabodhi ours to build", "Mahabodhi built"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2389,7 +2407,7 @@
       const cities = (v) => String(Math.round(v));
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
-        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.faith50, cities), cell(w.faith100, cities), cell(w.follow100, cities), cell(w.follow150, cities),
+        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.by35, whole), cell(w.founded, (v) => String(Math.round(v))), cell(w.faith50, cities), cell(w.faith100, cities), cell(w.follow100, cities), cell(w.follow150, cities),
           cell(w.progress, whole), cell(w.offered, whole), cell(w.built, whole)]) {
           tr.append(el("td", "", text));
         }
