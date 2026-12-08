@@ -571,7 +571,7 @@
   .rnd-civs .civ-gap-table th:first-child, .rnd-civs .civ-gap-table td:first-child { text-align: left; }
   .rnd-civs .civ-gap-table th { color: var(--muted); font-weight: 600; }
   .rnd-civs .civ-gap-table td { color: var(--text); }
-  .rnd-civs .civ-gap-table .civ-verdict { display: block; color: var(--muted); font-size: 11.5px; }
+  .rnd-civs .civ-gap-table .civ-verdict { display: block; color: var(--muted); font-size: 11.5px; white-space: normal; }
   .rnd-civs .civ-gap-wide { overflow-x: auto; }
 
   /* From Win Analytics. */
@@ -2662,6 +2662,13 @@
     // Statue's ramp and on the dark one: a gene's control, then the gene.
     const [SCREEN, ARM, OURS] = ["screen", "arm", "science_ours100"].map(F);
     const SCREENS_DRAWN = 6;
+    // A gene named for a seat (`religion-seat-…`) acts only on that seat, so
+    // its verdict reads that seat's games alone: pooled with the seats it
+    // never touches, `religion-seat-takes-the-faith-beliefs` read "can
+    // stop" at Deity over 1,209 games, 225 of them Religious, where it read
+    // +0.5 (-10 to +11).
+    const SEAT_GENES = [["religion-seat-", "Religious"], ["science-seat-", "Science"], ["culture-seat-", "Culture"],
+      ["diplo-seat-", "Diplomatic"], ["score-seat-", "Score"]];
     const screens = () => {
       const grid = document.getElementById("civ-screens-grid");
       const none = document.getElementById("civ-screens-none");
@@ -2733,9 +2740,21 @@
       };
       const genes = [...byGene.entries()].map(([place, rs]) => {
         const arm = (on) => rs.filter((r) => r[ARM] === on);
+        const named = SEAT_GENES.find(([prefix]) => GAMES.screens[place - 1].startsWith(prefix));
+        const ownAt = named ? (GAMES.targets || []).indexOf(named[1]) + 1 : 0;
+        const own = ownAt > 0 ? rs.filter((r) => r[VICTORY] === ownAt) : null;
         const days = rs.map((r) => r[DAY]);
         const cities = (on) => averaged(arm(on).map((r) => r[CITIES]).filter((v) => v >= 0));
         const science = (on) => averaged(arm(on).map((r) => r[OURS]).filter((v) => v >= 0));
+        // The seats its games aimed for, the most first: a screen dealt
+        // almost all to one seat speaks for that seat. At Deity
+        // `near-rival-deterrence-opens-early`'s 120 games were 118
+        // Domination duels, and `free-shot-is-taken` read the same fall in
+        // early invasions there while its Science seats read a rise.
+        const aims = new Map();
+        for (const r of rs) aims.set(r[VICTORY], (aims.get(r[VICTORY]) || 0) + 1);
+        const seats = [...aims.entries()].sort((a, b) => b[1] - a[1])
+          .map(([v, n]) => ((GAMES.targets || [])[v - 1] ?? "No aim") + " " + fmt(n));
 
         return {
           name: GAMES.screens[place - 1],
@@ -2749,6 +2768,14 @@
           science: [science(0), science(1)],
           wonGap: laned(rs, (r) => 100 * r[WON], true),
           scienceGap: laned(rs, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
+          seats: "Seats: " + seats.slice(0, 2).join(", ") + (seats.length > 2 ? ", …" : ""),
+          // The same reading over the named seat's games alone.
+          seat: own && {
+            label: named[1],
+            won: [won(own.filter((r) => r[ARM] === 0)), won(own.filter((r) => r[ARM] === 1))],
+            wonGap: laned(own, (r) => 100 * r[WON], true),
+            invadedGap: laned(own, (r) => (r[INVADED] >= 0 ? 100 * early(r) : null), true),
+          },
         };
       }).sort((a, b) => b.last - a.last);
       if (!genes.length) {
@@ -2863,7 +2890,8 @@
         const tr = el("tr");
         // The verdict sits under the gene's name, so the table keeps its width.
         const name = el("td", "", g.name);
-        name.append(el("span", "civ-verdict", verdict(g)));
+        const said = g.seat ? "on " + g.seat.label + " seats, " + verdict(g.seat) : verdict(g);
+        name.append(el("span", "civ-verdict", said), el("span", "civ-verdict", g.seats));
         tr.append(name);
         for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
           both(g.won, (f) => share(f.value)), gap(g, g.wonGap), both(g.invaded, (f) => share(f.value)), gap(g, g.invadedGap),
