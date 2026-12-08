@@ -180,9 +180,15 @@ The question a player asks first, so the answer with its evidence:
    with a random leader for you (Gathering Storm rules), and each CIVVIS seat
    with the bonuses Civ VI gives its own AI at Deity: the table the
    single-player ladder plays (Lv 8, 6P Continents; `civ6_hotseat.QUICK_TABLE`
-   says where each value comes from). Until 2026-12-08 it was Civ VI's own
-   Hot Seat defaults instead: Small Pangaea, every row Prince, the CIVVIS
-   seats with no bonus, and whatever game modes were last set on the install.
+   says where each value comes from). The civs are placed as in a
+   single-player game too: Standard start positions, where Hot Seat's own
+   default is Balanced (the ladder never changes it; besides the map, the
+   speed and the difficulty it is the only setup default Hot Seat has of its
+   own). Until 2026-12-08 it was Civ VI's own
+   Hot Seat defaults instead: Small Pangaea, Balanced starts, every row
+   Prince, the CIVVIS seats with no bonus, and whatever game modes were last
+   set on the install. The started game's own record (`hotseat_lobby`) is
+   read back against the table, start position included.
    The game's log says what was set (`CIVVIS_FRONT_LOBBY table ...` and
    `difficulty ...` in Automation.log, the harness's own log what became of
    each seat's bonuses). Not yet seen in the real game; the steps are each a

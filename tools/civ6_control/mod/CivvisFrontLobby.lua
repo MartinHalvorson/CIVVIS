@@ -30,11 +30,11 @@
 -- THE TABLE (`Table`, quick game only): the game our single-player ladder
 -- plays, not Civ VI's own Hot Seat defaults (civ6_hotseat.py `QUICK_TABLE`
 -- says where each value comes from). On the setup page, each of `Map`,
--- `MapSize` and `GameSpeeds` is chosen the way the page's own pulldown
--- chooses it (`SetupParameters:SetParameterValue`, Base/Assets/UI/Scripts/
--- SetupParameters.lua:488, which writes the configuration and refreshes the
--- page), and with `ModesOff` every game mode is switched off (they persist
--- from whatever game was last set up on this install). `Difficulty` is a
+-- `MapSize`, `StartPosition` and `GameSpeeds` is chosen the way the page's
+-- own pulldown chooses it (`SetupParameters:SetParameterValue`, Base/Assets/
+-- UI/Scripts/SetupParameters.lua:488, which writes the configuration and
+-- refreshes the page), and with `ModesOff` every game mode is switched off
+-- (they persist from whatever game was last set up on this install). `Difficulty` is a
 -- per-player setting in a multiplayer game (SetupParameters.xml
 -- `PlayerDifficulty`, ConfigurationGroup Player, HANDICAP_TYPE_ID, hashed),
 -- so it is written to every row in the staging room, as that parameter's own
@@ -92,16 +92,22 @@
 	local tbl = (quick and type(cfg.Table) == "table") and cfg.Table or nil;
 	-- The setup page: one parameter set to `want` the way its pulldown sets it.
 	-- What happened, as "<id>=<word>": kept (it already was), set, or why not.
+	-- A domain's values come from a column with no declared type
+	-- (SetupParameters.sql, `DomainValues.Value`): the start position's 2 may
+	-- be read as the number or as the text "2".
+	local function same(a, b)
+		return a == b or (a ~= nil and b ~= nil and tostring(a) == tostring(b));
+	end
 	local function choose(parameters, pid, want)
 		local p = parameters.Parameters and parameters.Parameters[pid] or nil;
 		if p == nil then return pid .. "=absent"; end
 		local now = type(p.Value) == "table" and p.Value.Value or p.Value;
-		if now == want then return pid .. "=kept"; end
+		if same(now, want) then return pid .. "=kept"; end
 		for _, v in ipairs(p.Values or {}) do
-			if type(v) == "table" and v.Value == want then
+			if type(v) == "table" and same(v.Value, want) then
 				parameters:SetParameterValue(p, v);
 				local got = type(p.Value) == "table" and p.Value.Value or p.Value;
-				return pid .. (got == want and "=set" or ("=refused:" .. tostring(got)));
+				return pid .. (same(got, want) and "=set" or ("=refused:" .. tostring(got)));
 			end
 		end
 		return pid .. "=not-offered:" .. tostring(now);
@@ -156,8 +162,10 @@
 			end
 			local parameters = g_GameParameters;
 			local parts = {};
+			-- The start position after the map: Hot Seat offers it under its own
+			-- default (Balanced), single player under Standard.
 			for _, pair in ipairs({ { "Map", tbl.Map }, { "MapSize", tbl.MapSize },
-					{ "GameSpeeds", tbl.GameSpeed } }) do
+					{ "StartPosition", tbl.StartPosition }, { "GameSpeeds", tbl.GameSpeed } }) do
 				if pair[2] ~= nil then
 					local done, word = pcall(choose, parameters, pair[1], pair[2]);
 					parts[#parts + 1] = done and word or (pair[1] .. "=failed:" .. tostring(word));
