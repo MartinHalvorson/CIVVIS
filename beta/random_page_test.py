@@ -267,6 +267,30 @@ class TheReligiousRace(unittest.TestCase):
         self.assertIn("faith();", render)
         self.assertIn('id="civ-faith-figures"', group("civs"))
 
+class TheFounding(unittest.TestCase):
+    """When our religion was founded (2026-12-08): the religious race's
+    first panels, off the row's `religion` turn, which every game's log
+    holds, so it has history."""
+
+    def test_it_reads_the_founding_turn_the_rows_carry(self):
+        import civs_page
+
+        self.assertIn('const RELIGION_TURN = F("religion");', PAGE)
+        self.assertIn("religion", civs_page.FIELDS)
+        self.assertIn("const FOUNDED_BY = 35;", PAGE)
+
+    def test_the_share_and_the_bands_count_what_they_say(self):
+        script = PAGE[PAGE.index("const faith = () =>"):PAGE.index("// ---- The space race, week by week")]
+        # A religion by turn 35 counts every game of the week; 0 is none.
+        self.assertIn("rs.filter((r) => r[RELIGION_TURN] > 0 && r[RELIGION_TURN] <= FOUNDED_BY).length / rs.length", script)
+        # The bands cover every game once: none (0), then by turn.
+        bands = PAGE[PAGE.index("const FOUNDING_BANDS = "):PAGE.index("const faith = () =>")]
+        self.assertIn('["By 25", 1, 26], ["26–30", 26, 31], ["31–35", 31, 36], ["36 or later", 36, Infinity], ["None", 0, 1]', bands)
+        self.assertIn("rows.filter((r) => r[RELIGION_TURN] >= lo && r[RELIGION_TURN] < hi)", script)
+        for head in ("Religion by t35", "Founded, median turn"):
+            self.assertIn('"' + head + '"', script)
+
+
 class TheSpaceRace(unittest.TestCase):
     """The space race, week by week (2026-12-08): drawn off Civ Analytics'
     game rows, so each publish fills it, only for games aimed at a Science

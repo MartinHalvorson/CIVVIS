@@ -43,7 +43,10 @@ From the top:
   Diplomatic victory switch (`research_page.switches`), whether CIVVIS won,
   the day it began, the turns its second and third cities were founded, and
   its pantheon and its religion's two founding beliefs, as places in
-  `names`; then how the game stood at two marks and what it aimed for
+  `names`, and the turn it founded its religion (0 when no log of the game
+  saw one; 2026-12-08: on the Deity Religious seat from 2026-11-16, a
+  religion founded by turn 35 won about a quarter of its games, one founded
+  later or never none of 45); then how the game stood at two marks and what it aimed for
   (operator 2026-11-24: "reflect on the top most important decisions a civ
   player has to make throughout the game. rank them into a list
   chronologically. make a top chart or two that shows monitors the
@@ -289,6 +292,11 @@ def endings(rows: list[dict]) -> dict[str, int]:
             best[key] = row
     return {key: ENDINGS.index(row["victory"]) + 1 if row.get("victory") in ENDINGS else 0
             for key, row in best.items()}
+
+
+def _founded(turn) -> int:
+    """The turn a game's religion was founded, 0 when none was."""
+    return turn if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0 else 0
 
 
 def _count(value) -> int:
@@ -1156,6 +1164,7 @@ def game_rows(
             place(found.get("pantheon")),
             place(religion.get("founder")),
             place(religion.get("follower")),
+            _founded(religion.get("turn")),
             invaded.get(key, -1),
             ended.get(key, 0),
             *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
@@ -1195,7 +1204,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("army50", -1), ("army100", -1),
             ("screen", 0), ("arm", -1)]
-FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", "ended",
+FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]
 
 
