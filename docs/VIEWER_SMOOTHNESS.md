@@ -841,3 +841,36 @@ that round up, tracking that loosens as the type gets smaller, the
 ellipsis's fraction of a pixel). The standings' patch is the other large
 one: the column bars' read after it pays for the patch's layout, about
 100 ms a state while the laptop pages.
+
+## A pixel of standings held up the first world (2026-12-08)
+
+On the 4 GB laptop the boot's longest task was the second paint of the first
+world, and most of it was spent in one assignment: `syncPlanetGpuCanvas`
+setting the GPU globe's canvas to a new height (7.5 s of a 33 s boot profile
+taken while the laptop paged, 1.6 s of another). A WebGL canvas that changes
+size makes the page wait until the graphics process has caught up, and at that
+moment it is still drawing the first world: the six cube faces and their
+upload.
+
+The size changed by one pixel. A script added before the page's own logged
+every map-area change and canvas resize of a first visit:
+
+| boot | standings' bottom edge, 1st paint to 2nd | GPU canvas | the resize took |
+|---|---|---|---|
+| live `/test/` | 229 → 230 px | 1259×598 → 1259×596 | 737 ms |
+| through the relay | 228 → 229 px | 1260×544 → 1260×543 | 46 ms |
+| through the relay, this change | 228 px, held | 1260×544, kept | no resize |
+
+Two boot profiles show the same call from the same refit (`drawPlayerHud` →
+`refitMapAreaToChrome` → `syncMapViewport`), at 1.6 s and 5.1 s.
+
+The turn plate refits a pixel taller on the second paint, and the fitted map
+area follows the standings down at once (#6124 holds it only against their
+moving back up). Now the standings may grow over the map's top edge by up to
+`MAP_AREA_TOP_OVERLAP` (4) px before the map area is refitted
+(`app_setup.js`, "A fitted map does not follow every pixel the standings
+move"). The standings stand over the map (z-index 7 against 1), and the camera
+frames the world against the standings' own box, so the hidden strip is the
+dark margin above the world. A growth past 4 px, a new world, a resize or a
+hand-set area fits afresh as before. `beta/frame_budget_test.py`
+(`FittedMapTop`) runs the rule in node.
