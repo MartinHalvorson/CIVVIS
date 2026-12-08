@@ -582,6 +582,11 @@ local function page(over)
 	end
 	single("Map", "MAP_SCRIPT", "Pangaea.lua", { "Pangaea.lua", "Continents.lua", "Fractal.lua" })
 	single("MapSize", "MAP_SIZE", "MAPSIZE_SMALL", over.sizes or { "MAPSIZE_TINY", "MAPSIZE_SMALL" })
+	-- Hot Seat's own start position default is Balanced (1); single player's
+	-- is Standard (2). `over.starts` gives the values as the text a typeless
+	-- column may hand back.
+	local starts = over.starts or { 1, 2, 3 }
+	single("StartPosition", "start", starts[1], starts)
 	single("GameSpeeds", "GAME_SPEED_TYPE", "GAMESPEED_ONLINE", { "GAMESPEED_ONLINE", "GAMESPEED_QUICK" })
 	P.Parameters.GameMode_Heroes = { ParameterId = "GameMode_Heroes", ConfigurationId = "GAMEMODE_HEROES", Value = true }
 	P.Parameters.GameMode_Random = { ParameterId = "GameMode_Random", ConfigurationId = "GAMEMODE_RANDOM", Value = 1 }
@@ -593,8 +598,8 @@ local function page(over)
 	end
 	return P
 end
-local TABLE = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", GameSpeed = "GAMESPEED_ONLINE",
-	Difficulty = "DIFFICULTY_DEITY", ModesOff = true }
+local TABLE = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+	GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_DEITY", ModesOff = true }
 local MODES = { "GAMEMODE_APOCALYPSE", "GAMEMODE_HEROES", "GAMEMODE_RANDOM" }
 do
 	local P = page()
@@ -610,17 +615,18 @@ do
 	check(count(l.setup, "OnConfirmClick") == 1, "Confirm Settings is still pressed")
 	local with = l.setup.confirmed_with or {}
 	check(with.Map == "Continents.lua" and with.MapSize == "MAPSIZE_SMALL"
-		and with.GameSpeeds == "GAMESPEED_ONLINE",
-		"the press confirms our table: Continents, Small, Online")
+		and with.StartPosition == 2 and with.GameSpeeds == "GAMESPEED_ONLINE",
+		"the press confirms our table: Continents, Small, Standard starts, Online")
 	check(with.GameMode_Heroes == false and with.GameMode_Random == false
 		and with.GameMode_Monopolies == false, "with every game mode on the page off")
-	check(P.order[1] == "Map" and P.order[2] == "GameMode_Random" and P.order[3] == "GameMode_Heroes"
-		and #P.order == 3, "only what differs is set, Random before the modes it hides: "
+	check(P.order[1] == "Map" and P.order[2] == "StartPosition" and P.order[3] == "GameMode_Random"
+		and P.order[4] == "GameMode_Heroes" and #P.order == 4,
+		"only what differs is set, the start position after the map, Random before the modes it hides: "
 		.. table.concat(P.order, ","))
 	check(values.GAMEMODE_APOCALYPSE == false and values.GAMEMODE_HEROES == true,
 		"a mode the page does not list is switched off in the configuration")
 	check(count(l.setup, "GameSetup_RefreshParameters") == 1, "and the page refreshed for it")
-	check(said(l.setup, "table ok=true Map=set MapSize=kept GameSpeeds=kept modes=off(2+1)"),
+	check(said(l.setup, "table ok=true Map=set MapSize=kept StartPosition=set GameSpeeds=kept modes=off(2+1)"),
 		"what was set is said")
 	check(written(l.setup, "CIVVIS_FRONT_LOBBY table ok=true"), "in the file")
 	l.menu.staging()
@@ -648,6 +654,22 @@ do
 	check(count(l.setup, "OnConfirmClick") == 1, "Confirm Settings is pressed anyway")
 	check(said(l.setup, "Map=refused:Pangaea.lua") and said(l.setup, "MapSize=not-offered:MAPSIZE_TINY"),
 		"and what could not be set is said")
+end
+-- The start position's values read back as text: Standard is still found.
+do
+	local P = page({ starts = { "1", "2", "3" } })
+	local l = launch({ table = TABLE, parameters = P, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	check(said(l.setup, "StartPosition=set") and (l.setup.confirmed_with or {}).StartPosition == "2",
+		"a start position held as the text \"2\" is chosen as our 2")
+	P.Parameters.StartPosition.Value = { Value = "2" }
+	local again = launch({ table = TABLE, parameters = P, values = {} })
+	raise(again.menu)
+	raise(again.setup)
+	ticks(again.setup, 2)
+	check(said(again.setup, "StartPosition=kept"), "and one already at \"2\" is kept")
 end
 -- A page with no setup parameters: said, and still confirmed.
 do

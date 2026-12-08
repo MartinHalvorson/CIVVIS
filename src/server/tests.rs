@@ -12637,6 +12637,75 @@ fn browser_tile_yield_clusters_stand_on_one_shaded_plate_and_worked_tiles_get_on
 }
 
 #[test]
+fn sea_ice_is_one_linked_sheet_of_ground_on_the_board_and_the_globe() {
+    // The sheet reaches the shared edge where the tile across it is ice (or
+    // is off the chart) and draws back, with the odd floe, everywhere else.
+    let geometry = EMBEDDED_INDEX
+        .split("function iceSheetGeometry(corners, centre, linked, share, q, r, detail) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("sea ice sheet geometry");
+    assert!(geometry.contains("if (linked[before] && linked[side]) turn.push(corners[side]);"));
+    assert!(geometry.contains("if (linked[side]) continue;"));
+    assert!(geometry.contains(".10 + .22 * share[side]"));
+    assert!(geometry.contains("floes.push(floe);"));
+    assert!(!geometry.contains("performance.now"));
+
+    let flat = EMBEDDED_INDEX
+        .split("function drawFlatIceSheets(tiles) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("flat sea ice pass");
+    assert!(flat.contains("const d = DIRS[(6 - side) % 6];"));
+    assert!(flat.contains("linked.push(!neighbor || neighbor.feature === \"ice\");"));
+
+    // Ground, not a mark: it is laid with Volcanic Soil, under the outlines,
+    // the grid and every border, and the icon it replaces is gone.
+    let ground_overlay = EMBEDDED_INDEX
+        .split("// Volcanic Soil is part of the ground")
+        .nth(1)
+        .and_then(|tail| tail.split("// --- hex grid (G)").next())
+        .expect("strategic ground-overlay pass");
+    assert!(ground_overlay.contains("drawFlatIceSheets(tiles);"));
+    assert!(!EMBEDDED_INDEX.contains("drawStrategicIceIcon"));
+    let marks = EMBEDDED_INDEX
+        .split("const STRATEGIC_FEATURE_MARKS = new Set([")
+        .nth(1)
+        .and_then(|tail| tail.split("]);").next())
+        .expect("strategic feature marks");
+    assert!(!marks.contains("\"ice\""));
+
+    // The globe lays the same sheets in both of its ground passes, and the
+    // GPU globe keeps no empty sprite for a tile whose only feature is ice.
+    let planet = EMBEDDED_INDEX
+        .split("function drawPlanetIceSheets(cells, visible, spectator) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("globe sea ice pass");
+    assert!(planet.contains("TMAP.get(cell.nbrs[side])"));
+    assert!(planet.contains("cell.ids[side]"));
+    assert!(planet.contains("paintIceSheets(sheets);"));
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("drawPlanetIceSheets(cells, visible, spectator);")
+            .count(),
+        1
+    );
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("drawPlanetIceSheets(entries, visible, spectator);")
+            .count(),
+        1
+    );
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("planetGpuMapMarkFeature(tile) ||")
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn strategic_volcanic_soil_splats_from_the_volcano_facing_edge() {
     let splat = EMBEDDED_INDEX
         .split("function drawStrategicVolcanicSoil")

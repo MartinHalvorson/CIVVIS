@@ -4036,18 +4036,22 @@ Civ VI and your game alone.
 #: every victory on (T11's conductor, ~/civvis-score-tools/bench/run_t11.py:
 #: `MAPS[None]` = Continents.lua + MAPSIZE_SMALL, Lv 8 eight games in ten;
 #: `civ6_play.GAME_MODES` all off; the live seat's `CIVVIS_SPEED`). Civ VI's own
-#: Hot Seat defaults differ in three: the map (SetupParameters.xml gives a
+#: Hot Seat defaults differ in four: the map (SetupParameters.xml gives a
 #: multiplayer game Pangaea.lua and single player Continents.lua, its two `Map`
-#: rows), every row's Difficulty (`PlayerDifficulty`, Prince), and the game
-#: modes, which persist from the last game set up on the install (see
-#: `civ6_play.GAME_MODES`). A quick game sets this table on the setup page
+#: rows), the start position (its two `StartPosition` rows, :31-32: single
+#: player 2 Standard, Hot Seat 1 Balanced; the ladder never sets it, so every
+#: ladder game is Standard), every row's Difficulty (`PlayerDifficulty`,
+#: Prince), and the game modes, which persist from the last game set up on the
+#: install (see `civ6_play.GAME_MODES`). Every other setting has one default
+#: for both (2026-12-08, every SetupParameters row with a `SupportsSinglePlayer`
+#: or `SupportsHotSeat` of 0, the expansions' and DLCs' included). A quick game sets this table on the setup page
 #: before it confirms and puts every row at its Difficulty
 #: (mod/CivvisFrontLobby.lua `Table`). The opponents are the other half of a
 #: single-player game: there each is a Deity AI, so each CIVVIS row plays with
 #: the bonuses Civ VI gives its own AI at its row's Difficulty
 #: (`QUICK_AI_BONUSES`, CivvisHotseatHandicap.lua "row"; docs/CIV6_HOTSEAT_HANDICAP.md).
 #: `--quick-game` names it; a game the player sets up by hand is theirs.
-QUICK_TABLE = {"Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL",
+QUICK_TABLE = {"Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "StartPosition": 2,
                "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_DEITY",
                "ModesOff": True}
 #: The game modes a quick game switches off: every one the ladder clears.
@@ -4346,15 +4350,16 @@ def describe_lobby(lobby: dict, civvis: list[int], stub: bool = False,
 
 def quick_table_read_back(lobby: dict) -> list[str]:
     """What of `QUICK_TABLE` the started game does not hold, from its own
-    record (`hotseat_lobby`): the map, size, speed and every row's Difficulty
-    as the game reports them. [] when the game is the quick game's table. The
+    record (`hotseat_lobby`): the map, size, start position, speed and every
+    row's Difficulty as the game reports them. [] when the game is the quick
+    game's table. The
     game modes are not in the record; the setup page's own line says what it
     switched off (`CIVVIS_FRONT_LOBBY table ...` in Automation.log)."""
     differs = []
     script = str(lobby.get("map") or "")
     if not script.endswith(QUICK_TABLE["Map"]):
         differs.append(f"map {script or '?'} (ours {QUICK_TABLE['Map']})")
-    for key, field in (("MapSize", "size"), ("GameSpeed", "speed")):
+    for key, field in (("MapSize", "size"), ("StartPosition", "start"), ("GameSpeed", "speed")):
         if lobby.get(field) != QUICK_TABLE[key]:
             differs.append(f"{field} {lobby.get(field) or '?'} (ours {QUICK_TABLE[key]})")
     players = [p for p in lobby.get("players") or [] if isinstance(p, dict)]

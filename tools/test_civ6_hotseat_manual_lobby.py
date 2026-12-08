@@ -536,10 +536,11 @@ class PersonFacingInstallTest(unittest.TestCase):
     def test_a_quick_game_is_our_single_player_table(self) -> None:
         """Operator 2026-12-07: the playtest as close as possible to our single
         player settings. The table the quick game sets is the ladder's: Small
-        Continents (six players) at Online speed, Lv 8 Deity, no game modes."""
+        Continents (six players), Standard start positions, Online speed, Lv 8
+        Deity, no game modes."""
         self.assertEqual(hotseat.QUICK_TABLE, {
-            "Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "GameSpeed": "GAMESPEED_ONLINE",
-            "Difficulty": "DIFFICULTY_DEITY", "ModesOff": True})
+            "Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "StartPosition": 2,
+            "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_DEITY", "ModesOff": True})
         self.assertEqual(list(hotseat.QUICK_MODES), list(hotseat.play.GAME_MODES))
         # The same map the single-player lane sets up (civ6_civvis_climb's own
         # defaults; T11 and the live seat add Deity) at the speed every lane
@@ -550,6 +551,13 @@ class PersonFacingInstallTest(unittest.TestCase):
             self.assertIsNotNone(default, flag)
             self.assertEqual(default.group(1), hotseat.QUICK_TABLE[key], flag)
         self.assertEqual(hotseat.play.game_speed.DEFAULT_SPEED, hotseat.QUICK_TABLE["GameSpeed"])
+        # The ladder never sets a start position, so its games keep Civ VI's
+        # single-player default (SetupParameters.xml: Standard, 2); Hot Seat's
+        # own is Balanced (1).
+        play_source = Path(hotseat.play.__file__).read_text(encoding="utf-8")
+        for name, source in (("civ6_civvis_climb.py", climb), ("civ6_play.py", play_source)):
+            self.assertNotIn("StartPosition", source, name)
+            self.assertNotRegex(source, r'SetValue\(\s*["\']start["\']', name)
         config = hotseat.manual_lobby_config(manual_args(front_lobby=True, quick_game=True),
                                              Path("/r"), Path("/r/o"))
         self.assertEqual(config["FrontLobbyTable"],
@@ -573,7 +581,7 @@ class PersonFacingInstallTest(unittest.TestCase):
         def lobby(**over):
             players = [{"id": seat, "slot": "human", "difficulty": "DIFFICULTY_DEITY"}
                        for seat in range(6)]
-            event = {"map": "Continents.lua", "size": "MAPSIZE_SMALL",
+            event = {"map": "Continents.lua", "size": "MAPSIZE_SMALL", "start": 2,
                      "speed": "GAMESPEED_ONLINE", "players": players}
             event.update(over)
             return event
@@ -585,10 +593,13 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertEqual(hotseat.quick_table_read_back(prince),
                          ["rows 1, 4 not at DIFFICULTY_DEITY"])
         self.assertEqual(hotseat.quick_table_read_back(lobby(map="Pangaea.lua", size="MAPSIZE_TINY",
-                                                             speed=None)),
+                                                             start=1, speed=None)),
                          ["map Pangaea.lua (ours Continents.lua)",
                           "size MAPSIZE_TINY (ours MAPSIZE_SMALL)",
+                          "start 1 (ours 2)",
                           "speed ? (ours GAMESPEED_ONLINE)"])
+        self.assertEqual(hotseat.quick_table_read_back(lobby(start=None)), ["start ? (ours 2)"],
+                         "a game that does not say its start position is not taken as ours")
         source = Path(hotseat.__file__).read_text(encoding="utf-8")
         self.assertIn("differs = quick_table_read_back(event)", source,
                       "the manual run reads it back when the game's record arrives")

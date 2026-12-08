@@ -497,37 +497,59 @@
      chart at the top of home/ too, above the benchmarks"): the one table,
      the same as Tournaments' and ELO Rankings' (`.elo-table`, below). */
   .home-elo { margin: 0 0 26px; }
-  /* The non-cheating AI, three short rankings over the one table
-     (operator, 2026-12-06: "one home/ above the larger elo table, lets add
-     smaller list. first: 6P continents elo rankings of noncheating AI, then
-     noncheating 6P continents no diplo elo standings in one table on the
-     middle. a third noncheating new table with 6P continents no diplo no
-     religion. this top section is the noncheating section so it can include
-     Firaxis Prince, our noncheating strategies, and any noncheating mods"):
-     side by side, left to right in that order, one under another on a
-     narrow screen. A row is tinted as in the one table below it. */
+  /* The scoreboard over the one table (operator, 2026-12-08: "we should
+     have a noncheating elo section on home as teh default and user can
+     check cheating to include the cheating as well (they can uncheck
+     noncheating if they want) ... 4 cols"): one table, a row a player, a
+     column each of the four kinds of game, and two checks over it that say
+     which players are listed. A row is tinted by what its player is, as in
+     the one table below it; a mod's and a person's have tints of their own.
+     On a narrow screen the columns scroll under the players' names. */
   .fair-elo { display: grid; gap: 8px; min-width: 0; }
   .fair-elo[hidden] { display: none; }
-  .fair-elo-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 4px 2px 0; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.3; }
+  .fair-elo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 2px 0; }
+  .fair-elo-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.3; }
   .fair-elo-title small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .fair-elo-checks { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; border: 0; }
+  .fair-elo-checks label { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px 0 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; user-select: none; }
+  .fair-elo-checks label:hover { color: var(--text); }
+  .fair-elo-checks label:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); color: #fff; }
+  .fair-elo-checks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .fair-elo-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .fair-elo-sub { margin: 0 2px; color: var(--faint); font-size: 12px; line-height: 1.45; }
-  .fair-elo-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; }
-  @media (max-width: 859px) { .fair-elo-trio { grid-template-columns: minmax(0, 1fr); } }
-  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
-  .fair-elo-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin: 0; color: #fff; font-size: 13.5px; font-weight: 700; line-height: 1.3; }
-  .fair-elo-head small { color: var(--faint); font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; }
+  .fair-elo-scroll { min-width: 0; overflow-x: auto; }
   .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .fair-elo-table td { height: 27px; padding: 0 6px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); white-space: nowrap; }
+  .fair-elo-table th, .fair-elo-table td { padding: 0 8px; white-space: nowrap; }
+  .fair-elo-table thead th { padding-top: 4px; padding-bottom: 5px; color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1.25; text-align: right; vertical-align: bottom; }
+  .fair-elo-table thead th.is-ident { text-align: left; }
+  .fair-elo-table thead th[data-fair-col] { width: 17%; }
+  .fair-elo-table thead th small { display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; }
+  .fair-elo-table thead th button { display: inline-block; margin: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+  .fair-elo-table thead th button:hover, .fair-elo-table thead th[aria-sort] button { color: #fff; }
+  .fair-elo-table thead th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .fair-elo-table thead th[aria-sort] button b::after { content: " \25BE"; color: var(--accent); }
+  .fair-elo-table thead th button b { font-weight: 600; }
+  .fair-elo-table td { height: 27px; border-top: 1px solid var(--border); background: var(--fair-ink, transparent); }
   .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
   .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
-  .fair-elo-table td.is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
-  .fair-elo-table td.is-ident { max-width: 0; width: 100%; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
+  .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 15%, transparent); }
+  .fair-elo-table tr.is-person, .fair-elo-table tr.is-pair { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
+  .fair-elo-table .is-ident { position: sticky; left: 0; z-index: 1; min-width: 150px; color: var(--text); font-weight: 600; text-align: left; }
+  .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
+  .fair-elo-table thead th.is-ident { background: var(--panel); }
   .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
+  .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: right; }
+  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; }
   .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
-  .fair-elo-table td.is-value small { margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; }
-  .fair-elo-table td.is-none, .fair-elo-table tr.is-mods td { color: var(--faint); font-weight: 400; }
-  .fair-elo-table td.is-none { text-align: right; }
+  .fair-elo-table td.is-value small { display: inline-block; min-width: 2.9em; margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; text-align: left; }
+  .fair-elo-table td.is-none { color: var(--faint); font-weight: 400; text-align: right; }
+  .fair-elo-table td.is-none::after { content: ""; display: inline-block; width: calc(2.9em + 3px); }
+  .fair-elo-table td.is-sorted, .fair-elo-table th.is-sorted { background-image: linear-gradient(color-mix(in srgb, #fff 4%, transparent), color-mix(in srgb, #fff 4%, transparent)); }
   .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
+  .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
+  .fair-elo-empty[hidden] { display: none; }
   /* elo-table: begin
      ELO Rankings, one table (operator 2026-11-28: "merge the home elo
      ranking and the elo chart together into the same elo ranking table and
@@ -830,32 +852,48 @@
         </div>
         <p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>
       </header>
-      <!-- The non-cheating AI, three short rankings over the one table
-           (operator, 2026-12-06: "one home/ above the larger elo table,
-           lets add smaller list ... this top section is the noncheating
-           section so it can include Firaxis Prince, our noncheating
-           strategies, and any noncheating mods"): 6P Continents, then with
-           the Diplomatic victory off in the middle, then with the
-           Religious victory off as well. Every player in them stands at 0
-           on the Scale of Cheating. The script after the one table's draws
-           them from the same `elo-data` record; until it does they stay
+      <!-- The scoreboard, over the one table (operator, 2026-12-08: "we
+           should have a noncheating elo section on home as teh default and
+           user can check cheating to include the cheating as well (they
+           can uncheck noncheating if they want).. lv 4 prince is 1000 for
+           all elo scales. 4 cols: 6P continenst (all (often diplo), no
+           diplo (often religion), no diplo or religion (often science or
+           culture)), and 2P domination or score only"). A row a player:
+           every CIVVIS AI strategy, the Firaxis AI at each level, the AI
+           mods at each level, Dev, and Dev with a strategy closing the
+           game out; a column each kind of game. The two checks say which
+           rows are listed, by the Scale of Cheating: the players at 0
+           ("Non-cheating", checked when the page opens) and those above it
+           ("Cheating"). The script after the one table's draws it from the
+           same `elo-data` record (`scoreboard`); until it does it stays
            hidden. -->
       <div class="fair-elo" hidden>
-        <h3 class="fair-elo-title">Non-cheating AI <small>Scale of Cheating 0</small></h3>
-        <p class="fair-elo-sub" data-fair-sub>Civilization VI&#8217;s own AI at Lv 4 Prince, where the game hands it no bonus, the CIVVIS AI strategies, and the mods of its AI that play with none.</p>
-        <div class="fair-elo-trio">
-          <div class="res-section fair-elo-card" data-fair="continents6">
-            <h4 class="fair-elo-head" id="fair-elo-continents6">6P Continents <small data-fair-count></small></h4>
-            <table class="fair-elo-table" aria-labelledby="fair-elo-continents6"><tbody></tbody></table>
+        <div class="fair-elo-bar">
+          <h3 class="fair-elo-title" id="fair-elo-title"><span data-fair-title>Non-cheating scoreboard</span> <small data-fair-scale>Scale of Cheating 0</small></h3>
+          <fieldset class="fair-elo-checks">
+            <label><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
+            <label><input type="checkbox" data-fair-check="cheat"> Cheating</label>
+          </fieldset>
+        </div>
+        <p class="fair-elo-sub" data-fair-sub>Official games in Civilization VI against the Firaxis AI. Lv 4 Prince is 1000 on every scale.</p>
+        <div class="res-section fair-elo-card">
+          <div class="fair-elo-scroll">
+            <table class="fair-elo-table" aria-labelledby="fair-elo-title">
+              <thead>
+                <tr>
+                  <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
+                  <th class="is-ident" scope="col">Player</th>
+                  <th class="is-cheat" scope="col" data-fair-cheat hidden title="Scale of Cheating: the steps of the AI bonuses a player is given, 0 for none (Lv 4 Prince) to 4 (Lv 8 Deity)">Cheat Lv</th>
+                  <th scope="col" data-fair-col="continents6"><button type="button"><b>6P Continents</b><small>All victories · often Diplomatic</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b>6P · No Diplo</b><small>often Religious</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b>6P · No Diplo or Religion</b><small>often Science or Culture</small></button></th>
+                  <th scope="col" data-fair-col="pangaea2_domination"><button type="button"><b>2P Duel</b><small>Domination or Score only</small></button></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
           </div>
-          <div class="res-section fair-elo-card" data-fair="continents6_no_diplo">
-            <h4 class="fair-elo-head" id="fair-elo-continents6_no_diplo">6P Continents, No Diplo <small data-fair-count></small></h4>
-            <table class="fair-elo-table" aria-labelledby="fair-elo-continents6_no_diplo"><tbody></tbody></table>
-          </div>
-          <div class="res-section fair-elo-card" data-fair="continents6_no_diplo_religion">
-            <h4 class="fair-elo-head" id="fair-elo-continents6_no_diplo_religion">6P Continents, No Diplo, No Religion <small data-fair-count></small></h4>
-            <table class="fair-elo-table" aria-labelledby="fair-elo-continents6_no_diplo_religion"><tbody></tbody></table>
-          </div>
+          <p class="fair-elo-empty" data-fair-empty hidden>Check Non-cheating or Cheating to list players.</p>
         </div>
       </div>
       <div class="res-section" data-elo-verified>
@@ -1552,30 +1590,32 @@
   // elo-table: end
   </script>
   <script>
-  // The non-cheating AI (`.fair-elo`, Home's own): three short rankings over
-  // the one table, of every player at 0 on its Scale of Cheating. A card a
-  // setup, in the operator's order: 6P Continents, 6P Continents with the
-  // Diplomatic victory off, and with the Religious victory off as well
-  // (2026-12-06: "first: 6P continents elo rankings of noncheating AI, then
-  // noncheating 6P continents no diplo elo standings in one table on the
-  // middle. a third noncheating new table with 6P continents no diplo no
-  // religion"). In each, the players the operator named ("Firaxis Prince,
-  // our noncheating strategies, and any noncheating mods"), each from the
-  // verification games alone, as the one table under it (2026-12-07:
-  // "civvis elo rankings on home/ should be based only on the verification
-  // games played against firaxis. not on self play"): the record's
-  // `verified`, where the CIVVIS AI strategies and the levels are rated
-  // together from their games in Civilization VI, Lv 4 Prince held at 1000
-  // ("lets make lv 4 prince firaxis ai baseline at 1000. everything else
-  // works off of that"). A setup with no game against Prince of late has
-  // nothing measured from it and waits, its rows dashes. People are not AI;
-  // the mods' row holds their place, none rated yet. Every figure arrives
-  // through textContent.
+  // The scoreboard (`.fair-elo`, Home's own), over the one table (operator
+  // 2026-12-08: "we should have a noncheating elo section on home as teh
+  // default and user can check cheating to include the cheating as well
+  // (they can uncheck noncheating if they want)"). The record's
+  // `scoreboard` (`beta/elo_page.py`) is its rows, a player each with its
+  // place on the Scale of Cheating and its Elo in each of the four kinds of
+  // game ("4 cols: 6P continenst (all (often diplo), no diplo (often
+  // religion), no diplo or religion (often science or culture)), and 2P
+  // domination or score only"), every figure from the official games in
+  // Civilization VI against the Firaxis AI alone ("only can count official
+  // games played against firaxis ai (single player or hotseat setups)"), Lv
+  // 4 Prince held at 1000 in each ("lv 4 prince is 1000 for all elo
+  // scales"). The two checks say which rows are listed: the players given
+  // no AI bonus (Non-cheating, the one checked when the page opens) and the
+  // players given some (Cheating), so with both checked every player is
+  // ranked together, and with neither none is. A column's name ranks the
+  // table by it; a player with no figure in that column follows those with
+  // one, by its best figure elsewhere. A player not rated yet keeps its row
+  // ("we want all civvis ai strategies, eventually all tested 0-4 cheat
+  // level"), its figures dashes. Every figure arrives through textContent.
   (() => {
     let data = null;
     try { data = JSON.parse(document.getElementById("elo-data").textContent); } catch (_) { return; }
     const block = document.querySelector(".fair-elo");
-    if (!block || !data || typeof data !== "object") return;
+    const board = data && typeof data === "object" ? data.scoreboard : null;
+    if (!block || !board || !Array.isArray(board.rows) || !Array.isArray(board.columns)) return;
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -1584,58 +1624,98 @@
     };
     const count = (n) => Number(n).toLocaleString("en-US");
     const figure = (x) => (x.bound === "upper" ? "≤" : "") + Math.round(x.elo) + (x.bound === "lower" ? "+" : "");
-    const interval = (x) => (x.margin ? "; 95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) : "");
-    const proven = data.verified && typeof data.verified === "object" ? data.verified : {};
-    const SAYS = { continents6: "6P Continents Online", continents6_no_diplo: "6P Continents Online, Diplo off",
-      continents6_no_diplo_religion: "6P Continents Online, Diplo + Religion off" };
-    // Lv 4 Prince: Civilization VI hands its own AI no bonus there, and it is the baseline.
-    const PRINCE = 4;
-    let drawn = 0;
-    for (const card of block.querySelectorAll("[data-fair]")) {
-      const key = card.dataset.fair;
-      const fitted = proven[key] || null;
-      const says = SAYS[key] || key;
-      const rows = [];
-      for (const a of fitted && Array.isArray(fitted.agents) ? fitted.agents : []) {
-        if (a) rows.push({ kind: "agent", name: a.name, tilt: a.tilt, x: a,
-          said: "Civilization VI, " + says + ": won " + count(a.wins) + " of " + count(a.games)
-            + " verification games against the classic Firaxis AI" + interval(a) });
-      }
-      const prince = fitted && Array.isArray(fitted.levels) ? fitted.levels.find((l) => l && l.level === PRINCE) : null;
-      rows.push(prince
-        ? { kind: "level", name: "Lv 4 Prince", tilt: "Firaxis AI · baseline", x: prince,
-            said: "Civilization VI, " + says + ": the baseline, held at 1000, every figure here measured from it. Our seat won "
-              + count(prince.wins) + " of " + count(prince.games) + " verification games against five of it in the last " + fitted.days + " days" }
-        : { kind: "level", name: "Lv 4 Prince", tilt: "Firaxis AI · baseline", x: null,
-            said: fitted ? "No game against Lv 4 Prince in " + says + " in the last " + fitted.days + " days: nothing here can be measured from it yet"
-              : "No verification games in " + says + " of late" });
-      // A setup nobody is rated at yet keeps its card: its rows wait as dashes.
-      const any = !!prince;
-      rows.sort((a, b) => (!a.x - !b.x) || ((b.x ? b.x.elo : 0) - (a.x ? a.x.elo : 0)) || (a.kind === "agent" ? -1 : 1));
-      rows.push({ kind: "mods", name: "Mods", tilt: "None rated yet", x: null,
-        said: "Mods of Civilization VI’s AI that play with no bonus: none is rated yet" });
-      const body = card.querySelector("tbody");
+    const SAYS = { continents6: "6P Continents, every victory on", continents6_no_diplo: "6P Continents, Diplomatic victory off",
+      continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
+      pangaea2_domination: "2P Pangaea duel, Domination or Score only" };
+    const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
+      pair: "Person opens, CIVVIS AI strategy closes the game out" };
+    const ORDER = ["agent", "pair", "person", "mod", "level"];
+    const columns = board.columns.map((c) => c.key);
+    const days = board.days || 30;
+    const rated = (r, key) => (r.elo && r.elo[key]) || null;
+    const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
+    const state = { fair: true, cheat: false, sort: columns.find((key) => board.rows.some((r) => rated(r, key))) || columns[0] };
+    const said = (r, key) => {
+      const x = rated(r, key);
+      const where = SAYS[key] || key;
+      if (!x) return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": no official game leads to Lv 4 Prince yet";
+      if (x.baseline) return "Firaxis AI, Lv 4 Prince · " + where + ": the baseline, held at 1000. Our seats won "
+        + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
+      const games = r.kind === "level" || r.kind === "mod"
+        ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
+        : "won " + count(x.wins) + " of " + count(x.games) + " official games";
+      return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": " + figure(x)
+        + (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "")
+        + "; " + games + " in the last " + days + " days"
+        + (x.bound === "lower" ? "; never beaten there, so at least this" : x.bound === "upper" ? "; no win there yet, so at most this" : "");
+    };
+    const body = block.querySelector("tbody");
+    const draw = () => {
+      const listed = board.rows.filter((r) => (r.cheat > 0 ? state.cheat : state.fair));
+      listed.sort((a, b) => {
+        const x = rated(a, state.sort), y = rated(b, state.sort);
+        if (!x !== !y) return x ? -1 : 1;
+        if (x && y && x.elo !== y.elo) return y.elo - x.elo;
+        const p = best(a), q = best(b);
+        if (p !== q) return q - p;
+        return (ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)) || String(a.name).localeCompare(String(b.name)) || (a.cheat - b.cheat);
+      });
       body.textContent = "";
       let place = 0;
-      for (const r of rows) {
+      for (const r of listed) {
         const row = make("tr", "is-" + r.kind);
-        row.title = r.name + " · Scale of Cheating 0\n" + r.said;
-        row.append(make("td", "is-n", r.x ? String(++place) : ""));
+        row.dataset.cheat = String(r.cheat);
+        row.append(make("td", "is-n", rated(r, state.sort) ? String(++place) : ""));
         const name = make("td", "is-ident", r.name);
-        if (r.tilt) name.append(make("small", "", r.tilt));
+        if (r.note) name.append(make("small", "", r.note));
+        name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
+          + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
+            : ": plays with no bonus");
         row.append(name);
-        const value = make("td", r.x ? "is-value" : "is-none", r.x ? figure(r.x) : "–");
-        if (r.x && r.x.margin) value.append(make("small", "", "±" + Math.round(r.x.margin)));
-        row.append(value);
+        const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : ""), String(r.cheat));
+        cheat.hidden = !state.cheat;
+        row.append(cheat);
+        for (const key of columns) {
+          const x = rated(r, key);
+          const cell = make("td", (x ? "is-value" : "is-none") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
+          if (x) cell.append(make("small", "", x.baseline ? "base" : x.margin ? "±" + Math.round(x.margin) : ""));
+          cell.title = said(r, key);
+          row.append(cell);
+        }
         body.append(row);
       }
-      card.querySelector("[data-fair-count]").textContent = any ? count(fitted.games) + " Civ VI games" : "not yet rated";
-      if (any) drawn++;
+      for (const head of block.querySelectorAll("[data-fair-col]")) {
+        const on = head.dataset.fairCol === state.sort;
+        head.classList.toggle("is-sorted", on);
+        if (on) head.setAttribute("aria-sort", "descending"); else head.removeAttribute("aria-sort");
+      }
+      block.querySelector("[data-fair-cheat]").hidden = !state.cheat;
+      block.querySelector("[data-fair-empty]").hidden = listed.length > 0;
+      block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
+      block.querySelector("[data-fair-title]").textContent = state.fair && !state.cheat ? "Non-cheating scoreboard"
+        : state.cheat && !state.fair ? "Cheating scoreboard" : "Scoreboard";
+      block.querySelector("[data-fair-scale]").textContent = state.fair && !state.cheat ? "Scale of Cheating 0"
+        : state.cheat && !state.fair ? "Scale of Cheating 1 and up" : state.cheat ? "non-cheating and cheating" : "";
+    };
+    for (const head of block.querySelectorAll("[data-fair-col]")) {
+      const column = board.columns.find((c) => c.key === head.dataset.fairCol);
+      const button = head.querySelector("button");
+      button.title = (SAYS[head.dataset.fairCol] || "") + ": " + (column && column.rated
+        ? count(column.rated) + " official games in the last " + days + " days. Rank by this column"
+        : column && column.games ? count(column.games) + " official games in the last " + days + " days, none against Lv 4 Prince yet: nothing here can be measured from it"
+        : "no official game in the last " + days + " days");
+      button.addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });
     }
-    if (!drawn) return;
-    block.querySelector("[data-fair-sub]").textContent = "Civilization VI’s own AI at Lv 4 Prince, where the game hands it no bonus, "
-      + "the CIVVIS AI strategies, and the mods of its AI that play with none, from the verification games in Civilization VI alone: "
-      + "Lv 4 Prince is the baseline at 1000, and every other figure is measured from it. ± is the 95% margin of error.";
+    for (const check of block.querySelectorAll("[data-fair-check]")) {
+      check.checked = !!state[check.dataset.fairCheck];
+      check.addEventListener("change", () => { state[check.dataset.fairCheck] = check.checked; draw(); });
+    }
+    const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
+    block.querySelector("[data-fair-sub]").textContent = "From official games in Civilization VI against the Firaxis AI alone, single player and hot seat ("
+      + count(total) + " in the last " + days + " days), no self-play. Lv 4 Prince is 1000 on every scale, and every other figure is measured from it. "
+      + "± is the 95% margin of error; a dash is a player not rated there yet. "
+      + "Cheat Lv counts the steps of the AI bonuses a player is given: 0 at Prince, 4 at Deity.";
+    draw();
     block.hidden = false;
   })();
   </script>

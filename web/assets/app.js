@@ -10541,7 +10541,7 @@ const STRATEGIC_FEATURE_ICON_SCALE = 1.42;
 const STRATEGIC_FEATURE_MARKS = new Set([
   "forest", "jungle", "burning_forest", "burnt_forest",
   "burning_jungle", "burnt_jungle", "marsh", "oasis", "reef",
-  "geothermal_fissure", "ice", "impact_zone"
+  "geothermal_fissure", "impact_zone"
 ]);
 // Woodland owns the upper tile slot regardless of the terrain beneath it.
 // Hills stay seated at the lower edge and improvements retain the unshifted
@@ -10683,11 +10683,168 @@ function drawStrategicGeothermalFissureIcon(x, y) {
   cx.stroke();
 }
 
-function drawStrategicIceIcon(x, y) {
-  cx.fillStyle = "#dfeff3"; cx.strokeStyle = "#7db3c5"; cx.lineWidth = 1.4;
-  cx.beginPath(); cx.moveTo(x - 15, y - 3); cx.lineTo(x - 5, y - 12);
-  cx.lineTo(x + 13, y - 8); cx.lineTo(x + 16, y + 7); cx.lineTo(x, y + 11);
-  cx.lineTo(x - 13, y + 6); cx.closePath(); cx.fill(); cx.stroke();
+// Sea ice is ground, not an icon. Each tile carries one sheet that runs right
+// up to the shared edge wherever the tile across it is ice too, so a field of
+// ice is one field, and draws back into a ragged front, with the odd floe
+// adrift in the gap, wherever open water or a coast begins.
+//
+// `corners` go round the cell. `linked[side]` says the tile across the side
+// from corners[side] to corners[side + 1] is ice (or is not on the chart, so
+// the cap runs off the edge of the world instead of stopping short of it).
+// `share[side]` is a number in [0, 1) that every cell meeting at corners[side]
+// works out alike: two sheets leave their shared edge at the same point.
+function iceSheetGeometry(corners, centre, linked, share, q, r, detail) {
+  const n = corners.length;
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const rnd = (side, salt) =>
+    hash2(q * 53 + side * 7 + salt * 131, r * 59 + side * 13 + salt * 17);
+  // Where the outline passes each corner.
+  const turn = [];
+  for (let side = 0; side < n; side++) {
+    const before = (side + n - 1) % n;
+    if (linked[before] && linked[side]) turn.push(corners[side]);
+    else if (!linked[before] && !linked[side])
+      turn.push(mix(corners[side], centre, .13 + .11 * rnd(side, 1)));
+    else
+      turn.push(mix(corners[side], corners[linked[before] ? before : (side + 1) % n],
+                    .10 + .22 * share[side]));
+  }
+  const sheet = [], fronts = [], floes = [], cracks = [];
+  for (let side = 0; side < n; side++) {
+    const next = (side + 1) % n;
+    sheet.push(turn[side]);
+    if (linked[side]) continue;
+    const a = corners[side], b = corners[next];
+    let depth = .07, ragged = .11;
+    if (detail && rnd(side, 2) < .42) {
+      // A piece that has come away from this front. It keeps inside its own
+      // tile: the one across the edge may be land.
+      const mid = mix(a, b, .5);
+      const ex = b[0] - a[0], ey = b[1] - a[1];
+      const ix = centre[0] - mid[0], iy = centre[1] - mid[1];
+      const inset = .17 + .03 * rnd(side, 8);
+      const along = .13 + .05 * rnd(side, 9), across = .09 + .03 * rnd(side, 10);
+      const base = mix(a, b, .42 + .16 * rnd(side, 7));
+      const fx = base[0] + ix * inset, fy = base[1] + iy * inset;
+      const spin = rnd(side, 11) * 6.283;
+      const floe = [];
+      for (let i = 0; i < 5; i++) {
+        const angle = spin + i * 1.2566 + (rnd(side, 12 + i) - .5) * .5;
+        const reach = .78 + .3 * rnd(side, 17 + i);
+        const u = along * Math.cos(angle) * reach, v = across * Math.sin(angle) * reach;
+        floe.push([fx + ex * u + ix * v, fy + ey * u + iy * v]);
+      }
+      floes.push(floe);
+      depth = inset + across + .06; ragged = .05;
+    }
+    const front = [turn[side]];
+    for (const [t, salt] of [[.36, 3], [.68, 4]]) {
+      const point = mix(mix(a, b, t + (rnd(side, salt) - .5) * .14), centre,
+                        depth + ragged * rnd(side, salt + 2));
+      sheet.push(point); front.push(point);
+    }
+    front.push(turn[next]);
+    fronts.push(front);
+  }
+  if (detail) {
+    // On some tiles a pressure crack: across the middle with one slight
+    // kink, well inside the sheet whatever its front does.
+    if (rnd(0, 30) < .55) {
+      const from = Math.floor(rnd(0, 31) * n);
+      cracks.push([
+        mix(centre, corners[from], .2 + .25 * rnd(0, 32)),
+        mix(centre, corners[(from + 1 + Math.floor(rnd(0, 33) * 2)) % n], .03 + .1 * rnd(0, 34)),
+        mix(centre, corners[(from + Math.ceil(n / 2)) % n], .2 + .25 * rnd(0, 35)),
+      ]);
+    }
+  }
+  return {sheet, fronts, floes, cracks};
+}
+
+// Paints sheets of `{shape, unit, alpha}`: `unit` is the cell's inradius, which
+// every line weight follows, and `alpha` its presence under fog. Sheets of one
+// size and presence go down as one path, and every shelf goes down before any
+// sheet, so no tile's ice is washed by its neighbour's water line.
+function paintIceSheets(sheets) {
+  if (!sheets.length) return;
+  const groups = new Map();
+  for (const sheet of sheets) {
+    const groupKey = `${sheet.unit}:${sheet.alpha}`;
+    let group = groups.get(groupKey);
+    if (!group) groups.set(groupKey, group = {unit:sheet.unit, alpha:sheet.alpha, shapes:[]});
+    group.shapes.push(sheet.shape);
+  }
+  const trace = (points, close) => {
+    cx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) cx.lineTo(points[i][0], points[i][1]);
+    if (close) cx.closePath();
+  };
+  cx.save();
+  cx.lineJoin = "round"; cx.lineCap = "round";
+  const presence = cx.globalAlpha;
+  // The shelf under the water line, round every front and floe.
+  cx.strokeStyle = "#a9d7e6";
+  for (const {unit, alpha, shapes} of groups.values()) {
+    if (unit < 6) continue;
+    cx.globalAlpha = presence * alpha * .42;
+    cx.lineWidth = unit * .2;
+    cx.beginPath();
+    for (const shape of shapes) {
+      for (const front of shape.fronts) trace(front, false);
+      for (const floe of shape.floes) trace(floe, true);
+    }
+    cx.stroke();
+  }
+  for (const {unit, alpha, shapes} of groups.values()) {
+    cx.globalAlpha = presence * alpha;
+    cx.beginPath();
+    for (const shape of shapes) trace(shape.sheet, true);
+    cx.fillStyle = "#e2f0f4"; cx.fill();
+    // Half a pixel over each shared edge: two sheets close without a hairline
+    // of sea between them.
+    cx.strokeStyle = "#e2f0f4"; cx.lineWidth = .9; cx.stroke();
+    if (unit < 6) continue;
+    cx.beginPath();
+    for (const shape of shapes) for (const crack of shape.cracks) trace(crack, false);
+    cx.strokeStyle = "#cbe1e9"; cx.lineWidth = Math.max(.6, unit * .03); cx.stroke();
+    cx.beginPath();
+    for (const shape of shapes) for (const front of shape.fronts) trace(front, false);
+    cx.strokeStyle = "#7db3c5"; cx.lineWidth = Math.max(.8, unit * .05); cx.stroke();
+    cx.beginPath();
+    for (const shape of shapes) for (const floe of shape.floes) trace(floe, true);
+    cx.fillStyle = "#edf6f9"; cx.fill();
+    cx.lineWidth = Math.max(.7, unit * .04); cx.stroke();
+  }
+  cx.restore();
+}
+
+function drawFlatIceSheets(tiles) {
+  const sheets = [];
+  const unit = S * SQ3 / 2;
+  const detail = cam.scale * S >= 9;
+  for (const t of tiles) {
+    if (t.feature !== "ice") continue;
+    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
+    const y = y0 - elev(t);
+    const corners = [], linked = [], around = [], share = [];
+    for (let side = 0; side < 6; side++) {
+      corners.push(corner(x, y, S, side));
+      // Side `side` runs from corner `side` to the next; DIRS goes round the
+      // other way (EDGE_CORNERS).
+      const d = DIRS[(6 - side) % 6];
+      const at = canonPos([t.pos[0] + d[0], t.pos[1] + d[1]]);
+      const neighbor = TMAP.get(key(at));
+      around.push(at);
+      linked.push(!neighbor || neighbor.feature === "ice");
+    }
+    for (let side = 0; side < 6; side++) {
+      const a = around[(side + 5) % 6], b = around[side];
+      share.push(hash2(t.pos[0] + a[0] + b[0], t.pos[1] + a[1] + b[1]));
+    }
+    sheets.push({shape:iceSheetGeometry(corners, [x, y], linked, share,
+                                        t.pos[0], t.pos[1], detail), unit, alpha:1});
+  }
+  paintIceSheets(sheets);
 }
 
 function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
@@ -10712,8 +10869,6 @@ function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
     drawStrategicReefIcon(x, y);
   } else if (t.feature === "geothermal_fissure") {
     drawStrategicGeothermalFissureIcon(x, y);
-  } else if (t.feature === "ice") {
-    drawStrategicIceIcon(x, y);
   } else if (t.feature === "impact_zone") {
     cx.fillStyle = "#292523"; cx.strokeStyle = "#d16a2f"; cx.lineWidth = 2;
     cx.beginPath(); cx.arc(x, y, 11, 0, 7); cx.fill(); cx.stroke();
@@ -15185,13 +15340,53 @@ function planetGpuHide() {
   if (PLANET_GPU?.labels) PLANET_GPU.labels.canvas.style.display = "none";
 }
 
+// A WebGL call that answers (getError, a link status, readPixels into an
+// array, a uniform's location before the link) waits for the graphics
+// process to reach it, behind everything queued before it: this page's
+// uploads and shaders, and the painting of the page itself, which that
+// process's one thread also does. On a 4 GB laptop in Edge (2026-12-08,
+// docs/VIEWER_SMOOTHNESS.md) the page waited 2.4 s on such answers while the
+// world first came up: 656 ms for one getError after the first bake, 366 ms
+// for the first frame's readPixels.
+//
+// `planetGpuWhenDone` runs `then` once the graphics process has done
+// everything sent before the call, without waiting for it here: a fence,
+// asked from timers (asking a fence does not wait). What is read then (a
+// buffer the pixels were copied into) is ready without a wait; a question
+// asked then (getError) still waits for whatever that process is doing, so
+// the whole-globe path no longer asks one. WebGL 1 has no fences and runs
+// `then` at once, as before.
+function planetGpuWhenDone(gl, then) {
+  const fence = typeof gl.fenceSync === "function"
+    ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+  if (!fence) { then(); return; }
+  gl.flush();
+  const poll = () => {
+    if (gl.isContextLost()) return;
+    if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) {
+      setTimeout(poll, 20);
+      return;
+    }
+    gl.deleteSync(fence);
+    then();
+  };
+  setTimeout(poll, 20);
+}
+
+// A path that finds, after the fact, that the graphics processor failed it:
+// the Canvas painter draws the world again at once rather than at the next turn.
+function planetGpuRedraw() {
+  requestAnimationFrame(() => { if (state) draw(); });
+}
+
+// Compiled and linked without asking whether that worked: the narrow surface
+// asks on its first frame (`planetGpuSurfaceProgram`), so a page drawn by the
+// whole-globe path never waits for this program.
 function planetGpuShader(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
 function planetGpuProgram(gl) {
@@ -15250,10 +15445,32 @@ function planetGpuProgram(gl) {
   gl.linkProgram(program);
   gl.deleteShader(vertex);
   gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    gl.deleteProgram(program);
+  return program;
+}
+
+// The narrow surface's program, asked about on the surface's first frame.
+// A failed link retires the GPU for the session, as it did when it was asked
+// at once.
+function planetGpuSurfaceProgram(gpu) {
+  if (gpu.program) return gpu.program;
+  const {gl} = gpu;
+  const program = gpu.linking;
+  if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gpu.lost = true;
+    planetGpuHide();
     return null;
   }
+  Object.assign(gpu, {
+    program, linking:null,
+    position:gl.getAttribLocation(program, "aPosition"),
+    color:gl.getAttribLocation(program, "aColor"),
+    out:gl.getUniformLocation(program, "uOut"),
+    right:gl.getUniformLocation(program, "uRight"),
+    up:gl.getUniformLocation(program, "uUp"),
+    center:gl.getUniformLocation(program, "uCenter"),
+    viewport:gl.getUniformLocation(program, "uViewport"),
+    radiusUniform:gl.getUniformLocation(program, "uRadius"),
+  });
   return program;
 }
 
@@ -15280,6 +15497,13 @@ function createPlanetGpu() {
       "width:var(--map-area-width)", "height:var(--map-area-height)",
       "display:none",
     ].join(";");
+    // Made at the map's size, so the context's first drawing buffer is the
+    // one it draws into: each new size is a new buffer, and making one waits
+    // for the graphics process.
+    if (cv.width * cv.height <= PLANET_GPU_MAX_PIXELS) {
+      made.width = cv.width;
+      made.height = cv.height;
+    }
     // The regular map stays above this canvas and owns all input.  Putting the
     // accelerated surface directly beneath it means browser compositing can keep
     // presenting it while the 2D canvas is waiting for the next full turn paint.
@@ -15327,6 +15551,10 @@ function createPlanetGpu() {
     PLANET_GPU = {failed:true};
     return null;
   }
+  // What this extension is for: it lets the browser compile and link on
+  // threads of its own rather than on the graphics process's one thread,
+  // where the page's painting waits behind them.
+  try { gl.getExtension("KHR_parallel_shader_compile"); } catch (_) {}
   const program = planetGpuProgram(gl);
   if (!program) {
     canvas.remove();
@@ -15343,15 +15571,7 @@ function createPlanetGpu() {
                              finiteLimit(gl.getParameter(gl.MAX_TEXTURE_SIZE)),
                              finiteLimit(viewportLimit?.[1]));
   const gpu = {
-    canvas, gl, program, buffer:gl.createBuffer(),
-    position:gl.getAttribLocation(program, "aPosition"),
-    color:gl.getAttribLocation(program, "aColor"),
-    out:gl.getUniformLocation(program, "uOut"),
-    right:gl.getUniformLocation(program, "uRight"),
-    up:gl.getUniformLocation(program, "uUp"),
-    center:gl.getUniformLocation(program, "uCenter"),
-    viewport:gl.getUniformLocation(program, "uViewport"),
-    radiusUniform:gl.getUniformLocation(program, "uRadius"),
+    canvas, gl, program:null, linking:program, buffer:gl.createBuffer(),
     meshState:null, vertices:0, width:0, height:0, maxWidth, maxHeight,
     needsFullClear:true, surfaceRect:null, lost:false,
   };
@@ -15503,6 +15723,7 @@ function drawPlanetGpuSurface(camera, radius, centerX, centerY) {
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) return false;
+  if (!planetGpuSurfaceProgram(gpu)) return false;
   buildPlanetGpuMesh(gpu);
   if (!gpu.vertices) return false;
   const {gl} = gpu;
@@ -15529,11 +15750,22 @@ function drawPlanetGpuSurface(camera, radius, centerX, centerY) {
   // A rejected buffer shows on the first draws, so check those and then sample.
   gpu.drawsSinceBuild = gpu.meshChecked === gpu.vertices ? gpu.drawsSinceBuild + 1 : 0;
   gpu.meshChecked = gpu.vertices;
-  if ((gpu.drawsSinceBuild < 8 || gpu.drawsSinceBuild % 60 === 0) &&
+  // A browser can accept context creation yet reject a later large buffer or
+  // framebuffer. Do not leave an opaque blank layer over the proven Canvas
+  // renderer; retire this optional path for the session instead.
+  if (typeof gl.fenceSync === "function") {
+    // WebGL 2: one question once the first draw of a mesh is done (it covers
+    // every call before it), then one a second, none of them waited for.
+    if (gpu.drawsSinceBuild === 0 || gpu.drawsSinceBuild % 60 === 0) {
+      planetGpuWhenDone(gl, () => {
+        if (gpu.lost || gl.getError() === gl.NO_ERROR) return;
+        gpu.lost = true;
+        planetGpuHide();
+        planetGpuRedraw();
+      });
+    }
+  } else if ((gpu.drawsSinceBuild < 8 || gpu.drawsSinceBuild % 60 === 0) &&
       gl.getError() !== gl.NO_ERROR) {
-    // A browser can accept context creation yet reject a later large buffer or
-    // framebuffer. Do not leave an opaque blank layer over the proven Canvas
-    // renderer; retire this optional path for the session instead.
     gpu.lost = true;
     planetGpuHide();
     return false;
@@ -15793,25 +16025,36 @@ function planetGpuMapCompile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-  PLANET_GPU_MAP_STATS.declined = "shader: " + String(gl.getShaderInfoLog(shader) || "").slice(0, 300);
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
-function planetGpuMapProgram(gl, vertexSource, fragmentSource, attributes, uniforms) {
+// Both programs are compiled and linked before either is asked about: each
+// question waits for the graphics process (`planetGpuWhenDone`), and asked
+// after every shader the page waited six times in a row. A shader's own
+// status is asked only to say why a link failed.
+function planetGpuMapLink(gl, vertexSource, fragmentSource, attributes) {
   const vertex = planetGpuMapCompile(gl, gl.VERTEX_SHADER, vertexSource);
   const fragment = planetGpuMapCompile(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  if (!vertex || !fragment) return null;
   const program = gl.createProgram();
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   attributes.forEach((name, index) => gl.bindAttribLocation(program, index, name));
   gl.linkProgram(program);
+  return {program, vertex, fragment};
+}
+
+function planetGpuMapProgram(gl, linked, uniforms) {
+  const {program, vertex, fragment} = linked;
+  const ok = gl.getProgramParameter(program, gl.LINK_STATUS);
+  if (!ok) {
+    const shader = [vertex, fragment].find(each => !gl.getShaderParameter(each, gl.COMPILE_STATUS));
+    PLANET_GPU_MAP_STATS.declined = shader
+      ? "shader: " + String(gl.getShaderInfoLog(shader) || "").slice(0, 300)
+      : "link: " + String(gl.getProgramInfoLog(program) || "").slice(0, 300);
+  }
   gl.deleteShader(vertex);
   gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    PLANET_GPU_MAP_STATS.declined = "link: " + String(gl.getProgramInfoLog(program) || "").slice(0, 300);
+  if (!ok) {
     gl.deleteProgram(program);
     return null;
   }
@@ -15852,13 +16095,24 @@ function planetGpuMapResources(gpu) {
   }
   const groundAttributes = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3", "iC4", "iC5",
                             "iGround", "iMark"];
-  const ground = planetGpuMapProgram(gl, PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS,
-    groundAttributes, ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
-                       "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
-                       "uInk", "uLines", "uMarks"]);
-  const ocean = planetGpuMapProgram(gl, PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS,
-    ["aCorner"], ["uCenter", "uViewport", "uRadius", "uStops"]);
-  if (!ground || !ocean) return null;
+  const groundLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS,
+    groundAttributes);
+  const oceanLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS,
+    ["aCorner"]);
+  const ground = planetGpuMapProgram(gl, groundLinked,
+    ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
+     "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
+     "uInk", "uLines", "uMarks"]);
+  const ocean = ground && planetGpuMapProgram(gl, oceanLinked, ["uCenter", "uViewport", "uRadius", "uStops"]);
+  if (!ground || !ocean) {
+    if (ground) gl.deleteProgram(ground.program);
+    else {
+      gl.deleteShader(oceanLinked.vertex);
+      gl.deleteShader(oceanLinked.fragment);
+      gl.deleteProgram(oceanLinked.program);
+    }
+    return null;
+  }
 
   // One fan template: six triangles of (side, which corner), instanced per cell.
   const template = [];
@@ -16064,8 +16318,10 @@ function planetGpuMapFaceEntries(map, geometry, box = null) {
 // marks, in its order, through its own painters.
 function planetGpuMapPaintGround(entries, frame) {
   const {scale, radius, visible, spectator} = frame;
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicVolcanicSoil(entries, visible, spectator);
+    drawPlanetIceSheets(entries, visible, spectator);
+  }
   drawPlanetGroundWash(entries, false);
   if (radius >= SKY_MARKERS)
     drawPlanetSurveyGrid(entries, scale, entry => entry.magnification);
@@ -16288,6 +16544,10 @@ function planetGpuMapMarkFields(tile) {
 // Everything a tile's mark is painted from, as one string: the tile's own
 // fields, and what the painters read beside it.
 const PLANET_GPU_MARK_TILES = new WeakMap();
+// Sea ice is baked into the ground with the lines; it has no sprite.
+function planetGpuMapMarkFeature(tile) {
+  return tile.feature && tile.feature !== "ice";
+}
 function planetGpuMapMarkKeys(frame) {
   const campSet = new Set(state.camps.map(key));
   const cityTiles = new Set(state.cities.map(city => key(city.pos)));
@@ -16304,7 +16564,8 @@ function planetGpuMapMarkKeys(frame) {
     let own = PLANET_GPU_MARK_TILES.get(tile);
     if (!own) {
       own = {tileKey:key(tile.pos), wonder:isNaturalWonder(tile.feature),
-             marked:Boolean(tile.terrain === "mountain" || tile.feature || tile.hills ||
+             marked:Boolean(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) ||
+               tile.hills ||
                tile.improvement || tile.resource || tile.district || tile.wonder ||
                tile.storm || tile.drought || tile.flooded || tile.submerged ||
                tile.fallout_until > 0)};
@@ -16317,7 +16578,8 @@ function planetGpuMapMarkKeys(frame) {
     if (!own.marked && !camp && !disaster) continue;
     const resource = resourceMarkerVisible(tile);
     const fallout = tile.fallout_until > turn;
-    if (!(tile.terrain === "mountain" || tile.feature || tile.hills || tile.improvement ||
+    if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
+          tile.improvement ||
           camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
           tile.flooded || tile.submerged || fallout || disaster)) continue;
     const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
@@ -16602,17 +16864,21 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   // stage with its own painters at full sharpness.
   const near = planetGpuMapBakeLines(gl, map, frame) || planetGpuMapMarks(gl, map, frame);
   planetGpuMapInstances(gl, map, frame);
-  if (gpu.mapChecked !== map.bake || gpu.mapCheckedMarks !== map.marks_) {
-    // A browser can accept a context and still refuse a large texture. Ask
-    // once per new bake rather than every frame: the question stalls.
-    gpu.mapChecked = map.bake;
-    gpu.mapCheckedMarks = map.marks_;
-    if (gl.getError() !== gl.NO_ERROR) {
-      gpu.lost = true;
-      planetGpuHide();
-      PLANET_GPU_MAP_STATS.declined = "GL error";
-      return false;
-    }
+  // A browser can accept a context and still refuse a large texture, and a
+  // driver can accept every call and still draw nothing: either way the
+  // middle of the disc comes out black. The first frame is read back
+  // (`planetGpuMapProbe`), and so is the first with a bake or a mark sheet
+  // larger than any before (a size that worked works again). Out of graphics
+  // memory, Chromium loses the context instead (`webglcontextlost`). getError
+  // is not asked here: it waits for the graphics process to do everything
+  // queued before it, the page's own painting included, and asked after the
+  // first bake it held the page 656 ms to 1.2 s on a 4 GB laptop, even asked
+  // from a timer once the bake was done (`planetGpuWhenDone`).
+  const faceSize = map.bake?.faceSize || 0, atlas = map.marks_?.atlas || 0;
+  if (faceSize > (gpu.mapProbedFace || 0) || atlas > (gpu.mapProbedAtlas || 0)) {
+    gpu.mapProbedFace = Math.max(gpu.mapProbedFace || 0, faceSize);
+    gpu.mapProbedAtlas = Math.max(gpu.mapProbedAtlas || 0, atlas);
+    gpu.mapProbed = false;
   }
 
   const centerPx = [centerX * DPR, (MAPH - centerY) * DPR];
@@ -16683,12 +16949,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   // The narrow surface path keeps a scissored clear between its own frames.
   gpu.needsFullClear = true;
   gpu.surfaceRect = null;
-  if (!gpu.mapProbed && !planetGpuMapProbe(gpu, centerPx)) {
-    gpu.map = null;
-    planetGpuHide();
-    PLANET_GPU_MAP_STATS.declined = "blank frame";
-    return false;
-  }
+  if (!gpu.mapProbed) planetGpuMapProbe(gpu, centerPx);
   gpu.canvas.style.display = "block";
   PLANET_GPU_MAP_STATS.frames++;
   if (near) PLANET_GPU_MAP_STATS.nearFrames++;
@@ -16697,22 +16958,42 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   return near ? "near" : "baked";
 }
 
-// A driver can accept every call and still draw nothing. The middle of the
-// disc is ocean or ground on every globe and never black, so the first frame
-// with it on the canvas is read back once: all black there retires this path
-// for the session and the Canvas painter draws the frame instead.
+// The middle of the disc is ocean or ground on every globe and never black,
+// so a frame with it on the canvas is read back (`drawPlanetGpuMap` says
+// which): all black there retires this path for the session and the Canvas
+// painter draws the world again. The pixels are copied into a buffer of the
+// graphics processor's and read from it once that is done
+// (`planetGpuWhenDone`): read straight into an array, the first frame waited
+// for everything before it (366 ms on a 4 GB laptop). A driver that draws
+// nothing shows that frame and the next few blank.
 function planetGpuMapProbe(gpu, centerPx) {
   const {gl} = gpu;
   const side = 16;
   const x = Math.round(centerPx[0]) - side / 2, y = Math.round(centerPx[1]) - side / 2;
   // Not on the canvas yet (a camera out among the planets): ask again later.
-  if (x < 0 || y < 0 || x + side > gpu.width || y + side > gpu.height) return true;
+  if (x < 0 || y < 0 || x + side > gpu.width || y + side > gpu.height) return;
   gpu.mapProbed = true;
-  const pixels = new Uint8Array(side * side * 4);
-  gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  for (let at = 0; at < pixels.length; at += 4)
-    if (pixels[at] || pixels[at + 1] || pixels[at + 2]) return true;
-  return false;
+  const map = gpu.map;
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+  gl.bufferData(gl.PIXEL_PACK_BUFFER, side * side * 4, gl.STREAM_READ);
+  gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  planetGpuWhenDone(gl, () => {
+    if (gl.isContextLost()) return;
+    const pixels = new Uint8Array(side * side * 4);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(buffer);
+    for (let at = 0; at < pixels.length; at += 4)
+      if (pixels[at] || pixels[at + 1] || pixels[at + 2]) return;
+    if (gpu.lost || gpu.map !== map) return;
+    gpu.map = null;
+    planetGpuHide();
+    PLANET_GPU_MAP_STATS.declined = "blank frame";
+    planetGpuRedraw();
+  });
 }
 
 // The cells of a frame whose ink the Canvas draws itself: those on the stage,
@@ -22776,8 +23057,10 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   // Volcanic Soil is ground rather than an icon. Like the flat strategic map,
   // it goes on top of its terrain but below territory, the survey grid, and
   // every piece of constructed or natural detail.
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicVolcanicSoil(cells, visible, spectator);
+    drawPlanetIceSheets(cells, visible, spectator);
+  }
 
   drawPlanetGroundWash(cells, empire);
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
@@ -22860,6 +23143,36 @@ function planetStrategicGroup(groups, entry) {
     groups.byWeight.set(groupKey, group);
   }
   return group;
+}
+
+// The globe's sea ice: the flat board's sheets, fitted to each projected face
+// and linked through the cell's own neighbours. A corner is known to every
+// cell round it by one id, which is what makes them agree where a front
+// leaves their shared edge.
+function drawPlanetIceSheets(cells, visible, spectator) {
+  const sheets = [];
+  for (const entry of cells) {
+    const {tile, cell, points, center} = entry;
+    if (tile.feature !== "ice" || points.length < 3) continue;
+    const inradius = planetCellInradius(entry);
+    if (inradius < 1.5) continue;
+    const linked = [], share = [];
+    for (let side = 0; side < points.length; side++) {
+      const neighbor = TMAP.get(cell.nbrs[side]);
+      linked.push(!neighbor || neighbor.feature === "ice");
+      const id = cell.ids ? cell.ids[side] : side;
+      share.push(hash2(id * 41 + 3, id * 47 + 11));
+    }
+    sheets.push({
+      shape:iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+                             linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
+      // Line weights step with the cell, so a face of the globe is a few
+      // paths rather than one per tile.
+      unit:Math.max(1, Math.round(inradius / 3)) * 3,
+      alpha:planetStrategicAlpha(entry, visible, spectator),
+    });
+  }
+  paintIceSheets(sheets);
 }
 
 function drawPlanetStrategicVolcanicSoil(cells, visible, spectator) {
@@ -25654,6 +25967,9 @@ function drawScene() {
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     drawStrategicVolcanicSoil(t, x, y0 - elev(t));
   }
+  // Sea ice is ground as well: the tile outlines, the grid and every border
+  // cross a field of it the way they cross any other terrain.
+  drawFlatIceSheets(tiles);
   for (const t of tiles) {
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     hexPath(x, y0 - elev(t));
