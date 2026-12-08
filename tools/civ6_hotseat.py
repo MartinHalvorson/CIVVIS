@@ -246,10 +246,11 @@ def jack_seats(players: int, civvis_seats: int | None = None, firaxis: int = 0) 
 
 
 def read_agent_cheat_levels(text: str) -> list[int]:
-    """One bonus level for every CIVVIS seat, or one per CIVVIS seat in order."""
+    """One bonus level for every CIVVIS seat, or one per CIVVIS seat in order
+    (`--firaxis-cheat-level` reads its Firaxis rows the same way)."""
     parts = [part.strip() for part in text.split(",")]
-    if not all(part in ("0", "1", "2", "3", "4") for part in parts):
-        raise argparse.ArgumentTypeError("use levels 0–4, e.g. 4 or 4,0")
+    if not all(part in [str(level) for level in range(len(CHEAT_PRESETS))] for part in parts):
+        raise argparse.ArgumentTypeError(f"use levels 0–{TOP_CHEAT_LEVEL}, e.g. 4 or 4,0")
     return [int(part) for part in parts]
 
 
@@ -263,25 +264,94 @@ def seat_cheat_levels(args: argparse.Namespace, seats: list[int]) -> dict[str, i
     return {str(seat): level for seat, level in zip(seats, levels) if level > 0}
 
 
-#: `--agent-cheat-level` N copies the Civ VI difficulty N steps above Prince.
-CHEAT_PRESETS = ("Prince", "King", "Emperor", "Immortal", "Deity")
+#: The scale of cheating: `--agent-cheat-level` N is the bonuses Civ VI hands
+#: its own AI N steps above Prince. 1 to 4 copy King to Deity. 5 and 6 are
+#: Lv 9 and Lv 10, the two steps past Deity the game has no difficulty for
+#: (operator 2026-12-08: "add a lv 5 and lv 6 on the cheat scale (so what a lv
+#: 9 ai and a lv 10 ai would cheat at)"): each shipped per-step amount carried
+#: on.
+CHEAT_PRESETS = ("Prince", "King", "Emperor", "Immortal", "Deity", "Lv 9", "Lv 10")
+#: Each level's key in the ladder data: 0 to 4 in data/difficulties.json (the
+#: game's own rungs), 5 and 6 in data/cheat_scale.json.
+CHEAT_RUNGS = ("prince", "king", "emperor", "immortal", "deity", "lv9", "lv10")
+TOP_CHEAT_LEVEL = len(CHEAT_PRESETS) - 1
+
+
+def cheat_ladder() -> dict:
+    """Every level's rung by its key: the game's ladder and the two steps past
+    Deity, the data the simulator plays by."""
+    data = HERE.parent / "data"
+    return {**json.loads((data / "difficulties.json").read_text()),
+            **json.loads((data / "cheat_scale.json").read_text())}
+
+
+def stock_cheat_level(difficulty: str) -> int:
+    """The level Civ VI already gives its own AI at `difficulty`: the steps
+    above Prince, 0 at Prince and below, 4 at Deity."""
+    if difficulty not in play.LADDER:
+        return 0
+    return max(0, play.LADDER.index(difficulty) - play.LADDER.index("DIFFICULTY_PRINCE"))
+
+
+def firaxis_rows(args: argparse.Namespace) -> list[int]:
+    """The seats Civ VI's own AI plays: an unattended table's seats after its
+    CIVVIS seats (`--civvis-seats`), a person's table's last `--firaxis-seats`."""
+    civvis = getattr(args, "civvis_seats", None)
+    if civvis:
+        return list(range(civvis, args.players))
+    return list(range(args.players - firaxis_of(args), args.players))
+
+
+def firaxis_cheat_levels(args: argparse.Namespace, rows: list[int] | None = None) -> dict[str, int]:
+    """`--firaxis-cheat-level`: the level each Firaxis AI row is raised to, by
+    seat. A row already plays at its Difficulty's own level (Deity is 4), so a
+    level is only ever above that: 5 makes a Deity AI a Lv 9 AI."""
+    levels = getattr(args, "firaxis_cheat_level", None) or [0]
+    if not any(levels):
+        return {}
+    rows = firaxis_rows(args) if rows is None else rows
+    if not rows:
+        raise ValueError("--firaxis-cheat-level needs a row Civ VI's own AI plays "
+                         "(--civvis-seats below --players, or --firaxis-seats)")
+    if len(levels) == 1:
+        levels = levels * len(rows)
+    if len(levels) != len(rows):
+        raise ValueError(f"--firaxis-cheat-level needs one level or {len(rows)} "
+                         "levels in Firaxis row order")
+    base = stock_cheat_level(getattr(args, "difficulty", "") or "")
+    low = sorted({level for level in levels if 0 < level <= base})
+    if low:
+        raise ValueError(f"--firaxis-cheat-level {low[0]}: Civ VI's own AI at {args.difficulty} "
+                         f"already plays at level {base}; a Firaxis row can only be raised "
+                         f"(use {base + 1}–{TOP_CHEAT_LEVEL}, or 0 to leave it)")
+    return {str(seat): level for seat, level in zip(rows, levels) if level > 0}
+
+
+def recorded_firaxis_cheat_levels(args: argparse.Namespace) -> dict[str, int]:
+    """`firaxis_cheat_levels` for a table's record: a setting that no longer
+    reads (a resumed table from an older run) must not cost the game its
+    ending."""
+    try:
+        return firaxis_cheat_levels(args)
+    except (ValueError, AttributeError, TypeError):
+        return {}
 
 
 def cheat_summary(level: int) -> str:
     """What `--agent-cheat-level` `level` gives a seat, read from the ladder the
-    bonus SQL is tested against (data/difficulties.json, HandicapSQLTest in
-    tools/test_civ6_hotseat_handicap.py). A bundle without that file names the
-    level only."""
+    bonus SQL is tested against (data/difficulties.json and data/cheat_scale.json,
+    HandicapSQLTest in tools/test_civ6_hotseat_handicap.py). A bundle without
+    those files names the level only."""
     name = CHEAT_PRESETS[level] if 0 <= level < len(CHEAT_PRESETS) else f"level {level}"
     try:
-        rung = json.loads((HERE.parent / "data" / "difficulties.json").read_text())[name.lower()]
+        rung = cheat_ladder()[CHEAT_RUNGS[level]]
         pct, units = rung["ai_yield_pct"], rung["ai_bonus_units"]
         return (f"{name}: +{pct['science']}% Science, Culture and Faith, "
                 f"+{pct['production']}% Production and Gold, +{rung['ai_xp_pct']}% unit XP, "
                 f"{rung['ai_combat_strength']:+d} Combat Strength; {units.get('warrior', 0)} extra "
                 f"Warriors, {units.get('builder', 0)} Builders and {units.get('settler', 0)} "
                 "Settlers in its first city")
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
         return name
 
 
@@ -685,6 +755,14 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     cheat_levels = seat_cheat_levels(args, seats)
     if cheat_levels:
         config["HotseatAgentCheatLevels"] = cheat_levels
+        config["HotseatAgentCheatNewGame"] = not getattr(args, "resume_save", None)
+    # `--firaxis-cheat-level`: the rows Civ VI's own AI plays, raised past the
+    # level their Difficulty already gives them (the script reads that from
+    # the game; ours is its fallback).
+    raised = firaxis_cheat_levels(args)
+    if raised:
+        config["HotseatFiraxisCheatLevels"] = raised
+        config["HotseatFiraxisBaseLevel"] = stock_cheat_level(args.difficulty)
         config["HotseatAgentCheatNewGame"] = not getattr(args, "resume_save", None)
     # `--fast-animations` (off unless asked; tests only so far): the CIVVIS
     # seats' turns under the cover at the console's `timescale N`, every
@@ -2052,7 +2130,7 @@ TABLE = "table.json"
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off",
-            "agent_cheat_level", "rival_mods")
+            "agent_cheat_level", "firaxis_cheat_level", "rival_mods")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2065,6 +2143,18 @@ SAVE_HEAD_BYTES = 1 << 20
 #: A CIVVIS seat's name as a save holds it (`seat_name`); the mod's own name,
 #: "CIVVIS Control", is in every save too and is not a seat.
 SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
+
+
+def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:
+    """`--firaxis-cheat-level` as the installed config holds it: one level per
+    Firaxis row in row order, or None when no row was raised."""
+    raised = config.get("HotseatFiraxisCheatLevels") or {}
+    if not raised:
+        return None
+    # The Firaxis rows are the table's last: after an unattended table's CIVVIS
+    # seats, or after a person's seat and their CIVVIS seats (`firaxis_rows`).
+    first = civvis_seats if civvis_seats else len(config.get("HotseatSeats") or []) + 1
+    return [raised.get(str(seat), 0) for seat in range(first, players)]
 
 
 def settings_from_config(config: dict) -> dict:
@@ -2085,6 +2175,7 @@ def settings_from_config(config: dict) -> dict:
         "agent_cheat_level": [level if isinstance(level, int) else 0 for level in (
             (config.get("HotseatAgentCheatLevels") or {}).get(str(seat), 0)
             for seat in config.get("HotseatSeats", []))],
+        "firaxis_cheat_level": firaxis_levels_from_config(config, players, civvis_seats),
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
@@ -2340,7 +2431,7 @@ def restore_resumed(args: argparse.Namespace, typed: set[str], save: Path,
     said = []
     unused = []
     for key in SAVE_OWN:
-        if key not in settings and key != "agent_cheat_level":
+        if key not in settings and key not in ("agent_cheat_level", "firaxis_cheat_level"):
             continue
         value = settings.get(key)
         current = getattr(args, key, None)
@@ -2410,7 +2501,8 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
     """A save no run on this Mac recorded (its run directory was removed, or
     the save came from elsewhere): played as the command says, when the
     command's table fits the save; otherwise stopped, saying what to type."""
-    if any(getattr(args, "agent_cheat_level", None) or []):
+    if any((getattr(args, "agent_cheat_level", None) or [])
+           + (getattr(args, "firaxis_cheat_level", None) or [])):
         return ["AI bonus levels are fixed when a game starts. This save has no local "
                 "CIVVIS table record to restore them from."], False
     args.resumed = {"from": None, "started": None, "save": str(save)}
@@ -2914,6 +3006,12 @@ class Monitor:
         # (`hotseat_handicap`; -1 = the whole table), checked on the first
         # whole round (`check_handicap`).
         self.handicap_heard: set[int] = set()
+        # `--firaxis-cheat-level`: the rows Civ VI's own AI plays that were
+        # asked a level, so their word is said as theirs.
+        try:
+            self.firaxis_rows = [int(seat) for seat in firaxis_cheat_levels(args)]
+        except (ValueError, AttributeError, TypeError):
+            self.firaxis_rows = []
 
     def catch_up(self) -> None:
         """Read the record so far without replaying it (`--attach`): learn whose
@@ -3178,10 +3276,18 @@ class Monitor:
         except (TypeError, ValueError):
             player = -1
         self.handicap_heard.add(player)
-        who = self.name(player) if player >= 0 else "every CIVVIS seat"
+        who = (f"Civ VI's AI ({_rows([player])})" if player in self.firaxis_rows
+               else self.name(player) if player >= 0 else "every CIVVIS seat")
         status, why = event.get("status"), event.get("why") or "no reason given"
-        level = event.get("level")
-        if status == "applied":
+        level, base = event.get("level"), event.get("base")
+        if status == "applied" and isinstance(level, int) and isinstance(base, int):
+            # A Firaxis row: only the steps over its own Difficulty's level were
+            # attached, so the game's bonuses and ours together make the level.
+            self.say(f"{who}: AI bonuses raised from level {base} "
+                     f"({CHEAT_PRESETS[base] if 0 <= base < len(CHEAT_PRESETS) else base}) to "
+                     f"level {level} ({event.get('attachments')} effects over the game's own), "
+                     f"{cheat_summary(level)}")
+        elif status == "applied":
             self.say(f"{who}: AI bonuses on ({event.get('attachments')} effects), "
                      f"{cheat_summary(int(level))}" if isinstance(level, int) else
                      f"{who}: AI bonuses on")
@@ -3215,7 +3321,8 @@ class Monitor:
         never ran (or its word never reached the record), so the person must
         not be told the bonuses are on."""
         try:
-            asked = seat_cheat_levels(self.args, self.seats)
+            asked = {**seat_cheat_levels(self.args, self.seats),
+                     **firaxis_cheat_levels(self.args, self.firaxis_rows)}
         except ValueError:
             return
         if not asked or -1 in self.handicap_heard:
@@ -3223,7 +3330,8 @@ class Monitor:
         quiet = [int(seat) for seat in asked
                  if int(seat) not in self.handicap_heard and int(seat) not in self.defeated]
         if quiet:
-            self.log(f"⚠ {_rows(quiet)}: AI bonuses were asked for (--agent-cheat-level) but the "
+            self.log(f"⚠ {_rows(quiet)}: AI bonuses were asked for (--agent-cheat-level, "
+                     "--firaxis-cheat-level) but the "
                      f"game said nothing about them by the end of turn {turn}, so they may not be "
                      "on. The CIVVIS mod's gameplay script (CivvisHotseatHandicap.lua) reports "
                      "every bonus seat on its first turn.")
@@ -3523,6 +3631,9 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "civvis_seats": seats, "victory_target": args.victory,
         "seat_agents": seat_agents(args, seats) if getattr(args, "agents", None) else None,
         "seat_cheat_levels": seat_cheat_levels(args, seats),
+        # The Firaxis AI rows raised past their own Difficulty's bonuses
+        # (`--firaxis-cheat-level`): seat -> level, 5 a Lv 9 AI, 6 a Lv 10 AI.
+        "firaxis_cheat_levels": recorded_firaxis_cheat_levels(args),
         "victories_off": monitor.victories_off, "victories": monitor.victories,
         # The Firaxis AI seats' AI mods: asked for, and what the game said.
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
@@ -4662,10 +4773,16 @@ def main(argv: list[str] | None = None) -> int:
                          "(default %(default)s). The jack seats get random leaders.")
     ap.add_argument("--difficulty", default="DIFFICULTY_PRINCE", choices=play.LADDER,
                     help="every seat's difficulty (default %(default)s)")
-    ap.add_argument("--agent-cheat-level", type=read_agent_cheat_levels, metavar="0–4[,0–4…]",
+    ap.add_argument("--agent-cheat-level", type=read_agent_cheat_levels, metavar="0–6[,0–6…]",
                     help="AI bonuses independent of --difficulty (0 Prince/no bonus, "
-                         "1 King, 2 Emperor, 3 Immortal, 4 Deity). One for every CIVVIS "
+                         "1 King, 2 Emperor, 3 Immortal, 4 Deity, 5 Lv 9, 6 Lv 10: the two "
+                         "steps past Deity). One for every CIVVIS "
                          "seat or comma-separated in CIVVIS seat order. New scripted games only.")
+    ap.add_argument("--firaxis-cheat-level", type=read_agent_cheat_levels, metavar="0–6[,0–6…]",
+                    help="raise the rows Civ VI's own AI plays past the bonuses --difficulty "
+                         "already gives it: with DIFFICULTY_DEITY (level 4), 5 is a Lv 9 AI "
+                         "and 6 a Lv 10 AI. One for every Firaxis row or comma-separated in "
+                         "row order; 0 leaves a row as it is. New scripted games only.")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE",
                     choices=sorted(SPEED_TURNS), help="default %(default)s")
     ap.add_argument("--map", default="Pangaea.lua", help="default %(default)s")
@@ -4900,9 +5017,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.status:
         return status_command()
     if args.manual_lobby:
-        if args.agent_cheat_level is not None:
-            print("--agent-cheat-level requires a scripted hotseat launch (omit --manual-lobby)",
-                  file=sys.stderr)
+        if args.agent_cheat_level is not None or args.firaxis_cheat_level is not None:
+            print("--agent-cheat-level and --firaxis-cheat-level require a scripted hotseat "
+                  "launch (omit --manual-lobby)", file=sys.stderr)
             return 2
         clash = [flag for flag, given in (("--attach", args.attach),
                                           ("--resume", args.resume is not None),
@@ -5009,12 +5126,14 @@ def main(argv: list[str] | None = None) -> int:
     if wrong:
         print(wrong, file=sys.stderr)
         return 2
-    if args.attach and args.agent_cheat_level is not None:
-        print("AI bonus levels are fixed when a game starts; omit --agent-cheat-level on --attach",
-              file=sys.stderr)
+    if args.attach and (args.agent_cheat_level is not None
+                        or args.firaxis_cheat_level is not None):
+        print("AI bonus levels are fixed when a game starts; omit --agent-cheat-level and "
+              "--firaxis-cheat-level on --attach", file=sys.stderr)
         return 2
     try:
         seat_cheat_levels(args, jack_seats(args.players, args.civvis_seats, firaxis_of(args)))
+        firaxis_cheat_levels(args)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -5101,6 +5220,7 @@ def run(args: argparse.Namespace) -> int:
         args.victories_off = list(attach_config.get("VictoriesOff") or [])
         args.rival_mods = list(attach_config.get("RivalMods") or [])
         args.agent_cheat_level = settings_from_config(attach_config)["agent_cheat_level"]
+        args.firaxis_cheat_level = settings_from_config(attach_config).get("firaxis_cheat_level")
         # The installed game's own: an install from before these keys had neither.
         args.no_cover = not attach_config.get("HotseatCover")
         args.keep_handover = not attach_config.get("HotseatAutoStart")
@@ -5190,6 +5310,9 @@ def run(args: argparse.Namespace) -> int:
             log(f"installed the control mod for hotseat at {target}")
             if config.get("HotseatAgentCheatLevels"):
                 log(f"CIVVIS AI bonus levels, by seat: {config['HotseatAgentCheatLevels']}")
+            if config.get("HotseatFiraxisCheatLevels"):
+                log(f"Firaxis AI rows raised to level, by seat: {config['HotseatFiraxisCheatLevels']} "
+                    f"(over level {config.get('HotseatFiraxisBaseLevel')}, {args.difficulty}'s own)")
             for note in (fast_animations_note(args, config), see_through_note(args, config),
                      watch_note(args, config)):
                 if note:

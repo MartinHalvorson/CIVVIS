@@ -36,9 +36,70 @@ class HandicapTest(unittest.TestCase):
                          {"0": 4, "1": 4})
         with self.assertRaisesRegex(ValueError, "CIVVIS seat order"):
             hotseat.seat_cheat_levels(game_args(agent_cheat_level=[4, 0, 1]), [1, 2])
-        for value in ("-1", "5", "4,,0", "deity"):
+        for value in ("-1", "7", "4,,0", "deity"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 hotseat.read_agent_cheat_levels(value)
+        # The scale runs two steps past Deity: 5 is Lv 9, 6 is Lv 10.
+        self.assertEqual(hotseat.read_agent_cheat_levels("5,6"), [5, 6])
+        self.assertEqual(hotseat.seat_cheat_levels(game_args(agent_cheat_level=[5, 6]), [1, 2]),
+                         {"1": 5, "2": 6})
+        self.assertEqual(hotseat.TOP_CHEAT_LEVEL, 6)
+
+    def test_a_firaxis_row_is_raised_past_its_own_difficulty(self):
+        """`--firaxis-cheat-level`: the rows Civ VI's own AI plays, made Lv 9 or
+        Lv 10 AIs over the Deity bonuses the game already gives them."""
+        with patch.object(hotseat, "run", return_value=0) as run, \
+                patch.object(hotseat, "read_current", return_value=None):
+            self.assertEqual(hotseat.main(["--players", "4", "--civvis-seats", "2",
+                                          "--difficulty", "DIFFICULTY_DEITY",
+                                          "--firaxis-cheat-level", "5,6"]), 0)
+        args = run.call_args.args[0]
+        self.assertEqual(hotseat.firaxis_rows(args), [2, 3])
+        config = hotseat.hotseat_config(args, Path("/tmp/hs"), Path("/tmp/hs/orders.sqlite"))
+        self.assertEqual(config["HotseatSeats"], [0, 1])
+        self.assertNotIn("HotseatAgentCheatLevels", config)
+        self.assertEqual(config["HotseatFiraxisCheatLevels"], {"2": 5, "3": 6})
+        self.assertEqual(config["HotseatFiraxisBaseLevel"], 4)
+        self.assertTrue(config["HotseatAgentCheatNewGame"])
+        self.assertEqual(hotseat.settings_from_config(config)["firaxis_cheat_level"], [5, 6])
+        self.assertEqual(hotseat.table_settings(args, {})["firaxis_cheat_level"], [5, 6])
+        # A person's table: its last `--firaxis-seats`, one level for all of them.
+        person = game_args(players=4, firaxis_seats=2, difficulty="DIFFICULTY_EMPEROR",
+                           firaxis_cheat_level=[6])
+        self.assertEqual(hotseat.firaxis_rows(person), [2, 3])
+        self.assertEqual(hotseat.firaxis_cheat_levels(person), {"2": 6, "3": 6})
+        # 0 leaves a row as it is, and the installed config gives the rows
+        # back in row order (an attach or a resume reads it there).
+        person.firaxis_cheat_level = [0, 5]
+        self.assertEqual(hotseat.firaxis_cheat_levels(person), {"3": 5})
+        person.agents = ["holy"]
+        kept = hotseat.hotseat_config(person, Path("/tmp/hs"), Path("/tmp/hs/orders.sqlite"))
+        self.assertEqual(kept["HotseatSeats"], [1])
+        self.assertEqual(hotseat.settings_from_config(kept)["firaxis_cheat_level"], [0, 5])
+        self.assertEqual(hotseat.recorded_firaxis_cheat_levels(person), {"3": 5})
+        person.firaxis_cheat_level = [1]
+        self.assertEqual(hotseat.recorded_firaxis_cheat_levels(person), {})
+        self.assertEqual([hotseat.stock_cheat_level(d) for d in (
+            "DIFFICULTY_SETTLER", "DIFFICULTY_PRINCE", "DIFFICULTY_KING", "DIFFICULTY_DEITY")],
+            [0, 0, 1, 4])
+
+    def test_a_firaxis_row_can_only_be_raised(self):
+        deity = game_args(players=4, firaxis_seats=1, difficulty="DIFFICULTY_DEITY",
+                          firaxis_cheat_level=[4])
+        with self.assertRaisesRegex(ValueError, "already plays at level 4.*use 5–6"):
+            hotseat.firaxis_cheat_levels(deity)
+        with self.assertRaisesRegex(ValueError, "needs a row Civ VI's own AI plays"):
+            hotseat.firaxis_cheat_levels(game_args(players=3, firaxis_cheat_level=[5]))
+        with self.assertRaisesRegex(ValueError, "Firaxis row order"):
+            hotseat.firaxis_cheat_levels(game_args(players=4, firaxis_seats=2,
+                                                   firaxis_cheat_level=[5, 6, 5]))
+        self.assertEqual(hotseat.firaxis_cheat_levels(game_args(players=3)), {})
+        with patch.object(hotseat, "run", return_value=0), \
+                patch.object(hotseat, "read_current", return_value=None):
+            self.assertEqual(hotseat.main(["--players", "4", "--civvis-seats", "2",
+                                          "--difficulty", "DIFFICULTY_DEITY",
+                                          "--firaxis-cheat-level", "3"]), 2)
+            self.assertEqual(hotseat.main(["--manual-lobby", "--firaxis-cheat-level", "5"]), 2)
 
     def test_reload_keeps_its_own_level_and_cannot_grant_a_new_package(self):
         args = game_args(agent_cheat_level=[0], players=2)
@@ -72,6 +133,17 @@ class HandicapTest(unittest.TestCase):
                 if enabled:
                     code = (path / "CivvisHotseatHandicap.lua").read_text()
                     self.assertIn('HotseatAgentCheatLevels = { ["1"] = 4 }', code)
+                    self.assertNotIn("HotseatFiraxisCheatLevels =", code)
+        # Raised Firaxis rows alone install the scripts too, with their levels.
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            args = game_args(players=4, civvis_seats=2, difficulty="DIFFICULTY_DEITY",
+                             firaxis_cheat_level=[5])
+            install._write_mod(path, hotseat.hotseat_config(args, path, path / "orders.sqlite"))
+            code = (path / "CivvisHotseatHandicap.lua").read_text()
+            self.assertIn('HotseatFiraxisCheatLevels = { ["2"] = 5, ["3"] = 5 }', code)
+            self.assertIn("HotseatFiraxisBaseLevel = 4", code)
+            self.assertTrue((path / "CivvisHotseatHandicap.sql").is_file())
 
 
 class HandicapSQLTest(unittest.TestCase):
@@ -103,8 +175,15 @@ class HandicapSQLTest(unittest.TestCase):
         db.execute("INSERT INTO ModifierStrings VALUES (?, 'Preview', 'DIFFICULTY')",
                    ("HIGH_DIFFICULTY_COMBAT_SCALING",))
         db.executescript((install.MOD_SOURCE / "CivvisHotseatHandicap.sql").read_text())
-        ladders = json.loads((Path(hotseat.HERE).parent / "data/difficulties.json").read_text())
-        for level, rung in enumerate(("king", "emperor", "immortal", "deity"), 1):
+        # The game's own rungs and the two steps past Deity: one ladder, the
+        # data the simulator plays by (`Rules::cheat_rung`).
+        ladders = hotseat.cheat_ladder()
+        self.assertEqual(hotseat.CHEAT_RUNGS[1:], ("king", "emperor", "immortal", "deity", "lv9", "lv10"))
+        self.assertEqual([ladders[rung]["order"] - ladders["prince"]["order"]
+                          for rung in hotseat.CHEAT_RUNGS], list(range(7)))
+        self.assertEqual([ladders[rung]["name"] for rung in hotseat.CHEAT_RUNGS],
+                         list(hotseat.CHEAT_PRESETS))
+        for level, rung in enumerate(hotseat.CHEAT_RUNGS[1:], 1):
             spec = ladders[rung]
             prefix = f"CIVVIS_HANDICAP_{level}_"
             amounts = {id_[len(prefix):]: int(value) for id_, value in db.execute(
@@ -119,8 +198,45 @@ class HandicapSQLTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT OwnerRequirementSetId, SubjectRequirementSetId "
                                         "FROM Modifiers WHERE ModifierId = ?", (prefix + builder,)
                                         ).fetchone(), (None, "CITY"))
+        # A raise is the difference of two levels, to the digit: what makes a
+        # row Civ VI's own AI plays at `base` a level-`level` AI. A raise that
+        # adds no Builder or Settler has no clone for one.
+        def amounts_of(spec):
+            want = {id_: spec["ai_yield_pct"][kind] for id_, kind in zip(traits, yields)}
+            want.update({traits[5]: spec["ai_combat_strength"], traits[6]: spec["ai_xp_pct"],
+                         traits[7]: spec["ai_era_boosts"],
+                         builder: spec["ai_bonus_units"].get("builder", 0),
+                         settler: spec["ai_bonus_units"].get("settler", 0)})
+            return want
+        raises = 0
+        for base in range(1, 5):
+            for level in range(base + 1, 7):
+                raises += 1
+                low, high = (amounts_of(ladders[hotseat.CHEAT_RUNGS[at]]) for at in (base, level))
+                want = {id_: high[id_] - low[id_] for id_ in high
+                        if high[id_] - low[id_] or id_ not in (builder, settler)}
+                prefix = f"CIVVIS_HANDICAP_RAISE_{base}_TO_{level}_"
+                amounts = {id_[len(prefix):]: int(value) for id_, value in db.execute(
+                    "SELECT ModifierId, Value FROM ModifierArguments WHERE Name = 'Amount' "
+                    "AND ModifierId LIKE ? AND Type = 'ARGTYPE_IDENTITY'", (prefix + "%",))}
+                self.assertEqual(amounts, want, prefix)
+                self.assertTrue(all(amount > 0 for amount in amounts.values()), prefix)
+        self.assertEqual(raises, 14)
+        raised = {id_[len("CIVVIS_HANDICAP_RAISE_4_TO_5_"):]: int(value) for id_, value in db.execute(
+            "SELECT ModifierId, Value FROM ModifierArguments WHERE Name = 'Amount' "
+            "AND ModifierId LIKE 'CIVVIS_HANDICAP_RAISE_4_TO_5_%'")}
+        self.assertEqual(raised, {**{id_: 8 for id_ in traits[:3]}, traits[3]: 20, traits[4]: 20,
+                                  traits[5]: 1, traits[6]: 10, traits[7]: 1, builder: 1})
+        # No raise starts past Deity (the game ships no such rung) or at Prince
+        # (that is the whole level).
+        self.assertEqual(db.execute("SELECT count(*) FROM Modifiers WHERE ModifierId LIKE "
+                                    "'CIVVIS_HANDICAP_RAISE_0%' OR ModifierId LIKE "
+                                    "'CIVVIS_HANDICAP_RAISE_5%'").fetchone(), (0,))
         self.assertEqual(db.execute("SELECT count(*) FROM TraitModifiers").fetchone(), (len(traits),))
-        self.assertEqual(db.execute("SELECT count(*) FROM ModifierStrings").fetchone(), (5,))
+        # The stock row, and one clone of it per whole level and per raise.
+        self.assertEqual(db.execute("SELECT count(*) FROM ModifierStrings").fetchone(),
+                         (1 + 6 + raises,))
+        self.assertEqual(db.execute("SELECT name FROM sqlite_temp_master").fetchall(), [])
         self.assertEqual(db.execute("SELECT OwnerRequirementSetId FROM Modifiers "
                                     "WHERE ModifierId = ?", (traits[0],)).fetchone(), ("AI",))
 
@@ -148,9 +264,17 @@ class HandicapReadbackTest(unittest.TestCase):
                          "+40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and "
                          "2 Settlers in its first city")
         # The sentence joins yields the ladder must keep equal.
-        ladders = json.loads((Path(hotseat.HERE).parent / "data/difficulties.json").read_text())
+        self.assertEqual(hotseat.cheat_summary(5),
+                         "Lv 9: +40% Science, Culture and Faith, +100% Production and Gold, "
+                         "+50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and "
+                         "2 Settlers in its first city")
+        self.assertEqual(hotseat.cheat_summary(6),
+                         "Lv 10: +48% Science, Culture and Faith, +120% Production and Gold, "
+                         "+60% unit XP, +6 Combat Strength; 6 extra Warriors, 3 Builders and "
+                         "3 Settlers in its first city")
+        ladders = hotseat.cheat_ladder()
         for level, name in enumerate(hotseat.CHEAT_PRESETS[1:], 1):
-            pct = ladders[name.lower()]["ai_yield_pct"]
+            pct = ladders[hotseat.CHEAT_RUNGS[level]]["ai_yield_pct"]
             self.assertEqual(pct["science"], pct["culture"])
             self.assertEqual(pct["science"], pct["faith"])
             self.assertEqual(pct["production"], pct["gold"])
@@ -178,6 +302,31 @@ class HandicapReadbackTest(unittest.TestCase):
                                      "CIVVIS JackOfAllTrades (seat 2): 1 extra Warrior placed"])
         self.first_round(monitor)
         self.assertFalse([line for line in lines if "said nothing" in line])
+
+    def test_a_raised_firaxis_row_is_said_as_civ_vis_own_ai(self):
+        lines = []
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        monitor = hotseat.Monitor(Path(temp.name), "hs", [0, 1],
+                                  game_args(players=4, civvis_seats=2,
+                                            difficulty="DIFFICULTY_DEITY",
+                                            firaxis_cheat_level=[5, 6]), lines.append)
+        self.addCleanup(monitor.close)
+        self.assertEqual(monitor.firaxis_rows, [2, 3])
+        monitor.on_base({"kind": "hotseat_handicap", "player": 2, "status": "applied",
+                         "level": 5, "base": 4, "attachments": 8})
+        monitor.on_base({"kind": "hotseat_handicap", "player": 2, "status": "warriors",
+                         "added": 1, "pending": 0})
+        self.assertEqual(lines[0], "Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to "
+                                   "level 5 (8 effects over the game's own), "
+                                   + hotseat.cheat_summary(5))
+        self.assertEqual(lines[1], "Civ VI's AI (row 3): 1 extra Warrior placed")
+        # Row 4 never spoke: said at the end of the first whole round.
+        for player, turn in ((0, 1), (1, 1), (0, 2)):
+            monitor.note_turn(player, turn)
+        quiet = [line for line in lines if "said nothing" in line]
+        self.assertEqual(len(quiet), 1, lines)
+        self.assertTrue(quiet[0].startswith("⚠ row 4: AI bonuses were asked for"), quiet[0])
 
     def test_a_refusal_or_a_kept_level_is_a_warning(self):
         lines = []

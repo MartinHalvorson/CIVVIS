@@ -11,6 +11,10 @@ python3 tools/civ6_hotseat.py --duel --agents holy --agent-cheat-level 4
 python3 tools/civ6_hotseat.py --players 4 --agents holy,jack,tourist --agent-cheat-level 4,0,2
 ```
 
+Levels run 0 to 6 on the scale of cheating ([CHEAT_SCALE.md](CHEAT_SCALE.md)):
+4 is Deity, and 5 and 6 are Lv 9 and Lv 10, the two steps past Deity that the
+game has no difficulty for.
+
 A single level applies to all CIVVIS seats. A list follows CIVVIS seat order:
 the second example gives HolyRoller Deity bonuses, JackOfAllTrades none, and
 the third agent Emperor bonuses. Human and Firaxis AI rows are skipped. The
@@ -32,10 +36,15 @@ simulator for their amounts, but apply the effects in the real game.
 | 2 | Emperor | +16% | +40% | +20% | +1 | 2 | 1, 1 |
 | 3 | Immortal | +24% | +60% | +30% | +2 | 3 | 1, 2 |
 | 4 | Deity | +32% | +80% | +40% | +4 | 4 | 2, 2 |
+| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 2, 3 |
+| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3, 3 |
 
 The live Deity combat value comes from the game's own preview, preserved
 in [the native combat readback](fidelity/native-deity-combat-2026-11-05.json).
-The other three combat values follow the projected stock ladder. The engine
+The other three combat values follow the projected stock ladder. Lv 9 and
+Lv 10 are not in the game: each shipped per-step amount is carried one and two
+steps past Deity (`data/cheat_scale.json`, the same numbers the simulator
+plays by). The engine
 grants random Eurekas and Inspirations only in rulesets that leave the
 corresponding AI modifiers linked to the major-civ trait. In particular,
 Gathering Storm removes that link. No extra map vision, smarter policy,
@@ -76,6 +85,44 @@ this option. The desktop control should sit on each CIVVIS row near the
 agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
 Do not make this a hidden change to the game's difficulty box or to HolyRoller
 itself.
+
+## Raising Civ VI's own AI past Deity
+
+`--firaxis-cheat-level` is for the rows Civ VI's own AI plays (an unattended
+table's seats after `--civvis-seats`, a person's table's `--firaxis-seats`).
+Such a row already has the bonuses of its difficulty from the game itself, so
+only the steps past them are attached:
+
+```sh
+# Two CIVVIS seats against four Lv 9 Firaxis AIs.
+python3 tools/civ6_hotseat.py --players 6 --civvis-seats 2 \
+    --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5
+# One Lv 9 and one Lv 10 Firaxis AI, in row order.
+python3 tools/civ6_hotseat.py --players 4 --civvis-seats 2 \
+    --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5,6
+```
+
+At `DIFFICULTY_DEITY` the game gives the row level 4, so 5 adds one step
+(+8% Science, Culture and Faith, +20% Production and Gold, +10% XP, +1 Combat
+Strength, one Warrior, one Builder) and 6 adds two (twice those, two Warriors,
+a Builder and a Settler). A row can only be raised: a level at or below its
+difficulty's own is refused, and 0 leaves a row as it is. One level applies to
+every Firaxis row; a list follows row order.
+
+The SQL makes one set of clones per raise (`CIVVIS_HANDICAP_RAISE_4_TO_5_…`),
+each amount the difference of the two levels. The gameplay script reads the
+row's own difficulty from the game (the harness's `--difficulty` is its
+fallback), attaches the raise on the row's first turn and stamps the level in
+the save, as for a CIVVIS seat. The read-back names the row as Civ VI's AI:
+
+```text
+Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (8 effects over the game's own), Lv 9: +40% Science, Culture and Faith, +100% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers in its first city
+```
+
+The summary after the level is the whole Lv 9 package: the game's own Deity
+bonuses and the raise together. This path has offline coverage only
+(`hotseat_handicap_lv9_test.lua`, `HandicapSQLTest`); it has not yet been
+measured in a live game.
 
 ## Stock references and verification
 
