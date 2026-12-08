@@ -376,7 +376,14 @@ class TheLiveScreens(unittest.TestCase):
         # The verdict reads the lane-by-lane intervals and the stop rule.
         self.assertIn("const WORTH = 8;", script)
         self.assertIn('if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";', script)
-        self.assertIn('name.append(el("span", "civ-verdict", verdict(g)));', script)
+        self.assertIn('name.append(el("span", "civ-verdict", said), el("span", "civ-verdict", g.seats));', script)
+        # A gene named for a seat is judged on that seat's games alone.
+        self.assertIn('const said = g.seat ? "on " + g.seat.label + " seats, " + verdict(g.seat) : verdict(g);', script)
+        self.assertIn('["religion-seat-", "Religious"]', PAGE)
+        self.assertIn("rs.filter((r) => r[VICTORY] === ownAt)", script)
+        # Which seats a screen's games aimed for, the most first.
+        self.assertIn("aims.set(r[VICTORY], (aims.get(r[VICTORY]) || 0) + 1)", script)
+        self.assertIn(".sort((a, b) => b[1] - a[1])", script)
         self.assertIn('pick.diplo !== "any"', script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("screens();", render)
