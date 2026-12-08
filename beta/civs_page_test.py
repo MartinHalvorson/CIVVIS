@@ -313,7 +313,7 @@ class TheRecord(unittest.TestCase):
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
                                          "spaceport", "launches", "space_lost", "cities100", "campuses100", "population100",
-                                         "screen", "arm"])
+                                         "army50", "army100", "screen", "arm"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -323,7 +323,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 20
+        unread = [-1] * 22
         self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, *unread, 1, 1],
                                        [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, *unread, 0, -1],
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, *unread, 0, -1]])
@@ -373,7 +373,7 @@ class TheRecord(unittest.TestCase):
                 # not outrank; the reload holds turn 150 (14) and ends the
                 # game 61% of the way to a Religious victory. The Mahabodhi
                 # Temple was offered on 64 and never built.
-                first: ([], {"economy_marks": {"50": board(4, 5, 11.5, 65.7, faith=19.6)}, "victory_target": "religious",
+                first: ([], {"economy_marks": {"50": board(4, 5, 11.5, 65.7, faith=19.6, military=87, rival_military=227)}, "victory_target": "religious",
                              "diplo_wonder_marks": {"statue_of_liberty": {"offered": 131, "started": None, "built": None},
                                                     "mahabodhi_temple": {"offered": 64, "started": None, "built": None}},
                              "clock_margin": {"lanes": {"diplomatic": {"points_short": 5.0},
@@ -385,7 +385,8 @@ class TheRecord(unittest.TestCase):
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
-                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, population=40)},
+                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, population=40,
+                    military=476, rival_military=896)},
                     "diplo_wonder_marks": {"statue_of_liberty": {"offered": 150, "started": 140, "built": 166}},
                     "clock_margin": {"lanes": {"diplomatic": {"points_short": 2.0}, "religious": {"progress": 0.614}}},
                     "religion_marks": {"at": {"100": {"cities_following": 3}, "150": {"cities_following": 14}}},
@@ -396,8 +397,9 @@ class TheRecord(unittest.TestCase):
                     "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
-                # with no science.
-                second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0)}, "victory_target": "space"}),
+                # with no science and no army.
+                second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0, military=50, rival_military=0)},
+                              "victory_target": "space"}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20")])
@@ -409,6 +411,7 @@ class TheRecord(unittest.TestCase):
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
                                       "spaceport": 171, "launches": 2, "space_lost": 196,
                                       "cities100": 7, "campuses100": 71, "population100": 40,
+                                      "army50": 38, "army100": 53,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
@@ -420,6 +423,7 @@ class TheRecord(unittest.TestCase):
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
                                        "spaceport": -1, "launches": -1, "space_lost": 0,
                                        "cities100": 3, "campuses100": -1, "population100": -1,
+                                       "army50": -1, "army100": -1,
                                        "screen": "", "arm": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
