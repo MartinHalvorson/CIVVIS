@@ -742,6 +742,102 @@ class RoadEstimates(unittest.TestCase):
         self.assertIn("...contenders.map(player => victoryRoadTurns(player, track.id)))]));", source)
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TurningWorldGarbage(unittest.TestCase):
+    """What a turning globe stopped building on every frame (2026-12-08)."""
+
+    def test_the_arrangement_is_built_once_for_a_seed_and_target(self):
+        stand_in = (
+            "let state = {seed: 7, me: {exoplanet_target: 'a'}};\n"
+            "const SKY_TARGET_FALLBACK = 'z', LIGHT_YEAR = 10;\n"
+            "const hash2 = (a, b) => ((a * 31 + b) % 97) / 97;\n"
+            "const SKY_SYSTEM = [{id: 'sun', orbitRadius: 0}, {id: 'earth', orbitRadius: 5},"
+            " {id: 'moon', parent: 'earth', orbitRadius: 1}];\n"
+            "const SKY_STARS = [{id: 'vega', galactic: {x: 2, y: 3}}];\n"
+            "const skyExoBody = () => ({id: 'exo', galactic: {x: state.me.exoplanet_target === 'a' ? 4 : 5, y: 1}});\n"
+            "let built = 0;\n"
+        )
+        positions = function("app.js", "skyPositions").replace("const helio = new Map();",
+                                                               "built++; const helio = new Map();", 1)
+        out = node(stand_in + function("app.js", "skyTargetId") + "\n}\n" + function("app.js", "skyEpochSeed") +
+                   "\n}\nlet SKY_POS_CACHE = null, SKY_POS_SEED = null, SKY_POS_TARGET = null;\n" + positions +
+                   "\n}\nconst first = skyPositions(); const again = skyPositions();"
+                   " state = {...state, me: {exoplanet_target: 'b'}}; const retargeted = skyPositions();"
+                   " state = {...state, seed: 8}; const reseeded = skyPositions(); skyPositions();"
+                   " console.log(JSON.stringify({same: first === again, built,"
+                   " exo: [first.get('exo'), retargeted.get('exo')], moved: reseeded !== retargeted}));")
+        self.assertTrue(out["same"])
+        self.assertEqual(out["built"], 3)
+        # A new target is placed anew: the destination moves a light-year's ten units.
+        self.assertEqual(out["exo"][1][0] - out["exo"][0][0], 10)
+        self.assertTrue(out["moved"])
+
+    def test_a_turning_world_turns_the_same_worlds_placing_only_those_with_ground(self):
+        stand_in = (
+            "const worldSpinPeriodMs = 1000;\n"
+            "let planetMainUsesChart = () => false, planetEarthRadius = () => 100,"
+            " planetEarthCenter = () => [0, 0], planetMap = () => true, planetFrequency = () => 20;\n"
+            "const bodies = [{id: 'sun', size: 100}, {id: 'moon', size: .27, frequency: 9, earthTiles: true},"
+            " {id: 'mars', size: .53, frequency: 11, earthTiles: true}, {id: 'jupiter', size: 11, frequency: 13},"
+            " {id: 'vega', kind: 'star', size: 2}, {id: 'io', size: .3, frequency: 7}];\n"
+            "const radii = {sun: 900, moon: 120, mars: 30, jupiter: 500, vega: 4, io: 3};\n"
+            "let visibleSkyBodies = () => bodies;\n"
+            "let placed = 0;\n"
+            "let skyPlacement = body => { placed++; return {...body, x: 0, y: 0, r: radii[body.id]}; };\n"
+            "let skyOnCanvas = () => true;\n"
+            "const views = {}; const skyView = id => (views[id] ||= {longitude: 0});\n"
+        )
+        reference = (
+            "function reference(dt) {\n"
+            "  for (const body of visibleSkyBodies()) {\n"
+            "    const place = skyPlacement(body, 100, 0, 0);\n"
+            "    if (skyOnCanvas(place) && skyGroundFade(place) > 0)\n"
+            "      skyView(body.id).longitude -= 2 * Math.PI * dt / worldSpinPeriodMs;\n"
+            "  }\n"
+            "}\n"
+        )
+        out = node(stand_in + function("app.js", "skyGroundFade") + "\n}\n" + function("app.js", "skyFrequency") +
+                   "\n}\n" + function("app.js", "advanceSkyWorldSpin") + "\n}\n" + reference +
+                   "reference(16); const theirs = JSON.parse(JSON.stringify(views)), theirPlaced = placed;"
+                   " for (const id in views) delete views[id]; placed = 0;"
+                   " advanceSkyWorldSpin(16);"
+                   " console.log(JSON.stringify({mine: views, theirs, placed, theirPlaced}));")
+        self.assertEqual(out["mine"], out["theirs"])
+        # Mars and Io are too small on screen to show their ground; the Sun and a star have none.
+        self.assertEqual(sorted(out["mine"]), ["jupiter", "moon"])
+        self.assertEqual((out["placed"], out["theirPlaced"]), (4, 6))
+
+    def test_the_minimap_colours_a_state_once(self):
+        source = function("app.js", "drawPlanetMini")
+        start = source.index("  const coloured = index.coloured;")
+        end = source.index("    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n") + len(
+            "    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n")
+        block = source[start:end]
+        out = node(
+            "let colourings = 0;\n"
+            "const planetMiniCellColor = (tile, visible, spectator) => { colourings++;"
+            " return tile ? [tile.v, visible.has(tile.k) ? 1 : 0, spectator ? 1 : 0] : null; };\n"
+            "const index = {entries: [{key: 'a'}, {key: 'b'}, {key: 'c'}]};\n"
+            "let state, TMAP, visible, spectator;\n"
+            "const tiles = v => new Map([['a', {k: 'a', v}], ['b', {k: 'b', v: v + 1}]]);\n"
+            "const fresh = () => index.entries.map(e => { const t = TMAP.get(e.key);"
+            " return t ? [t.v, visible.has(t.k) ? 1 : 0, spectator ? 1 : 0] : null; });\n"
+            "const seen = [];\n"
+            "const redraw = () => { const before = colourings;\n" + block +
+            "  seen.push({recoloured: colourings > before,"
+            " right: JSON.stringify(index.entries.map(e => e.color)) === JSON.stringify(fresh())}); };\n"
+            "state = {}; TMAP = tiles(1); visible = new Set(['a']); spectator = false;\n"
+            "redraw(); redraw(); redraw();\n"
+            "TMAP = tiles(2); redraw(); redraw();\n"
+            "state = {}; redraw();\n"
+            "visible = new Set(['a', 'b']); redraw();\n"
+            "spectator = true; redraw(); redraw();\n"
+            "console.log(JSON.stringify(seen));")
+        self.assertEqual([step["recoloured"] for step in out],
+                         [True, False, False, True, False, True, True, True, False])
+        self.assertTrue(all(step["right"] for step in out))
+
+
 class ChartClock(unittest.TestCase):
     def test_a_turn_s_chart_restarts_the_chart_painter_s_clock(self):
         render = function("app.js", "render")
