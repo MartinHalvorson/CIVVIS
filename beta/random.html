@@ -561,6 +561,9 @@
   .rnd-civs .civ-gap-panel .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .rnd-civs .civ-gap-panel .dot { stroke: var(--panel); stroke-width: 2; }
   .rnd-civs .civ-gap-panel .dot.is-few { opacity: 0.4; }
+  .rnd-civs .civ-gap-panel .bar.is-few { opacity: 0.4; }
+  .rnd-civs .civ-gap-panel .bar-value { fill: var(--text); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rnd-civs .civ-gap-panel .bar-value.is-few { fill: var(--muted); font-weight: 600; }
   .rnd-civs .civ-gap-panel .hit { fill: transparent; cursor: default; outline: none; }
   .rnd-civs .civ-gap-panel .hit:focus-visible { stroke: var(--accent); stroke-width: 1.5; }
   .rnd-civs .civ-gap-table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1179,6 +1182,22 @@
               A figure over fewer than ten games is a faint dot off the line; Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-makeup-figures"></div>
+          </details>
+        </section>
+        <section class="res-section" id="civ-army" aria-labelledby="civ-army-title">
+          <h3 class="rank-title" id="civ-army-title">Our army against the strongest rival&#8217;s, week by week</h3>
+          <p class="rank-sub" id="civ-army-sub">Every game, by the week it began: our military strength at turns 50 and 100 as a share of the strongest met rival&#8217;s, and how often we were first invaded in turns 50 to 99.</p>
+          <div class="civ-gap-grid" id="civ-army-grid"></div>
+          <p class="civ-none" id="civ-army-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Strength is the game&#8217;s own military strength reading, ours over the strongest of the rivals we had met, read from December 8 on. The weekly figure is the median of the week&#8217;s games that read it.
+              Invaded counts a game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.
+              Why: in 45 Deity games from December 4 to 8, the rivals that declared war on us held a median 2.6 times our army, and an Unfriendly rival weaker than us declared within ten turns a third as often as one at least as strong. Their opinion of us did not set them apart. At turn 50 our army was a median 28% of the strongest rival&#8217;s.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
@@ -2502,6 +2521,141 @@
       figures.replaceChildren(table);
     };
 
+    // ---- Our army against the strongest rival's: our military strength at
+    // turns 50 and 100 as a share of the strongest met rival's, and the
+    // games first invaded in turns 50-99 among those no one had invaded by
+    // turn 50, by the week and by our share at turn 50. Every lane, at the
+    // level and under the Diplomatic pick.
+    const [ARMY50, ARMY100] = ["army50", "army100"].map(F);
+    const ARMY_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–99%", 50, 100], ["Level or more", 100, Infinity]];
+    // Of `rs`, the games no one had invaded by turn 50, and the share of
+    // them first invaded in turns 50-99.
+    const invadedMid = (rs) => {
+      const open = rs.filter((r) => r[INVADED] === 0 || r[INVADED] >= 50);
+      return open.length ? [100 * open.filter((r) => r[INVADED] >= 50 && r[INVADED] < 100).length / open.length, open.length] : null;
+    };
+    // One small bar chart of shares (0-100%) over named bands; a band of no
+    // games draws no bar.
+    const bars = (name, words, bands, ink, say) => {
+      const fig = el("figure", "civ-gap-panel");
+      fig.append(el("p", "civ-gap-name", name), el("p", "civ-gap-key is-plain", words));
+      const W = 320, H = 128, L = 30, R = 8, T = 14, B = 20;
+      const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
+      const y = (v) => T + (H - T - B) * (1 - Math.min(v, 100) / 100);
+      for (const t of [0, 50, 100]) {
+        root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
+        const label = svg("text", { class: "tick", x: L - 5, y: y(t) + 3.5, "text-anchor": "end" });
+        label.textContent = t + (t ? "%" : "");
+        root.append(label);
+      }
+      const slot = (W - L - R) / bands.length, width = Math.min(28, slot / 2);
+      for (const [i, b] of bands.entries()) {
+        const mid = L + slot * (i + 0.5);
+        const label = svg("text", { class: "tick", x: mid, y: H - 5, "text-anchor": "middle" });
+        label.textContent = b.label;
+        root.append(label);
+        if (!b.share) continue;
+        const [value, n] = b.share;
+        const top = y(value), base = y(0), left = mid - width / 2, right = mid + width / 2;
+        const r = Math.min(4, base - top, width / 2);
+        root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: ink,
+          d: `M${left} ${base}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${base}Z` }));
+        const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: mid, y: top - 4, "text-anchor": "middle" });
+        shown.textContent = Math.round(value) + "%";
+        root.append(shown);
+        const hit = svg("rect", { class: "hit", x: mid - slot / 2 + 2, y: T, width: slot - 4, height: base - T });
+        tipped(hit, say(value), name + ": our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50, over " + plural(n, "game", "games") + ".");
+        root.append(hit);
+      }
+      fig.append(root);
+      return fig;
+    };
+    const army = () => {
+      const grid = document.getElementById("civ-army-grid");
+      const none = document.getElementById("civ-army-none");
+      const figures = document.getElementById("civ-army-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          army50: middle(rs.filter((r) => r[ARMY50] >= 0).map((r) => r[ARMY50])),
+          army100: middle(rs.filter((r) => r[ARMY100] >= 0).map((r) => r[ARMY100])),
+          invaded: invadedMid(rs),
+        };
+      }).filter((w) => w.invaded || w.army50 || w.army100);
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game holds these readings for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const read = rows.filter((r) => r[ARMY50] >= 0);
+      const bands = ARMY_BANDS.map(([label, lo, hi]) => ({ label, share: invadedMid(read.filter((r) => r[ARMY50] >= lo && r[ARMY50] < hi)) }));
+      const top = ceiling(Math.max(0, ...weeks.flatMap((w) => [w.army50, w.army100].filter(Boolean).map((f) => f[0]))), 50, 100);
+      const share = (v) => Math.round(v) + "%";
+      grid.replaceChildren(
+        panel("Our army at turn 50", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army50"]],
+          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
+        panel("Our army at turn 100", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army100"]],
+          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
+        panel("Invaded in turns 50 to 99", weeks, [["Of the games no one had invaded by turn 50", RIVAL_INK, "invaded"]],
+          100, [0, 50, 100], (v) => share(v) + " invaded", "%"),
+        bars("Invaded in turns 50 to 99, by our army at turn 50", "Its share of the strongest rival's, every week", bands, RIVAL_INK,
+          (v) => share(v) + " invaded"),
+      );
+      // The figures: newest week first, then the bands.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table");
+        const head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig) => (fig ? share(fig[0]) : "–");
+      figures.replaceChildren(
+        table(["Week of", "Games", "Army at t50", "Army at t100", "Invaded t50–99"],
+          [...weeks].reverse().map((w) => [w.label, fmt(w.games), cell(w.army50), cell(w.army100),
+            w.invaded ? share(w.invaded[0]) + " of " + fmt(w.invaded[1]) : "–"])),
+        table(["Our army at t50", "Games not invaded by t50", "Invaded t50–99", "Won"],
+          ARMY_BANDS.map(([label, lo, hi]) => {
+            const rs = read.filter((r) => r[ARMY50] >= lo && r[ARMY50] < hi && (r[INVADED] === 0 || r[INVADED] >= 50));
+            const mid = invadedMid(rs);
+            return [label, fmt(rs.length), mid ? share(mid[0]) : "–",
+              rs.length ? share(100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length) : "–"];
+          })),
+      );
+    };
+
     // ---- Live screens, gene by gene: every game the live ladder dealt an
     // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
     // the Diplomatic pick, over every day. Off is the light step of the
@@ -2746,6 +2900,7 @@
       faith();
       space();
       makeup();
+      army();
       screens();
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.

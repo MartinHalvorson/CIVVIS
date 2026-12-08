@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -317,6 +317,33 @@ class TheScienceMakeup(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("makeup();", render)
         self.assertIn('id="civ-makeup-figures"', group("civs"))
+
+
+class TheArmy(unittest.TestCase):
+    """Our army against the strongest rival's, week by week (2026-12-08): the
+    turn-50 and turn-100 military marks and the turn 50-99 invasions off Civ
+    Analytics' rows, so each publish fills it. Every field it reads is one
+    `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- Our army against the strongest rival's"):PAGE.index("const army = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["army50", "army100"])
+        for field in read + ["invaded", "won", "level", "diplo", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_invaded_counts_only_games_no_one_had_invaded_by_turn_50(self):
+        script = PAGE[PAGE.index("const invadedMid = (rs) =>"):PAGE.index("const bars = (")]
+        # 0 is never invaded; -1 (no log says) is left out.
+        self.assertIn("r[INVADED] === 0 || r[INVADED] >= 50", script)
+        self.assertIn("r[INVADED] >= 50 && r[INVADED] < 100", script)
+
+    def test_it_is_drawn_with_the_others(self):
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("army();", render)
+        self.assertIn('id="civ-army-figures"', group("civs"))
 
 
 class TheLiveScreens(unittest.TestCase):

@@ -1164,7 +1164,18 @@ def _economy_reading(board: dict) -> dict:
     t50, 65 against 34 at t75, 134 against 70 at t100, on 4 against 3, 7
     against 5 and 9 against 7 cities. The losses also banked less (83, 164,
     216 against 112, 221, 349), so the Faith was not going unspent: they
-    earned less. Our own only: a rival's Faith is not on the board."""
+    earned less. Our own only: a rival's Faith is not on the board.
+
+    ⭐ `military` and `rival_military`, the host's military strength (2026-12-08).
+    In 45 live Deity games (2026-12-04..08, Science, Religious and Culture
+    seats), 49 rivals declared war on us by t150. Their opinion of us did not
+    set them apart (a median -8, against -10 for the Unfriendly rivals that
+    stayed at peace); their army did: a median 2.6x ours, against 1.8x. An
+    Unfriendly or Denouncing rival weaker than us declared within ten turns
+    3 times in 162 (2%), one at least as strong 35 in 610 (6%). At t50 our
+    army was a median 0.28 of the strongest met rival's, at or above parity
+    in 1 game of 41, though `near-rival-deterrence` builds toward parity
+    with the near one."""
     cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
     finished = [district.get("type")
                 for city in cities
@@ -1210,6 +1221,8 @@ def _economy_reading(board: dict) -> dict:
         "rival_science": best(lambda rival: _readable_rate(rival.get("science"))),
         "rival_production": best(lambda rival: _readable_rate(
             (rival.get("public_stats") or {}).get("production"))),
+        "military": _readable_metric(board.get("military")),
+        "rival_military": best(lambda rival: _readable_metric(rival.get("military"))),
     }
 
 
