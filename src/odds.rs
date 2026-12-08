@@ -396,23 +396,35 @@ fn handicap_elo(game: &Game, pid: usize) -> f64 {
     let Some(player) = game.players.get(pid) else {
         return 0.0;
     };
-    if player.is_minor || player.is_barbarian || game.is_handicap_exempt(pid) {
+    if player.is_minor || player.is_barbarian {
         return 0.0;
     }
-    let spec = game.difficulty_spec();
+    // A seat dealt its own cheat level is priced on that level's AI bonuses,
+    // whoever plays it (`Game::seat_cheat_levels`).
+    let dealt = game.seat_cheat_level(pid).is_some();
+    if !dealt && game.is_handicap_exempt(pid) {
+        return 0.0;
+    }
     let combat = game.handicap_combat_strength(pid);
     let experience = game.handicap_xp_pct(pid);
-    if game.is_human_seat(pid) {
+    if !dealt && game.is_human_seat(pid) {
         return HANDICAP_HUMAN_COMBAT_ELO * combat
             + HANDICAP_HUMAN_XP_ELO * experience
-            + HANDICAP_HUMAN_CAMP_GOLD_ELO * spec.human_camp_gold;
+            + HANDICAP_HUMAN_CAMP_GOLD_ELO * game.difficulty_spec().human_camp_gold;
     }
+    let Some(spec) = game.ai_handicap_spec(pid) else {
+        return 0.0;
+    };
     // Food is never handicapped, so the mean is taken over the five yields the
     // ladder actually scales.
     // Pregame odds must remain pregame odds. `handicap_yield_pct` includes
     // the late-science schedule at the *current* turn; reading it here made
     // the published start forecast change when that schedule switched on.
-    let yields = game.handicap_yield_spec().ai_yield_pct;
+    let yields = if dealt {
+        spec.ai_yield_pct
+    } else {
+        game.handicap_yield_spec().ai_yield_pct
+    };
     let mean_yield =
         (yields.production + yields.gold + yields.science + yields.culture + yields.faith) / 5.0;
     let bonus_units: usize = spec.ai_bonus_units.values().sum();

@@ -365,9 +365,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // UNIT_HELICOPTER's class ignores terrain and river movement penalties
     // (Units.xml:632 and UnitAbilities.xml:111–112). Only that unit's two
     // movement fields changed, so this data needs its own ledger identity.
+    // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
+    // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
+    // shipped rung, number or rule changed.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:193d6179c1b5efb3"
+        "fnv1a64:84fdbede148abeb9"
     );
 }
 
