@@ -100,7 +100,8 @@ end
 
 -- A seat whose level is "row" (the quick game, `civ6_hotseat.py --quick-game`)
 -- gets the bonuses Civ VI gives its own AI at the Difficulty its row is set to:
--- the steps above Prince, as `--agent-cheat-level` counts them. The row's
+-- the steps above Prince, as `--agent-cheat-level` counts them, and only in a
+-- game whose table the quick game set (`CIVVIS_QUICK_TABLE`). The row's
 -- difficulty is the player's own setting (SetupParameters.xml `PlayerDifficulty`,
 -- ConfigurationId HANDICAP_TYPE_ID, hashed). Returns the level and the
 -- difficulty's name, or nil and why not.
@@ -110,6 +111,13 @@ local function rowLevel(pid)
 	local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
 	if config == nil then return nil, "no player configuration"; end
 	local id = config:GetHandicapTypeID();
+	-- By hash first, as the HUD's lobby record reads it (CivvisControlHeartbeat.lua
+	-- `CivvisLobby.typeOf`), then by each row's name.
+	local direct = nil;
+	pcall(function() direct = GameInfo.Difficulties[id]; end);
+	if type(direct) == "table" and type(direct.DifficultyType) == "string" then
+		return ROW_LEVELS[direct.DifficultyType] or 0, direct.DifficultyType;
+	end
 	for row in GameInfo.Difficulties() do
 		if row.Hash == id or DB.MakeHash(row.DifficultyType) == id then
 			return ROW_LEVELS[row.DifficultyType] or 0, row.DifficultyType;
@@ -125,6 +133,13 @@ local function turnStarted(pid)
 	if player == nil then return; end
 	local level = tonumber(wanted);
 	if wanted == "row" then
+		-- Only in a game the quick game set up (CivvisFrontLobby.lua stamps it):
+		-- a player who set the table up by hand chose every Difficulty for
+		-- themselves, and no bonus follows it unasked.
+		if GameConfiguration.GetValue("CIVVIS_QUICK_TABLE") == nil then
+			reportOnce(pid, "none", { { "why", "the game was set up by hand, not by the quick game" } });
+			return;
+		end
 		local difficulty;
 		level, difficulty = rowLevel(pid);
 		if level == nil then

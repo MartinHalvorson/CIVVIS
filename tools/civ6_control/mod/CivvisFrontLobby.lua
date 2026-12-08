@@ -38,8 +38,10 @@
 -- per-player setting in a multiplayer game (SetupParameters.xml
 -- `PlayerDifficulty`, ConfigurationGroup Player, HANDICAP_TYPE_ID, hashed),
 -- so it is written to every row in the staging room, as that parameter's own
--- write does (SetupParameters.lua:639). A value the page does not offer is
--- left as it is and said; nothing here stops the chain.
+-- write does (SetupParameters.lua:639), and the game configuration value
+-- `CIVVIS_QUICK_TABLE` says the table is the quick game's (a CIVVIS row's AI
+-- bonuses follow its Difficulty only in such a game). A value the page does
+-- not offer is left as it is and said; nothing here stops the chain.
 -- Each press is made only if a person could make it (the button is there and
 -- enabled), once, and only in the chain this launch began: a page the player
 -- opens by hand later is theirs. A player who presses a key on the screen
@@ -184,6 +186,12 @@
 					rows[#rows + 1] = tostring(id);
 				end
 			end
+			-- The game's own record that its table is the quick game's: the
+			-- AI bonuses of a CIVVIS row follow its Difficulty only then
+			-- (CivvisHotseatHandicap.lua "row"). A game configuration value is
+			-- saved with the game, as `CIVVIS_SETUP` is (CivvisControlSetup.lua).
+			GameConfiguration.SetValue("CIVVIS_QUICK_TABLE", tbl.Difficulty);
+			pcall(function() Network.BroadcastGameConfig(); end);
 			return tbl.Difficulty .. " rows " .. table.concat(rows, ",");
 		end);
 		say("difficulty ok=" .. tostring(ok) .. " " .. tostring(told));

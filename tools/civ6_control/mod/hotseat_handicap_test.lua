@@ -114,6 +114,20 @@ rows[5] = "unknown";
 turn, era, ocean = 1, "ERA_ANCIENT", false;
 CivvisControlConfig = { HotseatAgentCheatLevels = { ["1"] = "row", ["2"] = "row", ["3"] = "row",
 	["4"] = "row", ["5"] = "row" }, HotseatAgentCheatNewGame = true };
+-- A game set up by hand (no `CIVVIS_QUICK_TABLE`): no bonus follows a row's
+-- Difficulty, and each seat says so once.
+local configured = {};
+GameConfiguration.GetValue = function(key) return configured[key] end;
+activate = nil;
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+activate(1);
+activate(1);
+eq(#Players[1].mods, 0);
+eq(#ExposedMembers.CivvisHandicapReports, 1);
+eq(ExposedMembers.CivvisHandicapReports[1].status, "none");
+assert(ExposedMembers.CivvisHandicapReports[1].why:find("set up by hand"));
+ExposedMembers = {};
+configured.CIVVIS_QUICK_TABLE = "DIFFICULTY_DEITY";
 activate = nil;
 dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 for pid = 0, 5 do activate(pid) end

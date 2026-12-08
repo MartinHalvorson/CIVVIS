@@ -351,7 +351,7 @@ local function launch(over)
 	local rows = over.rows or { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI }
 	local now = over.now or 1010
 	l.menu = world({ config = config(nil), now = now, bus = l.bus, rows = rows,
-		hotseat_raises = over.hotseat_raises })
+		hotseat_raises = over.hotseat_raises, values = over.values })
 	l.setup = world({ config = config("setup"), now = now, bus = l.bus, rows = rows,
 		controls = { ConfirmButton = button(l.confirm) }, press_raises = over.press_raises,
 		no_update = over.no_update, parameters = over.parameters, values = over.values })
@@ -631,6 +631,8 @@ do
 		and rows[4].values.HANDICAP_TYPE_ID == nil,
 		"every row that plays is at Deity, the person's and Civ VI's AI's too; a closed row is not touched")
 	check(said(l.menu, "difficulty ok=true DIFFICULTY_DEITY rows 0,1,2,3"), "and said")
+	check(values.CIVVIS_QUICK_TABLE == "DIFFICULTY_DEITY",
+		"and the game is stamped as the quick game's table (the AI bonuses read it)")
 	l.menu.staging()
 	check(count(l.menu, "OnHotSeat") == 1, "the menu still opened the page once")
 end
@@ -667,6 +669,8 @@ do
 	check(#P.order == 0 and count(l.setup, "OnConfirmClick") == 0, "nothing of the table is set")
 	l.menu.staging()
 	check(l.menu.rows[0].values.HANDICAP_TYPE_ID == nil, "and no row's difficulty is changed")
+	check(count(l.menu, "config:CIVVIS_QUICK_TABLE=DIFFICULTY_DEITY") == 0,
+		"nor the game stamped as the quick game's")
 end
 -- Without `Table` (an install from before it, or not a quick game): nothing set.
 do
