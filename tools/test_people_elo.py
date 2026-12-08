@@ -466,7 +466,7 @@ class Command(unittest.TestCase):
         # One game won against the strongest agent: at least a little above it.
         rated = people_elo.ratings_text(people_elo.REPO, text)
         self.assertRegex(rated, r"^dev: Elo at least \d{4} ±\d+ \(1 of 1 won, Diplo on\)$")
-        self.assertEqual(people_elo.ratings_text(people_elo.REPO, ""), "nobody is rated yet")
+        self.assertIn("nobody is rated against the agents alone yet", people_elo.ratings_text(people_elo.REPO, ""))
 
 
 class Official(unittest.TestCase):

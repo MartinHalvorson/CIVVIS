@@ -820,7 +820,8 @@ def ratings_text(repo: Path, text: str) -> str:
             bound = {"lower": "at least ", "upper": "at most "}.get(person["bound"], "")
             lines.append(f"{person['name']}: Elo {bound}{person['elo']:.0f} \u00b1{person['margin']} "
                          f"({person['wins']} of {person['games']} won, {side})")
-    return "\n".join(lines) or "nobody is rated yet"
+    return "\n".join(lines) or ("nobody is rated against the agents alone yet (a game with Firaxis AI at the "
+                                 "table is rated on Home's scoreboard, `elo_page.scoreboard`)")
 
 
 def main(argv: list[str] | None = None) -> int:
