@@ -238,6 +238,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `walls-down-stack-keeps-the-melee` | off (unmeasured) | Opt-in gene `walls-down-stack-keeps-the-melee`; see `advanced/walls_down_stack_keeps_the_melee.rs`. | 1 \| 1 |
 | `war-front-walls-climb-the-tiers` | off (unmeasured) | Opt-in gene `war-front-walls-climb-the-tiers`; see `advanced/war_front_walls_climb.rs`. | 1 \| 1 |
 | `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
+| `war-upgrade-outranks-the-far-rocket` | off (unmeasured) | Opt-in gene `war-upgrade-outranks-the-far-rocket`; see `advanced/war_upgrade_outranks_the_far_rocket.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
