@@ -10541,7 +10541,7 @@ const STRATEGIC_FEATURE_ICON_SCALE = 1.42;
 const STRATEGIC_FEATURE_MARKS = new Set([
   "forest", "jungle", "burning_forest", "burnt_forest",
   "burning_jungle", "burnt_jungle", "marsh", "oasis", "reef",
-  "geothermal_fissure", "ice", "impact_zone"
+  "geothermal_fissure", "impact_zone"
 ]);
 // Woodland owns the upper tile slot regardless of the terrain beneath it.
 // Hills stay seated at the lower edge and improvements retain the unshifted
@@ -10683,12 +10683,9 @@ function drawStrategicGeothermalFissureIcon(x, y) {
   cx.stroke();
 }
 
-function drawStrategicIceIcon(x, y) {
-  cx.fillStyle = "#dfeff3"; cx.strokeStyle = "#7db3c5"; cx.lineWidth = 1.4;
-  cx.beginPath(); cx.moveTo(x - 15, y - 3); cx.lineTo(x - 5, y - 12);
-  cx.lineTo(x + 13, y - 8); cx.lineTo(x + 16, y + 7); cx.lineTo(x, y + 11);
-  cx.lineTo(x - 13, y + 6); cx.closePath(); cx.fill(); cx.stroke();
-}
+// Sea ice: the sheet's geometry, its painter and the flat board's pass are in
+// app_palette.js, loaded ahead of this script (`iceSheetGeometry`,
+// `paintIceSheets`, `drawFlatIceSheets`). The globe's pass, below, calls them.
 
 function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
   if (t.feature === "volcano") { drawStrategicMountainIcon(x, y, true); return; }
@@ -10712,8 +10709,6 @@ function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
     drawStrategicReefIcon(x, y);
   } else if (t.feature === "geothermal_fissure") {
     drawStrategicGeothermalFissureIcon(x, y);
-  } else if (t.feature === "ice") {
-    drawStrategicIceIcon(x, y);
   } else if (t.feature === "impact_zone") {
     cx.fillStyle = "#292523"; cx.strokeStyle = "#d16a2f"; cx.lineWidth = 2;
     cx.beginPath(); cx.arc(x, y, 11, 0, 7); cx.fill(); cx.stroke();
@@ -16163,8 +16158,10 @@ function planetGpuMapFaceEntries(map, geometry, box = null) {
 // marks, in its order, through its own painters.
 function planetGpuMapPaintGround(entries, frame) {
   const {scale, radius, visible, spectator} = frame;
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicVolcanicSoil(entries, visible, spectator);
+    drawPlanetIceSheets(entries, visible, spectator);
+  }
   drawPlanetGroundWash(entries, false);
   if (radius >= SKY_MARKERS)
     drawPlanetSurveyGrid(entries, scale, entry => entry.magnification);
@@ -16387,6 +16384,10 @@ function planetGpuMapMarkFields(tile) {
 // Everything a tile's mark is painted from, as one string: the tile's own
 // fields, and what the painters read beside it.
 const PLANET_GPU_MARK_TILES = new WeakMap();
+// Sea ice is baked into the ground with the lines; it has no sprite.
+function planetGpuMapMarkFeature(tile) {
+  return tile.feature && tile.feature !== "ice";
+}
 function planetGpuMapMarkKeys(frame) {
   const campSet = new Set(state.camps.map(key));
   const cityTiles = new Set(state.cities.map(city => key(city.pos)));
@@ -16403,7 +16404,8 @@ function planetGpuMapMarkKeys(frame) {
     let own = PLANET_GPU_MARK_TILES.get(tile);
     if (!own) {
       own = {tileKey:key(tile.pos), wonder:isNaturalWonder(tile.feature),
-             marked:Boolean(tile.terrain === "mountain" || tile.feature || tile.hills ||
+             marked:Boolean(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) ||
+               tile.hills ||
                tile.improvement || tile.resource || tile.district || tile.wonder ||
                tile.storm || tile.drought || tile.flooded || tile.submerged ||
                tile.fallout_until > 0)};
@@ -16416,7 +16418,8 @@ function planetGpuMapMarkKeys(frame) {
     if (!own.marked && !camp && !disaster) continue;
     const resource = resourceMarkerVisible(tile);
     const fallout = tile.fallout_until > turn;
-    if (!(tile.terrain === "mountain" || tile.feature || tile.hills || tile.improvement ||
+    if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
+          tile.improvement ||
           camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
           tile.flooded || tile.submerged || fallout || disaster)) continue;
     const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
@@ -22894,8 +22897,10 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   // Volcanic Soil is ground rather than an icon. Like the flat strategic map,
   // it goes on top of its terrain but below territory, the survey grid, and
   // every piece of constructed or natural detail.
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicVolcanicSoil(cells, visible, spectator);
+    drawPlanetIceSheets(cells, visible, spectator);
+  }
 
   drawPlanetGroundWash(cells, empire);
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
@@ -22978,6 +22983,36 @@ function planetStrategicGroup(groups, entry) {
     groups.byWeight.set(groupKey, group);
   }
   return group;
+}
+
+// The globe's sea ice: the flat board's sheets, fitted to each projected face
+// and linked through the cell's own neighbours. A corner is known to every
+// cell round it by one id, which is what makes them agree where a front
+// leaves their shared edge.
+function drawPlanetIceSheets(cells, visible, spectator) {
+  const sheets = [];
+  for (const entry of cells) {
+    const {tile, cell, points, center} = entry;
+    if (tile.feature !== "ice" || points.length < 3) continue;
+    const inradius = planetCellInradius(entry);
+    if (inradius < 1.5) continue;
+    const linked = [], share = [];
+    for (let side = 0; side < points.length; side++) {
+      const neighbor = TMAP.get(cell.nbrs[side]);
+      linked.push(!neighbor || neighbor.feature === "ice");
+      const id = cell.ids ? cell.ids[side] : side;
+      share.push(hash2(id * 41 + 3, id * 47 + 11));
+    }
+    sheets.push({
+      shape:iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+                             linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
+      // Line weights step with the cell, so a face of the globe is a few
+      // paths rather than one per tile.
+      unit:Math.max(1, Math.round(inradius / 3)) * 3,
+      alpha:planetStrategicAlpha(entry, visible, spectator),
+    });
+  }
+  paintIceSheets(sheets);
 }
 
 function drawPlanetStrategicVolcanicSoil(cells, visible, spectator) {
@@ -25772,6 +25807,9 @@ function drawScene() {
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     drawStrategicVolcanicSoil(t, x, y0 - elev(t));
   }
+  // Sea ice is ground as well: the tile outlines, the grid and every border
+  // cross a field of it the way they cross any other terrain.
+  drawFlatIceSheets(tiles);
   for (const t of tiles) {
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     hexPath(x, y0 - elev(t));
