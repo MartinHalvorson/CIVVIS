@@ -28048,27 +28048,57 @@ function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   const rail = victoryHud.querySelector(".hud-rail");
   const total = tracks[0].querySelectorAll(".victory-entry").length;
   if (!total) return {rows:0, type:null};
-  if (!rail?.clientHeight)
+  const room = rail ? victoryRailBox(rail) : null;
+  if (!room?.height)
     return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null};
   const focusRank = fixedRows !== null ? -1 : Math.max(-1, ...tracks.map(track =>
     [...track.querySelectorAll(".victory-entry")]
       .findIndex(entry => entry.dataset.victoryFocus === "true")));
   const layout = chooseVictoryLayout({
-    width:rail.clientWidth, height:rail.clientHeight, count:tracks.length, total, focusRank, fixedRows,
+    width:room.width, height:room.height, count:tracks.length, total, focusRank, fixedRows,
   });
   const shape = layout.columns === 1 ? "rail" : layout.columns === tracks.length ? "wide" : "grid";
   if (victoryHud.dataset.typeShape !== shape) victoryHud.dataset.typeShape = shape;
   if (victoryHud.style.getPropertyValue("--vt-columns") !== `${layout.columns}`)
     victoryHud.style.setProperty("--vt-columns", `${layout.columns}`);
   victoryTrackerRows = layout.rows;
-  return {rows:layout.rows, type:layout.type, focusRank};
+  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns};
 }
 let victoryTrackerRows = null;
+
+// The rail's box as the last layout left it. Every turn patches the standings
+// and then fits the tracker, and asking the rail its size there laid the page
+// out before the fit had hidden the rows it would not show (2026-12-08,
+// docs/VIEWER_SMOOTHNESS.md). It is the panel's `1fr` row, so its
+// box moves only when the panel, the stats below it or the heading above it
+// does, and a ResizeObserver hears that before the frame is painted and fits
+// the tracker again. It watches the border box: rows the fit hides can take a
+// scrollbar away, and that must not ask for another fit.
+let victoryRail = null;
+const victoryRailObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(entries => {
+      const rail = entries.at(-1).target;
+      if (rail !== victoryRail?.element) return;
+      const width = rail.clientWidth, height = rail.clientHeight;
+      if (width === victoryRail.width && height === victoryRail.height) return;
+      victoryRail = {element:rail, width, height};
+      if (state) syncVictoryLeaderCapacity();
+    })
+  : null;
+
+function victoryRailBox(rail) {
+  if (!victoryRailObserver || victoryRail?.element !== rail) {
+    victoryRail = {element:rail, width:rail.clientWidth, height:rail.clientHeight};
+    victoryRailObserver?.disconnect();
+    victoryRailObserver?.observe(rail, {box:"border-box"});
+  }
+  return victoryRail;
+}
 
 function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victoryhud")) {
   const tracks = [...(victoryHud?.querySelectorAll(".victory-track") || [])];
   if (!tracks.length) return;
-  const {rows, type, focusRank} =
+  const {rows, type, focusRank, width, columns} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
   for (const track of tracks) {
     for (const [index, entry] of [...track.querySelectorAll(".victory-entry")].entries()) {
@@ -28084,8 +28114,10 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   if (type === null) return;
   // The row count is settled by height. Width can only take the type down, and
   // never below the floor: past that a long name ends in an ellipsis instead.
+  // A path's width follows from the rail's and the columns it is divided
+  // into, so the key asks no layout.
   const names = [...victoryHud.querySelectorAll(".victory-entry:not([hidden]) .victory-civ")];
-  const key = `${victoryHud.dataset.typeShape}|${tracks[0].clientWidth}|${type}|${rows}|` +
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` +
     names.map(name => name.textContent).join();
   if (key !== victoryTypeGuard.key) {
     applyVictoryType(victoryHud, type, rows, focusRank);
@@ -36549,11 +36581,16 @@ function uncoveredMapBox(origin, width, height) {
 // But they are a column of reading rather than a control at the edge, and the
 // camera composes into the ground they leave open (operator 2026-10-14: "center
 // the map on the open screen"). Box local to `origin`, or null while hidden.
+// Without `origin` it is the canvas's box, read only once the research box is
+// known to show: a box read after the page has changed lays the page out, and
+// the sky's frame asks this on every state drawn while the box is hidden, as
+// it is in the spectator's viewer (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
 function liveControlsBox(origin) {
   const element = document.getElementById("livepause");
   if (!element || element.hidden) return null;
   const rect = element.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
+  origin ??= cv.getBoundingClientRect();
   return {left:rect.left - origin.left, right:rect.right - origin.left,
           top:rect.top - origin.top, bottom:rect.bottom - origin.top};
 }

@@ -334,8 +334,7 @@ function observedFrameRect() {
   bottom = Math.min(height, bottom + mapAreaInsets.bottom);
   // The live research box is in none of those reservations; the frame stops
   // short of it the same way the camera's focus does.
-  ({left, right, top, bottom} = openBesideBox({left, right, top, bottom},
-                                              liveControlsBox(cv.getBoundingClientRect())));
+  ({left, right, top, bottom} = openBesideBox({left, right, top, bottom}, liveControlsBox()));
   // Extremely small embedded viewers cannot honor every overlay reservation.
   // Retain a useful stage around the center rather than returning an inverted
   // rectangle and throwing the subjects off-screen.
