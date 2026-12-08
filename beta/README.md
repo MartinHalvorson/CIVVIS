@@ -254,9 +254,11 @@ and a list of function indices.
 
 ### What a visitor lands on
 
-An AI-only simulation on the stock opening world: four free-for-all majors on
-the Tiny Tennis Ball planet, its heat scattered rather than banded by latitude,
-with an Ancient start, Online game speed, and every victory condition enabled.
+An AI-only simulation on the stock opening world: six free-for-all majors on
+a Small Continents planet (operator, 2026-12-06: "change civvis.ai default to
+6p continents planet map"; it was four on the Tiny Tennis Ball planet), hot at
+the equator and cold at the poles, with an Ancient start, Online game speed,
+and every victory condition enabled.
 It is the world the desktop launchers open too, and the one that asks nothing
 of somebody who has just arrived. `stock_opening_params` in `src/server.rs`
 describes it. The site and every server open at Max Speed "Max" (unpaced; a
@@ -380,6 +382,49 @@ to 2s before the sim starts"):
   the four at high priority. Three first visits of each through the same
   line, alternating: in by 2.3 to 2.9 s where they had come at 2.9 to 7.7 s,
   the world and its first move no later.
+- **And after the world's file, when one is on its way.** `app.js` asked
+  for the four sheets as it ran, when a first visit's world's file was often
+  still arriving. Over HTTP/2 a server sends what was asked for first, so
+  the sheets came after it and nothing was lost. Over HTTP/3, which is how
+  a browser reaches civvis.ai, it shares the line among everything asked
+  for at one priority: the sheets came in beside the world's file, and the
+  recorded turns, asked for at low priority, waited behind both. The shim
+  now tells the page that a world's file is on its way
+  (`CIVVIS_WORLD_FILE`), and `app.js` asks for the sheets when it is in
+  (`FIRST_FRAME_SHEETS`), or after 3 s on a line so slow that it is not. A
+  page with no file on its way (the engine is already here, or there is no
+  shim) asks as the script runs, as before. Four first visits of each to
+  the stock page over HTTP/3 through a 3 Mbit/s line, alternating
+  (2026-12-06, the page itself handed over off the line in both): the world
+  drawn at 1.53 to 1.72 s where it was 1.65 to 2.12 s, the first move at
+  1.64 to 1.79 s where it was 2.03 to 2.23 s, and the last sheet in at 1.95
+  to 2.15 s where it was 1.85 to 2.02 s. The sheets are 0.1 s later and the
+  simulation starts 0.4 s sooner. `verify.py` holds a first visit's world's
+  file back for half a second and refuses a build whose page asks for a
+  sheet meanwhile.
+- **A simulator page's own script is asked for with the others.**
+  `/debugger`, `/three-fronts` and the rest run `app_debugger.js` (110 KB)
+  before their first frame. The front page never runs it, so its tag is
+  written by a loader at the end of the page, on those pages only, and no
+  link in the head names it. A browser therefore learned of it when every
+  script before it had arrived and run, and it was sent behind the picture
+  sheets `app.js` had just asked for: three first visits to `/three-fronts`
+  through the 3 Mbit/s line, asked for at 1.46 s and in at 2.4 s, with the
+  world's own file in since 1.7 s and the world drawn at 2.6 to 2.7 s.
+  `publish.sh` now gives the page the script's address
+  (`<meta name="civvis-script-ahead">`) and the page's head script asks for
+  it on the pages that run it (`CIVVIS_DEBUGGER_AHEAD` in
+  `web/index.html`), one definition the loader reads too. Three first
+  visits of each to `/three-fronts` over HTTP/2, alternating (the page
+  handed over off the line in both): the world drawn at 1.85 to 1.87 s
+  where it was 2.23 to 2.36 s. The loader's tag takes the head's answer by
+  way of the browser's cache, the script being sent to be kept (a server
+  that forbids keeping it is asked twice): one request in each of fifteen
+  live first visits, three of them made as the page now makes it, with the
+  script still arriving when the tag was written (the world at 1.82 to
+  1.84 s). `verify.py` holds the address to the loader's (another is a
+  second download) and checks on a simulator page, in a browser, that the
+  script was asked for from the head.
 - **The browser keeps the compiled engine.** It does so only for a module
   compiled from the network's own response. `worker.js` counts the
   download's bytes on a second reading of that response (`clone()`); from
@@ -539,6 +584,28 @@ to 2s before the sim starts"):
   is being played (`civvis-engine-ready`: the page has been handed its first
   recorded turn, or the engine has answered), and
   `web/assets/app_clock.js` holds the clock at zero until then.
+- **The engine's loading is said at the centre of the screen, and the world
+  holds still for it.** The note of the download was a line of small type
+  at the foot of the window, and on the curtain the tail of its smallest
+  line; the world behind it turned all the while, and read as a game that
+  had started and stalled. The note is now a card at the centre of the
+  screen in large type (`#civvis-engine-note`: the words, a bar of how much
+  of the engine has arrived, and "First turns from a recording" while that
+  is what is moving), and the curtain carries the same words and bar on a
+  line of their own. The shim says the engine is loading
+  (`CIVVIS_ENGINE_LOADING`, raised with the baked world and lowered when
+  the engine answers), and `spinRunning` in `web/assets/app.js` keeps the
+  world from turning in between, through its recorded turns as well. On a
+  first visit of the lane's own build with the engine sent over eight
+  seconds (2026-12-06): the world on screen at 1.2 s and facing one way in
+  all 88 samples until the engine answered at 10.8 s, the note up from
+  2.0 s reading 0% to 98% and gone in the sample the engine answered; the
+  world turning in every sample after, and the engine's own turns from
+  0.9 s after its answer, the recording playing on until the engine was
+  level with its 28 turns. The same visit before: turning from its first
+  frame (a sixth of the way round by the engine's answer), the note 326 px
+  below the centre of an 813 px window, 33 px tall, and the engine's own
+  turns 0.7 s after its answer, level with 26.
 
 The whole of it on civvis.ai, a first visit through a 3 Mbit/s line over
 HTTP/2 with the page on the line too, three runs before and three after
@@ -662,8 +729,8 @@ every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
 "add a minigame - CIVVIS: At World's End that plays a 4P game on a Mobius
 strip. small continents / islands type map where players sail around"),
 the last game under Minigames/: a game of four played from the first seat
-on the Möbius Strip world, where off the top of the map is the bottom of
-its other side, with a log of who has been seen going over the edge
+on the Möbius Strip world, where off the east side of the map is its west
+side, upside down, with a log of who has been seen going over the edge
 (`docs/SIM_DEBUGGER.md`, "CIVVIS: At World's End").
 
 `/edge-of-tomorrow` is Edge of Tomorrow, the first game under Minigames/

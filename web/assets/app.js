@@ -419,6 +419,41 @@ const CIV6_UNIT_ICON_TYPES = [
 const CIV6_UNIT_ICON_INDEX = new Map(
   CIV6_UNIT_ICON_TYPES.map((type, index) => [type, index]));
 const CIV6_UNIT_ICON_CELL = 64, CIV6_UNIT_ICON_COLUMNS = 12;
+// The first frame's picture sheets wait for the world's file, when one is on
+// its way.
+//
+// On a first visit to the published page the world comes from a file the
+// shim asked for when it ran (`CIVVIS_WORLD_FILE` in beta/shim.js), and on a
+// slow line that file is still arriving when this script runs. Over HTTP/3,
+// which is how a browser reaches civvis.ai, the server shares a line among
+// everything asked for at one priority, so the sheets' 138 KB came in beside
+// the world's file and the world waited for both; the recorded first turns,
+// asked for at low priority, waited behind the sheets as well. One first
+// visit through a 3 Mbit/s line (2026-12-06): this script in at 1.25 s, the
+// sheets asked for at 1.27 s, and the world's file and the last sheet in
+// together at 2.14 s, where the file alone had 0.4 s to go. Over HTTP/2 a
+// server sends what was asked for first, the world's file, so nothing moves
+// there.
+//
+// So with a file on its way the sheets are asked for when it is in, or after
+// `FIRST_FRAME_SHEETS_WAIT_MS` on a line so slow that it is not. With none
+// (the engine is here already, or is all there is to wait for, or there is
+// no shim) they are asked for as this script runs, as they always were.
+const FIRST_FRAME_SHEETS = [];
+const FIRST_FRAME_SHEETS_WAIT_MS = 3000;
+let FIRST_FRAME_SHEETS_HELD = Boolean(window.CIVVIS_WORLD_FILE && typeof window.CIVVIS_WORLD_FILE.then === "function");
+function firstFrameSheet(ask) {
+  if (FIRST_FRAME_SHEETS_HELD) FIRST_FRAME_SHEETS.push(ask);
+  else ask();
+}
+function askFirstFrameSheets() {
+  FIRST_FRAME_SHEETS_HELD = false;
+  for (const ask of FIRST_FRAME_SHEETS.splice(0)) ask();
+}
+if (FIRST_FRAME_SHEETS_HELD) {
+  window.CIVVIS_WORLD_FILE.then(askFirstFrameSheets, askFirstFrameSheets);
+  setTimeout(askFirstFrameSheets, FIRST_FRAME_SHEETS_WAIT_MS);
+}
 const CIV6_UNIT_ICON_ATLAS = new Image();
 const CIV6_UNIT_ICON_CACHE = new Map();
 // Where each silhouette actually sits inside its cell. Civilization VI authors
@@ -452,7 +487,7 @@ CIV6_UNIT_ICON_ATLAS.onload = () => {
 // where at low priority they came anywhere from 2.9 to 7.7 s, and the world
 // and its first move were no later for it.
 CIV6_UNIT_ICON_ATLAS.fetchPriority = "high";
-CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png";
+firstFrameSheet(() => { CIV6_UNIT_ICON_ATLAS.src = "/assets/civ6-unit-flags.png"; });
 
 // One pass over the loaded atlas rather than a hand-kept table of rectangles:
 // tools/civ6_unit_glyphs.py can add or re-cut a cell without a second list
@@ -4594,7 +4629,7 @@ function loadCameraTilt() {
   catch (_) { return 0; }
 }
 cam.tilt = loadCameraTilt();
-function key(p) { return MOBIUS_H && (p[1] < 0 || p[1] >= MOBIUS_H) ? mobiusKey(p) : p[0] + "," + p[1]; }
+function key(p) { return MOBIUS_W && mobiusOffSheet(p) ? mobiusKey(p) : p[0] + "," + p[1]; }
 let jerseyCacheState = null, jerseyCache = [];
 function playerJerseys() {
   if (jerseyCacheState === state) return jerseyCache;
@@ -5073,11 +5108,22 @@ function spinAvailable() {
   if (Number.isInteger(state?.view_player)) return false;
   return !state || mapWrapsX();
 }
+// On civvis.ai a first visit's world is on screen before the engine that will
+// play it has arrived (beta/shim.js, "baked"), and it turned while it waited:
+// a world in motion with nothing playing it, which read as a game that had
+// started and stalled (operator 2026-12-06: "lets not spin the world while the
+// simulation is loaded. keep still, then spin"). The page that drew the world
+// says its engine is loading and says when it has answered
+// (`CIVVIS_ENGINE_LOADING`); the world holds still in between and turns from
+// then. A page that draws no world ahead of its engine never says so.
+function engineLoading() {
+  return window.CIVVIS_ENGINE_LOADING === true;
+}
 // Whether it is turning this instant. Anything that is deliberately pointing
 // the camera somewhere — a flight, a zoom, a followed unit, a hand on the
 // world — has the wheel, and the spin picks up again when that lets go.
 function spinRunning() {
-  return WORLD_SPIN && SPEC && !!state && spinAvailable() &&
+  return WORLD_SPIN && SPEC && !!state && spinAvailable() && !engineLoading() &&
     !dragState && !touchGesture && !cameraFlight && !cameraZoom &&
     !cameraFollowManual;
 }
@@ -6004,7 +6050,7 @@ function pixelToHex(sx, sy) {
   // Off the end of an open chart there is ground in the world but none on the
   // sheet, and the copy the arithmetic below would find was never drawn.
   if (!chartCovers(wx)) return null;
-  if (MOBIUS_H && !mobiusRowIsDrawn(axialRound(wx, wy)[1])) return null;
+  if (MOBIUS_H && !mobiusCellIsDrawn(axialRound(wx, wy))) return null;
   const pos = canonPos(axialRound(wx, wy));
   return TMAP.has(key(pos)) ? pos : null;
 }
@@ -10782,7 +10828,7 @@ CIV6_YIELD_ICON_ATLAS.onload = () => {
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_YIELD_ICON_ATLAS.fetchPriority = "high";
-CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png";
+firstFrameSheet(() => { CIV6_YIELD_ICON_ATLAS.src = "/assets/civ6-yield-icons.png"; });
 function civ6YieldIconReady(kind) {
   return CIV6_YIELD_ICON_ATLAS_READY && CIV6_YIELD_ICON_INDEX.has(kind);
 }
@@ -13822,7 +13868,7 @@ CIV6_CITY_BANNER_WALL_SHIELDS.onload = () => {
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_CITY_BANNER_WALL_SHIELDS.fetchPriority = "high";
-CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png";
+firstFrameSheet(() => { CIV6_CITY_BANNER_WALL_SHIELDS.src = "/assets/civ6-city-banner-shields.png"; });
 function drawCiv6CityBannerWallShields(context, x, y, width) {
   if (!CIV6_CITY_BANNER_WALL_SHIELDS_READY) return;
   const height = width * CIV6_CITY_BANNER_WALL_SHIELDS_HEIGHT /
@@ -14373,7 +14419,7 @@ CIV6_FLAG_PLATE_ATLAS.onload = () => {
 };
 // A first-frame sheet: ahead of the engine (see CIV6_UNIT_ICON_ATLAS).
 CIV6_FLAG_PLATE_ATLAS.fetchPriority = "high";
-CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png";
+firstFrameSheet(() => { CIV6_FLAG_PLATE_ATLAS.src = "/assets/civ6-unit-flag-plates.png"; });
 
 // Which flag a unit stands on. Fortified and embarked are states the base game
 // answers before it looks at the unit at all; below that the ruleset's own
@@ -18647,18 +18693,12 @@ function skyResourceCells(body, cells) {
   return sites;
 }
 // What the Earth carries on a thousand tiles of its land, which is what an
-// off-world figure in the catalogue is a multiple of. Stone, copper, salt and
-// mercury are a census of the stock generator taken on 2026-11-11: twenty
-// worlds across Continents, Pangaea and the Tennis Ball at three sizes, 29,300
-// land tiles. Aluminum and uranium are not left to that lottery:
-// `place_strategic_quotas` in `src/mapgen.rs` tops every strategic resource up
-// to one deposit per ninety land tiles, and the page tests hold this line to
-// that number.
-const SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT = 90;
+// off-world figure in the catalogue is a multiple of. A census of the stock
+// generator taken on 2026-12-06, when its resources began following the game's
+// own `ResourceGenerator.lua`: twenty planets across Continents, Pangaea and
+// the Tennis Ball at three sizes, 37,611 land tiles.
 const SKY_EARTH_DEPOSITS_PER_1000_LAND = {
-  stone:4.03, copper:2.31, salt:1.03, mercury:.48,
-  aluminum:1000 / SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT,
-  uranium:1000 / SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT,
+  stone:22.33, copper:8.99, salt:2.42, mercury:2.21, aluminum:6.46, uranium:4.41,
 };
 // The game's seed as one integer, whatever the server sent it as. It is read
 // and never drawn from: seeding the sky cannot move a single roll on the Earth.
@@ -36206,8 +36246,8 @@ function cameraYBounds(scale = cam.scale) {
   const projection = mapProjectionY();
   const aboveFocus = (MAPH / 2 - focusBounds.top) / (actualScale * projection);
   const belowFocus = (focusBounds.bottom - MAPH / 2) / (actualScale * projection);
-  const top = -S - mobiusGhostSpan();
-  const bottom = S * 1.5 * Math.max(0, state.map.height - 1) + S + mobiusGhostSpan();
+  const top = -S;
+  const bottom = S * 1.5 * Math.max(0, state.map.height - 1) + S;
   if (bottom - top <= aboveFocus + belowFocus) {
     const middle = (top + bottom) / 2;
     const focus = (focusBounds.top + focusBounds.bottom) / 2;
@@ -36712,6 +36752,7 @@ function advanceUserCameraMotion(now = performance.now()) {
           view.latitude + skyTurn.vlatitude * dt));
       }
       cam.x += cameraInertia.vx * dt; cam.y += cameraInertia.vy * dt;
+      mobiusPanCut();
       if (Math.abs(cameraInertia.vrot) > .00001) setRot(cam.rot + cameraInertia.vrot * dt);
       if (Math.abs(cameraInertia.vtilt) > .00001)
         setTilt(cam.tilt + cameraInertia.vtilt * dt, false);
@@ -36967,6 +37008,9 @@ window.addEventListener("pointermove", ev => {
     }
     if (dragMoved && tetraNetDrag(dragState, dx, dy)) {
       draw(); drawMini();
+    } else if (dragMoved && mobiusStripDrag(dragState, dx, dy)) {
+      // Ahead of Option/Alt-drag: on the strip that tips the ring.
+      draw(); drawMini();
     } else if (dragMoved && dragState.rotate) {
       // Option/Alt-drag is the map's camera gesture: horizontal motion turns
       // the bearing; vertical motion pitches the ground down toward a horizon.
@@ -36979,7 +37023,7 @@ window.addEventListener("pointermove", ev => {
       dragState.vtilt = dragState.vtilt * .55 + vt * .45;
       dragState.lastRot = cam.rot; dragState.lastTilt = cam.tilt; dragState.lastT = now;
       draw(); drawMini();
-    } else if (dragMoved && (skyDragApply(dragState, dx, dy) || mobiusStripDrag(dragState, dx, dy))) {
+    } else if (dragMoved && skyDragApply(dragState, dx, dy)) {
       draw(); drawMini();
     } else if (dragMoved && dragState.basis) {
       // The sky above has first refusal and hands Earth back here. The same
@@ -37002,6 +37046,7 @@ window.addEventListener("pointermove", ev => {
       [cam.x, cam.y] = holdCameraInBounds(
         dragState.cx - (COSR * dvx + SINR * dvy),
         dragState.cy - (-SINR * dvx + COSR * dvy));
+      mobiusPanCut(dragState);
       const now = performance.now(), dt = Math.max(1, now - dragState.lastT);
       const vx = (cam.x - dragState.lastX) / dt, vy = (cam.y - dragState.lastY) / dt;
       dragState.vx = dragState.vx * .55 + vx * .45;
@@ -37039,6 +37084,7 @@ function endMapPointer(ev) {
     if (dragState && ev.pointerId !== dragState.pointerId) return;
     const released = dragState;
     dragState = null;
+    mobiusStripDragEnd(released);
     if (released && dragMoved && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
         performance.now() - released.lastT < 90 &&
         !REDUCED_MOTION_QUERY.matches) {
@@ -37067,7 +37113,7 @@ function endMapPointer(ev) {
 window.addEventListener("pointerup", endMapPointer);
 window.addEventListener("pointercancel", ev => {
   if (ev.pointerType === "touch") return;
-  if (dragState?.pointerId === ev.pointerId) dragState = null;
+  if (dragState?.pointerId === ev.pointerId) { mobiusStripDragEnd(dragState); dragState = null; }
   if (rdrag?.pointerId === ev.pointerId) {
     rdrag = null; rdragTo = null;
     if (suppressControlClick)

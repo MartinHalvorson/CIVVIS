@@ -5557,6 +5557,12 @@ pub const GENES: &[Gene] = &[
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
     // See `advanced/diplo_wonder_takes_skyscrapers.rs`.
     Gene { tag: "diplo-wonder-takes-skyscrapers", field: "diplo_wonder_takes_skyscrapers", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_skyscrapers, disable: AdvancedAi::disable_diplo_wonder_takes_skyscrapers },
+    // `diplo-wonder-takes-the-chops`: the Diplomatic Victory point wonder leg
+    // of `chop-feeds-the-long-build` alone: a Builder clears a forest or
+    // rainforest, or harvests a resource, into the Statue of Liberty,
+    // Mahabodhi or Potala with the Diplomatic victory on. See
+    // `advanced/chop_feeds_the_long_build.rs`.
+    Gene { tag: "diplo-wonder-takes-the-chops", field: "diplo_wonder_takes_the_chops", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_takes_the_chops, disable: AdvancedAi::disable_diplo_wonder_takes_the_chops },
     // `duel-capital-keeps-the-guard`: in a two-player game our original
     // capital keeps a standing Defend row, first on the board, while the
     // rival is at war with us or fields at least our power. See
@@ -6041,6 +6047,45 @@ pub const GENES: &[Gene] = &[
     // claimed Granary keeps the head. See
     // `advanced/claimed_granary_keeps_the_queue.rs`.
     Gene { tag: "claimed-granary-keeps-the-queue", field: "claimed_granary_keeps_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_granary_keeps_the_queue, disable: AdvancedAi::disable_claimed_granary_keeps_the_queue },
+    // `duel-capital-calls-the-garrisons`: in the last ten turns of 2026-12-05/06's
+    // live Deity duels lost by Conquest, the Anvil's one-blow rewrite at our
+    // original capital handed 271 posts to members standing in our other
+    // cities and 79 to members three or more tiles out in the field, against
+    // 135 within two; at each fall a median 2 soldiers stood beside the
+    // capital and 8 four or more out. In a duel the capital's fall ends the
+    // game, so its members come in. Opt-in; see
+    // `advanced/duel_capital_calls_the_garrisons.rs`.
+    Gene { tag: "duel-capital-calls-the-garrisons", field: "duel_capital_calls_the_garrisons", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_calls_the_garrisons, disable: AdvancedAi::disable_duel_capital_calls_the_garrisons },
+    // Live T11/T12 Deity duels 12-05..07: in 13 of 19 Conquest losses the
+    // Anvil left soldiers 4-14 tiles off our original capital in the last 12
+    // turns (264 rewrites) after the heal rotation walked them out at full
+    // health on a summed danger reading. In a duel the capital's fall ends the
+    // game, so its healthy ring holds. Opt-in; see
+    // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+    Gene { tag: "duel-capital-ring-holds-the-one-blow", field: "duel_capital_ring_holds_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_ring_holds_the_one_blow, disable: AdvancedAi::disable_duel_capital_ring_holds_the_one_blow },
+    // An assigned Diplomacy lane leading the Diplomatic Victory Points was
+    // turned to "countering a rival close to winning, ahead of the lane" in
+    // 3 of 40 reviewed T11 games (2026-12-06/07): a Science counter to a
+    // launcher, or a Conquest counter held at "Holding the urgent denial ...
+    // < 1.5x" (1352 against 2394, 1124 against 1938, 336 against 1985). The
+    // lane keeps the plan. Opt-in; see
+    // `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+    Gene { tag: "diplomacy-lane-outlasts-the-denial", field: "diplomacy_lane_outlasts_the_denial", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomacy_lane_outlasts_the_denial, disable: AdvancedAi::disable_diplomacy_lane_outlasts_the_denial },
+    // `disrupt-waits-for-the-match-point` withholds Disrupt Rocketry until a
+    // racer's third space project. In 214 live Deity operations (12-05..07)
+    // a pillaged pad delayed the racer's next project by a median +6 turns
+    // (Moon), +1 (Mars, +4.5 mean) and +4 (Expedition) against clean gaps of
+    // the same age, and the winner of a Science loss landed its third project
+    // a median 6 turns before launching. The hold ends at the first landed
+    // project. Opt-in; see `advanced/disrupt_from_the_first_landing.rs`.
+    Gene { tag: "disrupt-from-the-first-landing", field: "disrupt_from_the_first_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_disrupt_from_the_first_landing, disable: AdvancedAi::disable_disrupt_from_the_first_landing },
+    // Live T11/T12 Deity 12-05..07, turns 10-60: with the capital unwalled and
+    // two of ours at it (the defender-Gold reserve lapsed), a 2x major's
+    // soldier within eight tiles declared within 15 turns in 21 of 48
+    // rival-turns when unfriendly or denouncing, 0 of 9 otherwise; two early
+    // eliminations bought a Trader there. One defender's Gold stays. Opt-in;
+    // see `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+    Gene { tag: "defender-gold-outlasts-the-full-garrison", field: "defender_gold_outlasts_the_full_garrison", kind: Kind::OptIn, enable: AdvancedAi::enable_defender_gold_outlasts_the_full_garrison, disable: AdvancedAi::disable_defender_gold_outlasts_the_full_garrison },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6310,6 +6355,14 @@ pub const GENES: &[Gene] = &[
     // open water builds or buys it first; with none in time, as before. See
     // `advanced/first_ship_sails_from_open_water.rs`.
     Gene { tag: "first-ship-sails-from-open-water", field: "first_ship_sails_from_open_water", kind: Kind::OptIn, enable: AdvancedAi::enable_first_ship_sails_from_open_water, disable: AdvancedAi::disable_first_ship_sails_from_open_water },
+    // `faith-bank-raises-the-chapel`: live Deity duels 12-05..07, 17 of 39
+    // held 600+ Faith at war and 20 banked 1,000+, but only the Grand
+    // Master's Chapel puts soldiers on the host's Faith menu (none in 30
+    // games without it, Theocracy included) and 2 duels built it: the Plaza's
+    // tier claim needs an idle queue and is skipped at war. A Conquest or
+    // Recovery seat with 600 stranded Faith puts its Plaza's next building at
+    // the head of the queue. See `advanced/faith_bank_raises_the_chapel.rs`.
+    Gene { tag: "faith-bank-raises-the-chapel", field: "faith_bank_raises_the_chapel", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_bank_raises_the_chapel, disable: AdvancedAi::disable_faith_bank_raises_the_chapel },
     // ---- append: g-k ------------------------------------------------
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
@@ -6547,6 +6600,13 @@ pub const GENES: &[Gene] = &[
     // A stale Recovery does not hand a losing major war to Expansion. See
     // `advanced/losing_war_skips_expansion.rs`.
     Gene { tag: "losing-war-skips-expansion", field: "losing_war_skips_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_losing_war_skips_expansion, disable: AdvancedAi::disable_losing_war_skips_expansion },
+    // Tourney T11 2026-12-06 (expansion-gap-settlers-held, 6 of 40 games):
+    // with the walk deadline, its all-game clock and both stalled-settler
+    // genes armed, Settlers still walked 30-87 turns; the deadline's two-tile
+    // reach and half-the-target floor found nothing past the deadline. Half
+    // again past it, the Settler holds one legal site within four tiles, no
+    // floor, and founds. Opt-in; see `advanced/settler_walk_deadline.rs`.
+    Gene { tag: "overdue-settler-founds-what-it-reaches", field: "overdue_settler_founds_what_it_reaches", kind: Kind::OptIn, enable: AdvancedAi::enable_overdue_settler_founds_what_it_reaches, disable: AdvancedAi::disable_overdue_settler_founds_what_it_reaches },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
@@ -6857,6 +6917,11 @@ pub const GENES: &[Gene] = &[
     // the same claim while it trails a competition it can still win. See
     // `advanced/diplo_competition_claim.rs`.
     Gene { tag: "racer-seat-claims-the-competition", field: "racer_seat_claims_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_seat_claims_the_competition, disable: AdvancedAi::disable_racer_seat_claims_the_competition },
+    // `religion-seat-claims-the-mahabodhi`: a Religious seat's wonder claim
+    // takes the Mahabodhi Temple for its two Apostles. Live Deity
+    // 2026-12-01..07: offered in 12 of 24 religious-lane games, started in
+    // none, a rival's in all 12. See `advanced/diplo_wonder_claim.rs`.
+    Gene { tag: "religion-seat-claims-the-mahabodhi", field: "religion_seat_claims_the_mahabodhi", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_claims_the_mahabodhi, disable: AdvancedAi::disable_religion_seat_claims_the_mahabodhi },
     // `reserve-marches-to-the-short-defence`: T11 2026-12-05, 5 of 40
     // reviewed games (`core-cities-lost-while-reserve-held`): Defend Cairo
     // read short t173-t177 while 9-20 Reserve soldiers held 7-12 tiles off
@@ -7405,6 +7470,21 @@ pub const GENES: &[Gene] = &[
     // priced the Scout alone. The captor of a civilian taken from us is
     // worth the civilian. Opt-in; see `advanced/taken_settler_is_retaken.rs`.
     Gene { tag: "taken-settler-is-retaken", field: "taken_settler_is_retaken", kind: Kind::OptIn, enable: AdvancedAi::enable_taken_settler_is_retaken, disable: AdvancedAi::disable_taken_settler_is_retaken },
+    // Live T11/T12 Deity 12-05..07: 11 of 53 wars declared on us came from a
+    // major with no known city within ten tiles of ours, unfriendly or
+    // denouncing, stronger, its soldier within five tiles of one of our
+    // cities; that sign preceded a declaration within ten turns in 43 of 250
+    // rival-turns (17.2%; 23.1% at t30-79) against the near-city neighbour's
+    // 4.5%. It makes the deterrent's neighbour. Opt-in; see
+    // `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+    Gene { tag: "unfriendly-soldiers-make-a-neighbour", field: "unfriendly_soldiers_make_a_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_unfriendly_soldiers_make_a_neighbour, disable: AdvancedAi::disable_unfriendly_soldiers_make_a_neighbour },
+    // Live T11/T12 since 12-05: 5 of 521 stacked-soldiers-step-apart steps
+    // moved a melee soldier off our walls-down centre with an enemy within
+    // three tiles and kept a Shooter at least five weaker in melee (the
+    // city's defence without walls); Buda, a capital, fell the next turn.
+    // The melee keeps the centre. Opt-in; see
+    // `advanced/walls_down_stack_keeps_the_melee.rs`.
+    Gene { tag: "walls-down-stack-keeps-the-melee", field: "walls_down_stack_keeps_the_melee", kind: Kind::OptIn, enable: AdvancedAi::enable_walls_down_stack_keeps_the_melee, disable: AdvancedAi::disable_walls_down_stack_keeps_the_melee },
 ];
 
 // ═══ GENERATED BY tools/genes.py — THE VERDICTS. Do not edit below: `python3 tools/genes.py write` ═══

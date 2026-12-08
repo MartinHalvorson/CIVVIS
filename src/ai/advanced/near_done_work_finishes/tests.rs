@@ -26,7 +26,7 @@ fn displaced_with(
     displacer: Option<Item>,
     gene: bool,
 ) -> (Game, u32, Item, Item) {
-    let (mut g, city) = strategic_wonder_fixture(6_402, "great_library");
+    let (mut g, city) = strategic_wonder_fixture(6_404, "great_library");
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.base.book_pos = 4;
     if gene {
@@ -124,7 +124,7 @@ fn scythian_training_pair_finishes_before_routine_work_but_not_emergency_defense
         (0.8, 2.0, "builder", true, false),
         (0.8, 2.0, "archer", false, false),
     ] {
-        let (mut g, city) = strategic_wonder_fixture(6_402, "great_library");
+        let (mut g, city) = strategic_wonder_fixture(6_404, "great_library");
         g.players[0].civ = "Scythia".into();
         g.players[0].techs.clear();
         g.players[0].techs.insert(crate::name!("horseback_riding"));

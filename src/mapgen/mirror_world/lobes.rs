@@ -31,7 +31,7 @@ use super::*;
 /// The frame the seam is drawn in: the two axes that swap the lobes, then the
 /// one through the lobes' middles. They are the axes of the box
 /// [`Kind::mirrors`] describes, whose faces Mirror Planet's mirrors lie in.
-fn frame() -> [[f64; 3]; 3] {
+pub(super) fn frame() -> [[f64; 3]; 3] {
     let root5 = 5f64.sqrt();
     let along = normalize([2.0 / root5, 0.0, 1.0 + 1.0 / root5]);
     let across = [along[2], 0.0, -along[0]];
@@ -39,7 +39,7 @@ fn frame() -> [[f64; 3]; 3] {
 }
 
 /// The half-turn about a unit axis.
-fn half_turn(axis: [f64; 3]) -> Turn {
+pub(super) fn half_turn(axis: [f64; 3]) -> Turn {
     let mut turn = [[0.0; 3]; 3];
     for (row, line) in turn.iter_mut().enumerate() {
         for (column, entry) in line.iter_mut().enumerate() {
@@ -187,6 +187,7 @@ impl Faces {
             middles: Vec::new(),
             reach: (std::f64::consts::FRAC_PI_2 - TENNIS_BALL_SEAM_AMPLITUDE - half_width) / arc,
             sea,
+            layout: None,
         })
     }
 }

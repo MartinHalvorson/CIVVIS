@@ -426,7 +426,7 @@ pub(super) enum MapDistanceRow<'a> {
         from: Pos,
         width: i32,
     },
-    /// A Möbius strip, which closes north to south and not east to west.
+    /// A Möbius strip, which closes east to west upside down.
     Strip {
         from: Pos,
         width: i32,
@@ -1876,24 +1876,16 @@ pub(super) fn place_starts_and_finish(
         t.feature = None;
         t.resource = None;
     }
-    // Clearing the capitals takes deposits off the map, and the quota is a
-    // claim about what a civilization can reach rather than about what was
-    // laid down before the seats were known. On a world with plenty of land
-    // that is one or two tiles and the top-up finds nothing to do; on a Water
-    // World, where every seat is a large share of the land, it is the
-    // difference between an iron age and a bronze one. Nothing after this
-    // draws from the stream, so a world that needed no top-up is unmoved.
+    // Antiquity Sites and Shipwrecks are counted out per civilization once
+    // the seats are known. Nothing after this draws from the stream.
     if !script.is_battlefield() {
-        place_strategic_quotas(rules, &mut wm, &land, num_major_spawns, &occupied, rng);
         place_artifact_quotas(rules, &mut wm, num_major_spawns, &occupied, rng);
     }
 
-    // CIVVIS grows ordinary features before it draws Natural Wonders, the
-    // reverse of Firaxis' effective order for this rule. A later Woods,
-    // Floodplains, or Wonder can therefore invalidate an Oasis that was legal
-    // when rolled. Retire only those Oases after generation is final; this
-    // enforces `NoAdjacentFeatures` without changing the seeded draw stream,
-    // displacing a Natural Wonder, or redrawing a long-established map.
+    // An Oasis is rolled where nothing stands beside it
+    // (`NoAdjacentFeatures`), but a world that arrives with its oases already
+    // drawn, or a later pass that plants beside one, can still leave one
+    // that is not legal. Retire those once generation is final.
     let invalid_oases: Vec<Pos> = wm
         .tiles
         .iter()
@@ -1952,11 +1944,10 @@ fn offset_walk_reaches(
         return wm.distance(centre, other) <= GOODY_RANGE;
     }
     if wm.turns_over() {
-        // A strip is walled where a cylinder wraps and closes where a
-        // cylinder ends: the same walk, to the tile and to its two copies
-        // over the seam.
-        let [north, south] = hex::mobius_images(other, wm.width, wm.height);
-        return [other, north, south].into_iter().any(|other| {
+        // A strip closes where a cylinder does, upside down: the same walk,
+        // to the tile and to its two copies over the seam.
+        let [west, east] = hex::mobius_images(other, wm.width, wm.height);
+        return [other, west, east].into_iter().any(|other| {
             let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
             (low..=high).contains(&dq)
                 && (low..=high).contains(&dr)

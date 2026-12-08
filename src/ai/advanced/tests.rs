@@ -1541,6 +1541,7 @@ fn wide_live_opening_does_not_mistake_fog_for_a_three_city_map() {
 }
 
 fn timed_war_fixture(seed: u64) -> (Game, u32, u32) {
+    let seed = crate::rng::fixture_seed(&format!("TIMEDWAR{seed}"), seed);
     let mut game = Game::new_full(2, 28, 18, seed, 1_000, 0, false);
     let mut capitals = Vec::new();
     for pid in 0..2 {
@@ -1744,7 +1745,7 @@ fn charged_toa_attacks_an_adjacent_enemy_before_building_a_pa() {
 
 #[test]
 fn timed_war_chooser_appoints_the_earliest_excellent_unlock() {
-    let (game, _, _) = timed_war_fixture(940_001);
+    let (game, _, _) = timed_war_fixture(940_002);
     let ai = AdvancedAi::new();
     let plan = ai
         .choose_war_plan(&game, 0)
@@ -7304,7 +7305,8 @@ fn the_civs_own_unique_unit_earns_its_window() {
 
 #[test]
 fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
-    let mut game = Game::new_full(2, 20, 14, 71_005, 500, 1, false);
+    let seed = crate::rng::fixture_seed("ENVOYPRIORITY", 71_009);
+    let mut game = Game::new_full(2, 20, 14, seed, 500, 1, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -9168,7 +9170,8 @@ fn the_gene_takes_a_barbarian_held_settler_despite_a_duplicate_settler() {
 #[test]
 fn threatened_city_does_not_peel_a_defender_for_civilian_rescue() {
     let setup = || {
-        let mut game = Game::new_full(2, 24, 16, 71_023, 120, 0, true);
+        let seed = crate::rng::fixture_seed("DEFENDERPEEL", 71_024);
+        let mut game = Game::new_full(2, 24, 16, seed, 120, 0, true);
         for pid in 0..2 {
             let settler = game
                 .player_unit_ids(pid)
@@ -10728,7 +10731,7 @@ fn science_bankruptcy_banks_a_spy_queue_and_preserves_victory_and_defence() {
 #[test]
 fn colonization_earns_its_slot_2_weighs_the_builder_cards_too() {
     let setup = |version: u8| {
-        let (mut game, city, _) = empire_with_a_capital(79_125);
+        let (mut game, city, _) = empire_with_a_capital(79_141);
         game.cities.get_mut(&city).unwrap().pop = 3;
         game.players[0].government = Some("chiefdom".to_string());
         game.players[0].civics.extend([
@@ -11622,7 +11625,8 @@ fn stacked_escort_fixture() -> (Game, Pos, Pos) {
     // Two majors at war: since the cycle-three repair, the escort machinery
     // engages only under a visible threat, so each test spawns the raider
     // its scenario needs.
-    let mut game = Game::new_full(2, 24, 16, 8_119, 120, 0, false);
+    let seed = crate::rng::fixture_seed("STACKEDESCORT", 8_121);
+    let mut game = Game::new_full(2, 24, 16, seed, 120, 0, false);
     game.record_contact(0, 1);
     game.at_war.insert((0, 1));
     for unit in game.player_unit_ids(1) {
@@ -14118,7 +14122,7 @@ fn clear_barbarian_fixture(game: &mut Game) {
 /// that difference as one number.
 #[test]
 fn a_raider_is_cheaper_to_attack_than_a_major_and_only_for_a_soldier() {
-    let (mut game, home) = camp_bounty_board(90_079);
+    let (mut game, home) = camp_bounty_board(90_080);
     let barb = game.barb_pid.unwrap();
     let ring = open_ground_at(&game, home, 4);
     let beside = *crate::hex::neighbors(ring)
@@ -14184,7 +14188,7 @@ fn a_raider_is_cheaper_to_attack_than_a_major_and_only_for_a_soldier() {
 #[test]
 fn a_ring_of_shooters_is_answered_by_a_shooter_and_a_melee_ring_is_not() {
     let ranged_answer = |shooters: usize, brawlers: usize, gene: bool| -> Option<String> {
-        let (mut game, home) = camp_bounty_board(90_079);
+        let (mut game, home) = camp_bounty_board(90_080);
         let barb = game.barb_pid.unwrap();
         let cid = game.player_city_ids(0)[0];
         let mut ring: Vec<Pos> = game
@@ -14216,7 +14220,7 @@ fn a_ring_of_shooters_is_answered_by_a_shooter_and_a_melee_ring_is_not() {
             _ => None,
         }
     };
-    let (probe, _) = camp_bounty_board(90_079);
+    let (probe, _) = camp_bounty_board(90_080);
     let shoots = |name: &str| {
         probe
             .rules
@@ -14246,6 +14250,7 @@ fn a_ring_of_shooters_is_answered_by_a_shooter_and_a_melee_ring_is_not() {
 }
 
 fn camp_bounty_board(seed: u64) -> (Game, Pos) {
+    let seed = crate::rng::fixture_seed(&format!("CAMPBOUNTY{seed}"), seed);
     let mut game = Game::new_full(2, 30, 20, seed, 120, 0, true);
     for player in 0..2 {
         let settler = game
@@ -14383,7 +14388,8 @@ fn the_adjacent_camp_clear_cannot_reach_the_frozen_anchor() {
 /// Basic step's precedence.
 #[test]
 fn a_barbarian_raider_at_home_is_answered_without_a_major_war() {
-    let mut game = Game::new_full(2, 30, 20, 90_077, 60, 0, true);
+    let seed = crate::rng::fixture_seed("RAIDERATHOME", 90_078);
+    let mut game = Game::new_full(2, 30, 20, seed, 60, 0, true);
     for player in 0..2 {
         let settler = game
             .player_unit_ids(player)
@@ -17546,6 +17552,7 @@ fn envoy_income_census() {
 /// lane guards are satisfied, the buildings and adjacent district the
 /// wonder requires, and one owned tile shaped to its terrain sheet.
 pub(super) fn strategic_wonder_fixture(seed: u64, wonder: &str) -> (Game, u32) {
+    let seed = crate::rng::fixture_seed(&format!("STRATEGICWONDER{seed}"), seed);
     let mut game = Game::new_with(crate::game::GameOptions {
         barbarians: false,
         ..crate::game::GameOptions::new(2, 40, 28, seed, 250, 6)
@@ -17693,7 +17700,7 @@ fn a_diplomacy_agent_may_build_the_wonders_that_carry_a_third_of_its_victory() {
 /// playing for, which is not the same thing as opening it for wonders.
 #[test]
 fn a_wonder_the_chosen_victory_does_not_need_is_still_refused() {
-    let (game, city) = strategic_wonder_fixture(6_402, "great_library");
+    let (game, city) = strategic_wonder_fixture(6_404, "great_library");
     let site = game
         .wonder_sites(city, "great_library")
         .into_iter()
@@ -19072,6 +19079,7 @@ fn air_surge_prerequisites(game: &Game) -> Vec<Name> {
 /// which on some seeds is past a Bomber's range 10 and appoints no surge at
 /// all.
 fn air_surge_fixture(seed: u64) -> (Game, u32, u32) {
+    let seed = crate::rng::fixture_seed(&format!("AIRSURGE{seed}"), seed);
     let (mut game, second, _) = timed_war_fixture(seed);
     for tech in air_surge_prerequisites(&game) {
         game.players[0].techs.insert(tech);
@@ -19223,7 +19231,7 @@ fn a_chain_that_cannot_finish_in_time_is_never_appointed() {
 /// the melee package has no analogue for.
 #[test]
 fn the_appointment_names_a_city_the_wing_can_reach() {
-    let (game, _, objective) = air_surge_fixture(941_102);
+    let (game, _, objective) = air_surge_fixture(941_103);
     let ai = air_surge_ai();
 
     let plan = ai
@@ -25109,6 +25117,9 @@ fn named_victory_targets_make_industrial_production_foundational() {
 // See `advanced/settler_walk_deadline.rs`: an opening Settler out of a city
 // past the deadline founds the best legal site within reach.
 
+use super::settler_walk_deadline::overdue::{
+    OVERDUE_SETTLER_HOLD_STANDARD, OVERDUE_SETTLER_RADIUS,
+};
 use super::settler_walk_deadline::{
     SETTLER_WALK_DEADLINE_RADIUS, SETTLER_WALK_DEADLINE_STEP_MARGIN,
     SETTLER_WALK_DEADLINE_VALUE_SHARE,
@@ -25117,6 +25128,7 @@ use super::settler_walk_deadline::{
 /// A board with two settled capitals and a lone Settler on open ground far
 /// enough from both that the tiles around it are legal city sites.
 fn walk_deadline_board(seed: u64) -> (Game, u32) {
+    let seed = crate::rng::fixture_seed(&format!("WALKDEADLINE{seed}"), seed);
     let (mut game, home) = camp_bounty_board(seed);
     let far = open_ground_at(&game, home, 7);
     let settler = game.spawn_test_unit("settler", 0, far);
@@ -25276,6 +25288,158 @@ fn turns_spent_walking_to_shelter_count_on_the_walk_clock_only_with_the_gene() {
     assert_eq!(
         on, 2,
         "on, every stepped turn after the first counts as a turn out"
+    );
+}
+
+// ── overdue-settler-founds-what-it-reaches ───────────────────────────────
+//
+// See `advanced/settler_walk_deadline.rs`: half again past its deadline a
+// Settler holds one legal site within four tiles, with no value floor, and
+// founds there.
+
+#[test]
+fn an_overdue_settler_holds_a_site_within_reach_only_with_the_gene() {
+    let (mut game, settler) = walk_deadline_board(93_301);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    assert!(overdue > AdvancedAi::settler_walk_deadline_turns(&game));
+    game.turn = overdue + 5;
+    let mut ai = AdvancedAi::new();
+    walk_out(&mut ai, &game, settler, overdue);
+    rested(&mut game, settler);
+    assert_eq!(
+        ai.overdue_settler_step(&mut game, 0, settler),
+        None,
+        "off, the overdue step leaves the walk to the deadline and the search"
+    );
+    assert!(ai.overdue_settler_sites.is_empty());
+    ai.enable_overdue_settler_founds_what_it_reaches();
+    // One turn short of the overdue clock: nothing happens yet.
+    walk_out(&mut ai, &game, settler, overdue - 1);
+    rested(&mut game, settler);
+    assert_eq!(ai.overdue_settler_step(&mut game, 0, settler), None);
+    walk_out(&mut ai, &game, settler, overdue);
+    let start = game.units[&settler].pos;
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site lies within four tiles of open ground");
+    assert!(game.wdist(start, site) <= OVERDUE_SETTLER_RADIUS);
+    let cities = game.cities.len();
+    rested(&mut game, settler);
+    assert_eq!(
+        ai.overdue_settler_step(&mut game, 0, settler),
+        Some(true),
+        "on, the overdue Settler founds or walks toward its held site"
+    );
+    if game.cities.len() == cities {
+        assert_eq!(
+            ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos),
+            Some(site),
+            "the site is held"
+        );
+        assert_eq!(ai.settler_targets.get(&settler), Some(&site));
+        assert!(game.wdist(game.units[&settler].pos, site) < game.wdist(start, site));
+        // The next turn keeps the same site rather than picking again.
+        game.turn += 1;
+        rested(&mut game, settler);
+        ai.overdue_settler_step(&mut game, 0, settler);
+        assert!(
+            game.cities.len() > cities
+                || ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos) == Some(site),
+            "the held site survives the next turn until the city stands"
+        );
+    }
+}
+
+#[test]
+fn an_overdue_settler_steps_onto_an_adjacent_site_in_reach_and_founds() {
+    let (mut game, settler) = walk_deadline_board(93_303);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    game.turn = overdue + 5;
+    let mut ai = AdvancedAi::new();
+    ai.enable_overdue_settler_founds_what_it_reaches();
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site within reach");
+    // Stand the Settler beside the site on ground it can leave with
+    // movement to spare.
+    let beside = game
+        .wdisk(site, 1)
+        .into_iter()
+        .filter(|pos| *pos != site)
+        .find(|pos| {
+            game.map
+                .get(*pos)
+                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                && game.city_at(*pos).is_none()
+                && game.unit_ids_at(*pos).is_empty()
+                && {
+                    let mut probe = game.clone();
+                    probe.units.get_mut(&settler).unwrap().pos = *pos;
+                    probe.units.get_mut(&settler).unwrap().moves_left = 2.0;
+                    probe.can_move(settler, site) && probe.step_cost_for(settler, *pos, site) < 2.0
+                }
+        })
+        .expect("open ground beside the site");
+    game.units.get_mut(&settler).unwrap().pos = beside;
+    assert!(
+        !ai.settler_legal_among(&game, 0, settler, vec![site])
+            .is_empty(),
+        "the site is still legal from beside it"
+    );
+    // A barbarian two tiles off the site puts it in a raider's reach.
+    let barb = game.barb_pid.expect("barbarian seat");
+    let raider_at = game
+        .wdisk(site, 2)
+        .into_iter()
+        .filter(|pos| game.wdist(*pos, site) == 2 && game.wdist(*pos, beside) >= 2)
+        .find(|pos| {
+            game.map
+                .get(*pos)
+                .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                && game.city_at(*pos).is_none()
+                && game.unit_ids_at(*pos).is_empty()
+        })
+        .expect("open ground two tiles off the site");
+    game.spawn_test_unit("warrior", barb, raider_at);
+    walk_out(&mut ai, &game, settler, overdue);
+    ai.overdue_settler_sites.insert(settler, (site, game.turn));
+    rested(&mut game, settler);
+    assert_eq!(ai.overdue_settler_step(&mut game, 0, settler), Some(true));
+    assert!(
+        game.city_at(site)
+            .is_some_and(|cid| game.cities[&cid].owner == 0),
+        "the Settler stepped onto its adjacent site and founded it at once"
+    );
+    assert!(!game.units.contains_key(&settler));
+    assert!(ai.overdue_settler_sites.is_empty());
+}
+
+#[test]
+fn an_overdue_hold_is_released_at_its_limit_and_the_site_set_aside() {
+    let (mut game, settler) = walk_deadline_board(93_303);
+    let overdue = AdvancedAi::overdue_settler_turns(&game);
+    game.turn = overdue + 40;
+    let mut ai = AdvancedAi::new();
+    ai.enable_overdue_settler_founds_what_it_reaches();
+    let (site, _) = ai
+        .overdue_settler_site(&game, 0, settler)
+        .expect("a legal site within reach");
+    let limit = game.standard_duration(OVERDUE_SETTLER_HOLD_STANDARD).max(1);
+    ai.overdue_settler_sites
+        .insert(settler, (site, game.turn - limit));
+    walk_out(&mut ai, &game, settler, overdue);
+    rested(&mut game, settler);
+    ai.overdue_settler_step(&mut game, 0, settler);
+    assert!(
+        ai.settler_dead_sites
+            .get(&settler)
+            .is_some_and(|sites| sites.contains_key(&site)),
+        "a site held to its limit is set aside for this Settler"
+    );
+    assert_ne!(
+        ai.overdue_settler_sites.get(&settler).map(|(pos, _)| *pos),
+        Some(site),
+        "another site is picked"
     );
 }
 
@@ -26093,7 +26257,7 @@ fn forgetting_unit_identity_discards_battle_recovery() {
 
 #[test]
 fn production_review_finishes_a_started_wonder_despite_a_better_score() {
-    let (mut game, city) = strategic_wonder_fixture(6_402, "great_library");
+    let (mut game, city) = strategic_wonder_fixture(6_404, "great_library");
     let pos = game.wonder_sites(city, "great_library")[0];
     let item = Item::Wonder {
         wonder: crate::name!("great_library"),
@@ -26153,7 +26317,7 @@ fn production_review_finishes_a_started_wonder_despite_a_better_score() {
 
 #[test]
 fn production_review_finishes_invested_units_but_reviews_unstarted_units() {
-    let (mut game, city) = strategic_wonder_fixture(6_402, "great_library");
+    let (mut game, city) = strategic_wonder_fixture(6_404, "great_library");
     for pos in [(4, 5), (5, 4), (6, 4), (4, 4)] {
         game.spawn_test_unit("warrior", 0, pos);
     }

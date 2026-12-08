@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x4b96_aeb3_6673_f595;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x5d64_96d0_4dbf_f564;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 19_905;
+const ANCHOR_DECISIONS: usize = 18_229;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -2151,7 +2151,7 @@ fn print_usage() {
         "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius] [--poles poles|randomized] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \

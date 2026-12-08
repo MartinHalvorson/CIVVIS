@@ -2467,3 +2467,23 @@ The engine before this change measures **19,889 decisions /
 46233254935). The legacy planning configuration and the five anchor profiles
 are unchanged. This re-pin records a rules boundary and does not establish
 stronger play.
+
+## v57 (2026-12-06) — rivers, sea ice, lowlands and resources follow the shipped map utilities
+
+A rules correction in map generation (`src/mapgen/rivers.rs`, `ice.rs`,
+`lowlands.rs`, `resources.rs`, `rows.rs`), read from
+`DLC/Expansion2/Maps/Utility`: `RiversLakes.lua`, `FeatureGenerator.lua`,
+`CoastalLowlands.lua` and `ResourceGenerator.lua`. A river takes the script's
+turn-by-turn course and its four passes, sea ice grows in from the two edge
+rows, the low shore is the script's scored top 45%, and resources are placed
+by class, luxuries four to a continent and every strategic on every continent,
+in place of a 13% roll on each tile and a strategic quota. These passes run on
+every world type, so every controller, `AdvancedAi::legacy()` included, now
+plays all five anchor profiles on different ground. `docs/FIDELITY.md` has the
+table and the script lines.
+
+The engine before this change measures **19,905 decisions /
+`0x4b96_aeb3_6673_f595`**. The corrected engine measures **18,229 decisions /
+`0x5d64_96d0_4dbf_f564`**. The legacy planning configuration and the five
+anchor profiles are unchanged. This re-pin records a rules boundary and does
+not establish stronger play.

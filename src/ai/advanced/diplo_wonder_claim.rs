@@ -105,9 +105,31 @@
 //! (ours was placed in six); the 2026-11-05 census read the same. No native
 //! screen prices either side of the hold: the native Congress has no bloc.
 //!
+//! **`religion-seat-claims-the-mahabodhi`** (2026-12-07): a seat aiming at a
+//! Religious victory claims the Mahabodhi Temple, and only it unless
+//! `culture-and-religion-build-the-statue` also gives it the Statue. The
+//! wonder's two Apostles are the lane's own currency, with the Diplomatic
+//! victory on or off; its two points come on top.
+//!
+//! *Why.* In the 24 live religious-lane games of 2026-12-01..07 whose logs
+//! remain (Deity, 6-player Continents, Online), the host offered the
+//! Mahabodhi Temple in 12, first at t55-72, for 4-29 turns (two games 77 and
+//! 97), and we started it in none: the claim took only the Statue for this
+//! seat ([`AdvancedAi::diplo_wonder_worth_it`]) and the governor never queued
+//! it. A rival built it in every one of those games. The claim is the
+//! Diplomatic seat's, unchanged: the unthreatened city that can finish it in
+//! [`DIPLO_WONDER_MAX_TURNS`] (the only one with a Temple beside its Woods),
+//! never held as a finisher (two points are not [`DIPLO_FINISHER_POINTS`]).
+//! Read it back per game from the run summary's
+//! `diplo_wonder_marks.mahabodhi_temple` (`offered`, `started`, `built`).
+//!
 //! Off, or for a seat not assigned Diplomacy, nothing changes.
 
 use super::*;
+
+/// `religion-seat-claims-the-mahabodhi`: the one wonder a Religious seat's
+/// claim takes for its own lane.
+pub(super) const MAHABODHI_TEMPLE: &str = "mahabodhi_temple";
 
 /// The slowest a claimed Diplomatic-point wonder may be, in turns at the
 /// claiming city's Production. The Statue of Liberty (1,240) at Modern-era
@@ -199,11 +221,34 @@ impl AdvancedAi {
                 Some(VictoryTarget::Science) => self.science_seat_builds_the_statue,
                 // `culture-and-religion-build-the-statue`: the same claim for
                 // a Culture or Religious seat racing the Congress.
-                Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
+                Some(VictoryTarget::Culture) => self.culture_and_religion_build_the_statue,
+                // `religion-seat-claims-the-mahabodhi`: the Mahabodhi Temple
+                // for the Religious seat, with or without the Statue.
+                Some(VictoryTarget::Religion) => {
                     self.culture_and_religion_build_the_statue
+                        || self.religion_seat_claims_the_mahabodhi
                 }
                 _ => false,
             }
+    }
+
+    /// `religion-seat-claims-the-mahabodhi`: whether this seat's claim is a
+    /// Religious seat's that takes the Mahabodhi Temple.
+    fn religion_claims_the_mahabodhi(&self, g: &Game) -> bool {
+        self.religion_seat_claims_the_mahabodhi
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+    }
+
+    /// Whether this seat's claim takes `wonder`, worth `points`. Exactly
+    /// [`AdvancedAi::diplo_wonder_worth_it`] while
+    /// `religion-seat-claims-the-mahabodhi` is off.
+    fn diplo_wonder_wanted(&self, g: &Game, wonder: &Name, points: f64) -> bool {
+        if self.religion_claims_the_mahabodhi(g) {
+            return *wonder == MAHABODHI_TEMPLE
+                || (self.culture_and_religion_build_the_statue
+                    && self.diplo_wonder_worth_it(g, points));
+        }
+        self.diplo_wonder_worth_it(g, points)
     }
 
     /// Whether this seat's claim takes a wonder worth `points`. A Science,
@@ -271,7 +316,7 @@ impl AdvancedAi {
                     return None;
                 }
                 let points = diplomatic_points(g, &item);
-                if !self.diplo_wonder_worth_it(g, points) {
+                if !self.diplo_wonder_wanted(g, wonder, points) {
                     return None;
                 }
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
@@ -300,6 +345,14 @@ impl AdvancedAi {
         item: &Item,
     ) -> bool {
         if !self.diplo_wonder_claim_on(g) || diplomatic_points(g, item) <= 0.0 {
+            return false;
+        }
+        // `religion-seat-claims-the-mahabodhi`: a Religious seat the gene
+        // alone arms keeps only the Mahabodhi Temple.
+        if self.religion_claims_the_mahabodhi(g)
+            && !self.culture_and_religion_build_the_statue
+            && !matches!(item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
+        {
             return false;
         }
         // `diplo-seat-statue-is-the-finisher`: a held finisher is not kept.
@@ -651,6 +704,15 @@ impl AdvancedAi {
         }
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
+        // `religion-seat-claims-the-mahabodhi`: the journal names the lane's
+        // own reason, the two Apostles.
+        let (purpose, gene) = if self.religion_claims_the_mahabodhi(g)
+            && matches!(&item, Item::Wonder { wonder, .. } if *wonder == MAHABODHI_TEMPLE)
+        {
+            ("its two Apostles", "religion-seat-claims-the-mahabodhi")
+        } else {
+            ("the Diplomatic victory", "diplo-seat-wonder-claim")
+        };
         if g.apply(
             pid,
             &Action::Produce {
@@ -661,8 +723,8 @@ impl AdvancedAi {
         .is_ok()
         {
             think!(self.journal(), Cities, Decision,
-                   "{name} claims the {} for the Diplomatic victory", Self::plain_item(&item);
-                   "diplo-seat-wonder-claim: {points:.0} of the twenty points, \
+                   "{name} claims the {} for {purpose}", Self::plain_item(&item);
+                   "{gene}: {points:.0} of the twenty points, \
                     {production:.0} Production, {turns:.1} turns, ahead of {}",
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));

@@ -300,35 +300,96 @@ its middle. Two civilizations open on opposite lobes. It builds the next even
 globe for its size, so the middle of each waist is a tile, where a city-state
 can stand equally near both civilizations of the lobe.
 
+Comp also has **Mirror Continents** (`mirror_continents`;
+`src/mapgen/mirror_world/continents.rs`; operator, 2026-12-06: "balanced 4p map
+design - planet world, 4 identical landmasses equally apart (can calculate with
+4P... triangle pyramid on the globe). all players start on the same spot on the
+continent. small goodie islands between each two players and a big goodie
+island att each tripoint between 3 players. intent is for players to expand out
+to these islands"). The four continents stand at the corners of a tetrahedron
+set in the globe, which are four of the lattice's face middles, and the same
+three half-turns that carry a Tennis Ball's lobes carry the four onto each
+other. One continent is rolled with a coastline drawn from the seed, and the
+other three are that continent again. The capital is put within two tiles of
+the continent's middle, on the same tile of all four, so the capitals are
+nearly the same distance apart as the continents are (about 26 tiles at four
+players, give or take two). A continent is about 125 tiles at four players,
+room for four or five cities and a city-state. It is that small on purpose:
+on continents a third larger the AIs settled the large islands late and the
+small ones not at all.
+
+* **Six small islands**, one midway between each two continents, where a
+  half-turn's axis comes out of the globe. Fifteen to twenty tiles: one
+  city.
+* **Four large islands**, one opposite each continent, which is the point the
+  same distance from the other three. Forty to fifty tiles at four players:
+  two or three cities.
+
+The engine makes the islands worth the voyage, which the request left to it.
+Their ground is grassland and plains whatever climate was rolled there, with no
+mountains. A small island has a Tribal Village at its middle and a large one
+has three, one on the side facing each of its continents. Six kinds of luxury
+that no continent has are put on them: one kind to each pair of opposite small
+islands, two deposits beside the middle, and three kinds to every large island.
+A lane of shallow water runs from each continent to the six islands beside it,
+so the first ships that carry a Settler reach all of them, and two neighbours
+reach each other through the small island between them; the rest of the sea is
+open ocean. Each continent is a continent of its own to the rules, the small
+islands are a fifth and the large ones a sixth, so an island city is a city on
+another continent.
+
+City-states stand on the continents, four at a time, each the others' copy. A
+pair left over (the default six leaves one) takes the middles of two opposite
+small islands, the only ground that is as near one neighbour as the other; ask
+for four or eight to keep every island free. Like Mirror Tennis Ball it builds
+the next even globe for its size, so each small island has a tile at its
+middle, and its climates are scattered.
+
 Geometric also holds the **Möbius Strip** (`mobius_strip`; operator: "for
 mobius strip, we can have a flat world but going up past the 'north pole'
 introduces the character to the bottom of the opposite side of the world map").
-The world is a sheet walled east and west whose north edge is its own south
-edge turned over (`Topology::Mobius` in `src/world.rs`; `hex::mobius_canon`):
-walk off the top at the west and arrive at the bottom at the east. Adjacency,
-distance, sight and start spacing are all measured through that seam. The
-sheet has an odd number of rows, which is what makes its mirror image the same
-hex grid, and it is longer than it is wide, five rows for every two columns
-(`MapSize::strip_dimensions`), because the way it closes is the long way. The
-type's ground is Small Continents laid along the strip, with open sea on its
-two long edges, and its climates are scattered: a strip has no poles, and an
-ice cap at each end would wall off the seam the world is for sailing over.
-Möbius strip is also a World shape, so any flat world type can be asked for on
-one.
+Since 2026-12-06 it closes the way a flat world wraps, east to west (operator:
+"should be roughly the same dimensions as a 4P flat world. map a tad wider and
+a tad less tall to make the strip shape work if needed"). The world is a sheet
+walled north and south whose east edge is its own west edge turned over
+(`Topology::Mobius` in `src/world.rs`; `hex::mobius_canon`): sail east off the
+map and arrive in the west, upside down. Adjacency, distance, sight and start
+spacing are all measured through that seam. The sheet has an odd number of
+rows, which is what makes its mirror image the same hex grid, and it is the
+flat map a tenth wider and as much shorter as keeps its tiles
+(`MapSize::strip_dimensions`): four players get 66×35 where the flat map is
+60×38, because a band has to be longer than it is wide for its half twist to
+read as one. The type's ground is Small Continents drawn the script's own way
+round, with open sea on its two long edges, and its climates are scattered: a
+strip has no poles, and its top row meets its bottom row at the seam. Möbius
+strip is also a World shape, so any flat world type can be asked for on one.
 
 On the page (`web/assets/app_mobius.js`) the flat sheet is drawn with four more
-rows past each end, which are the far end's rows as they are met across the
-seam (operator: "for say the top 4 and bottom 4 rows, these can be a copy of
-each other. so a unit can appear twice on the map. this is all the same
-unit"). A veil and a dashed line mark where the sheet ends. A unit that crosses
-walks into those rows while its other copy walks out of them at the far end,
-and a camera going to it or following it cuts to the far end and does not fly
-the length of the world. The minimap is the strip in three dimensions
-(operator: "the minimap should be the 3d visualization of the mobius strip.
-players should be able to swap to that if they want"): the band is fixed in
-the picture and the map slides round it, so the ground under the camera is at
-the front, and a click on it travels there. **Swap maps** puts the strip on the
-main map, where a sideways drag sends the map round and a vertical one tips
+columns past each side, which are the far end's columns as they are met across
+the seam, upside down (operator: "for say the top 4 and bottom 4 rows, these
+can be a copy of each other. so a unit can appear twice on the map. this is all
+the same unit"). A veil and a dashed line mark where the sheet ends. A unit that
+crosses sails into those columns while its other copy sails out of them at the
+far end, and a camera going to it or following it cuts to the far end and does
+not fly the width of the world; a camera panned past the seam cuts over the
+same way, the view turning over as it goes. The minimap is the strip in three
+dimensions (operator: "the minimap should be the 3d visualization of the mobius
+strip. players should be able to swap to that if they want"): an oval band
+standing upright across the front and round both sides, north at the top and
+east to the right as on the flat map, with the whole half twist taken up behind
+(operator: "The mobius strip should have the vertical section 'closest' to the
+viewer. have the twist at the backside"). The band is fixed in the picture and
+the map slides round it, so the ground under the camera is at the front, and a
+click on it travels there. **Flip** (over **Swap maps** in the minimap) rolls
+every slice of the band half a turn about the band's own middle line, so the
+band ends where it was with its other face toward the viewer: the ground at the
+front upside down and seen through from behind, which is how it is met after
+going once round. Pressed again it rolls on, back to the first side; held, it
+keeps turning until let go (operator: "a 'flip' section that twists the mobius
+strip inside out to see the backside. should be able to flip continuosly to go
+back and forth"). **Swap maps** puts the strip on the main map, where a sideways
+drag sends the map round, a vertical one rolls the band over by hand (it
+settles on the nearer side when let go) and an Option/Alt vertical drag tips
 the ring, and the flat sheet in the minimap.
 
 ## Two views
@@ -2928,10 +2989,10 @@ around".
 `/at-worlds-end` (the last section of `web/assets/app_debugger.js`) is a game
 of four civilizations on the Möbius Strip world (`mobius_strip`, above),
 played from the first seat like any game under the debugger: Auto-play plays
-the seat for whoever would sooner watch. The world is the game. Off the top
-of the map is the bottom of its other side, so no civilization has a far end
-of the world to be safe behind, and the short way to a neighbour may be over
-the edge.
+the seat for whoever would sooner watch. The world is the game. Off the east
+side of the map is its west side, upside down, so no civilization has a far
+end of the world to be safe behind, and the short way to a neighbour may be
+over the edge.
 
 The page adds one panel, in the map's top left corner under the standings:
 
@@ -2939,12 +3000,12 @@ The page adds one panel, in the map's top left corner under the standings:
 | --- | --- |
 | Tally | The four civilizations in their colours, each with the number of times one of its units has been seen going over the edge. |
 | All the way round | The first unit seen twice over the edge the same way, which is home again the right way up; once over is the other side of the world. |
-| Log | The last five crossings, newest first: whose unit, off the top or off the bottom, and the turn. A line's mark shows the place on the map. |
+| Log | The last five crossings, newest first: whose unit, off the east side or off the west, and the turn. A line's mark shows the place on the map. |
 | 3D strip | Swaps the flat sheet for the Möbius strip on the main map, and back (the minimap's own Swap maps). |
 
-It is all read off the frames the page is sent: a unit last seen in the rows
-at one end of the sheet and now in the rows at the other has crossed
-(`worldsendCrossing`; twelve rows at most between the two). Nothing is asked
+It is all read off the frames the page is sent: a unit last seen in the
+columns at one end of the sheet and now in the columns at the other has
+crossed (`worldsendCrossing`; twelve columns at most between the two). Nothing is asked
 of the engine, so the log has only what the seat can see, a frame read through
 other eyes tells nothing, and a new world starts it again. On a world that is
 not a strip (a visitor may start any world from Game Setup) the panel is put

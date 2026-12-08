@@ -3176,6 +3176,12 @@ impl AdvancedAi {
             if !(wounded || exposed) {
                 continue;
             }
+            // `duel-capital-ring-holds-the-one-blow`: nor, in a duel at war,
+            // a healthy soldier beside our original capital. See
+            // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+            if !wounded && self.duel_ring_holds(g, pid, uid, here) {
+                continue;
+            }
             // `wounded-ship-sails-on`: neutral water heals a ship nothing, so
             // one with no friendly water in reach would wait here forever.
             // See `advanced/wounded_ship_sails_on.rs`.

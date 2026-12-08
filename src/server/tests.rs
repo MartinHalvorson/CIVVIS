@@ -401,8 +401,11 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         named += 1;
         let script = crate::setup::MapScript::from_id(map)
             .unwrap_or_else(|| panic!("a set world names a map the engine does not draw: {map}"));
+        // The menu's option for it, marked or not: the stock world's own map
+        // is the one the menu opens on.
         assert!(
-            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">"))
+                || EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\" selected>")),
             "a set world names a map the menu does not offer: {map}"
         );
         assert_eq!(
@@ -527,6 +530,7 @@ fn the_map_menu_lists_every_world_under_one_of_four_headings() {
         (MapScript::DuelPangaea, MapMenuGroup::Comp),
         (MapScript::MirrorPlanet, MapMenuGroup::Comp),
         (MapScript::MirrorTennisBall, MapMenuGroup::Comp),
+        (MapScript::MirrorContinents, MapMenuGroup::Comp),
         (MapScript::Tetrahedron, MapMenuGroup::Geometric),
     ] {
         assert_eq!(script.menu_group(), group, "{script:?}");
@@ -2637,7 +2641,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
         "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
-        "      // world: islands along a sheet whose top is its bottom turned over\n",
+        "      // world: islands on a sheet whose east side is its west side upside down\n",
         "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
         "      // continents / islands type map where players sail around\").\n",
         "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
@@ -2649,7 +2653,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // The worlds those settings make: a Pangaea of four is a Tiny world, and
     // two seats are a Duel's, both laid flat. The AI Debugger (operator,
     // 2026-11-26: "lets use flat map on debugger") is the stock world laid
-    // flat: its four seats and its map, on a flat world's dimensions.
+    // flat: its seats and its map, on a flat world's dimensions.
     let stock = stock_opening_params(11);
     let debugged = new_game_params(&stock, &json!({"map_topology": "flat", "spectate": false}));
     assert_eq!(debugged.num_players, stock.num_players);
@@ -3181,7 +3185,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
             "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
-            "title=\"Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.\">CIVVIS: At World's End</a>\n",
+            "title=\"Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -4934,6 +4938,7 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
         ("duel_pangaea", 2),
         ("mirror_planet", 4),
         ("mirror_tennis_ball", 4),
+        ("mirror_continents", 4),
     ] {
         let asked = new_game_params(
             &current(),
@@ -4956,7 +4961,8 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
-/// as one: longer than it is wide, with an odd number of rows. The shape is
+/// as one: the flat map a little wider and shorter, with an odd number of
+/// rows. The shape is
 /// one any other world type can be asked for on, and a flat world asked for
 /// next is the size's own rectangle again.
 #[test]
@@ -7911,13 +7917,16 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "a live frame frees the repeat guard for the next result"
     );
     for arena_stats_contract in [
-        // The panel is titled for the product, and its summary opens with
-        // the day the record began, stamped with the first game it counts.
+        // The panel is titled for the product. The day the record began is
+        // stamped with the first game it counts and is the summary's tooltip;
+        // the line itself gives only the games (operator, 2026-12-06: "drop
+        // Dec 6 starts from the arena stats. lets just reclaim the space").
         "<span>CIVVIS Arena&nbsp;Stats</span>",
         "if (!bucket.games) bucket.since = Date.now();",
-        "`${start ? `<span>${start.short} start,</span> ` : \"\"}` +",
-        // A narrow panel breaks the summary after the start: Reset floats
-        // beside the first line and the games take the second.
+        "? `<span>${games} game${games === 1 ? \"\" : \"s\"}, avg ${Math.round(bucket.turns / games)} turns</span>`",
+        "${start ? ` title=\"This record began ${start.full}\"` : \"\"}",
+        // Reset floats beside the summary's first line, and the games, one
+        // part, never break inside.
         ".sim-stats-summary-row .sim-stats-clear { float: right; margin-left: 6px; }",
         ".sim-stats-summary > span { white-space: nowrap; }",
         // And the title stands on two lines there, fitted by its real run.
@@ -7947,6 +7956,10 @@ fn browser_orders_controls_interface_setup_and_logs() {
             "Arena Stats contract is missing: {arena_stats_contract}"
         );
     }
+    assert!(
+        !EMBEDDED_INDEX.contains("${start.short} start,"),
+        "the day the Arena Stats record began is its tooltip, not part of its line"
+    );
     let arena_stats_summary = EMBEDDED_INDEX
         .find("`<div class=\"sim-stats-summary-row\">` +")
         .expect("Arena Stats summary row");
@@ -9643,19 +9656,21 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     assert!(EMBEDDED_INDEX.contains("flex: 0 0 auto; margin: 12px 0 10px; padding: 7px;"));
 }
 
-/// The first world a civvis.ai visitor ever waits on is the smallest
-/// stock one: four majors on the Tiny Tennis Ball globe, sized by the
-/// shipped table, with a hot equator and cold poles,
-/// spectated, at Online speed, one seat at a time. The browser build's
+/// The first world a civvis.ai visitor ever waits on is the stock one: six
+/// majors on a Small Continents planet, sized by the shipped table, with a
+/// hot equator and cold poles, spectated, at Online speed, one seat at a
+/// time (operator, 2026-12-06: "change civvis.ai default to 6p continents
+/// planet map"). The browser build's
 /// `wasm::opening_params` is this function with the page's seed, so the
 /// contract is tested here, where the suite actually runs.
 #[test]
-fn the_stock_opening_world_is_the_tiny_tennis_ball_exhibition() {
+fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     let params = stock_opening_params(7);
     let size = MapSize::for_players(params.num_players);
 
-    assert_eq!(params.num_players, 4);
-    assert_eq!(params.map_script, MapScript::TeninsBall);
+    assert_eq!(params.num_players, 6);
+    assert_eq!(size.id, "small");
+    assert_eq!(params.map_script, MapScript::Continents);
     assert_eq!(params.map_topology, MapTopology::Planet);
     assert_eq!(params.map_poles, MapPoles::Poles);
     assert!(params.map_poles.has_poles());
@@ -17500,9 +17515,9 @@ fn the_sky_carries_its_own_way_about() {
 
 /// The Moon and Mars are tiled to the Earth's scale and seeded with
 /// resources each game. A deposit count is a multiple of what the Earth
-/// carries on the same amount of land, so the page's figure for the Earth's
-/// strategic supply has to be the generator's own quota and its tile count
-/// the globe's own formula, not numbers that merely started out equal.
+/// carries on the same amount of land, so the page's tile count has to be the
+/// globe's own formula, not a number that merely started out equal, and its
+/// figures for the Earth are a census of the generator, strategics included.
 #[test]
 fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     for (world, deposits) in [
@@ -17541,9 +17556,9 @@ fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     ));
     assert_eq!(crate::sphere::Sphere::tiles_for(18), 10 * 18 * 18 + 2);
     assert!(EMBEDDED_INDEX.contains("counts.push([resource, Math.max(1, whole + extra)]);"));
-    assert!(EMBEDDED_INDEX.contains("const SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT = 90;"));
-    assert!(include_str!("../mapgen.rs")
-        .contains("let quota = (num_major_spawns + 1).max(land.len() / 90);"));
+    assert!(EMBEDDED_INDEX.contains(
+        "stone:22.33, copper:8.99, salt:2.42, mercury:2.21, aluminum:6.46, uranium:4.41,"
+    ));
 
     // A new game or a new Earth size rebuilds the world rather than reusing
     // the last game's.

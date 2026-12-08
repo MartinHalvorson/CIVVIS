@@ -4,7 +4,8 @@ use crate::ai::advanced::{GrandStrategy, VictoryTarget};
 /// Our city at (10, 10), theirs at (20, 10) behind fallen walls at `hp`, at
 /// war, open grassland, the city seen this frame.
 fn fixture(hp: i32) -> (Game, AdvancedAi, StrategicPlan, u32) {
-    let mut g = Game::new_full(2, 40, 24, 377300, 500, 0, false);
+    let seed = crate::rng::fixture_seed("FALLINGCITYTAKERS", 377301);
+    let mut g = Game::new_full(2, 40, 24, seed, 500, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

@@ -192,25 +192,34 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `congress-cartography-leads-the-beeline` | off (unmeasured) | `congress-cartography-leads-the-beeline`: see `advanced/congress_cartography_leads_the_beeline.rs`. | 1 \| 1 |
 | `congress-cartography-outranks-the-plan` | off (unmeasured) | `congress-cartography-outranks-the-plan`: see `advanced/congress_cartography_outranks_the_plan.rs`. | 1 \| 1 |
 | `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
+| `defender-gold-outlasts-the-full-garrison` | off (unmeasured) | Opt-in gene `defender-gold-outlasts-the-full-garrison`; see `advanced/defender_gold_outlasts_the_full_garrison.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-skyscrapers` | off (unmeasured) | `diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`. | 1 \| 1 |
+| `diplo-wonder-takes-the-chops` | off (unmeasured) | `diplo-wonder-takes-the-chops`: see `advanced/chop_feeds_the_long_build.rs`. | 1 \| 1 |
+| `diplomacy-lane-outlasts-the-denial` | off (unmeasured) | Opt-in gene `diplomacy-lane-outlasts-the-denial`; see `advanced/diplomacy_lane_outlasts_the_denial.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
+| `disrupt-from-the-first-landing` | off (unmeasured) | Opt-in gene `disrupt-from-the-first-landing`; see `advanced/disrupt_from_the_first_landing.rs`. | 1 \| 1 |
+| `duel-capital-calls-the-garrisons` | off (unmeasured) | Opt-in gene `duel-capital-calls-the-garrisons`; see `advanced/duel_capital_calls_the_garrisons.rs`. | 1 \| 1 |
 | `duel-capital-keeps-the-guard` | off (unmeasured) | Opt-in gene `duel-capital-keeps-the-guard`; see `advanced/objective_board/duel_capital_keeps_the_guard.rs`. | 1 \| 1 |
+| `duel-capital-ring-holds-the-one-blow` | off (unmeasured) | Opt-in gene `duel-capital-ring-holds-the-one-blow`; see `advanced/duel_capital_ring_holds_the_one_blow.rs`. | 1 \| 1 |
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
 | `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `duel-peace-takes-the-bargain-wonders` | off (unmeasured) | Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`. | 1 \| 1 |
+| `faith-bank-raises-the-chapel` | off (unmeasured) | Opt-in gene `faith-bank-raises-the-chapel`; see `advanced/faith_bank_raises_the_chapel.rs`. | 1 \| 1 |
 | `first-ship-sails-from-open-water` | off (unmeasured) | Opt-in gene `first-ship-sails-from-open-water`; see `advanced/first_ship_sails_from_open_water.rs`. | 1 \| 1 |
 | `idle-sea-scout-within-reach` | off (unmeasured) | Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`. | 1 \| 1 |
 | `losing-war-skips-expansion` | off (unmeasured) | `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`. | 1 \| 1 |
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
 | `opening-builder-keeps-the-defender-gold` | off (unmeasured) | Opt-in gene `opening-builder-keeps-the-defender-gold`; see `advanced/opening_builder_keeps_the_defender_gold.rs`. | 1 \| 1 |
 | `outgrown-army-holds-the-claims` | off (unmeasured) | Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army holds the economy's claims for the deterrent; see `advanced/outgrown_army_holds_the_claims.rs`. | 1 \| 1 |
+| `overdue-settler-founds-what-it-reaches` | off (unmeasured) | Opt-in gene `overdue-settler-founds-what-it-reaches`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
 | `plaza-keeps-the-campus-slot` | off (unmeasured) | Opt-in gene `plaza-keeps-the-campus-slot`: the Science Plaza leaves a city's first Campus its slot and its tier buildings wait for the Campus; see `advanced/plaza_keeps_the_campus_slot.rs`. | 1 \| 1 |
 | `plaza-waits-for-the-backlog-builder` | off (unmeasured) | Opt-in gene `plaza-waits-for-the-backlog-builder`; see `advanced/plaza_waits_for_the_backlog_builder.rs`. | 1 \| 1 |
 | `praetorium-holds-until-loyal` | off (unmeasured) | Opt-in gene `praetorium-holds-until-loyal`; see `advanced/praetorium_holds_until_loyal.rs`. | 1 \| 1 |
 | `racer-chart-buys-the-passage` | off (unmeasured) | Opt-in gene `racer-chart-buys-the-passage`: while the racer chart hunts an unseen Science racer, the passage gate's military hold is waived; see `advanced/racer_chart_buys_the_passage.rs`. | 1 \| 1 |
 | `racer-friend-lapses-at-the-edge` | off (unmeasured) | Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps its friends lets a racing rival's friendship lapse once our army clears the lane's launcher edge against it; see `advanced/racer_friend_lapses_at_the_edge.rs`. | 1 \| 1 |
 | `racer-seat-claims-the-competition` | off (unmeasured) | Opt-in gene `racer-seat-claims-the-competition`; see `advanced/diplo_competition_claim.rs`. | 1 \| 1 |
+| `religion-seat-claims-the-mahabodhi` | off (unmeasured) | Opt-in gene `religion-seat-claims-the-mahabodhi`; see `advanced/diplo_wonder_claim.rs`. | 1 \| 1 |
 | `reserve-marches-to-the-short-defence` | off (unmeasured) | Opt-in gene `reserve-marches-to-the-short-defence`; see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`. | 1 \| 1 |
 | `retainers-prices-the-coming-garrisons` | off (unmeasured) | Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`. | 1 \| 1 |
 | `saved-envoys-work-the-takeover` | off (unmeasured) | Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is placed toward the city-state whose next paying step is nearest; see `advanced/saved_envoys_work_the_takeover.rs`. | 1 \| 1 |
@@ -225,6 +234,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
 | `trader-braves-the-far-raid` | off (unmeasured) | Opt-in gene `trader-braves-the-far-raid`; see `advanced/trader_braves_the_far_raid.rs`. | 1 \| 1 |
 | `unbreachable-capital-yields-the-front` | off (unmeasured) | Opt-in gene `unbreachable-capital-yields-the-front`; see `advanced/unbreachable_capital_yields_the_front.rs`. | 1 \| 1 |
+| `unfriendly-soldiers-make-a-neighbour` | off (unmeasured) | Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see `advanced/unfriendly_soldiers_make_a_neighbour.rs`. | 1 \| 1 |
+| `walls-down-stack-keeps-the-melee` | off (unmeasured) | Opt-in gene `walls-down-stack-keeps-the-melee`; see `advanced/walls_down_stack_keeps_the_melee.rs`. | 1 \| 1 |
 | `war-front-walls-climb-the-tiers` | off (unmeasured) | Opt-in gene `war-front-walls-climb-the-tiers`; see `advanced/war_front_walls_climb.rs`. | 1 \| 1 |
 | `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
 

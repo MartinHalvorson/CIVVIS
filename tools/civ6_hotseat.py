@@ -150,6 +150,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
+from civ6_control import rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
@@ -600,6 +601,12 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     # (`CIVVIS_VICTORIES_OFF`), which a hotseat table does not read; the table
     # names its own, and `Monitor` reads the started game's switches back.
     settings.victories_off = list(getattr(args, "victories_off", None) or [])
+    # `--rival-mods`: the AI mods the Firaxis AI seats play with, as civ6_play
+    # takes them (`build_config` writes `RivalMods`, and the installer puts a
+    # copy of each beside the mod with `EnabledByDefault`). A mod is in the
+    # whole game, so it is every Firaxis AI seat's; the CIVVIS seats play by
+    # their own deciders whatever the database says.
+    settings.rival_mods = list(getattr(args, "rival_mods", None) or [])
     config = play.build_config(settings)
     civvis_seats = getattr(args, "civvis_seats", None)
     seats = jack_seats(args.players, civvis_seats, firaxis_of(args))
@@ -2045,7 +2052,7 @@ TABLE = "table.json"
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off",
-            "agent_cheat_level")
+            "agent_cheat_level", "rival_mods")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2077,6 +2084,7 @@ def settings_from_config(config: dict) -> dict:
                               for seat in config.get("HotseatSeats", [])],
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
+        "rival_mods": list(config.get("RivalMods") or []),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in sorted(agents, key=int)] or None,
         "victory": config.get("VictoryLane"),
@@ -2374,12 +2382,14 @@ def restore_resumed(args: argparse.Namespace, typed: set[str], save: Path,
 
 
 def normalised(key: str, value):
-    """A flag's value as `table.json` keeps it (`--agents` and
-    `--victories-off` are comma lists on the command line)."""
+    """A flag's value as `table.json` keeps it (`--agents`, `--victories-off`
+    and `--rival-mods` are comma lists on the command line)."""
     if key == "agents" and isinstance(value, str):
         return [part.strip().lower() for part in value.split(",") if part.strip()] or None
     if key == "victories_off" and isinstance(value, str):
         return [part.strip().upper() for part in value.split(",") if part.strip()]
+    if key == "rival_mods" and isinstance(value, str):
+        return sorted({part.strip() for part in value.split(",") if part.strip()})
     if key == "leader" and isinstance(value, str) and value.lower() == play.RANDOM_LEADER:
         return None
     return value
@@ -2387,7 +2397,7 @@ def normalised(key: str, value):
 
 def raw(key: str, value):
     """A kept value as the command line gives it, for `main` to read on."""
-    if key in ("agents", "victories_off") and isinstance(value, list):
+    if key in ("agents", "victories_off", "rival_mods") and isinstance(value, list):
         return ",".join(value) or (None if key == "agents" else "")
     return value
 
@@ -2859,6 +2869,9 @@ class Monitor:
         self.victories_off = list(getattr(args, "victories_off", None) or [])
         self.victories: dict | None = None
         self.setup_fault: str | None = None
+        # The rival AI mods the game says are active (`read_back_rival_mods`),
+        # by registry name; None until a seat has said.
+        self.rival_mods_active: list[str] | None = None
         if args.auto_human:
             self.names[HUMAN_SEAT] = "Test stub"
         self.base = Journal(run_dir / "events.jsonl")
@@ -3306,6 +3319,7 @@ class Monitor:
                                     ("civ", "leader", "team", "player", "difficulty", "map",
                                      "size", "speed", "victory_types", "players")}
             self.read_back_victories(seat, event)
+            self.read_back_rival_mods(seat, event)
         if kind == "hotseat_seat":
             self.say(f"seat {seat} is {event.get('shown')!r} "
                      f"(asked {event.get('name')!r}, applied {event.get('applied')})")
@@ -3365,6 +3379,27 @@ class Monitor:
         else:
             self.say(f"{self.name(seat)}: victories off, read back from the game: "
                      + ", ".join(self.victories_off))
+
+    def read_back_rival_mods(self, seat: int, event: dict) -> None:
+        """The rival AI mods asked for are the ones the game has on only when
+        the game says so: the seat's `seat` event lists every known rival mod
+        that `Modding.IsModActive` answers for (`rival_mods`, civ6_play's
+        `rival_mods_drift`). A table against another opponent than the one
+        asked for is a fault, both ways: Real Strategy missing from a game
+        filed under it, or left on in a stock game. A seat that reports
+        nothing (an older mod) is unverified, not wrong."""
+        reported = event.get("rival_mods")
+        if not isinstance(reported, list):
+            return
+        self.rival_mods_active = rival_mods.names_for_ids(reported)
+        drift = play.rival_mods_drift(event, self.args)
+        if drift:
+            if self.setup_fault is None:
+                self.setup_fault = "; ".join(drift)
+                self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+        elif self.rival_mods_active:
+            self.say(f"{self.name(seat)}: rival AI mods on, read back from the game: "
+                     + ", ".join(self.rival_mods_active))
 
     def stalled(self, seconds: float) -> bool:
         return (self.active is not None and not self.active_human
@@ -3478,6 +3513,9 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "seat_agents": seat_agents(args, seats) if getattr(args, "agents", None) else None,
         "seat_cheat_levels": seat_cheat_levels(args, seats),
         "victories_off": monitor.victories_off, "victories": monitor.victories,
+        # The Firaxis AI seats' AI mods: asked for, and what the game said.
+        "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
+        "rival_mods_active": monitor.rival_mods_active,
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -4679,6 +4717,13 @@ def main(argv: list[str] | None = None) -> int:
                          "(the host policy's CIVVIS_VICTORIES_OFF is not read here); each "
                          "is read back from the started game, and an unattended table "
                          "whose game still has one on stops without a result")
+    ap.add_argument("--rival-mods", default="", metavar="NAME[,...]",
+                    help="unattended tables only: the AI mods the Firaxis AI seats play with "
+                         f"({', '.join(sorted(rival_mods.REGISTRY))}; tools/civ6_control/"
+                         "rival_mods.py fetches them). A mod is on for the whole game, so "
+                         "every Firaxis AI seat plays it; the game's own answer is read back "
+                         "and a table playing another opponent stops without a result. "
+                         "Default: Firaxis' own AI")
     ap.add_argument("--play-flags", default="", metavar="FLAGS",
                     help="civ6_play switches every jack seat plays with, as one string "
                          "(--play-flags='--dv-join-winner --luxury-quote-proposals')")
@@ -4771,7 +4816,8 @@ def main(argv: list[str] | None = None) -> int:
                                           ("--resume", args.resume is not None),
                                           ("--civvis-seats", args.civvis_seats is not None),
                                           ("--firaxis-seats", bool(args.firaxis_seats)),
-                                          ("--victories-off", bool(args.victories_off)))
+                                          ("--victories-off", bool(args.victories_off)),
+                                          ("--rival-mods", bool(args.rival_mods)))
                  if given]
         if clash:
             print(f"{SCREEN_FREE_FLAG} leaves the game to you, so {', '.join(clash)} has "
@@ -4867,6 +4913,10 @@ def main(argv: list[str] | None = None) -> int:
         print("--name is a person's, and an unattended table has nobody at it: a game "
               "CIVVIS played must not stand on the people's record", file=sys.stderr)
         return 2
+    wrong = read_rival_mods(args)
+    if wrong:
+        print(wrong, file=sys.stderr)
+        return 2
     if args.attach and args.agent_cheat_level is not None:
         print("AI bonus levels are fixed when a game starts; omit --agent-cheat-level on --attach",
               file=sys.stderr)
@@ -4882,6 +4932,34 @@ def main(argv: list[str] | None = None) -> int:
               f"{current.get('tag')}); `--stop` it first", file=sys.stderr)
         return 6
     return run(args)
+
+
+def read_rival_mods(args: argparse.Namespace) -> str | None:
+    """`--rival-mods` as registry names on `args.rival_mods`, or why not.
+
+    Only an unattended table takes one: the installer refuses a rival mod in a
+    game a person plays (`install.person_facing`), and a mod is on for every
+    Firaxis AI seat of the game. Each named mod must be fetched and match its
+    pin on this host (`rival_mods.problem`), as civ6_play checks it, so a
+    table never starts against an opponent it cannot install. A resumed or
+    attached table already holds its own (`SAVE_OWN`, the installed config)."""
+    raw = getattr(args, "rival_mods", None)
+    try:
+        args.rival_mods = rival_mods.parse_names(raw)
+    except ValueError as error:
+        return f"--rival-mods: {error}"
+    if not args.rival_mods:
+        return None
+    if not getattr(args, "civvis_seats", None):
+        return ("--rival-mods is for an unattended table (--civvis-seats or --self-play): "
+                "a person's game plays Firaxis' own AI")
+    if getattr(args, "civvis_seats", None) == args.players:
+        return "--rival-mods needs a Firaxis AI seat to play it: --civvis-seats below --players"
+    for name in args.rival_mods:
+        why = rival_mods.problem(name)
+        if why:
+            return why
+    return None
 
 
 def attached_table(config: dict) -> tuple[int, int | None]:
@@ -4929,6 +5007,7 @@ def run(args: argparse.Namespace) -> int:
         seat_agent_map = attach_config.get("HotseatSeatAgents") or {}
         args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
         args.victories_off = list(attach_config.get("VictoriesOff") or [])
+        args.rival_mods = list(attach_config.get("RivalMods") or [])
         args.agent_cheat_level = settings_from_config(attach_config)["agent_cheat_level"]
         # The installed game's own: an install from before these keys had neither.
         args.no_cover = not attach_config.get("HotseatCover")

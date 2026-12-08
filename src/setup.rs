@@ -401,6 +401,7 @@ pub enum MapScript {
     DuelPangaea,
     MirrorPlanet,
     MirrorTennisBall,
+    MirrorContinents,
     Tetrahedron,
     MobiusStrip,
     Battlefield,
@@ -452,6 +453,7 @@ impl MapScript {
             Self::DuelPangaea => "duel_pangaea",
             Self::MirrorPlanet => "mirror_planet",
             Self::MirrorTennisBall => "mirror_tennis_ball",
+            Self::MirrorContinents => "mirror_continents",
             Self::Tetrahedron => "tetrahedron",
             Self::MobiusStrip => "mobius_strip",
             Self::Battlefield => "battlefield",
@@ -624,7 +626,10 @@ impl MapScript {
     pub const fn is_mirror_world(self) -> bool {
         matches!(
             self,
-            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall
+            Self::DuelPangaea
+                | Self::MirrorPlanet
+                | Self::MirrorTennisBall
+                | Self::MirrorContinents
         )
     }
 
@@ -637,9 +642,10 @@ impl MapScript {
     /// it is named for. Every other world type can be laid out on any shape.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
-            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => {
-                Some(MapTopology::Planet)
-            }
+            Self::DuelPangaea
+            | Self::MirrorPlanet
+            | Self::MirrorTennisBall
+            | Self::MirrorContinents => Some(MapTopology::Planet),
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
             _ => None,
@@ -664,14 +670,21 @@ impl MapScript {
     ///
     /// Mirror Tennis Ball's quarters are carried onto each other by half-turns
     /// about three axes, none of them the polar one, so it scatters too.
+    /// Mirror Continents' four continents are carried onto each other by the
+    /// same three half-turns, and scatters for the same reason.
     ///
     /// The Möbius Strip world has no poles to band by: its top row is its
-    /// bottom row, and an ice cap at each would be a wall of ice across the
-    /// one seam the world is for sailing over.
+    /// bottom row once it has been round the seam, so a cold top would meet a
+    /// warm bottom there, and its two long edges are open sea to sail along,
+    /// not ice.
     pub const fn scatters_climate(self) -> bool {
         matches!(
             self,
-            Self::MirrorPlanet | Self::MirrorTennisBall | Self::Tetrahedron | Self::MobiusStrip
+            Self::MirrorPlanet
+                | Self::MirrorTennisBall
+                | Self::MirrorContinents
+                | Self::Tetrahedron
+                | Self::MobiusStrip
         )
     }
 
@@ -683,9 +696,15 @@ impl MapScript {
     /// the tile that is the pass across the lobe's waist, and the one place a
     /// city-state can stand equally near both civilizations of the lobe
     /// (`mapgen::mirror_world::lobes`).
+    ///
+    /// Mirror Continents takes the next even one for the same tile. Each of
+    /// its six small islands is centred on one of those axes, and the tile
+    /// there is the middle of the island: the one place on it that is the
+    /// same distance from both of the continents it lies between
+    /// (`mapgen::mirror_world::continents`).
     pub const fn frequency_built(self, frequency: i32) -> i32 {
         match self {
-            Self::MirrorTennisBall => frequency + frequency % 2,
+            Self::MirrorTennisBall | Self::MirrorContinents => frequency + frequency % 2,
             _ => frequency,
         }
     }
@@ -701,7 +720,10 @@ impl MapScript {
             | Self::Continents
             | Self::SmallContinents
             | Self::Islands => MapMenuGroup::Original,
-            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => MapMenuGroup::Comp,
+            Self::DuelPangaea
+            | Self::MirrorPlanet
+            | Self::MirrorTennisBall
+            | Self::MirrorContinents => MapMenuGroup::Comp,
             Self::Tetrahedron | Self::MobiusStrip => MapMenuGroup::Geometric,
             _ => MapMenuGroup::Expanded,
         }
@@ -776,6 +798,11 @@ impl MapScript {
             // Land Only's ground, less the seam between the two lobes and the
             // border across the waist of each.
             Self::MirrorTennisBall => 74,
+            // Four continents of about a twentieth of the globe each, and
+            // the ten islands between them. Laid out rather than aimed for:
+            // `mapgen::mirror_world::continents` sets the sizes, and this is
+            // what they come to on the world the type is offered at.
+            Self::MirrorContinents => 30,
             // Four faces of ground and six borders between them, a third of
             // which are sea channels three tiles across.
             Self::Tetrahedron => 86,
@@ -862,9 +889,9 @@ pub enum MapTopology {
     /// A closed solid with four flat faces: hexagons, and a triangle at each
     /// of its four corners. Walkable round any edge onto the next face.
     Tetrahedron,
-    /// A Möbius strip: a sheet with an edge east and west whose north edge
-    /// is its south edge turned over. Walk off the top and arrive at the
-    /// bottom of the opposite side.
+    /// A Möbius strip: a sheet with an edge north and south whose east edge
+    /// is its west edge turned over. Sail off the east and arrive in the
+    /// west, upside down: what was north of you is south.
     Mobius,
 }
 
@@ -959,7 +986,7 @@ pub const MAP_TOPOLOGIES: [MapTopologySpec; 4] = [
         id: "mobius",
         name: "Möbius strip",
         description:
-            "A long sheet with an edge east and west, whose top is its own bottom turned over: go north off the map and arrive at the south of the opposite side.",
+            "A flat world with an edge north and south, whose east side joins its west side with a half twist: sail east off the map and arrive in the west, upside down.",
         topology: MapTopology::Mobius,
     },
 ];
@@ -1130,7 +1157,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 23] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1234,6 +1261,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 23] = [
         script: MapScript::MirrorTennisBall,
     },
     MapScriptSpec {
+        id: "mirror_continents",
+        name: "Mirror Continents",
+        description: "A globe of four identical continents for four civilizations, each the same distance from the other three, and every civilization opens on the same spot of its own. Between each two continents is a small island, and between each three a large one: fertile ground with Tribal Villages and luxuries no continent has, reached over shallow water. City-states stand on the continents, four at a time; an odd pair take two opposite small islands. Its climates are scattered, not banded.",
+        script: MapScript::MirrorContinents,
+    },
+    MapScriptSpec {
         id: "tetrahedron",
         name: "Tetrahedron",
         description: "A four-sided world with flat faces and sharp edges, for four civilizations: every face is the same board, so all four open on the same ground. The edges are the borders, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
@@ -1242,7 +1275,7 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 23] = [
     MapScriptSpec {
         id: "mobius_strip",
         name: "Möbius Strip",
-        description: "A world with one side and one edge: a long sheet of small continents and islands whose top is its own bottom, turned over. Sail north off the map and you arrive at the south of the opposite side, and everything that was east of you is west. Its climates are scattered, not banded.",
+        description: "A world with one side and one edge: small continents and islands on a sheet whose east side joins its west side with a half twist. Sail east off the map and you arrive in the west upside down, with everything that was north of you south. Its climates are scattered, not banded.",
         script: MapScript::MobiusStrip,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
@@ -2395,18 +2428,17 @@ impl MapSize {
         2 * self.globe_frequency + 2
     }
 
-    /// The sheet a Möbius strip of this size is: the flat map's tiles, near
-    /// enough, stood on end and drawn out, five rows for every two columns.
-    /// A strip is longer than it is wide or it is not a strip, and the way
-    /// it closes is the long way. The row count is odd, which a strip needs
-    /// ([`crate::world::Topology::Mobius`]).
+    /// The sheet a Möbius strip of this size is: the flat map, a tenth wider
+    /// and as much shorter as keeps its tiles. The strip closes east to west
+    /// as the flat map wraps, so its length is the map's width, and a band
+    /// has to be longer than it is wide for the half twist to read as one:
+    /// "map a tad wider and a tad less tall to make the strip shape work"
+    /// (operator, 2026-12-06). The row count is odd, which a strip needs
+    /// ([`crate::world::Topology::Mobius`]); four players get 66×35 where
+    /// the flat map is 60×38.
     pub const fn strip_dimensions(&self) -> (i32, i32) {
         let tiles = self.width * self.height;
-        // The width whose square is nearest two fifths of the tiles.
-        let mut width = 1;
-        while (2 * width + 1) * (2 * width + 1) * 5 <= tiles * 8 {
-            width += 1;
-        }
+        let width = (self.width * 11 + 5) / 10;
         let rows = (tiles + width / 2) / width;
         (width, rows + (rows + 1) % 2)
     }

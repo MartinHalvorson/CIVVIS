@@ -120,7 +120,22 @@
     "benchmark's own games (beta/research_page.py `rated_specs`), each game in the table of its own category as its run summary",
     "says it (`rate_table`: Diplomatic allowed, Diplomatic off, Diplomatic and Religious off, 2P Pangaea duel). It stays a tournament",
     "on the Tournaments page, numbered as before. ELO Rankings reads every tournament's games and rates the Firaxis levels in the",
-    "column of the same category (beta/elo_page.py `benchmark_games`)."
+    "column of the same category (beta/elo_page.py `benchmark_games`).",
+    "Operator 2026-12-06: \"Setup ouer next tournament T13 or close to that to be a tournament testing the top noncheating mods.",
+    "6 player continents games. ... No strategy should be utlizing cheating. Everyone playing on Prince. play a mix of games - maybe",
+    "1/4 6p continents online, 1/2 no diplo, and 1/4 no diplo and no religion. lets track the total wins by player\", then \"6 player",
+    "games. 2 firaxis prince, 2 civvis, 2 of whatever mod we are testing. rotate each test\", \"rotate who is #2\", \"After T12",
+    "finishes\" and \"Open-ended\". An AI mod is on for every Firaxis AI in a game (it rewrites the AI database they all read), so",
+    "the operator chose \"4 AI seats on the test's AI\": T13 (`civvis-t13-`) is hot seat tables of two CIVVIS agents, HolyRoller and",
+    "a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades), and four Firaxis AI all playing the test, which changes every game:",
+    "Firaxis' own AI, Real Strategy, RHAI or AI+ (the AI mods that give the AI no bonus; tools/civ6_control/rival_mods.py). Every",
+    "seat at Prince. Played and recorded by the host's T13 conductor, tools/civ6_t13.py, after T12. A definition marked `by_player`",
+    "counts its wins by player: each game's run summary on the ledger names who sat at the table and who won (`by_player`), and",
+    "the Tournaments page adds them up (beta/tournaments_page.py `by_player`). Its result lines name both CIVVIS civs (`A+B`), so",
+    "the ELO Rankings leave its tables out, as they do every table two CIVVIS agents sat at.",
+    "T12 (`civvis-t12-`, our agents against Real Strategy and the other pinned mods, played by the host's own conductor) has no",
+    "definition here, so T13 is Tournament 9 on the page, and its `descriptions` and `hyperparameters` lines are \"9\". A definition",
+    "added for T12 before T13's takes 9, and moves T13's lines to \"10\"."
   ],
   "descriptions": {
     "1": "Proof of concept, 10 game series",
@@ -130,7 +145,8 @@
     "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
     "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
     "7": "100 Lv 8 Deity games, no Diplo allowed",
-    "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels"
+    "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
+    "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy, RHAI or AI+, wins by player"
   },
   "hyperparameters": {
     "1": {
@@ -252,6 +268,21 @@
       "Played in": "Civ VI single player",
       "Game end": "Played out: a victory, our elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched"
+    },
+    "9": {
+      "Games": "Indefinite, after T12; dealt in a cycle of 48 so every test meets every victory setting and every #2",
+      "AI level": "Lv 4 Prince for every seat: no bonus for anyone",
+      "Players": "6: 2 CIVVIS agents + 4 Firaxis AI, the four all on the game's test",
+      "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
+      "Civ": "Random each seat, every game",
+      "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI or AI+ in turn",
+      "Map": "Continents, Small, 9 city-states, a new map each game",
+      "Game speed": "Online",
+      "Turn limit": "250",
+      "Ruleset": "Gathering Storm",
+      "Played in": "Civ VI hot seat, both CIVVIS seats unattended",
+      "Game end": "Played out: a victory, or both CIVVIS agents eliminated (the four AI seats left then all play the test)",
+      "CIVVIS agent": "The live ladder's genes, the newest build when each game launched; no AI bonuses"
     }
   },
   "videos": {
@@ -593,6 +624,36 @@
           }
         }
       ]
+    },
+    {
+      "name": "Top Non-Cheating AI Mods",
+      "description": "Top Non-Cheating AI Mods (T13)",
+      "idea": "Civilization VI's most used AI mods that give the AI no bonus, against two of our agents and Firaxis' own AI (operator 2026-12-06: \"a tournament testing the top noncheating mods ... Everyone playing on Prince ... lets track the total wins by player\"). Each table seats HolyRoller and a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades) as CIVVIS, and four Firaxis AI that all play the test, since a mod is on for every AI in a game: Firaxis' own AI, Real Strategy, RHAI and AI+ in turn. Wins are counted by player, and by seat: a player as strong as the rest wins a sixth of its seats.",
+      "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 AI on the test (Firaxis, Real Strategy, RHAI, AI+); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
+      "start": "civvis-t13-",
+      "prefix": "civvis-t13-",
+      "indefinite": true,
+      "by_player": true,
+      "match": {
+        "difficulty": "DIFFICULTY_PRINCE",
+        "players": 6,
+        "map": "Continents.lua"
+      },
+      "hyperparameters": {
+        "Games": "Indefinite, after T12; dealt in a cycle of 48 so every test meets every victory setting and every #2",
+        "AI level": "Lv 4 Prince for every seat: no bonus for anyone",
+        "Players": "6: 2 CIVVIS agents + 4 Firaxis AI, the four all on the game's test",
+        "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
+        "Civ": "Random each seat, every game",
+        "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI or AI+ in turn",
+        "Map": "Continents, Small, 9 city-states, a new map each game",
+        "Game speed": "Online",
+        "Turn limit": "250",
+        "Ruleset": "Gathering Storm",
+        "Played in": "Civ VI hot seat, both CIVVIS seats unattended",
+        "Game end": "Played out: a victory, or both CIVVIS agents eliminated (the four AI seats left then all play the test)",
+        "CIVVIS agent": "The live ladder's genes, the newest build when each game launched; no AI bonuses"
+      }
     }
   ]
 }

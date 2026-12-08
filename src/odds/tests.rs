@@ -108,7 +108,8 @@ fn arena_odds_survive_a_lobby_that_switched_the_world_lanes_off() {
 }
 
 fn even_table(players: usize, difficulty: &str, human_seats: &[usize]) -> Game {
-    let mut options = GameOptions::new(players, 32, 22, 4_771, 250, 0);
+    let seed = crate::rng::fixture_seed("ODDSEVENTABLE", 4_772);
+    let mut options = GameOptions::new(players, 32, 22, seed, 250, 0);
     options.barbarians = false;
     options.difficulty = difficulty.to_string();
     options.human_seats = human_seats.iter().copied().collect::<BTreeSet<_>>();

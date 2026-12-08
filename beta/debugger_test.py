@@ -191,9 +191,9 @@ function stopCameraFollow() {}
 const centred = [];
 function centerWorld(pos) { centred.push(pos); }
 // The Möbius Strip world's own module (web/assets/app_mobius.js), as far as
-// CIVVIS: At World's End reads it: how many rows the strip has (none on any
-// other world), which map is the main one, and the swap.
-let MOBIUS_H = 0, MOBIUS_MAIN_STRIP = false;
+// CIVVIS: At World's End reads it: how many rows and columns the strip has
+// (none on any other world), which map is the main one, and the swap.
+let MOBIUS_H = 0, MOBIUS_W = 0, MOBIUS_MAIN_STRIP = false;
 function mobiusSwap() { MOBIUS_MAIN_STRIP = !MOBIUS_MAIN_STRIP; return true; }
 async function send() { return state; }
 // A run waits a frame between turns, and a page nobody is looking at has none.
@@ -5840,8 +5840,9 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
     players sail around".
 
     The stand-in has no strip, so the frames here are made by hand on a strip
-    of 77 rows, each one turn on from the last, and read as the page reads a
-    frame.
+    of 66 columns and 35 rows (operator, 2026-12-06: "roughly the same
+    dimensions as a 4P flat world"), each one turn on from the last, and read
+    as the page reads a frame.
     """
     ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
     bar.dev.call("Page.navigate", {"url": f"{address}?mode=worldsend"})
@@ -5851,27 +5852,28 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
     # On a world that is not a strip there is no edge to go over.
     bar.ev("render(engineState()), true")
     assert bar.ev("document.getElementById('worldsend').hidden") is True
-    # Which way a move went: off the top is from the first rows to the last.
-    assert bar.ev("[[[3, 1], [9, 75]], [[9, 75], [3, 1]], [[3, 1], [3, 4]], [[3, 30], [3, 50]], [[3, 0], [3, 76]],"
-                  " [[3, 7], [3, 70]], [[3, 3], [3, 73]]].map(([from, to]) => worldsendCrossing(from, to, 77))") == [1, -1, 0, 0, 1, 0, 1]
+    # Which way a move went: off the east side is from the last columns to the first.
+    assert bar.ev("[[[64, 0], [1, 0]], [[1, 0], [64, 0]], [[1, 0], [4, 0]], [[30, 0], [50, 0]], [[65, 0], [0, 0]],"
+                  " [[58, 0], [5, 0]], [[63, 2], [-15, 32]]].map(([from, to]) => worldsendCrossing(from, to, 66))") == [1, -1, 0, 0, 1, 0, 1]
     frames = """(() => {
       const players = [0, 1, 2, 3].map(id => ({id, civ: ["Rome", "Greece", "Egypt", "China"][id], alive: true}));
       const frame = (turn, units, view = 0) => ({...state, seed: "worldsend-test", turn, view_player: view, players,
         units: units.map(([id, owner, kind, pos]) => ({id, owner, kind, pos}))});
+      // Axial positions: column less half the row.
       return [
-        frame(20, [[1, 0, "galley", [4, 1]], [2, 1, "scout", [9, 74]], [3, 2, "caravel", [6, 40]]]),
-        // Rome's galley off the top; Greece's scout walks on, on the sheet.
-        frame(21, [[1, 0, "galley", [-33, 76]], [2, 1, "scout", [9, 75]], [3, 2, "caravel", [6, 43]]]),
-        // Greece's scout off the bottom; a unit seen for the first time at the far end has not crossed.
-        frame(22, [[1, 0, "galley", [-33, 74]], [2, 1, "scout", [20, 0]], [3, 2, "caravel", [6, 46]], [4, 3, "settler", [-30, 76]]]),
+        frame(20, [[1, 0, "galley", [62, 3]], [2, 1, "scout", [-4, 10]], [3, 2, "caravel", [22, 17]]]),
+        // Rome's galley off the east side; Greece's scout walks on, on the sheet.
+        frame(21, [[1, 0, "galley", [-14, 31]], [2, 1, "scout", [-5, 10]], [3, 2, "caravel", [25, 17]]]),
+        // Greece's scout off the west side; a unit seen for the first time at the far end has not crossed.
+        frame(22, [[1, 0, "galley", [-13, 31]], [2, 1, "scout", [53, 24]], [3, 2, "caravel", [28, 17]], [4, 3, "settler", [-14, 30]]]),
         // Read through other eyes: nothing in it is news.
-        frame(23, [[1, 0, "galley", [5, 2]], [2, 1, "scout", [20, 1]]], 1),
-        // Rome's galley was back at the top by turn 23, which nobody saw through Rome's eyes; off the top again.
-        frame(24, [[1, 0, "galley", [5, 0]], [2, 1, "scout", [20, 2]]], 0),
-        frame(25, [[1, 0, "galley", [-33, 76]], [2, 1, "scout", [20, 3]]], 0),
+        frame(23, [[1, 0, "galley", [63, 3]], [2, 1, "scout", [52, 24]]], 1),
+        // Rome's galley was back at the east end by turn 23, which nobody saw through Rome's eyes; off the east side again.
+        frame(24, [[1, 0, "galley", [64, 3]], [2, 1, "scout", [51, 24]]], 0),
+        frame(25, [[1, 0, "galley", [-15, 31]], [2, 1, "scout", [50, 24]]], 0),
       ];
     })()"""
-    read = """(frame => { MOBIUS_H = 77; state = frame; worldsendRead(); worldsendDraw();
+    read = """(frame => { MOBIUS_H = 35; MOBIUS_W = 66; state = frame; worldsendRead(); worldsendDraw();
       const panel = document.getElementById('worldsend');
       return {hidden: panel.hidden, turn: panel.querySelector('.we-turn').textContent,
         tally: [...panel.querySelectorAll('.we-civ')].map(chip => chip.textContent),
@@ -5882,17 +5884,17 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
     # The world as the page finds it is not news.
     assert seen[0]["hidden"] is False and seen[0]["none"] is True and seen[0]["turn"] == "Turn 20", seen[0]
     assert seen[0]["tally"] == ["Rome0", "Greece0", "Egypt0", "China0"], seen[0]
-    galley = "Rome's Galley went off the top of the map and is at the bottom, turned over."
-    scout = "Greece's Scout went off the bottom of the map and is at the top, turned over."
-    assert seen[1]["lines"] == [["T21", galley, "-33,76"]], seen[1]
+    galley = "Rome's Galley went off the east side of the map and is in the west, upside down."
+    scout = "Greece's Scout went off the west side of the map and is in the east, upside down."
+    assert seen[1]["lines"] == [["T21", galley, "-14,31"]], seen[1]
     assert seen[1]["tally"] == ["Rome1", "Greece0", "Egypt0", "China0"] and seen[1]["round"] is None, seen[1]
     # The newest first; China's settler, first seen at the far end, is not counted.
-    assert seen[2]["lines"] == [["T22", scout, "20,0"], ["T21", galley, "-33,76"]], seen[2]
+    assert seen[2]["lines"] == [["T22", scout, "53,24"], ["T21", galley, "-14,31"]], seen[2]
     assert seen[2]["tally"] == ["Rome1", "Greece1", "Egypt0", "China0"], seen[2]
     # Through other eyes, and back: neither frame tells anything.
     assert seen[3]["lines"] == seen[2]["lines"] and seen[4]["lines"] == seen[2]["lines"], (seen[3], seen[4])
     # Twice over the top is all the way round, and said once.
-    assert seen[5]["lines"][0] == ["T25", galley, "-33,76"] and seen[5]["tally"][0] == "Rome2", seen[5]
+    assert seen[5]["lines"][0] == ["T25", galley, "-15,31"] and seen[5]["tally"][0] == "Rome2", seen[5]
     assert seen[5]["round"] == ("Turn 25: Rome's Galley was the first seen twice over the edge: "
                                 "all the way round, and home the right way up."), seen[5]
     # A line's mark shows its place, the 3D strip button swaps the maps, and the panel folds.
@@ -5902,10 +5904,10 @@ def check_at_worlds_end(bar: Bar, address: str) -> None:
       const swapped = [MOBIUS_MAIN_STRIP, strip.textContent]; strip.click();
       panel.querySelector('.we-fold').click(); const folded = panel.classList.contains('is-folded'); panel.querySelector('.we-fold').click();
       return [centred, before, swapped, folded, panel.classList.contains('is-folded')]; })()""") == [
-          [[-33, 76]], "3D strip", [True, "Flat map"], True, False]
+          [[-15, 31]], "3D strip", [True, "Flat map"], True, False]
     # A new world starts the log again.
     assert bar.ev(f"{read}({{...window.__worldsendFrames[0], seed: 'another', turn: 1}})")["none"] is True
-    bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, true")
+    bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, MOBIUS_W = 0, true")
 
 
 def check_moneyball(bar: Bar, address: str) -> None:
@@ -6235,8 +6237,8 @@ def main() -> int:
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
         check_three_fronts(bar, f"http://127.0.0.1:{port}/")
         check_at_worlds_end(bar, f"http://127.0.0.1:{port}/")
-        print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the top or "
-              "off the bottom, a count for each civilization, the first unit seen all the way round, each line's place "
+        print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the east side "
+              "or off the west, a count for each civilization, the first unit seen all the way round, each line's place "
               "a click away, and a button that swaps the flat map for the 3D strip.")
         print("CIVVIS: Three Fronts watches one civilization of four: a card for each of its three rivals with the war, "
               "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "

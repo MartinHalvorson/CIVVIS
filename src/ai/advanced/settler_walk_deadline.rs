@@ -107,12 +107,45 @@
 //! With the gene on, the clock ticks at the top of every Settler step (the
 //! same once-a-turn note, with the same home and embarked exclusions), and
 //! the deadline applies to every walk. Off, every path is byte-identical.
+//!
+//! ## `overdue-settler-founds-what-it-reaches` (2026-12-06)
+//!
+//! Live T11 (Lv 8/6, Online), six of 40 reviewed games: "no city founded for
+//! 55 turns while settlers were held short". All six ran with this gene, the
+//! clock gene, `stalled-settler-takes-a-safe-site` and
+//! `stalled-settler-keeps-its-safe-site` armed. Settlers still walked 30-87
+//! turns (042818Z: t35-t116, t64-t120, t70-t143; 134125Z: t58 to its capture
+//! at t134, t60-t147). The deadline fired in 1 game of the 6, at 30 and 53
+//! turns out against 16: each turn past the deadline it asks for a legal
+//! site within two tiles worth half the target, finds none (the Settler
+//! stands three to ten tiles from any legal ground, beside its own cities
+//! after a retreat), and hands the Settler back to the far search, which
+//! re-targets it every turn or two ("sets ... aside (step risk above the
+//! limit)", "changes its destination" 77 turns in 042818Z alone). At t102 of
+//! 042818Z two overdue Settlers each named (61, 11), one tile from the
+//! nearer, and the safe step refused that one tile for a raider's reach: the
+//! site was set aside and the empire founded at t116 on a site worth -11.3.
+//!
+//! Half again past the deadline (24 Online turns out of a city) the overdue
+//! Settler takes the best legal site within [`overdue::OVERDUE_SETTLER_RADIUS`]
+//! tiles, every legality and Loyalty guard kept, no value floor, each tile
+//! of distance charged the step margin, and HOLDS it for
+//! [`overdue::OVERDUE_SETTLER_HOLD_STANDARD`] standard turns instead of re-picking.
+//! It founds underfoot when it stands on it; it takes the last step onto an
+//! adjacent site when it can pay the step and still found this turn, hostile
+//! reach or not (a city is founded at once, so no civilian is left there to
+//! capture); otherwise it takes the ordinary safe step, founds on a legal
+//! tile underfoot when even that is refused, and else holds. The flee and
+//! the threatened-tile retreat still run first. Off, every path is
+//! byte-identical.
 
 use super::settler_never_idles::STRANDED_SITE_MIN_HOLD_TURNS;
 use super::{AdvancedAi, SiteForecast, VictoryTarget};
 use crate::game::{Action, Game};
 use crate::think;
 use crate::Pos;
+
+pub(in crate::ai::advanced) mod overdue;
 
 /// Standard turns a Settler may spend out of a city before the deadline:
 /// twelve on Online speed. The live walks that founded averaged 12.7–14.9

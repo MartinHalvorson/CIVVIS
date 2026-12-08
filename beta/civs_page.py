@@ -281,38 +281,134 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       turns (`civ6_ladder.ECONOMY_MARK_TURNS`).
     - `science100`, our science a turn at turn 100 as a whole percent of the
       best rival's.
+    - `science_ours100`, our own science a turn at turn 100, whole. It tells
+      a Deity win from a loss as well as the share does (on 397 Deity games
+      of 2026-11-28..12-07 both rank a win over a loss 71% of the time; for
+      the Science and Religious seats ours does better, 75% and 72%) with
+      less noise (a spread of 0.49 of its mean against the share's 0.60),
+      since the share also carries how strong the best rival happened to
+      be: a live screen reads a change in our play off it in about a third
+      fewer games.
     - `victory`, the victory the seat was set to aim for, a place in
       `TARGETS` counted from 1.
+    - `capped100` and `short100`, the whole percent of our cities at turn
+      100 whose growth the host slows for housing, and that have fewer
+      Amenities than they need (`housing_capped`, `amenity_short`, read from
+      2026-12-07 on: a game before that has neither).
+    - `statue_offered`, `statue_started` and `statue_built`, the turn the
+      Statue of Liberty (four Diplomatic Victory points) was first ours to
+      build, first in a queue of ours and first ours, 0 when the game's
+      readings never saw it (`civ6_ladder.diplo_wonder_marks`, the earliest
+      of its runs').
+    - `dvp_short`, the Diplomatic Victory points we stood short of twenty on
+      the game's last reading, 0 for a game we won with them
+      (`clock_margin`'s Diplomatic lane, off the last run that holds it).
+    - `faith50` and `faith100`, our Faith a turn at turns 50 and 100, whole
+      (`economy_marks`, read from 2026-12-07 on).
+    - `follow100` and `follow150`, the cities of every civilization that
+      follow our religion at turns 100 and 150 (`religion_marks.at`), 0
+      before we found one.
+    - `rel_progress`, the whole percent of the way to a Religious victory on
+      the game's last reading: each major's share of the cities we still
+      need there, ourselves included (`clock_margin`'s Religious lane, its
+      `progress`, off the last run that holds it).
+    - `mahabodhi_offered` and `mahabodhi_built`, the turn the Mahabodhi
+      Temple (two Apostles) was first ours to build and first ours, 0 when
+      the game's readings never saw it, as the Statue's.
+    - `screen` and `arm`, the gene the live ladder screened in the game and
+      the arm it dealt the game, 1 for the gene on and 0 off
+      (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
+      continuation inherits its game's arm, so the first run that names a
+      screen leads; an unscreened game reads "" and -1.
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
     played through). A figure no summary holds is -1, a target 0; a game
     with no summary at all is not in the answer."""
     tags = sorted({tag for game in games for tag in game[1]})
-    read = research_page.summaries(source, tags, lambda summary: (summary.get("economy_marks"), summary.get("victory_target")))
+    read = research_page.summaries(source, tags, lambda summary: (
+        summary.get("economy_marks"), summary.get("victory_target"),
+        summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
+        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
             continue
         boards: dict[str, dict] = {}
         target = None
+        statue: dict[str, int] | None = None
+        mahabodhi: dict[str, int] | None = None
+        short = -1
+        religious = -1
+        following: dict[str, int] = {}
+        screen, arm = "", -1
         for tag in game_tags:
-            economy, aim = read.get(tag, (None, None))
+            economy, aim, wonders, clock, faith, gene, dealt = read.get(tag, (None,) * 7)
+            if not screen and isinstance(gene, str) and gene and dealt in ("on", "off"):
+                screen, arm = gene, int(dealt == "on")
             if isinstance(economy, dict):
                 for mark, board in economy.items():
                     if isinstance(board, dict):
                         boards.setdefault(str(mark), board)
             target = target or (aim if aim in TARGETS else None)
+            if isinstance(wonders, dict):
+                statue = _earliest(statue, wonders.get("statue_of_liberty"), ("offered", "started", "built"))
+                mahabodhi = _earliest(mahabodhi, wonders.get("mahabodhi_temple"), ("offered", "built"))
+            lanes = ((clock or {}).get("lanes") or {}) if isinstance(clock, dict) else {}
+            diplomatic, race = lanes.get("diplomatic"), lanes.get("religious")
+            if isinstance(diplomatic, dict) and _count(diplomatic.get("points_short")) >= 0:
+                short = round(diplomatic["points_short"])
+            if isinstance(race, dict) and _count(race.get("progress")) >= 0:
+                religious = round(100 * race["progress"])
+            marks = (faith or {}).get("at") if isinstance(faith, dict) else None
+            for mark, board in (marks or {}).items():
+                if isinstance(board, dict) and _count(board.get("cities_following")) >= 0:
+                    following.setdefault(str(mark), round(board["cities_following"]))
         at50, at100 = boards.get("50") or {}, boards.get("100") or {}
         ours, best = _count(at100.get("science")), at100.get("rival_science")
         share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
+        cities100 = _count(at100.get("cities"))
+
+        def of_cities(field: str) -> int:
+            held = _count(at100.get(field))
+            return round(100 * held / cities100) if held >= 0 and cities100 > 0 else -1
+
         out[key] = {
             "cities50": _count(at50.get("cities")),
             "rival_cities50": _count(at50.get("rival_cities")),
             "science100": share,
+            "science_ours100": ours,
             "victory": TARGETS.index(target) + 1 if target else 0,
+            "capped100": of_cities("housing_capped"),
+            "short100": of_cities("amenity_short"),
+            "statue_offered": statue["offered"] if statue else -1,
+            "statue_started": statue["started"] if statue else -1,
+            "statue_built": statue["built"] if statue else -1,
+            "dvp_short": short,
+            "faith50": _count(at50.get("faith")),
+            "faith100": _count(at100.get("faith")),
+            "follow100": following.get("100", -1),
+            "follow150": following.get("150", -1),
+            "rel_progress": religious,
+            "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
+            "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
+            "screen": screen,
+            "arm": arm,
         }
     return out
+
+
+def _earliest(held: dict[str, int] | None, seen, steps: tuple[str, ...]) -> dict[str, int]:
+    """A wonder's turns (`civ6_ladder.diplo_wonder_marks`) merged over a
+    game's runs: each step the earliest positive turn any run read, 0 for a
+    step no run saw."""
+    held = held or dict.fromkeys(steps, 0)
+    seen = seen if isinstance(seen, dict) else {}
+    for step in steps:
+        turn = _count(seen.get(step))
+        if turn > 0 and (held[step] == 0 or turn < held[step]):
+            held[step] = turn
+    return held
 
 
 # --- The turn a game was first invaded ---------------------------------------
@@ -876,7 +972,8 @@ def game_rows(
     `invaded` are the snapshots, the summaries answering for the games they
     do not hold). After them comes what `progress` read (`PROGRESS`: -1 for
     a figure no summary holds, 0 for no target), the targets being places
-    in `targets` counted from 1. `finished` is the finished games of each
+    in `targets` counted from 1, and the screened gene a place in `screens`
+    counted from 1, 0 for a game no screen dealt an arm. `finished` is the finished games of each
     level, those without a reading among them. `capital_settlement` pools
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
@@ -897,6 +994,14 @@ def game_rows(
     marks = progress(source, games)
     switched = research_page.switches(source, sorted({tag for game in games for tag in game[1]}))
     names: list[str] = []
+    screens: list[str] = []
+
+    def screened(gene) -> int:
+        if not gene:
+            return 0
+        if gene not in screens:
+            screens.append(gene)
+        return screens.index(gene) + 1
 
     def place(belief: str | None) -> int:
         if not belief:
@@ -934,7 +1039,8 @@ def game_rows(
             place(religion.get("founder")),
             place(religion.get("follower")),
             invaded.get(key, -1),
-            *(reached.get(field, unread) for field, unread in PROGRESS),
+            *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
+              for field, unread in PROGRESS),
         ]))
     if not counted:
         return None
@@ -948,6 +1054,7 @@ def game_rows(
         "fields": FIELDS,
         "first": first,
         "names": names,
+        "screens": screens,
         "rows": out,
         "finished": finished,
         "capital_settlement": capital_settlement,
@@ -958,7 +1065,13 @@ def game_rows(
 
 #: The fields `progress` adds to a row after the cities and the faith, each
 #: with what it reads when no summary holds it.
-PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0)]
+PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
+            ("capped100", -1), ("short100", -1),
+            ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1),
+            ("faith50", -1), ("faith100", -1), ("science_ours100", -1),
+            ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
+            ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
+            ("screen", 0), ("arm", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 
 

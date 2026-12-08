@@ -2,8 +2,8 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Strips small enough to measure every pair of tiles on, of both kinds of
-/// width and several lengths.
-const STRIPS: [(i32, i32); 4] = [(7, 9), (6, 11), (9, 7), (4, 5)];
+/// length and several widths.
+const STRIPS: [(i32, i32); 4] = [(9, 7), (11, 5), (6, 9), (5, 3)];
 
 fn steps_from(world: &WorldMap, from: Pos) -> BTreeMap<Pos, i32> {
     let mut steps = BTreeMap::from([(from, 0)]);
@@ -39,7 +39,7 @@ fn a_strip_is_a_hex_grid_all_the_way_round() {
         assert_eq!(world.topology, Topology::Mobius);
         assert_eq!((world.width, world.height), (width, height));
         for pos in world.tiles.keys().copied() {
-            let (col, _) = hex::axial_to_offset(pos.0, pos.1);
+            let (_, row) = hex::axial_to_offset(pos.0, pos.1);
             let neighbors = world.neighbors(pos);
             let distinct: BTreeSet<Pos> = neighbors.into_iter().collect();
             assert_eq!(
@@ -48,7 +48,7 @@ fn a_strip_is_a_hex_grid_all_the_way_round() {
                 "{pos:?} of {width}x{height}"
             );
             assert!(!distinct.contains(&pos));
-            if col > 0 && col < width - 1 {
+            if row > 0 && row < height - 1 {
                 assert_eq!(neighbors.len(), 6, "{pos:?} of {width}x{height}");
             } else {
                 assert!(neighbors.len() < 6, "{pos:?} stands at a wall");
@@ -63,44 +63,50 @@ fn a_strip_is_a_hex_grid_all_the_way_round() {
     }
 }
 
-/// Going up past the top comes out at the bottom of the opposite side, and
-/// going round twice comes home.
+/// Going east past the last column comes out at the first column upside
+/// down, and going round twice comes home.
 #[test]
-fn north_of_the_top_row_is_the_bottom_row_of_the_other_side() {
-    let (width, height) = (8, 11);
+fn east_of_the_last_column_is_the_first_column_upside_down() {
+    let (width, height) = (11, 7);
     let world = WorldMap::mobius(width, height);
-    // The north-west corner touches the south-east one, and not the
-    // south-west one below it.
-    let north_west = offset(&world, 0, 0);
-    let south_east = offset(&world, width - 1, height - 1);
+    // The north-east corner touches the south-west one, and not the
+    // north-west one across the same seam.
+    let north_east = offset(&world, width - 1, 0);
     let south_west = offset(&world, 0, height - 1);
-    assert_eq!(world.distance(north_west, south_east), 1);
-    assert!(world.neighbors(north_west).contains(&south_east));
-    assert!(world.distance(north_west, south_west) > 1);
-    // East and west are walls.
-    let east = offset(&world, width - 1, 4);
-    let west = offset(&world, 0, 4);
-    assert_eq!(world.distance(east, west), width - 1);
+    let north_west = offset(&world, 0, 0);
+    assert_eq!(world.distance(north_east, south_west), 1);
+    assert!(world.neighbors(north_east).contains(&south_west));
+    assert!(world.distance(north_east, north_west) > 1);
+    // North and south are walls.
+    let north = offset(&world, 4, 0);
+    let south = offset(&world, 4, height - 1);
+    assert_eq!(world.distance(north, south), height - 1);
 
-    for col in 0..width {
-        let start = offset(&world, col, 3);
-        // Straight up the unrolled strip, one row at a time.
-        let up = |turns: i32| world.folded(hex::offset_to_axial(col, 3 - turns * height));
-        assert_eq!(up(1), offset(&world, width - 1 - col, 3));
-        assert_eq!(up(2), start);
-        assert_eq!(up(-1), up(1));
-        // And on foot, a row at a time: every step is onto a neighbour, the
-        // walker is on the other side after one length of the strip, and
-        // home, for the first time, after two.
+    for row in 0..height {
+        let start = offset(&world, 3, row);
+        // Straight along the unrolled strip, a whole sheet at a time.
+        let east = |turns: i32| world.folded(hex::offset_to_axial(3 + turns * width, row));
+        assert_eq!(east(1), offset(&world, 3, height - 1 - row));
+        assert_eq!(east(2), start);
+        assert_eq!(east(-1), east(1));
+        // And on foot, a column at a time: every step is onto a neighbour,
+        // the walker is upside down after one length of the strip, and home,
+        // for the first time, after two; the middle row is its own mirror,
+        // so a walker along it is on its own tile again after one.
+        let home = if row == height / 2 { width } else { 2 * width };
         let mut at = start;
-        for rows in 1..=2 * height {
-            let next = world.folded(hex::offset_to_axial(col, 3 - rows));
+        for cols in 1..=2 * width {
+            let next = world.folded(hex::offset_to_axial(3 + cols, row));
             assert!(
                 world.neighbors(at).contains(&next),
-                "row {rows} from {start:?}"
+                "column {cols} from {start:?}"
             );
             at = next;
-            assert_eq!(at == start, rows == 2 * height, "row {rows} from {start:?}");
+            assert_eq!(
+                at == start,
+                cols % home == 0,
+                "column {cols} from {start:?}"
+            );
         }
     }
 }
@@ -134,7 +140,7 @@ fn disks_and_rings_on_a_strip_are_measured_through_the_seam() {
         let world = WorldMap::mobius(width, height);
         for from in world.tiles.keys().copied().step_by(3) {
             let steps = steps_from(&world, from);
-            for radius in 0..(width + 2 * height) {
+            for radius in 0..(2 * width + height) {
                 let within: Vec<Pos> = steps
                     .iter()
                     .filter(|(_, walked)| **walked <= radius)
@@ -170,43 +176,53 @@ fn disks_and_rings_on_a_strip_are_measured_through_the_seam() {
 /// both tiles call theirs, and those are different edges of the two.
 #[test]
 fn an_edge_on_the_seam_belongs_to_both_its_tiles() {
-    let (width, height) = (8, 11);
+    let (width, height) = (11, 7);
     let mut world = WorldMap::mobius(width, height);
-    let top = offset(&world, 2, 0);
-    for below in world.neighbors(top) {
-        let (_, row) = hex::axial_to_offset(below.0, below.1);
-        if row != height - 1 {
+    // An odd row sits half a hex east, so three of its last tile's edges are
+    // on the seam.
+    let east = offset(&world, width - 1, 3);
+    for over in world.neighbors(east) {
+        let (col, _) = hex::axial_to_offset(over.0, over.1);
+        if col != 0 {
             continue;
         }
-        assert!(world.set_river_edge(top, below, true));
-        assert!(world.has_river_edge(top, below));
-        assert!(world.has_river_edge(below, top));
-        let there = world.direction_to(top, below).unwrap();
-        let back = world.direction_to(below, top).unwrap();
-        // Up and out of the top row; down and out of the bottom one, on the
-        // same side of east and west turned over: north-east is met by
-        // south-east.
-        assert!(there == 1 || there == 2, "{there}");
-        assert_eq!(back, [5, 4][there - 1]);
+        assert!(world.set_river_edge(east, over, true));
+        assert!(world.has_river_edge(east, over));
+        assert!(world.has_river_edge(over, east));
+        let there = world.direction_to(east, over).unwrap();
+        let back = world.direction_to(over, east).unwrap();
+        // East and out of the last column; west and back into it from the
+        // first, north and south turned over: north-east is met by
+        // north-west.
+        let expected = match there {
+            0 => 3,
+            1 => 2,
+            5 => 4,
+            other => panic!("{other} does not cross the seam"),
+        };
+        assert_eq!(back, expected, "{there}");
     }
     let crossings = world
-        .neighbors(top)
+        .neighbors(east)
         .into_iter()
-        .filter(|pos| pos.1 == height - 1)
+        .filter(|pos| hex::axial_to_offset(pos.0, pos.1).0 == 0)
         .count();
-    assert_eq!(crossings, 2);
+    assert_eq!(crossings, 3);
 }
 
 /// The nearest copy of a tile is the one a straight line should be drawn to.
 #[test]
-fn the_short_way_to_a_tile_may_be_over_the_top() {
-    let (width, height) = (8, 11);
+fn the_short_way_to_a_tile_may_be_over_the_seam() {
+    let (width, height) = (11, 7);
     let world = WorldMap::mobius(width, height);
     let from = offset(&world, 1, 1);
-    let to = offset(&world, 6, height - 2);
+    let to = offset(&world, width - 2, 4);
     let (copy, distance) = world.mobius_toward(from, to);
     assert_eq!(distance, world.distance(from, to));
-    assert!(copy.1 < 0, "the copy above the top row, not {copy:?}");
+    assert!(
+        hex::axial_to_offset(copy.0, copy.1).0 < 0,
+        "the copy west of the west edge, not {copy:?}"
+    );
     assert_eq!(world.folded(copy), to);
     let near = offset(&world, 2, 3);
     assert_eq!(

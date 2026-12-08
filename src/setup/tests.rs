@@ -281,6 +281,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::DuelPangaea,
             MapScript::MirrorPlanet,
             MapScript::MirrorTennisBall,
+            MapScript::MirrorContinents,
             MapScript::Tetrahedron,
             MapScript::MobiusStrip,
             MapScript::Battlefield,
@@ -820,9 +821,10 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         assert_eq!(MapTopology::of_solid(spec.topology.solid()), spec.topology);
     }
     // A Möbius strip is a sheet, not a lattice: it has an edge. Every size
-    // has a strip of its own, longer than it is wide, with the odd number
-    // of rows that lets its top be its bottom turned over, about as many
-    // tiles as the flat map, and recognised for the size it is.
+    // has a strip of its own: the flat map a little wider and a little
+    // shorter, closing east to west, with the odd number of rows that lets
+    // its top be its bottom turned over, about as many tiles as the flat
+    // map, and recognised for the size it is.
     assert!(!MapTopology::Mobius.is_globe());
     assert_eq!(
         MapScript::MobiusStrip.fixed_topology(),
@@ -833,7 +835,11 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         let (width, height) = size.dimensions(MapTopology::Mobius);
         assert_eq!((width, height), size.strip_dimensions());
         assert_eq!(height % 2, 1, "{}", size.id);
-        assert!(height >= 2 * width, "{}: {width}x{height}", size.id);
+        assert!(
+            width > size.width && height < size.height && width > height,
+            "{}: {width}x{height}",
+            size.id
+        );
         let (flat, strip) = (size.width * size.height, width * height);
         assert!(
             (flat - strip).abs() * 20 <= flat,

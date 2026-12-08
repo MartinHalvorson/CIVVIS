@@ -102,7 +102,10 @@ impl AdvancedAi {
                     // only a neighbour outgrowing our army. See
                     // `advanced/near_rival_deterrence_holds_late_2.rs`.
                     && (phase != DeterrencePhase::Late
-                        || self.deterrence_buildup_holds(g, other.id))
+                        || self.deterrence_buildup_holds(g, other.id)
+                        // `unfriendly-soldiers-make-a-neighbour`: its soldier
+                        // at our door needs no buildup read.
+                        || self.unfriendly_soldiers_at_the_door(g, pid, &ours, other.id))
             })
             .filter(|other| {
                 Self::deterrence_city_near(g, &ours, other.id)
@@ -111,6 +114,10 @@ impl AdvancedAi {
                     // `advanced/near_rival_deterrence_opens_early.rs`.
                     || (phase == DeterrencePhase::Opening
                         && self.deterrence_door_neighbour(g, other.id))
+                    // `unfriendly-soldiers-make-a-neighbour`: an unfriendly
+                    // major's soldier near one of our cities makes one too.
+                    // See `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+                    || self.unfriendly_soldiers_at_the_door(g, pid, &ours, other.id)
             })
             .map(|other| (other.id, g.military_power(other.id)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
@@ -519,10 +526,20 @@ impl AdvancedAi {
         let early = (phase == DeterrencePhase::Opening)
             .then(|| self.deterrence_opens_early_reason(g, pid, rival))
             .flatten();
+        // `unfriendly-soldiers-make-a-neighbour`: why this gene armed the
+        // claim. `None` with the gene off.
+        let door = self.unfriendly_door_reason(g, pid, rival);
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+            if let Some(reason) = door {
+                think!(self.journal(), Military, Decision,
+                "{} answers {}'s soldiers at our door", g.cities[&cid].name, g.players[rival].civ;
+                "unfriendly-soldiers-make-a-neighbour: {} for {ours:.0} power against their \
+                 {theirs:.0}; {reason}",
+                unit.replace('_', " "));
+            }
             if let Some(reason) = early {
                 think!(self.journal(), Military, Decision,
                 "{} trains a deterrent against {}", g.cities[&cid].name, g.players[rival].civ;

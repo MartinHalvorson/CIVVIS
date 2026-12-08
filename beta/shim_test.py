@@ -466,6 +466,25 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
         HARNESS.replace('<script src="shim.js">', '<script src="shim-baked.js">'), encoding="utf-8")
 
 
+def engine_note(dev) -> dict | None:
+    """The note over a world drawn ahead of its engine, or `None` when there
+    is none: how far its middle is from the window's, its words and their
+    size, how much of its bar is filled, and what it says of a recording."""
+    return dev.evaluate("""(() => {
+      const note = document.getElementById('civvis-engine-note');
+      if (!note) return null;
+      const box = note.getBoundingClientRect();
+      const words = note.querySelector('.civvis-engine-words');
+      return {
+        off: [box.left + box.width / 2 - innerWidth / 2, box.top + box.height / 2 - innerHeight / 2],
+        words: words.textContent,
+        size: parseFloat(getComputedStyle(words).fontSize),
+        filled: note.querySelector('.civvis-engine-bar').firstChild.style.width,
+        more: note.querySelector('.civvis-engine-more').textContent,
+      };
+    })()""")
+
+
 def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     """While the engine is still on its way, a first visit's opening reads are
     answered from the baked bank, on the bank's seed, and the engine is asked
@@ -486,6 +505,10 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     opening = dev.evaluate("fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json())")
     assert opening.get("baked") == "opening", opening
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
+    # The page is told that the world's file was on its way, and when it is
+    # in: what it would ask for at the file's own priority waits for this
+    # (`FIRST_FRAME_SHEETS` in web/assets/app.js).
+    assert dev.evaluate("window.CIVVIS_WORLD_FILE.then((told) => told === undefined ? 'in' : 'told')") == "in"
     assert dev.evaluate("fetch('/gene-program').then(r => r.json())") == {"baked": "genes"}
     calls = dev.evaluate("window.workerCalls")
     assert "/state?painted=&viewer=x&think=0&planet=1" in calls and "/rules" in calls, calls
@@ -496,6 +519,25 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # The world on screen is a picture until the engine answers, and the page
     # is told so: its stopwatch holds at zero (web/assets/app_clock.js).
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is True
+    # And it holds still until then: the page is told the engine is loading
+    # (web/assets/app.js, `engineLoading`).
+    assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is True
+    # What the world is waiting for is said at the centre of the screen, in
+    # large type, over a bar of how much of the engine has arrived (operator
+    # 2026-12-06: "lets have 'loading the game engine' more visible. center
+    # of screen when that needs to happen").
+    deadline = time.time() + 5
+    while time.time() < deadline and not engine_note(dev):
+        time.sleep(0.1)
+    note = engine_note(dev)
+    assert note and note["words"] == "Loading the game engine" and note["filled"] == "0%", note
+    assert max(abs(off) for off in note["off"]) <= 1 and note["size"] >= 20 and note["more"] == "", note
+    # This build's manifest does not say how large its engine is, so the note
+    # counts what has arrived and its bar stays empty (the recording's check
+    # holds the other case, a share of a known size).
+    dev.evaluate("window.engineLoads(3670016), true")
+    note = engine_note(dev)
+    assert note["words"] == "Loading the game engine · 3.5 MB" and note["filled"] == "0%", note
     dev.evaluate(
         "window.engineReadySeen = [], addEventListener('civvis-engine-ready', "
         "() => engineReadySeen.push(window.CIVVIS_ENGINE_AWAITED)), true")
@@ -506,6 +548,9 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # Told once that it has answered, with the flag already down.
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
     assert dev.evaluate("window.engineReadySeen") == [False], dev.evaluate("window.engineReadySeen")
+    # The engine has loaded: the note is gone with it, and the world may turn.
+    assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is False
+    assert engine_note(dev) is None, engine_note(dev)
     seen = dev.evaluate("localStorage.getItem('civvis-engine-seen')") or ""
     assert seen.endswith("civvis.wasm"), seen
     # The next visit has the engine: a world of its own, from the engine.
@@ -522,8 +567,12 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     time.sleep(0.3)
     assert not dev.evaluate("!!window.__civvisBeta.opening")
     assert BAKED_SEED not in dev.evaluate("window.workerSeeds")
-    # No picture is drawn ahead of this engine, so nothing is awaited.
+    # No picture is drawn ahead of this engine, so nothing is awaited, and
+    # no world is held still.
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED === undefined")
+    assert dev.evaluate("window.CIVVIS_ENGINE_LOADING === undefined")
+    # And no file is on its way that the page should hold anything for.
+    assert dev.evaluate("window.CIVVIS_WORLD_FILE === undefined")
     dev.evaluate("window.releaseRuntime(), true")
 
 
@@ -760,6 +809,9 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
     assert dev.evaluate("window.engineReadySeen") == [False]
     assert not dev.evaluate("window.__civvisBeta.ready")
+    # Played from a recording, though: its engine is still loading, and the
+    # world holds still for that.
+    assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is True
     for turn in range(2, RECORDED_TURNS + 1):
         frame = next_frame(turn)
         assert frame and frame["turn"] == turn + 1, (turn, frame)
@@ -778,10 +830,19 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
         f"/state?have={RECORDED_SEED}:{RECORDED_TURNS + 1}:0:{RECORDED_TURNS}&think={5 * RECORDED_TURNS}"], asked
     # The recording is over and the engine is not in: the next frame waits.
     assert next_frame(RECORDED_TURNS + 1, wait_ms=700) is None
+    # The note at the centre of the screen says whose turns those were.
+    deadline = time.time() + 5
+    while time.time() < deadline and not engine_note(dev):
+        time.sleep(0.1)
+    note = engine_note(dev)
+    assert note and note["more"] == "First turns from a recording", note
+    assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is True
     dev.evaluate("window.releaseRuntime(), true")
     deadline = time.time() + 10
     while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
         time.sleep(0.1)
+    assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is False
+    assert engine_note(dev) is None, engine_note(dev)
     after = next_frame(RECORDED_TURNS + 2)
     assert after and after["turn"] == RECORDED_TURNS + 3, after
     # Every frame it had been shown is the frame the engine then played.
@@ -906,6 +967,11 @@ def check_a_first_visits_opening_turns_play_from_the_recording(dev, port: int, b
         assert next_frame(turn)["turn"] == turn + 1
     took = time.time() - began
     assert took >= 1.9, f"a frame held for 2.4 s was handed over after {took:.2f} s"
+    # The page knows how large this engine is: the note says how much of it
+    # has arrived, and its bar is filled that far.
+    note = engine_note(dev)
+    assert note and note["words"] == "Loading the game engine · 2%", note
+    assert abs(float(note["filled"].rstrip("%")) - 100 * 200_000 / 7_340_032) < 0.01, note
     dev.evaluate("window.releaseRuntime(), true")
 
     # A line that has gone quiet is a slower line with every moment. 4 MB in

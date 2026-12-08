@@ -1,0 +1,528 @@
+//! Resources, placed the way `ResourceGenerator.lua` places them (Gathering
+//! Storm).
+//!
+//! The script works class by class, in this order:
+//!
+//! 1. **Land luxuries** are dealt out by continent. One shuffled list of the
+//!    luxury types is drawn down four to a continent, so a type grows on one
+//!    continent and nowhere else, which is what sends a civilization
+//!    overseas for the amenities it lacks.
+//! 2. **Sea luxuries** are a few types for the whole map, one set for the
+//!    cold water and one for the warm.
+//! 3. **Land strategics** go to every continent in proportion to its size
+//!    and each type's `Frequency`, never fewer than one of a type.
+//! 4. **Sea strategics** (offshore Oil) follow the sea luxuries' rule.
+//! 5. **Bonus resources** fill a share of all the ground that can hold any,
+//!    split by `Frequency`, on land and then at sea.
+//! 6. A bonus resource with two of its own kind beside it is taken off.
+//!
+//! Sites are scored rather than drawn: a plot with no resource beside it
+//! outranks one with a neighbour, a random 0 to 99 settles the rest, and the
+//! best scores are taken. The scale throughout is the setup screen's
+//! Standard resources, thirty percent.
+//!
+//! Three of the script's own slips are kept, because they shape what the game
+//! ships. The luxury draw steps its index after removing the entry it took,
+//! so a continent takes every other type left on the list. The order types
+//! are placed in is sorted on the wrong table and comes out as the shuffle
+//! left it. And the sea passes share one list between their two bands and
+//! shorten it mid-scan, which is what gives the bands different types.
+//!
+//! The dice are not the game's, and Lua's `table.sort` leaves equal scores in
+//! an order of its own. A world here is drawn from the same rule, not plot
+//! for plot the same.
+
+use std::collections::BTreeMap;
+
+use super::rows::Rows;
+use crate::name::Name;
+use crate::rng::Rng;
+use crate::rules::Rules;
+use crate::setup::{MapScript, CIV6_MAP_SIZES};
+use crate::shared_sort::SharedSort;
+use crate::world::WorldMap;
+use crate::Pos;
+
+/// `iTargetPercentage` with the Standard resources option.
+const TARGET_PERCENT: f64 = 30.0;
+const LUXURY_PERCENT: f64 = 19.33;
+const STRATEGIC_PERCENT: f64 = 21.7;
+const LUXURIES_PER_REGION: usize = 4;
+
+/// `Resource_SeaLuxuries` (`Resources.xml`, as `Expansion1_Resources.xml`
+/// updates it): the sea luxury types a map carries, by the script's
+/// `iWaterLux` argument and then by map size from Duel to Huge.
+const SEA_LUXURIES: [[usize; 6]; 4] = [
+    [0, 0, 0, 0, 0, 0],
+    [1, 1, 1, 2, 2, 2],
+    [1, 2, 2, 2, 3, 3],
+    [2, 2, 3, 3, 4, 4],
+];
+
+/// The two latitude bands the sea passes work in, in percent of the way from
+/// the equator to the edge of the map: the cold water first.
+const SEA_BANDS: [(f64, f64); 2] = [(100.0, 35.1), (35.0, 0.0)];
+
+/// What a map script passes `ResourceGenerator.Create`.
+struct Arguments {
+    /// `iWaterLux`, the row of the sea tables the script asks for.
+    water_luxuries: usize,
+    /// `iWaterBonus`.
+    water_bonus: f64,
+}
+
+fn arguments(script: MapScript) -> Arguments {
+    match script {
+        MapScript::InlandSea => Arguments {
+            water_luxuries: 1,
+            water_bonus: 1.0,
+        },
+        MapScript::Pangaea => Arguments {
+            water_luxuries: 2,
+            water_bonus: 1.25,
+        },
+        MapScript::Islands => Arguments {
+            water_luxuries: 4,
+            water_bonus: 1.25,
+        },
+        _ => Arguments {
+            water_luxuries: 3,
+            water_bonus: 1.25,
+        },
+    }
+}
+
+/// `Map.GetMapSize()`: the shipped size nearest this world in tiles, from
+/// Duel (0) to Huge (5). The larger worlds read Huge's column.
+fn size_rank(wm: &WorldMap) -> usize {
+    let tiles = wm.tiles.len() as i64;
+    (0..6)
+        .min_by_key(|rank| {
+            let size = &CIV6_MAP_SIZES[*rank];
+            (i64::from(size.width) * i64::from(size.height) - tiles).abs()
+        })
+        .unwrap_or(0)
+}
+
+struct Generator<'a> {
+    wm: &'a mut WorldMap,
+    rules: &'a Rules,
+    rows: Rows,
+    rng: &'a mut Rng,
+    arguments: Arguments,
+    /// Every tile in plot-index order.
+    by_rows: Vec<Pos>,
+    /// Every tile column by column, the order the sea and bonus passes scan.
+    by_columns: Vec<Pos>,
+}
+
+pub(super) fn place_resources(
+    wm: &mut WorldMap,
+    rules: &Rules,
+    script: MapScript,
+    rows: Rows,
+    rng: &mut Rng,
+) {
+    let mut generator = Generator {
+        by_rows: rows.south_to_north(wm),
+        by_columns: rows.west_to_east(wm),
+        wm,
+        rules,
+        rows,
+        rng,
+        arguments: arguments(script),
+    };
+    generator.land_luxuries();
+    generator.sea_luxuries();
+    generator.land_strategics();
+    generator.sea_strategics();
+    generator.bonus_resources(false);
+    generator.bonus_resources(true);
+    generator.thin_bonus_resources();
+}
+
+impl Generator<'_> {
+    /// `GetShuffledCopyOfTable`.
+    fn shuffled<T: Copy>(&mut self, table: &[T]) -> Vec<T> {
+        let mut copy = table.to_vec();
+        let mut shuffled = Vec::with_capacity(copy.len());
+        while !copy.is_empty() {
+            shuffled.push(copy.remove(self.rng.below(copy.len())));
+        }
+        shuffled
+    }
+
+    /// The resource types of one class the script places on land or at sea:
+    /// those whose `Frequency` or `SeaFrequency` is above zero. `bonus` is
+    /// the script's "other": whatever is not strategic, luxury or artifact.
+    fn types(&self, class: &str, sea: bool) -> Vec<Name> {
+        self.rules
+            .resources
+            .iter()
+            .filter(|(_, spec)| match class {
+                "bonus" => !matches!(spec.class.as_str(), "strategic" | "luxury" | "artifact"),
+                class => spec.class == class,
+            })
+            .filter(|(_, spec)| self.weight(spec.frequency, spec.sea_frequency, sea) > 0.0)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    fn weight(&self, frequency: u32, sea_frequency: u32, sea: bool) -> f64 {
+        f64::from(if sea { sea_frequency } else { frequency })
+    }
+
+    fn frequency(&self, resource: Name, sea: bool) -> f64 {
+        let spec = &self.rules.resources[&resource];
+        self.weight(spec.frequency, spec.sea_frequency, sea)
+    }
+
+    /// `ResourceBuilder.CanHaveResource`: an open plot the resource lists,
+    /// by its feature where it has one and by its terrain where it has none.
+    fn can_have(&self, pos: Pos, resource: Name) -> bool {
+        let tile = &self.wm.tiles[&pos];
+        if tile.resource.is_some() || !self.rules.is_passable(tile) {
+            return false;
+        }
+        let spec = &self.rules.resources[&resource];
+        let listed = match &tile.feature {
+            Some(feature) => {
+                !self.rules.features[feature].natural_wonder && spec.feature.contains(feature)
+            }
+            None => spec.terrain.contains(&tile.terrain),
+        };
+        listed && spec.hills.is_none_or(|hills| hills == tile.hills)
+    }
+
+    /// `ResourceBuilder.GetAdjacentResourceCount`.
+    fn crowding(&self, pos: Pos) -> usize {
+        self.wm
+            .neighbors(pos)
+            .into_iter()
+            .filter(|neighbor| {
+                self.wm
+                    .tiles
+                    .get(neighbor)
+                    .is_some_and(|tile| tile.resource.is_some())
+            })
+            .count()
+    }
+
+    /// `IsAdjacentToIce`.
+    fn beside_ice(&self, pos: Pos) -> bool {
+        self.wm.neighbors(pos).into_iter().any(|neighbor| {
+            self.wm
+                .tiles
+                .get(&neighbor)
+                .is_some_and(|tile| tile.feature.as_deref() == Some("ice"))
+        })
+    }
+
+    /// `Map.GetContinentsInUse` with each one's `Map.GetContinentPlots`.
+    fn continents(&self) -> Vec<Vec<Pos>> {
+        let mut continents: BTreeMap<usize, Vec<Pos>> = BTreeMap::new();
+        for pos in &self.by_rows {
+            if let Some(continent) = self.wm.tiles[pos].continent {
+                continents.entry(continent).or_default().push(*pos);
+            }
+        }
+        continents.into_values().collect()
+    }
+
+    /// A plot's score: 500 shared out over the resources already beside it,
+    /// by the class's own divisor, and a random 0 to 99.
+    fn score(&mut self, pos: Pos, divisor: f64) -> (f64, usize) {
+        let crowding = self.crowding(pos);
+        let score = 500.0 / ((crowding + 1) as f64 * divisor) + self.rng.below(100) as f64;
+        (score, crowding)
+    }
+
+    /// Sort the scored plots best first and put the resource on the leading
+    /// `count` of them. A Lua `for iI = 1, n` runs for the whole part of `n`.
+    fn place_best(&mut self, mut scored: Vec<(f64, Pos)>, count: f64, resource: Name) {
+        scored.sort_by_shared(|a, b| b.0.total_cmp(&a.0));
+        for (_, pos) in scored.into_iter().take(count.max(0.0) as usize) {
+            self.wm.tiles.get_mut(&pos).unwrap().resource = Some(resource);
+        }
+    }
+
+    /// `__GetLuxuryResources`.
+    fn land_luxuries(&mut self) {
+        let mut types = self.shuffled(&self.types("luxury", false));
+        for plots in self.continents() {
+            // `__ValidLuxuryPlots`. A script that asks for no sea luxuries
+            // is a land-heavy map, and halves the count to match the rest.
+            let mut size = plots.len() as f64;
+            if self.arguments.water_luxuries == 1 {
+                size /= 2.0;
+            }
+            let each =
+                TARGET_PERCENT / 100.0 * size * LUXURY_PERCENT / 100.0 / LUXURIES_PER_REGION as f64;
+            let (mut taken, mut failed, mut index) = (0, 0, 0);
+            while taken < LUXURIES_PER_REGION && failed < 2 {
+                let chosen = types.get(index).copied();
+                if let Some(luxury) = chosen {
+                    types.remove(index);
+                    self.place_luxury(luxury, &plots, each);
+                    index += 1;
+                    taken += 1;
+                    failed = 0;
+                }
+                if index >= types.len() {
+                    index = 0;
+                    failed += 1;
+                } else if chosen.is_none() {
+                    failed += 1;
+                }
+            }
+        }
+    }
+
+    /// `__PlaceLuxuryResources` over `__ScoreLuxuryPlots`.
+    fn place_luxury(&mut self, luxury: Name, plots: &[Pos], each: f64) {
+        let mut scored = Vec::new();
+        for &pos in plots {
+            if self.can_have(pos, luxury) && !self.beside_ice(pos) {
+                let (score, crowding) = self.score(pos, 3.75);
+                if crowding <= 1 {
+                    scored.push((score, pos));
+                }
+            }
+        }
+        self.place_best(scored, each.max(1.0), luxury);
+    }
+
+    /// `iWaterPlots`: shallow water clear of the ice.
+    fn open_coast(&self) -> f64 {
+        self.by_rows
+            .iter()
+            .filter(|pos| self.wm.tiles[*pos].terrain == "coast" && !self.beside_ice(**pos))
+            .count() as f64
+    }
+
+    /// `__GetWaterLuxuryResources`.
+    fn sea_luxuries(&mut self) {
+        let mut types = self.shuffled(&self.types("luxury", true));
+        let kinds = SEA_LUXURIES[self.arguments.water_luxuries - 1][size_rank(self.wm)];
+        if kinds == 0 {
+            return;
+        }
+        let mut odd = kinds % 2 == 1;
+        let per_band = kinds / 2 + usize::from(odd);
+        let each = TARGET_PERCENT / 100.0 * self.open_coast() * LUXURY_PERCENT
+            / 100.0
+            / per_band as f64
+            / 2.0;
+        for band in SEA_BANDS {
+            for index in 0..per_band {
+                let Some(&luxury) = types.get(index) else {
+                    return;
+                };
+                let weight = self.frequency(luxury, true);
+                self.sea_band(
+                    luxury,
+                    band,
+                    each,
+                    each * weight,
+                    weight,
+                    &mut types,
+                    &mut odd,
+                );
+            }
+        }
+    }
+
+    /// `__GetWaterStrategicResources`.
+    fn sea_strategics(&mut self) {
+        let mut types = self.shuffled(&self.types("strategic", true));
+        // `Resource_SeaStrategics`: none where a script asks for no sea
+        // luxuries, and one type at every size otherwise.
+        let kinds = usize::from(self.arguments.water_luxuries != 1);
+        if kinds == 0 {
+            return;
+        }
+        let mut odd = kinds % 2 == 1;
+        let per_band = kinds / 2 + usize::from(odd);
+        let each = TARGET_PERCENT / 100.0 * self.open_coast() * STRATEGIC_PERCENT
+            / 100.0
+            / per_band as f64
+            / 12.0;
+        for band in SEA_BANDS {
+            for index in 0..per_band {
+                let Some(&strategic) = types.get(index) else {
+                    return;
+                };
+                self.sea_band(strategic, band, each, each, 1.0, &mut types, &mut odd);
+            }
+        }
+    }
+
+    /// `__SetWaterLuxury` and `__SetWaterStrategic`: walk the map column by
+    /// column and roll for the resource on every plot of the band, until
+    /// `cap` of them are down. The first one to land takes the head off the
+    /// shared list of types, unless the map carries an odd number of types
+    /// and this is the pass that uses up the odd one.
+    #[allow(clippy::too_many_arguments)]
+    fn sea_band(
+        &mut self,
+        resource: Name,
+        (below, above): (f64, f64),
+        each: f64,
+        cap: f64,
+        weight: f64,
+        types: &mut Vec<Name>,
+        odd: &mut bool,
+    ) {
+        let mut first = true;
+        let mut placed = 0.0;
+        for index in 0..self.by_columns.len() {
+            let pos = self.by_columns[index];
+            if !self.rules.is_water(&self.wm.tiles[&pos]) || self.beside_ice(pos) {
+                continue;
+            }
+            let latitude = self.rows.latitude(self.wm, pos) * 100.0;
+            if !(latitude < below && latitude > above && placed <= cap) {
+                continue;
+            }
+            if !self.sea_roll(resource, pos, each, weight) {
+                continue;
+            }
+            if first {
+                if *odd {
+                    *odd = false;
+                } else if types.is_empty() {
+                    return;
+                } else {
+                    types.remove(0);
+                }
+                first = false;
+            }
+            placed += 1.0;
+        }
+    }
+
+    /// `__PlaceWaterLuxury` and `__PlaceWaterStrategic`.
+    fn sea_roll(&mut self, resource: Name, pos: Pos, each: f64, weight: f64) -> bool {
+        if !self.can_have(pos, resource) {
+            return false;
+        }
+        let sides = (15.0 * each + 300.0) as usize;
+        let score = self.rng.below(sides.max(1)) as f64 / ((self.crowding(pos) + 1) as f64 * 3.0);
+        if score * weight < 85.0 + 5.0 * each {
+            return false;
+        }
+        self.wm.tiles.get_mut(&pos).unwrap().resource = Some(resource);
+        true
+    }
+
+    /// `__GetStrategicResources`.
+    fn land_strategics(&mut self) {
+        let continents = self.continents();
+        let mut types = self.types("strategic", false);
+        let total: f64 = types
+            .iter()
+            .map(|resource| self.frequency(*resource, false))
+            .sum();
+        if total <= 0.0 {
+            return;
+        }
+        for (index, plots) in continents.iter().enumerate() {
+            types = self.shuffled(&types);
+            // `Resource_Distribution`, which Gathering Storm levels: every
+            // row is seven Average continents, so the first seven continents
+            // weigh one and an eighth weighs nothing. The table stops at
+            // eight continents. A world with more is one of CIVVIS's own
+            // sizes, and takes the same even share on every continent.
+            let weight = if continents.len() > 8 || index < 7 {
+                1.0
+            } else {
+                0.0
+            };
+            // `__ValidStrategicPlots`.
+            let each = plots.len() as f64 * (TARGET_PERCENT / 100.0) * (STRATEGIC_PERCENT / 100.0);
+            // `__PlaceStrategicResources`.
+            for resource in types.clone() {
+                let frequency = self.frequency(resource, false);
+                let mut count = each * (frequency / total) * weight;
+                let mut scored = Vec::new();
+                for &pos in plots {
+                    if self.can_have(pos, resource) {
+                        let (score, crowding) = self.score(pos, 15.0);
+                        if crowding <= 1 {
+                            scored.push((score, pos));
+                        }
+                    }
+                }
+                if frequency > 1.0 && count < 1.0 {
+                    count = 1.0;
+                }
+                self.place_best(scored, count, resource);
+            }
+        }
+    }
+
+    /// `__GetOtherResources` and `__GetWaterOtherResources`.
+    fn bonus_resources(&mut self, sea: bool) {
+        let types = self.shuffled(&self.types("bonus", sea));
+        let total: f64 = types
+            .iter()
+            .map(|resource| self.frequency(*resource, sea))
+            .sum();
+        if total <= 0.0 {
+            return;
+        }
+        // `iTotalValidPlots`: every plot that can hold one of them.
+        let valid = self
+            .by_rows
+            .iter()
+            .filter(|pos| types.iter().any(|resource| self.can_have(**pos, *resource)))
+            .count() as f64;
+        let mut each =
+            TARGET_PERCENT / 100.0 * valid * (100.0 - STRATEGIC_PERCENT - LUXURY_PERCENT)
+                / 100.0
+                / total;
+        if sea {
+            each *= self.arguments.water_bonus;
+        }
+        // `__PlaceOtherResources` over `__ScorePlots`.
+        for resource in types {
+            let count = each * self.frequency(resource, sea);
+            let mut scored = Vec::new();
+            for index in 0..self.by_columns.len() {
+                let pos = self.by_columns[index];
+                if self.can_have(pos, resource) {
+                    scored.push((self.score(pos, 1.1).0, pos));
+                }
+            }
+            self.place_best(scored, count, resource);
+        }
+    }
+
+    /// `__RemoveOtherDuplicateResources`.
+    fn thin_bonus_resources(&mut self) {
+        let bonus = [self.types("bonus", false), self.types("bonus", true)].concat();
+        for index in 0..self.by_columns.len() {
+            let pos = self.by_columns[index];
+            let Some(resource) = self.wm.tiles[&pos].resource else {
+                continue;
+            };
+            if !bonus.contains(&resource) {
+                continue;
+            }
+            let same = self
+                .wm
+                .neighbors(pos)
+                .into_iter()
+                .filter(|neighbor| {
+                    self.wm
+                        .tiles
+                        .get(neighbor)
+                        .is_some_and(|tile| tile.resource == Some(resource))
+                })
+                .count();
+            if same >= 2 {
+                self.wm.tiles.get_mut(&pos).unwrap().resource = None;
+            }
+        }
+    }
+}

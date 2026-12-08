@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -194,6 +194,110 @@ class TheCharts(unittest.TestCase):
         shower = PAGE.index('document.querySelectorAll(".rnd-group[data-slot]")')
         for key, slot, *_ in GROUPS:
             self.assertLess(shower, PAGE.rindex(f'document.getElementById("{slot}")'))
+
+
+class TheEarlyGap(unittest.TestCase):
+    """The early gap, week by week (2026-12-07): drawn off Civ Analytics' game
+    rows, so each publish fills it, and empty the day a mark it reads leaves
+    the rows. Every field it reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The early gap, week by week"):PAGE.index("const gap = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"])
+        for field in read + ["level", "diplo", "won", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_is_drawn_with_the_victories_and_follows_the_same_picks(self):
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("gap();", render)
+        self.assertIn('id="civ-gap-figures"', group("civs"))
+
+
+class TheStatue(unittest.TestCase):
+    """The Statue of Liberty, week by week (2026-12-07): drawn off Civ
+    Analytics' game rows, so each publish fills it, only for games played
+    with the Diplomatic victory on. Every field it reads is one `civs_page`
+    writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The Statue of Liberty, week by week"):PAGE.index("const statue = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["statue_offered", "statue_started", "statue_built", "dvp_short"])
+        for field in read + ["level", "diplo", "won", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_only_diplomatic_games_and_is_drawn_with_the_gap(self):
+        script = PAGE[PAGE.index("const statue = () =>"):PAGE.index("const BOXES = [")]
+        self.assertIn("r[DIPLO] === 1", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("statue();", render)
+        self.assertIn('id="civ-statue-figures"', group("civs"))
+
+
+
+class TheReligiousRace(unittest.TestCase):
+    """The religious race, week by week (2026-12-07): drawn off Civ
+    Analytics' game rows, so each publish fills it, only for games aimed at
+    a Religious victory, under the Diplomatic pick. Every field it reads is
+    one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The religious race, week by week"):PAGE.index("const faith = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["faith50", "faith100", "follow100", "follow150", "rel_progress",
+                                "mahabodhi_offered", "mahabodhi_built"])
+        for field in read + ["level", "diplo", "won", "day", "victory"]:
+            self.assertIn(field, civs_page.FIELDS)
+        # The fourth target is the Religious one.
+        self.assertEqual(civs_page.TARGETS.index("religious") + 1, 4)
+        self.assertIn("const RELIGIOUS = 4;", script)
+
+    def test_it_counts_only_religious_games_and_is_drawn_with_the_statue(self):
+        script = PAGE[PAGE.index("const faith = () =>"):PAGE.index("const BOXES = [")]
+        self.assertIn("r[VICTORY] === RELIGIOUS", script)
+        self.assertIn('pick.diplo !== "any"', script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("faith();", render)
+        self.assertIn('id="civ-faith-figures"', group("civs"))
+
+class TheLiveScreens(unittest.TestCase):
+    """Live screens, gene by gene (2026-12-07): each screened gene's two arms
+    off Civ Analytics' game rows, so each publish fills it. Every field it
+    reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- Live screens, gene by gene"):PAGE.index("const screens = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["screen", "arm", "science_ours100"])
+        for field in read + ["level", "diplo", "won", "day", "cities50", "science100"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_only_dealt_games_and_is_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const screens = () =>"):PAGE.index("const BOXES = [")]
+        self.assertIn("r[SCREEN] > 0 && r[ARM] >= 0", script)
+        self.assertIn("GAMES.screens[place - 1]", script)
+        # Science at turn 100 is our own a turn, and the differences are taken
+        # lane by lane, the victory each game aimed for.
+        self.assertIn("r[OURS]", script)
+        self.assertIn("lanes.get(r[VICTORY])[r[ARM]]", script)
+        # A share's spread never collapses to nothing on a lane nobody won.
+        self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
+        self.assertIn("(xs.length + 2)", script)
+        # Invaded before turn 50 is the early gap chart's own reading.
+        self.assertIn("r[INVADED] > 0 && r[INVADED] < 50", script)
+        self.assertIn('pick.diplo !== "any"', script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("screens();", render)
+        self.assertIn('id="civ-screens-figures"', group("civs"))
 
 
 class TheEloLevels(unittest.TestCase):

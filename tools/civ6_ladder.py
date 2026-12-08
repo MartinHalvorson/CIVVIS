@@ -1088,6 +1088,10 @@ CAMPUS_DISTRICTS = frozenset(
 #: Plot types that hold a district entry and are not a built specialty district.
 UNCOUNTED_DISTRICTS = frozenset({"DISTRICT_CITY_CENTER", "DISTRICT_WONDER"})
 
+#: The districts that raise a city's housing ceiling past its Granary: the
+#: Aqueduct and Rome's Bath (`data/districts.json`, `replaces: aqueduct`).
+AQUEDUCT_DISTRICTS = frozenset({"DISTRICT_AQUEDUCT", "DISTRICT_BATH"})
+
 #: The bands `religion_marks` counts landed spreads in: (first turn, last turn).
 SPREAD_BANDS = ((1, 50), (51, 100), (101, 150), (151, None))
 
@@ -1128,9 +1132,39 @@ def _boards_at(events_path: Path, marks: tuple[int, ...], field: str
     return first, last
 
 
+def _growth_count(cities: list[dict], field: str, held) -> int | None:
+    """How many of our cities `held(value)` is true of, or None when no city
+    carries a readable `field` (a board from a mod predating the export)."""
+    read = [city[field] for city in cities
+            if isinstance(city.get(field), (int, float)) and not isinstance(city.get(field), bool)]
+    return sum(1 for value in read if held(value)) if read else None
+
+
 def _economy_reading(board: dict) -> dict:
     """One mark's economy. Rival figures are the best per field, so they may
-    come from different rivals, and cover only the rivals this seat has met."""
+    come from different rivals, and cover only the rivals this seat has met.
+
+    ⭐ The growth counts (2026-12-07). At Deity our cities hold as many
+    people as the best rival's only in count: at t100 the rival makes 2.5x
+    our production a city and holds 1.5x our population a city, 1.4-1.6x net
+    of its +80% production handicap. A census of 40 Deity games' boards
+    (2026-12-01..07, duels and six-player games alike) found 42% of our
+    cities housing-capped at t50 and 52% at t100, and 53% short of Amenities
+    at t100; in 24 of them, 68 of the 92 capped cities at t100 already had
+    their Granary and 15 an Aqueduct. `housing_capped` counts
+    our cities whose growth the host slows for housing
+    (`housing_growth_mult` under 1: 0.5 one under the ceiling, 0.25 at it);
+    `amenity_short` those with fewer Amenities than they need; `granaries`
+    and `aqueducts` those holding the building and a finished Aqueduct or
+    Bath.
+
+    ⭐ `faith`, our Faith a turn (2026-12-07). In 97 live religious-lane
+    games not invaded by t60 (2026-11-18..12-07), the 40 we won made about
+    twice the losses' Faith a turn at every mark: a median 20 against 11 at
+    t50, 65 against 34 at t75, 134 against 70 at t100, on 4 against 3, 7
+    against 5 and 9 against 7 cities. The losses also banked less (83, 164,
+    216 against 112, 221, 349), so the Faith was not going unspent: they
+    earned less. Our own only: a rival's Faith is not on the board."""
     cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
     finished = [district.get("type")
                 for city in cities
@@ -1141,6 +1175,9 @@ def _economy_reading(board: dict) -> dict:
     stats = board.get("public_stats") or {}
     routes = board.get("trade_routes")
     rivals = [rival for rival in board.get("rivals") or [] if isinstance(rival, dict)]
+    amenity_read = [city for city in cities
+                    if all(isinstance(city.get(key), (int, float)) and not isinstance(city.get(key), bool)
+                           for key in ("amenities", "amenities_needed"))]
 
     def best(read) -> float | None:
         known = [value for value in map(read, rivals) if value is not None]
@@ -1151,10 +1188,19 @@ def _economy_reading(board: dict) -> dict:
         "population": _readable_metric(stats.get("population")),
         "science": _readable_rate(board.get("science")),
         "production": _readable_rate(stats.get("production")),
+        "faith": _readable_rate(board.get("faith_per_turn")),
         "districts": len(finished),
         "campuses": sum(1 for kind in finished if kind in CAMPUS_DISTRICTS),
         "trade_routes": len(routes) if isinstance(routes, list) else None,
         "trade_capacity": _readable_metric(board.get("trade_capacity")),
+        "housing_capped": _growth_count(cities, "housing_growth_mult", lambda mult: 0 <= mult < 1),
+        "amenity_short": (sum(1 for city in amenity_read if city["amenities"] < city["amenities_needed"])
+                          if amenity_read else None),
+        "granaries": (sum(1 for city in cities if "BUILDING_GRANARY" in (city.get("buildings") or []))
+                      if any(isinstance(city.get("buildings"), list) for city in cities) else None),
+        "aqueducts": sum(1 for city in cities if any(
+            isinstance(district, dict) and district.get("type") in AQUEDUCT_DISTRICTS
+            and district.get("complete") is not False for district in city.get("districts") or [])),
         # `public_stats`, not `rivals[].cities`: that list holds only the
         # cities this seat has seen.
         "rival_cities": best(lambda rival: _readable_metric(
@@ -1330,6 +1376,109 @@ def reach_marks(events_path: Path) -> dict | None:
         "at": {str(mark): _reach_reading(board) for mark, board in boards.items()},
         "last": _reach_reading(last),
     }
+
+
+#: The wonders that pay Diplomatic Victory points (Statue of Liberty 4,
+#: Mahabodhi Temple 2, Potala Palace 1), by the live game's name for each and
+#: the name `diplo_wonder_marks` files it under.
+DIPLO_WONDERS = (
+    ("BUILDING_STATUE_LIBERTY", "statue_of_liberty"),
+    ("BUILDING_MAHABODHI_TEMPLE", "mahabodhi_temple"),
+    ("BUILDING_POTALA_PALACE", "potala_palace"),
+)
+
+
+def _city_offers(city: dict, wonder: str) -> bool:
+    """Whether the board lists `wonder` among what `city` can build now."""
+    return any(isinstance(item, dict) and item.get("t") == wonder
+               for item in city.get("buildable") or [])
+
+
+def _city_holds(city: dict, wonder: str) -> bool:
+    """Whether `city` stands with `wonder` built (`wonders`: `{"type"}` rows)."""
+    return any((item.get("type") if isinstance(item, dict) else item) == wonder
+               for item in city.get("wonders") or [])
+
+
+def diplo_wonder_reading(events) -> dict | None:
+    """When the wonders that pay Diplomatic Victory points came our way, as
+    one run's `events` show them (see `diplo_wonder_marks`). `None` when no
+    board lists what our cities can build."""
+    first = last = None
+    found = {name: {"offered": None, "started": None, "built": None, "withdrawn": None}
+             for _, name in DIPLO_WONDERS}
+    dvp = rival_dvp = None
+    for event in events:
+        if (not isinstance(event, dict) or event.get("kind") != "state"
+                or not isinstance(event.get("turn"), int)):
+            continue
+        cities = [city for city in event.get("cities") or [] if isinstance(city, dict)]
+        if not any("buildable" in city for city in cities):
+            continue
+        turn = event["turn"]
+        first = turn if first is None else first
+        last = turn
+        dvp = _readable_metric(event.get("dvp"))
+        met = [_readable_metric(rival.get("dvp")) for rival in event.get("rivals") or []
+               if isinstance(rival, dict)]
+        rival_dvp = max([value for value in met if value is not None], default=None)
+        for wonder, name in DIPLO_WONDERS:
+            mark = found[name]
+            offered = any(_city_offers(city, wonder) for city in cities)
+            started = any(city.get("producing") == wonder for city in cities)
+            built = any(_city_holds(city, wonder) for city in cities)
+            if (offered or started) and mark["offered"] is None:
+                mark["offered"] = turn
+            if started and mark["started"] is None:
+                mark["started"] = turn
+            if built and mark["built"] is None:
+                mark["built"] = turn
+            if offered or started or built:
+                # Back on offer: the gap was a board's, not the wonder's.
+                mark["withdrawn"] = None
+            elif (mark["offered"] is not None and mark["built"] is None
+                    and mark["withdrawn"] is None):
+                mark["withdrawn"] = turn
+    if first is None:
+        return None
+    return {"first": first, "last": last, "dvp": dvp, "rival_dvp": rival_dvp, **found}
+
+
+def diplo_wonder_marks(events_path: Path) -> dict | None:
+    """The turn each wonder that pays Diplomatic Victory points was first
+    ours to build, first in a queue of ours, and first ours, and our and the
+    best met rival's Diplomatic Victory points on the run's last board.
+
+    ``{"first": t, "last": t, "dvp": n, "rival_dvp": n, "statue_of_liberty":
+    {"offered", "started", "built", "withdrawn"}, "mahabodhi_temple": {...},
+    "potala_palace": {...}}``, a turn or None each. `offered` is the first
+    board on which a city of ours lists the wonder as buildable (or builds
+    it), `started` the first on which one builds it, `built` the first on
+    which one holds it, and `withdrawn` the first board after it was offered
+    on which no city of ours offers, builds or holds it, the wonder not yet
+    ours, through the run's last board (a gap it came back from is not one):
+    a rival finished it, or we lost what it needs. A run reloaded from
+    a save dates only what it saw itself (`first` to `last`).
+
+    ⭐ THE FOUR POINTS THE NEAR-MISSES LACKED (2026-12-07). Live Deity, six
+    players, Diplomatic victory on, 2026-11-16..12-07: the Science lane won 72
+    of 260 games, 67 of them Diplomatic, the Religious lane 23 of 93, 10 of
+    them Diplomatic. Points move almost only at the World Congress, every
+    twenty turns, and the losses end close: of the 37 lost games whose
+    summary carries `clock_margin`, 27 ended within four points of twenty
+    when a rival's Science (or Culture) victory landed, the next session 1-19
+    turns away. Read board by board, the Statue of Liberty (four points)
+    was never offered in 11 of those 27, offered and never started in 6,
+    started and not finished in 6 (one at 578 of 620 when the game ended),
+    and built in 4; the Mahabodhi Temple and the Potala Palace were in none.
+    In 4 of 10 Diplomatic wins read the same way the Statue landed on the
+    winning turn, started at t126-139; the unfinished ones of the losses
+    were started at t145-159. Nothing in a summary said any of this.
+
+    `None` when no board lists what our cities can build, a mod predating
+    that export.
+    """
+    return diplo_wonder_reading(events_of(events_path))
 
 
 # The base Firaxis Units.xml:754–757 gives these civilian units
@@ -1935,6 +2084,9 @@ SUMMARY_MARKS = (
     # What the seat had found of its rivals, and whether its own cities still
     # held its religion: the two readings a stalled religious lane turns on.
     ("reach_marks", reach_marks),
+    # The wonders that pay Diplomatic Victory points: offered, started, built
+    # (`beta/civs_page.py`'s chart of the Statue of Liberty).
+    ("diplo_wonder_marks", diplo_wonder_marks),
 )
 
 

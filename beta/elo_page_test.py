@@ -340,6 +340,103 @@ class Seats(unittest.TestCase):
         self.assertEqual(elo_page.seats([], self.LEVELS), [])
 
 
+class Verified(unittest.TestCase):
+    """Home's ranking from the verification games alone (operator 2026-12-07:
+    "civvis elo rankings on home/ should be based only on the verification
+    games played against firaxis. not on self play", and "lets make lv 4
+    prince firaxis ai baseline at 1000. everything else works off of
+    that")."""
+
+    NAMES = {"holy": {"name": "HolyRoller", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"}}
+
+    @staticmethod
+    def games(twin: str, level: int, wins: int, played: int, rivals: int = 5, table: str = "off",
+              at_: str = "2026-12-01T00:00:00Z") -> list[dict]:
+        start = at(at_)
+        return [{"at": start + datetime.timedelta(minutes=k), "twin": twin, "level": level, "won": k < wins,
+                 "rivals": rivals, "table": table} for k in range(played)]
+
+    @staticmethod
+    def by_name(fitted: dict) -> dict:
+        return {**{f"Lv {l['level']}": l for l in fitted["levels"]}, **{a["id"]: a for a in fitted["agents"]}}
+
+    def test_prince_is_held_at_1000_and_a_seat_winning_its_share_against_it_stands_level_with_it(self):
+        # One game in six against five Princes is a sixth of the table: level.
+        fitted = self.by_name(elo_page.fit_verified(self.games("holy", 4, 10, 60)))
+        self.assertEqual(fitted["Lv 4"], {"level": 4, "name": "Prince", "elo": 1000.0, "margin": 0, "bound": "", "games": 60,
+                                          "wins": 10, "baseline": True})
+        self.assertAlmostEqual(fitted["holy"]["elo"], 1000.0, delta=0.5)
+        self.assertGreater(fitted["holy"]["margin"], 0)
+        self.assertEqual(fitted["holy"]["levels"], [[4, 60, 10]])
+
+    def test_every_other_level_is_measured_from_prince_through_the_games_of_the_agents_that_met_both(self):
+        # The agent wins its share against Prince and less against Deity:
+        # Deity stands above it, and it as Prince does. Through a second
+        # agent that met only Deity, that one is placed from Prince too.
+        games = self.games("holy", 4, 20, 120) + self.games("holy", 8, 5, 120) + self.games("siege", 8, 30, 120)
+        fitted = self.by_name(elo_page.fit_verified(games))
+        self.assertAlmostEqual(fitted["holy"]["elo"], 1000.0, delta=60)
+        self.assertGreater(fitted["Lv 8"]["elo"], fitted["holy"]["elo"] + 150)
+        # Siege wins a quarter against five Deities: above Deity.
+        self.assertGreater(fitted["siege"]["elo"], fitted["Lv 8"]["elo"])
+        self.assertEqual([l["level"] for l in elo_page.fit_verified(games)["levels"]], [8, 4])
+        self.assertEqual([a["id"] for a in elo_page.fit_verified(games)["agents"]], ["siege", "holy"])
+        # Prince's figure is the baseline whatever the games say of it.
+        self.assertEqual(fitted["Lv 4"]["elo"], elo_page.BASELINE)
+
+    def test_a_duel_meets_one_ai_a_game(self):
+        # Half the duels against one Prince is level with it.
+        fitted = self.by_name(elo_page.fit_verified(self.games("siege", 4, 30, 60, rivals=1)))
+        self.assertAlmostEqual(fitted["siege"]["elo"], 1000.0, delta=0.5)
+
+    def test_with_no_game_against_prince_nothing_can_be_measured_from_it(self):
+        self.assertIsNone(elo_page.fit_verified(self.games("holy", 8, 3, 50)))
+        # A player whose games never lead to Prince's is left out.
+        games = self.games("holy", 4, 10, 60) + self.games("siege", 8, 3, 50)
+        fitted = elo_page.fit_verified(games)
+        self.assertEqual(([l["level"] for l in fitted["levels"]], [a["id"] for a in fitted["agents"]]), ([4], ["holy"]))
+
+    def test_a_player_never_beaten_or_never_a_winner_is_a_bound_and_still_finite(self):
+        # Prince always beaten, as it is in Civilization VI: our agent is "at
+        # least" its figure, a level it never beat "at most" for us, i.e. at
+        # least its own.
+        games = self.games("holy", 4, 30, 30) + self.games("holy", 8, 0, 30)
+        fitted = self.by_name(elo_page.fit_verified(games))
+        self.assertEqual(fitted["Lv 8"]["bound"], "lower")
+        self.assertEqual(fitted["Lv 4"]["bound"], "")
+        self.assertEqual(fitted["holy"]["bound"], "")
+        alone = self.by_name(elo_page.fit_verified(self.games("holy", 4, 30, 30)))
+        self.assertEqual(alone["holy"]["bound"], "lower")
+        self.assertTrue(math.isfinite(alone["holy"]["elo"]))
+        self.assertGreater(alone["holy"]["elo"], 1000.0)
+
+    def test_each_category_from_its_own_games_of_the_last_thirty_days(self):
+        games = sorted(
+            self.games("holy", 4, 10, 60, table="off") + self.games("holy", 8, 5, 60, table="off")
+            # Older than the window: not counted.
+            + self.games("holy", 8, 60, 60, table="off", at_="2026-10-01T00:00:00Z")
+            + self.games("holy", 4, 6, 6, table="on") + self.games("siege", 4, 15, 30, rivals=1, table="duel")
+            # Never against Prince: counted, not rated.
+            + self.games("holy", 8, 0, 20, table="religion_off"),
+            key=lambda g: g["at"])
+        out = elo_page.verified(games, self.NAMES)
+        self.assertEqual(list(out), ["continents6_no_diplo", "continents6", "continents6_no_diplo_religion", "pangaea2_domination"])
+        off = out["continents6_no_diplo"]
+        self.assertEqual((off["games"], off["rated"], off["days"], off["rivals"], off["baseline"]), (120, 120, 30, 5, 4))
+        self.assertEqual(off["to"], max(g["at"] for g in games).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.assertEqual(off["agents"][0]["name"], "HolyRoller")
+        self.assertEqual(off["agents"][0]["tilt"], "Religion")
+        self.assertEqual(off["agents"][0]["levels"], [[8, 60, 5], [4, 60, 10]])
+        self.assertEqual((out["pangaea2_domination"]["rivals"], out["pangaea2_domination"]["agents"][0]["name"]), (1, "SiegeTheDay"))
+        both = out["continents6_no_diplo_religion"]
+        self.assertEqual((both["games"], both["rated"], both["levels"], both["agents"]), (20, 0, [], []))
+        self.assertEqual(elo_page.verified([], self.NAMES), dict.fromkeys(elo_page.VERIFIED))
+        none_on = elo_page.verified(self.games("holy", 4, 10, 60, table="off"))
+        self.assertIsNone(none_on["continents6"])
+        # Unnamed by the roster, an agent is its id.
+        self.assertEqual(none_on["continents6_no_diplo"]["agents"][0]["name"], "holy")
+
+
 class Agents(unittest.TestCase):
     def test_the_top_ten_by_the_newest_fit_each_over_every_fit(self):
         points = strategy_elo_history.read(ROOT)["points"]
@@ -421,7 +518,14 @@ class Readings(unittest.TestCase):
         self.assertEqual([r["elo"] for r in record["off"]["strategies"]["rows"]], [1300.0])
         self.assertEqual(record["off"]["agents"][0]["series"], [["2026-11-20T00:00:00Z", 1300.0, 20, ""]])
         # The diplo-off reading carries every field the stock one does.
-        self.assertEqual(set(record["off"]), set(record) - {"off", "unswitched", "setups", "control"})
+        self.assertEqual(set(record["off"]), set(record) - {"off", "unswitched", "setups", "control", "verified"})
+        # Home's reading, from the games alone: no Prince game here, so no
+        # figure, and whatever the self-play fits say, the same reading.
+        self.assertEqual((record["verified"]["continents6"]["games"], record["verified"]["continents6"]["levels"]), (18, []))
+        prince = [{**g, "level": 4} for g in games]
+        self.assertEqual(self.record(self.tree(1000.0, 1300.0), prince)["verified"],
+                         self.record(self.tree(1600.0, 900.0), prince)["verified"])
+        self.assertEqual(self.record(self.tree(1000.0, 1300.0), prince)["verified"]["continents6"]["levels"][0]["elo"], 1000.0)
 
     def test_a_game_rates_the_levels_in_its_own_category_and_no_other(self):
         # Operator 2026-12-05: "games from this tourney should update the
@@ -470,6 +574,35 @@ class Readings(unittest.TestCase):
         # A kind nobody has played, or whose nearest fit is not published, has no reading.
         self.assertEqual(self.record(self.tree(1000.0, 1300.0), games)["control"], {})
         self.assertEqual(self.record(root, self.games(True))["control"], {})
+
+    def test_a_kind_with_its_own_fit_published_is_read_at_that_fit(self):
+        # Operator 2026-12-06: "a third noncheating new table with 6P
+        # continents no diplo no religion". Once the setup with both
+        # victories off has a fit of its own, its games are read there,
+        # against it, and no longer against the Diplomatic-off fit under
+        # `control`; the duels, with no setup of their own, stay there.
+        self.assertIn("continents6_no_diplo_religion", elo_page.SETUPS)
+        self.assertIsNone(elo_page.SETUPS["continents6_no_diplo_religion"])
+        root = self.tree(1000.0, 1300.0)
+        for name, jack in (("continents6_no_diplo", 1400.0), ("continents6_no_diplo_religion", 1700.0),
+                           ("pangaea2_no_religion", 1250.0)):
+            (root / f"data/strategy_elo_{name}.json").write_text(json.dumps({"tables": 60, "players": 6, "setup": name, "ratings": {
+                "jack": {"elo": jack, "sd": 10.0, "margin95": 20.0, "games": 60, "wins": 10}}}), encoding="utf-8")
+            (root / f"data/strategy_elo_{name}_history.json").write_text(
+                json.dumps({"points": [point("2026-11-20T00:00:00Z", jack=(jack, 20, ""))]}), encoding="utf-8")
+        games = sorted(self.games(False) + self.games(False, "religion_off") + self.games(False, "duel", rivals=1),
+                       key=lambda g: g["at"])
+        record = self.record(root, games)
+        both = record["setups"]["continents6_no_diplo_religion"]
+        self.assertEqual([r["elo"] for r in both["strategies"]["rows"]], [1700.0])
+        # Its own 18 games, our seat at its own fit's twin: one win in six,
+        # level with it.
+        self.assertEqual((both["firaxis"]["games"], both["firaxis"]["rivals"]), (18, 5))
+        self.assertAlmostEqual(both["firaxis"]["levels"][0]["now"]["elo"], 1700.0, delta=0.5)
+        self.assertEqual(both["people"], [])
+        self.assertEqual(list(record["control"]), ["pangaea2_domination"])
+        # The Diplomatic-off reading still holds only its own.
+        self.assertEqual(record["setups"]["continents6_no_diplo"]["firaxis"]["games"], 18)
 
     def test_each_published_setup_is_a_reading_of_its_own(self):
         # Operator 2026-11-27: "6p Continents Online (Diplo off, Diplo on,

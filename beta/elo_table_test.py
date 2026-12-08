@@ -136,6 +136,25 @@ def elo_record(ledger: bool = True) -> dict:
             "agents": [{"id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", "now": rated(1300, 200, 50, 10),
                         "levels": [[8, 40, 2], [5, 10, 8]]}]}},
     } if ledger else {}
+    # Home's reading, from the verification games alone (`elo_page.verified`):
+    # the strategies and the levels rated together, Prince the baseline; the
+    # Diplo + Religion off games never met Prince, so nothing there is rated.
+    prince = {"level": 4, "name": "Prince", **rated(1000.0, 0, 10, 10), "baseline": True}
+    record["verified"] = {
+        "continents6_no_diplo": {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+            "levels": [{"level": 8, "name": "Deity", **rated(1720, 170, 90, 12)}, {"level": 5, "name": "King", **rated(1150, 190, 20, 14)}, prince],
+            "agents": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1710, 175, 70, 20), "levels": [[8, 50, 8], [5, 10, 7], [4, 10, 10]]},
+                       {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1540, 150, 50, 11), "levels": [[8, 40, 4], [5, 10, 7]]}]},
+        "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
+            "levels": [{"level": 8, "name": "Deity", **rated(1470, 165, 90, 25)}, prince],
+            "agents": [{"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1590, 160, 60, 20), "levels": [[8, 50, 15], [4, 10, 5]]},
+                       {"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1570, 170, 40, 15), "levels": [[8, 40, 10]]}]},
+        "continents6_no_diplo_religion": {"days": 30, "games": 22, "rated": 0, "rivals": 5, "to": "2026-11-27T09:00:00Z", "baseline": 4,
+                                          "levels": [], "agents": []},
+        "pangaea2_domination": {"days": 30, "games": 50, "rated": 50, "rivals": 1, "to": "2026-11-27T11:00:00Z", "baseline": 4,
+            "levels": [{"level": 8, "name": "Deity", **rated(1780, 205, 40, 2)}, prince],
+            "agents": [{"id": "siege", "name": "SiegeTheDay", "tilt": "Domination", **rated(1290, 175, 50, 12), "levels": [[8, 40, 2], [4, 10, 10]]}]},
+    } if ledger else None
     return record
 
 
@@ -234,9 +253,13 @@ class Copies(unittest.TestCase):
         # religion, diplomacy, domination, score) , 2P Pangaea (religion off,
         # religion on)", with Home's two, the four-player fits, between them;
         # on the left, what Civilization VI itself measured.
-        columns = re.findall(r'\["(\w+)", "([\w ]+)", (SIX|FOUR|TWO)\]', cut(SCRIPT, "const SELF = [", "];"))
+        columns = re.findall(r'\["(\w+)", "([\w +]+)", (SIX|FOUR|TWO)\]', cut(SCRIPT, "const SELF = [", "];"))
+        # With the Diplomatic and the Religious victory both off, third
+        # (operator 2026-12-06: "a third noncheating new table with 6P
+        # continents no diplo no religion"), as in Civilization VI's columns.
         self.assertEqual(columns, [
             ("continents6_no_diplo", "Diplo off", "SIX"), ("continents6", "Diplo on", "SIX"),
+            ("continents6_no_diplo_religion", "Diplo + Religion off", "SIX"),
             ("continents6_science", "Science", "SIX"), ("continents6_culture", "Culture", "SIX"),
             ("continents6_religion", "Religion", "SIX"), ("continents6_diplomacy", "Diplomacy", "SIX"),
             ("continents6_domination", "Domination", "SIX"), ("continents6_score", "Score", "SIX"),
@@ -268,8 +291,15 @@ class Copies(unittest.TestCase):
         # columns and no other ("have civ 6 computer control be just over the
         # 2 columns it represents, not the first col with the player
         # strategies").
-        self.assertIn('const SIDES = ["control", "self"];', SCRIPT)
-        self.assertIn('const sideHead = { control: "Civilization VI · computer control", self: "CIVVIS self-play" };', SCRIPT)
+        # Home ranks by the verification games alone: Civilization VI's part
+        # only, named for them (operator 2026-12-07).
+        self.assertIn('const SIDES = VERIFIED ? ["control"] : ["control", "self"];', SCRIPT)
+        self.assertIn('const sideHead = { control: VERIFIED ? "Civilization VI · verification games" : "Civilization VI · computer control", '
+                      'self: "CIVVIS self-play" };', SCRIPT)
+        self.assertIn('const VERIFIED = !!table.closest("[data-elo-verified]");', SCRIPT)
+        self.assertIn('<div class="res-section" data-elo-verified>\n' + MARKUP.split("\n")[0], PAGES["home"])
+        for name in ("tournaments", "elo"):
+            self.assertNotIn("data-elo-verified>", PAGES[name], name)
         self.assertIn("name.colSpan = columns.length;", SCRIPT)
         self.assertNotIn("columns.length +", SCRIPT)
 
@@ -314,11 +344,12 @@ class Drawn(unittest.TestCase):
       const rows = [...table.querySelectorAll('tbody tr')];
       const text = row => [...row.children].map(cell => { const at = cell.querySelector('.elo-box') || cell;
         return at.firstChild ? at.firstChild.textContent : ''; });
-      const span = node => { const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
+      const span = node => { if (!node) return null; const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
       const heads = [...table.querySelectorAll('thead tr')];
       const over = text => [...heads[0].children].find(cell => cell.textContent === text);
-      const under = side => { const cells = [...rows[0].children].filter(cell => cell.dataset.eloSide === side);
-        return [span(cells[0])[0], span(cells[cells.length - 1])[1]]; };
+      const part = n => heads.length ? heads[0].querySelectorAll('.elo-side-head')[n] : null;
+      const under = side => { const cells = rows.length ? [...rows[0].children].filter(cell => cell.dataset.eloSide === side) : [];
+        return cells.length ? [span(cells[0])[0], span(cells[cells.length - 1])[1]] : null; };
       return {hidden: table.hidden || table.closest('section').hidden,
         tables: table.querySelectorAll('table').length, panes: table.querySelectorAll('.elo-scroll').length,
         rows: rows.map(text), sides: [...rows[0].children].map(cell => cell.dataset.eloSide || ''),
@@ -326,9 +357,12 @@ class Drawn(unittest.TestCase):
         inks: Object.fromEntries(rows.map(row => [row.className, getComputedStyle(row).backgroundColor])),
         titles: rows.map(row => row.title), cells: rows.map(row => [...row.children].map(cell => cell.title)),
         heads: heads.map(row => [...row.children].map(cell => [cell.textContent.trim(), cell.colSpan, cell.rowSpan])),
-        over: {control: span(over('Civilization VI · computer control')), self: span(over('CIVVIS self-play')), player: span(over('Player')),
+        over: {control: span(part(0)), self: span(part(1)), player: span(over('Player')),
           cheating: span(over('Scale of Cheating'))},
-        under: {control: under('control'), self: under('self'), player: span(rows[0].children[1]), cheating: span(rows[0].children[2])},
+        under: {control: under('control'), self: under('self'), player: rows.length ? span(rows[0].children[1]) : null,
+          cheating: rows.length ? span(rows[0].children[2]) : null},
+        sub: table.querySelector('.elo-sub').textContent, label: table.querySelector('table').getAttribute('aria-label'),
+        legend: [...table.querySelectorAll('.elo-kind')].filter(chip => !chip.hidden).map(chip => chip.textContent),
         pressed: [...table.querySelectorAll('.rank-sort')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.sort),
         note: table.querySelector('[data-elo-note]').textContent,
         wide: document.documentElement.scrollWidth > innerWidth}; })()"""
@@ -401,8 +435,104 @@ class Drawn(unittest.TestCase):
             print(f"attempt {attempt}: {page} had not drawn its ELO Rankings after 15s; opening it again.")
         self.fail(f"{page} never drew its ELO Rankings ({self.dev.console[-5:]})")
 
-    def test_one_table_every_player_ranked_together_every_column_filled_that_can_be(self):
+    def opened(self, page: str, kind: str = "full") -> None:
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        address = self.pages[page, kind]
+        self.dev.call("Page.navigate", {"url": address})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if self.dev.evaluate("document.readyState === 'complete' && location.href === %s" % json.dumps(address)):
+                    return
+            except Exception:  # noqa: BLE001 - the page may be between two documents
+                pass
+            time.sleep(0.1)
+        self.fail(f"{page} never loaded")
+
+    def test_home_ranks_by_the_verification_games_alone(self):
+        # Operator 2026-12-07: "civvis elo rankings on home/ should be based
+        # only on the verification games played against firaxis. not on self
+        # play", and "lets make lv 4 prince firaxis ai baseline at 1000.
+        # everything else works off of that". Home's one table is the
+        # Civilization VI columns alone, each from the record's `verified`:
+        # no self-play column, no self-play figure, no person.
         drawn = self.drawn("home")
+        self.assertFalse(drawn["hidden"])
+        dash = self.DASH
+        self.assertEqual(drawn["heads"], [
+            [["", 1, 3], ["Player", 1, 3], ["Scale of Cheating", 1, 3], ["Civilization VI · verification games", 4, 1]],
+            [["6P Continents Online", 3, 1], ["2P Pangaea", 1, 1]],
+            [[name, 1, 1] for name in ("Diplo off", "Diplo on", "Diplo + Religion off", "Domination")]])
+        self.assertEqual(drawn["sides"], ["", "", ""] + ["control"] * 4)
+        self.assertEqual(drawn["over"]["control"], drawn["under"]["control"])
+        self.assertIsNone(drawn["over"]["self"])
+        # It opens on Diplo off: every player by what it did there, Prince at
+        # the baseline, then those with no figure there, the levels with none
+        # anywhere the highest first; the mods' row last.
+        self.assertEqual(drawn["pressed"], ["control:continents6_no_diplo"])
+        self.assertEqual(drawn["rows"], [
+            ["1", "Lv 8 Deity", "4", "1720", "1470", dash, "1780"],
+            ["2", "HolyRoller", "0", "1710", "1570", dash, dash],
+            ["3", "MoonshotMaven", "0", "1540", "1590", dash, dash],
+            ["4", "Lv 5 King", "1", "1150", dash, dash, dash],
+            ["5", "Lv 4 Prince", "0", "1000", "1000", dash, "1000"],
+            ["6", "SiegeTheDay", "0", dash, dash, dash, "1290"],
+            ["", "Lv 7 Immortal", "3", dash, dash, dash, dash],
+            ["", "Lv 6 Emperor", "2", dash, dash, dash, dash],
+            ["", "Mods", dash, dash, dash, dash, dash],
+        ])
+        # Nothing of self-play or of the people: the record's self-play
+        # figures (HolyRoller's 1837, the stand-ins) and its person are not
+        # read; the note alone names self-play, to say so.
+        page = json.dumps({**drawn, "note": ""}, ensure_ascii=False)
+        for absent in ("1837", "JackOfAllTrades", "dev", "self-play", "stand-in"):
+            self.assertNotIn(absent, page)
+        self.assertEqual(drawn["legend"], ["CIVVIS AI", "Classic Firaxis AI"])
+        self.assertIn("from the verification games in Civilization VI alone: Lv 4 Prince is the baseline at 1000", drawn["sub"])
+        self.assertEqual(drawn["label"], "ELO of every player, from the verification games in Civilization VI alone")
+        # What each figure is, pointed at.
+        cells = drawn["cells"]
+        self.assertEqual(cells[4][3], "Civilization VI, 6P Continents Online, Diplo off: the baseline, held at 1000: every figure in "
+                                      "this column is measured from it. Our seat won 10 of 10 verification games against five of it, "
+                                      "rated from these games alone")
+        self.assertEqual(cells[1][3], "Civilization VI, 6P Continents Online, Diplo off: won 20 of 70 verification games, each against "
+                                      "five of the classic Firaxis AI (Lv 8: 8 of 50, Lv 5: 7 of 10, Lv 4: 10 of 10), rated from these "
+                                      "games alone; 95% interval 1535–1885")
+        self.assertEqual(cells[0][3], "Civilization VI, 6P Continents Online, Diplo off: our seat won 12 of 90 verification games against "
+                                      "five of it, rated from these games alone; 95% interval 1550–1890")
+        self.assertEqual(cells[5][6], "Civilization VI, 2P Pangaea, Domination: won 12 of 50 verification games, each against one of "
+                                      "the classic Firaxis AI (Lv 8: 2 of 40, Lv 4: 10 of 10), rated from these games alone; "
+                                      "95% interval 1115–1465")
+        self.assertEqual(drawn["note"],
+                         "Civilization VI alone: the verification games of the last 30 days through Nov 27, each game in the column "
+                         "of its own category, 6P Continents Online 120 Diplo off, 100 Diplo on and 22 Diplo + Religion off; 2P Pangaea "
+                         "50 Domination. No self-play figure is read. In each column the CIVVIS AI strategies, each from the games its "
+                         "victory lane played, and the classic Firaxis AI's levels, five of it at a six-player table and one in a duel, "
+                         "are rated together from those games alone, with Lv 4 Prince held at 1000: the baseline every other figure is "
+                         "measured from. 6P Continents Online Diplo + Religion off has had no game against Lv 4 Prince in that time, so "
+                         "nothing there can be measured from it yet. The Scale of Cheating counts the steps of the bonuses Civilization "
+                         "VI hands its own AI over Prince; the CIVVIS AI plays with none. ± is the 95% margin of error.")
+        self.assertFalse(drawn["wide"])
+        # Any column sorts: the duels rank the players by what each did there.
+        self.dev.evaluate("document.querySelector('.elo-table [data-sort=\"control:pangaea2_domination\"]').click(), true")
+        again = self.dev.evaluate(self.READ)
+        self.assertEqual(again["pressed"], ["control:pangaea2_domination"])
+        self.assertEqual([(row[1], row[6]) for row in again["rows"]][:3],
+                         [("Lv 8 Deity", "1780"), ("SiegeTheDay", "1290"), ("Lv 4 Prince", "1000")])
+        self.assertEqual(self.dev.console, [])
+
+    def test_home_with_no_record_of_the_games_shows_no_ranking(self):
+        # A clone that never fetched the ledger has no verification games:
+        # Home shows no ELO Rankings at all, rather than self-play.
+        self.opened("home", "bare")
+        shown = self.dev.evaluate("""({section: document.getElementById('elo').hidden, table: document.querySelector('.elo-table').hidden,
+          fair: document.querySelector('.fair-elo').hidden, rows: document.querySelectorAll('.elo-table tbody tr').length})""")
+        self.assertEqual(shown, {"section": True, "table": True, "fair": True, "rows": 0})
+        self.assertEqual(self.dev.console, [])
+
+    def test_one_table_every_player_ranked_together_every_column_filled_that_can_be(self):
+        drawn = self.drawn("elo")
         self.assertFalse(drawn["hidden"])
         dash = self.DASH
         # One table ("it should be all one table"), three rows of head: over
@@ -411,19 +541,20 @@ class Drawn(unittest.TestCase):
         # the columns.
         self.assertEqual((drawn["tables"], drawn["panes"]), (1, 1))
         self.assertEqual(drawn["heads"][0], [["", 1, 3], ["Player", 1, 3], ["Scale of Cheating", 1, 3],
-                                             ["Civilization VI · computer control", 4, 1], ["CIVVIS self-play", 12, 1]])
+                                             ["Civilization VI · computer control", 4, 1], ["CIVVIS self-play", 13, 1]])
         self.assertEqual(drawn["heads"][1], [["6P Continents Online", 3, 1], ["2P Pangaea", 1, 1],
-                                             ["6P Continents Online", 8, 1], ["4P Pangaea", 2, 1], ["2P Pangaea", 2, 1]])
+                                             ["6P Continents Online", 9, 1], ["4P Pangaea", 2, 1], ["2P Pangaea", 2, 1]])
         self.assertEqual(drawn["heads"][2], [[name, 1, 1] for name in (
             "Diplo off", "Diplo on", "Diplo + Religion off", "Domination",
-            "Diplo off", "Diplo on", "Science", "Culture", "Religion", "Diplomacy", "Domination", "Score", "Diplo off", "Diplo on",
+            "Diplo off", "Diplo on", "Diplo + Religion off", "Science", "Culture", "Religion", "Diplomacy", "Domination", "Score",
+            "Diplo off", "Diplo on",
             "Religion off", "Religion on")])
-        self.assertEqual(drawn["sides"], ["", "", ""] + ["control"] * 4 + ["self"] * 12)
+        self.assertEqual(drawn["sides"], ["", "", ""] + ["control"] * 4 + ["self"] * 13)
         # "have civ 6 computer control be just over the 2 columns it
         # represents, not the first col with the player strategies":
         # Civilization VI's name stands over its own columns exactly (four,
         # a category each, since 2026-12-05), clear of the player's and the
-        # scale's, and CIVVIS self-play's over its twelve.
+        # scale's, and CIVVIS self-play's over its thirteen.
         self.assertEqual(drawn["over"]["control"], drawn["under"]["control"])
         self.assertEqual(drawn["over"]["self"], drawn["under"]["self"])
         self.assertEqual(drawn["over"]["player"], drawn["under"]["player"])
@@ -458,18 +589,19 @@ class Drawn(unittest.TestCase):
         # Self-play: the agents in every fit that rated them; a level's
         # stand-in where the fit rated one (the six-player fits seat only the
         # Prince anchor); nothing for a person, for a strategy no fit rates or
-        # for the mods; a dash for a setup not yet rated.
+        # for the mods; a dash for a setup not yet rated (Diplo + Religion
+        # off here, its fit not yet published).
         self.assertEqual([row[7:] for row in drawn["rows"]], [
-            ["1837", "1920", "1300", dash, dash, dash, dash, dash, "1543", "1547", dash, "1200"],
-            [dash] * 8 + ["1940", "1955", dash, dash],
-            ["1351", "1412", "1400", dash, dash, dash, dash, dash, "1191", "1155", dash, dash],
-            [dash] * 12,
-            [dash] * 12,
-            ["1000", "1000"] + [dash] * 6 + ["1000", "1000", dash, dash],
-            [dash] * 12,
-            [dash] * 12,
-            [dash] * 12,
-            [dash] * 12,
+            ["1837", "1920", dash, "1300", dash, dash, dash, dash, dash, "1543", "1547", dash, "1200"],
+            [dash] * 9 + ["1940", "1955", dash, dash],
+            ["1351", "1412", dash, "1400", dash, dash, dash, dash, dash, "1191", "1155", dash, dash],
+            [dash] * 13,
+            [dash] * 13,
+            ["1000", "1000"] + [dash] * 7 + ["1000", "1000", dash, dash],
+            [dash] * 13,
+            [dash] * 13,
+            [dash] * 13,
+            [dash] * 13,
         ])
         # Each kind faintly its own colour, the three apart; the mods' none.
         inks = drawn["inks"]
@@ -493,9 +625,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["cells"][6][4], "Civilization VI, 6P Continents Online, Diplo on: won 2 of 12 benchmark games, each against five "
                                                "of the classic Firaxis AI (Lv 8: 2 of 12), rated against the levels’ figures in this column; "
                                                "95% interval 1110–1390")
-        self.assertEqual(drawn["cells"][1][15], "CIVVIS self-play, 4P Pangaea, Diplo off: the simulator’s stand-in for it, our agent with "
+        self.assertEqual(drawn["cells"][1][16], "CIVVIS self-play, 4P Pangaea, Diplo off: the simulator’s stand-in for it, our agent with "
                                                 "the level’s handicap (Deity), rated at these tables; 95% interval 1894–1986")
-        self.assertEqual(drawn["cells"][0][9], "CIVVIS self-play, 6P Continents Online, Science: won 250 of 400 rated tables; 95% interval 1270–1330")
+        self.assertEqual(drawn["cells"][0][10], "CIVVIS self-play, 6P Continents Online, Science: won 250 of 400 rated tables; 95% interval 1270–1330")
         # The two categories with no setup of their own say the fit our seat
         # is read at, and a duel that it is one AI a game.
         self.assertEqual(drawn["cells"][1][5], "Civilization VI, 6P Continents Online, Diplo + Religion off: our seat won 0 of 20 benchmark games "
@@ -510,7 +642,7 @@ class Drawn(unittest.TestCase):
         # whose games a strategy's figure in Civilization VI is.
         self.assertIn("6P Continents Online Diplo off 480, 6P Continents Online Diplo on 480, 6P Continents Online Science 120, "
                       "4P Pangaea Diplo off 9,000, 4P Pangaea Diplo on 9,000, 2P Pangaea Religion on 120.", drawn["note"])
-        self.assertIn("Not yet rated: 6P Continents Online Culture, 6P Continents Online Religion, 6P Continents Online Diplomacy, "
+        self.assertIn("Not yet rated: 6P Continents Online Diplo + Religion off, 6P Continents Online Culture, 6P Continents Online Religion, 6P Continents Online Diplomacy, "
                       "6P Continents Online Domination, 6P Continents Online Score, 2P Pangaea Religion off.", drawn["note"])
         self.assertIn("The classic Firaxis AI in Civilization VI: benchmark games of the last 7 days through Nov 27, each game in the "
                       "column of its own category, 6P Continents Online 40 Diplo off, 40 Diplo on and 22 Diplo + Religion off; "
@@ -531,7 +663,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual([row[1] for row in again["rows"]],
                          ["JackOfAllTrades", "HolyRoller", "Lv 8 Deity", "dev", "Lv 5 King", "Lv 4 Prince", "MoonshotMaven", "Lv 7 Immortal",
                           "Lv 6 Emperor", "Mods"])
-        self.assertEqual(again["rows"][0][9], "1400")
+        self.assertEqual(again["rows"][0][10], "1400")
         # Civilization VI's Diplo on ranks the strategies among the levels
         # and the person by what each did there.
         self.dev.evaluate("document.querySelector('.elo-table [data-sort=\"control:continents6\"]').click(), true")
@@ -551,13 +683,68 @@ class Drawn(unittest.TestCase):
                          [("Lv 8 Deity", "1800"), ("JackOfAllTrades", "1300"), ("Lv 5 King", "1050")])
         self.assertEqual(self.dev.console, [])
 
+    def test_home_s_non_cheating_lists_stand_over_the_one_table(self):
+        # Operator 2026-12-06: "one home/ above the larger elo table, lets add
+        # smaller list. first: 6P continents elo rankings of noncheating AI,
+        # then noncheating 6P continents no diplo elo standings in one table
+        # on the middle. a third noncheating new table with 6P continents no
+        # diplo no religion. this top section is the noncheating section so
+        # it can include Firaxis Prince, our noncheating strategies, and any
+        # noncheating mods".
+        home = PAGES["home"]
+        section = cut(home, '<section class="res-block home-elo" id="elo"', "</section>")
+        self.assertLess(section.index('<div class="fair-elo" hidden>'), section.index(MARKUP))
+        self.assertEqual(re.findall(r'data-fair="(\w+)"', section),
+                         ["continents6", "continents6_no_diplo", "continents6_no_diplo_religion"])
+        self.assertEqual(re.findall(r'<h4 class="fair-elo-head"[^>]*>([^<]+?) <small', section),
+                         ["6P Continents", "6P Continents, No Diplo", "6P Continents, No Diplo, No Religion"])
+        script = cut(home, "  // The non-cheating AI (`.fair-elo`, Home's own)", "  })();")
+        self.assertNotIn("innerHTML", script)
+        self.assertLess(home.index(SCRIPT), home.index(script))
+        # Home's own: the other two pages have none of it.
+        for name in ("tournaments", "elo"):
+            self.assertNotIn("fair-elo", PAGES[name], name)
+        # In a browser, from the record the one table is drawn from: each
+        # card ranks the CIVVIS AI strategies and Lv 4 Prince from the
+        # verification games alone (operator 2026-12-07), Prince the baseline
+        # at 1000; then the mods' row. No level over Prince, no person, and
+        # no self-play figure (HolyRoller's 1920 and 1837 there).
+        self.drawn("home")
+        read = self.dev.evaluate("""(() => { const block = document.querySelector('.fair-elo');
+          return {hidden: block.hidden, sub: block.querySelector('[data-fair-sub]').textContent,
+            cards: [...block.querySelectorAll('[data-fair]')].map(card => ({
+            count: card.querySelector('[data-fair-count]').textContent,
+            rows: [...card.querySelectorAll('tbody tr')].map(row => [row.className, ...[...row.cells].map(cell => cell.firstChild ? cell.firstChild.textContent : '')]),
+            titles: [...card.querySelectorAll('tbody tr')].map(row => row.title)}))}; })()""")
+        self.assertFalse(read["hidden"])
+        dash = self.DASH
+        on, off, both = read["cards"]
+        self.assertEqual(on["rows"], [["is-agent", "1", "MoonshotMaven", "1590"], ["is-agent", "2", "HolyRoller", "1570"],
+                                      ["is-level", "3", "Lv 4 Prince", "1000"], ["is-mods", "", "Mods", dash]])
+        self.assertEqual(off["rows"], [["is-agent", "1", "HolyRoller", "1710"], ["is-agent", "2", "MoonshotMaven", "1540"],
+                                       ["is-level", "3", "Lv 4 Prince", "1000"], ["is-mods", "", "Mods", dash]])
+        self.assertEqual((on["count"], off["count"]), ("100 Civ VI games", "120 Civ VI games"))
+        self.assertIn("Civilization VI, 6P Continents Online: won 20 of 60 verification games against the classic Firaxis AI; "
+                      "95% interval 1430–1750", on["titles"][0])
+        self.assertIn("Civilization VI, 6P Continents Online, Diplo off: the baseline, held at 1000, every figure here measured from "
+                      "it. Our seat won 10 of 10 verification games against five of it in the last 30 days", off["titles"][2])
+        self.assertTrue(all("Scale of Cheating 0" in title for card in read["cards"] for title in card["titles"]))
+        self.assertIn("from the verification games in Civilization VI alone: Lv 4 Prince is the baseline at 1000", read["sub"])
+        self.assertNotIn("self-play", json.dumps(read, ensure_ascii=False))
+        # The third had no game against Prince: nothing there can be
+        # measured from the baseline, so its card waits, its rows dashes.
+        self.assertEqual(both["rows"], [["is-level", "", "Lv 4 Prince", dash], ["is-mods", "", "Mods", dash]])
+        self.assertEqual(both["count"], "not yet rated")
+        self.assertIn("No game against Lv 4 Prince in 6P Continents Online, Diplo + Religion off in the last 30 days", both["titles"][0])
+        self.assertEqual(self.dev.console, [])
+
     def test_each_figure_stands_in_a_box_of_its_own(self):
         # Operator 2026-11-29: "box in the number. like the other boxes, more
         # readable". Every figure column's cell holds one box, a tile apart
         # from its neighbours and from the rows over and under it, as the
         # benchmark's win rates are; a figure's tile is filled, a cell with no
         # figure an empty outline; its margin of error inside it.
-        self.drawn("home")
+        self.drawn("elo")
         boxes = self.dev.evaluate("""[...document.querySelectorAll('.elo-table tbody tr')].map(row =>
           [...row.querySelectorAll('td[data-elo-side]')].map(cell => {
             const box = cell.querySelectorAll('.elo-box'), r = cell.getBoundingClientRect();
@@ -567,7 +754,7 @@ class Drawn(unittest.TestCase):
               margin: !!cell.querySelector('.elo-box small'), small: cell.querySelectorAll('small').length};
           }))""")
         cells = [cell for row in boxes for cell in row]
-        self.assertEqual(len(cells), 10 * 16)
+        self.assertEqual(len(cells), 10 * 17)
         for cell in cells:
             self.assertEqual(cell["count"], 1, cell)
             self.assertTrue(all(side >= 2 for side in cell["inset"]), cell)
@@ -582,7 +769,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.console, [])
 
     def test_pointing_at_a_row_lights_it_from_end_to_end(self):
-        self.drawn("home")
+        self.drawn("elo")
         at = self.dev.evaluate("""(() => { const cell = document.querySelectorAll('.elo-table tbody tr')[1].children[1];
           cell.scrollIntoView({block: 'center'});
           const r = cell.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()""")
@@ -598,28 +785,30 @@ class Drawn(unittest.TestCase):
         self.assertEqual(lit, [False, True] + [False] * 8)
         self.assertEqual(self.dev.console, [])
 
-    def test_the_other_two_pages_draw_the_same_table(self):
-        home = self.drawn("home")
-        for page in ("tournaments", "elo"):
-            drawn = self.drawn(page)
-            self.assertEqual((drawn["rows"], drawn["heads"], drawn["pressed"], drawn["tables"]),
-                             (home["rows"], home["heads"], home["pressed"], 1), page)
-            self.assertEqual(drawn["over"]["control"], drawn["under"]["control"], page)
-            self.assertEqual(self.dev.console, [], page)
+    def test_tournaments_draws_the_same_table_as_elo_rankings(self):
+        # Home ranks by the verification games alone (below); the other two
+        # draw the whole table, the same.
+        elo = self.drawn("elo")
+        drawn = self.drawn("tournaments")
+        self.assertEqual((drawn["rows"], drawn["heads"], drawn["pressed"], drawn["tables"], drawn["note"]),
+                         (elo["rows"], elo["heads"], elo["pressed"], 1, elo["note"]))
+        self.assertEqual(drawn["over"]["control"], drawn["under"]["control"])
+        self.assertIn("Dev", drawn["legend"])
+        self.assertEqual(self.dev.console, [])
 
     def test_with_no_run_ledger_the_levels_keep_their_rows_and_their_stand_ins(self):
         # A clone that never fetched the ledger rates no level and no
         # strategy from the benchmark and no person: the agents are ranked, a
         # level with a stand-in is ranked by it where it has one, and every
         # level keeps its row and its place on the scale.
-        drawn = self.drawn("home", "bare")
+        drawn = self.drawn("elo", "bare")
         self.assertFalse(drawn["hidden"])
         dash = self.DASH
         self.assertEqual([row[:3] for row in drawn["rows"]], [
             ["1", "HolyRoller", "0"], ["2", "JackOfAllTrades", "0"], ["3", "Lv 4 Prince", "0"], ["4", "Lv 8 Deity", "4"],
             ["", "Lv 7 Immortal", "3"], ["", "Lv 6 Emperor", "2"], ["", "Lv 5 King", "1"], ["", "Mods", dash]])
         self.assertTrue(all(row[3:7] == [dash] * 4 for row in drawn["rows"]))
-        self.assertEqual(drawn["rows"][3][7:], [dash] * 8 + ["1940", "1955", dash, dash])
+        self.assertEqual(drawn["rows"][3][7:], [dash] * 9 + ["1940", "1955", dash, dash])
         self.assertNotIn("A CIVVIS AI in Civilization VI", drawn["note"])
         self.assertEqual(self.dev.console, [])
 
@@ -628,9 +817,11 @@ class Drawn(unittest.TestCase):
         # card, the page itself does not, and the player's name stays at the
         # card's edge, opaque, with a line down its side while anything is
         # under it.
-        self.drawn("home", width=390)
+        self.drawn("elo", width=390)
         moved = self.dev.evaluate("""new Promise(done => {
           const table = document.querySelector('.elo-table'), pane = table.querySelector('.elo-scroll');
+          // Under the page's head, a phone's height and more.
+          table.querySelector('tbody tr').scrollIntoView({block: 'center'});
           const name = () => table.querySelector('tbody tr').children[1], last = () => table.querySelector('tbody tr').lastElementChild;
           const left = node => Math.round(node.getBoundingClientRect().left), right = node => Math.round(node.getBoundingClientRect().right);
           const edge = () => getComputedStyle(name(), '::after').opacity;
