@@ -6086,6 +6086,13 @@ pub const GENES: &[Gene] = &[
     // eliminations bought a Trader there. One defender's Gold stays. Opt-in;
     // see `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     Gene { tag: "defender-gold-outlasts-the-full-garrison", field: "defender_gold_outlasts_the_full_garrison", kind: Kind::OptIn, enable: AdvancedAi::enable_defender_gold_outlasts_the_full_garrison, disable: AdvancedAi::disable_defender_gold_outlasts_the_full_garrison },
+    // T11 civvis-t11-20261208T045702Z (Lv 8 duel): the duel hand-over took
+    // Conquest at t88 on 501 against 400 (1.25x), staged 441 of 443 on Coba's
+    // ring, and handed the plan back to Expansion at t93 on 525 against 445
+    // (1.18x); friendship offered at t99. The handed lane now holds while the
+    // lead stays at 1.10x or more. Carries the hand-over itself. Opt-in; see
+    // `advanced/duel_lead_holds_the_handed_lane.rs`.
+    Gene { tag: "duel-lead-holds-the-handed-lane", field: "duel_lead_holds_the_handed_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_holds_the_handed_lane, disable: AdvancedAi::disable_duel_lead_holds_the_handed_lane },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

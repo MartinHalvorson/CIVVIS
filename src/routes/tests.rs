@@ -30,6 +30,7 @@ fn params() -> Params {
         difficulty: crate::game::default_difficulty(),
         speed: crate::game::default_speed(),
         teams: Vec::new(),
+        cheat_levels: Vec::new(),
         leader_pool: LeaderPool::Civ6,
         civs: Vec::new(),
         supervised: false,

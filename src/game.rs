@@ -7494,6 +7494,22 @@ pub struct GameOptions {
     /// browser, `odds.rs` prices it as a human, below Prince it is PAID).
     /// Empty in every save written before this field existed.
     pub handicap_exempt: BTreeSet<usize>,
+    /// ⭐ A SEAT'S OWN PLACE ON THE SCALE OF CHEATING (operator, 2026-12-08:
+    /// "make sure we can model firaxis ai cheating in civvis. we should be
+    /// able to add this capability to any of the ais"). A major seat named
+    /// here plays with exactly the bonuses Civilization VI hands its own AI
+    /// that many steps over Prince, whatever the game's rung hands the other
+    /// seats and whoever plays the seat (an agent of ours, the stock stand-in,
+    /// a person's chair): 0 is nothing, 4 is Deity's, 5 and 6 are the Lv 9
+    /// and Lv 10 steps past it (`Rules::cheat_rung`). It is the whole of the
+    /// seat's handicap: the yields, Combat Strength, experience, bonus start
+    /// units and era boosts all read it, and `handicap_exempt`, `human_seats`
+    /// and `ai_yield_rung` no longer speak for that seat. A seat absent from
+    /// the map plays the game's rung as before, so an empty map (the default,
+    /// and every save written before this field) changes nothing. Must be set
+    /// here rather than on the built world, like `handicap_exempt`: the bonus
+    /// start units are placed during setup. See `Game::ai_handicap_spec`.
+    pub seat_cheat_levels: BTreeMap<usize, usize>,
     /// ⭐ The rung whose YIELD bonus (`ai_yield_pct`) every handicapped AI
     /// seat plays, in place of `difficulty`'s own. `None` — the default — is
     /// the game's rung. Only the percentage moves: the bonus start units, the
@@ -7580,6 +7596,64 @@ pub struct GameOptions {
 }
 
 impl GameOptions {
+    /// ⭐ `--cheat-levels`, the one spelling every surface reads a table's
+    /// cheat levels in (`GameOptions::seat_cheat_levels`). One number deals
+    /// that level to every major seat no person holds (`human_seats`): `5` is
+    /// a table of Lv 9 AIs. A comma list deals seat by seat, one entry per
+    /// major seat in seat order, and `-` (or an empty entry) leaves a seat on
+    /// the game's rung: `0,5,-,6` plays seat 0 with nothing, seat 1 as a Lv 9
+    /// AI, seat 2 on the game's rung and seat 3 as a Lv 10 AI. Empty text is
+    /// no cheat levels. `top` is the top of the scale
+    /// (`Rules::top_cheat_level`).
+    pub fn seat_cheat_levels_from_text(
+        text: &str,
+        players: usize,
+        human_seats: &BTreeSet<usize>,
+        top: usize,
+    ) -> Result<BTreeMap<usize, usize>, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let level = |entry: &str| -> Result<Option<usize>, String> {
+            let entry = entry.trim();
+            if entry.is_empty() || entry == "-" {
+                return Ok(None);
+            }
+            match entry.parse::<usize>() {
+                Ok(level) if level <= top => Ok(Some(level)),
+                _ => Err(format!(
+                    "cheat level {entry:?} is not on the scale of cheating: use 0 (Prince, \
+                     nothing) to {top}, or - for the game's own rung"
+                )),
+            }
+        };
+        let entries: Vec<&str> = text.split(',').collect();
+        if let [one] = entries.as_slice() {
+            let Some(level) = level(one)? else {
+                return Ok(BTreeMap::new());
+            };
+            return Ok((0..players)
+                .filter(|seat| !human_seats.contains(seat))
+                .map(|seat| (seat, level))
+                .collect());
+        }
+        if entries.len() != players {
+            return Err(format!(
+                "cheat levels need one level for every AI seat or exactly {players} entries \
+                 (one per major seat, - for the game's own rung), got {}",
+                entries.len()
+            ));
+        }
+        let mut levels = BTreeMap::new();
+        for (seat, entry) in entries.into_iter().enumerate() {
+            if let Some(level) = level(entry)? {
+                levels.insert(seat, level);
+            }
+        }
+        Ok(levels)
+    }
+
     pub fn new(
         players: usize,
         width: i32,
@@ -7607,6 +7681,7 @@ impl GameOptions {
             speed: default_speed(),
             human_seats: BTreeSet::new(),
             handicap_exempt: BTreeSet::new(),
+            seat_cheat_levels: BTreeMap::new(),
             ai_yield_rung: None,
             ai_space_project_cost_pct: None,
             ai_late_science_pct: None,
@@ -8787,6 +8862,11 @@ pub struct Game {
     /// are placed during setup.
     #[serde(default)]
     pub handicap_exempt: BTreeSet<usize>,
+    /// Major seats dealt their own place on the scale of cheating, 0 to 6.
+    /// See `GameOptions::seat_cheat_levels`. Empty in every save written
+    /// before this field existed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub seat_cheat_levels: BTreeMap<usize, usize>,
     /// The rung whose yield bonus the AI seats play, when it is not the
     /// game's own. See `GameOptions::ai_yield_rung`. `None` in every save
     /// written before this field existed.
@@ -9176,6 +9256,8 @@ struct GameSer {
     human_seats: BTreeSet<usize>,
     #[serde(default)]
     handicap_exempt: BTreeSet<usize>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    seat_cheat_levels: BTreeMap<usize, usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_yield_rung: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9469,6 +9551,7 @@ impl From<GameSer> for Game {
             speed,
             human_seats: s.human_seats,
             handicap_exempt: s.handicap_exempt,
+            seat_cheat_levels: s.seat_cheat_levels,
             ai_yield_rung: s.ai_yield_rung,
             ai_space_project_cost_pct: s.ai_space_project_cost_pct,
             ai_late_science_pct: s.ai_late_science_pct,
@@ -9772,6 +9855,7 @@ impl From<Game> for GameSer {
             speed: g.game_speed.id().to_string(),
             human_seats: g.human_seats,
             handicap_exempt: g.handicap_exempt,
+            seat_cheat_levels: g.seat_cheat_levels,
             ai_yield_rung: g.ai_yield_rung,
             ai_space_project_cost_pct: g.ai_space_project_cost_pct,
             ai_late_science_pct: g.ai_late_science_pct,
@@ -10144,6 +10228,7 @@ impl Game {
             speed,
             human_seats,
             handicap_exempt,
+            seat_cheat_levels,
             ai_yield_rung,
             ai_space_project_cost_pct,
             ai_late_science_pct,
@@ -10201,6 +10286,15 @@ impl Game {
             rules.speeds.contains_key(&speed),
             "unknown game speed {speed}"
         );
+        // A level past the top of the scale plays the top, and a seat that is
+        // no major of this game is dropped, rather than either being fatal:
+        // the map arrives from command lines and lobby requests alike.
+        let top_cheat_level = rules.top_cheat_level();
+        let seat_cheat_levels: BTreeMap<usize, usize> = seat_cheat_levels
+            .into_iter()
+            .filter(|(seat, _)| *seat < num_players)
+            .map(|(seat, level)| (seat, level.min(top_cheat_level)))
+            .collect();
         let mut known_civs = rules.civs.keys().cloned().collect::<BTreeSet<_>>();
         known_civs.extend(
             leader_roster::all()
@@ -10300,6 +10394,7 @@ impl Game {
             speed,
             human_seats,
             handicap_exempt,
+            seat_cheat_levels,
             ai_yield_rung,
             ai_space_project_cost_pct,
             ai_late_science_pct,
@@ -10539,13 +10634,15 @@ impl Game {
             g.spawn_unit("warrior", i, *pos);
             // Above Prince the AI seats open with extra units, exactly as the
             // shipped `Eras.xml` bonus start table describes. An exempt seat
-            // opens like a human one: Settler and Warrior only.
-            if !g.is_human_seat(i) && !g.is_handicap_exempt(i) {
-                let bonus = g.difficulty_spec().ai_bonus_units.clone();
-                for (kind, count) in bonus {
-                    for _ in 0..count {
-                        g.spawn_unit(&kind, i, *pos);
-                    }
+            // opens like a human one: Settler and Warrior only. A seat dealt
+            // its own cheat level opens with that level's units instead.
+            let bonus = g
+                .ai_handicap_spec(i)
+                .map(|spec| spec.ai_bonus_units.clone())
+                .unwrap_or_default();
+            for (kind, count) in bonus {
+                for _ in 0..count {
+                    g.spawn_unit(&kind, i, *pos);
                 }
             }
             g.reveal(i, *pos, 3);
@@ -11005,6 +11102,34 @@ impl Game {
         self.human_seats.contains(&pid)
     }
 
+    /// The place on the scale of cheating this major seat was dealt for
+    /// itself (`Game::seat_cheat_levels`), 0 to 6. `None` for a seat that
+    /// plays the game's rung, and for a city-state or the barbarians, which
+    /// are on neither side of the difficulty bargain.
+    pub fn seat_cheat_level(&self, pid: usize) -> Option<usize> {
+        let level = *self.seat_cheat_levels.get(&pid)?;
+        self.players
+            .get(pid)
+            .is_some_and(|player| !player.is_minor && !player.is_barbarian)
+            .then_some(level)
+    }
+
+    /// ⭐ THE RUNG WHOSE AI BONUSES THIS SEAT PLAYS WITH, or `None` for a seat
+    /// on no AI side of the bargain. One answer for every discrete grant the
+    /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
+    /// experience. A seat dealt its own cheat level reads that level's rung
+    /// (`Rules::cheat_rung`; level 0 is `None`), whoever plays it. Any other
+    /// major reads the game's rung (Prince's, which hands out nothing, at a
+    /// Prince table) unless a person holds it or it is exempt.
+    /// The yield percentage is `handicap_yield_pct`'s to say, because an
+    /// undealt seat's may sit on another rung (`ai_yield_rung`).
+    pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
+        if let Some(level) = self.seat_cheat_level(pid) {
+            return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
+        }
+        (self.takes_handicap(pid) && !self.is_human_seat(pid)).then(|| self.difficulty_spec())
+    }
+
     /// Whether this seat was declared to play the rung without its handicap
     /// (`Game::handicap_exempt`). Read by every handicap the rung applies to
     /// a major, so one set covers yields, strength, XP, start units, era
@@ -11211,6 +11336,14 @@ impl Game {
     /// handicapped — the shipped scaling covers the four spendable yields and
     /// Faith, and growth stays on the honest curve.
     pub fn handicap_yield_pct(&self, pid: usize) -> Yields {
+        // A seat dealt its own cheat level converts that level's percentage,
+        // whole: the calibration knobs below are the undealt rival field's.
+        if self.seat_cheat_level(pid).is_some() {
+            return self
+                .ai_handicap_spec(pid)
+                .map(|spec| spec.ai_yield_pct)
+                .unwrap_or_default();
+        }
         if !self.takes_handicap(pid) || self.is_human_seat(pid) {
             return Yields::default();
         }
@@ -14588,13 +14721,13 @@ impl Game {
             self.note(pid, "General", format!("entered the {era_name} era"), None);
         }
         // Above Prince every AI civilization enters the new era holding a
-        // handful of free Eurekas and Inspirations.
-        let era_boosts = self.difficulty_spec().ai_era_boosts;
-        if era_boosts > 0 {
-            for pid in majors.clone() {
-                if self.is_human_seat(pid) || self.is_handicap_exempt(pid) {
-                    continue;
-                }
+        // handful of free Eurekas and Inspirations: its own rung's count, the
+        // game's unless the seat was dealt a cheat level of its own.
+        for pid in majors.clone() {
+            let era_boosts = self
+                .ai_handicap_spec(pid)
+                .map_or(0, |spec| spec.ai_era_boosts);
+            if era_boosts > 0 {
                 self.grant_random_boosts(pid, era_boosts, true);
                 self.grant_random_boosts(pid, era_boosts, false);
             }
@@ -15291,3 +15424,6 @@ mod mongolia_combat_tests;
 
 #[cfg(test)]
 mod ranged_handicap_tests;
+
+#[cfg(test)]
+mod seat_cheat_level_tests;
