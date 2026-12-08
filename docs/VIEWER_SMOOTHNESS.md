@@ -648,6 +648,56 @@ and the victory tracker and the column bars each force a layout a turn.
 (`~/tools/civvis-web-perf` on the laptop), are the comparison and the
 counts.
 
+## The engine's biggest function (2026-12-07)
+
+The engine reaches the page as one WebAssembly module (15 MB, 3.3 MB under
+brotli). A browser runs each function first in its baseline compiler and
+compiles a function again with its optimising compiler once it is hot,
+whole, on a background thread. On the 4 GB laptop (Node's V8, the engine's
+default world, 2026-12-06) the optimising compiles of the first 142 s of
+play took 54 s of a core. One function took 13 s of them and held 213 MB
+of compiler memory: the advanced AI's turn (`take_turn_inner`, 331 KB of
+WebAssembly). The next were the AI's units (112 KB, 61 MB) and the
+observer (137 KB, 61 MB). Until a function is compiled the AI runs it in
+the baseline compiler's code.
+
+They were that big because LLVM inlines a private function with one caller
+whatever its size (a fixed bonus of 15,000 against an instruction cost of
+5), and under LTO nearly every function of the crate is private: every
+phase of the AI's turn became part of one function. The bonus is a
+constant; every other term of the inline cost is an option.
+`beta/publish.sh` now multiplies each of those terms by
+`CIVVIS_WASM_INLINE_SCALE` (12) for the engine's wasm build only, so the
+ordinary decisions are unchanged and the bonus covers a twelfth of the
+code. The native binary is built as before.
+
+Measured on one GitHub runner, the arms built from one revision and run in
+turn (four interleaved rounds, play to turn 120 of the bench world in
+Node, pull request #6790):
+
+| inline cost scale | 1 (LLVM's own) | 6 | 12 |
+|---|---|---|---|
+| module, brotli -q 11 | 3,286,594 B | 3,268,398 B | 3,208,543 B |
+| largest function | 330.8 KB | 100.1 KB | 97.8 KB |
+| functions over 64 KB | 11 | 1 | 1 |
+| largest optimising compile | 148 MB | 28 MB | 28 MB |
+| all optimising compiles | 5,632 ms | 3,272 ms | 2,911 ms |
+| peak memory of the process | 448 MB | 370 MB | 347 MB |
+| first 12 turns | 1,088-1,214 ms | 857-898 ms | 842-862 ms |
+| to turn 120, median of 4 | 15,168 ms | 15,479 ms (+2.0%) | 15,186 ms (+0.1%) |
+| world hash at turn 120 | 8b69b8922baf83af | the same | the same |
+
+With every function optimised before play (eager tier-up) the three were
+within 2.4% of each other: the engine is not slower for being in pieces.
+What changes is what a slow computer does in the first minutes: less than
+half the optimising work, no compile that holds 150 MB, a quarter off the
+first turns, a hundred MB less at the peak, and 78 KB less to download.
+
+`tools/wasm_function_sizes.py` lists a module's largest function bodies
+(named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
+prints the five largest of each build and warns when one is over 160 KB
+(`CIVVIS_WASM_FUNCTION_MAX_KB`).
+
 ## The page waited for the graphics process to answer (2026-12-08)
 
 Same 4 GB Windows on ARM laptop, Edge, www.civvis.ai through the caching
