@@ -118,9 +118,10 @@ fi
 # The engine's big routines came out as single functions of 50 to 330 KB of
 # WebAssembly: the advanced AI's turn (`take_turn_inner`, 275 phases), the
 # observer, map generation. A browser compiles each one whole when it gets
-# hot. On a 4 GB laptop the largest took 1.5 to 3 minutes of a background
-# core and held 180 to 250 MB of compiler memory all that time, while the AI
-# ran unoptimised (measured 2026-12-06, docs/VIEWER_SMOOTHNESS.md).
+# hot. On a 4 GB laptop the largest took 13 s of a background core and held
+# 213 MB of compiler memory, while the AI ran unoptimised (measured
+# 2026-12-06 in Node's V8, docs/VIEWER_SMOOTHNESS.md, "The engine's biggest
+# function").
 #
 # The bonus is a constant, not an option. Every other term of LLVM's inline
 # cost is an option, so each is multiplied by the same factor here: the
@@ -129,7 +130,14 @@ fi
 # called once stays a function of its own. `CIVVIS_WASM_INLINE_SCALE=1` is
 # LLVM's own inliner. Only the engine's own crate and only this wasm build;
 # the native binary is built as before.
-inline_scale="${CIVVIS_WASM_INLINE_SCALE:-1}"
+#
+# 12, measured on one runner against 1 (2026-12-07, pull request #6790, play
+# to turn 120 in Node): the largest function 331 -> 98 KB, the largest
+# optimising compile 148 -> 28 MB, all optimising compiles 5.6 -> 2.9 s, peak
+# memory 448 -> 347 MB, the first dozen turns about a quarter faster, the
+# module 2% smaller under brotli, the same speed to turn 120 (+0.1%) and the
+# same world hash.
+inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"
 inline_args=()
 if [ "$inline_scale" != 1 ]; then
   [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
@@ -190,6 +198,17 @@ else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
   cp "$raw_wasm" "$out/civvis.wasm"
 fi
+
+# The engine's largest functions, named when the function map was kept. A
+# browser optimises each hot one whole (see the inline cost scale above), so
+# one that outgrows the limit is a warning on the build that made it.
+echo "==> the engine's largest functions"
+size_args=(--top 5 --max-kb "${CIVVIS_WASM_FUNCTION_MAX_KB:-160}")
+if [ -n "$symbols_out" ] && [ -f "$symbols_out/functions.map" ]; then
+  size_args+=(--map "$symbols_out/functions.map")
+fi
+python3 "$repo_root/tools/wasm_function_sizes.py" "$out/civvis.wasm" "${size_args[@]}" \
+  || echo "::warning::the engine has a function over ${CIVVIS_WASM_FUNCTION_MAX_KB:-160} KB: a slow computer's browser holds hundreds of MB to optimise it (docs/VIEWER_SMOOTHNESS.md, \"The engine's biggest function\")"
 
 echo "==> assembling the pages"
 # The viewer's two scripts of its own are the lane's like the rest of it: the

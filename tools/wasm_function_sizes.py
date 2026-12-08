@@ -103,8 +103,38 @@ def read_map(path: Path) -> dict[int, str]:
 _LEGACY = re.compile(r"^_ZN((?:\d+[^\d].*?)+)E$")
 
 
+_V0_DISAMBIGUATOR = re.compile(r"([CMXY])s[0-9a-zA-Z]*_")
+_V0_BACKREF = re.compile(r"B[0-9a-zA-Z]*_")
+_V0_IDENT = re.compile(r"(\d+)_?")
+
+
+def _readable_v0(name: str) -> str:
+    """The identifiers of a v0-mangled symbol (`_RNv...`) in order, joined by `::`.
+
+    Not a full demangler: disambiguators and back-references are dropped and
+    generic arguments read as further path segments. Enough to name a function.
+    """
+    text = _V0_BACKREF.sub("", _V0_DISAMBIGUATOR.sub(r"\1", name[2:]))
+    parts, at = [], 0
+    while at < len(text):
+        found = _V0_IDENT.match(text, at)
+        if not found or (at and text[at - 1].isdigit()):
+            at += 1
+            continue
+        length, start = int(found.group(1)), found.end()
+        ident = text[start:start + length]
+        if length and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", ident):
+            parts.append(ident)
+            at = start + length
+        else:
+            at = found.end()
+    return "::".join(parts) or name
+
+
 def readable(name: str) -> str:
-    """A Rust legacy-mangled symbol as its path, without the hash: `civvis::ai::x`."""
+    """A mangled Rust symbol as its path, without the hash: `civvis::ai::x`."""
+    if name.startswith("_R"):
+        return _readable_v0(name)
     found = _LEGACY.match(name)
     if not found:
         return name
