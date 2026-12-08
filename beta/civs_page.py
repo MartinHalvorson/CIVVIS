@@ -315,6 +315,15 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     - `mahabodhi_offered` and `mahabodhi_built`, the turn the Mahabodhi
       Temple (two Apostles) was first ours to build and first ours, 0 when
       the game's readings never saw it, as the Statue's.
+    - `spaceport`, the turn our first Spaceport stood, the earliest of the
+      game's runs (`civ6_ladder.launch_marks`), 0 when its readings never
+      saw one; `launches`, the stages of the space race done by the game's
+      end (Earth Satellite, Moon, Mars, Exoplanet: 0 to 4), the most any
+      run saw; and `space_lost`, the turn a rival won the game with a
+      Science victory, 0 when none did (the `outcome` of the last run that
+      ended in a victory: its `victory_type` and `won`). The Science seat
+      loses most often that way, so its turn is the clock our Spaceport
+      races.
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -329,7 +338,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     read = research_page.summaries(source, tags, lambda summary: (
         summary.get("economy_marks"), summary.get("victory_target"),
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
-        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm")))
+        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
+        summary.get("launch_marks"), summary.get("outcome")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -340,10 +350,21 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         mahabodhi: dict[str, int] | None = None
         short = -1
         religious = -1
+        spaceport, launches, space_lost = -1, -1, 0
         following: dict[str, int] = {}
         screen, arm = "", -1
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt = read.get(tag, (None,) * 7)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended = read.get(tag, (None,) * 9)
+            if isinstance(ended, dict) and ended.get("kind") == "victory":
+                lost = ended.get("victory_type") == "VICTORY_TECHNOLOGY" and ended.get("won") is False
+                space_lost = _count(ended.get("turn")) if lost and _count(ended.get("turn")) > 0 else 0
+            if isinstance(launch, dict):
+                built = launch.get("spaceport_turn")
+                if _count(built) > 0:
+                    spaceport = _count(built) if spaceport <= 0 else min(spaceport, _count(built))
+                elif spaceport < 0:
+                    spaceport = 0
+                launches = max(launches, _count(launch.get("launches_completed")))
             if not screen and isinstance(gene, str) and gene and dealt in ("on", "off"):
                 screen, arm = gene, int(dealt == "on")
             if isinstance(economy, dict):
@@ -390,6 +411,9 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "follow100": following.get("100", -1),
             "follow150": following.get("150", -1),
             "rel_progress": religious,
+            "spaceport": spaceport,
+            "launches": launches,
+            "space_lost": space_lost,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
@@ -1071,6 +1095,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("faith50", -1), ("faith100", -1), ("science_ours100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
+            ("spaceport", -1), ("launches", -1), ("space_lost", -1),
             ("screen", 0), ("arm", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 

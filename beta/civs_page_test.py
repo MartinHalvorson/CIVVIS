@@ -312,7 +312,7 @@ class TheRecord(unittest.TestCase):
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
-                                         "screen", "arm"])
+                                         "spaceport", "launches", "space_lost", "screen", "arm"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -322,7 +322,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 14
+        unread = [-1] * 17
         self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, *unread, 1, 1],
                                        [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, *unread, 0, -1],
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, *unread, 0, -1]])
@@ -378,7 +378,9 @@ class TheRecord(unittest.TestCase):
                              "clock_margin": {"lanes": {"diplomatic": {"points_short": 5.0},
                                                         "religious": {"progress": 0.333}}},
                              "religion_marks": {"at": {"100": {"cities_following": 9, "converted": 0}}},
-                             "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off"}),
+                             "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
+                             # The first run read the race and saw no Spaceport yet.
+                             "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -386,8 +388,12 @@ class TheRecord(unittest.TestCase):
                     "diplo_wonder_marks": {"statue_of_liberty": {"offered": 150, "started": 140, "built": 166}},
                     "clock_margin": {"lanes": {"diplomatic": {"points_short": 2.0}, "religious": {"progress": 0.614}}},
                     "religion_marks": {"at": {"100": {"cities_following": 3}, "150": {"cities_following": 14}}},
-                    # A continuation inherits its game's arm.
-                    "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off"}),
+                    # A continuation inherits its game's arm. Its Spaceport stood
+                    # on turn 171 and two stages were done before a rival won
+                    # with a Science victory on turn 196.
+                    "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
+                    "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190},
+                    "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science.
                 second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0)}, "victory_target": "space"}),
@@ -400,6 +406,7 @@ class TheRecord(unittest.TestCase):
                                       "faith50": 20, "faith100": 131, "science_ours100": 51,
                                       "follow100": 9, "follow150": 14, "rel_progress": 61,
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
+                                      "spaceport": 171, "launches": 2, "space_lost": 196,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
@@ -409,6 +416,7 @@ class TheRecord(unittest.TestCase):
                                        "faith50": -1, "faith100": -1, "science_ours100": 5,
                                        "follow100": -1, "follow150": -1, "rel_progress": -1,
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
+                                       "spaceport": -1, "launches": -1, "space_lost": 0,
                                        "screen": "", "arm": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
