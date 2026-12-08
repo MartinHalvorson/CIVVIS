@@ -246,14 +246,39 @@ local function turnStarted(pid)
 	place(pid, player, opening);
 end
 
-if not GameConfiguration.IsHotseat() then return; end
+-- ★★ NOTHING HERE AT THE TOP LEVEL MAY RAISE. A gameplay script that raises
+-- while it loads stops there without a word on this build (no Lua.log), and
+-- nothing after it runs: no hook, no report, no bonus. Live 2026-12-08
+-- (hotseat-20261208T111728Z, the CIVVIS window's quick game, the first time
+-- this script ran in a real game): every row at Deity, the script registered
+-- and its SQL loaded (Modding.log), and in eight turns not one report and not
+-- one extra unit for any CIVVIS row. This line was
+-- `if not GameConfiguration.IsHotseat() then return; end`, a call none of the
+-- game's own gameplay scripts makes (only its UI/ scripts do). The installer
+-- adds this script to Hot Seat games only (install.py `handicap`), so the
+-- check is a probe now, and the script says once that it loaded: a seat that
+-- then stays silent is the hook's fault, not the load's.
+local hotseat = nil;
+pcall(function()
+	if GameConfiguration ~= nil and GameConfiguration.IsHotseat ~= nil then
+		hotseat = GameConfiguration.IsHotseat();
+	end
+end);
+if hotseat == false then return; end
 -- GameEvents belongs to the gameplay context, unlike the UI's Events.
 -- Report an unavailable hook rather than letting the script die at load.
 if GameEvents == nil or GameEvents.PlayerTurnStarted == nil then
 	report(-1, "refused", { { "why", "no gameplay turn hook" } });
 	return;
 end
-GameEvents.PlayerTurnStarted.Add(function(pid)
-	local ok, problem = pcall(turnStarted, pid);
-	if not ok then report(pid, "failed", { { "why", tostring(problem) } }); end
+local hooked, problem = pcall(function()
+	GameEvents.PlayerTurnStarted.Add(function(pid)
+		local ok, why = pcall(turnStarted, pid);
+		if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
+	end);
 end);
+if not hooked then
+	report(-1, "refused", { { "why", "the gameplay turn hook refused: " .. tostring(problem) } });
+	return;
+end
+report(-1, "loaded", {});

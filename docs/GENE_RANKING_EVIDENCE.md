@@ -203,6 +203,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-capital-keeps-the-guard` | off (unmeasured) | Opt-in gene `duel-capital-keeps-the-guard`; see `advanced/objective_board/duel_capital_keeps_the_guard.rs`. | 1 \| 1 |
 | `duel-capital-ring-holds-the-one-blow` | off (unmeasured) | Opt-in gene `duel-capital-ring-holds-the-one-blow`; see `advanced/duel_capital_ring_holds_the_one_blow.rs`. | 1 \| 1 |
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
+| `duel-lead-holds-the-handed-lane` | off (unmeasured) | Opt-in gene `duel-lead-holds-the-handed-lane`; see `advanced/duel_lead_holds_the_handed_lane.rs`. | 1 \| 1 |
 | `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `duel-peace-takes-the-bargain-wonders` | off (unmeasured) | Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`. | 1 \| 1 |
 | `faith-bank-raises-the-chapel` | off (unmeasured) | Opt-in gene `faith-bank-raises-the-chapel`; see `advanced/faith_bank_raises_the_chapel.rs`. | 1 \| 1 |
