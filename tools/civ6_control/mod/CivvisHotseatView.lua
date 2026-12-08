@@ -289,7 +289,11 @@ if NAME == "UnitFlagManager" then
 	CivvisView.reload = function(seat)
 		eachUnit(function(owner, unit)
 			if unit:IsDead() or unit:IsDelayedDeath() then return; end
-			CreateUnitFlag(owner, unit:GetID(), unit:GetX(), unit:GetY());
+			-- The shipped script's own globals, probed: a replacement that
+			-- dropped one leaves that step out, not the rebuild.
+			if type(CreateUnitFlag) == "function" then
+				CreateUnitFlag(owner, unit:GetID(), unit:GetX(), unit:GetY());
+			end
 			if owner == seat or seesUnit(seat, unit) then
 				OnUnitVisibilityChanged(owner, unit:GetID(), VISIBLE);
 			end
@@ -297,7 +301,7 @@ if NAME == "UnitFlagManager" then
 	end;
 elseif NAME == "CityBannerManager" then
 	CivvisView.reload = function(seat)
-		pcall(Reload);
+		if type(Reload) == "function" then pcall(Reload); end
 		-- (Reload shows the cities in sight; those only revealed are told here.)
 		for _, player in ipairs(realGame.GetPlayers()) do
 			local owner = player:GetID();
@@ -310,7 +314,9 @@ elseif NAME == "CityBannerManager" then
 			pcall(function()
 				for _, district in player:GetDistricts():Members() do
 					local state = stateAt(seat, district:GetX(), district:GetY());
-					if state == REVEALED then OnDistrictVisibilityChanged(owner, district:GetID(), REVEALED); end
+					if state == REVEALED and type(OnDistrictVisibilityChanged) == "function" then
+						OnDistrictVisibilityChanged(owner, district:GetID(), REVEALED);
+					end
 				end
 			end);
 		end
