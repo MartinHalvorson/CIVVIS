@@ -172,7 +172,16 @@ this build that leaves no trace. The installer adds the script to Hot Seat
 games only, so the check is now a probe that cannot raise, the turn hook's
 registration is guarded too, and `hotseat_handicap_test.lua` loads the script
 with no `IsHotseat` (the old line fails there exactly so: "attempt to call
-field 'IsHotseat' (a nil value)"). Not yet seen live after the change.
+field 'IsHotseat' (a nil value)").
+
+**Seen live after the change (2026-12-08, `hotseat-20261208T132457Z`, the
+same check from a checkout of `fc1a208c`, #6841).** The harness said "the AI
+bonus script is running in the game" before turn 1, then for each of the five
+CIVVIS rows "AI bonuses on (9 effects), Deity: +32% Science, Culture and
+Faith, +80% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra
+Warriors, 2 Builders and 2 Settlers in its first city" and "4 extra Warriors
+placed". Each CIVVIS row had 6 units at the end of turn 1 (the stand-in 2) and
+6 to 8 at turn 8 (the stand-in 3); no ⚠ line about the bonuses.
 
 The gameplay script's `print` reaches no file on this build and it may have
 no `Automation`, so `CivvisHotseatHandicap.lua` leaves each entry in
