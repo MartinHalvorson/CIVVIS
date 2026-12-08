@@ -1124,6 +1124,9 @@ impl AdvancedAi {
         /// Opt-in gene `walls-down-stack-keeps-the-melee`; see
         /// `advanced/walls_down_stack_keeps_the_melee.rs`.
         walls_down_stack_keeps_the_melee => enable_walls_down_stack_keeps_the_melee, disable_walls_down_stack_keeps_the_melee;
+        /// Opt-in gene `war-upgrade-outranks-the-far-rocket`; see
+        /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
+        war_upgrade_outranks_the_far_rocket => enable_war_upgrade_outranks_the_far_rocket, disable_war_upgrade_outranks_the_far_rocket;
     }
 
     toggles! {
