@@ -697,3 +697,63 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
+
+## The page waited for the graphics process to answer (2026-12-08)
+
+Same 4 GB Windows on ARM laptop, Edge, www.civvis.ai through the caching
+relay (`/test/`), boot traced with the `gpu` category. The graphics
+process does all its work on one thread: this page's WebGL, and the
+painting of the page and its canvases (`RasterDecoderImpl::DoEndRasterCHROMIUM`,
+150 ms to 1.2 s a task while the world first comes up). A WebGL call that
+returns an answer (getError, a link or compile status, readPixels into an
+array, a uniform's location before the link is known) sends a command and
+waits for that thread to reach it, behind everything queued before it
+(`CommandBufferProxyImpl::WaitForGetOffset` in the trace).
+
+The whole-globe painter asked five kinds of question while the world came
+up: getError once per new bake (to catch a refused texture), readPixels on
+its first frame (to catch a driver that draws nothing), the compile status
+of each of its four shaders and the link status of each of its two
+programs one after another, and the same for the narrow surface's program
+at context creation. In one boot trace of the page as published, the
+page's own questions held its thread 2,537 ms: getError 1,020 ms after the
+first bake and 699 ms after a later one, readPixels 271 ms, link statuses
+449 ms, compile statuses 98 ms.
+
+**The change** (`app.js`, "planetGpuWhenDone"):
+
+- The first frame is read back into a pixel buffer and read from it once a
+  fence has signalled. Asking a fence does not wait, and neither does the
+  read after it.
+- The whole-globe painter asks no getError. A refused texture shows as a
+  black disc, like a driver that draws nothing, so the read-back is done
+  again on the first frame with a bake or mark sheet larger than any
+  before. Out of memory, Chromium loses the context, which the page
+  already handles. A getError asked from a timer once a fence after the
+  bake had signalled still held the page 1,216 ms: it waits for whatever
+  the graphics thread is doing, not only for this page's work.
+- Both programs are compiled and linked before either is asked about, and
+  a shader's own status only to say why a link failed. The surface's
+  program is asked about on the surface's first frame, and its getError
+  waits for a fence on WebGL 2. `KHR_parallel_shader_compile` is enabled.
+- The GPU canvas is made at the map's size, so its context's first drawing
+  buffer is the one it draws into.
+
+| one boot each, same relay | published | changed |
+|---|---|---|
+| getError asked by the page | 2, 1,719 ms | 0 |
+| readPixels | 1, 271 ms | 0 |
+| shader compile statuses | 6, 98 ms | 0 |
+| program link statuses | 3, 449 ms | 2, 192 ms |
+| drawing buffers made (two framebuffer checks each) | 5 | 3 |
+
+Counted from the traces (`trace_stream.py ... grep "=Renderer" CrRendererMain`).
+The laptop was paging throughout, so the boot times of those runs follow it;
+the claim is the count.
+
+**What is left.** Every drawing buffer the browser makes for the GPU canvas
+asks getError itself (`DrawingBuffer`), so each resize of that canvas waits
+for the graphics thread: 331 to 947 ms on the resize that follows the HUD's
+first change of the map area, in a turn's render after the first. In 30 s of
+play (turns 5 to 46) there was none. Making the map area settle before the
+globe is first drawn would take those away.

@@ -450,7 +450,8 @@ local function hud(cfg, opts)
 		GetParticipatingPlayerIDs = function() return { 0, 1, 2 } end,
 		GetGameSpeedType = function() return "speed#" end, GetRuleSet = function() return "RULESET_EXPANSION_2" end,
 	}
-	env.MapConfiguration = { GetScript = function() return "Pangaea.lua" end, GetMapSize = function() return "size#" end }
+	env.MapConfiguration = { GetScript = function() return "Pangaea.lua" end, GetMapSize = function() return "size#" end,
+		GetValue = function(key) return key == "start" and "2" or nil end }
 	env.GameInfo = { Difficulties = { [10] = { DifficultyType = "DIFFICULTY_KING" }, [12] = { DifficultyType = "DIFFICULTY_DEITY" } },
 		Maps = { ["size#"] = { MapSizeType = "MAPSIZE_TINY" } },
 		GameSpeeds = { ["speed#"] = { GameSpeedType = "GAMESPEED_ONLINE" } } }
@@ -501,7 +502,7 @@ local lobby = lines(liveHud, "hotseat_lobby")
 assert(#lobby == 1, "the lobby is reported once a game")
 assert(#lines(liveHud, "hotseat_lobby_flush") == 1, "and written out by the line behind it")
 for _, want in ipairs({ '"run":"hs-test"', '"hotseat":true', '"map":"Pangaea.lua"', '"size":"MAPSIZE_TINY"',
-		'"speed":"GAMESPEED_ONLINE"', '"ruleset":"RULESET_EXPANSION_2"', '"max_turns":250', '"local_player":1',
+		'"start":2', '"speed":"GAMESPEED_ONLINE"', '"ruleset":"RULESET_EXPANSION_2"', '"max_turns":250', '"local_player":1',
 		'{"id":0,"slot":"human","human":true,', '{"id":1,"slot":"human","human":true,',
 		'{"id":2,"slot":"computer","human":false,', '"difficulty":"DIFFICULTY_DEITY"' }) do
 	assert(lobby[1]:find(want, 1, true), "the lobby reads " .. want .. ": " .. lobby[1])
