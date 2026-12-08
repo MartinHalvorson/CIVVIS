@@ -296,6 +296,13 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       cities, a Campus in three-quarters of them or more went with about 1.7
       times the science of one in fewer than half (7-8 cities: 89 against
       53), and our science rose about in step with our cities.
+    - `army50` and `army100`, our military strength at turns 50 and 100 as
+      a whole percent of the strongest met rival's (`economy_marks`'
+      `military` and `rival_military`, read from 2026-12-08 on). In 45 live
+      Deity games (2026-12-04..08) the rivals that declared war on us held a
+      median 2.6 times our army, and an Unfriendly rival weaker than us
+      declared within ten turns a third as often as one at least as strong;
+      at turn 50 ours was a median 28% of the strongest rival's.
     - `victory`, the victory the seat was set to aim for, a place in
       `TARGETS` counted from 1.
     - `capped100` and `short100`, the whole percent of our cities at turn
@@ -401,6 +408,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             held = _count(at100.get(field))
             return round(100 * held / cities100) if held >= 0 and cities100 > 0 else -1
 
+        def army(board: dict) -> int:
+            mine, theirs = _count(board.get("military")), _count(board.get("rival_military"))
+            return round(100 * mine / theirs) if mine >= 0 and theirs > 0 else -1
+
         out[key] = {
             "cities50": _count(at50.get("cities")),
             "rival_cities50": _count(at50.get("rival_cities")),
@@ -409,6 +420,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "cities100": cities100,
             "campuses100": of_cities("campuses"),
             "population100": _count(at100.get("population")),
+            "army50": army(at50),
+            "army100": army(at100),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1107,6 +1120,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
             ("spaceport", -1), ("launches", -1), ("space_lost", -1),
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
+            ("army50", -1), ("army100", -1),
             ("screen", 0), ("arm", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 
