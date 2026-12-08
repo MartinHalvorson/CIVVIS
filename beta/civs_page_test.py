@@ -332,7 +332,8 @@ class TheRecord(unittest.TestCase):
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
-                                         "spaceport", "launches", "space_lost", "cities100", "campuses100", "population100",
+                                         "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
+                                         "cities100", "campuses100", "population100",
                                          "army50", "army100", "screen", "arm"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
@@ -343,7 +344,7 @@ class TheRecord(unittest.TestCase):
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 22
+        unread = [-1] * 26
         self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 3, 6, 5, 81, 1, *unread, 1, 1],
                                        [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, 0, -1],
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 0, -1]])
@@ -382,6 +383,7 @@ class TheRecord(unittest.TestCase):
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
         fourth = "civvis-t12-20261120T040000Z"
+        fifth = "civvis-20261120T050000Z"
         board = lambda cities, rivals, science, best, **growth: {"cities": cities, "rival_cities": rivals, "science": science, "rival_science": best, **growth}
         with tempfile.TemporaryDirectory() as scratch:
             repo = ledger(scratch, [], {
@@ -401,8 +403,10 @@ class TheRecord(unittest.TestCase):
                                                         "religious": {"progress": 0.333}}},
                              "religion_marks": {"at": {"100": {"cities_following": 9, "converted": 0}}},
                              "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
-                             # The first run read the race and saw no Spaceport yet.
-                             "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None}}),
+                             # The first run read the race and saw no Spaceport yet,
+                             # no Offworld Mission and no flight.
+                             "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
+                                              "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -415,7 +419,10 @@ class TheRecord(unittest.TestCase):
                     # on turn 171 and two stages were done before a rival won
                     # with a Science victory on turn 196.
                     "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
-                    "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190},
+                    # Offworld Mission came on turn 188; our flight never
+                    # passed 1 a turn while a rival's reached 6.
+                    "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190,
+                                     "offworld_turn": 188, "flight_speed": 1, "rival_flight_speed": 6},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -426,10 +433,17 @@ class TheRecord(unittest.TestCase):
                 fourth: ([], {"economy_marks": {"50": board(4, 6, 10.0, 20.0)}, "victory_target": "science",
                               "rival_mods": ["deity-plus-plus"]}),
                 fourth + "-cont1": ([], {"victory_target": "science"}),
+                # Launched on turn 188; its continuation opened after the
+                # launch and first saw the stage on its own first board.
+                fifth: ([], {"victory_target": "science",
+                             "launch_marks": {"spaceport_turn": 160, "launches_completed": 4, "last_launch_turn": 188}}),
+                fifth + "-cont1": ([], {"launch_marks": {"spaceport_turn": 192, "launches_completed": 4,
+                                                         "last_launch_turn": 192}}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
                                             (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20"),
-                                            (fourth, [fourth, fourth + "-cont1"], False, "2026-11-20")])
+                                            (fourth, [fourth, fourth + "-cont1"], False, "2026-11-20"),
+                                            (fifth, [fifth, fifth + "-cont1"], False, "2026-11-20")])
         self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4,
                                       "capped100": 43, "short100": 100,
                                       "statue_offered": 131, "statue_started": 140, "statue_built": 166, "dvp_short": 2,
@@ -437,6 +451,7 @@ class TheRecord(unittest.TestCase):
                                       "follow100": 9, "follow150": 14, "rel_progress": 61,
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
                                       "spaceport": 171, "launches": 2, "space_lost": 196,
+                                      "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40,
                                       "army50": 38, "army100": 53,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
@@ -449,11 +464,14 @@ class TheRecord(unittest.TestCase):
                                        "follow100": -1, "follow150": -1, "rel_progress": -1,
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
                                        "spaceport": -1, "launches": -1, "space_lost": 0,
+                                       "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1,
                                        "army50": -1, "army100": -1,
                                        "screen": "", "arm": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
+        # The Exoplanet launch is the earliest any run saw all four stages.
+        self.assertEqual(out[fifth]["exoplanet"], 188)
         # Only a game against an AI mod carries `rival_mods`.
         self.assertTrue(out[fourth]["rival_mods"])
         self.assertEqual(out[fourth]["cities50"], 4)

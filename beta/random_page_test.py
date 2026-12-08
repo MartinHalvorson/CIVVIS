@@ -294,6 +294,34 @@ class TheSpaceRace(unittest.TestCase):
         self.assertIn('id="civ-space-figures"', group("civs"))
 
 
+class TheLastLeg(unittest.TestCase):
+    """The space race's last leg (2026-12-08): our Exoplanet launch against
+    a rival's Science victory, and how fast each Expedition flew. The launch
+    turn has history; Offworld Mission and the flights fill from the games
+    after the ladder began reading them."""
+
+    def test_it_reads_the_launch_offworld_mission_and_both_flights(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ⭐ The last leg"):PAGE.index("const space = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["exoplanet", "offworld", "flight", "rival_flight"])
+        for field in read:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_a_record_without_the_fields_reads_no_game_and_a_flight_needs_one(self):
+        script = PAGE[PAGE.index("const space = () =>"):PAGE.index("// ---- What our science is made of")]
+        self.assertIn("const reads = (field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));", script)
+        # Only a flight that began is a speed; 0 is a game that never flew.
+        self.assertIn("reads(FLIGHT).filter((r) => r[FLIGHT] > 0)", script)
+        self.assertIn("reads(RIVAL_FLIGHT).filter((r) => r[RIVAL_FLIGHT] > 0)", script)
+        self.assertIn('"launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]', script)
+        # Launches come after turn 150, so its scale starts there.
+        self.assertIn('250, [150, 200, 250], (v) => "turn " + Math.round(v), "", 150),', script)
+        for head in ("Exoplanet launch", "Offworld Mission", "Our flight", "Rivals’ flight"):
+            self.assertIn('"' + head + '"', script)
+
+
 class TheScienceMakeup(unittest.TestCase):
     """What our science is made of, week by week (2026-12-08): the Science
     games' turn-100 mark off Civ Analytics' rows, so each publish fills it.
