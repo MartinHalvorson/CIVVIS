@@ -975,3 +975,82 @@ Tried and not kept: keying each walked route's tiles once instead of on
 every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
 allocation did not move (19.0 MB against 18.5): what the tails make is the
 geometry of the cells they cross, projected for them on every frame.
+
+## The clock kept the panels from resting (2026-12-08)
+
+The globe still stopped for a moment between turns (operator, 2026-12-08:
+"there are sometimes pauses in the earths rotation"). Each of the text
+fitter's passes on the live `/test/` page was logged on the 4 GB laptop
+with what caused it. In 70 s there were 62 passes, taking 6.1 s. More
+than half of that time went to full passes, which refit a panel from
+nothing, and those came every four seconds.
+
+The fitter refits a panel from nothing once its content has been still
+for a second, and at least every four seconds while it has not (above,
+"A turn's repaint on a 4 GB laptop"). The masthead's live clock changes
+its words every second, so the masthead was never still. Every second
+the fitter answered the tick with a pass of its own, and every fourth
+second that pass was a full one. It ran on the tick, in a task of its
+own between turns. A full pass lays the page out two or three times,
+with every run at its ceiling, and on this laptop one took 60 ms to
+over a second. That was a pause in the globe's turn every four seconds.
+The clock's passes also kept the settle timer, which is shared by all
+the panels, from ever firing.
+
+**The change.**
+
+- **The clock** (`liveClockTickKeepsShape` in `app_clock.js`). The
+  fitter's observer now passes over a tick that keeps the reading's
+  shape: a digit wherever there was a digit, like `1:05` after `1:04`.
+  The figures are tabular, so such a reading stands exactly as wide.
+  A reading that gains a place, like `10:00` after `9:59`, is still a
+  change the observer follows. The hundredths were already kept out of
+  the fitter's sight the same way, as an attribute (above).
+- **The settle wait** (`RESPONSIVE_TYPE_SETTLE_MS`). Without the clock,
+  the one-second settle pass fired a second after every turn on this
+  laptop, where turns come three to eight seconds apart. That swapped one
+  pause for another. The wait is now the full four seconds of the period.
+  - When turns come sooner than that, every full pass falls in a turn's
+    own task, beside the turn's complete frame, never in a frame between
+    two turns.
+  - A page that has been still for four seconds still shows the full
+    pass's answer.
+- **The host readout** (`setMachineLoadRow`, `updateMachineMetricsDisplay`).
+  It samples every five seconds and wrote its words again each time,
+  even on the published build, where no host answers and the words never
+  change. A write of the same words is still a change the observer
+  answers. It now writes only words it does not already show.
+
+**Results.** One live page on the laptop, with the published and the
+changed scheduling switched every 40 s. Three windows of each, turns 35
+to 75, about 45 s a window:
+
+| per window | published | changed |
+|---|---|---|
+| time in the fitter | 9.3, 4.7, 8.4 s | 1.2, 3.9, 1.5 s |
+| passes started by a tick of the clock | 21, 25, 24 | 0, 0, 0 |
+| of them full, and the longest | 4, 5, 5; 2.2, 1.1, 1.5 s | none |
+| passes started by the host readout | 5, 5, 3 | 0, 0, 0 |
+| settle passes, each in a frame of its own | 0, 0, 0 | 0, 2, 1 |
+| pauses between turns with a fitter pass in them | 12 or more each | 0, 1, 1 |
+
+A pause between turns is a frame gap over 100 ms with no turn drawn in
+it, and the log kept 12 of them a window. An earlier run of the first two
+changes without the third gave 2.1, 1.9 and 2.7 s in the fitter, against
+5.1, 4.9 and 4.5 s published.
+
+The laptop was paging, so the times vary from window to window, and
+turns came at different rates. The counts of passes do not depend on
+either. What is left between turns is the settle pass, when turns come
+more than four seconds apart. The two changed windows that had one ran a
+turn every 7 and 8 s, and the longest settle pass took 1.9 s.
+
+Tried and not kept: passing over the clock alone, with the one-second
+settle. In three 44 s windows its fitter took 2.8 to 4.0 s, against 5.0 to
+6.1 s published. But four to eight settle passes in each window came in
+frames of their own between turns, the longest of them 507 ms, 1,000 ms
+and 1,485 ms.
+
+`fit_ab.js` and `fit_ab3.js` in the rig (`~/tools/civvis-web-perf` on the
+laptop) are the A/B: one page, the published and changed scheduling
+switched every 40 s.
