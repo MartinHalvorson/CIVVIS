@@ -732,17 +732,21 @@ function CivvisLobby.pulse()
 	CivvisLobby.sent = true;
 	local f = CivvisSeatWatch.field;
 	local pid, script, size, speed, ruleset, maxTurns = nil, nil, nil, nil, nil, nil;
+	local start = nil;
 	pcall(function() pid = Game.GetLocalPlayer(); end);
 	pcall(function() script = MapConfiguration.GetScript(); end);
 	pcall(function() size = MapConfiguration.GetMapSize(); end);
+	-- The start position the map script placed the civs by (1 Balanced,
+	-- 2 Standard, 3 Legendary: AssignStartingPlots.lua reads "start").
+	pcall(function() start = tonumber(MapConfiguration.GetValue("start")); end);
 	pcall(function() speed = GameConfiguration.GetGameSpeedType(); end);
 	pcall(function() ruleset = GameConfiguration.GetRuleSet(); end);
 	pcall(function() maxTurns = Game.GetMaxGameTurns(); end);
 	CivvisVSyncAB.log("hotseat_lobby", string.format(
-		'"t":%s,"turn":%d,"local_player":%s,"hotseat":%s,"map":%s,"size":%s,"speed":%s,'
+		'"t":%s,"turn":%d,"local_player":%s,"hotseat":%s,"map":%s,"size":%s,"start":%s,"speed":%s,'
 		.. '"ruleset":%s,"max_turns":%s,"players":[%s]',
 		f(CivvisSeatWatch.now()), turn, f(pid), f(CivvisHarness.hotseat()), f(script),
-		f(CivvisLobby.typeOf(GameInfo.Maps, size, "MapSizeType")),
+		f(CivvisLobby.typeOf(GameInfo.Maps, size, "MapSizeType")), f(start),
 		f(CivvisLobby.typeOf(GameInfo.GameSpeeds, speed, "GameSpeedType")),
 		f(type(ruleset) == "string" and ruleset or nil), f(maxTurns),
 		table.concat(CivvisLobby.players(), ",")));
