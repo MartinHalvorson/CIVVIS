@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-ends", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-ends", "civ-cities", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -369,6 +369,32 @@ class TheEndings(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("ends();", render)
         self.assertIn('id="civ-ends-figures"', group("civs"))
+
+
+class TheCities(unittest.TestCase):
+    """How many cities win (2026-12-08): the Science and Religious seats'
+    win rate by our cities at turn 100 and each week's share holding eight or
+    more, off Civ Analytics' rows, so each publish fills it. Every field it
+    reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        for field in ["cities100", "won", "victory", "level", "diplo", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+        self.assertIn('const [CITIES100, CAMPUSES100, POPULATION100] = ["cities100", "campuses100", "population100"].map(F);', PAGE)
+
+    def test_bands_cover_every_count_and_the_share_is_eight_or_more(self):
+        script = PAGE[PAGE.index("const CITY_BANDS = ["):PAGE.index("// ---- Live screens, gene by gene")]
+        self.assertIn('[["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]]', script)
+        self.assertIn("const ENOUGH = 8;", script)
+        self.assertIn("r[CITIES100] >= lo && r[CITIES100] < hi", script)
+        self.assertIn("(r) => r[CITIES100] >= ENOUGH", script)
+        # A game with no turn-100 mark (-1) is in no band and no share.
+        self.assertIn("&& r[CITIES100] >= 0)", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("cities();", render)
+        self.assertIn('id="civ-cities-figures"', group("civs"))
 
 
 class TheLiveScreens(unittest.TestCase):

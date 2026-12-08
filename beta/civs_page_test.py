@@ -302,13 +302,16 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(len(civs_page.ENDINGS), len(civs_page.TARGET_NAMES))
 
     def test_a_row_per_game_with_its_level_switch_result_day_cities_and_faith(self):
+        # "e" was played against an AI mod (T12): in no row and not finished.
         games = [("a", ["a"], True, "2026-11-20", 8), ("b", ["b"], False, "2026-11-22", 8),
-                 ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6)]
+                 ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6),
+                 ("e", ["e"], True, "2026-11-19", 8)]
         held = {
             "a": {"cities": [1, 12, 25], "pantheon": "BELIEF_DIVINE_SPARK",
                   "religion": {"founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"}},
             "b": {"cities": [1, 30], "pantheon": "BELIEF_DIVINE_SPARK", "religion": None},
             "c": {"cities": [1], "pantheon": None, "religion": None},
+            "e": {"cities": [1, 9, 14], "pantheon": None, "religion": None},
         }
         with mock.patch.object(civs_page, "finished_games", return_value=games), \
                 mock.patch.object(civs_page, "summary_marks", return_value={}), \
@@ -316,7 +319,8 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page, "progress", return_value={
                     "a": {"cities50": 6, "rival_cities50": 5, "science100": 81, "victory": 1,
                           "screen": "free-shot-is-taken", "arm": 1},
-                    "b": {"screen": "", "arm": -1}}), \
+                    "b": {"screen": "", "arm": -1},
+                    "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": True}}), \
                 mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}):
             # "a" was won with a Diplomatic victory; "b"'s continuation ended in
             # a rival's Science victory; "c" names no victory.
@@ -377,6 +381,7 @@ class TheRecord(unittest.TestCase):
 
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
+        fourth = "civvis-t12-20261120T040000Z"
         board = lambda cities, rivals, science, best, **growth: {"cities": cities, "rival_cities": rivals, "science": science, "rival_science": best, **growth}
         with tempfile.TemporaryDirectory() as scratch:
             repo = ledger(scratch, [], {
@@ -416,9 +421,15 @@ class TheRecord(unittest.TestCase):
                 # with no science and no army.
                 second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0, military=50, rival_military=0)},
                               "victory_target": "space"}),
+                # A T12 game: its rivals played Deity ++; its continuation
+                # does not repeat the list.
+                fourth: ([], {"economy_marks": {"50": board(4, 6, 10.0, 20.0)}, "victory_target": "science",
+                              "rival_mods": ["deity-plus-plus"]}),
+                fourth + "-cont1": ([], {"victory_target": "science"}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
-                                            (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20")])
+                                            (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20"),
+                                            (fourth, [fourth, fourth + "-cont1"], False, "2026-11-20")])
         self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4,
                                       "capped100": 43, "short100": 100,
                                       "statue_offered": 131, "statue_started": 140, "statue_built": 166, "dvp_short": 2,
@@ -443,6 +454,11 @@ class TheRecord(unittest.TestCase):
                                        "screen": "", "arm": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
+        # Only a game against an AI mod carries `rival_mods`.
+        self.assertTrue(out[fourth]["rival_mods"])
+        self.assertEqual(out[fourth]["cities50"], 4)
+        self.assertNotIn("rival_mods", out[first])
+        self.assertNotIn("rival_mods", out[second])
 
 
 class TheSnapshots(unittest.TestCase):
