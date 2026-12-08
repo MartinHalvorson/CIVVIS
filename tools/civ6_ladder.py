@@ -960,6 +960,8 @@ MARS_COLONY_PARTS = frozenset({
     "PROJECT_LAUNCH_MARS_HYDROPONICS",
 })
 SPACEPORT = "DISTRICT_SPACEPORT"
+#: The technology both laser stations need. See `launch_marks`.
+OFFWORLD_MISSION = "TECH_OFFWORLD_MISSION"
 
 
 def _stages_completed(projects: list) -> set[str]:
@@ -993,7 +995,8 @@ def _has_spaceport(event: dict) -> bool:
 
 def launch_marks(events_path: Path) -> dict | None:
     """The space race as of the LAST `state` frame: ``{"spaceport_turn": t,
-    "launches_completed": n, "last_launch_turn": t}``.
+    "launches_completed": n, "last_launch_turn": t, "offworld_turn": t,
+    "flight_speed": v, "rival_flight_speed": v}``.
 
     ⭐ WHY THIS ROW EXISTS. Emperor games that reach t200 build a Spaceport
     and complete one to three of the four launches before a rival wins at
@@ -1018,9 +1021,29 @@ def launch_marks(events_path: Path) -> dict | None:
 
     `None` when no `state` frame carried a `science_projects` list -- a mod
     predating that export, not an empire that never launched.
+
+    ⭐ THE FLIGHT (2026-12-08). Once launched, the Exoplanet Expedition
+    flies one light year a turn, and each laser station adds to that. Both
+    stations need Offworld Mission (`Expansion2_Projects.xml`: `PrereqTech`
+    `TECH_OFFWORLD_MISSION` on `PROJECT_ORBITAL_LASER` and
+    `PROJECT_TERRESTRIAL_LASER`), a future-era technology whose
+    prerequisites the game draws at random and hides. The event logs of the
+    Deity Science seat's games that launched it (2026-11-16 to 12-08) show
+    the difference:
+    - in all 14 Science victories the flight reached 2 to 8 a turn;
+    - in 22 of 30 games a rival won while ours was in flight, it never
+      left 1, while the winner's reached 3 to 11.
+    `offworld_turn` is the first board that knows Offworld Mission.
+    `flight_speed` is the fastest the board's World Rankings figure
+    `science_victory_points_per_turn` (laser stations included) ever read
+    for us; `rival_flight_speed` is the fastest any rival's read. Each is
+    None when never seen: a run that never launched reads 0, and an export
+    predating the figure reads -1, which is not a speed.
     """
     seen_state = False
     spaceport_turn = None
+    offworld_turn = None
+    speeds: dict[str, float] = {}
     first_seen: dict[str, int] = {}
     completed: set[str] = set()
     for event in events_of(events_path):
@@ -1035,6 +1058,16 @@ def launch_marks(events_path: Path) -> dict | None:
             continue
         if spaceport_turn is None and _has_spaceport(event):
             spaceport_turn = turn
+        techs = event.get("techs")
+        if (offworld_turn is None and isinstance(techs, list)
+                and OFFWORLD_MISSION in techs):
+            offworld_turn = turn
+        _fastest(speeds, "flight_speed",
+                 [event.get("science_victory_points_per_turn")])
+        _fastest(speeds, "rival_flight_speed", [
+            rival.get("science_victory_points_per_turn")
+            for rival in event.get("rivals") or []
+            if isinstance(rival, dict)])
         # The LAST board decides what counts; the first sighting of each
         # stage dates it. A project cannot un-complete, so the last frame's
         # set is the union of everything seen -- read from the frame anyway
@@ -1049,7 +1082,22 @@ def launch_marks(events_path: Path) -> dict | None:
         "spaceport_turn": spaceport_turn,
         "launches_completed": len(completed),
         "last_launch_turn": max(dated) if dated else None,
+        "offworld_turn": offworld_turn,
+        "flight_speed": speeds.get("flight_speed"),
+        "rival_flight_speed": speeds.get("rival_flight_speed"),
     }
+
+
+def _fastest(speeds: dict, key: str, readings: list) -> None:
+    """Keep under `key` the highest positive speed among `readings`.
+
+    A flight that has not begun reads 0 and an export predating the figure
+    reads -1: neither is a speed, so both leave the key unset.
+    """
+    for value in readings:
+        if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and value > 0 and value > speeds.get(key, 0)):
+            speeds[key] = value
 
 
 LAUNCH_COLUMNS = ("spaceport_turn", "launches_completed", "last_launch_turn")

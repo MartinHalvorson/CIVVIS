@@ -365,6 +365,20 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       ended in a victory: its `victory_type` and `won`). The Science seat
       loses most often that way, so its turn is the clock our Spaceport
       races.
+    - `exoplanet`, the turn our Exoplanet Expedition launched (the race's
+      last stage, `last_launch_turn` once all four are done), the earliest
+      of the game's runs, 0 when its readings never saw it. The Deity
+      Science seat's 14 Science victories from 2026-11-16 to 12-08 launched
+      at a median turn 178.5, and its 30 games lost to a rival's Science
+      victory after launching at 191, the rival winning a median five turns
+      later: the race is mostly lost by the launch, not in flight.
+    - `offworld`, the turn we first knew Offworld Mission, the technology
+      both laser stations need, the earliest of the game's runs, 0 when its
+      readings never saw it; `flight` and `rival_flight`, the fastest our
+      Exoplanet Expedition and any rival's flew (World Rankings' science
+      victory points a turn: 1 unaided, each laser station adds), the most
+      any run saw, 0 when none flew. All three are -1 for a game whose
+      summaries predate the reading (2026-12-08).
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -395,6 +409,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         short = -1
         religious = -1
         spaceport, launches, space_lost = -1, -1, 0
+        exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
         following: dict[str, int] = {}
         screen, arm = "", -1
         modded = False
@@ -411,6 +426,16 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
                 elif spaceport < 0:
                     spaceport = 0
                 launches = max(launches, _count(launch.get("launches_completed")))
+                flown = _count(launch.get("last_launch_turn")) if _count(launch.get("launches_completed")) == 4 else -1
+                exoplanet = flown if flown > 0 and (exoplanet <= 0 or flown < exoplanet) else max(exoplanet, 0)
+                # ⭐ The flight (2026-12-08): read only where the run's
+                # summary knows it, so an older run stays unread (-1).
+                if "offworld_turn" in launch:
+                    known = _count(launch.get("offworld_turn"))
+                    offworld = known if known > 0 and (offworld <= 0 or known < offworld) else max(offworld, 0)
+                if "flight_speed" in launch:
+                    flight = max(flight, _count(launch.get("flight_speed")), 0)
+                    rival_flight = max(rival_flight, _count(launch.get("rival_flight_speed")), 0)
             if not screen and isinstance(gene, str) and gene and dealt in ("on", "off"):
                 screen, arm = gene, int(dealt == "on")
             if isinstance(economy, dict):
@@ -469,6 +494,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "spaceport": spaceport,
             "launches": launches,
             "space_lost": space_lost,
+            "exoplanet": exoplanet,
+            "offworld": offworld,
+            "flight": flight,
+            "rival_flight": rival_flight,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
@@ -1162,6 +1191,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
             ("spaceport", -1), ("launches", -1), ("space_lost", -1),
+            ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("army50", -1), ("army100", -1),
             ("screen", 0), ("arm", -1)]

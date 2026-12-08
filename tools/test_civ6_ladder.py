@@ -3256,7 +3256,10 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
             marks = civ6_ladder.launch_marks(events)
         self.assertEqual(marks, {"spaceport_turn": 201,
                                  "launches_completed": 2,
-                                 "last_launch_turn": 219})
+                                 "last_launch_turn": 219,
+                                 "offworld_turn": None,
+                                 "flight_speed": None,
+                                 "rival_flight_speed": None})
 
     def test_a_spaceport_and_no_launch_is_zero_with_a_turn(self):
         with TemporaryDirectory() as tmp:
@@ -3269,7 +3272,10 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
         # Manhattan is a nuclear milestone in the same list, not a launch.
         self.assertEqual(marks, {"spaceport_turn": 204,
                                  "launches_completed": 0,
-                                 "last_launch_turn": None})
+                                 "last_launch_turn": None,
+                                 "offworld_turn": None,
+                                 "flight_speed": None,
+                                 "rival_flight_speed": None})
 
     def test_the_base_game_mars_parts_count_once_and_only_whole(self):
         with TemporaryDirectory() as tmp:
@@ -3303,6 +3309,51 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
             marks = civ6_ladder.launch_marks(events)
         self.assertEqual(marks["launches_completed"], 4)
         self.assertEqual(marks["last_launch_turn"], 230)
+
+    def test_the_flight_reads_offworld_mission_and_the_fastest_speeds(self):
+        launched = ["PROJECT_LAUNCH_EARTH_SATELLITE",
+                    "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE",
+                    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"]
+
+        def board(turn, ours, rivals, techs=("TECH_SMART_MATERIALS",)):
+            state = self._state(turn, launched, spaceport=True)
+            state["techs"] = list(techs)
+            state["science_victory_points_per_turn"] = ours
+            state["rivals"] = [{"science_victory_points_per_turn": v}
+                               for v in rivals]
+            return state
+
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                # Before the flight: 0 is no speed, -1 an older export.
+                board(180, 0, [0, -1]),
+                board(181, 1, [1, 0]),
+                # Offworld Mission dates from the first board that knows it;
+                # a laser station takes ours to 3, a rival's peaks at 7.
+                board(190, 1, [7, 4], techs=("TECH_SMART_MATERIALS",
+                                             "TECH_OFFWORLD_MISSION")),
+                board(193, 3, [5, 4], techs=("TECH_SMART_MATERIALS",
+                                             "TECH_OFFWORLD_MISSION")),
+                # The last board can fall back; the fastest is kept.
+                board(195, 2, [6, "x"], techs=("TECH_SMART_MATERIALS",
+                                               "TECH_OFFWORLD_MISSION")),
+            ])
+            marks = civ6_ladder.launch_marks(events)
+        self.assertEqual(marks["offworld_turn"], 190)
+        self.assertEqual(marks["flight_speed"], 3)
+        self.assertEqual(marks["rival_flight_speed"], 7)
+
+    def test_a_flight_never_sped_up_reads_one_and_no_offworld_turn(self):
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                {**self._state(202, ["PROJECT_LAUNCH_EXOPLANET_EXPEDITION"],
+                               spaceport=True),
+                 "techs": ["TECH_SMART_MATERIALS"],
+                 "science_victory_points_per_turn": 1, "rivals": []},
+            ])
+            marks = civ6_ladder.launch_marks(events)
+        self.assertEqual((marks["offworld_turn"], marks["flight_speed"],
+                          marks["rival_flight_speed"]), (None, 1, None))
 
     def test_an_older_district_export_without_complete_is_taken_at_its_word(self):
         with TemporaryDirectory() as tmp:
