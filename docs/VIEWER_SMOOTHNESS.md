@@ -874,3 +874,42 @@ frames the world against the standings' own box, so the hidden strip is the
 dark margin above the world. A growth past 4 px, a new world, a resize or a
 hand-set area fits afresh as before. `beta/frame_budget_test.py`
 (`FittedMapTop`) runs the rule in node.
+
+## The minimap projected each corner three times (2026-12-08)
+
+In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the
+planet minimap's cell projection (`planetMiniCellScreenPoints`) was 3.6% of
+the page's thread, the minimap 6.1% in all, and garbage collection 6.7%. The
+minimap is redrawn on every turn and while the camera moves. Its projection
+cannot be kept between redraws, because it re-centres on the camera (above).
+Every corner of the planet is shared by three cells, and each cell projected
+its own corners, so a redraw projected each corner three times. Each time it
+made two small arrays, and it made a list of points for each cell.
+
+A redraw now projects each corner once, into typed arrays
+(`planetMiniCornerScreen` in `app_setup.js`, "The minimap projects each corner
+of the planet once a redraw"), and traces each cell's path from them. The
+arithmetic is that of `azimuthalMiniScreenPoint` and
+`orthographicMiniScreenPoint`, step for step, so the canvas gets the same
+commands with the same numbers.
+
+- In node, on Goldberg planets of 2,562 and 10,242 cells, for 40 chart and
+  globe projections each: the same 3.75 million canvas commands, none
+  different. A chart redraw of 10,242 cells takes 12-14 ms instead of 23-30,
+  and makes 7 MB of garbage instead of 17.
+- In the live page (3,242 cells, the chart beside a globe), both versions
+  were defined from source and called alternately, 30 redraws each:
+
+| one minimap redraw | median | middle half | mean |
+|---|---|---|---|
+| before | 25.7 ms | 17.1-41.7 ms | 36.1 ms |
+| after | 13.7 ms | 10.5-23.6 ms | 20.1 ms |
+
+- The minimap drawn by both, one after the other: 0 of 202,500 bytes
+  differed in one page. In another, 63 bytes differed. The only drawing in
+  `drawPlanetMini` that reads the clock is a detonation's flash, and that
+  code is the same in both.
+
+`beta/frame_budget_test.py` (`MinimapCorners`) runs the new functions in
+node against the per-corner projections on two planets. It fails if any
+coordinate differs, including by a change in the order of rounding.
