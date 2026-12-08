@@ -783,3 +783,61 @@ panels and controls still show the same state in the same frame.
 
 The claim is the count. The laptop was paging, so one paint's length
 follows the laptop more than the code.
+
+## A turn laid the page out eleven times (2026-12-08)
+
+Same 4 GB laptop and relay, 20 s of `/test/` play traced with
+`devtools.timeline` and its stacks. A box read after the page has changed
+makes the browser lay the page out before it can answer. Nothing on the
+page is a relayout boundary, so every layout started at the document
+(one root at depth 1, about 1,300 objects). For each state the page drew,
+scripts forced about eleven of them: the text fitter two or three times,
+then the standings' column bars, the victory tracker's rail, the sky's
+frame, the camera's focus, the deck, the build marker and the minimap's
+geometry once each.
+
+Two of those reads had nothing new to learn, and they no longer ask:
+
+- **The sky's frame** read the canvas's box on every call, to place the
+  live research box. That box is hidden in the spectator's viewer, and
+  `liveControlsBox()` now reads the canvas only once the box shows.
+- **The victory tracker** asked its rail for its size, and a path for its
+  width, after every turn had patched the standings. The rail is the
+  panel's `1fr` row and moves only on a resize. Its box is kept from a
+  ResizeObserver, which watches the border box so a scrollbar taken away
+  by hidden rows asks for no fit, and the type guard's key uses the rail's
+  width and its columns. Rows the fit hides are now hidden before the
+  page is next laid out, not after.
+
+| 20 s traced, turns 5-33 | published | changed |
+|---|---|---|
+| states drawn | 17 | 18 |
+| layouts forced by script | 187 (11 a state) | 172 (9.6 a state) |
+| forced by the sky's frame | 17 | 0 |
+| forced by the tracker's rail | 17 | 0 |
+
+The time is not the claim. A layout skipped here is mostly paid by the
+next reader, which lays out the same changed text. Swapping the two
+versions of these functions in one page, in alternating blocks of renders
+(the first render of each block not counted), gave a median render of
+1,331 against 999 ms in one run (15 renders each) and 1,314 against
+1,310 ms in a longer one (26 and 25). That difference is within the
+laptop's paging noise.
+
+Tried and not kept: `contain: strict` on the standings, the tracker and
+the desktop deck made each a relayout boundary, and moved the median render
+from 248 to 233 ms, with the mean unchanged (375 and 379 ms). One HUD
+figure changed and read back costs 1.4 ms of layout in the standings,
+0.9 ms in the tracker and 2 to 15 ms in the deck, so the eleven layouts
+are mostly the text each state changes, laid out more than once.
+
+What is left: the text fitter lays out every run whose words changed at
+its ceiling, measures it, and then lays it out again at its fitted size
+(`responsiveFit` and `responsiveFitBox` were 6% of the page's thread in
+a 45 s profile). Measuring the run without a layout, with a canvas's
+`measureText` in the element's own font, would remove those, but it has
+to reproduce the corrections the fitter's comments record (glyph advances
+that round up, tracking that loosens as the type gets smaller, the
+ellipsis's fraction of a pixel). The standings' patch is the other large
+one: the column bars' read after it pays for the patch's layout, about
+100 ms a state while the laptop pages.
