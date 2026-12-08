@@ -1200,6 +1200,21 @@
             <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-ends" aria-labelledby="civ-ends-title">
+          <h3 class="rank-title" id="civ-ends-title">How the games end, week by week</h3>
+          <p class="rank-sub" id="civ-ends-sub">Games aiming at a Science or a Religious victory, by the week each began: the share won by the seat&#8217;s own victory and by a Diplomatic one, and the share a rival&#8217;s Science victory ended.</p>
+          <div class="civ-gap-grid" id="civ-ends-grid"></div>
+          <p class="civ-none" id="civ-ends-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A game ends in the victory its result names: ours when we won, else the rival&#8217;s. A game of several runs ends the best way any of them did, as the wins are counted everywhere on this page. An elimination, or a game conceded or stopped, names none and is counted under &#8220;Lost otherwise&#8221;.
+              Why: from November 16 to December 8, 71 of the Science seat&#8217;s 86 Deity wins in six-player games were Diplomatic victories, and a rival&#8217;s Science victory ended half its games. With the Diplomatic victory off it won 2% of them before November 30 and 9% since; set the Diplomatic pick to off to see those games alone.
+              A share over fewer than ten games is a faint dot off the line; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-ends-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
           <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 50, our cities at turn 50, and our science at turn 100.</p>
@@ -2656,6 +2671,98 @@
       );
     };
 
+    // ---- How the games end: for the Science and Religious seats, the share
+    // of the week's games won by the seat's own victory and by a Diplomatic
+    // one, and the share a rival's Science victory ended. `ended` names the
+    // victory a game ended in (a place in `targets`), ours when we won.
+    const ENDED = F("ended");
+    const ends = () => {
+      const grid = document.getElementById("civ-ends-grid");
+      const none = document.getElementById("civ-ends-none");
+      const figures = document.getElementById("civ-ends-figures");
+      const lv = Number(pick.games);
+      const names = (GAMES && GAMES.targets) || [];
+      const named = (name) => names.indexOf(name) + 1;
+      const [SCI, REL, DIP] = [named("Science"), named("Religious"), named("Diplomatic")];
+      let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL));
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
+      const weekly = (seat) => {
+        const byWeek = new Map();
+        for (const r of rows.filter((r) => r[VICTORY] === seat)) {
+          const d = first + r[DAY];
+          const monday = d - ((d + 3) % 7);
+          if (!byWeek.has(monday)) byWeek.set(monday, []);
+          byWeek.get(monday).push(r);
+        }
+        return [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+          const rs = byWeek.get(monday);
+          const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;
+          return {
+            monday,
+            label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+            games: rs.length,
+            own: share(rs, (r) => r[WON] && r[ENDED] === seat),
+            diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP),
+            science: share(rs, lost(SCI)),
+            culture: share(rs, lost(named("Culture"))),
+            religious: share(rs, lost(REL)),
+            otherwise: share(rs, (r) => !r[WON] && ![SCI, named("Culture"), REL].includes(r[ENDED])),
+          };
+        });
+      };
+      const seats = [["Science", weekly(SCI)], ["Religious", weekly(REL)]].filter(([, weeks]) => weeks.length);
+      if (!seats.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science or a Religious victory ended here for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const pct = (v) => Math.round(v) + "%";
+      const panels = [];
+      for (const [seat, weeks] of seats) {
+        const top = ceiling(Math.max(0, ...weeks.flatMap((w) => [w.own, w.diplomatic].filter(Boolean).map((f) => f[0]))), 25, 50);
+        panels.push(
+          panel("The " + seat + " seat's wins", weeks, [["By a " + seat + " victory", CIVVIS_INK, "own"], ["By a Diplomatic victory", AMENITY_INK, "diplomatic"]],
+            top, [0, top / 2, top], (v) => pct(v) + " won", "%"),
+          panel("The " + seat + " seat's games a rival's Science victory ended", weeks, [["The share", RIVAL_INK, "science"]],
+            100, [0, 50, 100], (v) => pct(v) + " lost", "%"),
+        );
+      }
+      grid.replaceChildren(...panels);
+      // The figures, each seat's newest week first.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Seat", "Games", "Won, own victory", "Won, Diplomatic", "Lost to Science", "Lost to Culture", "Lost to Religious", "Lost otherwise"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const cell = (fig) => (fig ? pct(fig[0]) : "–");
+      for (const [seat, weeks] of seats) {
+        for (const w of [...weeks].reverse()) {
+          const tr = el("tr");
+          for (const text of [w.label, seat, fmt(w.games), cell(w.own), cell(w.diplomatic), cell(w.science), cell(w.culture),
+            cell(w.religious), cell(w.otherwise)]) {
+            tr.append(el("td", "", text));
+          }
+          tbody.append(tr);
+        }
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+
     // ---- Live screens, gene by gene: every game the live ladder dealt an
     // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
     // the Diplomatic pick, over every day. Off is the light step of the
@@ -2929,6 +3036,7 @@
       space();
       makeup();
       army();
+      ends();
       screens();
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
