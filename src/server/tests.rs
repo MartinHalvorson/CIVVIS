@@ -14531,7 +14531,8 @@ fn the_camera_centres_in_the_ground_the_live_controls_leave_open() {
         "{...bounds, right:Math.min(bounds.right, box.left)},",
         "{...bounds, bottom:Math.min(bounds.bottom, box.top)},",
         "return openBesideBox(uncoveredMapBox(origin, Math.max(1, MAPW), Math.max(1, MAPH)),\n                       liveControlsBox(origin));",
-        "({left, right, top, bottom} = openBesideBox({left, right, top, bottom},\n                                              liveControlsBox(cv.getBoundingClientRect())));",
+        "({left, right, top, bottom} = openBesideBox({left, right, top, bottom}, liveControlsBox()));",
+        "origin ??= cv.getBoundingClientRect();",
         "function followLiveControls()",
         "if (element) new ResizeObserver(() => followLiveControls()).observe(element);",
     ] {
