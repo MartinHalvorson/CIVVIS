@@ -27141,24 +27141,6 @@ function planetMiniContains(point, projection, slack = 0) {
                  point[1] - projection.centerY) <= projection.half + slack
     : azimuthalMiniInsideSquare(point, projection, slack);
 }
-function planetMiniCellScreenPoints(entry, projection) {
-  if (projection.kind !== "globe") {
-    const points = [];
-    for (const vertex of entry.vertices) {
-      const point = azimuthalMiniScreenPoint(vertex, projection);
-      if (!point) return [];
-      points.push(point);
-    }
-    return points;
-  }
-  const reachesFront = entry.vertices.some(vertex =>
-    dot3(vertex, projection.basis.out) >= 0);
-  if (!reachesFront && dot3(entry.cell.center, projection.basis.out) < 0) return [];
-  const points = entry.vertices.map(vertex =>
-    orthographicMiniScreenPoint(vertex, projection, true)).filter(Boolean);
-  return points.length >= 3 ? points : [];
-}
-
 let PLANET_MINI_INDEX = null;
 function planetMiniCellIndex() {
   if (PLANET_MINI_INDEX?.planet === PLANET) return PLANET_MINI_INDEX;
@@ -27387,18 +27369,19 @@ function drawPlanetMini() {
   const paintReach = Math.min(Math.PI - .01,
                               Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
   const towardFloor = Math.cos(paintReach);
+  // Each corner projected once (`planetMiniCornerScreen`, app_setup.js).
+  const screen = planetMiniCornerScreen(projection);
   const batches = new Map();
   for (const entry of index.entries) {
     if (projection.kind !== "globe" &&
         dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
-    const points = planetMiniCellScreenPoints(entry, projection);
-    if (!points.length) continue;
+    if (!planetMiniCellShows(entry, projection, screen)) continue;
     const color = entry.color;
     const packed = ((color[0] + .5) | 0) << 16 |
                    ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
     let batch = batches.get(packed);
     if (!batch) { batch = []; batches.set(packed, batch); }
-    batch.push(points);
+    batch.push(entry);
   }
   // The crop cuts ground off mid-projection, so the ground fill and
   // everything over it — perimeters, the footprint, cities — is clipped to
@@ -27406,21 +27389,16 @@ function drawPlanetMini() {
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
   mx2.lineJoin = "round";
-  for (const [packed, polygons] of batches) {
+  for (const [packed, cells] of batches) {
     const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
     mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
     // Filled in chunks because a canvas fill is superlinear in the subpaths
     // of one path: the same polygons cost ~5ms as one path per colour and
     // ~0.5ms at 48 subpaths per fill (and 22ms as one path for everything).
-    for (let start = 0; start < polygons.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
-      const end = Math.min(polygons.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
+    for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
+      const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
       mx2.beginPath();
-      for (let poly = start; poly < end; poly++) {
-        const points = polygons[poly];
-        mx2.moveTo(points[0][0], points[0][1]);
-        for (let i = 1; i < points.length; i++) mx2.lineTo(points[i][0], points[i][1]);
-        mx2.closePath();
-      }
+      for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
       // The stroke closes the hairline seams an antialiased fill leaves
       // between neighbouring polygons.
       mx2.fill(); mx2.stroke();
