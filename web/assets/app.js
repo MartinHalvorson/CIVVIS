@@ -2564,10 +2564,14 @@ function playerHudSeatWidth(column, style) {
                   parseFloat(style.getPropertyValue(column.min)) || 0);
 }
 
-// True when the set of seated columns changed, which needs a repaint.
+// True when the set of seated columns changed, which needs a repaint. Before the
+// first table, its width is the panel's second track: the table was built with
+// every column and built again without those it could not seat (2026-12-08).
 function syncPlayerHudShedColumns() {
   const hud = document.getElementById("playerhud");
-  const tableWidth = hud?.querySelector(":scope > .player-standings")?.clientWidth;
+  const table = hud?.querySelector(":scope > .player-standings");
+  const tracks = !table && hud ? getComputedStyle(hud).gridTemplateColumns.split(" ") : [];
+  const tableWidth = table ? table.clientWidth : tracks.length === 2 ? Math.round(parseFloat(tracks[1])) : 0;
   if (!tableWidth) return false;
   const style = getComputedStyle(hud);
   const wanted = wantedPlayerHudColumns();
