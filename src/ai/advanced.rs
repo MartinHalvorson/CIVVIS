@@ -10258,6 +10258,11 @@ pub struct AdvancedAi {
     /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
     religion_seat_claims_the_mahabodhi: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `science-ladder-takes-the-merchant-republic`: under
+    /// `government-ladder-2`, a Science aim on Monarchy or Theocracy takes
+    /// Exploration as its rung before the eight-slot gate. See
+    /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+    science_ladder_takes_the_merchant_republic: bool,
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
     /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
@@ -12696,6 +12701,10 @@ mod culture_defensive_research;
 /// Two Deity habits: chase eurekas with Builders and with the production
 /// queue. Two opt-in genes; see `advanced/deity_habits.rs`.
 mod deity_habits;
+/// `science-ladder-takes-the-merchant-republic`: a Science aim on Monarchy or
+/// Theocracy climbs to Exploration first. See
+/// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+mod science_ladder_takes_the_merchant_republic;
 
 /// Boost-aware research: research what is already boosted, wait out an
 /// eureka a short node would outrun, and buy the permission the other

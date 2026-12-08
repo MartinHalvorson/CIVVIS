@@ -865,6 +865,9 @@ impl AdvancedAi {
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
+        /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+        science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city
         /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.

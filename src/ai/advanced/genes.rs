@@ -1420,6 +1420,14 @@ pub const GENES: &[Gene] = &[
     // three quarters of the clock for as long as a living major plays a
     // government with more slots than ours.
     Gene { tag: "government-ladder-2", field: "government_ladder_2", kind: Kind::OptIn, enable: AdvancedAi::enable_government_ladder_2, disable: AdvancedAi::disable_government_ladder_2 },
+    // `science-ladder-takes-the-merchant-republic`: under `government-ladder-2`
+    // a Science aim on Monarchy or Theocracy takes Exploration (the Merchant
+    // Republic, which the Science list ranks above both) before the
+    // eight-slot gate. T11 Lv 5-8 no-Diplomatic/no-Religious 2026-12-07/08:
+    // every Science seat kept Monarchy t69-t94 to Communism t158-t163 and
+    // reached Exploration at t170-t200 or never. See
+    // `advanced/science_ladder_takes_the_merchant_republic.rs`.
+    Gene { tag: "science-ladder-takes-the-merchant-republic", field: "science_ladder_takes_the_merchant_republic", kind: Kind::OptIn, enable: AdvancedAi::enable_science_ladder_takes_the_merchant_republic, disable: AdvancedAi::disable_science_ladder_takes_the_merchant_republic },
     // An explicit `victory_target` is a set of hard refusals, not a
     // preference: Great Work buildings score `-10_000` off the Culture lane,
     // space-race projects `-10_000` off the Science lane, the wonder gate
