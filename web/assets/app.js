@@ -5232,6 +5232,9 @@ function advanceSkyWorldSpin(dt) {
   const radius = planetEarthRadius();
   const [centerX, centerY] = planetEarthCenter(radius);
   for (const body of visibleSkyBodies()) {
+    // A star or the Sun has no ground (`skyGroundFade` is 0 without a
+    // frequency), so it is not placed on every frame only to be passed over.
+    if (!skyFrequency(body)) continue;
     const place = skyPlacement(body, radius, centerX, centerY);
     if (skyOnCanvas(place) && skyGroundFade(place) > 0)
       skyView(body.id).longitude -= 2 * Math.PI * dt / worldSpinPeriodMs;
@@ -18089,11 +18092,13 @@ function skyBody(id) {
 function skyEpochSeed() {
   return (state?.seed ?? 0) | 0;
 }
-let SKY_POS_CACHE = null, SKY_POS_KEY = null;
+// Asked once for every body placed, twice a frame while the world turns, so
+// the arrangement is checked against its seed and target without building a
+// key string each time.
+let SKY_POS_CACHE = null, SKY_POS_SEED = null, SKY_POS_TARGET = null;
 function skyPositions() {
-  const key = `${skyEpochSeed()}:${skyTargetId()}`;
-  if (SKY_POS_CACHE && SKY_POS_KEY === key) return SKY_POS_CACHE;
-  const seed = skyEpochSeed();
+  const seed = skyEpochSeed(), target = skyTargetId();
+  if (SKY_POS_CACHE && SKY_POS_SEED === seed && SKY_POS_TARGET === target) return SKY_POS_CACHE;
   const helio = new Map();
   // Parents before children: the Moon's place is the Earth's place plus its own
   // orbit, and Jupiter's moons the same one level down.
@@ -18120,7 +18125,7 @@ function skyPositions() {
   for (const body of [...SKY_STARS, skyExoBody()])
     out.set(body.id, [body.galactic.x * LIGHT_YEAR - earth[0],
                       body.galactic.y * LIGHT_YEAR - earth[1]]);
-  SKY_POS_CACHE = out; SKY_POS_KEY = key;
+  SKY_POS_CACHE = out; SKY_POS_SEED = seed; SKY_POS_TARGET = target;
   return out;
 }
 // Where a body sits, in Earth radii from the Earth's centre. The camera is the
@@ -27329,9 +27334,16 @@ function drawPlanetMini() {
   const visible = tileSight().turnVisible;
   const spectator = !Number.isInteger(state.view_player);
   const index = planetMiniCellIndex();
-  for (const entry of index.entries) {
-    entry.tile = TMAP.get(entry.key);
-    entry.color = planetMiniCellColor(entry.tile, visible, spectator);
+  // A cell's colour is its tile's and the seat's, not the camera's, so the
+  // redraws that follow a turning world reuse the ones this state was given.
+  const coloured = index.coloured;
+  if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
+      coloured.visible !== visible || coloured.spectator !== spectator) {
+    for (const entry of index.entries) {
+      entry.tile = TMAP.get(entry.key);
+      entry.color = planetMiniCellColor(entry.tile, visible, spectator);
+    }
+    index.coloured = {state, tiles:TMAP, visible, spectator};
   }
 
   // The chart is painted forward: every cell polygon is projected and filled,

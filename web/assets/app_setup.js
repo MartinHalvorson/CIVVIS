@@ -2194,6 +2194,11 @@ function wipeUnitFlagSheet() {
 }
 {
   const paint = drawPlanetUnitFlag;
+  // A unit's key is the same string while its parts are, and the globe asks
+  // for it on every frame it turns: it is kept beside the unit and joined
+  // again only when a part moves (2026-12-08, "The turning world made
+  // garbage" in docs/VIEWER_SMOOTHNESS.md).
+  const keys = new WeakMap();
   drawPlanetUnitFlag = function (unit, x, y, r, outline) {
     if (!leanEffects() || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
     const sheet = unitFlagSheet;
@@ -2201,9 +2206,20 @@ function wipeUnitFlagSheet() {
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
     const made = unitFlagPictureRadius(r, DPR);
-    const key = [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
-                 !!civ6FlagPlateShape(style), !!civ6UnitFlagPlate(style, fill),
-                 !!civ6UnitIconSprite(unit.type, tokenInk)].join("|");
+    const shaped = !!civ6FlagPlateShape(style), plated = !!civ6UnitFlagPlate(style, fill);
+    const iconed = !!civ6UnitIconSprite(unit.type, tokenInk);
+    let held = keys.get(unit);
+    if (!held || held.style !== style || held.fill !== fill || held.ink !== ink ||
+        held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||
+        held.made !== made || held.dpr !== DPR || held.reach !== CIV6_FLAG_PLATE_REACH ||
+        held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed) {
+      held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
+              reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed,
+              key: [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
+                    shaped, plated, iconed].join("|")};
+      keys.set(unit, held);
+    }
+    const key = held.key;
     let picture = sheet.places.get(key);
     if (!picture) {
       if (!sheet.canvas) {

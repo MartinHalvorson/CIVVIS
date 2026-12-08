@@ -350,7 +350,7 @@ class TournamentsPage(unittest.TestCase):
         # no definition, so T13 is Tournament 9.
         self.assertEqual(defined["descriptions"]["9"],
                          "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, "
-                         "Real Strategy, RHAI or AI+, wins by player")
+                         "Real Strategy v2.3.1, RHAI v3.2.8 or AI+ (2019-03-15), wins by player")
         self.assertNotIn("10", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
@@ -957,8 +957,8 @@ class TournamentsPage(unittest.TestCase):
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
             "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
-            "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy, RHAI or AI+, "
-                 "wins by player",
+            "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy v2.3.1, "
+                 "RHAI v3.2.8 or AI+ (2019-03-15), wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]

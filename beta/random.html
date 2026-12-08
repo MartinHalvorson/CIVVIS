@@ -1215,6 +1215,22 @@
             <div class="civ-gap-wide" id="civ-ends-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-cities" aria-labelledby="civ-cities-title">
+          <h3 class="rank-title" id="civ-cities-title">How many cities win</h3>
+          <p class="rank-sub" id="civ-cities-sub">Games aiming at a Science or a Religious victory: how often each seat won by our cities at turn 100, and each week&#8217;s share of games holding eight or more.</p>
+          <div class="civ-gap-grid" id="civ-cities-grid"></div>
+          <p class="civ-none" id="civ-cities-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Our cities are the turn-100 economy mark&#8217;s; a game with no turn-100 mark is left out. The bars pool every week at the level and under the Diplomatic pick.
+              Why: from November 16 to December 4 at Deity with the Diplomatic victory off, the Religious seat won none of its 49 games under six cities at turn 100 and 19 of 48 with eight or more; the Science seat won none of 90 under eight and 3 of 95 with eight or more, and with the Diplomatic victory on, 11% under six against 41% with eight or nine. Our citizens a city stay near six at every count, so it is the cities that grow the economy, and the weekly share says how often we get there.
+              Only games against Firaxis&#8217; own AI count here, as everywhere on this page: T12&#8217;s games against AI mods are left out, and the ELO Rankings rate the mods.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-cities-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
           <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 50, our cities at turn 50, and our science at turn 100.</p>
@@ -2551,7 +2567,7 @@
     };
     // One small bar chart of shares (0-100%) over named bands; a band of no
     // games draws no bar.
-    const bars = (name, words, bands, ink, say) => {
+    const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50") => {
       const fig = el("figure", "civ-gap-panel");
       fig.append(el("p", "civ-gap-name", name), el("p", "civ-gap-key is-plain", words));
       const W = 320, H = 128, L = 30, R = 8, T = 14, B = 20;
@@ -2579,7 +2595,7 @@
         shown.textContent = Math.round(value) + "%";
         root.append(shown);
         const hit = svg("rect", { class: "hit", x: mid - slot / 2 + 2, y: T, width: slot - 4, height: base - T });
-        tipped(hit, say(value), name + ": our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50, over " + plural(n, "game", "games") + ".");
+        tipped(hit, say(value), name + ": " + about(b) + ", over " + plural(n, "game", "games") + ".");
         root.append(hit);
       }
       fig.append(root);
@@ -2761,6 +2777,94 @@
       }
       table.append(thead, tbody);
       figures.replaceChildren(table);
+    };
+
+    // ---- How many cities win: for the Science and Religious seats, the win
+    // rate by our cities at turn 100 (`cities100`, every week pooled), and
+    // each week's share of games holding eight or more, at the level and
+    // under the Diplomatic pick.
+    const CITY_BANDS = [["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]];
+    const ENOUGH = 8;
+    const cities = () => {
+      const grid = document.getElementById("civ-cities-grid");
+      const none = document.getElementById("civ-cities-none");
+      const figures = document.getElementById("civ-cities-figures");
+      const lv = Number(pick.games);
+      const names = (GAMES && GAMES.targets) || [];
+      const [SCI, REL] = [names.indexOf("Science") + 1, names.indexOf("Religious") + 1];
+      let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL) && r[CITIES100] >= 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
+      const seats = [["Science", SCI], ["Religious", REL]].map(([seat, lane]) => {
+        const rs = rows.filter((r) => r[VICTORY] === lane);
+        return { seat, lane, rs, bands: CITY_BANDS.map(([label, lo, hi]) => {
+          const held = rs.filter((r) => r[CITIES100] >= lo && r[CITIES100] < hi);
+          return { label, held, share: share(held, (r) => r[WON]) };
+        }) };
+      }).filter((s) => s.rs.length);
+      if (!seats.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science or a Religious victory holds a turn-100 mark for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const first = isoDay(GAMES.first);
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        const week = { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length };
+        for (const { seat, lane } of seats) week[seat] = share(rs.filter((r) => r[VICTORY] === lane), (r) => r[CITIES100] >= ENOUGH);
+        return week;
+      });
+      const pct = (v) => Math.round(v) + "%";
+      const inks = { Science: CIVVIS_INK, Religious: AMENITY_INK };
+      const top = ceiling(Math.max(0, ...weeks.flatMap((w) => seats.map((s) => w[s.seat]).filter(Boolean).map((f) => f[0]))), 25, 50);
+      grid.replaceChildren(
+        ...seats.map((s) => bars("The " + s.seat + " seat's wins, by our cities at turn 100", "Every week", s.bands, inks[s.seat],
+          (v) => pct(v) + " won", (b) => b.label.toLowerCase() + " cities at turn 100")),
+        panel("Games with " + ENOUGH + " or more cities at turn 100", weeks, seats.map((s) => ["The " + s.seat + " seat", inks[s.seat], s.seat]),
+          top, [0, top / 2, top], (v) => pct(v) + " of the games", "%"),
+      );
+      // The figures: each seat's bands, then the weeks, newest first.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table");
+        const head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig) => (fig ? pct(fig[0]) + " of " + fmt(fig[1]) : "–");
+      figures.replaceChildren(
+        table(["Seat", "Cities at t100", "Games", "Won", "Win rate"],
+          seats.flatMap((s) => s.bands.map((b) => [s.seat, b.label, fmt(b.held.length),
+            fmt(b.held.filter((r) => r[WON]).length), b.share ? pct(b.share[0]) : "–"]))),
+        table(["Week of", ...seats.map((s) => s.seat + " seat, " + ENOUGH + "+ cities")],
+          [...weeks].reverse().map((w) => [w.label, ...seats.map((s) => cell(w[s.seat]))])),
+      );
     };
 
     // ---- Live screens, gene by gene: every game the live ladder dealt an
@@ -3037,6 +3141,7 @@
       makeup();
       army();
       ends();
+      cities();
       screens();
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.

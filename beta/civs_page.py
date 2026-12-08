@@ -370,6 +370,9 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
       continuation inherits its game's arm, so the first run that names a
       screen leads; an unscreened game reads "" and -1.
+    - `rival_mods`, there (and true) only for a game whose rivals played an
+      AI mod (`summary["rival_mods"]`, T12's games): `game_rows` leaves it
+      out, as the ELO Rankings leave out every mod they do not rate.
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
@@ -380,7 +383,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("economy_marks"), summary.get("victory_target"),
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
-        summary.get("launch_marks"), summary.get("outcome")))
+        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -394,8 +397,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         spaceport, launches, space_lost = -1, -1, 0
         following: dict[str, int] = {}
         screen, arm = "", -1
+        modded = False
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended = read.get(tag, (None,) * 9)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods = read.get(tag, (None,) * 10)
+            modded = modded or bool(mods)
             if isinstance(ended, dict) and ended.get("kind") == "victory":
                 lost = ended.get("victory_type") == "VICTORY_TECHNOLOGY" and ended.get("won") is False
                 space_lost = _count(ended.get("turn")) if lost and _count(ended.get("turn")) > 0 else 0
@@ -468,6 +473,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
             "arm": arm,
+            **({"rival_mods": True} if modded else {}),
         }
     return out
 
@@ -1090,9 +1096,17 @@ def game_rows(
     finished: dict[str, int] = {}
     capital_settlement = {turn: {"games": 0, "wins": 0} for turn in CAPITAL_TURNS}
     for key, tags, won, day, level in games:
+        reached = marks.get(key) or {}
+        # ⭐ Only games against Firaxis' own AI (2026-12-08). T12 plays our
+        # seats against AI mods, some of which hand the AI bonuses past its
+        # level's (Deity ++, Late Game AI, the smooth-difficulty mods): from
+        # 2026-12-07 they were 21 of the Science seat's 39 six-player Deity
+        # games, and pooled as Deity they moved every weekly line. The ELO
+        # Rankings rate the mods (`elo_page.MODS`).
+        if reached.get("rival_mods"):
+            continue
         finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
-        reached = marks.get(key) or {}
         if not found or not day:
             continue
         cities = found.get("cities") or []

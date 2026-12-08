@@ -155,8 +155,8 @@ def elo_record(ledger: bool = True) -> dict:
             # a mod at Prince and at Deity, Dev, and Dev with HolyRoller
             # closing the game out.
             "boosted": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", "cheat": 2, **rated(1900, 260, 6, 5), "levels": [[8, 6, 5]]}],
-            "mods": [{"id": "real-strategy", "name": "Real Strategy", "level": 8, **rated(1460, 300, 8, 1)},
-                     {"id": "rhai", "name": "RHAI", "level": 4, **rated(1080, 240, 9, 6)}],
+            "mods": [{"id": "real-strategy", "name": "Real Strategy v2.3.1", "level": 8, **rated(1460, 300, 8, 1)},
+                     {"id": "rhai", "name": "RHAI v3.2.8", "level": 4, **rated(1080, 240, 9, 6)}],
             "people": [{"name": "dev", **rated(1330, 280, 4, 2), "levels": [[8, 4, 2]]}],
             "pairs": [{"person": "dev", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
@@ -791,9 +791,9 @@ class Drawn(unittest.TestCase):
             ["is-pair", "", "Dev+HolyRoller Religion", dash, "1650+ ±290", dash, dash],
             ["is-person", "", "Dev", dash, "1330 ±280", dash, dash],
             ["is-agent", "", "SiegeTheDay Domination", dash, dash, dash, "1290 ±175"],
-            ["is-mod", "", "RHAI Lv 4 Prince", dash, "1080 ±240", dash, dash],
+            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", dash, "1080 ±240", dash, dash],
             ["is-agent", "", "JackOfAllTrades Balanced", dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy Lv 4 Prince", dash, dash, dash, dash]])
+            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", dash, dash, dash, dash]])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
         self.assertEqual(read["titles"][0][3], "MoonshotMaven · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
                                                "won 20 of 60 official games in the last 30 days")
@@ -826,7 +826,7 @@ class Drawn(unittest.TestCase):
                          ("Cheating scoreboard", "Scale of Cheating 1 and up", ["continents6_no_diplo"]))
         self.assertEqual([row[:4] for row in cheats["rows"]][:4], [
             ["is-agent", "1", "HolyRoller Religion", "2"], ["is-level", "2", "Firaxis AI Lv 8 Deity", "4"],
-            ["is-mod", "3", "Real Strategy Lv 8 Deity", "4"], ["is-level", "4", "Firaxis AI Lv 5 King", "1"]])
+            ["is-mod", "3", "Real Strategy v2.3.1 Lv 8 Deity", "4"], ["is-level", "4", "Firaxis AI Lv 5 King", "1"]])
         self.assertTrue(all(int(row[3]) > 0 for row in cheats["rows"]))
         # Neither checked: no player is listed, and the page says how to list some.
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
