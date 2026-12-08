@@ -6438,6 +6438,14 @@ pub const GENES: &[Gene] = &[
     // to what can reveal the goal. Opt-in; see
     // `advanced/hidden_goal_opens_the_tree.rs`.
     Gene { tag: "hidden-goal-opens-the-future-tree", field: "hidden_goal_opens_the_future_tree", kind: Kind::OptIn, enable: AdvancedAi::enable_hidden_goal_opens_the_future_tree, disable: AdvancedAi::disable_hidden_goal_opens_the_future_tree },
+    // Bench fixer 2026-12-08, mistake camp-clearing-force-during-home-war:
+    // three Lv 8 T11 games sent land forces after barbarian camps while a
+    // major's army pressed our cities (Cologne fell at t51, Cairo at t48).
+    // A camp row outvalued a small city's short Defend. With the gene on,
+    // no ClearCamp row is posted while a major's soldier stands within
+    // relief range of a city whose Defend row is short. Opt-in; see
+    // `advanced/home_war_calls_off_the_camp.rs`.
+    Gene { tag: "home-war-calls-off-the-camp", field: "home_war_calls_off_the_camp", kind: Kind::OptIn, enable: AdvancedAi::enable_home_war_calls_off_the_camp, disable: AdvancedAi::disable_home_war_calls_off_the_camp },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel

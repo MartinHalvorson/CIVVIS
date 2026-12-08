@@ -896,7 +896,7 @@ impl AdvancedAi {
 
     /// Whether a unit is in the turn-start frame — the shipped layer's own
     /// test, which is every unit when the controller does not observe.
-    fn observed(
+    pub(super) fn observed(
         &self,
         g: &Game,
         pid: usize,
@@ -1701,7 +1701,11 @@ impl AdvancedAi {
         }
 
         // ClearCamp: camps within reach of a city, early.
-        if !arena && turn < g.standard_duration(CAMP_TURN_LIMIT) {
+        // `home-war-calls-off-the-camp`: no camp is chased while a major's
+        // army stands at a city whose Defend row is short. `false` with the
+        // gene off. See `advanced/home_war_calls_off_the_camp.rs`.
+        let home_war = self.home_war_calls_off_the_camps(g, pid, &rows, visible);
+        if !arena && !home_war && turn < g.standard_duration(CAMP_TURN_LIMIT) {
             // `camps-close-the-age`: a seat a camp or two short of a Normal
             // Age raises every ClearCamp row, asks two bodies of each, and
             // dates them to the era's end. See `advanced/camps_close_the_age.rs`.
@@ -4426,6 +4430,48 @@ mod tests {
             far_row.requirement.bodies, 0,
             "a far camp keeps the plain rule"
         );
+    }
+
+    /// `home-war-calls-off-the-camp`: with a major's army at our capital and
+    /// its Defend row short, the board posts no ClearCamp row; off, it does.
+    /// Barbarian raiders alone at the capital never call the camp off.
+    #[test]
+    fn a_home_war_calls_off_the_camp() {
+        let board = |gene: bool, raiders: bool| {
+            let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
+            war(&mut g, 0, 1);
+            let home = city_of(&g, 0, at(6, 8));
+            let camp = at(12, 10);
+            g.barb_camps.insert(camp, g.turn);
+            let attacker = if raiders {
+                g.barb_pid.expect("barbarians")
+            } else {
+                1
+            };
+            for pos in [at(7, 8), at(7, 9), at(7, 7)] {
+                spawn(&mut g, "warrior", attacker, pos);
+            }
+            spawn(&mut g, "warrior", 0, at(11, 10));
+            let mut ai = on();
+            if gene {
+                ai.enable_home_war_calls_off_the_camp();
+            }
+            let plan = conquest(&g, None);
+            ai.rebuild_force_groups(&g, 0, &plan);
+            g.cities.get_mut(&home).unwrap().hp = 140;
+            g.cities.get_mut(&home).unwrap().last_attacked = g.turn;
+            g.turn += 1;
+            ai.rebuild_force_groups(&g, 0, &plan);
+            let defend = row(&ai, ObjectiveKey::Defend(home))
+                .expect("a Defend row")
+                .requirement
+                .strength;
+            assert!(defend > 0.0, "the Defend row is short");
+            row(&ai, ObjectiveKey::Camp(camp)).is_some()
+        };
+        assert!(board(false, false), "off, the camp keeps its row");
+        assert!(!board(true, false), "on, a major's army calls it off");
+        assert!(board(true, true), "raiders alone leave the camp row");
     }
 
     /// Under `early-conquest-opening` a Scout is never recruited for a
