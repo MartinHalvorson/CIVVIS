@@ -905,10 +905,12 @@ commands with the same numbers.
 | before | 25.7 ms | 17.1-41.7 ms | 36.1 ms |
 | after | 13.7 ms | 10.5-23.6 ms | 20.1 ms |
 
-- The minimap drawn by both, one after the other: 0 of 202,500 bytes
-  differed in one page. In another, 63 bytes differed. The only drawing in
-  `drawPlanetMini` that reads the clock is a detonation's flash, and that
-  code is the same in both.
+- The minimap drawn by both, one after the other, compared byte for byte:
+  identical in 61 of 62 comparisons, at seven moments of play in three
+  pages, 30 of them with the page's clock held still across both draws.
+  One comparison differed in 63 of 202,500 bytes. Its cause is not known:
+  the canvas commands are the same (above), and no detonation, the only
+  drawing there that reads the clock, was animating in the later checks.
 
 `beta/frame_budget_test.py` (`MinimapCorners`) runs the new functions in
 node against the per-corner projections on two planets. It fails if any
