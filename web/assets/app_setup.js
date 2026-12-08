@@ -1602,7 +1602,16 @@ const OBSERVED_FRAME_KEEP_MS = 250;
 // A new world, a resize, a hand-set area, or a bigger change fits afresh.
 // The camera composes against the standings' own box (`uncoveredMapBox`),
 // so where the world is framed does not move with this.
+//
+// Nor does the edge follow the standings down by a pixel or two: up to
+// `MAP_AREA_TOP_OVERLAP` px of the map's top runs under the standings
+// (z-index 7 over the map's 1) instead. On a first visit the turn plate
+// refits a pixel taller on the world's second paint, and resizing the GPU
+// globe's canvas makes the page wait until the graphics process has drawn
+// the first world: 0.7-5 s of a 4 GB laptop's boot spent waiting for one
+// pixel (measured 2026-12-08).
 const MAP_AREA_TOP_SLACK = 24;
+const MAP_AREA_TOP_OVERLAP = 4;
 {
   const wanted = wantedMapAreaInsets;
   let held = null;
@@ -1612,7 +1621,8 @@ const MAP_AREA_TOP_SLACK = 24;
     const {width, height} = mapAreaSize();
     const world = state?.seed ?? null;
     if (held && held.world === world && held.width === width && held.height === height &&
-        insets.top <= held.top && insets.top >= held.top - MAP_AREA_TOP_SLACK)
+        insets.top <= held.top + MAP_AREA_TOP_OVERLAP &&
+        insets.top >= held.top - MAP_AREA_TOP_SLACK)
       return {...insets, top:held.top};
     held = {world, width, height, top:insets.top};
     return insets;

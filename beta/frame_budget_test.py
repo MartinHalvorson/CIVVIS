@@ -232,6 +232,13 @@ class FittedMapTop(unittest.TestCase):
         self.assertEqual(self.tops("at(223); at(219); at(213); at(211); at(213); at(230); at(212);"),
                          [223, 223, 223, 223, 223, 230, 230])
 
+    def test_the_standings_can_grow_over_the_map_by_a_few_pixels_without_a_refit(self):
+        # A first visit's turn plate refits a pixel taller on the second paint
+        # (229 -> 230), which resized the GPU globe's canvas mid-boot.
+        self.assertEqual(self.tops("at(229); at(230); at(233); at(212); at(234);"),
+                         [229, 229, 229, 229, 234])
+        self.assertEqual(self.tops("at(229); at(231); at(205);"), [229, 229, 229])
+
     def test_a_big_change_a_new_world_a_resize_or_a_hand_set_area_fits_afresh(self):
         self.assertEqual(self.tops("at(223); at(198);"), [223, 198])
         self.assertEqual(self.tops("at(223); state = {seed: 8}; at(211);"), [223, 211])
