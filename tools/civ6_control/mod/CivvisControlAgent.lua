@@ -7168,6 +7168,16 @@ end
 -- REJECT_GREAT_PERSON with the timeline entry's Individual id. The pass goes
 -- only while that individual is the class's current offer AND the claim is
 -- due (CanRecruitPerson), so a stale row never pays the reject cost early.
+--
+-- ⚠ "The class's current offer" is `CivvisLedger.greatPersonAvailable`, the
+-- same reading the `great_person_offers` export and `gp_recruit` use, NOT
+-- `entry.Claimant == nil`. The turn our points meet the cost the host
+-- RESERVES the person for us: the entry carries a Claimant while
+-- CanRecruitPerson still answers yes, and that is the only turn a pass can
+-- go. The old `Claimant == nil` test skipped exactly that entry, so every
+-- live pass from 2026-12-05 to 12-08 came back `gp_pass_not_offered`
+-- (080107Z t134: Leakey exported on offer at 1231/1225 points, pass
+-- refused, claim forfeited, Leakey ours at t135 and idle to t185).
 CivvisGreatPersonPass = {};
 function CivvisGreatPersonPass.attempt(player, pid, row, turn)
     local verb = row.verb;
@@ -7183,7 +7193,8 @@ function CivvisGreatPersonPass.attempt(player, pid, row, turn)
         local info = entry.Individual ~= nil and try(function()
             return GameInfo.GreatPersonIndividuals[entry.Individual];
         end) or nil;
-        if info ~= nil and info.GreatPersonIndividualType == verb and entry.Claimant == nil then
+        if info ~= nil and info.GreatPersonIndividualType == verb
+                and CivvisLedger.greatPersonAvailable(greatPeople, pid, entry) then
             if not try(function()
                 return greatPeople:CanRecruitPerson(pid, entry.Individual);
             end, false) then
