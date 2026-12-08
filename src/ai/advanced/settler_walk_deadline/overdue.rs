@@ -1,6 +1,8 @@
 //! `overdue-settler-founds-what-it-reaches`: a Settler half again past its
 //! walk deadline holds one legal site within four tiles and founds there.
-//! See the module notes on `advanced/settler_walk_deadline.rs`.
+//! `overdue-clock-counts-the-held-turns` runs the same step on a clock of
+//! every game turn since the walk began. See the module notes on
+//! `advanced/settler_walk_deadline.rs`.
 
 use super::super::{AdvancedAi, SETTLER_DEAD_SITE_AVOID_TURNS};
 use super::SETTLER_WALK_DEADLINE_STEP_MARGIN;
@@ -22,6 +24,25 @@ impl AdvancedAi {
     pub(in crate::ai::advanced) fn overdue_settler_turns(g: &Game) -> u32 {
         let deadline = Self::settler_walk_deadline_turns(g);
         deadline + deadline.div_ceil(2)
+    }
+
+    /// The turns the overdue clock reads for a walk that began on `began`
+    /// and has spent `out` turns out of a city on land. Under
+    /// `overdue-clock-counts-the-held-turns` every game turn since the walk
+    /// began counts: the turns sheltering in a city, waiting afloat for a
+    /// naval guard or held at home for an escort are turns the empire went
+    /// without the city all the same. Off, the turns out on land.
+    pub(in crate::ai::advanced) fn overdue_settler_clock(
+        &self,
+        g: &Game,
+        began: u32,
+        out: u32,
+    ) -> u32 {
+        if self.overdue_clock_counts_the_held_turns {
+            g.turn.saturating_sub(began).max(out)
+        } else {
+            out
+        }
     }
 
     /// The best legal site within [`OVERDUE_SETTLER_RADIUS`] tiles and its
@@ -58,12 +79,14 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.overdue_settler_founds_what_it_reaches {
+        if !self.overdue_settler_founds_what_it_reaches && !self.overdue_clock_counts_the_held_turns
+        {
             return None;
         }
         self.overdue_settler_sites
             .retain(|other, _| g.units.contains_key(other));
-        let (_, out) = self.note_settler_walk(g, pid, uid);
+        let (began, out) = self.note_settler_walk(g, pid, uid);
+        let out = self.overdue_settler_clock(g, began, out);
         let overdue = Self::overdue_settler_turns(g);
         if out < overdue || g.is_embarked(&g.units[&uid]) {
             return None;
@@ -97,10 +120,10 @@ impl AdvancedAi {
                 self.overdue_settler_sites.insert(uid, (site, g.turn));
                 think!(self.journal(), Expansion, Detail,
                        "Overdue settler takes {site:?}";
-                       "overdue-settler-founds-what-it-reaches: {out} turns out of a city \
-                        against {overdue}; the best legal site within {OVERDUE_SETTLER_RADIUS} \
-                        tiles is worth {worth:.1} net of the walk, and it is held until the \
-                        city stands"; site);
+                       "{}: {out} turns {} against {overdue}; the best legal site within \
+                        {OVERDUE_SETTLER_RADIUS} tiles is worth {worth:.1} net of the walk, and \
+                        it is held until the city stands",
+                       self.overdue_settler_tag(), self.overdue_settler_clock_name(); site);
                 (site, worth)
             }
         };
@@ -151,6 +174,24 @@ impl AdvancedAi {
         Some(false)
     }
 
+    /// The gene the overdue journal lines name.
+    fn overdue_settler_tag(&self) -> &'static str {
+        if self.overdue_clock_counts_the_held_turns {
+            "overdue-clock-counts-the-held-turns"
+        } else {
+            "overdue-settler-founds-what-it-reaches"
+        }
+    }
+
+    /// What the overdue clock counts, for the journal.
+    fn overdue_settler_clock_name(&self) -> &'static str {
+        if self.overdue_clock_counts_the_held_turns {
+            "since the walk began"
+        } else {
+            "out of a city"
+        }
+    }
+
     /// Found underfoot, journaled after the engine answers.
     fn found_overdue_settler(
         &mut self,
@@ -172,8 +213,9 @@ impl AdvancedAi {
         if founded {
             think!(self.journal(), Expansion, Decision,
                    "Founding a city at {here:?} on an overdue walk";
-                   "{out} turns out of a city against {overdue}; the site is worth {worth:.1}, \
-                    and every turn a Settler walks is a city it is not"; here);
+                   "{out} turns {} against {overdue}; the site is worth {worth:.1}, \
+                    and every turn a Settler walks is a city it is not",
+                   self.overdue_settler_clock_name(); here);
         } else {
             think!(self.journal(), Expansion, Detail,
                    "Founding refused at {here:?} on an overdue walk";
