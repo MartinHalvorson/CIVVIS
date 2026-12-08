@@ -402,6 +402,20 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         self.assertEqual(said["selected"], 1)   # the selected flag was painted while it was the selection
         self.assertEqual(said["canvases"], 1)   # and all of them are on the one sheet
 
+    def test_a_turning_frame_joins_no_key_for_a_flag_it_already_keyed(self):
+        said = self.flags(
+            "const join = Array.prototype.join; let joins = 0;"
+            "Array.prototype.join = function (...args) { joins++; return join.apply(this, args); };"
+            "const seen = [];"
+            "for (const x of [0, 4, 9]) { drawPlanetUnitFlag(warrior, x, 0, 8, 1.2); seen.push(joins); }"  # the globe turning
+            "drawPlanetUnitFlag(warrior, 0, 0, 8.2, 1.2); seen.push(joins);"   # the same rung of the ladder
+            "drawPlanetUnitFlag(warrior, 0, 0, 12, 1.2); seen.push(joins);"    # the next rung: a new key
+            "drawPlanetUnitFlag(scout, 0, 0, 12, 1.2); seen.push(joins);"      # another unit
+            "Array.prototype.join = join;"
+            "console.log(JSON.stringify({seen, places: unitFlagSheet.places.size}));")
+        self.assertEqual(said["seen"], [1, 1, 1, 1, 2, 3])
+        self.assertEqual(said["places"], 3)
+
     def test_places_stand_along_shelves_by_size_and_never_overlap(self):
         said = self.flags(
             "const sides = [40, 40, 64, 40, 64, 900, 900, 900, 40];"
