@@ -387,6 +387,11 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       victory points a turn: 1 unaided, each laser station adds), the most
       any run saw, 0 when none flew. All three are -1 for a game whose
       summaries predate the reading (2026-12-08).
+    - `settler_army`, the Settlers the capital dropped unfinished for a
+      soldier or Walls in its build order (`settlers_for_army`), off the
+      game's first run's `build_order` read the way the reader reads now
+      (`build_order_reading`, from 2026-11-24 on); -1 when no summary holds
+      one (`game_rows` then asks the snapshot of the openings).
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -401,11 +406,13 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     played through). A figure no summary holds is -1, a target 0; a game
     with no summary at all is not in the answer."""
     tags = sorted({tag for game in games for tag in game[1]})
+    reading = research_page.ladder().BUILD_ORDER_READING
     read = research_page.summaries(source, tags, lambda summary: (
         summary.get("economy_marks"), summary.get("victory_target"),
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
-        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods")))
+        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
+        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -421,8 +428,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         following: dict[str, int] = {}
         screen, arm = "", -1
         modded = False
+        builds = None
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods = read.get(tag, (None,) * 10)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening = read.get(tag, (None,) * 11)
+            builds = builds or opening
             modded = modded or bool(mods)
             if isinstance(ended, dict) and ended.get("kind") == "victory":
                 lost = ended.get("victory_type") == "VICTORY_TECHNOLOGY" and ended.get("won") is False
@@ -487,6 +496,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "population100": _count(at100.get("population")),
             "army50": army(at50),
             "army100": army(at100),
+            "settler_army": settlers_for_army(builds),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -526,6 +536,52 @@ def _earliest(held: dict[str, int] | None, seen, steps: tuple[str, ...]) -> dict
         if turn > 0 and (held[step] == 0 or turn < held[step]):
             held[step] = turn
     return held
+
+
+#: The units a capital builds that are not soldiers (`settlers_for_army`).
+CIVILIANS = frozenset({"UNIT_SETTLER", "UNIT_BUILDER", "UNIT_TRADER", "UNIT_SCOUT", "UNIT_MISSIONARY",
+                       "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU", "UNIT_NATURALIST", "UNIT_ARCHAEOLOGIST"})
+
+
+def settlers_for_army(builds: list[str] | None) -> int:
+    """The Settlers the capital dropped unfinished for a soldier or Walls: a
+    Settler step marked dropped (`research_page.DROPPED`) whose next step
+    the capital finished is a unit that is not a civilian (`CIVILIANS`) or
+    `BUILDING_WALLS`, over the steps on record (`civ6_ladder`'s
+    `BUILD_ORDER_LIMIT`, ten: about the first thirty turns at Deity). -1
+    when no opening is on record.
+
+    ⭐ WHY (2026-12-08). A dropped Settler held the next city up a median
+    six turns (257 drops in 207 live Deity six-player games of 2026-12-04..
+    08, the next Settler finished a median 6 turns after the drop, quartiles
+    5 and 9), and seven in ten of those drops were for a Slinger, a Warrior,
+    an Archer or Walls. The games with one won about half as often (22 of
+    150 against 17 of 57), while no more of them were invaded before turn
+    50 (17-23% against 12-18%); in the snapshot of 1,387 Deity openings of
+    2026-10-13..11-24, 6.3% won with none, 4.6% with one and 2.7% with two
+    or more. At Deity the cities we hold at turn 50 sort the wins on every
+    seat, so a soldier bought with a Settler's turns is worth watching."""
+    if not builds:
+        return -1
+    dropped = research_page.DROPPED
+    count = 0
+    for at, item in enumerate(builds):
+        if item != "UNIT_SETTLER" + dropped:
+            continue
+        done = next((later for later in builds[at + 1:] if not later.endswith(dropped)), None)
+        if done == "BUILDING_WALLS" or (done and done.startswith("UNIT_") and done not in CIVILIANS):
+            count += 1
+    return count
+
+
+def _held_openings(source: pathlib.Path) -> dict[str, list[str]]:
+    """The snapshot of the Deity openings read off their logs
+    (`research_page.BUILD_ORDERS`), each game's build order under its key;
+    none when it cannot be read."""
+    try:
+        return research_page.held_openings(json.loads((source / research_page.BUILD_ORDERS).read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return {}
 
 
 # --- The turn a game was first invaded ---------------------------------------
@@ -1109,6 +1165,7 @@ def game_rows(
     invaded = invaded or {}
     invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
     marks = progress(source, games)
+    opened = _held_openings(source)
     ended = endings(rows)
     switched = research_page.switches(source, sorted({tag for game in games for tag in game[1]}))
     names: list[str] = []
@@ -1142,6 +1199,9 @@ def game_rows(
         # Rankings rate the mods (`elo_page.MODS`).
         if reached.get("rival_mods"):
             continue
+        # A game from before the summaries carried its opening: the snapshot's.
+        if reached.get("settler_army", -1) < 0 and key in opened:
+            reached = {**reached, "settler_army": settlers_for_army(opened[key])}
         finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
         if not found or not day:
@@ -1202,7 +1262,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("spaceport", -1), ("launches", -1), ("space_lost", -1),
             ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
-            ("army50", -1), ("army100", -1),
+            ("army50", -1), ("army100", -1), ("settler_army", -1),
             ("screen", 0), ("arm", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]

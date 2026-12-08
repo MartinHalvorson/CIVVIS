@@ -357,7 +357,12 @@ class TheRecord(unittest.TestCase):
                           "screen": "free-shot-is-taken", "arm": 1},
                     "b": {"screen": "", "arm": -1},
                     "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": True}}), \
-                mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}):
+                mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}), \
+                mock.patch.object(civs_page, "_held_openings", return_value={
+                    # "b"'s opening is in the snapshot alone: a Settler dropped
+                    # for Walls, one for a Builder.
+                    "b": ["UNIT_SCOUT", "UNIT_SETTLER:dropped", "BUILDING_WALLS", "UNIT_SETTLER:dropped", "UNIT_BUILDER",
+                          "UNIT_SETTLER"]}):
             # "a" was won with a Diplomatic victory; "b"'s continuation ended in
             # a rival's Science victory; "c" names no victory.
             out = civs_page.game_rows(BETA.parent, [
@@ -370,7 +375,7 @@ class TheRecord(unittest.TestCase):
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
                                          "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
                                          "cities100", "campuses100", "population100",
-                                         "army50", "army100", "screen", "arm"])
+                                         "army50", "army100", "settler_army", "screen", "arm"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -381,10 +386,11 @@ class TheRecord(unittest.TestCase):
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
         unread = [-1] * 26
-        # "a" founded its religion on turn 22; "b" and "c" none.
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 0, -1]])
+        # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
+        # one Settler for a soldier or Walls, by the snapshot of the openings.
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, 1, 1],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, 0, -1],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, 0, -1]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -417,6 +423,18 @@ class TheRecord(unittest.TestCase):
         })
 
 
+    def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
+        count = civs_page.settlers_for_army
+        self.assertEqual(count(None), -1)
+        self.assertEqual(count([]), -1)
+        # A Settler finished, or dropped for a Builder or a Monument: none.
+        self.assertEqual(count(["UNIT_SCOUT", "UNIT_SETTLER", "UNIT_SETTLER:dropped", "UNIT_BUILDER",
+                                "UNIT_SETTLER:dropped", "BUILDING_MONUMENT"]), 0)
+        # Dropped for Walls, for a unique soldier past another drop, and a
+        # last drop with nothing finished after it.
+        self.assertEqual(count(["UNIT_SETTLER:dropped", "BUILDING_WALLS", "UNIT_SETTLER:dropped", "UNIT_SCOUT:dropped",
+                                "UNIT_MAYAN_HULCHE", "UNIT_SETTLER:dropped"]), 2)
+
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
         fourth = "civvis-t12-20261120T040000Z"
@@ -440,6 +458,12 @@ class TheRecord(unittest.TestCase):
                                                         "religious": {"progress": 0.333}}},
                              "religion_marks": {"at": {"100": {"cities_following": 9, "converted": 0}}},
                              "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
+                             # Its capital dropped a Settler for a Slinger, then one
+                             # for a Builder it also dropped, then a Warrior: two.
+                             "build_order": [["UNIT_SCOUT", 4], ["UNIT_SETTLER", 12, "dropped"], ["UNIT_SLINGER", 13],
+                                             ["UNIT_SETTLER", 15, "dropped"], ["UNIT_BUILDER", 17, "dropped"],
+                                             ["UNIT_WARRIOR", 18], ["UNIT_SETTLER", 22]],
+                             "build_order_reading": 2,
                              # The first run read the race and saw no Spaceport yet,
                              # no Offworld Mission and no flight.
                              "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
@@ -472,7 +496,10 @@ class TheRecord(unittest.TestCase):
                 fourth + "-cont1": ([], {"victory_target": "science"}),
                 # Launched on turn 188; its continuation opened after the
                 # launch and first saw the stage on its own first board.
+                # Its opening was read another way (before drops were marked).
                 fifth: ([], {"victory_target": "science",
+                             "build_order": [["UNIT_SCOUT", 4], ["UNIT_SETTLER", 12, "dropped"], ["UNIT_SLINGER", 13]],
+                             "build_order_reading": 1,
                              "launch_marks": {"spaceport_turn": 160, "launches_completed": 4, "last_launch_turn": 188}}),
                 fifth + "-cont1": ([], {"launch_marks": {"spaceport_turn": 192, "launches_completed": 4,
                                                          "last_launch_turn": 192}}),
@@ -490,7 +517,7 @@ class TheRecord(unittest.TestCase):
                                       "spaceport": 171, "launches": 2, "space_lost": 196,
                                       "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40,
-                                      "army50": 38, "army100": 53,
+                                      "army50": 38, "army100": 53, "settler_army": 2,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
@@ -503,12 +530,14 @@ class TheRecord(unittest.TestCase):
                                        "spaceport": -1, "launches": -1, "space_lost": 0,
                                        "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1,
-                                       "army50": -1, "army100": -1,
+                                       "army50": -1, "army100": -1, "settler_army": -1,
                                        "screen": "", "arm": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
         self.assertEqual(out[fifth]["exoplanet"], 188)
+        # An opening read another way than the reader reads now is unread.
+        self.assertEqual(out[fifth]["settler_army"], -1)
         # Only a game against an AI mod carries `rival_mods`.
         self.assertTrue(out[fourth]["rival_mods"])
         self.assertEqual(out[fourth]["cities50"], 4)
