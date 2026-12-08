@@ -15185,13 +15185,53 @@ function planetGpuHide() {
   if (PLANET_GPU?.labels) PLANET_GPU.labels.canvas.style.display = "none";
 }
 
+// A WebGL call that answers (getError, a link status, readPixels into an
+// array, a uniform's location before the link) waits for the graphics
+// process to reach it, behind everything queued before it: this page's
+// uploads and shaders, and the painting of the page itself, which that
+// process's one thread also does. On a 4 GB laptop in Edge (2026-12-08,
+// docs/VIEWER_SMOOTHNESS.md) the page waited 2.4 s on such answers while the
+// world first came up: 656 ms for one getError after the first bake, 366 ms
+// for the first frame's readPixels.
+//
+// `planetGpuWhenDone` runs `then` once the graphics process has done
+// everything sent before the call, without waiting for it here: a fence,
+// asked from timers (asking a fence does not wait). What is read then (a
+// buffer the pixels were copied into) is ready without a wait; a question
+// asked then (getError) still waits for whatever that process is doing, so
+// the whole-globe path no longer asks one. WebGL 1 has no fences and runs
+// `then` at once, as before.
+function planetGpuWhenDone(gl, then) {
+  const fence = typeof gl.fenceSync === "function"
+    ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+  if (!fence) { then(); return; }
+  gl.flush();
+  const poll = () => {
+    if (gl.isContextLost()) return;
+    if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) {
+      setTimeout(poll, 20);
+      return;
+    }
+    gl.deleteSync(fence);
+    then();
+  };
+  setTimeout(poll, 20);
+}
+
+// A path that finds, after the fact, that the graphics processor failed it:
+// the Canvas painter draws the world again at once rather than at the next turn.
+function planetGpuRedraw() {
+  requestAnimationFrame(() => { if (state) draw(); });
+}
+
+// Compiled and linked without asking whether that worked: the narrow surface
+// asks on its first frame (`planetGpuSurfaceProgram`), so a page drawn by the
+// whole-globe path never waits for this program.
 function planetGpuShader(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
 function planetGpuProgram(gl) {
@@ -15250,10 +15290,32 @@ function planetGpuProgram(gl) {
   gl.linkProgram(program);
   gl.deleteShader(vertex);
   gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    gl.deleteProgram(program);
+  return program;
+}
+
+// The narrow surface's program, asked about on the surface's first frame.
+// A failed link retires the GPU for the session, as it did when it was asked
+// at once.
+function planetGpuSurfaceProgram(gpu) {
+  if (gpu.program) return gpu.program;
+  const {gl} = gpu;
+  const program = gpu.linking;
+  if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gpu.lost = true;
+    planetGpuHide();
     return null;
   }
+  Object.assign(gpu, {
+    program, linking:null,
+    position:gl.getAttribLocation(program, "aPosition"),
+    color:gl.getAttribLocation(program, "aColor"),
+    out:gl.getUniformLocation(program, "uOut"),
+    right:gl.getUniformLocation(program, "uRight"),
+    up:gl.getUniformLocation(program, "uUp"),
+    center:gl.getUniformLocation(program, "uCenter"),
+    viewport:gl.getUniformLocation(program, "uViewport"),
+    radiusUniform:gl.getUniformLocation(program, "uRadius"),
+  });
   return program;
 }
 
@@ -15280,6 +15342,13 @@ function createPlanetGpu() {
       "width:var(--map-area-width)", "height:var(--map-area-height)",
       "display:none",
     ].join(";");
+    // Made at the map's size, so the context's first drawing buffer is the
+    // one it draws into: each new size is a new buffer, and making one waits
+    // for the graphics process.
+    if (cv.width * cv.height <= PLANET_GPU_MAX_PIXELS) {
+      made.width = cv.width;
+      made.height = cv.height;
+    }
     // The regular map stays above this canvas and owns all input.  Putting the
     // accelerated surface directly beneath it means browser compositing can keep
     // presenting it while the 2D canvas is waiting for the next full turn paint.
@@ -15327,6 +15396,10 @@ function createPlanetGpu() {
     PLANET_GPU = {failed:true};
     return null;
   }
+  // What this extension is for: it lets the browser compile and link on
+  // threads of its own rather than on the graphics process's one thread,
+  // where the page's painting waits behind them.
+  try { gl.getExtension("KHR_parallel_shader_compile"); } catch (_) {}
   const program = planetGpuProgram(gl);
   if (!program) {
     canvas.remove();
@@ -15343,15 +15416,7 @@ function createPlanetGpu() {
                              finiteLimit(gl.getParameter(gl.MAX_TEXTURE_SIZE)),
                              finiteLimit(viewportLimit?.[1]));
   const gpu = {
-    canvas, gl, program, buffer:gl.createBuffer(),
-    position:gl.getAttribLocation(program, "aPosition"),
-    color:gl.getAttribLocation(program, "aColor"),
-    out:gl.getUniformLocation(program, "uOut"),
-    right:gl.getUniformLocation(program, "uRight"),
-    up:gl.getUniformLocation(program, "uUp"),
-    center:gl.getUniformLocation(program, "uCenter"),
-    viewport:gl.getUniformLocation(program, "uViewport"),
-    radiusUniform:gl.getUniformLocation(program, "uRadius"),
+    canvas, gl, program:null, linking:program, buffer:gl.createBuffer(),
     meshState:null, vertices:0, width:0, height:0, maxWidth, maxHeight,
     needsFullClear:true, surfaceRect:null, lost:false,
   };
@@ -15503,6 +15568,7 @@ function drawPlanetGpuSurface(camera, radius, centerX, centerY) {
   syncPlanetGpuCanvas();
   if (!gpu.width || !gpu.height || gpu.width * gpu.height > PLANET_GPU_MAX_PIXELS ||
       gpu.width > gpu.maxWidth || gpu.height > gpu.maxHeight) return false;
+  if (!planetGpuSurfaceProgram(gpu)) return false;
   buildPlanetGpuMesh(gpu);
   if (!gpu.vertices) return false;
   const {gl} = gpu;
@@ -15529,11 +15595,22 @@ function drawPlanetGpuSurface(camera, radius, centerX, centerY) {
   // A rejected buffer shows on the first draws, so check those and then sample.
   gpu.drawsSinceBuild = gpu.meshChecked === gpu.vertices ? gpu.drawsSinceBuild + 1 : 0;
   gpu.meshChecked = gpu.vertices;
-  if ((gpu.drawsSinceBuild < 8 || gpu.drawsSinceBuild % 60 === 0) &&
+  // A browser can accept context creation yet reject a later large buffer or
+  // framebuffer. Do not leave an opaque blank layer over the proven Canvas
+  // renderer; retire this optional path for the session instead.
+  if (typeof gl.fenceSync === "function") {
+    // WebGL 2: one question once the first draw of a mesh is done (it covers
+    // every call before it), then one a second, none of them waited for.
+    if (gpu.drawsSinceBuild === 0 || gpu.drawsSinceBuild % 60 === 0) {
+      planetGpuWhenDone(gl, () => {
+        if (gpu.lost || gl.getError() === gl.NO_ERROR) return;
+        gpu.lost = true;
+        planetGpuHide();
+        planetGpuRedraw();
+      });
+    }
+  } else if ((gpu.drawsSinceBuild < 8 || gpu.drawsSinceBuild % 60 === 0) &&
       gl.getError() !== gl.NO_ERROR) {
-    // A browser can accept context creation yet reject a later large buffer or
-    // framebuffer. Do not leave an opaque blank layer over the proven Canvas
-    // renderer; retire this optional path for the session instead.
     gpu.lost = true;
     planetGpuHide();
     return false;
@@ -15793,25 +15870,36 @@ function planetGpuMapCompile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
-  PLANET_GPU_MAP_STATS.declined = "shader: " + String(gl.getShaderInfoLog(shader) || "").slice(0, 300);
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
-function planetGpuMapProgram(gl, vertexSource, fragmentSource, attributes, uniforms) {
+// Both programs are compiled and linked before either is asked about: each
+// question waits for the graphics process (`planetGpuWhenDone`), and asked
+// after every shader the page waited six times in a row. A shader's own
+// status is asked only to say why a link failed.
+function planetGpuMapLink(gl, vertexSource, fragmentSource, attributes) {
   const vertex = planetGpuMapCompile(gl, gl.VERTEX_SHADER, vertexSource);
   const fragment = planetGpuMapCompile(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  if (!vertex || !fragment) return null;
   const program = gl.createProgram();
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   attributes.forEach((name, index) => gl.bindAttribLocation(program, index, name));
   gl.linkProgram(program);
+  return {program, vertex, fragment};
+}
+
+function planetGpuMapProgram(gl, linked, uniforms) {
+  const {program, vertex, fragment} = linked;
+  const ok = gl.getProgramParameter(program, gl.LINK_STATUS);
+  if (!ok) {
+    const shader = [vertex, fragment].find(each => !gl.getShaderParameter(each, gl.COMPILE_STATUS));
+    PLANET_GPU_MAP_STATS.declined = shader
+      ? "shader: " + String(gl.getShaderInfoLog(shader) || "").slice(0, 300)
+      : "link: " + String(gl.getProgramInfoLog(program) || "").slice(0, 300);
+  }
   gl.deleteShader(vertex);
   gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    PLANET_GPU_MAP_STATS.declined = "link: " + String(gl.getProgramInfoLog(program) || "").slice(0, 300);
+  if (!ok) {
     gl.deleteProgram(program);
     return null;
   }
@@ -15852,13 +15940,24 @@ function planetGpuMapResources(gpu) {
   }
   const groundAttributes = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3", "iC4", "iC5",
                             "iGround", "iMark"];
-  const ground = planetGpuMapProgram(gl, PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS,
-    groundAttributes, ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
-                       "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
-                       "uInk", "uLines", "uMarks"]);
-  const ocean = planetGpuMapProgram(gl, PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS,
-    ["aCorner"], ["uCenter", "uViewport", "uRadius", "uStops"]);
-  if (!ground || !ocean) return null;
+  const groundLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS,
+    groundAttributes);
+  const oceanLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS,
+    ["aCorner"]);
+  const ground = planetGpuMapProgram(gl, groundLinked,
+    ["uOut", "uRight", "uUp", "uCenter", "uViewport", "uRadius", "uRadiusCss",
+     "uBleed", "uMarksOn", "uMarkTexels", "uMarkSlot", "uMarkInradius", "uMarkAtlas",
+     "uInk", "uLines", "uMarks"]);
+  const ocean = ground && planetGpuMapProgram(gl, oceanLinked, ["uCenter", "uViewport", "uRadius", "uStops"]);
+  if (!ground || !ocean) {
+    if (ground) gl.deleteProgram(ground.program);
+    else {
+      gl.deleteShader(oceanLinked.vertex);
+      gl.deleteShader(oceanLinked.fragment);
+      gl.deleteProgram(oceanLinked.program);
+    }
+    return null;
+  }
 
   // One fan template: six triangles of (side, which corner), instanced per cell.
   const template = [];
@@ -16602,17 +16701,21 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   // stage with its own painters at full sharpness.
   const near = planetGpuMapBakeLines(gl, map, frame) || planetGpuMapMarks(gl, map, frame);
   planetGpuMapInstances(gl, map, frame);
-  if (gpu.mapChecked !== map.bake || gpu.mapCheckedMarks !== map.marks_) {
-    // A browser can accept a context and still refuse a large texture. Ask
-    // once per new bake rather than every frame: the question stalls.
-    gpu.mapChecked = map.bake;
-    gpu.mapCheckedMarks = map.marks_;
-    if (gl.getError() !== gl.NO_ERROR) {
-      gpu.lost = true;
-      planetGpuHide();
-      PLANET_GPU_MAP_STATS.declined = "GL error";
-      return false;
-    }
+  // A browser can accept a context and still refuse a large texture, and a
+  // driver can accept every call and still draw nothing: either way the
+  // middle of the disc comes out black. The first frame is read back
+  // (`planetGpuMapProbe`), and so is the first with a bake or a mark sheet
+  // larger than any before (a size that worked works again). Out of graphics
+  // memory, Chromium loses the context instead (`webglcontextlost`). getError
+  // is not asked here: it waits for the graphics process to do everything
+  // queued before it, the page's own painting included, and asked after the
+  // first bake it held the page 656 ms to 1.2 s on a 4 GB laptop, even asked
+  // from a timer once the bake was done (`planetGpuWhenDone`).
+  const faceSize = map.bake?.faceSize || 0, atlas = map.marks_?.atlas || 0;
+  if (faceSize > (gpu.mapProbedFace || 0) || atlas > (gpu.mapProbedAtlas || 0)) {
+    gpu.mapProbedFace = Math.max(gpu.mapProbedFace || 0, faceSize);
+    gpu.mapProbedAtlas = Math.max(gpu.mapProbedAtlas || 0, atlas);
+    gpu.mapProbed = false;
   }
 
   const centerPx = [centerX * DPR, (MAPH - centerY) * DPR];
@@ -16683,12 +16786,7 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   // The narrow surface path keeps a scissored clear between its own frames.
   gpu.needsFullClear = true;
   gpu.surfaceRect = null;
-  if (!gpu.mapProbed && !planetGpuMapProbe(gpu, centerPx)) {
-    gpu.map = null;
-    planetGpuHide();
-    PLANET_GPU_MAP_STATS.declined = "blank frame";
-    return false;
-  }
+  if (!gpu.mapProbed) planetGpuMapProbe(gpu, centerPx);
   gpu.canvas.style.display = "block";
   PLANET_GPU_MAP_STATS.frames++;
   if (near) PLANET_GPU_MAP_STATS.nearFrames++;
@@ -16697,22 +16795,42 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
   return near ? "near" : "baked";
 }
 
-// A driver can accept every call and still draw nothing. The middle of the
-// disc is ocean or ground on every globe and never black, so the first frame
-// with it on the canvas is read back once: all black there retires this path
-// for the session and the Canvas painter draws the frame instead.
+// The middle of the disc is ocean or ground on every globe and never black,
+// so a frame with it on the canvas is read back (`drawPlanetGpuMap` says
+// which): all black there retires this path for the session and the Canvas
+// painter draws the world again. The pixels are copied into a buffer of the
+// graphics processor's and read from it once that is done
+// (`planetGpuWhenDone`): read straight into an array, the first frame waited
+// for everything before it (366 ms on a 4 GB laptop). A driver that draws
+// nothing shows that frame and the next few blank.
 function planetGpuMapProbe(gpu, centerPx) {
   const {gl} = gpu;
   const side = 16;
   const x = Math.round(centerPx[0]) - side / 2, y = Math.round(centerPx[1]) - side / 2;
   // Not on the canvas yet (a camera out among the planets): ask again later.
-  if (x < 0 || y < 0 || x + side > gpu.width || y + side > gpu.height) return true;
+  if (x < 0 || y < 0 || x + side > gpu.width || y + side > gpu.height) return;
   gpu.mapProbed = true;
-  const pixels = new Uint8Array(side * side * 4);
-  gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  for (let at = 0; at < pixels.length; at += 4)
-    if (pixels[at] || pixels[at + 1] || pixels[at + 2]) return true;
-  return false;
+  const map = gpu.map;
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+  gl.bufferData(gl.PIXEL_PACK_BUFFER, side * side * 4, gl.STREAM_READ);
+  gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  planetGpuWhenDone(gl, () => {
+    if (gl.isContextLost()) return;
+    const pixels = new Uint8Array(side * side * 4);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(buffer);
+    for (let at = 0; at < pixels.length; at += 4)
+      if (pixels[at] || pixels[at + 1] || pixels[at + 2]) return;
+    if (gpu.lost || gpu.map !== map) return;
+    gpu.map = null;
+    planetGpuHide();
+    PLANET_GPU_MAP_STATS.declined = "blank frame";
+    planetGpuRedraw();
+  });
 }
 
 // The cells of a frame whose ink the Canvas draws itself: those on the stage,
