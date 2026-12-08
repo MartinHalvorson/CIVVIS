@@ -60,36 +60,6 @@ local function reportOnce(pid, status, fields)
 	report(pid, status, fields);
 end
 
--- The level Civ VI already gives its own AI at this row's Difficulty: the
--- steps above Prince. Hotseat difficulty is per player
--- (InGameTopOptionsMenu.lua:437-438 reads `GetHandicapTypeID()` into
--- `GameInfo.Difficulties`). If the game will not say, the harness's own
--- record of the row's Difficulty stands in (`HotseatFiraxisBaseLevel`).
--- Returns the level, or nil and why not.
-local STOCK_LEVELS = { DIFFICULTY_KING = 1, DIFFICULTY_EMPEROR = 2, DIFFICULTY_IMMORTAL = 3,
-	DIFFICULTY_DEITY = 4 };
-local function stockLevel(pid)
-	local difficulty = nil;
-	pcall(function()
-		local id = PlayerConfigurations[pid]:GetHandicapTypeID();
-		local row = GameInfo.Difficulties[id];
-		if row ~= nil and row.DifficultyType ~= nil then
-			difficulty = row.DifficultyType;
-			return;
-		end
-		for candidate in GameInfo.Difficulties() do
-			if candidate.Hash == id or DB.MakeHash(candidate.DifficultyType) == id then
-				difficulty = candidate.DifficultyType;
-				return;
-			end
-		end
-	end);
-	if difficulty ~= nil then return STOCK_LEVELS[difficulty] or 0; end
-	local told = tonumber(cfg.HotseatFiraxisBaseLevel);
-	if told ~= nil and told >= 0 and told <= 4 and told % 1 == 0 then return told; end
-	return nil, "the game did not say the row's Difficulty";
-end
-
 -- `base` is the level the game already gives the seat (0 for a Hot Seat human,
 -- which it gives nothing). Over 0 the whole of `level` is attached; over a
 -- Firaxis row's own level only the steps from there, and a raise that adds no
@@ -152,16 +122,79 @@ local function place(pid, player, opening)
 	report(pid, "warriors", { { "added", added }, { "pending", pending - added } });
 end
 
-local function turnStarted(pid)
-	local level = tonumber(levels[tostring(pid)]);
-	local firaxis = false;
-	if level == nil then
-		level = tonumber(raised[tostring(pid)]);
-		firaxis = level ~= nil;
+-- A seat whose level is "row" (the quick game, `civ6_hotseat.py --quick-game`)
+-- gets the bonuses Civ VI gives its own AI at the Difficulty its row is set to:
+-- the steps above Prince, as `--agent-cheat-level` counts them, and only in a
+-- game whose table the quick game set (`CIVVIS_QUICK_TABLE`). The row's
+-- difficulty is the player's own setting (SetupParameters.xml `PlayerDifficulty`,
+-- ConfigurationId HANDICAP_TYPE_ID, hashed). Returns the level and the
+-- difficulty's name, or nil and why not.
+local ROW_LEVELS = { DIFFICULTY_KING = 1, DIFFICULTY_EMPEROR = 2, DIFFICULTY_IMMORTAL = 3,
+	DIFFICULTY_DEITY = 4 };
+local function rowLevel(pid)
+	local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
+	if config == nil then return nil, "no player configuration"; end
+	local id = config:GetHandicapTypeID();
+	-- By hash first, as the HUD's lobby record reads it (CivvisControlHeartbeat.lua
+	-- `CivvisLobby.typeOf`), then by each row's name.
+	local direct = nil;
+	pcall(function() direct = GameInfo.Difficulties[id]; end);
+	if type(direct) == "table" and type(direct.DifficultyType) == "string" then
+		return ROW_LEVELS[direct.DifficultyType] or 0, direct.DifficultyType;
 	end
-	if level == nil or level < 1 or level > TOP_LEVEL or level % 1 ~= 0 then return; end
+	for row in GameInfo.Difficulties() do
+		if row.Hash == id or DB.MakeHash(row.DifficultyType) == id then
+			return ROW_LEVELS[row.DifficultyType] or 0, row.DifficultyType;
+		end
+	end
+	return nil, "its row's difficulty " .. tostring(id) .. " is not a known difficulty";
+end
+
+-- The level Civ VI already gives its own AI at a Firaxis row's Difficulty, read
+-- from the game like a quick game's row (`rowLevel`). If the game will not
+-- say, the harness's own record of the row's Difficulty stands in
+-- (`HotseatFiraxisBaseLevel`). Returns the level, or nil and why not.
+local function stockLevel(pid)
+	local level = nil;
+	pcall(function() level = rowLevel(pid); end);
+	if level ~= nil then return level; end
+	local told = tonumber(cfg.HotseatFiraxisBaseLevel);
+	if told ~= nil and told >= 0 and told <= 4 and told % 1 == 0 then return told; end
+	return nil, "the game did not say the row's Difficulty";
+end
+
+local function turnStarted(pid)
+	local wanted = levels[tostring(pid)];
+	local firaxis = false;
+	if wanted == nil then
+		wanted = raised[tostring(pid)];
+		firaxis = wanted ~= nil;
+	end
+	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
+	local level = tonumber(wanted);
+	if wanted == "row" and not firaxis then
+		-- Only in a game the quick game set up (CivvisFrontLobby.lua stamps it):
+		-- a player who set the table up by hand chose every Difficulty for
+		-- themselves, and no bonus follows it unasked.
+		if GameConfiguration.GetValue("CIVVIS_QUICK_TABLE") == nil then
+			reportOnce(pid, "none", { { "why", "the game was set up by hand, not by the quick game" } });
+			return;
+		end
+		local difficulty;
+		level, difficulty = rowLevel(pid);
+		if level == nil then
+			reportOnce(pid, "refused", { { "why", difficulty } });
+			return;
+		end
+		if level == 0 then
+			-- Prince or below: Civ VI's own AI gets no bonus there either.
+			reportOnce(pid, "none", { { "difficulty", difficulty } });
+			return;
+		end
+	end
+	if level == nil or level < 1 or level > TOP_LEVEL or level % 1 ~= 0 then return; end
 	local base = 0;
 	if firaxis then
 		if player:IsHuman() then

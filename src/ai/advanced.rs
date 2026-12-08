@@ -9455,6 +9455,11 @@ pub struct AdvancedAi {
     /// The site each overdue Settler holds under
     /// `overdue-settler-founds-what-it-reaches`, and the turn it was named.
     overdue_settler_sites: BTreeMap<u32, (Pos, u32)>,
+    /// `overdue-clock-counts-the-held-turns`: the overdue Settler step runs,
+    /// and its clock counts every game turn since the walk began, the turns
+    /// sheltering in a city or waiting afloat included. See
+    /// `advanced/settler_walk_deadline.rs`. Off by default.
+    overdue_clock_counts_the_held_turns: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -11874,6 +11879,11 @@ pub struct AdvancedAi {
     /// `taken-settler-is-retaken`: the foreign civilians in sight at the last
     /// reading, by owner and identity.
     taken_civilian_foreign: BTreeSet<(usize, i64)>,
+    /// `war-upgrade-outranks-the-far-rocket`: while a major war reaches our
+    /// cities, the army upgrade a few turns of research away takes the open
+    /// Rocketry goal's slot when Rocketry is still far. See
+    /// `advanced/war_upgrade_outranks_the_far_rocket.rs`. Off by default.
+    war_upgrade_outranks_the_far_rocket: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13649,6 +13659,11 @@ mod unfriendly_soldiers_make_a_neighbour_tests;
 mod walls_down_stack_keeps_the_melee;
 #[cfg(test)]
 mod walls_down_stack_keeps_the_melee_tests;
+/// `war-upgrade-outranks-the-far-rocket`: see
+/// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
+mod war_upgrade_outranks_the_far_rocket;
+#[cfg(test)]
+mod war_upgrade_outranks_the_far_rocket_tests;
 
 /// `breaker-walks-under-a-shield`: the early conquest opening's breaker walks
 /// stacked with a melee body of its force, and the force strikes the walls
@@ -14402,6 +14417,7 @@ impl AdvancedAi {
             unfriendly_soldiers_make_a_neighbour: false,
             walls_down_stack_keeps_the_melee: false,
             threatened_war_holds_the_claims: false,
+            war_upgrade_outranks_the_far_rocket: false,
             ..Default::default()
         }
     }

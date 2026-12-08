@@ -289,6 +289,13 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       since the share also carries how strong the best rival happened to
       be: a live screen reads a change in our play off it in about a third
       fewer games.
+    - `cities100`, our cities at turn 100; `campuses100`, the whole percent
+      of them with a Campus; and `population100`, their citizens. With
+      `science_ours100` they say what our science is made of. On 502 Deity
+      games aimed at Science (2026-11-10..12-07), at the same number of
+      cities, a Campus in three-quarters of them or more went with about 1.7
+      times the science of one in fewer than half (7-8 cities: 89 against
+      53), and our science rose about in step with our cities.
     - `victory`, the victory the seat was set to aim for, a place in
       `TARGETS` counted from 1.
     - `capped100` and `short100`, the whole percent of our cities at turn
@@ -399,6 +406,9 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "rival_cities50": _count(at50.get("rival_cities")),
             "science100": share,
             "science_ours100": ours,
+            "cities100": cities100,
+            "campuses100": of_cities("campuses"),
+            "population100": _count(at100.get("population")),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1096,6 +1106,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
             ("spaceport", -1), ("launches", -1), ("space_lost", -1),
+            ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("screen", 0), ("arm", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
 

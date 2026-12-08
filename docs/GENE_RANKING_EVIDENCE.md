@@ -212,6 +212,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
 | `opening-builder-keeps-the-defender-gold` | off (unmeasured) | Opt-in gene `opening-builder-keeps-the-defender-gold`; see `advanced/opening_builder_keeps_the_defender_gold.rs`. | 1 \| 1 |
 | `outgrown-army-holds-the-claims` | off (unmeasured) | Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army holds the economy's claims for the deterrent; see `advanced/outgrown_army_holds_the_claims.rs`. | 1 \| 1 |
+| `overdue-clock-counts-the-held-turns` | off (unmeasured) | Opt-in gene `overdue-clock-counts-the-held-turns`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
 | `overdue-settler-founds-what-it-reaches` | off (unmeasured) | Opt-in gene `overdue-settler-founds-what-it-reaches`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
 | `plaza-keeps-the-campus-slot` | off (unmeasured) | Opt-in gene `plaza-keeps-the-campus-slot`: the Science Plaza leaves a city's first Campus its slot and its tier buildings wait for the Campus; see `advanced/plaza_keeps_the_campus_slot.rs`. | 1 \| 1 |
 | `plaza-waits-for-the-backlog-builder` | off (unmeasured) | Opt-in gene `plaza-waits-for-the-backlog-builder`; see `advanced/plaza_waits_for_the_backlog_builder.rs`. | 1 \| 1 |
@@ -238,6 +239,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `walls-down-stack-keeps-the-melee` | off (unmeasured) | Opt-in gene `walls-down-stack-keeps-the-melee`; see `advanced/walls_down_stack_keeps_the_melee.rs`. | 1 \| 1 |
 | `war-front-walls-climb-the-tiers` | off (unmeasured) | Opt-in gene `war-front-walls-climb-the-tiers`; see `advanced/war_front_walls_climb.rs`. | 1 \| 1 |
 | `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
+| `war-upgrade-outranks-the-far-rocket` | off (unmeasured) | Opt-in gene `war-upgrade-outranks-the-far-rocket`; see `advanced/war_upgrade_outranks_the_far_rocket.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
