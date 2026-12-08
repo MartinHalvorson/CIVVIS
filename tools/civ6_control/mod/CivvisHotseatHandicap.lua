@@ -98,11 +98,46 @@ local function place(pid, player, opening)
 	report(pid, "warriors", { { "added", added }, { "pending", pending - added } });
 end
 
+-- A seat whose level is "row" (the quick game, `civ6_hotseat.py --quick-game`)
+-- gets the bonuses Civ VI gives its own AI at the Difficulty its row is set to:
+-- the steps above Prince, as `--agent-cheat-level` counts them. The row's
+-- difficulty is the player's own setting (SetupParameters.xml `PlayerDifficulty`,
+-- ConfigurationId HANDICAP_TYPE_ID, hashed). Returns the level and the
+-- difficulty's name, or nil and why not.
+local ROW_LEVELS = { DIFFICULTY_KING = 1, DIFFICULTY_EMPEROR = 2, DIFFICULTY_IMMORTAL = 3,
+	DIFFICULTY_DEITY = 4 };
+local function rowLevel(pid)
+	local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
+	if config == nil then return nil, "no player configuration"; end
+	local id = config:GetHandicapTypeID();
+	for row in GameInfo.Difficulties() do
+		if row.Hash == id or DB.MakeHash(row.DifficultyType) == id then
+			return ROW_LEVELS[row.DifficultyType] or 0, row.DifficultyType;
+		end
+	end
+	return nil, "its row's difficulty " .. tostring(id) .. " is not a known difficulty";
+end
+
 local function turnStarted(pid)
-	local level = tonumber(levels[tostring(pid)]);
-	if level == nil or level < 1 or level > 4 or level % 1 ~= 0 then return; end
+	local wanted = levels[tostring(pid)];
+	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
+	local level = tonumber(wanted);
+	if wanted == "row" then
+		local difficulty;
+		level, difficulty = rowLevel(pid);
+		if level == nil then
+			reportOnce(pid, "refused", { { "why", difficulty } });
+			return;
+		end
+		if level == 0 then
+			-- Prince or below: Civ VI's own AI gets no bonus there either.
+			reportOnce(pid, "none", { { "difficulty", difficulty } });
+			return;
+		end
+	end
+	if level == nil or level < 1 or level > 4 or level % 1 ~= 0 then return; end
 	if not player:IsHuman() then
 		reportOnce(pid, "refused", { { "level", level },
 			{ "why", "the row is not a Hot Seat human, so Civ VI's own AI plays it" } });
