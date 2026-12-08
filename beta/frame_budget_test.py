@@ -51,6 +51,8 @@ LOOKUPS = "// ---- Two per-turn questions answered from what the turn already ha
 ROADS = "// ---- A road's last priced estimate holds for a few turns"
 REVEAL = "// ---- The exhibition's stage appears once its first world is in place"
 AFTER = "// ---- A finished move is let go of, drawn or not"
+MINI_CORNERS = "// ---- The minimap projects each corner of the planet once a redraw"
+SHED = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
 
 
 def cut(script: str, begin: str, end: str) -> str:
@@ -632,6 +634,106 @@ class GaugeGlide(unittest.TestCase):
         self.assertIn("transition: --rise .45s ease-out;", index)
         self.assertIn("html.turns-quick .turn-gauge { transition: none; }", index)
         self.assertIn("const TURN_GAUGE_GLIDE_MS = 450;", cut("app_setup.js", GAUGE, LOOKUPS))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class MinimapCorners(unittest.TestCase):
+    """The minimap's typed corners give the canvas what projecting each cell's corners gave it."""
+
+    SCRIPT = r"""
+    // A Goldberg planet, as the page has one: the dual of a subdivided
+    // icosahedron, so every corner is shared by three cells.
+    function goldberg(levels) {
+      const t = (1 + Math.sqrt(5)) / 2, norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+      let verts = [[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(norm);
+      let faces = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+                   [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+      for (let level = 0; level < levels; level++) {
+        const mids = new Map(), next = [];
+        const mid = (a, b) => { const k = a < b ? a + "," + b : b + "," + a;
+          if (!mids.has(k)) { verts.push(norm(verts[a].map((x, i) => (x + verts[b][i]) / 2))); mids.set(k, verts.length - 1); }
+          return mids.get(k); };
+        for (const [a, b, c] of faces) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+          next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+        faces = next;
+      }
+      const corners = new Float64Array(faces.length * 3), around = verts.map(() => []);
+      faces.forEach((face, f) => { corners.set(norm([0, 1, 2].map(i => face.reduce((s, v) => s + verts[v][i], 0) / 3)), 3 * f);
+                                   for (const v of face) around[v].push(f); });
+      const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const cells = verts.map((center, v) => {
+        const e1 = norm(cross(center, Math.abs(center[0]) < .9 ? [1, 0, 0] : [0, 1, 0])), e2 = cross(center, e1);
+        const angle = f => { const p = [corners[3*f], corners[3*f+1], corners[3*f+2]];
+          return Math.atan2(dot3(p, e2), dot3(p, e1)); };
+        return {center, ids: around[v].sort((a, b) => angle(a) - angle(b))};
+      });
+      return {corners, cells};
+    }
+    function basisFrom(out) {
+      const n = Math.hypot(...out); out = out.map(x => x / n);
+      const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const right = cross(Math.abs(out[2]) < .9 ? [0, 0, 1] : [1, 0, 0], out), rn = Math.hypot(...right);
+      const r = right.map(x => x / rn);
+      return {out, right: r, up: cross(out, r)};
+    }
+    // What each cell gave the canvas before: its corners projected one by one.
+    function published(entry, projection) {
+      const vertices = entry.cell.ids.map(id => [PLANET.corners[3*id], PLANET.corners[3*id+1], PLANET.corners[3*id+2]]);
+      if (projection.kind !== "globe") {
+        const points = [];
+        for (const vertex of vertices) { const point = azimuthalMiniScreenPoint(vertex, projection);
+          if (!point) return []; points.push(point); }
+        return points;
+      }
+      if (!vertices.some(vertex => dot3(vertex, projection.basis.out) >= 0) &&
+          dot3(entry.cell.center, projection.basis.out) < 0) return [];
+      const points = vertices.map(vertex => orthographicMiniScreenPoint(vertex, projection, true)).filter(Boolean);
+      return points.length >= 3 ? points : [];
+    }
+    let PLANET = null, seen = {cells: 0, painted: 0, differ: 0, nan: 0};
+    let mx2 = null;
+    let seed = 5;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (const levels of [2, 1]) {
+      PLANET = goldberg(levels);
+      const corner = f => [PLANET.corners[3*f], PLANET.corners[3*f+1], PLANET.corners[3*f+2]];
+      const outs = [corner(7), corner(7).map(v => -v), corner(0).map(v => -v)];
+      for (let i = 0; i < 12; i++) outs.push([rand() - .5, rand() - .5, rand() - .5]);
+      for (const out of outs) for (const kind of ["azimuthal", "globe"]) {
+        const projection = {kind, width: 150, height: 150, side: 150, half: 75, centerX: 75, centerY: 75,
+                            basis: basisFrom(out)};
+        const screen = planetMiniCornerScreen(projection);
+        seen.nan += [...screen.x].filter(Number.isNaN).length;
+        for (const cell of PLANET.cells) {
+          const entry = {cell};
+          const before = published(entry, projection), log = [];
+          mx2 = {moveTo: (x, y) => log.push(["M", x, y]), lineTo: (x, y) => log.push(["L", x, y]),
+                 closePath: () => log.push(["Z"])};
+          const shows = planetMiniCellShows(entry, projection, screen);
+          if (shows) planetMiniCellPath(entry, screen);
+          const expected = before.length
+            ? [...before.map((p, k) => [k ? "L" : "M", p[0], p[1]]), ["Z"]] : [];
+          seen.cells++;
+          if (shows) seen.painted++;
+          if (JSON.stringify(log) !== JSON.stringify(expected) || shows !== before.length > 0) seen.differ++;
+        }
+      }
+    }
+    console.log(JSON.stringify(seen));
+    """
+
+    def test_every_cell_gets_the_same_path_with_the_same_numbers(self):
+        script = ("const AZIMUTHAL_MINI_SQUARE_HALF = 1.994;\n" +
+                  next(line for line in (ASSETS / "app.js").read_text(encoding="utf-8").splitlines()
+                       if line.startswith("const dot3 = ")) + "\n" +
+                  function("app.js", "azimuthalMiniScreenPoint") + "\n}\n" +
+                  function("app.js", "orthographicMiniScreenPoint") + "\n}\n" +
+                  cut("app_setup.js", MINI_CORNERS, SHED) + self.SCRIPT)
+        seen = node(script)
+        self.assertEqual(seen["differ"], 0, seen)
+        self.assertGreater(seen["painted"], seen["cells"] // 4)
+        # The chart's exact antipode and the globe's centre behind it have no point.
+        self.assertGreater(seen["nan"], 0)
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
