@@ -28865,9 +28865,14 @@ function drawPlayerHud() {
   // The seats take their row each, up to their share of the map; the open
   // list adds its rows to the masthead's height only as far as its own share
   // of the map area allows, and the rest of the list scrolls in the ribbon.
-  const seatHeight = playerHudSeatHeight(majors.length, mapArea.clientHeight);
+  // Its height is read once: the panels in it are absolutely positioned and
+  // nothing here can resize it, but `playerHudRowPitch` restyles the page, so
+  // a second read laid the page out again before the patch (~200 ms a turn
+  // on a 4 GB laptop, 2026-12-08); the patch's own read pays that layout.
+  const mapHeight = mapArea.clientHeight;
+  const seatHeight = playerHudSeatHeight(majors.length, mapHeight);
   const cityRowsShown = Math.min(cityRows, Math.max(0, Math.floor(
-    (mapArea.clientHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight) /
+    (mapHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight) /
       playerHudRowPitch())));
   const rows = Math.max(1, majors.length + cityRowsShown);
   const seats = seatKeysById(majors);
@@ -28881,11 +28886,11 @@ function drawPlayerHud() {
   // counter; every additional civilization gets exactly one more row, until
   // the masthead reaches its share of the map and the rest of the table scrolls.
   const requestedHeight = playerHudContentHeight(rows);
-  const pickPlayerHudHeight = () => mapArea.style.setProperty("--player-hud-height",
-    `${Math.max(Math.min(turnPlateNeed, Math.floor(mapArea.clientHeight * PLAYER_HUD_DEFAULT_MAP_SHARE)),
+  const pickPlayerHudHeight = (height = mapArea.clientHeight) => mapArea.style.setProperty("--player-hud-height",
+    `${Math.max(Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE)),
       Math.min(requestedHeight, seatHeight + cityRowsShown * playerHudRowPitch()))}px`);
   if (!HUD_LAYOUT.players) {
-    pickPlayerHudHeight();
+    pickPlayerHudHeight(mapHeight);
   } else if (hudLayoutGesture?.name !== "players") {
     // A window can shrink under a saved height; the map bound still holds.
     const metrics = hudWidgetMetrics(hud);
