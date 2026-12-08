@@ -453,6 +453,9 @@ impl AdvancedAi {
         /// Opt-in gene `duel-lead-holds-the-handed-lane`; see
         /// `advanced/duel_lead_holds_the_handed_lane.rs`.
         duel_lead_holds_the_handed_lane => enable_duel_lead_holds_the_handed_lane, disable_duel_lead_holds_the_handed_lane;
+        /// Opt-in gene `duel-scout-charts-the-rival`; see
+        /// `advanced/duel_scout_charts_the_rival.rs`.
+        duel_scout_charts_the_rival => enable_duel_scout_charts_the_rival, disable_duel_scout_charts_the_rival;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

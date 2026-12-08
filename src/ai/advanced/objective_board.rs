@@ -1965,7 +1965,11 @@ impl AdvancedAi {
         // Domination plan needs, once that rival's ground is open to us;
         // `denial-charts-the-racer`: the same hunt in the leading Science
         // rival's ground for its unseen cities.
-        if (self.find_the_capital || self.denial_charts_the_racer) && !arena {
+        if (self.find_the_capital
+            || self.denial_charts_the_racer
+            || self.duel_scout_charts_the_rival)
+            && !arena
+        {
             if let Some(row) = self.find_capital_row(g, pid) {
                 if let ObjectiveKey::SpotCapital(_, spotter) = row.key {
                     think!(self.journal(), Military, Detail,
