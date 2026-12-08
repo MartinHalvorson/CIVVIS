@@ -8666,6 +8666,10 @@ pub struct AdvancedAi {
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
     hidden_goal_opens_the_future_tree: bool,
+    /// `home-war-calls-off-the-camp`: no ClearCamp row while a major's army
+    /// stands at a city whose Defend row is short. See
+    /// `advanced/home_war_calls_off_the_camp.rs`. Opt-in.
+    home_war_calls_off_the_camp: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -13473,6 +13477,9 @@ mod government_plaza;
 /// `hidden-goal-opens-the-future-tree`: see
 /// `advanced/hidden_goal_opens_the_tree.rs`.
 mod hidden_goal_opens_the_tree;
+/// `home-war-calls-off-the-camp`: see
+/// `advanced/home_war_calls_off_the_camp.rs`.
+mod home_war_calls_off_the_camp;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;

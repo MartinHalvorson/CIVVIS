@@ -602,6 +602,10 @@ impl AdvancedAi {
         /// opens the future tree; see
         /// `advanced/hidden_goal_opens_the_tree.rs`.
         hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
+        /// Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while
+        /// a major's army stands at a city whose Defend row is short; see
+        /// `advanced/home_war_calls_off_the_camp.rs`.
+        home_war_calls_off_the_camp => enable_home_war_calls_off_the_camp, disable_home_war_calls_off_the_camp;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
