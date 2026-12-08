@@ -527,8 +527,8 @@ Prince's, and a dash until then:
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15) | 0-4 | T12's games, T13's tables |
-| Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI |
-| Dev+HolyRoller: a person who began the game, an agent closing it out | 0 | the same record, `closer` |
+| Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
+| Dev+JackOfAllTrades: a person who began the game, an agent closing it out | 0 | the same record, `closer` |
 
 Only official games count (operator: "only can count official games played
 against firaxis ai (single player or hotseat setups)"): games in Civilization
@@ -549,16 +549,65 @@ winner being whichever of them won. Who sat in our seat is a player of its
 own: an agent with no bonus, the same agent with two steps of them, Dev, and
 Dev with HolyRoller closing are four rows.
 
+**People are placed, not fitted with the rest.** The verification games
+alone rate the strategies, the levels and the mods (operator 2026-12-07:
+"based only on the verification games played against firaxis"); the
+people's games then place each person and each pair on that scale, the
+other players at their tables held at their figures (`fit_tables` `held`),
+and move nobody else. A player at a person's table with no figure of its
+own in that category is left out of it, which under the table model is the
+ranking of the rest; a table such a player won says nothing of them. So
+Dev's hot seat games, four to six players on Pangaea with agents that have
+no figure there, add the Dev and Dev+agent rows and change no other figure.
+A person's margin is their own, the held figures taken as exact. A person's
+figure is a bound ("at least", "at most") when they won, or lost, every
+table they were placed by, a standing's later choices included.
+
 **Where the games come from.** `elo_page.record` adds three readers to the
 benchmark's: `mod_games` (the conductor's T12 series, read by its tags since
 no tournament the site lists holds them; a game's mod is its run summary's
 `rival_mods`), `table_games` (a tournament whose definition counts wins
 `by_player`, from each run's `by_player`), and `official_games` (the people's
-record). A person's game gets onto that record three ways
+record). A person's game gets onto that record five ways
 (`tools/people_elo.py`): a hot seat table with Firaxis AI seats records
 itself; `record <run_dir> --name dev` records a single player run CIVVIS
-closed out for them, the run's lane being the closer; and `add --name dev
---difficulty deity --kind no-diplo --won` records a game they played alone.
+closed out for them, the run's lane being the closer; `add --name dev
+--difficulty deity --kind no-diplo --won` records a game they played alone;
+`record <run_dir> --name dev --standing` records a game they left
+unfinished; and `record <run_dir> --name dev` on an unattended table resumed
+from their game records the agent that took their seat over closing it out.
+
+**Dev, from the games Dev left unfinished.** Operator 2026-12-08: "dev elo
+should be based on the partial games we have that are fully commanded by the
+human dev. dev+civvis is that total game effort of the dev starting out and
+having an ai play out the rest of the game for me". Nobody won a game the
+person stopped playing, so it is read by its standing: the players in order
+of their score at the last turn the CIVVIS seats saw before the person
+stopped (the seats' `state` events, over the run and every run it resumed).
+The order is read as it happened in the model: the leader won among all the
+players, the second among the rest, and so on down to the person's place,
+each choice a table of its own (`official_games`, `standing_tables`). The
+first is the game, counted in the person's games and wins; the later ones
+place them too and count in no tally, so Dev second to a Deity AI, ahead of
+HolyRoller and a Prince AI, is a loss to the Deity AI and a table won over
+the other two. Civilization VI's score is an early reading of a game: Dev
+stopped between turns 25 and 50, where HolyRoller, playing for a
+Religious victory, scores low. A player no seat had met is left out of the order, and
+a standing in which no Firaxis AI is placed is no official game. A standing
+gives way to the game's ending, or to a later standing, on the record.
+
+The game the person began and an agent finished is the pair's whole game
+(`Dev+JackOfAllTrades`): one table, every player at it, won by the pair when
+the game was won from the person's seat. It is a line beside the person's
+standing for the part they played, so one game rates both rows.
+
+A person's table of three or more players is read in the six-player category
+of its victories, whatever the map and however many sat at it (operator: "we
+should have elo ratings for everything"): every official game Dev has played
+was a hot seat table of four to six on Pangaea, a table no category's own
+games are. A table with Firaxis AI at two levels (a Deity and a Prince seat)
+seats each at its own (`firaxis_levels`), and the line names which level's
+seat won (`winner_difficulty`).
 
 What it cannot say yet: a row is a dash until some official game leads from
 it to Prince, so a new mod level or a strategy the benchmark never deals
@@ -582,6 +631,15 @@ The levels come out in Civilization VI's order without being made to (King
 and Prince in the duel are within each other's margin), and the 6P
 Continents Deity reads about 250 points weaker with the Diplomatic victory
 on, where our seat wins a quarter of its Deity games, than off.
+
+Dev's first reading (2026-12-08, 6P all victories, the column every game of
+theirs is in; the strategies and levels as published that day, Deity 1476,
+HolyRoller 1578, MoonshotMaven 1604):
+
+| Player | Games | Elo | From |
+|---|---:|---:|---|
+| Dev | 4 | 1432 ±264 | four games left unfinished at turns 25-50: second to a Deity AI in three (ahead of two SiegeTheDay; of HolyRoller and JackOfAllTrades; of both and a Prince AI), third behind two Deity AI in the fourth, ahead of HolyRoller, TouristTrap and JackOfAllTrades. Only HolyRoller and the Prince AI have a figure in this column, so the places ahead of the others say nothing |
+| Dev+JackOfAllTrades | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
 
