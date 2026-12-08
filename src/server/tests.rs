@@ -12433,7 +12433,7 @@ fn browser_planet_minimap_paints_forward_cell_polygons_not_a_per_pixel_raster() 
         .and_then(|tail| tail.split("function chartUnrolledU").next())
         .expect("planet minimap renderer");
     assert!(planet_mini.contains("const batches = new Map();"));
-    assert!(planet_mini.contains("const points = planetMiniCellScreenPoints(entry, projection);"));
+    assert!(planet_mini.contains("if (!planetMiniCellShows(entry, projection, screen)) continue;"));
     assert!(planet_mini.contains("mx2.fill(); mx2.stroke();"));
     // A canvas fill is superlinear in its path's subpaths, so the ground
     // must stay chunked — one path per colour costs ~10x, one path for
