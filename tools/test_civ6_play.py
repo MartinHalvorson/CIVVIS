@@ -721,7 +721,8 @@ class AttachSummaryTests(unittest.TestCase):
                 args, config, state, run_dir, "completed")
         self.assertEqual(summary["launch_marks"],
                          {"spaceport_turn": 201, "launches_completed": 2,
-                          "last_launch_turn": 219})
+                          "last_launch_turn": 219, "offworld_turn": None,
+                          "flight_speed": None, "rival_flight_speed": None})
 
     def test_attached_summary_carries_the_progress_marks_to_the_ladder_row(self):
         with tempfile.TemporaryDirectory() as tmp:

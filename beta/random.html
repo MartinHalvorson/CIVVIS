@@ -1156,13 +1156,15 @@
         </section>
         <section class="res-section" id="civ-space" aria-labelledby="civ-space-title">
           <h3 class="rank-title" id="civ-space-title">The space race, week by week</h3>
-          <p class="rank-sub" id="civ-space-sub">Games aiming at a Science victory, by the week each began: how often our Spaceport stood, its turn against a rival&#8217;s Science victory, the stages we finished, and how the games ended.</p>
+          <p class="rank-sub" id="civ-space-sub">Games aiming at a Science victory, by the week each began: our Spaceport and Exoplanet launch against a rival&#8217;s Science victory, the stages done, how games ended, and how fast the Expedition flew.</p>
           <div class="civ-gap-grid" id="civ-space-grid"></div>
           <p class="civ-none" id="civ-space-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               A Spaceport stands from the first board that shows one of ours finished, in any of a game&#8217;s runs: its share counts every game of the week that read the race, and its turn is the median of those that built one.
+              Our Exoplanet launch is the turn the race&#8217;s last stage first showed, the median of the games that launched it, on a scale from turn 150. On the Deity Science seat&#8217;s games from November 16 to December 8, the 14 Science victories launched at a median turn 178.5; the 30 lost to a rival&#8217;s Science victory after launching did so at 191, and the rival won a median five turns later.
+              The flight is World Rankings&#8217; light years a turn: one without help, and each laser station adds to it. Both stations need Offworld Mission, a future-era technology whose prerequisites the game draws at random and hides; its share counts the games that learned it, and its turn is the median of those. Ours is the fastest our Expedition flew, the median of the games it flew in; the rivals&#8217; is the fastest any rival&#8217;s flew. In all 14 of those victories ours reached 2 to 8; in 22 of the 30 losses it never passed 1. These readings, Offworld Mission and the two flights, begin with the games played from December 9; the launch turn has its history.
               The stages are the four of the space race done by a game&#8217;s end (the Earth Satellite, the Moon landing, the Mars colony and the Exoplanet expedition), the mean.
               A rival&#8217;s Science victory is the turn another civilization won the game with one, the median of the games that ended so: the clock our Spaceport races, and the way the Science seat loses most often.
               A figure over fewer than ten games is a faint dot off the line; Days does not apply.
@@ -2094,7 +2096,8 @@
     // One small chart: `series` are [name, ink, key] over the weeks, on one
     // scale from 0 to `top`; `say` words a figure for the tooltip, and `unit`
     // follows each tick but the 0.
-    const panel = (name, weeks, series, top, ticks, say, unit = "") => {
+    // `floor` starts the scale above zero, for turns that never come early.
+    const panel = (name, weeks, series, top, ticks, say, unit = "", floor = 0) => {
       const fig = el("figure", "civ-gap-panel");
       fig.append(el("p", "civ-gap-name", name));
       // Two series carry a key; one is named in words, without a swatch.
@@ -2109,7 +2112,7 @@
       const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
       const span = Math.max(1, weeks.length ? (weeks[weeks.length - 1].monday - weeks[0].monday) / 7 : 1);
       const x = (w) => L + (W - L - R) * (weeks.length > 1 ? (w.monday - weeks[0].monday) / 7 / span : 0.5);
-      const y = (v) => T + (H - T - B) * (1 - Math.min(v, top) / top);
+      const y = (v) => T + (H - T - B) * (1 - (Math.max(floor, Math.min(v, top)) - floor) / (top - floor));
       for (const t of ticks) {
         root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
         const label = svg("text", { class: "tick", x: L - 5, y: y(t) + 3.5, "text-anchor": "end" });
@@ -2421,6 +2424,9 @@
     // (the first of the targets), under the Diplomatic pick, read to each
     // game's end (`civ6_ladder.launch_marks`, the last run's `outcome`).
     const [SPACEPORT, LAUNCHES, SPACE_LOST] = ["spaceport", "launches", "space_lost"].map(F);
+    // ⭐ The last leg (2026-12-08): our Exoplanet launch, Offworld Mission
+    // (both laser stations need it) and the fastest each flight flew.
+    const [EXOPLANET, OFFWORLD, FLIGHT, RIVAL_FLIGHT] = ["exoplanet", "offworld", "flight", "rival_flight"].map(F);
     const SPACE_LANE = 1;
     const space = () => {
       const grid = document.getElementById("civ-space-grid");
@@ -2443,6 +2449,9 @@
         const rs = byWeek.get(monday);
         const read = rs.filter((r) => r[SPACEPORT] >= 0);
         const stages = rs.map((r) => r[LAUNCHES]).filter((v) => v >= 0);
+        // A field the record lacks reads as no game.
+        const reads = (field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
+        const knew = reads(OFFWORLD);
         return {
           monday,
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
@@ -2453,6 +2462,11 @@
           stages: stages.length ? [mean(stages), stages.length] : null,
           lostAt: middle(rs.filter((r) => r[SPACE_LOST] > 0).map((r) => r[SPACE_LOST])),
           lost: [100 * rs.filter((r) => r[SPACE_LOST] > 0).length / rs.length, rs.length],
+          launchedAt: middle(reads(EXOPLANET).filter((r) => r[EXOPLANET] > 0).map((r) => r[EXOPLANET])),
+          offworld: knew.length ? [100 * knew.filter((r) => r[OFFWORLD] > 0).length / knew.length, knew.length] : null,
+          offworldAt: middle(knew.filter((r) => r[OFFWORLD] > 0).map((r) => r[OFFWORLD])),
+          flight: middle(reads(FLIGHT).filter((r) => r[FLIGHT] > 0).map((r) => r[FLIGHT])),
+          rivalFlight: middle(reads(RIVAL_FLIGHT).filter((r) => r[RIVAL_FLIGHT] > 0).map((r) => r[RIVAL_FLIGHT])),
         };
       }).filter((w) => w.built || w.stages);
       if (!weeks.length) {
@@ -2478,11 +2492,18 @@
         panel("How the games ended", weeks,
           [["We won", CIVVIS_INK, "won"], ["A rival won with a Science victory", RIVAL_INK, "lost"]],
           100, [0, 50, 100], whole, "%"),
+        panel("Our Exoplanet launch against a rival’s Science victory", weeks,
+          [["Our launch, the median turn", CIVVIS_INK, "launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
+          250, [150, 200, 250], (v) => "turn " + Math.round(v), "", 150),
+        panel("How fast the Exoplanet Expedition flew", weeks,
+          [["Ours at its fastest, the median", CIVVIS_INK, "flight"], ["The fastest rival’s, the median", RIVAL_INK, "rivalFlight"]],
+          12, [0, 6, 12], (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + " light years a turn"),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Spaceport", "Spaceport turn", "Stages done", "Rival Science victories", "Their turn"]) {
+      for (const h of ["Week of", "Games", "Won", "Spaceport", "Spaceport turn", "Stages done", "Rival Science victories", "Their turn",
+        "Exoplanet launch", "Offworld Mission", "Its turn", "Our flight", "Rivals’ flight"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2494,7 +2515,9 @@
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
         for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.built, whole), cell(w.builtAt, (v) => String(Math.round(v))),
-          cell(w.stages, (v) => v.toFixed(1)), whole(w.lost[0]), cell(w.lostAt, (v) => String(Math.round(v)))]) {
+          cell(w.stages, (v) => v.toFixed(1)), whole(w.lost[0]), cell(w.lostAt, (v) => String(Math.round(v))),
+          cell(w.launchedAt, (v) => String(Math.round(v))), cell(w.offworld, whole), cell(w.offworldAt, (v) => String(Math.round(v))),
+          cell(w.flight, (v) => String(Math.round(v * 10) / 10)), cell(w.rivalFlight, (v) => String(Math.round(v * 10) / 10))]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);
