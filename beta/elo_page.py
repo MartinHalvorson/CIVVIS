@@ -323,7 +323,9 @@ SCOREBOARD = ("continents6", "continents6_no_diplo", "continents6_no_diplo_relig
 #: nothing (T13's own set, PR #6799), so a mod's place on the Scale of
 #: Cheating is its level's. A game against any other mod (the difficulty
 #: mods, and the AI mods that add bonuses of their own) is in no reading.
-MODS = {"real-strategy": "Real Strategy", "rhai": "RHAI", "ai-plus": "AI+"}
+#: Each name carries the version the games were played against: the pin's
+#: `label` in the registry, which `tools/test_civ6_rival_mods.py` holds this to.
+MODS = {"real-strategy": "Real Strategy v2.3.1", "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)"}
 #: The mods with a row at every level, rated yet or not (operator: "the top
 #: civ strategy mods (rhai and real strategy at least) tested at cheat lv
 #: 0-4").
