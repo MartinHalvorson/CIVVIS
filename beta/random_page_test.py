@@ -390,6 +390,12 @@ class TheCities(unittest.TestCase):
         self.assertIn("const ENOUGH = 8;", script)
         self.assertIn("r[CITIES100] >= lo && r[CITIES100] < hi", script)
         self.assertIn("(r) => r[CITIES100] >= ENOUGH", script)
+        # From turn 50 to turn 100: games no one invaded by turn 50, by our
+        # cities then, split by an invasion in turns 50-99.
+        self.assertIn('[["Up to 2", 0, 3], ["3", 3, 4], ["4", 4, 5], ["5 or more", 5, Infinity]]', script)
+        self.assertIn("(r[INVADED] === 0 || r[INVADED] >= 50)", script)
+        self.assertIn("const midInvaded = (r) => r[INVADED] >= 50 && r[INVADED] < 100;", script)
+        self.assertIn("shares: [share(held, reached), share(hit, reached)]", script)
         # A game with no turn-100 mark (-1) is in no band and no share.
         self.assertIn("&& r[CITIES100] >= 0)", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
