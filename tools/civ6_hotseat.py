@@ -2080,8 +2080,11 @@ def settings_from_config(config: dict) -> dict:
         "map": config.get("MapScript"), "map_size": config.get("MapSize"),
         "speed": config.get("GameSpeed"),
         "difficulty": config.get("PlayerDifficulty") or config.get("Difficulty"),
-        "agent_cheat_level": [(config.get("HotseatAgentCheatLevels") or {}).get(str(seat), 0)
-                              for seat in config.get("HotseatSeats", [])],
+        # A quick game's "row" levels are its rows' Difficulty, which the save
+        # carries: nothing to ask for again.
+        "agent_cheat_level": [level if isinstance(level, int) else 0 for level in (
+            (config.get("HotseatAgentCheatLevels") or {}).get(str(seat), 0)
+            for seat in config.get("HotseatSeats", []))],
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
@@ -3191,6 +3194,14 @@ class Monitor:
                 [f"{pending} more once it has a capital"] if pending else [])
             if parts:
                 self.say(f"{who}: " + "; ".join(parts))
+        elif status == "none":
+            # A quick game's row (`QUICK_AI_BONUSES`) at Prince or below, where
+            # Civ VI gives its own AI no bonus either, or a game the player set
+            # up by hand.
+            difficulty = event.get("difficulty")
+            self.say(f"{who}: no AI bonuses at {play._setup_option_label(str(difficulty))}, as "
+                     "Civ VI's own AI has none there" if difficulty else
+                     f"{who}: no AI bonuses ({why})")
         elif status == "kept":
             self.log(f"⚠ {who}: the save already gives it AI bonuses at level {event.get('saved')}; "
                      f"level {event.get('requested')} is not given (levels are fixed when a game starts)")
@@ -3907,14 +3918,49 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: ★ THE QUICK GAME IS OUR SINGLE-PLAYER GAME. Operator 2026-12-07 (/loop):
+#: "make the civvis playtesting experience as close as possible for the player
+#: to our single player settings". The ladder's own games are 6 players on a
+#: Small Continents map at Online speed, Lv 8 Deity, every game mode off and
+#: every victory on (T11's conductor, ~/civvis-score-tools/bench/run_t11.py:
+#: `MAPS[None]` = Continents.lua + MAPSIZE_SMALL, Lv 8 eight games in ten;
+#: `civ6_play.GAME_MODES` all off; the live seat's `CIVVIS_SPEED`). Civ VI's own
+#: Hot Seat defaults differ in four: the map (SetupParameters.xml gives a
+#: multiplayer game Pangaea.lua and single player Continents.lua, its two `Map`
+#: rows), the start position (its two `StartPosition` rows, :31-32: single
+#: player 2 Standard, Hot Seat 1 Balanced; the ladder never sets it, so every
+#: ladder game is Standard), every row's Difficulty (`PlayerDifficulty`,
+#: Prince), and the game modes, which persist from the last game set up on the
+#: install (see `civ6_play.GAME_MODES`). Every other setting has one default
+#: for both (2026-12-08, every SetupParameters row with a `SupportsSinglePlayer`
+#: or `SupportsHotSeat` of 0, the expansions' and DLCs' included). A quick game sets this table on the setup page
+#: before it confirms and puts every row at its Difficulty
+#: (mod/CivvisFrontLobby.lua `Table`). The opponents are the other half of a
+#: single-player game: there each is a Deity AI, so each CIVVIS row plays with
+#: the bonuses Civ VI gives its own AI at its row's Difficulty
+#: (`QUICK_AI_BONUSES`, CivvisHotseatHandicap.lua "row"; docs/CIV6_HOTSEAT_HANDICAP.md).
+#: `--quick-game` names it; a game the player sets up by hand is theirs.
+QUICK_TABLE = {"Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "StartPosition": 2,
+               "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_DEITY",
+               "ModesOff": True}
+#: The game modes a quick game switches off: every one the ladder clears.
+QUICK_MODES = tuple(play.GAME_MODES)
+#: Each CIVVIS row's AI bonus level in a quick game: its row's own Difficulty
+#: (`modinstall.ROW_LEVEL`, which the installer drops when the quick game
+#: itself cannot be installed).
+QUICK_AI_BONUSES = modinstall.ROW_LEVEL
+#: The table as the player reads it (the CIVVIS window's `QUICK_NOTE` too).
+QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, every row at "
+                     "Deity, no game modes")
 #: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
-#: also confirms its own default settings and starts.
+#: also sets our single-player table, confirms it and starts.
 QUICK_STEPS = """\
 CIVVIS is installed. Now:
   1. {start}
-  2. Nothing else. Civ VI opens its Hot Seat setup page, confirms the game's
-     own default settings, seats the rows named CIVVIS (up to {most}) and
-     starts the game by itself.
+  2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to our
+     single-player game ({table}), confirms it, seats the rows named CIVVIS
+     (up to {most}, each with the bonuses Civ VI gives its own AI at Deity)
+     and starts the game by itself.
 If it stops on the setup page or in the staging room, press Confirm Settings
 or Start Game yourself: whatever CIVVIS could not press is left to you.
 CIVVIS plays its seats from the first turn. Keep this window open while you
@@ -3964,6 +4010,13 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             # (`modinstall.front_scripts`: all three scripts, or the plain
             # front lobby).
             config["FrontLobbyQuick"] = True
+            # Our single-player table (`QUICK_TABLE`), and the CIVVIS rows'
+            # AI bonuses at their rows' Difficulty: a row the player gave to
+            # Civ VI's own AI gets that AI's own, so it is not listed.
+            config["FrontLobbyTable"] = {**QUICK_TABLE, "Modes": list(QUICK_MODES)}
+            config["HotseatAgentCheatLevels"] = {
+                str(seat): QUICK_AI_BONUSES for seat in (seats or MANUAL_SEATS)}
+            config["HotseatAgentCheatNewGame"] = True
     return config
 
 
@@ -4184,6 +4237,29 @@ def describe_lobby(lobby: dict, civvis: list[int], stub: bool = False,
             + "; ".join(seats))
 
 
+def quick_table_read_back(lobby: dict) -> list[str]:
+    """What of `QUICK_TABLE` the started game does not hold, from its own
+    record (`hotseat_lobby`): the map, size, start position, speed and every
+    row's Difficulty as the game reports them. [] when the game is the quick
+    game's table. The
+    game modes are not in the record; the setup page's own line says what it
+    switched off (`CIVVIS_FRONT_LOBBY table ...` in Automation.log)."""
+    differs = []
+    script = str(lobby.get("map") or "")
+    if not script.endswith(QUICK_TABLE["Map"]):
+        differs.append(f"map {script or '?'} (ours {QUICK_TABLE['Map']})")
+    for key, field in (("MapSize", "size"), ("StartPosition", "start"), ("GameSpeed", "speed")):
+        if lobby.get(field) != QUICK_TABLE[key]:
+            differs.append(f"{field} {lobby.get(field) or '?'} (ours {QUICK_TABLE[key]})")
+    players = [p for p in lobby.get("players") or [] if isinstance(p, dict)]
+    off = sorted(int(p.get("id", -1)) + 1 for p in players
+                 if p.get("difficulty") != QUICK_TABLE["Difficulty"])
+    if off:
+        differs.append(f"row{'s' if len(off) > 1 else ''} {', '.join(map(str, off))} not at "
+                       f"{QUICK_TABLE['Difficulty']}")
+    return differs
+
+
 def manual_stall_note(monitor: Monitor, log: Log, now: float) -> bool:
     """A CIVVIS turn gone quiet, said in the terminal; nothing is clicked."""
     # Never noted is not "noted at 0": `time.monotonic()` counts from boot, so
@@ -4239,6 +4315,12 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
     does not carry is switched off here, with a line saying so. A DLC install
     left by an earlier run would replace the same screens: it is removed."""
     config.pop("FrontLobbyQuick", None)
+    config.pop("FrontLobbyTable", None)
+    if any(level == QUICK_AI_BONUSES for level in (config.get("HotseatAgentCheatLevels") or {}).values()):
+        # The quick game's AI bonuses ride on its table; the Workshop copy
+        # carries neither (no CivvisHotseatHandicap.lua).
+        config.pop("HotseatAgentCheatLevels", None)
+        config.pop("HotseatAgentCheatNewGame", None)
     for key, what in (("HotseatSeeThrough", "see-through wait (your own map during the other "
                                             "seats' turns); the cover is dark for this game"),
                       ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
@@ -4367,14 +4449,14 @@ def run_manual(args: argparse.Namespace) -> int:
                 "front lobby: not installed (this Civ VI's main menu script was not found or "
                 "is not the one CIVVIS knows); the game is set up by hand")
         if config.get("FrontLobbyQuick"):
-            log("quick game: Civ VI will confirm its default settings and start the game by "
-                "itself" if quick else
+            log(f"quick game: Civ VI will set our single-player game ({QUICK_TABLE_WORDS}), "
+                "confirm it and start the game by itself" if quick else
                 "quick game: not installed (this Civ VI's setup or staging room script was not "
                 "found or is not the one CIVVIS knows); Confirm Settings and Start Game are "
                 "yours")
         steps = QUICK_STEPS if quick else FRONT_STEPS if front else MANUAL_STEPS
         print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                  most=len(MANUAL_SEATS)), flush=True)
+                                  most=len(MANUAL_SEATS), table=QUICK_TABLE_WORDS), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
         for seat in agents:
             bridges.append(watch.EventLogBridge(
@@ -4422,6 +4504,14 @@ def run_manual(args: argparse.Namespace) -> int:
                 civvis, problems = lobby_seats(event)
                 log(describe_lobby(event, civvis, stub, person_name(args),
                                    manual_seat_agents(args, civvis)))
+                if quick and config.get("FrontLobbyTable"):
+                    # The quick game's table, read back from the game itself.
+                    differs = quick_table_read_back(event)
+                    log(f"quick game: our single-player game, as the game reports it "
+                        f"({QUICK_TABLE_WORDS})" if not differs else
+                        "⚠ quick game: the game is not our single-player game in "
+                        + "; ".join(differs) + " (set up by hand, or the setup page took "
+                        "only part of it: Automation.log's CIVVIS_FRONT_LOBBY lines say which)")
                 for problem in problems:
                     log(("⚠ " if civvis else "") + problem)
                 if civvis:
@@ -4645,11 +4735,13 @@ def main(argv: list[str] | None = None) -> int:
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
     ap.add_argument("--quick-game", action="store_true",
-                    help="with --front-lobby: Civ VI also presses Confirm Settings (the game's "
-                         "own default Hot Seat settings) and Start Game by itself, so nothing "
-                         "is set up by hand. Each is pressed once and only when the button is "
-                         "enabled; what could not be pressed is left to you. It rides on copies "
-                         "of this install's own setup page and staging room scripts")
+                    help="with --front-lobby: Civ VI also sets our single-player game "
+                         f"({QUICK_TABLE_WORDS}; each CIVVIS row with the bonuses Civ VI gives "
+                         "its own AI at its row's Difficulty), presses Confirm Settings and "
+                         "Start Game by itself, so nothing is set up by hand. Each is pressed "
+                         "once and only when the button is enabled; what could not be pressed "
+                         "is left to you. It rides on copies of this install's own setup page "
+                         "and staging room scripts")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "

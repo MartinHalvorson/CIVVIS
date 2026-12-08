@@ -173,11 +173,27 @@ The question a player asks first, so the answer with its evidence:
 3. **A quick game** (#6367; in the download since the rebuild of
    2026-12-04). The window's first choice, "Quick game: it starts by itself",
    is the default, and with it there is nothing more to press: Civilization
-   VI opens its Hot Seat setup page, confirms its own standard settings,
-   seats CIVVIS in the five rows under yours and starts. The game you get is
-   said under the choice before you press Play: 6 players on a Small Pangaea
-   map at Online speed, with a random leader for you (and Prince difficulty,
-   Gathering Storm rules). The window says "Starting your game" meanwhile.
+   VI opens its Hot Seat setup page, sets it to our single-player game,
+   confirms it, seats CIVVIS in the five rows under yours and starts. The
+   game you get is said under the choice before you press Play: 6 players on
+   a Small Continents map at Online speed, every row at Deity, no game modes,
+   with a random leader for you (Gathering Storm rules), and each CIVVIS seat
+   with the bonuses Civ VI gives its own AI at Deity: the table the
+   single-player ladder plays (Lv 8, 6P Continents; `civ6_hotseat.QUICK_TABLE`
+   says where each value comes from). The civs are placed as in a
+   single-player game too: Standard start positions, where Hot Seat's own
+   default is Balanced (the ladder never changes it; besides the map, the
+   speed and the difficulty it is the only setup default Hot Seat has of its
+   own). Until 2026-12-08 it was Civ VI's own
+   Hot Seat defaults instead: Small Pangaea, Balanced starts, every row
+   Prince, the CIVVIS seats with no bonus, and whatever game modes were last
+   set on the install. The started game's own record (`hotseat_lobby`) is
+   read back against the table, start position included.
+   The game's log says what was set (`CIVVIS_FRONT_LOBBY table ...` and
+   `difficulty ...` in Automation.log, the harness's own log what became of
+   each seat's bonuses). Not yet seen in the real game; the steps are each a
+   shipped call (docs/CIV6_HOTSEAT_HANDICAP.md). The window says "Starting
+   your game" meanwhile.
    Seen twenty-two times in the real game by the fifth rebuild, starting 41
    to 52 seconds after Play (section 2); on a first start ever it starts
    once Continue has been pressed (step 2). **To take the setup back, press a key** in Civilization VI

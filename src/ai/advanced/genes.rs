@@ -6607,6 +6607,14 @@ pub const GENES: &[Gene] = &[
     // again past it, the Settler holds one legal site within four tiles, no
     // floor, and founds. Opt-in; see `advanced/settler_walk_deadline.rs`.
     Gene { tag: "overdue-settler-founds-what-it-reaches", field: "overdue_settler_founds_what_it_reaches", kind: Kind::OptIn, enable: AdvancedAi::enable_overdue_settler_founds_what_it_reaches, disable: AdvancedAi::disable_overdue_settler_founds_what_it_reaches },
+    // Tourney T11 2026-12-07 (expansion-gap-settlers-held, 6 of 40 games
+    // after overdue-settler-founds-what-it-reaches was armed): it fired in 1.
+    // Its clock counts only turns out on land, so Settlers that sheltered in
+    // a city or waited afloat for a naval guard walked 25-60 game turns and
+    // read under 24 (123907Z fired at 27 counted after 40). The overdue step
+    // runs on every game turn since the walk began. Opt-in; see
+    // `advanced/settler_walk_deadline.rs`.
+    Gene { tag: "overdue-clock-counts-the-held-turns", field: "overdue_clock_counts_the_held_turns", kind: Kind::OptIn, enable: AdvancedAi::enable_overdue_clock_counts_the_held_turns, disable: AdvancedAi::disable_overdue_clock_counts_the_held_turns },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

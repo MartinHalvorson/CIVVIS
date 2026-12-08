@@ -473,7 +473,7 @@ The stock and diplo-off fits are four-player tables on the default map
 (Pangaea); `continents6` and `continents6-no-diplo` are the same two games at
 the benchmark's own size and map. `continents6-no-diplo-religion` is the third kind of 6P
 Continents game the tournaments play (T11's "no diplo or religion"), and the
-third of Home's non-cheating tables (operator 2026-12-06: "a third
+third column of Home's scoreboard (operator 2026-12-06: "a third
 noncheating new table with 6P continents no diplo no religion"); once its fit
 is published, the benchmark's games of that kind are read against it.
 
@@ -496,8 +496,70 @@ here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's one table shows only the Civilization VI columns
-of this reading, and its three non-cheating tables are read from it too.
+of this reading, and its scoreboard is read from it too.
 Tournaments and ELO Rankings keep the whole table.
+
+### The scoreboard: non-cheating first, cheating on a check
+
+Over the one table Home has a scoreboard (operator 2026-12-08: "we should
+have a noncheating elo section on home as teh default and user can check
+cheating to include the cheating as well (they can uncheck noncheating if
+they want).. lv 4 prince is 1000 for all elo scales. 4 cols: 6P continenst
+(all (often diplo), no diplo (often religion), no diplo or religion (often
+science or culture)), and 2P domination or score only"). It is one table,
+`elo_page.scoreboard`: a row a player, a column each of the four categories of
+the reading above, and two checks that say which rows are listed. A row's
+place on the Scale of Cheating is the steps of the AI bonuses its player is
+given: 0 for none, 1 at King's to 4 at Deity's. **Non-cheating**, checked when
+the page opens, lists the rows at 0; **Cheating** lists the rows above it.
+Both checked rank every player together; a column's name ranks by it.
+
+The rows, each with a figure only where its games in a category lead to
+Prince's, and a dash until then:
+
+| Player | Cheat Lv | From |
+| --- | --- | --- |
+| Every CIVVIS AI strategy of the roster | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
+| A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
+| Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
+| An AI mod at each level (`elo_page.MODS`: Real Strategy, RHAI, AI+) | 0-4 | T12's games, T13's tables |
+| Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI |
+| Dev+HolyRoller: a person who began the game, an agent closing it out | 0 | the same record, `closer` |
+
+Only official games count (operator: "only can count official games played
+against firaxis ai (single player or hotseat setups)"): games in Civilization
+VI with its own AI at the table, stock or on a mod, at one of the four
+tables. No simulator figure is read, and a person's duel against our agents
+alone (no Firaxis AI seat) is not in this reading; it still rates them in the
+one table's self-play columns. The mods rated are the ones that change how
+the AI plays and hand it nothing (T13's set), so a mod's place on the scale
+is its level's; the difficulty mods and the AI mods with bonuses of their own
+are in no reading.
+
+**One fit for all of them.** `elo_page.fit_tables` is the model
+`strategy_elo` fits, for any table: a player wins with probability its seats
+times `10^(elo/400)` over the table's sum. Our one seat against five AIs is
+the benchmark's own formula; T13's two agents and four AIs, and a hot seat
+table of a person, agents and Firaxis AI seats, are read the same way, the
+winner being whichever of them won. Who sat in our seat is a player of its
+own: an agent with no bonus, the same agent with two steps of them, Dev, and
+Dev with HolyRoller closing are four rows.
+
+**Where the games come from.** `elo_page.record` adds three readers to the
+benchmark's: `mod_games` (the conductor's T12 series, read by its tags since
+no tournament the site lists holds them; a game's mod is its run summary's
+`rival_mods`), `table_games` (a tournament whose definition counts wins
+`by_player`, from each run's `by_player`), and `official_games` (the people's
+record). A person's game gets onto that record three ways
+(`tools/people_elo.py`): a hot seat table with Firaxis AI seats records
+itself; `record <run_dir> --name dev` records a single player run CIVVIS
+closed out for them, the run's lane being the closer; and `add --name dev
+--difficulty deity --kind no-diplo --won` records a game they played alone.
+
+What it cannot say yet: a row is a dash until some official game leads from
+it to Prince, so a new mod level or a strategy the benchmark never deals
+waits for its first games. The host's conductor deals the missing cells (the
+mods below Deity, and Prince in every category) beside the benchmark.
 
 The first reading (2026-12-07, every benchmark game since 2026-11-19):
 

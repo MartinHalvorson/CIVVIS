@@ -19,12 +19,29 @@
 -- HostGame.lua and StagingRoom.lua (`Role` "setup" and "room"; none: "menu"),
 -- each in its own Lua state, and they pass the game along by `LuaEvents`:
 --   menu   opens the page and says "confirm";
---   setup  a second after its page shows, presses Confirm Settings (the
---          shipped `OnConfirmClick`, with the game's own defaults) and says
+--   setup  a second after its page shows, sets `Table` on it (below), presses
+--          Confirm Settings (the shipped `OnConfirmClick`) and says
 --          "confirmed";
---   menu   seats the rows; if every one of `Seats` was seated, says "start";
+--   menu   seats the rows and sets every row's Difficulty to `Table`'s; if
+--          every one of `Seats` was seated, says "start";
 --   room   once Start Game is enabled, presses it (the shipped
 --          `OnReadyButton`).
+--
+-- THE TABLE (`Table`, quick game only): the game our single-player ladder
+-- plays, not Civ VI's own Hot Seat defaults (civ6_hotseat.py `QUICK_TABLE`
+-- says where each value comes from). On the setup page, each of `Map`,
+-- `MapSize`, `StartPosition` and `GameSpeeds` is chosen the way the page's
+-- own pulldown chooses it (`SetupParameters:SetParameterValue`, Base/Assets/
+-- UI/Scripts/SetupParameters.lua:488, which writes the configuration and
+-- refreshes the page), and with `ModesOff` every game mode is switched off
+-- (they persist from whatever game was last set up on this install). `Difficulty` is a
+-- per-player setting in a multiplayer game (SetupParameters.xml
+-- `PlayerDifficulty`, ConfigurationGroup Player, HANDICAP_TYPE_ID, hashed),
+-- so it is written to every row in the staging room, as that parameter's own
+-- write does (SetupParameters.lua:639), and the game configuration value
+-- `CIVVIS_QUICK_TABLE` says the table is the quick game's (a CIVVIS row's AI
+-- bonuses follow its Difficulty only in such a game). A value the page does
+-- not offer is left as it is and said; nothing here stops the chain.
 -- Each press is made only if a person could make it (the button is there and
 -- enabled), once, and only in the chain this launch began: a page the player
 -- opens by hand later is theirs. A player who presses a key on the screen
@@ -72,6 +89,124 @@
 	local function pass(word)
 		pcall(function() LuaEvents.CivvisFrontLobby_Quick(word, cfg.ArmedAt); end);
 	end
+	local tbl = (quick and type(cfg.Table) == "table") and cfg.Table or nil;
+	-- The setup page: one parameter set to `want` the way its pulldown sets it.
+	-- What happened, as "<id>=<word>": kept (it already was), set, or why not.
+	-- A domain's values come from a column with no declared type
+	-- (SetupParameters.sql, `DomainValues.Value`): the start position's 2 may
+	-- be read as the number or as the text "2".
+	local function same(a, b)
+		return a == b or (a ~= nil and b ~= nil and tostring(a) == tostring(b));
+	end
+	local function choose(parameters, pid, want)
+		local p = parameters.Parameters and parameters.Parameters[pid] or nil;
+		if p == nil then return pid .. "=absent"; end
+		local now = type(p.Value) == "table" and p.Value.Value or p.Value;
+		if same(now, want) then return pid .. "=kept"; end
+		for _, v in ipairs(p.Values or {}) do
+			if type(v) == "table" and same(v.Value, want) then
+				parameters:SetParameterValue(p, v);
+				local got = type(p.Value) == "table" and p.Value.Value or p.Value;
+				return pid .. (same(got, want) and "=set" or ("=refused:" .. tostring(got)));
+			end
+		end
+		return pid .. "=not-offered:" .. tostring(now);
+	end
+	-- Every game mode off: the page's own mode switches first (Random first, as
+	-- the others are hidden while it is on), then any mode value the page did
+	-- not list (a mode of content that is not loaded keeps its value too).
+	local function modesOff(parameters)
+		local switched, ids = 0, {};
+		local order = {};
+		for _, p in pairs(parameters.Parameters or {}) do
+			if type(p) == "table" and type(p.ConfigurationId) == "string"
+					and p.ConfigurationId:sub(1, 9) == "GAMEMODE_" then
+				if p.ConfigurationId == "GAMEMODE_RANDOM" then
+					table.insert(order, 1, p);
+				else
+					order[#order + 1] = p;
+				end
+			end
+		end
+		for _, p in ipairs(order) do
+			ids[p.ConfigurationId] = true;
+			if p.Value == true or p.Value == 1 then
+				parameters:SetParameterValue(p, false);
+				switched = switched + 1;
+			end
+		end
+		local raw = 0;
+		for _, id in ipairs(type(cfg.Modes) == "table" and cfg.Modes or {}) do
+			if not ids[id] then
+				local value = GameConfiguration.GetValue(id);
+				if value == true or value == 1 then
+					GameConfiguration.SetValue(id, false);
+					raw = raw + 1;
+				end
+			end
+		end
+		if raw > 0 and type(GameSetup_RefreshParameters) == "function" then
+			GameSetup_RefreshParameters();
+		end
+		return "modes=off(" .. switched .. "+" .. raw .. ")";
+	end
+	-- The setup page: `Table` set before Confirm Settings. Never raises.
+	local function setTable()
+		if tbl == nil then return; end
+		local ok, told = pcall(function()
+			-- The setup page's own parameters (GameSetupLogic.lua builds them as
+			-- the global `g_GameParameters`): probed, as another build may not.
+			if type(g_GameParameters) ~= "table"
+					or type(g_GameParameters.SetParameterValue) ~= "function" then
+				return "no setup parameters on this page";
+			end
+			local parameters = g_GameParameters;
+			local parts = {};
+			-- The start position after the map: Hot Seat offers it under its own
+			-- default (Balanced), single player under Standard.
+			for _, pair in ipairs({ { "Map", tbl.Map }, { "MapSize", tbl.MapSize },
+					{ "StartPosition", tbl.StartPosition }, { "GameSpeeds", tbl.GameSpeed } }) do
+				if pair[2] ~= nil then
+					local done, word = pcall(choose, parameters, pair[1], pair[2]);
+					parts[#parts + 1] = done and word or (pair[1] .. "=failed:" .. tostring(word));
+				end
+			end
+			if tbl.ModesOff == true then
+				local done, word = pcall(modesOff, parameters);
+				parts[#parts + 1] = done and word or ("modes=failed:" .. tostring(word));
+			end
+			pcall(function() Network.BroadcastGameConfig(); end);
+			return table.concat(parts, " ");
+		end);
+		say("table ok=" .. tostring(ok) .. " " .. tostring(told));
+	end
+	-- The staging room: every row the game will play at `Table`'s Difficulty
+	-- (the person's, CIVVIS's and Civ VI's own AI rows alike). Never raises.
+	local function setDifficulty()
+		if tbl == nil or type(tbl.Difficulty) ~= "string" then return; end
+		local ok, told = pcall(function()
+			local hash = DB.MakeHash(tbl.Difficulty);
+			local ids = GameConfiguration.GetParticipatingPlayerIDs();
+			local rows = {};
+			for _, id in ipairs(ids or {}) do
+				local config = PlayerConfigurations[id];
+				local status = config ~= nil and config:GetSlotStatus() or nil;
+				if status == SlotStatus.SS_TAKEN or status == SlotStatus.SS_COMPUTER then
+					config:SetValue("HANDICAP_TYPE_ID", hash);
+					Network.BroadcastPlayerInfo(id);
+					rows[#rows + 1] = tostring(id);
+				end
+			end
+			-- The game's own record that its table is the quick game's: the
+			-- AI bonuses of a CIVVIS row follow its Difficulty only then
+			-- (CivvisHotseatHandicap.lua "row"). A game configuration value is
+			-- saved with the game, as `CIVVIS_SETUP` is (CivvisControlSetup.lua).
+			GameConfiguration.SetValue("CIVVIS_QUICK_TABLE", tbl.Difficulty);
+			pcall(function() Network.BroadcastGameConfig(); end);
+			return tbl.Difficulty .. " rows " .. table.concat(rows, ",");
+		end);
+		say("difficulty ok=" .. tostring(ok) .. " " .. tostring(told));
+	end
 	local function seat()
 		if armed ~= true then return; end
 		local all = false;
@@ -104,6 +239,9 @@
 		if not quick or asked then return; end
 		if not confirmed then return; end	-- the player confirmed: Start Game is theirs
 		asked = true;
+		-- The rows' Difficulty is the table's only when the table is ours: the
+		-- chain confirmed the settings (a player who confirmed chose their own).
+		setDifficulty();
 		if ok and all then
 			pass("start");
 		else
@@ -113,7 +251,8 @@
 	-- Quick game, in the setup page's and the staging room's own scripts: press
 	-- `press` (a shipped handler) once `button` can be pressed, `after` seconds
 	-- of the screen being up at the earliest, giving up `within` seconds on.
-	local function presser(word, button, press, after, within)
+	-- `prepare` (never raises) runs just before the press, once it is certain.
+	local function presser(word, button, press, after, within, prepare)
 		local waiting, shown = false, 0;
 		local function stop()
 			waiting = false;
@@ -136,6 +275,7 @@
 				pass("yours");
 				return;
 			end
+			if prepare ~= nil then prepare(); end
 			if word == "confirm" then pass("confirmed"); end
 			local done, why = pcall(press);
 			say(word .. " ok=" .. tostring(done) .. " " .. tostring(why));
@@ -184,7 +324,7 @@
 			end
 			local begin, touched;
 			if role == "setup" then
-				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0);
+				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0, setTable);
 			else
 				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0);
 			end
@@ -261,5 +401,6 @@
 	-- the last session's lines when the window starts reading it.
 	say("loaded ok=" .. tostring(ok) .. " fresh=" .. tostring(fresh())
 		.. " armed=" .. tostring(cfg.ArmedAt) .. " " .. tostring(problem)
-		.. (role ~= "menu" and (" role=" .. role) or "") .. (quick and " quick" or ""));
+		.. (role ~= "menu" and (" role=" .. role) or "") .. (quick and " quick" or "")
+		.. (tbl ~= nil and " table" or ""));
 end)();
