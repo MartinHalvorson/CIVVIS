@@ -7335,6 +7335,14 @@ pub struct AdvancedAi {
     /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     /// Off by default.
     defender_gold_outlasts_the_full_garrison: bool,
+    /// `duel-lead-holds-the-handed-lane`: a two-civilization Domination seat
+    /// that has handed Expansion to its lane on a quarter's lead keeps the
+    /// lane while it still leads by a tenth. See
+    /// `advanced/duel_lead_holds_the_handed_lane.rs`. Off by default.
+    duel_lead_holds_the_handed_lane: bool,
+    /// `duel-lead-holds-the-handed-lane`: whether the duel hand-over is
+    /// latched. See `advanced/duel_lead_holds_the_handed_lane.rs`.
+    duel_lane_handed: std::cell::Cell<bool>,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12612,6 +12620,10 @@ mod duel_capital_ring_holds_the_one_blow_tests;
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
+/// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
+/// holds while the lead stays above a tenth. One opt-in gene; see
+/// `advanced/duel_lead_holds_the_handed_lane.rs`.
+mod duel_lead_holds_the_handed_lane;
 /// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
 /// offensive through a threatened city while our army leads by a quarter.
 /// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
