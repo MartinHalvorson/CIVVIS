@@ -915,3 +915,63 @@ commands with the same numbers.
 `beta/frame_budget_test.py` (`MinimapCorners`) runs the new functions in
 node against the per-corner projections on two planets. It fails if any
 coordinate differs, including by a change in the order of rounding.
+
+## The turning world made garbage (2026-12-08)
+
+The globe sometimes stopped turning for a moment between turns (operator,
+2026-12-08: "there are sometimes pauses in the earths rotation"). On the
+4 GB laptop, in 30 s of live `/test/` play traced with V8's collector
+events (turns 20-33), the page's thread ran 13 minor and 3 major garbage
+collections. Each minor one cleared about 25 MB. Most took 15-50 ms, but
+one took 637 ms, one 96 ms and a major one 203 ms, and the globe stood
+still for each. A collection comes when the page has made enough garbage,
+every 2-3 s at the rate it made it, so less garbage means fewer of them.
+
+A sampling allocation profile of the same play (`HeapProfiler`, garbage
+included) counted 502 MB made in 30 s. The minimap made 39% of it, and
+#6847 halved that. Of what was left, three quarters was made by the
+frames of the turning world, not by its turns: the sky alone a fifth.
+
+- **The sky's turn.** On every frame the world turns, `advanceSkyWorldSpin`
+  placed every body the viewer can see, a copy of each (`skyPlacement`),
+  to find the few whose own ground is on the canvas and turn them with the
+  Earth. Most of the seventy are stars, and a star or the Sun has no ground
+  (`skyGroundFade` is 0 without a frequency). Those are now passed over
+  before they are placed.
+- **The sky's arrangement.** `skyPositions` built a key string from the
+  seed and the expedition's target on every call, once for every body
+  placed. It now compares the two.
+- **The minimap's colours.** Every redraw coloured every cell again, and
+  the minimap follows a turning world between turns. A cell's colour is
+  its tile's and the seat's, so the colours are kept until the state, the
+  tiles, the tiles in sight or the seat change.
+- **A lean page's unit flags.** Each flag is stamped from a sheet under a
+  key joined from twelve parts (`drawPlanetUnitFlag`, app_setup.js), and
+  the key was joined for every flag on every frame. It is now kept beside
+  the unit and joined again only when one of its parts changes.
+
+What it measured, on the same laptop:
+
+- Both versions of `skyPositions` and `advanceSkyWorldSpin` were defined
+  from source in the live page and alternated call by call for 45 s, with
+  allocations sampled. The sky's turn made 2.7 MB where the published code
+  made 11.6, and the arrangement's lookups 0.8 MB where they made 3.1. A
+  turning frame now places the 16 of the 74 bodies a spectator can see
+  that have ground.
+- Colouring the minimap's 3,242 cells took 6.9 ms (median of 9 redraws).
+  A lean page's minimap follows a turning world once a second and a full
+  page's ten times a second; those redraws no longer colour it.
+- The globe drew 40 flags a paint (turns 8-35). In the allocation profile
+  above, joining their keys made 4.3 MB of the 502. A paint now joins none
+  for a flag it has keyed.
+
+`beta/frame_budget_test.py` (`TurningWorldGarbage`) runs `skyPositions`,
+`advanceSkyWorldSpin` and the minimap's colouring in node: the same worlds
+turn by the same angles with 4 of 6 bodies placed, the arrangement is built
+once a seed and target, and the colours are those of a fresh pass after
+each change. `beta/lean_page_test.py` counts the joins a turning flag makes.
+
+Tried and not kept: keying each walked route's tiles once instead of on
+every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
+allocation did not move (19.0 MB against 18.5): what the tails make is the
+geometry of the cells they cross, projected for them on every frame.
