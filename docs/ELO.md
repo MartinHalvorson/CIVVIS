@@ -526,7 +526,7 @@ Prince's, and a dash until then:
 | Every CIVVIS AI strategy of the roster | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
-| An AI mod at each level (`elo_page.MODS`: Real Strategy, RHAI, AI+) | 0-4 | T12's games, T13's tables |
+| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15) | 0-4 | T12's games, T13's tables |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI |
 | Dev+HolyRoller: a person who began the game, an agent closing it out | 0 | the same record, `closer` |
 

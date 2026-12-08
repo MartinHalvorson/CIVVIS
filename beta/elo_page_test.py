@@ -513,7 +513,7 @@ class Scoreboard(unittest.TestCase):
         # Each category names them from the roster and the mods' own names.
         out = elo_page.verified(sorted(base + more, key=lambda g: g["at"]), self.NAMES)["continents6_no_diplo"]
         self.assertEqual((out["games"], out["rated"], out["rivals"]), (420, 420, 5))
-        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["pairs"][0]["name"]), ("HolyRoller", "RHAI", "HolyRoller"))
+        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["pairs"][0]["name"]), ("HolyRoller", "RHAI v3.2.8", "HolyRoller"))
 
     def test_the_mods_series_is_read_by_its_tags_each_game_against_the_mod_its_summary_names(self):
         rows = [self.row("20261206T030000Z", "DIFFICULTY_DEITY", "rival_victory"),
