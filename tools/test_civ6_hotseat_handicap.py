@@ -68,9 +68,17 @@ class HandicapTest(unittest.TestCase):
                            firaxis_cheat_level=[6])
         self.assertEqual(hotseat.firaxis_rows(person), [2, 3])
         self.assertEqual(hotseat.firaxis_cheat_levels(person), {"2": 6, "3": 6})
-        # 0 leaves a row as it is.
+        # 0 leaves a row as it is, and the installed config gives the rows
+        # back in row order (an attach or a resume reads it there).
         person.firaxis_cheat_level = [0, 5]
         self.assertEqual(hotseat.firaxis_cheat_levels(person), {"3": 5})
+        person.agents = ["holy"]
+        kept = hotseat.hotseat_config(person, Path("/tmp/hs"), Path("/tmp/hs/orders.sqlite"))
+        self.assertEqual(kept["HotseatSeats"], [1])
+        self.assertEqual(hotseat.settings_from_config(kept)["firaxis_cheat_level"], [0, 5])
+        self.assertEqual(hotseat.recorded_firaxis_cheat_levels(person), {"3": 5})
+        person.firaxis_cheat_level = [1]
+        self.assertEqual(hotseat.recorded_firaxis_cheat_levels(person), {})
         self.assertEqual([hotseat.stock_cheat_level(d) for d in (
             "DIFFICULTY_SETTLER", "DIFFICULTY_PRINCE", "DIFFICULTY_KING", "DIFFICULTY_DEITY")],
             [0, 0, 1, 4])

@@ -327,6 +327,16 @@ def firaxis_cheat_levels(args: argparse.Namespace, rows: list[int] | None = None
     return {str(seat): level for seat, level in zip(rows, levels) if level > 0}
 
 
+def recorded_firaxis_cheat_levels(args: argparse.Namespace) -> dict[str, int]:
+    """`firaxis_cheat_levels` for a table's record: a setting that no longer
+    reads (a resumed table from an older run) must not cost the game its
+    ending."""
+    try:
+        return firaxis_cheat_levels(args)
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
 def cheat_summary(level: int) -> str:
     """What `--agent-cheat-level` `level` gives a seat, read from the ladder the
     bonus SQL is tested against (data/difficulties.json and data/cheat_scale.json,
@@ -2141,7 +2151,9 @@ def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | N
     raised = config.get("HotseatFiraxisCheatLevels") or {}
     if not raised:
         return None
-    first = civvis_seats if civvis_seats else min(int(seat) for seat in raised)
+    # The Firaxis rows are the table's last: after an unattended table's CIVVIS
+    # seats, or after a person's seat and their CIVVIS seats (`firaxis_rows`).
+    first = civvis_seats if civvis_seats else len(config.get("HotseatSeats") or []) + 1
     return [raised.get(str(seat), 0) for seat in range(first, players)]
 
 
@@ -3621,7 +3633,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "seat_cheat_levels": seat_cheat_levels(args, seats),
         # The Firaxis AI rows raised past their own Difficulty's bonuses
         # (`--firaxis-cheat-level`): seat -> level, 5 a Lv 9 AI, 6 a Lv 10 AI.
-        "firaxis_cheat_levels": firaxis_cheat_levels(args),
+        "firaxis_cheat_levels": recorded_firaxis_cheat_levels(args),
         "victories_off": monitor.victories_off, "victories": monitor.victories,
         # The Firaxis AI seats' AI mods: asked for, and what the game said.
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
