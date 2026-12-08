@@ -90,10 +90,13 @@ SETUPS = (
     ("quick", "Quick game: it starts by itself"),
     ("mine", "I choose the map and my leader in Civ VI"),
 )
-#: What a quick game is, said before Play: Civ VI's own Hot Seat defaults
-#: (live 2026-12-03: `test_the_quick_game_says_what_game_it_is` holds the words).
-QUICK_NOTE = ("A quick game is Civ VI's standard Hot Seat game: 6 players on a Small "
-              "Pangaea map at Online speed, with a random leader for you.")
+#: What a quick game is, said before Play: our single-player game, not Civ
+#: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
+#: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
+QUICK_NOTE = ("A quick game is our single-player game: 6 players on a Small Continents "
+              "map at Online speed, every row at Deity, no game modes, with a random "
+              "leader for you. Each CIVVIS seat plays with the bonuses Civ VI gives its "
+              "own AI at Deity.")
 #: How long after the game opened its setup page a quick game may take to say
 #: what it did (it says within 13 s) before the steps are shown instead.
 QUICK_LATE_S = 40.0
