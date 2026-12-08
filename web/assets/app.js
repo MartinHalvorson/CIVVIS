@@ -15925,6 +15925,8 @@ function planetGpuMapTexture(gl, target) {
   return texture;
 }
 
+const PLANET_GPU_MAP_GROUND_ATTRIBUTES = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3",
+  "iC4", "iC5", "iGround", "iMark"]; // also linked early, "The globe's programs" in app_setup.js
 // Programs, buffers and textures, made once per context. `null` means this
 // browser cannot run the path, and it is not asked again.
 function planetGpuMapResources(gpu) {
@@ -15940,10 +15942,8 @@ function planetGpuMapResources(gpu) {
     PLANET_GPU_MAP_STATS.declined = "too few attributes or texture units";
     return null;
   }
-  const groundAttributes = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3", "iC4", "iC5",
-                            "iGround", "iMark"];
   const groundLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS,
-    groundAttributes);
+    PLANET_GPU_MAP_GROUND_ATTRIBUTES);
   const oceanLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS,
     ["aCorner"]);
   const ground = planetGpuMapProgram(gl, groundLinked,
