@@ -10541,7 +10541,7 @@ const STRATEGIC_FEATURE_ICON_SCALE = 1.42;
 const STRATEGIC_FEATURE_MARKS = new Set([
   "forest", "jungle", "burning_forest", "burnt_forest",
   "burning_jungle", "burnt_jungle", "marsh", "oasis", "reef",
-  "geothermal_fissure", "ice", "impact_zone"
+  "geothermal_fissure", "impact_zone"
 ]);
 // Woodland owns the upper tile slot regardless of the terrain beneath it.
 // Hills stay seated at the lower edge and improvements retain the unshifted
@@ -10683,11 +10683,168 @@ function drawStrategicGeothermalFissureIcon(x, y) {
   cx.stroke();
 }
 
-function drawStrategicIceIcon(x, y) {
-  cx.fillStyle = "#dfeff3"; cx.strokeStyle = "#7db3c5"; cx.lineWidth = 1.4;
-  cx.beginPath(); cx.moveTo(x - 15, y - 3); cx.lineTo(x - 5, y - 12);
-  cx.lineTo(x + 13, y - 8); cx.lineTo(x + 16, y + 7); cx.lineTo(x, y + 11);
-  cx.lineTo(x - 13, y + 6); cx.closePath(); cx.fill(); cx.stroke();
+// Sea ice is ground, not an icon. Each tile carries one sheet that runs right
+// up to the shared edge wherever the tile across it is ice too, so a field of
+// ice is one field, and draws back into a ragged front, with the odd floe
+// adrift in the gap, wherever open water or a coast begins.
+//
+// `corners` go round the cell. `linked[side]` says the tile across the side
+// from corners[side] to corners[side + 1] is ice (or is not on the chart, so
+// the cap runs off the edge of the world instead of stopping short of it).
+// `share[side]` is a number in [0, 1) that every cell meeting at corners[side]
+// works out alike: two sheets leave their shared edge at the same point.
+function iceSheetGeometry(corners, centre, linked, share, q, r, detail) {
+  const n = corners.length;
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const rnd = (side, salt) =>
+    hash2(q * 53 + side * 7 + salt * 131, r * 59 + side * 13 + salt * 17);
+  // Where the outline passes each corner.
+  const turn = [];
+  for (let side = 0; side < n; side++) {
+    const before = (side + n - 1) % n;
+    if (linked[before] && linked[side]) turn.push(corners[side]);
+    else if (!linked[before] && !linked[side])
+      turn.push(mix(corners[side], centre, .13 + .11 * rnd(side, 1)));
+    else
+      turn.push(mix(corners[side], corners[linked[before] ? before : (side + 1) % n],
+                    .10 + .22 * share[side]));
+  }
+  const sheet = [], fronts = [], floes = [], cracks = [];
+  for (let side = 0; side < n; side++) {
+    const next = (side + 1) % n;
+    sheet.push(turn[side]);
+    if (linked[side]) continue;
+    const a = corners[side], b = corners[next];
+    let depth = .07, ragged = .11;
+    if (detail && rnd(side, 2) < .42) {
+      // A piece that has come away from this front. It keeps inside its own
+      // tile: the one across the edge may be land.
+      const mid = mix(a, b, .5);
+      const ex = b[0] - a[0], ey = b[1] - a[1];
+      const ix = centre[0] - mid[0], iy = centre[1] - mid[1];
+      const inset = .17 + .03 * rnd(side, 8);
+      const along = .13 + .05 * rnd(side, 9), across = .09 + .03 * rnd(side, 10);
+      const base = mix(a, b, .42 + .16 * rnd(side, 7));
+      const fx = base[0] + ix * inset, fy = base[1] + iy * inset;
+      const spin = rnd(side, 11) * 6.283;
+      const floe = [];
+      for (let i = 0; i < 5; i++) {
+        const angle = spin + i * 1.2566 + (rnd(side, 12 + i) - .5) * .5;
+        const reach = .78 + .3 * rnd(side, 17 + i);
+        const u = along * Math.cos(angle) * reach, v = across * Math.sin(angle) * reach;
+        floe.push([fx + ex * u + ix * v, fy + ey * u + iy * v]);
+      }
+      floes.push(floe);
+      depth = inset + across + .06; ragged = .05;
+    }
+    const front = [turn[side]];
+    for (const [t, salt] of [[.36, 3], [.68, 4]]) {
+      const point = mix(mix(a, b, t + (rnd(side, salt) - .5) * .14), centre,
+                        depth + ragged * rnd(side, salt + 2));
+      sheet.push(point); front.push(point);
+    }
+    front.push(turn[next]);
+    fronts.push(front);
+  }
+  if (detail) {
+    // On some tiles a pressure crack: across the middle with one slight
+    // kink, well inside the sheet whatever its front does.
+    if (rnd(0, 30) < .55) {
+      const from = Math.floor(rnd(0, 31) * n);
+      cracks.push([
+        mix(centre, corners[from], .2 + .25 * rnd(0, 32)),
+        mix(centre, corners[(from + 1 + Math.floor(rnd(0, 33) * 2)) % n], .03 + .1 * rnd(0, 34)),
+        mix(centre, corners[(from + Math.ceil(n / 2)) % n], .2 + .25 * rnd(0, 35)),
+      ]);
+    }
+  }
+  return {sheet, fronts, floes, cracks};
+}
+
+// Paints sheets of `{shape, unit, alpha}`: `unit` is the cell's inradius, which
+// every line weight follows, and `alpha` its presence under fog. Sheets of one
+// size and presence go down as one path, and every shelf goes down before any
+// sheet, so no tile's ice is washed by its neighbour's water line.
+function paintIceSheets(sheets) {
+  if (!sheets.length) return;
+  const groups = new Map();
+  for (const sheet of sheets) {
+    const groupKey = `${sheet.unit}:${sheet.alpha}`;
+    let group = groups.get(groupKey);
+    if (!group) groups.set(groupKey, group = {unit:sheet.unit, alpha:sheet.alpha, shapes:[]});
+    group.shapes.push(sheet.shape);
+  }
+  const trace = (points, close) => {
+    cx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) cx.lineTo(points[i][0], points[i][1]);
+    if (close) cx.closePath();
+  };
+  cx.save();
+  cx.lineJoin = "round"; cx.lineCap = "round";
+  const presence = cx.globalAlpha;
+  // The shelf under the water line, round every front and floe.
+  cx.strokeStyle = "#a9d7e6";
+  for (const {unit, alpha, shapes} of groups.values()) {
+    if (unit < 6) continue;
+    cx.globalAlpha = presence * alpha * .42;
+    cx.lineWidth = unit * .2;
+    cx.beginPath();
+    for (const shape of shapes) {
+      for (const front of shape.fronts) trace(front, false);
+      for (const floe of shape.floes) trace(floe, true);
+    }
+    cx.stroke();
+  }
+  for (const {unit, alpha, shapes} of groups.values()) {
+    cx.globalAlpha = presence * alpha;
+    cx.beginPath();
+    for (const shape of shapes) trace(shape.sheet, true);
+    cx.fillStyle = "#e2f0f4"; cx.fill();
+    // Half a pixel over each shared edge: two sheets close without a hairline
+    // of sea between them.
+    cx.strokeStyle = "#e2f0f4"; cx.lineWidth = .9; cx.stroke();
+    if (unit < 6) continue;
+    cx.beginPath();
+    for (const shape of shapes) for (const crack of shape.cracks) trace(crack, false);
+    cx.strokeStyle = "#cbe1e9"; cx.lineWidth = Math.max(.6, unit * .03); cx.stroke();
+    cx.beginPath();
+    for (const shape of shapes) for (const front of shape.fronts) trace(front, false);
+    cx.strokeStyle = "#7db3c5"; cx.lineWidth = Math.max(.8, unit * .05); cx.stroke();
+    cx.beginPath();
+    for (const shape of shapes) for (const floe of shape.floes) trace(floe, true);
+    cx.fillStyle = "#edf6f9"; cx.fill();
+    cx.lineWidth = Math.max(.7, unit * .04); cx.stroke();
+  }
+  cx.restore();
+}
+
+function drawFlatIceSheets(tiles) {
+  const sheets = [];
+  const unit = S * SQ3 / 2;
+  const detail = cam.scale * S >= 9;
+  for (const t of tiles) {
+    if (t.feature !== "ice") continue;
+    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
+    const y = y0 - elev(t);
+    const corners = [], linked = [], around = [], share = [];
+    for (let side = 0; side < 6; side++) {
+      corners.push(corner(x, y, S, side));
+      // Side `side` runs from corner `side` to the next; DIRS goes round the
+      // other way (EDGE_CORNERS).
+      const d = DIRS[(6 - side) % 6];
+      const at = canonPos([t.pos[0] + d[0], t.pos[1] + d[1]]);
+      const neighbor = TMAP.get(key(at));
+      around.push(at);
+      linked.push(!neighbor || neighbor.feature === "ice");
+    }
+    for (let side = 0; side < 6; side++) {
+      const a = around[(side + 5) % 6], b = around[side];
+      share.push(hash2(t.pos[0] + a[0] + b[0], t.pos[1] + a[1] + b[1]));
+    }
+    sheets.push({shape:iceSheetGeometry(corners, [x, y], linked, share,
+                                        t.pos[0], t.pos[1], detail), unit, alpha:1});
+  }
+  paintIceSheets(sheets);
 }
 
 function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
@@ -10712,8 +10869,6 @@ function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
     drawStrategicReefIcon(x, y);
   } else if (t.feature === "geothermal_fissure") {
     drawStrategicGeothermalFissureIcon(x, y);
-  } else if (t.feature === "ice") {
-    drawStrategicIceIcon(x, y);
   } else if (t.feature === "impact_zone") {
     cx.fillStyle = "#292523"; cx.strokeStyle = "#d16a2f"; cx.lineWidth = 2;
     cx.beginPath(); cx.arc(x, y, 11, 0, 7); cx.fill(); cx.stroke();
@@ -16163,8 +16318,10 @@ function planetGpuMapFaceEntries(map, geometry, box = null) {
 // marks, in its order, through its own painters.
 function planetGpuMapPaintGround(entries, frame) {
   const {scale, radius, visible, spectator} = frame;
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicVolcanicSoil(entries, visible, spectator);
+    drawPlanetIceSheets(entries, visible, spectator);
+  }
   drawPlanetGroundWash(entries, false);
   if (radius >= SKY_MARKERS)
     drawPlanetSurveyGrid(entries, scale, entry => entry.magnification);
@@ -16387,6 +16544,10 @@ function planetGpuMapMarkFields(tile) {
 // Everything a tile's mark is painted from, as one string: the tile's own
 // fields, and what the painters read beside it.
 const PLANET_GPU_MARK_TILES = new WeakMap();
+// Sea ice is baked into the ground with the lines; it has no sprite.
+function planetGpuMapMarkFeature(tile) {
+  return tile.feature && tile.feature !== "ice";
+}
 function planetGpuMapMarkKeys(frame) {
   const campSet = new Set(state.camps.map(key));
   const cityTiles = new Set(state.cities.map(city => key(city.pos)));
@@ -16403,7 +16564,8 @@ function planetGpuMapMarkKeys(frame) {
     let own = PLANET_GPU_MARK_TILES.get(tile);
     if (!own) {
       own = {tileKey:key(tile.pos), wonder:isNaturalWonder(tile.feature),
-             marked:Boolean(tile.terrain === "mountain" || tile.feature || tile.hills ||
+             marked:Boolean(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) ||
+               tile.hills ||
                tile.improvement || tile.resource || tile.district || tile.wonder ||
                tile.storm || tile.drought || tile.flooded || tile.submerged ||
                tile.fallout_until > 0)};
@@ -16416,7 +16578,8 @@ function planetGpuMapMarkKeys(frame) {
     if (!own.marked && !camp && !disaster) continue;
     const resource = resourceMarkerVisible(tile);
     const fallout = tile.fallout_until > turn;
-    if (!(tile.terrain === "mountain" || tile.feature || tile.hills || tile.improvement ||
+    if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
+          tile.improvement ||
           camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
           tile.flooded || tile.submerged || fallout || disaster)) continue;
     const alpha = planetStrategicAlpha({tile}, frame.visible, frame.spectator);
@@ -22894,8 +23057,10 @@ function drawPlanetGroundInk(cells, scale, radius, visible, spectator, empire) {
   // Volcanic Soil is ground rather than an icon. Like the flat strategic map,
   // it goes on top of its terrain but below territory, the survey grid, and
   // every piece of constructed or natural detail.
-  if (scale > PLANET_STRATEGIC_DETAIL_SCALE)
+  if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicVolcanicSoil(cells, visible, spectator);
+    drawPlanetIceSheets(cells, visible, spectator);
+  }
 
   drawPlanetGroundWash(cells, empire);
   if (!empire && radius >= SKY_MARKERS) drawPlanetSurveyGrid(cells, scale);
@@ -22978,6 +23143,36 @@ function planetStrategicGroup(groups, entry) {
     groups.byWeight.set(groupKey, group);
   }
   return group;
+}
+
+// The globe's sea ice: the flat board's sheets, fitted to each projected face
+// and linked through the cell's own neighbours. A corner is known to every
+// cell round it by one id, which is what makes them agree where a front
+// leaves their shared edge.
+function drawPlanetIceSheets(cells, visible, spectator) {
+  const sheets = [];
+  for (const entry of cells) {
+    const {tile, cell, points, center} = entry;
+    if (tile.feature !== "ice" || points.length < 3) continue;
+    const inradius = planetCellInradius(entry);
+    if (inradius < 1.5) continue;
+    const linked = [], share = [];
+    for (let side = 0; side < points.length; side++) {
+      const neighbor = TMAP.get(cell.nbrs[side]);
+      linked.push(!neighbor || neighbor.feature === "ice");
+      const id = cell.ids ? cell.ids[side] : side;
+      share.push(hash2(id * 41 + 3, id * 47 + 11));
+    }
+    sheets.push({
+      shape:iceSheetGeometry(points.map(point => [point.x, point.y]), [center.x, center.y],
+                             linked, share, tile.pos[0], tile.pos[1], inradius >= 6),
+      // Line weights step with the cell, so a face of the globe is a few
+      // paths rather than one per tile.
+      unit:Math.max(1, Math.round(inradius / 3)) * 3,
+      alpha:planetStrategicAlpha(entry, visible, spectator),
+    });
+  }
+  paintIceSheets(sheets);
 }
 
 function drawPlanetStrategicVolcanicSoil(cells, visible, spectator) {
@@ -25772,6 +25967,9 @@ function drawScene() {
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     drawStrategicVolcanicSoil(t, x, y0 - elev(t));
   }
+  // Sea ice is ground as well: the tile outlines, the grid and every border
+  // cross a field of it the way they cross any other terrain.
+  drawFlatIceSheets(tiles);
   for (const t of tiles) {
     const [x, y0] = hexXY(t.pos[0], t.pos[1]);
     hexPath(x, y0 - elev(t));
