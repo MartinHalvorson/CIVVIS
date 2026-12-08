@@ -123,9 +123,12 @@ dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
 activate(1);
 activate(1);
 eq(#Players[1].mods, 0);
-eq(#ExposedMembers.CivvisHandicapReports, 1);
-eq(ExposedMembers.CivvisHandicapReports[1].status, "none");
-assert(ExposedMembers.CivvisHandicapReports[1].why:find("set up by hand"));
+-- The script says once that it loaded (seat -1), then each seat its own word.
+eq(#ExposedMembers.CivvisHandicapReports, 2);
+eq(ExposedMembers.CivvisHandicapReports[1].seat, -1);
+eq(ExposedMembers.CivvisHandicapReports[1].status, "loaded");
+eq(ExposedMembers.CivvisHandicapReports[2].status, "none");
+assert(ExposedMembers.CivvisHandicapReports[2].why:find("set up by hand"));
 ExposedMembers = {};
 configured.CIVVIS_QUICK_TABLE = "DIFFICULTY_DEITY";
 activate = nil;
@@ -166,4 +169,47 @@ eq(#Players[1].mods, 9);
 eq(#Players[2].mods, 0);
 eq(ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports - 1].status, "carried");
 eq(ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports].status, "none");
+
+-- ★ The gameplay context, as the live quick game of 2026-12-08 found it: a
+-- GameConfiguration with no IsHotseat (only the game's UI scripts call it).
+-- Calling it at the top level killed the script at load, silently; now the
+-- script hooks the turn, says it loaded, and gives the bonuses.
+local function fresh()
+	ExposedMembers = {};
+	Players = { [0] = human(true), human(true) };
+	turn, era, ocean = 1, "ERA_ANCIENT", false;
+	CivvisControlConfig = { HotseatAgentCheatLevels = { ["1"] = 4 }, HotseatAgentCheatNewGame = true };
+	activate = nil;
+end
+local uiOnly = GameConfiguration.IsHotseat;
+GameConfiguration.IsHotseat = nil;
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+assert(activate ~= nil, "without IsHotseat the turn is still hooked");
+eq(ExposedMembers.CivvisHandicapReports[1].status, "loaded");
+activate(1);
+eq(#Players[1].mods, 9);
+eq(ExposedMembers.CivvisHandicapReports[2].status, "applied");
+-- One that raises is a probe too.
+GameConfiguration.IsHotseat = function() error("not in this context") end;
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+assert(activate ~= nil, "an IsHotseat that raises still leaves the turn hooked");
+-- A hook that will not take the function: said, and the script still loads.
+GameConfiguration.IsHotseat = uiOnly;
+local hook = GameEvents;
+GameEvents = { PlayerTurnStarted = { Add = function() error("no") end } };
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+eq(ExposedMembers.CivvisHandicapReports[1].status, "refused");
+assert(ExposedMembers.CivvisHandicapReports[1].why:find("turn hook refused"));
+eq(#ExposedMembers.CivvisHandicapReports, 1);
+GameEvents = hook;
+-- Not a Hot Seat game, where the game can say so: nothing at all.
+hotseat = false;
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+eq(activate, nil);
+eq(ExposedMembers.CivvisHandicapReports, nil);
+hotseat = true;
 print("hotseat_handicap_test: ok");

@@ -365,6 +365,30 @@ class HandicapReadbackTest(unittest.TestCase):
             self.assertFalse([line for line in lines if "said nothing" in line], lines)
         self.assertEqual(lines[0], "⚠ every CIVVIS seat: AI bonuses NOT on: no gameplay turn hook")
 
+    def test_a_quick_games_silent_rows_are_said_and_a_load_is_no_seats_answer(self):
+        """Live 2026-12-08 (hotseat-20261208T111728Z): the quick game's rows
+        ("row" bonuses, named by no flag) said nothing for eight turns, and
+        neither did the harness. Their seats are watched like a flag's; the
+        script's own "loaded" word (seat -1) is said and answers for no seat."""
+        lines = []
+        monitor = self.monitor([0], lines)
+        monitor.row_bonus_seats = [1, 2]
+        monitor.on_base({"kind": "hotseat_handicap", "player": -1, "status": "loaded"})
+        self.assertEqual(lines, ["the AI bonus script is running in the game "
+                                 "(CivvisHotseatHandicap.lua)"])
+        monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "none",
+                         "difficulty": "DIFFICULTY_PRINCE"})
+        self.first_round(monitor)
+        quiet = [line for line in lines if "said nothing" in line]
+        self.assertEqual(len(quiet), 1, lines)
+        self.assertTrue(quiet[0].startswith("⚠ row 3: AI bonuses were asked for"), quiet[0])
+        self.assertIn("the quick game's rows", quiet[0])
+
+    def test_the_manual_run_tells_the_monitor_the_installed_row_seats(self):
+        source = Path(hotseat.__file__).read_text(encoding="utf-8")
+        self.assertIn("monitor.row_bonus_seats = sorted(", source)
+        self.assertIn("installed = modinstall.without_unseated_row_bonuses(config)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

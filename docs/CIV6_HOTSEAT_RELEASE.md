@@ -191,9 +191,15 @@ The question a player asks first, so the answer with its evidence:
    read back against the table, start position included.
    The game's log says what was set (`CIVVIS_FRONT_LOBBY table ...` and
    `difficulty ...` in Automation.log, the harness's own log what became of
-   each seat's bonuses). Not yet seen in the real game; the steps are each a
-   shipped call (docs/CIV6_HOTSEAT_HANDICAP.md). The window says "Starting
-   your game" meanwhile.
+   each seat's bonuses). Seen in the real game on 2026-12-08
+   (`hotseat-20261208T111728Z`, a stand-in at seat 0, 8 turns, from a
+   checkout of `1749c962`): the setup page set Continents and Standard starts
+   (Small and Online were already set, no game mode was on), every row at
+   Deity, and the game's own record read Continents, Small, start 2, Online,
+   six rows at Deity. The CIVVIS rows' AI bonuses did NOT take in that game:
+   the bonus script stopped at load (docs/CIV6_HOTSEAT_HANDICAP.md, "The
+   first live game"), fixed since and not yet seen live. The window says
+   "Starting your game" meanwhile.
    Seen twenty-two times in the real game by the fifth rebuild, starting 41
    to 52 seconds after Play (section 2); on a first start ever it starts
    once Continue has been pressed (step 2). **To take the setup back, press a key** in Civilization VI

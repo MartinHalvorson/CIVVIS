@@ -153,7 +153,26 @@ A loaded save says `carried by the save`. A seat whose bonuses were refused
 (not an Ancient Era start, a save with none, a row Civ VI's AI plays, a
 missing modifier) or whose saved level differs from the one asked for gets a
 ⚠ line with the reason. If a bonus seat has said nothing by the end of the
-first whole round, the harness warns that the bonuses may not be on.
+first whole round, the harness warns that the bonuses may not be on; that
+counts a quick game's rows too, which no flag names. Before any seat speaks,
+the script says once that it loaded and hooked the turn (`the AI bonus script
+is running in the game`), so a silent seat is the hook's fault, not the load's.
+
+**The first live game (2026-12-08, `hotseat-20261208T111728Z`, the CIVVIS
+window's quick game with a stand-in at seat 0, 8 turns).** Every row was at
+Deity, the script was registered and its SQL loaded (Modding.log), and no
+CIVVIS row got anything: no report in eight turns, and 1 to 3 units each, the
+same as the stand-in's, where a Deity row gets 4 Warriors, 2 Builders and 2
+Settlers more. The harness said nothing about it, as it read the flags only.
+The script's first top-level line was `GameConfiguration.IsHotseat()`, which
+none of the game's own gameplay scripts calls (only its `UI/` scripts do; the
+gameplay ones use `GetStartTurn`, `GetMaxTurns`, `GetStartEra` and
+`GetValue`). Called where it is missing, it stops the script at load, and on
+this build that leaves no trace. The installer adds the script to Hot Seat
+games only, so the check is now a probe that cannot raise, the turn hook's
+registration is guarded too, and `hotseat_handicap_test.lua` loads the script
+with no `IsHotseat` (the old line fails there exactly so: "attempt to call
+field 'IsHotseat' (a nil value)"). Not yet seen live after the change.
 
 The gameplay script's `print` reaches no file on this build and it may have
 no `Automation`, so `CivvisHotseatHandicap.lua` leaves each entry in

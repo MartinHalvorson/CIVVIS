@@ -3006,6 +3006,10 @@ class Monitor:
         # (`hotseat_handicap`; -1 = the whole table), checked on the first
         # whole round (`check_handicap`).
         self.handicap_heard: set[int] = set()
+        #: The quick game's rows whose AI bonuses follow their Difficulty
+        #: (`QUICK_AI_BONUSES`, "row"), as installed: no flag names them, so
+        #: `check_handicap` is told them by the manual run.
+        self.row_bonus_seats: list[int] = []
         # `--firaxis-cheat-level`: the rows Civ VI's own AI plays that were
         # asked a level, so their word is said as theirs.
         try:
@@ -3275,6 +3279,11 @@ class Monitor:
             player = int(event.get("player", -1))
         except (TypeError, ValueError):
             player = -1
+        if event.get("status") == "loaded":
+            # The script's word that it loaded and hooked the turn: no seat's
+            # answer, so no seat counts as heard.
+            self.log("the AI bonus script is running in the game (CivvisHotseatHandicap.lua)")
+            return
         self.handicap_heard.add(player)
         who = (f"Civ VI's AI ({_rows([player])})" if player in self.firaxis_rows
                else self.name(player) if player >= 0 else "every CIVVIS seat")
@@ -3315,23 +3324,27 @@ class Monitor:
             self.log(f"⚠ {who}: AI bonuses NOT on: {why}")
 
     def check_handicap(self, turn: int) -> None:
-        """Every seat given AI bonuses (`--agent-cheat-level`) has said what
-        became of them by the end of the first whole round. The bonus script
-        reports each seat on its first turn; silence means the gameplay script
-        never ran (or its word never reached the record), so the person must
-        not be told the bonuses are on."""
+        """Every seat given AI bonuses (`--agent-cheat-level`,
+        `--firaxis-cheat-level`, or the quick game's rows) has said what became
+        of them by the end of the first whole round. The bonus script reports
+        each seat on its first turn; silence means the gameplay script never
+        ran (or its word never reached the record), so the person must not be
+        told the bonuses are on. Live 2026-12-08 (hotseat-20261208T111728Z):
+        the quick game's five rows said nothing for eight turns and this said
+        nothing either, as it read the flags only."""
         try:
-            asked = {**seat_cheat_levels(self.args, self.seats),
-                     **firaxis_cheat_levels(self.args, self.firaxis_rows)}
+            asked = {int(seat) for seat in {**seat_cheat_levels(self.args, self.seats),
+                                             **firaxis_cheat_levels(self.args, self.firaxis_rows)}}
         except ValueError:
-            return
+            asked = set()
+        asked |= set(self.row_bonus_seats)
         if not asked or -1 in self.handicap_heard:
             return
-        quiet = [int(seat) for seat in asked
-                 if int(seat) not in self.handicap_heard and int(seat) not in self.defeated]
+        quiet = sorted(seat for seat in asked
+                       if seat not in self.handicap_heard and seat not in self.defeated)
         if quiet:
             self.log(f"⚠ {_rows(quiet)}: AI bonuses were asked for (--agent-cheat-level, "
-                     "--firaxis-cheat-level) but the "
+                     "--firaxis-cheat-level, or the quick game's rows) but the "
                      f"game said nothing about them by the end of turn {turn}, so they may not be "
                      "on. The CIVVIS mod's gameplay script (CivvisHotseatHandicap.lua) reports "
                      "every bonus seat on its first turn.")
@@ -4574,6 +4587,10 @@ def run_manual(args: argparse.Namespace) -> int:
                 run_dir / modinstall.hotseat_seat_tag(args.tag, seat),
                 tag=modinstall.hotseat_seat_tag(args.tag, seat)))
         monitor = Monitor(run_dir, args.tag, MANUAL_SEATS, args, log)
+        installed = modinstall.without_unseated_row_bonuses(config)
+        monitor.row_bonus_seats = sorted(
+            int(seat) for seat, level in (installed.get("HotseatAgentCheatLevels") or {}).items()
+            if level == modinstall.ROW_LEVEL)
         modding = ModdingLog()
         civ_up = bool(civ_at_install)
         # Whether Civ VI runs, without a `ps` every pass, as `run` asks it
