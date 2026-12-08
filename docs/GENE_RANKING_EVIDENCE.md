@@ -195,7 +195,6 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `defender-gold-outlasts-the-full-garrison` | off (unmeasured) | Opt-in gene `defender-gold-outlasts-the-full-garrison`; see `advanced/defender_gold_outlasts_the_full_garrison.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-skyscrapers` | off (unmeasured) | `diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`. | 1 \| 1 |
-| `science-ladder-takes-the-merchant-republic` | off (unmeasured) | `science-ladder-takes-the-merchant-republic`: see `advanced/science_ladder_takes_the_merchant_republic.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-the-chops` | off (unmeasured) | `diplo-wonder-takes-the-chops`: see `advanced/chop_feeds_the_long_build.rs`. | 1 \| 1 |
 | `diplomacy-lane-outlasts-the-denial` | off (unmeasured) | Opt-in gene `diplomacy-lane-outlasts-the-denial`; see `advanced/diplomacy_lane_outlasts_the_denial.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
@@ -228,6 +227,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `reserve-marches-to-the-short-defence` | off (unmeasured) | Opt-in gene `reserve-marches-to-the-short-defence`; see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`. | 1 \| 1 |
 | `retainers-prices-the-coming-garrisons` | off (unmeasured) | Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`. | 1 \| 1 |
 | `saved-envoys-work-the-takeover` | off (unmeasured) | Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is placed toward the city-state whose next paying step is nearest; see `advanced/saved_envoys_work_the_takeover.rs`. | 1 \| 1 |
+| `science-ladder-takes-the-merchant-republic` | off (unmeasured) | Opt-in gene `science-ladder-takes-the-merchant-republic`; see `advanced/science_ladder_takes_the_merchant_republic.rs`. | 1 \| 1 |
 | `science-lane-outlasts-the-futile-counter` | off (unmeasured) | Opt-in gene `science-lane-outlasts-the-futile-counter`; see `advanced/science_lane_outlasts_the_futile_counter.rs`. | 1 \| 1 |
 | `space-city-leans-on-production` | off (unmeasured) | Opt-in gene `space-city-leans-on-production`: a city building a Spaceport or a launch asks the host for a Production focus; see `advanced/space_city_leans_on_production.rs`. | 1 \| 1 |
 | `stacked-great-people-step-apart` | off (unmeasured) | Opt-in gene `stacked-great-people-step-apart`; see `advanced/stacked_great_people_step_apart.rs`. | 1 \| 1 |

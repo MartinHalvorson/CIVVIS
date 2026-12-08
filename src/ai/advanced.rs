@@ -8436,11 +8436,6 @@ pub struct AdvancedAi {
     /// `government-ladder-2`: keep climbing, and keep climbing longer while
     /// the field out-slots us. See `government_ladder_rung`.
     government_ladder_2: bool,
-    /// Opt-in gene `science-ladder-takes-the-merchant-republic`: under
-    /// `government-ladder-2`, a Science aim on Monarchy or Theocracy takes
-    /// Exploration as its rung before the eight-slot gate. See
-    /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
-    science_ladder_takes_the_merchant_republic: bool,
     /// Choose a government by its remaining civic cost per extra policy slot,
     /// reserving time to use the upgrade. See `government_ladder`.
     government_ladder_3: bool,
@@ -10263,6 +10258,11 @@ pub struct AdvancedAi {
     /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
     religion_seat_claims_the_mahabodhi: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `science-ladder-takes-the-merchant-republic`: under
+    /// `government-ladder-2`, a Science aim on Monarchy or Theocracy takes
+    /// Exploration as its rung before the eight-slot gate. See
+    /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+    science_ladder_takes_the_merchant_republic: bool,
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
     /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.

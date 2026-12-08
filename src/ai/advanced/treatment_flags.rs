@@ -858,9 +858,6 @@ impl AdvancedAi {
         /// Opt-in gene `racer-seat-claims-the-competition`; see
         /// `advanced/diplo_competition_claim.rs`.
         racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
-        /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
-        /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
-        science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
         /// Opt-in gene `religion-seat-claims-the-mahabodhi`; see
         /// `advanced/diplo_wonder_claim.rs`.
         religion_seat_claims_the_mahabodhi => enable_religion_seat_claims_the_mahabodhi, disable_religion_seat_claims_the_mahabodhi;
@@ -868,6 +865,9 @@ impl AdvancedAi {
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
+        /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+        science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city
         /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
