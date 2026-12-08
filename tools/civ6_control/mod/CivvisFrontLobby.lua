@@ -148,10 +148,13 @@
 	local function setTable()
 		if tbl == nil then return; end
 		local ok, told = pcall(function()
-			local parameters = g_GameParameters;
-			if type(parameters) ~= "table" or type(parameters.SetParameterValue) ~= "function" then
+			-- The setup page's own parameters (GameSetupLogic.lua builds them as
+			-- the global `g_GameParameters`): probed, as another build may not.
+			if type(g_GameParameters) ~= "table"
+					or type(g_GameParameters.SetParameterValue) ~= "function" then
 				return "no setup parameters on this page";
 			end
+			local parameters = g_GameParameters;
 			local parts = {};
 			for _, pair in ipairs({ { "Map", tbl.Map }, { "MapSize", tbl.MapSize },
 					{ "GameSpeeds", tbl.GameSpeed } }) do
