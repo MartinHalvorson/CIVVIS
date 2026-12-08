@@ -6971,6 +6971,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
     Gene { tag: "reserve-marches-to-the-short-defence", field: "reserve_marches_to_the_short_defence", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_marches_to_the_short_defence, disable: AdvancedAi::disable_reserve_marches_to_the_short_defence },
     // ---- append: s-s ------------------------------------------------
+    // `space-person-is-worth-the-wait`: the four space-race people were offered
+    // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
+    // when they appeared took 5 of 5, under a quarter 9 of 48. 26 times we had
+    // just spent the bank on a non-space person of the class (182910Z: Kenzo
+    // Tange t196, von Braun offered t197 and lost; the space race lost by one
+    // turn). A Science seat passes on those people while a space person of the
+    // class is still to come. See `advanced/space_person_is_worth_the_wait.rs`.
+    Gene { tag: "space-person-is-worth-the-wait", field: "space_person_is_worth_the_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_space_person_is_worth_the_wait, disable: AdvancedAi::disable_space_person_is_worth_the_wait },
     // `statue-outranks-the-lost-race`: T11 civvis-t11-20261204T234201Z (Deity
     // Maya, Science) lost the Cree's Science win at t179 on 16 points with the
     // Statue on its menu from t128: the first-pad hold displaced it 16 times,

@@ -230,6 +230,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `science-ladder-takes-the-merchant-republic` | off (unmeasured) | Opt-in gene `science-ladder-takes-the-merchant-republic`; see `advanced/science_ladder_takes_the_merchant_republic.rs`. | 1 \| 1 |
 | `science-lane-outlasts-the-futile-counter` | off (unmeasured) | Opt-in gene `science-lane-outlasts-the-futile-counter`; see `advanced/science_lane_outlasts_the_futile_counter.rs`. | 1 \| 1 |
 | `space-city-leans-on-production` | off (unmeasured) | Opt-in gene `space-city-leans-on-production`: a city building a Spaceport or a launch asks the host for a Production focus; see `advanced/space_city_leans_on_production.rs`. | 1 \| 1 |
+| `space-person-is-worth-the-wait` | off (unmeasured) | Opt-in gene `space-person-is-worth-the-wait`; see `advanced/space_person_is_worth_the_wait.rs`. | 1 \| 1 |
 | `stacked-great-people-step-apart` | off (unmeasured) | Opt-in gene `stacked-great-people-step-apart`; see `advanced/stacked_great_people_step_apart.rs`. | 1 \| 1 |
 | `statue-claim-outlasts-the-army-hold` | off (unmeasured) | `statue-claim-outlasts-the-army-hold`: see `advanced/statue_claim_outlasts_the_army_hold.rs`. | 1 \| 1 |
 | `statue-outranks-the-lost-race` | off (unmeasured) | Opt-in gene `statue-outranks-the-lost-race`: while our space race trails a rival, the Statue of Liberty goes back to the head of a city our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`. | 1 \| 1 |

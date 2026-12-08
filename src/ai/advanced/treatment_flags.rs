@@ -865,6 +865,9 @@ impl AdvancedAi {
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `space-person-is-worth-the-wait`; see
+        /// `advanced/space_person_is_worth_the_wait.rs`.
+        space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;
         /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
         /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
         science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
