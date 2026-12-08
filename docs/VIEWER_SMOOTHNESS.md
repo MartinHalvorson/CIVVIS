@@ -697,4 +697,3 @@ first turns, a hundred MB less at the peak, and 78 KB less to download.
 (named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
 prints the five largest of each build and warns when one is over 160 KB
 (`CIVVIS_WASM_FUNCTION_MAX_KB`).
-||||||| 5ee8d88
