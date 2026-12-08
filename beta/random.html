@@ -1200,6 +1200,20 @@
             <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-volume" aria-labelledby="civ-volume-title">
+          <h3 class="rank-title" id="civ-volume-title">Where the games go, week by week</h3>
+          <p class="rank-sub" id="civ-volume-sub">The games begun a day at the level, week by week, by the victory the seat aimed for, on one scale: what each seat&#8217;s charts and every live screen have to read from.</p>
+          <div class="civ-gap-grid" id="civ-volume-grid"></div>
+          <p class="civ-none" id="civ-volume-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A game counts in the week it began, under the Diplomatic pick, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played); the two-player duels aim for Domination. A seat gets a panel once it was dealt a game in the last two weeks. Only games against Firaxis&#8217; own AI count, as everywhere on this page. A week of fewer than ten games in all is a faint dot off the line; Days does not apply.
+              Why: a seat&#8217;s charts and a live screen&#8217;s verdict on it are only as good as the games it is dealt, and a screen needs about a hundred games an arm on the seat it is for. At Deity the Religious seat began 161 games in the week of November 23 and 20 in the week of November 30, and from December 6 about five a day, while the two-player Domination duels, which win about one game in twenty-five, took about twenty a day. At five a day a Religious-seat screen takes some forty days.
+            </p>
+            <div class="civ-gap-wide" id="civ-volume-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-ends" aria-labelledby="civ-ends-title">
           <h3 class="rank-title" id="civ-ends-title">How the games end, week by week</h3>
           <p class="rank-sub" id="civ-ends-sub">Games aiming at a Science or a Religious victory, by the week each began: the share won by the seat&#8217;s own victory and by a Diplomatic one, and the share a rival&#8217;s Science victory ended.</p>
@@ -2687,6 +2701,80 @@
       );
     };
 
+    // ---- Where the games go: each week's games at the level, under the
+    // Diplomatic pick, by the victory the seat aimed for (`victory`), a panel
+    // a seat on one scale, so a seat dealt too few games to read shows.
+    const volume = () => {
+      const grid = document.getElementById("civ-volume-grid");
+      const none = document.getElementById("civ-volume-none");
+      const figures = document.getElementById("civ-volume-figures");
+      const lv = Number(pick.games);
+      const names = (GAMES && GAMES.targets) || [];
+      let rows = pick.games === "self" || !GAMES ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      // The seats dealt a game in the last two weeks on record.
+      const newest = Math.max(-1, ...rows.map((r) => r[DAY]));
+      const seats = names.map((name, i) => [name, i + 1]).filter(([, lane]) => rows.some((r) => r[VICTORY] === lane && r[DAY] > newest - 14));
+      if (!seats.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game here names the victory it aimed for.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const first = isoDay(GAMES.first);
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        // Games a day over the days of the week on record, so the newest
+        // week, still being played, reads like the others.
+        const days = Math.min(monday + 6, first + newest) - Math.max(monday, first) + 1;
+        const week = { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length, days };
+        for (const [name, lane] of seats) {
+          const mine = rs.filter((r) => r[VICTORY] === lane);
+          // A seat dealt nothing that week reads 0; the faint rule follows
+          // the week's games, so a thin week shows on every panel.
+          week[name] = [mine.length / days, rs.length];
+          week[name + "-games"] = mine.length;
+          week[name + "-won"] = mine.filter((r) => r[WON]).length;
+        }
+        return week;
+      });
+      const top = ceiling(Math.max(0, ...weeks.flatMap((w) => seats.map(([name]) => w[name][0]))), 10, 10);
+      const games = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) + " games a day";
+      grid.replaceChildren(...seats.map(([name]) => panel("The " + name + " seat", weeks, [["Games begun a day, of all the week's", CIVVIS_INK, name]],
+        top, [0, top / 2, top], games)));
+      // The figures, newest week first: each seat's games and wins.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Days", "Games", ...seats.map(([name]) => name + ": games (won)")]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      for (const w of [...weeks].reverse()) {
+        const tr = el("tr");
+        for (const text of [w.label, fmt(w.days), fmt(w.games), ...seats.map(([name]) => (w[name + "-games"] ? fmt(w[name + "-games"]) + " (" + fmt(w[name + "-won"]) + ")" : "–"))]) {
+          tr.append(el("td", "", text));
+        }
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+
     // ---- How the games end: for the Science and Religious seats, the share
     // of the week's games won by the seat's own victory and by a Diplomatic
     // one, and the share a rival's Science victory ended. `ended` names the
@@ -3140,6 +3228,7 @@
       space();
       makeup();
       army();
+      volume();
       ends();
       cities();
       screens();
