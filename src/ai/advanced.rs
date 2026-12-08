@@ -7343,6 +7343,14 @@ pub struct AdvancedAi {
     /// `duel-lead-holds-the-handed-lane`: whether the duel hand-over is
     /// latched. See `advanced/duel_lead_holds_the_handed_lane.rs`.
     duel_lane_handed: std::cell::Cell<bool>,
+    /// `duel-scout-charts-the-rival`: a two-civilization seat that knows
+    /// fewer of the rival's cities than the host's public count and has no
+    /// land scout takes a working queue for one, and hunts the rival's
+    /// unseen cities. See `advanced/duel_scout_charts_the_rival.rs`. Off by
+    /// default.
+    duel_scout_charts_the_rival: bool,
+    /// `duel-scout-charts-the-rival`: the turn its last Scout claim landed.
+    duel_scout_claimed_turn: Option<u32>,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12632,6 +12640,10 @@ mod duel_lead_holds_the_handed_lane;
 /// offensive through a threatened city while our army leads by a quarter.
 /// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
 mod duel_lead_keeps_the_offensive;
+/// `duel-scout-charts-the-rival`: a duel seat blind to most of the rival's
+/// cities trains a Scout from a working queue and hunts them. One opt-in
+/// gene; see `advanced/duel_scout_charts_the_rival.rs`.
+mod duel_scout_charts_the_rival;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -29545,6 +29557,10 @@ impl AdvancedAi {
             // `sea-scout-claims-the-queue`: the same eye, from a working queue
             // once it can cross Ocean. Exact no-op while the gene is off.
             self.claim_queue_for_the_sea_scout(g, pid, &plan);
+            // `duel-scout-charts-the-rival`: the land eye from a working
+            // queue in a duel blind to the rival's cities. Exact no-op while
+            // the gene is off.
+            self.claim_queue_for_the_duel_scout(g, pid, &plan);
             self.reserve_idle_naval_recon(g, pid, &plan);
             // And the land eye, which the settler veto reads: the loyalty
             // forecast's unexplored-ground clause held four settlers idle for

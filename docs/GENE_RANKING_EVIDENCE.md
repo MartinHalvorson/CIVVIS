@@ -206,6 +206,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-lead-holds-the-handed-lane` | off (unmeasured) | Opt-in gene `duel-lead-holds-the-handed-lane`; see `advanced/duel_lead_holds_the_handed_lane.rs`. | 1 \| 1 |
 | `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `duel-peace-takes-the-bargain-wonders` | off (unmeasured) | Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`. | 1 \| 1 |
+| `duel-scout-charts-the-rival` | off (unmeasured) | Opt-in gene `duel-scout-charts-the-rival`; see `advanced/duel_scout_charts_the_rival.rs`. | 1 \| 1 |
 | `faith-bank-raises-the-chapel` | off (unmeasured) | Opt-in gene `faith-bank-raises-the-chapel`; see `advanced/faith_bank_raises_the_chapel.rs`. | 1 \| 1 |
 | `first-ship-sails-from-open-water` | off (unmeasured) | Opt-in gene `first-ship-sails-from-open-water`; see `advanced/first_ship_sails_from_open_water.rs`. | 1 \| 1 |
 | `home-war-calls-off-the-camp` | off (unmeasured) | Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while a major's army stands at a city whose Defend row is short; see `advanced/home_war_calls_off_the_camp.rs`. | 1 \| 1 |

@@ -6093,6 +6093,15 @@ pub const GENES: &[Gene] = &[
     // lead stays at 1.10x or more. Carries the hand-over itself. Opt-in; see
     // `advanced/duel_lead_holds_the_handed_lane.rs`.
     Gene { tag: "duel-lead-holds-the-handed-lane", field: "duel_lead_holds_the_handed_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_holds_the_handed_lane, disable: AdvancedAi::disable_duel_lead_holds_the_handed_lane },
+    // T11 civvis-t11-20261208T142109Z (Lv 6 duel): no land scout from t16 to
+    // t75 (the idle-queue land eye never found an idle queue), 1 of Cree's
+    // 6-7 cities known at t80-t100 while our army stood at 1.8-2.1x Cree's,
+    // and the capture gate read only Cree's walled core for 65 turns. In 33
+    // duels of 12-07/08, 253 of 439 led turns (t40-t140) knew 2+ fewer rival
+    // cities than the public count. A Scout takes a working queue and the
+    // capital hunt reads the rival's unseen cities. Opt-in; see
+    // `advanced/duel_scout_charts_the_rival.rs`.
+    Gene { tag: "duel-scout-charts-the-rival", field: "duel_scout_charts_the_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_scout_charts_the_rival, disable: AdvancedAi::disable_duel_scout_charts_the_rival },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
