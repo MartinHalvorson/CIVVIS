@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -266,6 +266,33 @@ class TheReligiousRace(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("faith();", render)
         self.assertIn('id="civ-faith-figures"', group("civs"))
+
+class TheSpaceRace(unittest.TestCase):
+    """The space race, week by week (2026-12-08): drawn off Civ Analytics'
+    game rows, so each publish fills it, only for games aimed at a Science
+    victory, under the Diplomatic pick. Every field it reads is one
+    `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The space race, week by week"):PAGE.index("const space = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["spaceport", "launches", "space_lost"])
+        for field in read + ["level", "diplo", "won", "day", "victory"]:
+            self.assertIn(field, civs_page.FIELDS)
+        # The first target is the Science one.
+        self.assertEqual(civs_page.TARGETS.index("science") + 1, 1)
+        self.assertIn("const SPACE_LANE = 1;", script)
+
+    def test_it_counts_only_science_games_and_is_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const space = () =>"):PAGE.index("// ---- Live screens, gene by gene")]
+        self.assertIn("r[VICTORY] === SPACE_LANE", script)
+        self.assertIn('pick.diplo !== "any"', script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("space();", render)
+        self.assertIn('id="civ-space-figures"', group("civs"))
+
 
 class TheLiveScreens(unittest.TestCase):
     """Live screens, gene by gene (2026-12-07): each screened gene's two arms
