@@ -403,8 +403,8 @@ class TheArmy(unittest.TestCase):
 
         script = PAGE[PAGE.index("// ---- Our army against the strongest rival's"):PAGE.index("const army = () =>")]
         read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
-        self.assertEqual(read, ["army50", "army100"])
-        for field in read + ["invaded", "won", "level", "diplo", "day"]:
+        self.assertEqual(read, ["army50", "army100", "settler_army"])
+        for field in read + ["invaded", "won", "level", "diplo", "day", "cities50"]:
             self.assertIn(field, civs_page.FIELDS)
 
     def test_invaded_counts_only_games_no_one_had_invaded_by_turn_50(self):
@@ -412,6 +412,18 @@ class TheArmy(unittest.TestCase):
         # 0 is never invaded; -1 (no log says) is left out.
         self.assertIn("r[INVADED] === 0 || r[INVADED] >= 50", script)
         self.assertIn("r[INVADED] >= 50 && r[INVADED] < 100", script)
+
+    def test_the_settlers_dropped_for_a_soldier_count_each_game_once(self):
+        """The Settlers the capital dropped for a soldier (2026-12-08): a
+        game counts once its opening is on record (-1 is none), in one band."""
+        bands = PAGE[PAGE.index("const SETTLER_BANDS = "):PAGE.index("const settlerDropped = ")]
+        self.assertIn('[["None", 0, 1], ["One", 1, 2], ["Two or more", 2, Infinity]]', bands)
+        script = PAGE[PAGE.index("const settlerDropped = "):PAGE.index("// ---- Where the games go")]
+        self.assertIn("rs.filter((r) => r[SETTLER_ARMY] >= 0)", script)
+        self.assertIn("read.filter((r) => r[SETTLER_ARMY] > 0).length / read.length", script)
+        self.assertIn("opened.filter((r) => r[SETTLER_ARMY] >= lo && r[SETTLER_ARMY] < hi)", script)
+        for name in ("Settlers the capital dropped for a soldier", "Won, by the Settlers the capital dropped for a soldier"):
+            self.assertIn('"' + name + '"', script)
 
     def test_it_is_drawn_with_the_others(self):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]

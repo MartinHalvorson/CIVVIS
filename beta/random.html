@@ -1195,7 +1195,7 @@
         </section>
         <section class="res-section" id="civ-army" aria-labelledby="civ-army-title">
           <h3 class="rank-title" id="civ-army-title">Our army against the strongest rival&#8217;s, week by week</h3>
-          <p class="rank-sub" id="civ-army-sub">Every game, by the week it began: our military strength at turns 50 and 100 as a share of the strongest met rival&#8217;s, and how often we were first invaded in turns 50 to 99.</p>
+          <p class="rank-sub" id="civ-army-sub">Every game, by the week it began: our army at turns 50 and 100 against the strongest met rival&#8217;s, first invasions in turns 50 to 99, and Settlers our capital dropped for soldiers.</p>
           <div class="civ-gap-grid" id="civ-army-grid"></div>
           <p class="civ-none" id="civ-army-none" hidden></p>
           <details class="fine">
@@ -1204,6 +1204,7 @@
               Strength is the game&#8217;s own military strength reading, ours over the strongest of the rivals we had met, read from December 8 on. The weekly figure is the median of the week&#8217;s games that read it.
               Invaded counts a game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.
               Why: in 45 Deity games from December 4 to 8, the rivals that declared war on us held a median 2.6 times our army, and an Unfriendly rival weaker than us declared within ten turns a third as often as one at least as strong. Their opinion of us did not set them apart. At turn 50 our army was a median 28% of the strongest rival&#8217;s.
+              A Settler dropped for a soldier is one our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity); a game counts once its opening is on record, which for Deity reaches back to October. Each drop held the next city up a median six turns, and in 207 Deity games from December 4 to 8 the games with one won about half as often (15% against 30%), though no more of them had been invaded before turn 50.
               A figure over fewer than ten games is faint; Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-army-figures"></div>
@@ -2660,8 +2661,18 @@
     // games first invaded in turns 50-99 among those no one had invaded by
     // turn 50, by the week and by our share at turn 50. Every lane, at the
     // level and under the Diplomatic pick.
-    const [ARMY50, ARMY100] = ["army50", "army100"].map(F);
+    const [ARMY50, ARMY100, SETTLER_ARMY] = ["army50", "army100", "settler_army"].map(F);
     const ARMY_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–99%", 50, 100], ["Level or more", 100, Infinity]];
+    // ⭐ The Settlers the capital dropped unfinished for a soldier or Walls
+    // (2026-12-08, `civs_page.settlers_for_army`): each drop held the next
+    // city up a median six turns. Every game once: none, one, two or more.
+    const SETTLER_BANDS = [["None", 0, 1], ["One", 1, 2], ["Two or more", 2, Infinity]];
+    // Of `rs`, the games whose opening is on record, and the share of them
+    // whose capital dropped a Settler for a soldier.
+    const settlerDropped = (rs) => {
+      const read = SETTLER_ARMY < 0 ? [] : rs.filter((r) => r[SETTLER_ARMY] >= 0);
+      return read.length ? [100 * read.filter((r) => r[SETTLER_ARMY] > 0).length / read.length, read.length] : null;
+    };
     // Of `rs`, the games no one had invaded by turn 50, and the share of
     // them first invaded in turns 50-99.
     const invadedMid = (rs) => {
@@ -2747,8 +2758,9 @@
           army50: middle(rs.filter((r) => r[ARMY50] >= 0).map((r) => r[ARMY50])),
           army100: middle(rs.filter((r) => r[ARMY100] >= 0).map((r) => r[ARMY100])),
           invaded: invadedMid(rs),
+          settler: settlerDropped(rs),
         };
-      }).filter((w) => w.invaded || w.army50 || w.army100);
+      }).filter((w) => w.invaded || w.army50 || w.army100 || w.settler);
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -2763,6 +2775,10 @@
       const bands = ARMY_BANDS.map(([label, lo, hi]) => ({ label, share: invadedMid(read.filter((r) => r[ARMY50] >= lo && r[ARMY50] < hi)) }));
       const top = ceiling(Math.max(0, ...weeks.flatMap((w) => [w.army50, w.army100].filter(Boolean).map((f) => f[0]))), 50, 100);
       const share = (v) => Math.round(v) + "%";
+      const opened = SETTLER_ARMY < 0 ? [] : rows.filter((r) => r[SETTLER_ARMY] >= 0);
+      const settled = (lo, hi) => opened.filter((r) => r[SETTLER_ARMY] >= lo && r[SETTLER_ARMY] < hi);
+      const wonShare = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
+      const settlerBands = SETTLER_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(settled(lo, hi)) }));
       grid.replaceChildren(
         panel("Our army at turn 50", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army50"]],
           top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
@@ -2772,6 +2788,13 @@
           100, [0, 50, 100], (v) => share(v) + " invaded", "%"),
         bars("Invaded in turns 50 to 99, by our army at turn 50", "Its share of the strongest rival's, every week", bands, RIVAL_INK,
           (v) => share(v) + " invaded"),
+        ...(weeks.some((w) => w.settler) ? [
+          panel("Settlers the capital dropped for a soldier", weeks, [["Games that dropped one or more, the share", CIVVIS_INK, "settler"]],
+            100, [0, 50, 100], (v) => share(v) + " of the games", "%"),
+          bars("Won, by the Settlers the capital dropped for a soldier", "Share of the games won, every week", settlerBands, CIVVIS_INK,
+            (v) => share(v) + " won", (b) => b.label === "None" ? "no Settler dropped for a soldier"
+              : (b.label === "One" ? "one Settler" : "two or more Settlers") + " dropped for a soldier"),
+        ] : []),
       );
       // The figures: newest week first, then the bands.
       const table = (heads, lines) => {
@@ -2795,9 +2818,16 @@
       };
       const cell = (fig) => (fig ? share(fig[0]) : "–");
       figures.replaceChildren(
-        table(["Week of", "Games", "Army at t50", "Army at t100", "Invaded t50–99"],
+        table(["Week of", "Games", "Army at t50", "Army at t100", "Invaded t50–99", "Settler for a soldier"],
           [...weeks].reverse().map((w) => [w.label, fmt(w.games), cell(w.army50), cell(w.army100),
-            w.invaded ? share(w.invaded[0]) + " of " + fmt(w.invaded[1]) : "–"])),
+            w.invaded ? share(w.invaded[0]) + " of " + fmt(w.invaded[1]) : "–",
+            w.settler ? share(w.settler[0]) + " of " + fmt(w.settler[1]) : "–"])),
+        table(["Settlers dropped for a soldier", "Games", "Won", "Cities at t50, the mean"],
+          SETTLER_BANDS.map(([label, lo, hi]) => {
+            const rs = settled(lo, hi), held = rs.filter((r) => r[CITIES] >= 0);
+            return [label, fmt(rs.length), rs.length ? share(wonShare(rs)[0]) : "–",
+              held.length ? (held.reduce((a, r) => a + r[CITIES], 0) / held.length).toFixed(1) : "–"];
+          })),
         table(["Our army at t50", "Games not invaded by t50", "Invaded t50–99", "Won"],
           ARMY_BANDS.map(([label, lo, hi]) => {
             const rs = read.filter((r) => r[ARMY50] >= lo && r[ARMY50] < hi && (r[INVADED] === 0 || r[INVADED] >= 50));
