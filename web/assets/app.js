@@ -15220,6 +15220,24 @@ function planetGpuWhenDone(gl, then) {
   setTimeout(poll, 20);
 }
 
+// `then` once the graphics process has caught up with the page: a fresh fence
+// signals within `PLANET_GPU_CAUGHT_UP_MS`, or `PLANET_GPU_CAUGHT_UP_WAIT_MS`
+// have passed. A readback waits for every command the page sent before it;
+// read as soon as the first frame's fence signalled, the globe's check held
+// the page 2.5 s at boot on a 4 GB laptop, where fences then took 0.3-2.3 s
+// (2026-12-08). Read at the wait's end, 0.2 s.
+const PLANET_GPU_CAUGHT_UP_MS = 100, PLANET_GPU_CAUGHT_UP_WAIT_MS = 10000;
+function planetGpuWhenCaughtUp(gl, then, deadline = performance.now() + PLANET_GPU_CAUGHT_UP_WAIT_MS) {
+  planetGpuWhenDone(gl, () => {
+    const asked = performance.now();
+    planetGpuWhenDone(gl, () => {
+      const now = performance.now();
+      if (now - asked <= PLANET_GPU_CAUGHT_UP_MS || now >= deadline) then();
+      else planetGpuWhenCaughtUp(gl, then, deadline);
+    });
+  });
+}
+
 // A path that finds, after the fact, that the graphics processor failed it:
 // the Canvas painter draws the world again at once rather than at the next turn.
 function planetGpuRedraw() {
@@ -16809,10 +16827,10 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
 // so a frame with it on the canvas is read back (`drawPlanetGpuMap` says
 // which): all black there retires this path for the session and the Canvas
 // painter draws the world again. The pixels are copied into a buffer of the
-// graphics processor's and read from it once that is done
-// (`planetGpuWhenDone`): read straight into an array, the first frame waited
+// graphics processor's and read from it once it has caught up
+// (`planetGpuWhenCaughtUp`): read straight into an array, the first frame waited
 // for everything before it (366 ms on a 4 GB laptop). A driver that draws
-// nothing shows that frame and the next few blank.
+// nothing shows that frame and the next few blank, up to the wait on a slow one.
 function planetGpuMapProbe(gpu, centerPx) {
   const {gl} = gpu;
   const side = 16;
@@ -16826,7 +16844,7 @@ function planetGpuMapProbe(gpu, centerPx) {
   gl.bufferData(gl.PIXEL_PACK_BUFFER, side * side * 4, gl.STREAM_READ);
   gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-  planetGpuWhenDone(gl, () => {
+  planetGpuWhenCaughtUp(gl, () => {
     if (gl.isContextLost()) return;
     const pixels = new Uint8Array(side * side * 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
