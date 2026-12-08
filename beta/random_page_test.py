@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-ends", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -344,6 +344,31 @@ class TheArmy(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("army();", render)
         self.assertIn('id="civ-army-figures"', group("civs"))
+
+
+class TheEndings(unittest.TestCase):
+    """How the games end, week by week (2026-12-08): the Science and
+    Religious seats' wins by route and their games a rival's Science victory
+    ended, off Civ Analytics' rows, so each publish fills it. Every field it
+    reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        self.assertIn('const ENDED = F("ended");', PAGE)
+        for field in ["ended", "won", "victory", "level", "diplo", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+        # The page names the ending by `targets`, which `ENDINGS` follows.
+        self.assertEqual(len(civs_page.ENDINGS), len(civs_page.TARGET_NAMES))
+
+    def test_a_win_is_split_by_its_victory_and_a_loss_by_the_rivals(self):
+        script = PAGE[PAGE.index("const ends = () =>"):PAGE.index("// ---- Live screens, gene by gene")]
+        self.assertIn("own: share(rs, (r) => r[WON] && r[ENDED] === seat)", script)
+        self.assertIn("diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP)", script)
+        self.assertIn("const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("ends();", render)
+        self.assertIn('id="civ-ends-figures"', group("civs"))
 
 
 class TheLiveScreens(unittest.TestCase):

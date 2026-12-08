@@ -1602,7 +1602,16 @@ const OBSERVED_FRAME_KEEP_MS = 250;
 // A new world, a resize, a hand-set area, or a bigger change fits afresh.
 // The camera composes against the standings' own box (`uncoveredMapBox`),
 // so where the world is framed does not move with this.
+//
+// Nor does the edge follow the standings down by a pixel or two: up to
+// `MAP_AREA_TOP_OVERLAP` px of the map's top runs under the standings
+// (z-index 7 over the map's 1) instead. On a first visit the turn plate
+// refits a pixel taller on the world's second paint, and resizing the GPU
+// globe's canvas makes the page wait until the graphics process has drawn
+// the first world: 0.7-5 s of a 4 GB laptop's boot spent waiting for one
+// pixel (measured 2026-12-08).
 const MAP_AREA_TOP_SLACK = 24;
+const MAP_AREA_TOP_OVERLAP = 4;
 {
   const wanted = wantedMapAreaInsets;
   let held = null;
@@ -1612,7 +1621,8 @@ const MAP_AREA_TOP_SLACK = 24;
     const {width, height} = mapAreaSize();
     const world = state?.seed ?? null;
     if (held && held.world === world && held.width === width && held.height === height &&
-        insets.top <= held.top && insets.top >= held.top - MAP_AREA_TOP_SLACK)
+        insets.top <= held.top + MAP_AREA_TOP_OVERLAP &&
+        insets.top >= held.top - MAP_AREA_TOP_SLACK)
       return {...insets, top:held.top};
     held = {world, width, height, top:insets.top};
     return insets;
@@ -1952,6 +1962,84 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
     for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
     return tick(now);
   };
+}
+
+// ---- The minimap projects each corner of the planet once a redraw
+//
+// The planet minimap is redrawn on every turn and while the camera moves
+// (`drawPlanetMini`). It used to project every cell's corners afresh, and
+// every corner is shared by three cells, so each was projected three times.
+// Each time it made two small arrays, and a list of points per cell: garbage
+// for every corner of every cell, every redraw. In 45 s of play on a 4 GB
+// laptop the projection was 3.6% of the page's thread and garbage collection
+// 6.7% (2026-12-08). A redraw now projects each corner once into typed arrays
+// and traces the cell paths from them. The arithmetic is
+// `azimuthalMiniScreenPoint`'s and `orthographicMiniScreenPoint`'s (with the
+// limb clamp) step for step, so the canvas is given the same commands with
+// the same numbers. A corner that has no point (the chart's exact antipode,
+// or the globe's dead centre behind it) is NaN.
+let PLANET_MINI_CORNERS = null;
+function planetMiniCornerScreen(projection) {
+  const corners = PLANET.corners, count = corners.length / 3;
+  if (PLANET_MINI_CORNERS?.planet !== PLANET)
+    PLANET_MINI_CORNERS = {planet:PLANET, x:new Float64Array(count),
+                           y:new Float64Array(count), toward:new Float64Array(count)};
+  const {x, y, toward} = PLANET_MINI_CORNERS;
+  const {out, right:across, up:upward} = projection.basis;
+  const {centerX, centerY, half} = projection;
+  const globe = projection.kind === "globe";
+  for (let id = 0, at = 0; id < count; id++, at += 3) {
+    const c0 = corners[at], c1 = corners[at + 1], c2 = corners[at + 2];
+    const ahead = c0 * out[0] + c1 * out[1] + c2 * out[2];
+    let right = c0 * across[0] + c1 * across[1] + c2 * across[2];
+    let up = c0 * upward[0] + c1 * upward[1] + c2 * upward[2];
+    toward[id] = ahead;
+    if (globe) {
+      if (ahead < 0) {
+        const length = Math.hypot(right, up);
+        if (!(length > 1e-9)) { x[id] = y[id] = NaN; continue; }
+        right /= length; up /= length;
+      }
+      x[id] = centerX + right * half;
+      y[id] = centerY - up * half;
+    } else {
+      const ring = Math.hypot(right, up);
+      if (ring < 1e-9 && ahead < 0) { x[id] = y[id] = NaN; continue; }
+      const reach = Math.atan2(ring, Math.max(-1, Math.min(1, ahead)));
+      const stretch = ring > 1e-9 ? reach / ring : 1;
+      x[id] = centerX + right * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
+      y[id] = centerY - up * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
+    }
+  }
+  return PLANET_MINI_CORNERS;
+}
+// Whether a cell is painted: on the chart, when every corner has a point; on
+// the globe, when any of it reaches the front and three corners have points.
+function planetMiniCellShows(entry, projection, screen) {
+  const ids = entry.cell.ids;
+  if (projection.kind !== "globe") {
+    for (let index = 0; index < ids.length; index++)
+      if (Number.isNaN(screen.x[ids[index]])) return false;
+    return true;
+  }
+  let front = false, points = 0;
+  for (let index = 0; index < ids.length; index++) {
+    if (screen.toward[ids[index]] >= 0) front = true;
+    if (!Number.isNaN(screen.x[ids[index]])) points++;
+  }
+  if (!front && dot3(entry.cell.center, projection.basis.out) < 0) return false;
+  return points >= 3;
+}
+function planetMiniCellPath(entry, screen) {
+  const ids = entry.cell.ids;
+  let started = false;
+  for (let index = 0; index < ids.length; index++) {
+    const id = ids[index], px = screen.x[id];
+    if (Number.isNaN(px)) continue;
+    if (started) mx2.lineTo(px, screen.y[id]);
+    else { mx2.moveTo(px, screen.y[id]); started = true; }
+  }
+  mx2.closePath();
 }
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
