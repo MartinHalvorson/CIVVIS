@@ -6008,6 +6008,17 @@ const STRANGE_STYLE = `
   #strange-hud .strange-versus .strange-sort.on { color: ${STRANGE_GOLD}; font-weight: 700; }
   #strange-hud .strange-versus .strange-sort.on::after { content: " ▼"; font-size: 9px; }
   #strange-hud .strange-versus .strange-sort.on.up::after { content: " ▲"; }
+  /* The climb's scale (operator 2026-12-08: "add an option to flip doc
+     strange civvis graph to a log scale on y axis"): a button in the climb's
+     corner, beside what the climb is of (\`strangeScalePlace\`), gold while
+     the numbers up the side are on a log scale. */
+  #strange-hud .strange-scale {
+    position: absolute; height: 18px; padding: 0 7px; border-radius: 999px; white-space: nowrap;
+    font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #9fb3ab; background: #07110fd9;
+  }
+  #strange-hud .strange-scale:hover { color: #e8e3d2; }
+  #strange-hud .strange-scale:focus-visible { outline: 1px solid ${STRANGE_GOLD}; outline-offset: 1px; }
+  #strange-hud .strange-scale[aria-pressed="true"] { color: #07110f; background: ${STRANGE_GOLD}; border-color: ${STRANGE_GOLD}; }
   #strange-hud .strange-versus .strange-short { display: none; }
   @container (max-width: 820px) {
     #strange-hud .strange-versus .strange-long { display: none; }
@@ -6358,6 +6369,12 @@ const STRANGE_PANE_STYLE = `
   #strange-result-chip { position: fixed; left: 10px; top: 10px; z-index: 40; color: var(--sr-ink); background: #08100ee6; border-color: var(--sr-ink); }
 `;
 
+// Whether the climb was left on a log scale the last time: the page
+// remembers which scale it was flipped to (`strangeScaleFlip`).
+const STRANGE_LOG_KEY = "civvis-strange-climb-log";
+function strangeLogKept() {
+  try { return localStorage.getItem(STRANGE_LOG_KEY) === "1"; } catch (_) { return false; }
+}
 // The host's record of the highway, beside the split's own.
 const strange = {
   paintFrame: 0,
@@ -6401,6 +6418,11 @@ const strange = {
   // default"). The climb over the line and the boxes under it go by the
   // same column ("all sort by same", `strangeRanks`).
   sort: {key: "score", down: true},
+  // Whether the numbers up the side of the climb are on a log scale
+  // (operator 2026-12-08: "add an option to flip doc strange civvis graph to
+  // a log scale on y axis"), and where its button was last put
+  // (`strangeScalePlace`).
+  log: strangeLogKept(), scaleAt: null,
   // Whether each world's box was last told to show its own standings and
   // victory tracker, which the two large boxes do (`strangeHudsTell`).
   huds: {},
@@ -8698,6 +8720,7 @@ function strangeMount() {
       <section class="strange-outcomes-card strange-card" data-strange-outcomes aria-label="Outcome Tracker: where each world's game stands now, and how it ends"></section>
     </div>
     <div class="strange-versus strange-card" data-strange="numbers"></div>
+    <button class="strange-scale" data-strange="scale" aria-pressed="${strange.log}" title="Log scale: the numbers up the side of the climb go up by times and not by steps (1, 10, 100, 1,000), so the early turns and the worlds far behind can be told apart. Press again for an even scale" hidden>Log scale</button>
     ${STRANGE_SENDS
       ? `<a class="strange-send strange-debugger-link" data-strange="debugger" href="${STRANGE_DEBUGGER_ADDRESS}" target="_top" title="Doctor Strange's Debugger: the two worlds, played by hand a turn, an era or a branch at a time, with Send it there">Doctor Strange's Debugger</a>`
       : `<button class="strange-send" data-strange="send">Send it</button>`}
@@ -8727,6 +8750,7 @@ function strangeMount() {
     else if (action.startsWith("follow-")) { strange.follow = action.slice(7); strangeDraw(); }
     else if (action.startsWith("close-")) strangeClose(action.slice(6));
     else if (action.startsWith("sort-")) strangeSortBy(action.slice(5));
+    else if (action === "scale") strangeScaleFlip();
   });
   // The pointer over a world's row in the table picks out its line and its
   // box, as the pointer over its box does.
@@ -8784,7 +8808,7 @@ function strangeMount() {
   split.host.prepend(canvas);
   split.host.appendChild(hud);
   strange.canvas = canvas; strange.hud = hud;
-  strange.then = 0;
+  strange.then = 0; strange.scaleAt = null;
   for (const letter of strange.order) strangeWorldOpen(letter);
   // A card that has changed its size is measured once the browser has laid
   // the page out, which is when it says so.
@@ -9264,6 +9288,77 @@ function strangeTicks(low, high, count, whole = false) {
   for (let at = Math.ceil(low / step) * step; at <= high + step * 1e-9; at += step) ticks.push(+at.toFixed(6));
   return ticks;
 }
+// The side the climb's numbers go up (operator 2026-12-08: "add an option to
+// flip doc strange civvis graph to a log scale on y axis"): an even scale
+// from nought, or a log scale. `to` is where a number stands on the scale,
+// `from` the number that stands there, and `reach` what the scale runs from
+// and to, in its own measure, for numbers from `bottom` to `top`.
+//
+// The log scale is of one more than the number, so a world with none of
+// something still has a place on it, at the foot, and a number under nought
+// (gold) stands as far below that. It runs from the least on it and not from
+// nought: the room goes to the numbers there are.
+function strangeClimbScale(log) {
+  if (!log) return {log: false, to: value => value, from: at => at,
+    reach: (bottom, top) => ({top: top + Math.max(1, (top - Math.min(0, bottom)) * .08), bottom: Math.min(0, bottom)})};
+  const to = value => Math.sign(value) * Math.log10(1 + Math.abs(value));
+  return {log: true, to, from: at => Math.sign(at) * (10 ** Math.abs(at) - 1),
+    reach: (bottom, top) => {
+      // Numbers all but alike still have half a ten of room, about them.
+      const least = to(bottom), most = to(top), wide = Math.max(.5, most - least);
+      const low = least >= 0 ? Math.max(0, (least + most - wide) / 2) : (least + most - wide) / 2;
+      return {top: low + wide * 1.08, bottom: low > 0 ? Math.max(0, low - wide * .04) : low < 0 ? low - wide * .04 : 0};
+    }};
+}
+// The numbers written up a log scale from `low` to `high`: nought, and 1, 2,
+// 5, 10, 20, 50 and on while about `count` of them fit, or the tens alone;
+// and round steps as on an even scale (`strangeTicks`) where the whole climb
+// lies between two of those.
+function strangeLogTicks(low, high, count) {
+  const most = Math.max(Math.abs(low), Math.abs(high));
+  // Round steps are fewer than the log scale's own numbers would be: they
+  // stand closer toward the top.
+  const even = () => strangeTicks(low, high, Math.max(2, Math.round(count * .7)));
+  if (!(high > low) || !(most >= 1)) return even();
+  const steps = times => {
+    const ticks = low <= 0 && high >= 0 ? [0] : [];
+    for (let size = 1; size <= most; size *= 10)
+      for (const time of times) {
+        const value = time * size;
+        if (value >= low && value <= high) ticks.push(value);
+        if (-value >= low && -value <= high) ticks.push(-value);
+      }
+    return ticks.sort((one, other) => one - other);
+  };
+  const fine = steps([1, 2, 5]);
+  if (fine.length < 3) return even();
+  if (fine.length <= count) return fine;
+  const tens = steps([1]);
+  return tens.length >= 2 ? tens : fine;
+}
+// The climb's scale flipped: to a log scale, or to an even one again. The
+// page remembers which (`strangeLogKept`).
+function strangeScaleFlip(log = !strange.log) {
+  strange.log = !!log;
+  strange.climbRange = null;
+  try { localStorage.setItem(STRANGE_LOG_KEY, strange.log ? "1" : "0"); } catch (_) { /* not kept */ }
+  const button = strange.hud && strange.hud.querySelector('[data-strange="scale"]');
+  if (button) button.setAttribute("aria-pressed", String(strange.log));
+}
+// The scale's button stands beside what the climb is of, in the climb's
+// corner, and is out of sight while the climb has no room to be drawn. It is
+// moved only when where it stands has changed.
+function strangeScalePlace(left, middle) {
+  const at = left === null ? "" : `${Math.round(left)},${Math.round(middle)}`;
+  if (strange.scaleAt === at) return;
+  const button = strange.hud && strange.hud.querySelector('[data-strange="scale"]');
+  if (!button) return;
+  strange.scaleAt = at;
+  button.hidden = at === "";
+  if (at === "") return;
+  button.style.left = `${Math.round(left)}px`;
+  button.style.top = `${Math.round(middle) - 9}px`;
+}
 // The turn the pointer is on in the climb, or null off it.
 function strangeClimbTurn(x, y) {
   const climb = strange.climb;
@@ -9365,18 +9460,24 @@ function strangePaint(time) {
     furthest = Math.max(furthest, to);
   }
   if (!Number.isFinite(top)) { top = 1; bottom = 0; }
+  // The side the numbers go up: an even scale, or a log one
+  // (`strangeClimbScale`). What it runs from and to is kept in the scale's
+  // own measure.
+  const scale = strangeClimbScale(strange.log);
   // The axes ease to what is on them, so a turn's numbers do not jolt it.
-  const aim = {high: Math.min(end, furthest), top: top + Math.max(1, (top - Math.min(0, bottom)) * .08), bottom: Math.min(0, bottom)};
-  const range = strange.climbRange && strange.climbRange.key === key ? strange.climbRange : (strange.climbRange = {key, ...aim});
+  const aim = {high: Math.min(end, furthest), ...scale.reach(bottom, top)};
+  const range = strange.climbRange && strange.climbRange.key === key && strange.climbRange.log === scale.log
+    ? strange.climbRange : (strange.climbRange = {key, log: scale.log, ...aim});
   for (const name of ["high", "top", "bottom"]) {
     range[name] += (aim[name] - range[name]) * ease;
     if (Math.abs(aim[name] - range[name]) < 1e-3) range[name] = aim[name];
   }
   const plot = strangeClimbPlot(g), low = first, high = Math.max(low + 1, range.high);
-  strange.climb = {plot, low, high, line: g.cy};
+  strange.climb = {plot, low, high, line: g.cy, log: scale.log};
   const px = turn => plot.left + (turn - low) / (high - low) * (plot.right - plot.left);
-  const py = value => plot.bottom - (value - range.bottom) / Math.max(1e-9, range.top - range.bottom) * (plot.bottom - plot.top);
+  const py = value => plot.bottom - (scale.to(value) - range.bottom) / Math.max(1e-9, range.top - range.bottom) * (plot.bottom - plot.top);
   const tall = plot.bottom - plot.top > 30 && plot.right - plot.left > 60;
+  if (!tall) strangeScalePlace(null);
   pen.lineCap = "round"; pen.lineJoin = "round"; pen.textBaseline = "middle";
 
   // Words beside a point: off the cards and off what is written already.
@@ -9403,9 +9504,16 @@ function strangePaint(time) {
     // The board: the numbers up the side, the turns along the foot, and a
     // faint rule for each.
     pen.font = "600 10.5px system-ui, sans-serif";
-    for (const value of strangeTicks(range.bottom, range.top, Math.max(2, Math.floor((plot.bottom - plot.top) / 34)))) {
+    // A log scale's numbers stand closer toward the top of each ten: one
+    // that would be written over the last is left out.
+    const sides = scale.log
+      ? strangeLogTicks(scale.from(range.bottom), scale.from(range.top), Math.max(2, Math.floor((plot.bottom - plot.top) / 24)))
+      : strangeTicks(range.bottom, range.top, Math.max(2, Math.floor((plot.bottom - plot.top) / 34)));
+    let wrote = Infinity;
+    for (const value of sides) {
       const y = py(value);
-      if (y < plot.top - 1 || y > plot.bottom + 1) continue;
+      if (y < plot.top - 1 || y > plot.bottom + 1 || Math.abs(wrote - y) < 12) continue;
+      wrote = y;
       pen.globalAlpha = value === 0 ? .3 : .12; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1;
       pen.beginPath(); pen.moveTo(plot.left, y); pen.lineTo(plot.right, y); pen.stroke();
       pen.globalAlpha = .75; pen.fillStyle = "#9fb3ab"; pen.textAlign = "right";
@@ -9423,7 +9531,10 @@ function strangePaint(time) {
     pen.fillText("TURN", plot.right, plot.bottom + 24);
     // What the climb is of, in the corner: the column the table is sorted by.
     pen.font = "800 11px system-ui, sans-serif"; pen.textAlign = "left"; pen.fillStyle = STRANGE_GOLD; pen.globalAlpha = .95;
-    pen.fillText(`${label.toUpperCase()}${key === strange.sort.key ? (strange.sort.down ? " ▼" : " ▲") : ""}`, plot.left + 6, plot.top + 8);
+    const named = `${label.toUpperCase()}${key === strange.sort.key ? (strange.sort.down ? " ▼" : " ▲") : ""}`;
+    pen.fillText(named, plot.left + 6, plot.top + 8);
+    // The scale's button stands beside it.
+    strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8);
     // The eras the followed world has been through, each named where it began.
     pen.font = "600 10px system-ui, sans-serif";
     for (const era of (split.panes[follow].marks || {}).eras || []) {
