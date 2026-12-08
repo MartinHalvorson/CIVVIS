@@ -292,6 +292,8 @@ class TheLiveScreens(unittest.TestCase):
         # A share's spread never collapses to nothing on a lane nobody won.
         self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
         self.assertIn("(xs.length + 2)", script)
+        # Invaded before turn 50 is the early gap chart's own reading.
+        self.assertIn("r[INVADED] > 0 && r[INVADED] < 50", script)
         self.assertIn('pick.diplo !== "any"', script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("screens();", render)
