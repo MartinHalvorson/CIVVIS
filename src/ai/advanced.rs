@@ -8287,6 +8287,12 @@ pub struct AdvancedAi {
     /// toward the Grand Master's Chapel, at the head of the Plaza city's
     /// queue. See `advanced/faith_bank_raises_the_chapel.rs`. Off by default.
     faith_bank_raises_the_chapel: bool,
+    /// `first-pad-calls-the-builders`: on the native seat, with the scoped
+    /// space chop (`chop-feeds-the-space-race`) on, a Builder with a charge
+    /// walks up to `SPACE_RACE_RADIUS` tiles to clear into the launch-critical
+    /// city (the first Spaceport until one stands, then the running launch).
+    /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
+    first_pad_calls_the_builders: bool,
     // ---- append: g-k ------------------------------------------------
     /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
     /// only when it launches the sea scout within 15 turns. See

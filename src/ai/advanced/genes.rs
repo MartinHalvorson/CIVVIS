@@ -6387,6 +6387,14 @@ pub const GENES: &[Gene] = &[
     // Recovery seat with 600 stranded Faith puts its Plaza's next building at
     // the head of the queue. See `advanced/faith_bank_raises_the_chapel.rs`.
     Gene { tag: "faith-bank-raises-the-chapel", field: "faith_bank_raises_the_chapel", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_bank_raises_the_chapel, disable: AdvancedAi::disable_faith_bank_raises_the_chapel },
+    // `first-pad-calls-the-builders`: live T11 Lv 6, 2026-12-08: three
+    // first Spaceports took 21-32 turns (22, 43 and 25 host turns at the
+    // order) with `chop-feeds-the-space-race` forced on, and not one
+    // clearing went into them: its native leg only uses a Builder already
+    // standing on a choppable tile of the pad city. On the native seat a
+    // Builder with a charge now walks up to six tiles to clear into the
+    // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
+    Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
     // ---- append: g-k ------------------------------------------------
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
