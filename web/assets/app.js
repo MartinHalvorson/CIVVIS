@@ -3684,16 +3684,19 @@ let responsiveTypeFrame = 0;
 //
 // That shortcut is taken only on the path that follows a change of content.
 // A root whose own size or tracks changed is fitted from nothing, exactly as
-// before, and so is every root once its content has been still for a second
-// and at least every four seconds while it has not — so what a resting page
-// shows is always the full pass's answer, never a remembered one.
+// before, and so is every root once its content has been still for four
+// seconds and at least every four seconds while it has not — so what a resting
+// page shows is always the full pass's answer, never a remembered one. The wait
+// is no shorter than the period so that a world turning every few seconds is
+// fitted from nothing in a turn's own task, not in a frame between two turns:
+// a full pass is a pause in the globe's turn (60 ms to a second, 4 GB laptop).
 const responsiveTypeFits = new WeakMap();
 const responsiveTypeWholeRoots = new Set();
 const responsiveTypeWholeAt = new WeakMap();
 const responsiveTypeSettling = new Set();
 let responsiveTypeSettleTimer = 0;
 const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000;
-const RESPONSIVE_TYPE_SETTLE_MS = 1000;
+const RESPONSIVE_TYPE_SETTLE_MS = RESPONSIVE_TYPE_WHOLE_EVERY_MS;
 
 function responsiveTypeBand(root, width) {
   if (root.id === "playerhud") return width < 760 ? "compact" : width >= 1250 ? "roomy" : "standard";
@@ -3976,6 +3979,7 @@ for (const root of document.querySelectorAll(RESPONSIVE_TYPE_ROOT_SELECTOR))
 const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
+    if (liveClockTickKeepsShape(record)) continue; // app_clock.js
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -6438,7 +6442,9 @@ function setMachineLoadRow(kind) {
   row.classList.toggle("is-near-cap", nearCap);
   row.classList.toggle("is-over-cap", overCap);
   fill.style.width = `${percent ?? 0}%`;
-  value.textContent = machineMetricText(kind, percent);
+  // Written only when they change: the type fitter answers any change of words in the deck.
+  const text = machineMetricText(kind, percent);
+  if (value.textContent !== text) value.textContent = text;
   if (percent === null) {
     meter.removeAttribute("aria-valuenow");
     meter.removeAttribute("aria-valuetext");
@@ -6485,21 +6491,14 @@ function updateMachineMetricsDisplay() {
   const memoryNear = memory !== null && !memoryOver && memory >= displayResourceCaps.memory * .85;
   panel.classList.toggle("is-unavailable", machineMetrics.status === "unavailable");
   updateDisplayLoadGuidance(cpuOver || cpuNear, memoryOver || memoryNear);
-  if (machineMetrics.status === "sampling") {
-    advice.textContent = "Sampling the machine serving this viewer…";
-  } else if (machineMetrics.status === "unavailable") {
-    advice.textContent = "Machine telemetry is unavailable here. Use the display choices below manually.";
-  } else if (cpuOver && memoryOver) {
-    advice.textContent = "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below.";
-  } else if (cpuOver) {
-    advice.textContent = "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below.";
-  } else if (memoryOver) {
-    advice.textContent = "Memory is over its warning threshold. Prefer the Balanced or Fast preset and hide unneeded overlays below.";
-  } else if (cpuNear || memoryNear) {
-    advice.textContent = "Near a selected warning threshold. Lower render resolution or optional map detail below before load rises further.";
-  } else {
-    advice.textContent = "Within the selected warning thresholds. High quality — this display's native resolution — and optional map detail are available.";
-  }
+  const words = machineMetrics.status === "sampling" ? "Sampling the machine serving this viewer…"
+    : machineMetrics.status === "unavailable" ? "Machine telemetry is unavailable here. Use the display choices below manually."
+    : cpuOver && memoryOver ? "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below."
+    : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
+    : memoryOver ? "Memory is over its warning threshold. Prefer the Balanced or Fast preset and hide unneeded overlays below."
+    : cpuNear || memoryNear ? "Near a selected warning threshold. Lower render resolution or optional map detail below before load rises further."
+    : "Within the selected warning thresholds. High quality — this display's native resolution — and optional map detail are available.";
+  if (advice.textContent !== words) advice.textContent = words;
 }
 function setDisplayResourceCap(kind, value) {
   if (kind !== "cpu" && kind !== "memory") return;
