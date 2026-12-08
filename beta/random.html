@@ -1217,7 +1217,7 @@
         </section>
         <section class="res-section" id="civ-cities" aria-labelledby="civ-cities-title">
           <h3 class="rank-title" id="civ-cities-title">How many cities win</h3>
-          <p class="rank-sub" id="civ-cities-sub">Games aiming at a Science or a Religious victory: how often each seat won by our cities at turn 100, and each week&#8217;s share of games holding eight or more.</p>
+          <p class="rank-sub" id="civ-cities-sub">Science and Religious seats: how often each won by our cities at turn 100, how often our cities at turn 50 led to eight, and each week&#8217;s share that got there.</p>
           <div class="civ-gap-grid" id="civ-cities-grid"></div>
           <p class="civ-none" id="civ-cities-none" hidden></p>
           <details class="fine">
@@ -1226,6 +1226,7 @@
               Our cities are the turn-100 economy mark&#8217;s; a game with no turn-100 mark is left out. The bars pool every week at the level and under the Diplomatic pick.
               Why: from November 16 to December 4 at Deity with the Diplomatic victory off, the Religious seat won none of its 49 games under six cities at turn 100 and 19 of 48 with eight or more; the Science seat won none of 90 under eight and 3 of 95 with eight or more, and with the Diplomatic victory on, 11% under six against 41% with eight or nine. Our citizens a city stay near six at every count, so it is the cities that grow the economy, and the weekly share says how often we get there.
               Only games against Firaxis&#8217; own AI count here, as everywhere on this page: T12&#8217;s games against AI mods are left out, and the ELO Rankings rate the mods.
+              From turn 50 to turn 100: of the games no one had invaded by turn 50 (a game invaded earlier is left out of that panel), by our cities at turn 50, the share holding eight or more at turn 100, apart for the games first invaded in turns 50 to 99. Both seats count together. From November 16 to December 4 at Deity, 57% of the games with four cities at turn 50 got to eight against 25% with three; invaded in turns 50 to 99, those with four got there half as often (34% against 68%). Getting to four cities by turn 50 and keeping the next fifty turns free of an invasion are the two halves of the expansion this section measures.
               A figure over fewer than ten games is faint; Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
@@ -2566,10 +2567,21 @@
       return open.length ? [100 * open.filter((r) => r[INVADED] >= 50 && r[INVADED] < 100).length / open.length, open.length] : null;
     };
     // One small bar chart of shares (0-100%) over named bands; a band of no
-    // games draws no bar.
+    // games draws no bar. With `ink` a list, each band holds a bar per
+    // series side by side (`b.shares`, one per ink), and
+    // `words` is the series' names, keyed with their swatches.
     const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50") => {
       const fig = el("figure", "civ-gap-panel");
-      fig.append(el("p", "civ-gap-name", name), el("p", "civ-gap-key is-plain", words));
+      const inks = Array.isArray(ink) ? ink : [ink];
+      const key = el("p", "civ-gap-key" + (inks.length > 1 ? "" : " is-plain"), inks.length > 1 ? "" : words);
+      if (inks.length > 1) {
+        for (const [i, label] of words.entries()) {
+          const s = el("span", "", label);
+          s.style.setProperty("--key", inks[i]);
+          key.append(s);
+        }
+      }
+      fig.append(el("p", "civ-gap-name", name), key);
       const W = 320, H = 128, L = 30, R = 8, T = 14, B = 20;
       const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
       const y = (v) => T + (H - T - B) * (1 - Math.min(v, 100) / 100);
@@ -2579,24 +2591,31 @@
         label.textContent = t + (t ? "%" : "");
         root.append(label);
       }
-      const slot = (W - L - R) / bands.length, width = Math.min(28, slot / 2);
+      // Paired bars stand 8 apart, so two value labels at one height clear.
+      const slot = (W - L - R) / bands.length, gap = 8;
+      const width = inks.length > 1 ? Math.min(20, (slot * 0.7 - gap) / inks.length) : Math.min(28, slot / 2);
       for (const [i, b] of bands.entries()) {
         const mid = L + slot * (i + 0.5);
         const label = svg("text", { class: "tick", x: mid, y: H - 5, "text-anchor": "middle" });
         label.textContent = b.label;
         root.append(label);
-        if (!b.share) continue;
-        const [value, n] = b.share;
-        const top = y(value), base = y(0), left = mid - width / 2, right = mid + width / 2;
-        const r = Math.min(4, base - top, width / 2);
-        root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: ink,
-          d: `M${left} ${base}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${base}Z` }));
-        const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: mid, y: top - 4, "text-anchor": "middle" });
-        shown.textContent = Math.round(value) + "%";
-        root.append(shown);
-        const hit = svg("rect", { class: "hit", x: mid - slot / 2 + 2, y: T, width: slot - 4, height: base - T });
-        tipped(hit, say(value), name + ": " + about(b) + ", over " + plural(n, "game", "games") + ".");
-        root.append(hit);
+        const shares = inks.length > 1 ? b.shares || [] : [b.share];
+        for (const [j, fig] of shares.entries()) {
+          if (!fig) continue;
+          const [value, n] = fig;
+          const at = mid + (j - (inks.length - 1) / 2) * (width + gap);
+          const top = y(value), base = y(0), left = at - width / 2, right = at + width / 2;
+          const r = Math.min(4, base - top, width / 2);
+          root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: inks[j],
+            d: `M${left} ${base}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${base}Z` }));
+          const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: at, y: top - 4, "text-anchor": "middle" });
+          shown.textContent = Math.round(value) + "%";
+          root.append(shown);
+          const wide = slot / inks.length;
+          const hit = svg("rect", { class: "hit", x: mid - slot / 2 + wide * j + 1, y: T, width: wide - 2, height: base - T });
+          tipped(hit, say(value), name + ": " + about(b, j) + ", over " + plural(n, "game", "games") + ".");
+          root.append(hit);
+        }
       }
       fig.append(root);
       return fig;
@@ -2785,6 +2804,7 @@
     // under the Diplomatic pick.
     const CITY_BANDS = [["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]];
     const ENOUGH = 8;
+    const FIFTY_BANDS = [["Up to 2", 0, 3], ["3", 3, 4], ["4", 4, 5], ["5 or more", 5, Infinity]];
     const cities = () => {
       const grid = document.getElementById("civ-cities-grid");
       const none = document.getElementById("civ-cities-none");
@@ -2830,10 +2850,25 @@
       });
       const pct = (v) => Math.round(v) + "%";
       const inks = { Science: CIVVIS_INK, Religious: AMENITY_INK };
+      // From turn 50 to turn 100, both seats: of the games no one had
+      // invaded by turn 50, by our cities then, the share holding eight or
+      // more at turn 100 when no one invaded us in turns 50-99, and when
+      // someone did.
+      const fifty = (r) => r[CITIES] >= 0 && r[INVADED] >= 0 && (r[INVADED] === 0 || r[INVADED] >= 50);
+      const midInvaded = (r) => r[INVADED] >= 50 && r[INVADED] < 100;
+      const reached = (r) => r[CITIES100] >= ENOUGH;
+      const starts = FIFTY_BANDS.map(([label, lo, hi]) => {
+        const open = rows.filter((r) => fifty(r) && r[CITIES] >= lo && r[CITIES] < hi);
+        const held = open.filter((r) => !midInvaded(r)), hit = open.filter(midInvaded);
+        return { label, open, held, hit, shares: [share(held, reached), share(hit, reached)] };
+      });
       const top = ceiling(Math.max(0, ...weeks.flatMap((w) => seats.map((s) => w[s.seat]).filter(Boolean).map((f) => f[0]))), 25, 50);
       grid.replaceChildren(
         ...seats.map((s) => bars("The " + s.seat + " seat's wins, by our cities at turn 100", "Every week", s.bands, inks[s.seat],
           (v) => pct(v) + " won", (b) => b.label.toLowerCase() + " cities at turn 100")),
+        bars("Reaching " + ENOUGH + " cities by turn 100, by our cities at turn 50", ["Not invaded in turns 50 to 99", "Invaded in turns 50 to 99"],
+          starts, [CIVVIS_INK, RIVAL_INK], (v) => pct(v) + " reached " + ENOUGH,
+          (b, j) => b.label.toLowerCase() + " cities at turn 50, " + (j ? "invaded" : "not invaded") + " in turns 50 to 99"),
         panel("Games with " + ENOUGH + " or more cities at turn 100", weeks, seats.map((s) => ["The " + s.seat + " seat", inks[s.seat], s.seat]),
           top, [0, top / 2, top], (v) => pct(v) + " of the games", "%"),
       );
@@ -2862,6 +2897,9 @@
         table(["Seat", "Cities at t100", "Games", "Won", "Win rate"],
           seats.flatMap((s) => s.bands.map((b) => [s.seat, b.label, fmt(b.held.length),
             fmt(b.held.filter((r) => r[WON]).length), b.share ? pct(b.share[0]) : "–"]))),
+        table(["Cities at t50", "Not invaded by t50", "Not invaded t50–99: " + ENOUGH + "+ at t100", "Invaded t50–99: " + ENOUGH + "+ at t100", "Won"],
+          starts.map((b) => [b.label, fmt(b.open.length), cell(b.shares[0]), cell(b.shares[1]),
+            b.open.length ? pct(100 * b.open.filter((r) => r[WON]).length / b.open.length) : "–"])),
         table(["Week of", ...seats.map((s) => s.seat + " seat, " + ENOUGH + "+ cities")],
           [...weeks].reverse().map((w) => [w.label, ...seats.map((s) => cell(w[s.seat]))])),
       );
