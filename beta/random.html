@@ -1243,7 +1243,7 @@
         </section>
         <section class="res-section" id="civ-ends" aria-labelledby="civ-ends-title">
           <h3 class="rank-title" id="civ-ends-title">How the games end, week by week</h3>
-          <p class="rank-sub" id="civ-ends-sub">Games aiming at a Science or a Religious victory, by the week each began: the share won by the seat&#8217;s own victory and by a Diplomatic one, and the share a rival&#8217;s Science victory ended.</p>
+          <p class="rank-sub" id="civ-ends-sub">Science, Religious and Domination seats, week by week: the share won by the seat&#8217;s own victory and by a Diplomatic one, and the share a rival&#8217;s Science victory ended (Domination, for the Domination seat).</p>
           <div class="civ-gap-grid" id="civ-ends-grid"></div>
           <p class="civ-none" id="civ-ends-none" hidden></p>
           <details class="fine">
@@ -1251,6 +1251,7 @@
             <p class="rank-note">
               A game ends in the victory its result names: ours when we won, else the rival&#8217;s. A game of several runs ends the best way any of them did, as the wins are counted everywhere on this page. An elimination, or a game conceded or stopped, names none and is counted under &#8220;Lost otherwise&#8221;.
               Why: from November 16 to December 8, 71 of the Science seat&#8217;s 86 Deity wins in six-player games were Diplomatic victories, and a rival&#8217;s Science victory ended half its games. With the Diplomatic victory off it won 2% of them before November 30 and 9% since; set the Diplomatic pick to off to see those games alone.
+              The Domination seat (December 9): at Deity from December 4 to 9, 123 of its games had only the Domination and Score victories on; a rival&#8217;s Domination victory ended 81 of them, at a median turn 148, a rival&#8217;s Score 35, and it won 4. None of the defences the live ladder dealt in those days moved that share clearly.
               A share over fewer than ten games is a faint dot off the line; Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-ends-figures"></div>
@@ -3092,10 +3093,15 @@
       figures.replaceChildren(table);
     };
 
-    // ---- How the games end: for the Science and Religious seats, the share
-    // of the week's games won by the seat's own victory and by a Diplomatic
-    // one, and the share a rival's Science victory ended. `ended` names the
-    // victory a game ended in (a place in `targets`), ours when we won.
+    // ---- How the games end: for the Science, Religious and Domination
+    // seats, the share of the week's games won by the seat's own victory and
+    // by a Diplomatic one, and the share the rival victory that most often
+    // beats the seat ended (Science; Domination for the Domination seat).
+    // `ended` names the victory a game ended in (a place in `targets`), ours
+    // when we won.
+    // ⭐ WHY the Domination seat (2026-12-09): a quarter of the Deity games
+    // from December 3 had only Domination and Score on, and a rival's
+    // Domination victory ended two thirds of them by about turn 148.
     const ENDED = F("ended");
     const ends = () => {
       const grid = document.getElementById("civ-ends-grid");
@@ -3104,9 +3110,9 @@
       const lv = Number(pick.games);
       const names = (GAMES && GAMES.targets) || [];
       const named = (name) => names.indexOf(name) + 1;
-      const [SCI, REL, DIP] = [named("Science"), named("Religious"), named("Diplomatic")];
+      const [SCI, REL, DIP, DOM] = [named("Science"), named("Religious"), named("Diplomatic"), named("Domination")];
       let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
-        : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL));
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && [SCI, REL, DOM].includes(r[VICTORY]));
       if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
       const first = GAMES ? isoDay(GAMES.first) : 0;
       const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
@@ -3130,30 +3136,34 @@
             science: share(rs, lost(SCI)),
             culture: share(rs, lost(named("Culture"))),
             religious: share(rs, lost(REL)),
-            otherwise: share(rs, (r) => !r[WON] && ![SCI, named("Culture"), REL].includes(r[ENDED])),
+            domination: share(rs, lost(DOM)),
+            score: share(rs, lost(named("Score"))),
+            otherwise: share(rs, (r) => !r[WON] && ![SCI, named("Culture"), REL, DOM, named("Score")].includes(r[ENDED])),
           };
         });
       };
-      const seats = [["Science", weekly(SCI)], ["Religious", weekly(REL)]].filter(([, weeks]) => weeks.length);
+      // Each seat with the rival victory its second panel follows.
+      const seats = [["Science", weekly(SCI), "Science", "science"], ["Religious", weekly(REL), "Science", "science"],
+        ["Domination", weekly(DOM), "Domination", "domination"]].filter(([, weeks]) => weeks.length);
       if (!seats.length) {
         grid.hidden = true;
         grid.replaceChildren();
         figures.replaceChildren();
         none.hidden = false;
         none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
-          : "No game aiming at a Science or a Religious victory ended here for this pick.";
+          : "No game aiming at a Science, a Religious or a Domination victory ended here for this pick.";
         return;
       }
       grid.hidden = false;
       none.hidden = true;
       const pct = (v) => Math.round(v) + "%";
       const panels = [];
-      for (const [seat, weeks] of seats) {
+      for (const [seat, weeks, rival, key] of seats) {
         const top = ceiling(Math.max(0, ...weeks.flatMap((w) => [w.own, w.diplomatic].filter(Boolean).map((f) => f[0]))), 25, 50);
         panels.push(
           panel("The " + seat + " seat's wins", weeks, [["By a " + seat + " victory", CIVVIS_INK, "own"], ["By a Diplomatic victory", AMENITY_INK, "diplomatic"]],
             top, [0, top / 2, top], (v) => pct(v) + " won", "%"),
-          panel("The " + seat + " seat's games a rival's Science victory ended", weeks, [["The share", RIVAL_INK, "science"]],
+          panel("The " + seat + " seat's games a rival's " + rival + " victory ended", weeks, [["The share", RIVAL_INK, key]],
             100, [0, 50, 100], (v) => pct(v) + " lost", "%"),
         );
       }
@@ -3161,7 +3171,7 @@
       // The figures, each seat's newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Seat", "Games", "Won, own victory", "Won, Diplomatic", "Lost to Science", "Lost to Culture", "Lost to Religious", "Lost otherwise"]) {
+      for (const h of ["Week of", "Seat", "Games", "Won, own victory", "Won, Diplomatic", "Lost to Science", "Lost to Culture", "Lost to Religious", "Lost to Domination", "Lost to Score", "Lost otherwise"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -3174,7 +3184,7 @@
         for (const w of [...weeks].reverse()) {
           const tr = el("tr");
           for (const text of [w.label, seat, fmt(w.games), cell(w.own), cell(w.diplomatic), cell(w.science), cell(w.culture),
-            cell(w.religious), cell(w.otherwise)]) {
+            cell(w.religious), cell(w.domination), cell(w.score), cell(w.otherwise)]) {
             tr.append(el("td", "", text));
           }
           tbody.append(tr);
