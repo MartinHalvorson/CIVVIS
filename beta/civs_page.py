@@ -407,6 +407,15 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       at turn 150, the most a met rival held, and our Diplomatic Favor a
       turn, whole (`economy_marks`, read from 2026-12-09 on: a game before
       that, or one that ended before turn 150, has -1).
+    - `techs100`, `rival_techs100`, `techs150` and `rival_techs150`, the
+      technologies we and the met rival with the most had finished on the
+      opening board of turns 100 and 150 (`civ6_ladder.tech_marks`, read
+      from 2026-11-25 on; -1 where no run reached the mark). ⭐ WHY
+      (2026-12-09): on 229 Deity games aimed at Science from 2026-11-25 to
+      12-09 we held a median 28 technologies at turn 100 against the best
+      rival's 42, and were level in none; our 28 is the same at every level
+      (Prince 28 against 29.5, Deity 28 against 42), so the gap is the
+      rivals' level, and the Science seat's race is lost there.
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -428,7 +437,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
         summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
         research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
-        summary.get("space_person_marks")))
+        summary.get("space_person_marks"), summary.get("tech_marks")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -446,8 +455,13 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         screen, arm = "", -1
         modded = False
         builds = None
+        research: dict[str, dict] = {}
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people = read.get(tag, (None,) * 12)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people, techs = read.get(tag, (None,) * 13)
+            if isinstance(techs, dict):
+                for mark, board in techs.items():
+                    if isinstance(board, dict) and _count(board.get("techs")) >= 0:
+                        research.setdefault(str(mark), board)
             # ⭐ The space race's Great People (2026-12-09): the run that
             # saw the most of them offered leads, as a reload holds only
             # the turns it played through.
@@ -524,6 +538,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "dvp150": _count(at150.get("dvp")),
             "rival_dvp150": _count(at150.get("rival_dvp")),
             "favor150": _count(at150.get("favor")),
+            "techs100": _count((research.get("100") or {}).get("techs")),
+            "rival_techs100": _count((research.get("100") or {}).get("rival_techs")),
+            "techs150": _count((research.get("150") or {}).get("techs")),
+            "rival_techs150": _count((research.get("150") or {}).get("rival_techs")),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1298,7 +1316,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("army50", -1), ("army100", -1), ("settler_army", -1),
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
             ("screen", 0), ("arm", -1),
-            ("space_offered", -1), ("space_ours", -1), ("space_share", -1)]
+            ("space_offered", -1), ("space_ours", -1), ("space_share", -1),
+            ("techs100", -1), ("rival_techs100", -1), ("techs150", -1), ("rival_techs150", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]
 
