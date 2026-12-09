@@ -555,12 +555,15 @@ def settlers_for_army(builds: list[str] | None) -> int:
     six turns (257 drops in 207 live Deity six-player games of 2026-12-04..
     08, the next Settler finished a median 6 turns after the drop, quartiles
     5 and 9), and seven in ten of those drops were for a Slinger, a Warrior,
-    an Archer or Walls. The games with one won about half as often (22 of
-    150 against 17 of 57), while no more of them were invaded before turn
-    50 (17-23% against 12-18%); in the snapshot of 1,387 Deity openings of
-    2026-10-13..11-24, 6.3% won with none, 4.6% with one and 2.7% with two
-    or more. At Deity the cities we hold at turn 50 sort the wins on every
-    seat, so a soldier bought with a Settler's turns is worth watching."""
+    an Archer or Walls. Over the whole Deity record as published on
+    2026-12-09 (2,102 games, every one read), two drops or more left a
+    seat about half a city fewer at turn 50 (Science 4.0 with none against
+    3.4, Culture 3.7 against 2.7), but only the Science seat with the
+    Diplomatic victory on won less for it: 21% with none (102 games), 17%
+    with one (242), 11% with two or more (71). The Religious and Domination
+    seats won as often either way. A first look at 207 games of
+    2026-12-04..08 had read 30% against 15%; the whole record keeps the
+    gap on the Science seat alone, and smaller."""
     if not builds:
         return -1
     dropped = research_page.DROPPED
