@@ -7351,6 +7351,11 @@ pub struct AdvancedAi {
     duel_scout_charts_the_rival: bool,
     /// `duel-scout-charts-the-rival`: the turn its last Scout claim landed.
     duel_scout_claimed_turn: Option<u32>,
+    /// Opt-in gene `duel-war-learns-the-castle`: at war in a native duel with
+    /// a rival fielding at least our power, the capital wall goal reaches for
+    /// Castles up to eight turns out with no siege gun in sight. See
+    /// `advanced/duel_war_learns_the_castle.rs`.
+    duel_war_learns_the_castle: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12666,6 +12671,8 @@ mod duel_lead_keeps_the_offensive;
 /// cities trains a Scout from a working queue and hunts them. One opt-in
 /// gene; see `advanced/duel_scout_charts_the_rival.rs`.
 mod duel_scout_charts_the_rival;
+/// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
+mod duel_war_learns_the_castle;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
