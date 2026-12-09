@@ -1109,7 +1109,8 @@ def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
     every player the standing orders with the one who led it, is the game,
     and the later ones are marked `stage` (counted in no player's games and
     wins). A player the standing leaves out (no seat had met them) is in none
-    of them, and a standing with no Firaxis AI in it is no official game."""
+    of them, nor is a Firaxis AI above Prince (`head_start`), and a standing
+    with no Firaxis AI in it is no official game."""
     if text is None:
         try:
             shown = subprocess.run(["git", "-C", str(source), "show", PEOPLE_REF], capture_output=True, check=False)
@@ -1183,12 +1184,29 @@ def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
     return sorted(games, key=lambda g: (g["at"], g.get("stage") or 0))
 
 
+def head_start(player: tuple | None) -> bool:
+    """Whether `player` is a Firaxis AI (or a mod's AI) above Prince: one
+    that begins with extra Settlers, Builders and Warriors in its first city
+    and plays on larger yields (`docs/CIV6_HOTSEAT_HANDICAP.md`)."""
+    return bool(player) and ((player[0] == "level" and player[1] > BASELINE_LEVEL)
+                             or (player[0] == "mod" and player[2] > BASELINE_LEVEL))
+
+
 def standing_tables(row: dict, base: dict, seats: list[tuple[tuple, int]], person: tuple, firaxis_seat) -> list[dict]:
     """A game the person left unfinished as the tables its standing is
     (`official_games`): from the top of the order down to the person's
     place, the one who took each place from those not yet placed. Nothing
     when the standing does not place the person, orders no Firaxis AI, or
-    names a player the table did not seat."""
+    names a player the table did not seat.
+
+    A Firaxis AI with a head start (`head_start`) is in none of the tables,
+    ahead of the person or behind: a score some fifty turns in is mostly
+    that head start (Deity's two extra Settlers are two extra cities), and
+    in the one game of Dev's played to its end the Deity AI that led on
+    turn 48 lost to the empire Dev had built (operator 2026-12-08: "dev is
+    much better still than all civvis strategies. evening much above deity
+    (cheating)"). The person's place among the players who began even, the
+    agents and a Prince AI, is what an early score can say."""
     order = []
     for entry in row.get("standing") if isinstance(row.get("standing"), list) else []:
         if not isinstance(entry, dict):
@@ -1208,6 +1226,7 @@ def standing_tables(row: dict, base: dict, seats: list[tuple[tuple, int]], perso
         seated[player] = seated.get(player, 0) + count
     if any(p_ is None or p_ not in seated or order.count(p_) > seated[p_] for p_ in order):
         return []
+    order = [p_ for p_ in order if not head_start(p_)]
     left: dict[tuple, int] = {}
     for player, _ in seats:
         if player in order and player not in left:

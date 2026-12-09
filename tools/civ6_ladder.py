@@ -1223,7 +1223,19 @@ def _economy_reading(board: dict) -> dict:
     3 times in 162 (2%), one at least as strong 35 in 610 (6%). At t50 our
     army was a median 0.28 of the strongest met rival's, at or above parity
     in 1 game of 41, though `near-rival-deterrence` builds toward parity
-    with the near one."""
+    with the near one.
+
+    ⭐ `dvp`, `rival_dvp` and `favor`, the Diplomatic race (2026-12-09): our
+    Diplomatic Victory points, the most a met rival holds, and our
+    Diplomatic Favor a turn. The Science seat with the Diplomatic victory
+    on, live Deity 2026-12-04..08: its 14 Diplomatic wins stood at a median
+    14 points to the best rival's 10 at t150 and made 7 Favor a turn; its
+    20 losses stood at 10 to 8.5 and made 4, so 13 of them led the race at
+    t150 and still lost it to the clock. The Favor came from the same
+    Government (2 a turn) and city-states (1-2); the Embassies' Favor was
+    the gap (12 of 14 wins held some by t125, a mean 2.0 a turn, against 9
+    of 19 losses, 0.8), the first a median t98 in the wins and t112 in the
+    losses."""
     cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
     finished = [district.get("type")
                 for city in cities
@@ -1271,6 +1283,9 @@ def _economy_reading(board: dict) -> dict:
             (rival.get("public_stats") or {}).get("production"))),
         "military": _readable_metric(board.get("military")),
         "rival_military": best(lambda rival: _readable_metric(rival.get("military"))),
+        "dvp": _readable_metric(board.get("dvp")),
+        "rival_dvp": best(lambda rival: _readable_metric(rival.get("dvp"))),
+        "favor": _readable_rate(board.get("favor_per_turn")),
     }
 
 
