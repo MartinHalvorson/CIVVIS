@@ -595,7 +595,9 @@ class TheLiveScreens(unittest.TestCase):
         # Science at turn 100 is our own a turn, and the differences are taken
         # lane by lane, the victory each game aimed for.
         self.assertIn("r[OURS]", script)
-        self.assertIn("lanes.get(r[VICTORY])[r[ARM]]", script)
+        # A lane is a victory aimed for under one Diplomatic setting.
+        self.assertIn("const lane = r[VICTORY] * 3 + r[DIPLO];", script)
+        self.assertIn("lanes.get(lane)[r[ARM]]", script)
         # A share's spread never collapses to nothing on a lane nobody won.
         self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
         self.assertIn("(xs.length + 2)", script)
