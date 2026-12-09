@@ -612,8 +612,10 @@ class TheLiveScreens(unittest.TestCase):
         # A share's spread never collapses to nothing on a lane nobody won.
         self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
         self.assertIn("(xs.length + 2)", script)
-        # Invaded before turn 50 is the early gap chart's own reading.
-        self.assertIn("r[INVADED] > 0 && r[INVADED] < 50", script)
+        # Invaded before turn 100, not the early gap's turn 50: over half the
+        # Deity first invasions before turn 100 come in turns 50 to 99.
+        self.assertIn("r[INVADED] > 0 && r[INVADED] < 100", script)
+        self.assertIn('bars("Invaded before turn 100", "invaded"', script)
         # The verdict reads the lane-by-lane intervals and the stop rule.
         self.assertIn("const WORTH = 8;", script)
         self.assertIn('if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";', script)
