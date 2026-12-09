@@ -528,6 +528,12 @@ class TheEndings(unittest.TestCase):
         self.assertIn("own: share(rs, (r) => r[WON] && r[ENDED] === seat)", script)
         self.assertIn("diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP)", script)
         self.assertIn("const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;", script)
+        # The Domination seat too (2026-12-09), its second panel the games a
+        # rival's Domination victory ended, and a column for those losses.
+        self.assertIn('["Domination", weekly(DOM), "Domination", "domination"]', script)
+        self.assertIn("domination: share(rs, lost(DOM)),", script)
+        self.assertIn('"Lost to Domination", "Lost to Score", "Lost otherwise"', script)
+        self.assertIn("cell(w.domination), cell(w.score), cell(w.otherwise)", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("ends();", render)
         self.assertIn('id="civ-ends-figures"', group("civs"))
