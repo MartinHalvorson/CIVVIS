@@ -1282,7 +1282,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
-              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 50, the early gap&#8217;s reading: at Deity such a game is won about a third as often, and a gene that keeps the rivals off shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 50, the early gap&#8217;s reading: at Deity such a game is won about a third as often, and a gene that keeps the rivals off shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. A block is genes the ladder dealt some games and not others, at random, with no screen named: they are drawn as one screen, named for the first of them with how many more it holds, over the days they were dealt; the host has dealt several at once, each game a draw of each. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
               The verdict reads the on less off intervals: won more or less, or invaded less or more, once an interval leaves zero; a screen can stop once the share won cannot be 8 points higher with the gene on, the least a screen is run to find; otherwise it names about how many more games each arm needs to rule out that much, at the difference it has shown so far.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
@@ -3309,8 +3309,28 @@
       const none = document.getElementById("civ-screens-none");
       const figures = document.getElementById("civ-screens-figures");
       const lv = Number(pick.games);
+      // A block the host dealt without naming a screen (`civs_page.dealt_blocks`)
+      // stands after the named screens, its games read as if a screen had
+      // dealt them its arms: a game can be in a screen and a block at once.
+      const blocks = (GAMES && GAMES.blocks) || [];
+      const names = GAMES ? [...GAMES.screens, ...blocks.map((b) => b.name)] : [];
       let rows = pick.games === "self" || !GAMES || SCREEN < 0 ? []
-        : GAMES.rows.filter((r) => r[LEVEL] === lv && r[SCREEN] > 0 && r[ARM] >= 0);
+        : GAMES.rows.filter((r) => r[SCREEN] > 0 && r[ARM] >= 0);
+      if (GAMES && pick.games !== "self" && SCREEN >= 0) {
+        for (const [b, block] of blocks.entries()) {
+          for (const [on, places] of [[1, block.on], [0, block.off]]) {
+            for (const at of places) {
+              const r = GAMES.rows[at];
+              if (!r) continue;
+              const dealt = r.slice();
+              dealt[SCREEN] = GAMES.screens.length + 1 + b;
+              dealt[ARM] = on;
+              rows.push(dealt);
+            }
+          }
+        }
+      }
+      rows = rows.filter((r) => r[LEVEL] === lv);
       if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
       const byGene = new Map();
       for (const r of rows) {
@@ -3375,7 +3395,7 @@
       };
       const genes = [...byGene.entries()].map(([place, rs]) => {
         const arm = (on) => rs.filter((r) => r[ARM] === on);
-        const named = SEAT_GENES.find(([prefix]) => GAMES.screens[place - 1].startsWith(prefix));
+        const named = place <= GAMES.screens.length && SEAT_GENES.find(([prefix]) => names[place - 1].startsWith(prefix));
         const ownAt = named ? (GAMES.targets || []).indexOf(named[1]) + 1 : 0;
         const own = ownAt > 0 ? rs.filter((r) => r[VICTORY] === ownAt) : null;
         const days = rs.map((r) => r[DAY]);
@@ -3392,7 +3412,7 @@
           .map(([v, n]) => ((GAMES.targets || [])[v - 1] ?? "No aim") + " " + fmt(n));
 
         return {
-          name: GAMES.screens[place - 1],
+          name: names[place - 1],
           from: day(isoOf(first + Math.min(...days))),
           to: day(isoOf(first + Math.max(...days))),
           last: Math.max(...days),
