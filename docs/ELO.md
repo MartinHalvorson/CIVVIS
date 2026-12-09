@@ -588,13 +588,24 @@ The order is read as it happened in the model: the leader won among all the
 players, the second among the rest, and so on down to the person's place,
 each choice a table of its own (`official_games`, `standing_tables`). The
 first is the game, counted in the person's games and wins; the later ones
-place them too and count in no tally, so Dev second to a Deity AI, ahead of
-HolyRoller and a Prince AI, is a loss to the Deity AI and a table won over
-the other two. Civilization VI's score is an early reading of a game: Dev
-stopped between turns 25 and 50, where HolyRoller, playing for a
-Religious victory, scores low. A player no seat had met is left out of the order, and
-a standing in which no Firaxis AI is placed is no official game. A standing
-gives way to the game's ending, or to a later standing, on the record.
+place them too and count in no tally. Civilization VI's score is an early
+reading of a game: Dev stopped between turns 25 and 50, where HolyRoller,
+playing for a Religious victory, scores low.
+
+A Firaxis AI above Prince is left out of a standing, ahead of the person or
+behind (`head_start`; operator 2026-12-08: "dev is much better still than all
+civvis strategies. evening much above deity (cheating)"). It begins with extra
+Settlers, Builders and Warriors and plays on larger yields
+([the handicap table](CIV6_HOTSEAT_HANDICAP.md): Deity's two extra Settlers
+are two extra cities), so its score fifty turns in is mostly that head start,
+not a lead in play. In the one game of Dev's played to its end, the Deity AI
+led Dev 260 to 186 on turn 48 and lost: the empire Dev had built, played on
+by JackOfAllTrades, won a Science victory on turn 211. So Dev second to a
+Deity AI, ahead of HolyRoller and a Prince AI, is a table won over HolyRoller
+and the Prince AI, and the Deity AI is placed by the finished games alone.
+A player no seat had met is left out of the order, and a standing in which
+no Firaxis AI is placed is no official game. A standing gives way to the
+game's ending, or to a later standing, on the record.
 
 The game the person began and an agent finished is the pair's whole game
 (`Dev+JackOfAllTrades`): one table, every player at it, won by the pair when
@@ -638,7 +649,7 @@ HolyRoller 1578, MoonshotMaven 1604):
 
 | Player | Games | Elo | From |
 |---|---:|---:|---|
-| Dev | 4 | 1432 ±264 | four games left unfinished at turns 25-50: second to a Deity AI in three (ahead of two SiegeTheDay; of HolyRoller and JackOfAllTrades; of both and a Prince AI), third behind two Deity AI in the fourth, ahead of HolyRoller, TouristTrap and JackOfAllTrades. Only HolyRoller and the Prince AI have a figure in this column, so the places ahead of the others say nothing |
+| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: HolyRoller in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only HolyRoller and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
 | Dev+JackOfAllTrades | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
