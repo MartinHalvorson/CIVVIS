@@ -1228,6 +1228,24 @@
             <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-raids" aria-labelledby="civ-raids-title">
+          <h3 class="rank-title" id="civ-raids-title">Scouting and raids, week by week</h3>
+          <p class="rank-sub" id="civ-raids-sub">Every game, by the week it began: how much of our rivals we had found, the wars we opened, the tiles we pillaged, and the army edge and unescorted civilians we let pass.</p>
+          <div class="civ-gap-grid" id="civ-raids-grid"></div>
+          <p class="civ-none" id="civ-raids-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Rivals met is the median count at turn 50. Cities seen is, at turn 100, the cities we had seen of the rivals we had met over the cities the game&#8217;s rankings give those rivals, summed over the week&#8217;s games; a rival we had not met counts on neither side.
+              A war we opened is a declaration our seat sent; a pillage is one it carried out. Both are read from December 9 on, as are the next two.
+              An unused edge is a turn that opened at peace with every rival while one of them, neither a declared friend nor an ally and with a city we had seen within twelve tiles of one of ours, fielded two-thirds of our military strength or less. The weekly figure is the median per game.
+              A civilian that passed is a rival&#8217;s Settler or Builder outside its cities, with no soldier of its own beside it, that stood within two tiles of one of our soldiers while we were at peace, through turn 100; each is counted once, and the weekly figure is the mean per game.
+              Why: in 90 six-player games from December 5 to 9 we held such an edge in 78, opened a war in 8, pillaged in 17, and 204 such civilians passed; the games we won had seen 43% of those cities at turn 100 and the games we lost 33%. Of the 15 wars with a rival that began at its military strength or more, 2 lost us a city within 30 turns; of the 63 that began under it, 39 did.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-raids-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-volume" aria-labelledby="civ-volume-title">
           <h3 class="rank-title" id="civ-volume-title">Where the games go, week by week</h3>
           <p class="rank-sub" id="civ-volume-sub">The games begun a day at the level, week by week, by the victory the seat aimed for, on one scale: what each seat&#8217;s charts and every live screen have to read from.</p>
@@ -3029,6 +3047,129 @@
       );
     };
 
+    // ---- Scouting and raids: how much of our rivals we had found
+    // (`civ6_ladder.reach_marks`) and how aggressive the seat was toward
+    // them (`civ6_ladder.raid_marks`, from 2026-12-09): the wars it opened,
+    // its pillages, the turns an army edge went unused at peace and the
+    // unescorted civilians that passed its soldiers. Every lane, at the
+    // level and under the Diplomatic pick.
+    const [MET50, SEEN100, PUBLIC100] = ["met50", "seen100", "public100"].map(F);
+    const [RAID_WARS, RAID_PILLAGES, EDGE_TURNS, SOFT_SEEN] = ["raid_wars", "raid_pillages", "edge_turns", "soft_seen"].map(F);
+    const SEEN_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–74%", 50, 75], ["75% or more", 75, Infinity]];
+    // Of `rs`, the games that read their rivals' cities at turn 100, and the
+    // share of those cities we had seen, over the games together.
+    const citiesSeen = (rs) => {
+      const read = SEEN100 < 0 || PUBLIC100 < 0 ? [] : rs.filter((r) => r[SEEN100] >= 0 && r[PUBLIC100] > 0);
+      const all = read.reduce((a, r) => a + r[PUBLIC100], 0);
+      return read.length ? [100 * read.reduce((a, r) => a + Math.min(r[SEEN100], r[PUBLIC100]), 0) / all, read.length] : null;
+    };
+    const raids = () => {
+      const grid = document.getElementById("civ-raids-grid");
+      const none = document.getElementById("civ-raids-none");
+      const figures = document.getElementById("civ-raids-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      // A field the record lacks reads as no game.
+      const reads = (rs, field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
+      const some = (rs, field) => {
+        const read = reads(rs, field);
+        return read.length ? [100 * read.filter((r) => r[field] > 0).length / read.length, read.length] : null;
+      };
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        const passed = reads(rs, SOFT_SEEN).map((r) => r[SOFT_SEEN]);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          met: middle(reads(rs, MET50).map((r) => r[MET50])),
+          seen: citiesSeen(rs),
+          wars: some(rs, RAID_WARS),
+          pillaged: some(rs, RAID_PILLAGES),
+          edge: middle(reads(rs, EDGE_TURNS).map((r) => r[EDGE_TURNS])),
+          passed: passed.length ? [mean(passed), passed.length] : null,
+        };
+      }).filter((w) => w.met || w.seen || w.wars || w.edge || w.passed);
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game holds these readings for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const share = (v) => Math.round(v) + "%";
+      const count = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+      const wonShare = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
+      const read = SEEN100 < 0 || PUBLIC100 < 0 ? [] : rows.filter((r) => r[SEEN100] >= 0 && r[PUBLIC100] > 0);
+      const seenOf = (r) => 100 * Math.min(r[SEEN100], r[PUBLIC100]) / r[PUBLIC100];
+      const banded = (lo, hi) => read.filter((r) => seenOf(r) >= lo && seenOf(r) < hi);
+      const bands = SEEN_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(banded(lo, hi)) }));
+      const edgeTop = ceiling(Math.max(0, ...weeks.filter((w) => w.edge).map((w) => w.edge[0])), 20, 20);
+      const passedTop = ceiling(Math.max(0, ...weeks.filter((w) => w.passed).map((w) => w.passed[0])), 2, 2);
+      grid.replaceChildren(
+        ...(weeks.some((w) => w.met) ? [panel("Rivals we had met by turn 50", weeks, [["The median count", CIVVIS_INK, "met"]],
+          5, [0, 5], (v) => count(v) + " met")] : []),
+        ...(weeks.some((w) => w.seen) ? [
+          panel("Their cities we had seen by turn 100", weeks, [["Of the cities of the rivals we had met", CIVVIS_INK, "seen"]],
+            100, [0, 50, 100], (v) => share(v) + " seen", "%"),
+          bars("Won, by their cities we had seen at turn 100", "Share of the games won, every week", bands, CIVVIS_INK,
+            (v) => share(v) + " won", (b) => b.label.toLowerCase() + " of the met rivals' cities seen at turn 100"),
+        ] : []),
+        // Drawn once a week holds the reading (recorded from December 9, 2026).
+        ...(weeks.some((w) => w.wars || w.pillaged) ? [panel("Games in which we struck a rival", weeks,
+          [["We opened a war", CIVVIS_INK, "wars"], ["We pillaged a tile", RIVAL_INK, "pillaged"]],
+          100, [0, 50, 100], (v) => share(v) + " of the games", "%")] : []),
+        ...(weeks.some((w) => w.edge) ? [panel("Turns an army edge over a neighbour went unused", weeks,
+          [["The median a game, at peace", CIVVIS_INK, "edge"]], edgeTop, [0, edgeTop / 2, edgeTop], (v) => count(v) + " turns")] : []),
+        ...(weeks.some((w) => w.passed) ? [panel("Unescorted Settlers and Builders that passed our soldiers", weeks,
+          [["The mean a game, by turn 100", CIVVIS_INK, "passed"]], passedTop, [0, passedTop / 2, passedTop], (v) => count(v) + " a game")] : []),
+      );
+      // The figures: newest week first, then the bands.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table");
+        const head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig, show) => (fig ? show(fig[0]) : "–");
+      figures.replaceChildren(
+        table(["Week of", "Games", "Rivals met by t50", "Their cities seen at t100", "Opened a war", "Pillaged", "Unused edge, turns", "Civilians passed"],
+          [...weeks].reverse().map((w) => [w.label, fmt(w.games), cell(w.met, count), cell(w.seen, share), cell(w.wars, share),
+            cell(w.pillaged, share), cell(w.edge, count), cell(w.passed, (v) => v.toFixed(1))])),
+        table(["Their cities seen at t100", "Games", "Won"],
+          SEEN_BANDS.map(([label, lo, hi]) => {
+            const rs = banded(lo, hi);
+            return [label, fmt(rs.length), rs.length ? share(wonShare(rs)[0]) : "–"];
+          })),
+      );
+    };
+
     // ---- Where the games go: each week's games at the level, under the
     // Diplomatic pick, by the victory the seat aimed for (`victory`), a panel
     // a seat on one scale, so a seat dealt too few games to read shows.
@@ -3618,6 +3759,7 @@
       makeup();
       research();
       army();
+      raids();
       volume();
       ends();
       cities();
