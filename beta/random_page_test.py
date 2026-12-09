@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -417,6 +417,29 @@ class TheScienceMakeup(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("makeup();", render)
         self.assertIn('id="civ-makeup-figures"', group("civs"))
+
+
+class TheResearchRace(unittest.TestCase):
+    """The research race, week by week (2026-12-09): our technologies and the
+    best met rival's at turns 100 and 150 off Civ Analytics' rows, so each
+    publish fills it. Every field it reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The research race"):PAGE.index("const research = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["techs100", "rival_techs100", "techs150", "rival_techs150"])
+        for field in read + ["level", "diplo", "day", "victory", "won"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_science_games_with_a_reading_and_is_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const research = () =>"):PAGE.index("// ---- Our army against the strongest rival's")]
+        self.assertIn("r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0", script)
+        self.assertIn("r[TECHS150] >= 0 && r[RIVAL_TECHS150] > 0", script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("research();", render)
+        self.assertIn('id="civ-research-figures"', group("civs"))
 
 
 class TheArmy(unittest.TestCase):

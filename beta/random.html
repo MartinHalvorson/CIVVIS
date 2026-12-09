@@ -1195,6 +1195,21 @@
             <div class="civ-gap-wide" id="civ-makeup-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-research" aria-labelledby="civ-research-title">
+          <h3 class="rank-title" id="civ-research-title">The research race, week by week</h3>
+          <p class="rank-sub" id="civ-research-sub">Games aiming at a Science victory, by the week each began: our technologies at turns 100 and 150 against the best met rival&#8217;s, and the games won by how far behind we were.</p>
+          <div class="civ-gap-grid" id="civ-research-grid"></div>
+          <p class="civ-none" id="civ-research-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A count is the technologies finished on the opening board of the turn: ours, and the most any rival we had met held, read from November 25 on. The weekly figure is the median of the week&#8217;s games that read it. The bars split every week&#8217;s games by how many technologies the best rival held over ours at turn 100.
+              Why: on 229 Deity games aimed at Science from November 25 to December 9, we held a median 28 technologies at turn 100 against the best rival&#8217;s 42, and were level in none. Our 28 holds at every level (Prince 28 against 29.5, King 28 against 32, Emperor 27 against 37.5, Immortal 26.5 against 40), so the gap grows with the rivals&#8217; level. In our 28 space wins from December 4 to 9, Rocketry came at a median turn 140; then came a median 40 turns of research to Smart Materials, 11 to build the Exoplanet expedition and 9 of flight. A Deity rival&#8217;s Science victory comes at a median turn 186.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-research-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-army" aria-labelledby="civ-army-title">
           <h3 class="rank-title" id="civ-army-title">Our army against the strongest rival&#8217;s, week by week</h3>
           <p class="rank-sub" id="civ-army-sub">Every game, by the week it began: our army at turns 50 and 100 against the strongest met rival&#8217;s, first invasions in turns 50 to 99, and Settlers our capital dropped for soldiers.</p>
@@ -2735,6 +2750,92 @@
       figures.replaceChildren(table);
     };
 
+    // ---- The research race: games aimed at a Science victory, our
+    // technologies against the met rival with the most at turns 100 and 150
+    // (`civ6_ladder.tech_marks`). ⭐ 2026-12-09: our count at turn 100 is
+    // about 28 at every level and the best rival's climbs with the level
+    // (Deity 42), so this is where the Science seat's race is lost.
+    const [TECHS100, RIVAL_TECHS100, TECHS150, RIVAL_TECHS150] = ["techs100", "rival_techs100", "techs150", "rival_techs150"].map(F);
+    // How many technologies the best rival held over ours at turn 100.
+    const TECH_BANDS = [["Under 9", -999, 8], ["9 to 12", 9, 12], ["13 to 16", 13, 16], ["17 or more", 17, 999]];
+    const research = () => {
+      const grid = document.getElementById("civ-research-grid");
+      const none = document.getElementById("civ-research-none");
+      const figures = document.getElementById("civ-research-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || TECHS100 < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        const late = rs.filter((r) => r[TECHS150] >= 0 && r[RIVAL_TECHS150] > 0);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          ours100: middle(rs.map((r) => r[TECHS100])),
+          rival100: middle(rs.map((r) => r[RIVAL_TECHS100])),
+          ours150: middle(late.map((r) => r[TECHS150])),
+          rival150: middle(late.map((r) => r[RIVAL_TECHS150])),
+        };
+      });
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science victory holds these readings for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const top = (keys) => ceiling(Math.max(0, ...weeks.flatMap((w) => keys.filter((k) => w[k]).map((k) => w[k][0]))), 10, 40);
+      const top100 = top(["ours100", "rival100"]), top150 = top(["ours150", "rival150"]);
+      const techs = (v) => Math.round(v) + " technologies";
+      const bands = TECH_BANDS.map(([label, lo, hi]) => {
+        const rs = rows.filter((r) => r[RIVAL_TECHS100] - r[TECHS100] >= lo && r[RIVAL_TECHS100] - r[TECHS100] <= hi);
+        return { label, share: rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null };
+      });
+      grid.replaceChildren(
+        panel("Technologies at turn 100", weeks, [["Ours, the median", CIVVIS_INK, "ours100"], ["The best met rival’s, the median", RIVAL_INK, "rival100"]],
+          top100, [0, top100 / 2, top100], techs),
+        panel("Technologies at turn 150", weeks, [["Ours, the median", CIVVIS_INK, "ours150"], ["The best met rival’s, the median", RIVAL_INK, "rival150"]],
+          top150, [0, top150 / 2, top150], techs),
+        bars("Won, by how far behind we were at turn 100", "Technologies behind the best rival, every week", bands, CIVVIS_INK,
+          (v) => Math.round(v) + "% won", (b) => b.label.toLowerCase() + " technologies behind the best met rival at turn 100"),
+      );
+      // The figures, newest week first.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Games", "Ours at t100", "Best rival at t100", "Ours at t150", "Best rival at t150"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const cell = (fig) => (fig ? String(Math.round(fig[0])) : "–");
+      for (const w of [...weeks].reverse()) {
+        const tr = el("tr");
+        for (const text of [w.label, fmt(w.games), cell(w.ours100), cell(w.rival100), cell(w.ours150), cell(w.rival150)]) {
+          tr.append(el("td", "", text));
+        }
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
     // ---- Our army against the strongest rival's: our military strength at
     // turns 50 and 100 as a share of the strongest met rival's, and the
     // games first invaded in turns 50-99 among those no one had invaded by
@@ -3462,6 +3563,7 @@
       faith();
       space();
       makeup();
+      research();
       army();
       volume();
       ends();
