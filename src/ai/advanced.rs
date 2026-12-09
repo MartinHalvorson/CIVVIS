@@ -8294,6 +8294,11 @@ pub struct AdvancedAi {
     /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
     first_pad_calls_the_builders: bool,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
+    /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
+    /// Tourism first, and it may take a lower-ranked card's seat. See
+    /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+    heritage_tourism_takes_the_held_art: bool,
     /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
     /// only when it launches the sea scout within 15 turns. See
     /// `advanced/idle_sea_scout_within_reach.rs`. Off by default.
@@ -12679,6 +12684,10 @@ mod culture_road_triggers;
 mod culture_routes;
 /// `culture-seat-allies`: see `advanced/culture_seat_allies.rs`.
 mod culture_seat_allies;
+/// `heritage-tourism-takes-the-held-art`: Heritage Tourism first, and it may
+/// take a lower-ranked card's seat, once a Culture seat houses enough Art and
+/// Artifacts. See `advanced/heritage_tourism_takes_the_held_art.rs`.
+mod heritage_tourism_takes_the_held_art;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 
