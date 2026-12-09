@@ -1220,6 +1220,15 @@
       return { background: "rgb(" + rgb.join(", ") + ")", color: 1.05 / light >= light / 0.0587 ? "#fff" : "#101820" };
     };
     const BENCH = data.tournament_rates && data.tournament_rates.tables ? data.tournament_rates : null;
+    // ⭐ WHY (2026-12-09): the live host stopped at 06:24 UTC and every chart
+    // went on reading its last game for hours with nothing to say so; a game
+    // finishes about every quarter of an hour while it plays. Two hours or
+    // more since the newest one, read off the reader's own clock, is said.
+    const stalled = (to, now) => {
+      const at = Date.parse(String(to).replace(" ", "T"));
+      const hours = Math.floor((now - at) / 36e5);
+      return Number.isFinite(hours) && hours >= 2 ? " (" + fmt(hours) + " hours ago: none has finished since)" : "";
+    };
     const drawRates = () => {
       document.getElementById("res-side-tourney").hidden = !BENCH;
       if (!BENCH) return;
@@ -1228,6 +1237,7 @@
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [];
       document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
         + " against Civilization VI\u2019s own AI in the last " + spans[spans.length - 1] + " days · to " + day(date) + ", " + String(time).replace("Z", " UTC");
+      document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
