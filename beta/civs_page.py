@@ -428,6 +428,22 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       at turn 150, the most a met rival held, and our Diplomatic Favor a
       turn, whole (`economy_marks`, read from 2026-12-09 on: a game before
       that, or one that ended before turn 150, has -1).
+    - `techs100`, `rival_techs100`, `techs150` and `rival_techs150`, the
+      technologies we and the met rival with the most had finished on the
+      opening board of turns 100 and 150 (`civ6_ladder.tech_marks`, read
+      from 2026-11-25 on; -1 where no run reached the mark). ⭐ WHY
+      (2026-12-09): on 229 Deity games aimed at Science from 2026-11-25 to
+      12-09 we held a median 28 technologies at turn 100 against the best
+      rival's 42, and were level in none; our 28 is the same at every level
+      (Prince 28 against 29.5, Deity 28 against 42), so the gap is the
+      rivals' level, and the Science seat's race is lost there.
+    - `boosted100` and `inspired100`, the technologies we had boosted (a
+      Eureka) and the civics we had inspired by turn 100 (`boosts.at_t100`,
+      on record from November on; -1 where no run reached turn 100). ⭐ WHY
+      (2026-12-09): six-player Science seats from 2026-12-01 to 12-09 had a
+      median 9 to 11 boosted of 27 to 28 technologies at every level (Prince
+      11, Deity 9) and 5 inspired, and the gene `eureka-chasing-production`
+      left Deity's at 8.3 against 8.2 without it (88 and 74 games).
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -449,7 +465,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
         summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
         research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
-        summary.get("space_person_marks"), summary.get("reach_marks"), summary.get("raid_marks")))
+        summary.get("space_person_marks"), summary.get("tech_marks"), summary.get("boosts"),
+        summary.get("reach_marks"), summary.get("raid_marks")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -469,9 +486,17 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         screen, arm = "", -1
         modded = False
         builds = None
+        research: dict[str, dict] = {}
+        boosted: dict = {}
         for tag in game_tags:
             (economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people,
-             reach, raid) = read.get(tag, (None,) * 14)
+             techs, boosts, reach, raid) = read.get(tag, (None,) * 16)
+            if not boosted and isinstance(boosts, dict) and isinstance(boosts.get("at_t100"), dict):
+                boosted = boosts["at_t100"]
+            if isinstance(techs, dict):
+                for mark, board in techs.items():
+                    if isinstance(board, dict) and _count(board.get("techs")) >= 0:
+                        research.setdefault(str(mark), board)
             # ⭐ Scouting and raids (2026-12-09). What we had found is a
             # mark's first reading; a raid count is the sum of the runs,
             # each of which read only the turns it played.
@@ -558,6 +583,12 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "dvp150": _count(at150.get("dvp")),
             "rival_dvp150": _count(at150.get("rival_dvp")),
             "favor150": _count(at150.get("favor")),
+            "techs100": _count((research.get("100") or {}).get("techs")),
+            "rival_techs100": _count((research.get("100") or {}).get("rival_techs")),
+            "techs150": _count((research.get("150") or {}).get("techs")),
+            "rival_techs150": _count((research.get("150") or {}).get("rival_techs")),
+            "boosted100": _count(boosted.get("techs_boosted")),
+            "inspired100": _count(boosted.get("civics_inspired")),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1220,7 +1251,10 @@ def game_rows(
     do not hold). After them comes what `progress` read (`PROGRESS`: -1 for
     a figure no summary holds, 0 for no target), the targets being places
     in `targets` counted from 1, and the screened gene a place in `screens`
-    counted from 1, 0 for a game no screen dealt an arm. `finished` is the finished games of each
+    counted from 1, 0 for a game no screen dealt an arm. `blocks` are the
+    genes the live ladder dealt some games and not others without naming a
+    screen (`dealt_blocks`), each with the rows (places in `rows`) it dealt
+    on and off. `finished` is the finished games of each
     level, those without a reading among them. `capital_settlement` pools
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
@@ -1288,7 +1322,7 @@ def game_rows(
             tally["wins"] += int(won)
         religion = found.get("religion") or {}
         on = next((switched[tag] for tag in tags if tag in switched), None)
-        counted.append((day, [
+        counted.append((day, tags, [
             level,
             2 if on is None else int(on),
             int(won),
@@ -1306,23 +1340,172 @@ def game_rows(
         ]))
     if not counted:
         return None
-    first = min(day for day, _ in counted)
+    first = min(item[0] for item in counted)
     start = datetime.date.fromisoformat(first)
     out = []
-    for day, row in sorted(counted, key=lambda item: item[0]):
+    played = []
+    for day, tags, row in sorted(counted, key=lambda item: item[0]):
         row[3] = (datetime.date.fromisoformat(day) - start).days
         out.append(row)
+        screen = row[FIELDS.index("screen")]
+        played.append((tags, row[FIELDS.index("victory")], screens[screen - 1] if screen > 0 else ""))
     return {
         "fields": FIELDS,
         "first": first,
         "names": names,
         "screens": screens,
+        "blocks": dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]),
         "rows": out,
         "finished": finished,
         "capital_settlement": capital_settlement,
         "level": OPENING_LEVEL,
         "targets": TARGET_NAMES,
     }
+
+
+#: ⭐ WHY (2026-12-09): from 2026-12-04 the live host dealt 48 genes
+#: (`boosted-bargain-first`, `settler-target-floor`, `solver-plays-the-host`,
+#: …) to about half its games and not the rest, in no order, with no screen
+#: named: 182 Deity games on and 175 off by 2026-12-09, a screen in all but
+#: name that no chart read. Read lane by lane it moved nothing: won -2.5
+#: points (-9 to +4), invaded before turn 50 +4 (-4 to +12), cities at turn
+#: 50 -0.1 (-0.3 to +0.1). So the rows say which games such a block dealt,
+#: and the live screens draw it beside the named ones.
+#:
+#: How far back a dealt block is looked for, in days before the newest row:
+#: the screens chart draws the newest six screens.
+DEALT_DAYS = 42
+#: The fewest games each arm of a dealt block holds, and the fewest times its
+#: games switch arm in the order they began: a gene added to the host's list
+#: for good switches once, one dealt at random about as often as it is off.
+DEALT_ARM = 20
+DEALT_SWITCHES = 10
+#: The longest run of games, one after another, a dealt gene stays on or off:
+#: at even odds a run of 40 comes once in a trillion, and a gene the host's
+#: list held for days before (or after) its deal is read over the deal alone.
+DEALT_RUN = 40
+#: Neither arm may hold more than this share of a table's or a lane's games,
+#: so two tables playing two lists in turn are not read as a block.
+DEALT_LEAN = 0.8
+_STAMP = re.compile(r"\d{8}T\d{6}Z")
+
+
+def _dealt_stretch(steps: list[int], games: int) -> tuple[int, int] | None:
+    """The newest stretch of a gene's games, `(first, last)` places in the
+    order they began, over which it was dealt: on and off in runs none
+    longer than `DEALT_RUN`, each arm `DEALT_ARM` games or more, switching
+    `DEALT_SWITCHES` times or more and at least a third as often as the
+    smaller arm holds games. `steps` are the places it was on; `None` when
+    no stretch was dealt."""
+    runs, start = [], steps[0]
+    if start > 0:
+        runs.append((0, 0, start))
+    for before, step in zip(steps, steps[1:] + [games + 1]):
+        if step != before + 1:
+            runs.append((1, start, before - start + 1))
+            gap = min(step, games) - before - 1
+            if gap > 0:
+                runs.append((0, before + 1, gap))
+            start = step
+    last = len(runs) - 1
+    while last >= 0 and runs[last][2] > DEALT_RUN:
+        last -= 1
+    first = last
+    while first > 0 and runs[first - 1][2] <= DEALT_RUN:
+        first -= 1
+    if last < 0:
+        return None
+    on = sum(length for value, _, length in runs[first:last + 1] if value)
+    off = sum(length for value, _, length in runs[first:last + 1] if not value)
+    if on < DEALT_ARM or off < DEALT_ARM or last - first < max(DEALT_SWITCHES, min(on, off) // 3):
+        return None
+    return runs[first][1], runs[last][1] + runs[last][2] - 1
+
+
+def dealt_blocks(played: list[tuple]) -> list[dict]:
+    """The genes the live ladder dealt some games and not others, at random,
+    without naming a screen: `played` is a game each, `(began, table, lane,
+    forced, screen)`, `forced` the genes its first run was forced to play (an
+    empty one is a game nobody recorded) and `screen` the gene a live screen
+    dealt it an arm of, if any. In the order the games began, each gene
+    is read over the stretch it was dealt (`_dealt_stretch`). Genes dealt
+    the very same games over the stretch both were dealt, nine tenths of
+    each, are one block, named for the first of them and counting the rest,
+    and read over that shared stretch. A block one table or lane holds
+    nearly all of one arm of (`DEALT_LEAN`) is two lists in turn, not a
+    deal, and a gene a screen named in any game of its stretch is that
+    screen's. Each block
+    reads its genes and the games, places in `played`, it dealt on and
+    off."""
+    order = sorted((at for at, game in enumerate(played) if game[3]), key=lambda at: played[at][0])
+    present: dict[str, list[int]] = {}
+    screened: dict[str, list[int]] = {}
+    for step, at in enumerate(order):
+        for gene in set(played[at][3]):
+            present.setdefault(gene, []).append(step)
+        if played[at][4]:
+            screened.setdefault(played[at][4], []).append(step)
+    stretches = {}
+    for gene, steps in present.items():
+        stretch = _dealt_stretch(steps, len(order))
+        if stretch and not any(stretch[0] <= step <= stretch[1] for step in screened.get(gene, ())):
+            stretches[gene] = stretch
+    groups: list[list] = []  # [lead's on steps, (first, last), genes]
+    for gene in sorted(stretches, key=lambda gene: (stretches[gene][0] - stretches[gene][1], gene)):
+        first, last = stretches[gene]
+        on = set(present[gene])
+        for group in groups:
+            lo, hi = max(first, group[1][0]), min(last, group[1][1])
+            shared = hi - lo + 1
+            if (shared >= 0.9 * (last - first + 1) and shared >= 0.9 * (group[1][1] - group[1][0] + 1)
+                    and all((step in on) == (step in group[0]) for step in range(lo, hi + 1))):
+                group[1] = (lo, hi)
+                group[2].append(gene)
+                break
+        else:
+            groups.append([on, (first, last), [gene]])
+    blocks = []
+    for dealt_on, (first, last), genes in groups:
+        span = range(first, last + 1)
+        leans = False
+        for side in (1, 2):
+            arms: dict = {}
+            for step in span:
+                arms.setdefault(played[order[step]][side], [0, 0])[step in dealt_on] += 1
+            leans = leans or any(off + on >= DEALT_ARM and max(off, on) > DEALT_LEAN * (off + on)
+                                 for off, on in arms.values())
+        if leans:
+            continue
+        genes.sort()
+        blocks.append({
+            "name": genes[0] + (f" + {len(genes) - 1} more" if len(genes) > 1 else ""),
+            "genes": genes,
+            "on": [order[step] for step in span if step in dealt_on],
+            "off": [order[step] for step in span if step not in dealt_on],
+        })
+    return sorted(blocks, key=lambda block: block["name"])
+
+
+def dealt(source: pathlib.Path, played: list[tuple], since: int, days: list[int]) -> list[dict]:
+    """`dealt_blocks` over the rows' games (`played`, each row's `(tags,
+    lane, screen)`) from day `since` on, read off each game's first run's
+    summary (`forced`); a block carries how many genes it holds, not their
+    names."""
+    recent = [at for at, day in enumerate(days) if day >= since]
+    # A continuation plays its game's list: the game's own first run answers.
+    began = {at: next((tag for tag in played[at][0] if "-cont" not in tag), played[at][0][0])
+             for at in recent if played[at][0]}
+    forced = research_page.summaries(source, sorted(set(began.values())), lambda summary: summary.get("forced")) if began else {}
+    games = []
+    for at in recent:
+        tag = began.get(at, "")
+        stamp = _STAMP.search(tag)
+        genes = forced.get(tag)
+        games.append((stamp.group(0) if stamp else tag, tag.split("-")[1] if tag.count("-") else "",
+                      played[at][1], genes if isinstance(genes, list) else [], played[at][2]))
+    return [{"name": block["name"], "genes": len(block["genes"]),
+             "on": [recent[at] for at in block["on"]], "off": [recent[at] for at in block["off"]]}
+            for block in dealt_blocks(games)]
 
 
 #: The fields `progress` adds to a row after the cities and the faith, each
@@ -1340,6 +1523,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
             ("screen", 0), ("arm", -1),
             ("space_offered", -1), ("space_ours", -1), ("space_share", -1),
+            ("techs100", -1), ("rival_techs100", -1), ("techs150", -1), ("rival_techs150", -1),
+            ("boosted100", -1), ("inspired100", -1),
             ("met50", -1), ("seen100", -1), ("public100", -1),
             ("raid_wars", -1), ("raid_pillages", -1), ("edge_turns", -1), ("soft_seen", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
@@ -1592,6 +1777,10 @@ def for_page(data: dict | None, page: str) -> dict | None:
     games = (data or {}).get("games")
     if not isinstance(games, dict) or not games.get("rows"):
         return data
+    # The dealt blocks go only to a page that reads them (`GAMES.blocks`).
+    if "blocks" in games and ".blocks" not in page:
+        games = {key: value for key, value in games.items() if key != "blocks"}
+        data = {**data, "games": games}
     keep = [i for i, field in enumerate(games["fields"]) if f'"{field}"' in page]
     if len(keep) == len(games["fields"]):
         return data
