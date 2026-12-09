@@ -416,6 +416,13 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       rival's 42, and were level in none; our 28 is the same at every level
       (Prince 28 against 29.5, Deity 28 against 42), so the gap is the
       rivals' level, and the Science seat's race is lost there.
+    - `boosted100` and `inspired100`, the technologies we had boosted (a
+      Eureka) and the civics we had inspired by turn 100 (`boosts.at_t100`,
+      on record from November on; -1 where no run reached turn 100). ⭐ WHY
+      (2026-12-09): six-player Science seats from 2026-12-01 to 12-09 had a
+      median 9 to 11 boosted of 27 to 28 technologies at every level (Prince
+      11, Deity 9) and 5 inspired, and the gene `eureka-chasing-production`
+      left Deity's at 8.3 against 8.2 without it (88 and 74 games).
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -437,7 +444,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
         summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
         research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
-        summary.get("space_person_marks"), summary.get("tech_marks")))
+        summary.get("space_person_marks"), summary.get("tech_marks"), summary.get("boosts")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -456,8 +463,11 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         modded = False
         builds = None
         research: dict[str, dict] = {}
+        boosted: dict = {}
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people, techs = read.get(tag, (None,) * 13)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people, techs, boosts = read.get(tag, (None,) * 14)
+            if not boosted and isinstance(boosts, dict) and isinstance(boosts.get("at_t100"), dict):
+                boosted = boosts["at_t100"]
             if isinstance(techs, dict):
                 for mark, board in techs.items():
                     if isinstance(board, dict) and _count(board.get("techs")) >= 0:
@@ -542,6 +552,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "rival_techs100": _count((research.get("100") or {}).get("rival_techs")),
             "techs150": _count((research.get("150") or {}).get("techs")),
             "rival_techs150": _count((research.get("150") or {}).get("rival_techs")),
+            "boosted100": _count(boosted.get("techs_boosted")),
+            "inspired100": _count(boosted.get("civics_inspired")),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1469,7 +1481,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
             ("screen", 0), ("arm", -1),
             ("space_offered", -1), ("space_ours", -1), ("space_share", -1),
-            ("techs100", -1), ("rival_techs100", -1), ("techs150", -1), ("rival_techs150", -1)]
+            ("techs100", -1), ("rival_techs100", -1), ("techs150", -1), ("rival_techs150", -1),
+            ("boosted100", -1), ("inspired100", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]
 

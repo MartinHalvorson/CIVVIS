@@ -428,8 +428,8 @@ class TheResearchRace(unittest.TestCase):
         import civs_page
 
         script = PAGE[PAGE.index("// ---- The research race"):PAGE.index("const research = () =>")]
-        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
-        self.assertEqual(read, ["techs100", "rival_techs100", "techs150", "rival_techs150"])
+        read = re.findall(r'"(\w+)"', script[script.index("const [TECHS100"):script.index(".map(F)")])
+        self.assertEqual(read, ["techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100"])
         for field in read + ["level", "diplo", "day", "victory", "won"]:
             self.assertIn(field, civs_page.FIELDS)
 
@@ -437,6 +437,11 @@ class TheResearchRace(unittest.TestCase):
         script = PAGE[PAGE.index("const research = () =>"):PAGE.index("// ---- Our army against the strongest rival's")]
         self.assertIn("r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0", script)
         self.assertIn("r[TECHS150] >= 0 && r[RIVAL_TECHS150] > 0", script)
+        # Eurekas and Inspirations (2026-12-09): a week's median over the
+        # games that read them, in a panel and two columns of the table.
+        self.assertIn("middle(rs.filter((r) => r[BOOSTED100] >= 0).map((r) => r[BOOSTED100]))", script)
+        self.assertIn('panel("Eurekas and Inspirations by turn 100", weeks,', script)
+        self.assertIn('"Eurekas by t100", "Inspirations by t100"]', script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("research();", render)
         self.assertIn('id="civ-research-figures"', group("civs"))
