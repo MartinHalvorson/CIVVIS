@@ -524,7 +524,8 @@ class TheRecord(unittest.TestCase):
                                          "army50", "army100", "settler_army",
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
                                          "space_offered", "space_ours", "space_share",
-                                         "techs100", "rival_techs100", "techs150", "rival_techs150"])
+                                         "techs100", "rival_techs100", "techs150", "rival_techs150",
+                                         "boosted100", "inspired100"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -539,7 +540,7 @@ class TheRecord(unittest.TestCase):
         unread = [-1] * 26
         # No summary held a turn-150 board: the race reads -1.
         race = [-1] * 3
-        research = [-1] * 4
+        research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
         # The space race's Great People trail the row, unread (-1) here.
@@ -628,7 +629,11 @@ class TheRecord(unittest.TestCase):
                              "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}},
                              # It stopped before turn 150: 27 technologies at
                              # turn 100 to the best rival's 41.
-                             "tech_marks": {"100": {"techs": 27, "rival_techs": 41}}}),
+                             "tech_marks": {"100": {"techs": 27, "rival_techs": 41}},
+                             # By turn 100 it had boosted 9 technologies and
+                             # inspired 5 civics.
+                             "boosts": {"at_t100": {"techs_boosted": 9, "civics_inspired": 5, "techs_researched": 27},
+                                        "techs_boosted": 20}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -654,6 +659,8 @@ class TheRecord(unittest.TestCase):
                     # The reload's turn 100 does not override the first run's;
                     # its turn 150 is the game's.
                     "tech_marks": {"100": {"techs": 30, "rival_techs": 40}, "150": {"techs": 44, "rival_techs": 63}},
+                    # Nor does the reload's count of boosts.
+                    "boosts": {"at_t100": {"techs_boosted": 12, "civics_inspired": 7}},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -691,7 +698,8 @@ class TheRecord(unittest.TestCase):
                                       "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
                                       "space_offered": 3, "space_ours": 1, "space_share": 42,
-                                      "techs100": 27, "rival_techs100": 41, "techs150": 44, "rival_techs150": 63})
+                                      "techs100": 27, "rival_techs100": 41, "techs150": 44, "rival_techs150": 63,
+                                      "boosted100": 9, "inspired100": 5})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -707,7 +715,8 @@ class TheRecord(unittest.TestCase):
                                        "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
                                        "screen": "", "arm": -1,
                                        "space_offered": -1, "space_ours": -1, "space_share": -1,
-                                       "techs100": -1, "rival_techs100": -1, "techs150": -1, "rival_techs150": -1})
+                                       "techs100": -1, "rival_techs100": -1, "techs150": -1, "rival_techs150": -1,
+                                       "boosted100": -1, "inspired100": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
