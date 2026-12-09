@@ -3447,6 +3447,7 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             "public_stats": {"population": 30, "production": 61.04},
             "faith_per_turn": 12.04,
             "military": 87,
+            "dvp": 6, "favor_per_turn": 7.04,
             "cities_following_religion": 4,
             "cities": [{"name": "Rome", "original_owner": 0}],
             "rivals": [],
@@ -3460,10 +3461,10 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
 
     def test_each_mark_reads_its_first_frame_and_the_best_of_each_rival_field(self):
         rivals = [
-            {"science": 90.04, "military": 227, "public_stats": {
+            {"science": 90.04, "military": 227, "dvp": 9, "public_stats": {
                 "city_count": 5, "population": 20, "production": 300.0}},
             # Most cities, least science: the bests come from different rivals.
-            {"science": 12.0, "military": 666, "public_stats": {
+            {"science": 12.0, "military": 666, "dvp": 4, "public_stats": {
                 "city_count": 9, "population": 50, "production": 80.0},
              # What we have SEEN of it, which must not be read as its size.
              "cities": [{"name": "Only one we saw"}]},
@@ -3480,6 +3481,7 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             "rival_cities": 9, "rival_population": 50,
             "rival_science": 90.0, "rival_production": 300.0,
             "military": 87, "rival_military": 666,
+            "dvp": 6, "rival_dvp": 9, "favor": 7.0,
         })
 
     def test_the_growth_counts_read_our_cities_the_way_the_host_slows_them(self):
@@ -3532,12 +3534,14 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
     def test_an_unreadable_figure_is_unknown_and_never_negative(self):
         mark = self._read(civ6_ladder.economy_marks, [self._board(
             50, science=-1, trade_capacity=-1, faith_per_turn=-1, military=-1,
+            dvp=-1, favor_per_turn=-1,
             public_stats={"population": -1, "production": -1},
             trade_routes=None,
-            rivals=[{"science": -1, "military": -1, "public_stats": {"city_count": -1}}])])["50"]
+            rivals=[{"science": -1, "military": -1, "dvp": -1, "public_stats": {"city_count": -1}}])])["50"]
         for field in ("population", "science", "production", "faith", "trade_routes",
                       "trade_capacity", "rival_cities", "rival_science",
-                      "rival_population", "rival_production", "military", "rival_military"):
+                      "rival_population", "rival_production", "military", "rival_military",
+                      "dvp", "rival_dvp", "favor"):
             self.assertIsNone(mark[field], field)
 
     def test_silence_without_the_export(self):

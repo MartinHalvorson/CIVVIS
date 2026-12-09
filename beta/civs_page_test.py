@@ -13,6 +13,7 @@ import io
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -246,6 +247,52 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(re.findall(r'(?:href|src)="(/[^"]*)"', PAGE), [])
 
 
+class APageGetsItsRowsPacked(unittest.TestCase):
+    """The game rows ride as one string, -1 as nothing, to a page that
+    unpacks them (2026-12-09: the test lane stood at 99% of its bundle
+    budget, and 57% of the cells were -1)."""
+
+    DATA = {"games": {"fields": ["level", "won", "flight"], "rows": [[8, 1, -1], [6, 0, 12], [-1, -1, -2]]},
+            "civs": {"games": 3}}
+    PAGES = [pathlib.Path(civs_page.__file__).with_name(name) for name in ("civs.html", "random.html")]
+
+    def test_a_page_that_unpacks_gets_one_string_with_nothing_for_unread(self):
+        out = civs_page.packed(self.DATA, civs_page.UNPACKS)
+        self.assertEqual(out["games"]["rows"], "8,1,;6,0,12;,,-2")
+        self.assertEqual(out["games"]["fields"], ["level", "won", "flight"])
+        self.assertEqual(out["civs"], {"games": 3})
+        self.assertIsInstance(self.DATA["games"]["rows"], list)
+
+    def test_a_page_that_cannot_or_rows_that_are_not_whole_numbers_stay_as_they_are(self):
+        self.assertIs(civs_page.packed(self.DATA, "no unpacking here"), self.DATA)
+        odd = {"games": {"fields": ["level"], "rows": [[8], [True]]}}
+        self.assertIs(civs_page.packed(odd, civs_page.UNPACKS), odd)
+        self.assertIsNone(civs_page.packed(None, civs_page.UNPACKS))
+        self.assertEqual(civs_page.packed({"civs": {}}, civs_page.UNPACKS), {"civs": {}})
+
+    def test_each_real_page_unpacks_before_it_reads_a_row(self):
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            with self.subTest(page.name):
+                self.assertEqual(text.count(civs_page.UNPACKS), 1)
+                start = text.index(civs_page.UNPACKS)
+                self.assertLess(start, text.index("data.games.rows.length"))
+                self.assertLess(text.index("JSON.parse(document.getElementById(\"civ-data\")"), start)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_each_real_page_turns_the_string_back_into_the_same_rows(self):
+        packed = civs_page.packed(self.DATA, civs_page.UNPACKS)["games"]["rows"]
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            start = text.index(civs_page.UNPACKS)
+            define = text[start:text.index(";\n", start) + 1]
+            script = define + "process.stdout.write(JSON.stringify([unpackRows(%s), unpackRows(%s), unpackRows(%s)]));" % (
+                json.dumps(packed), json.dumps(""), json.dumps(self.DATA["games"]["rows"]))
+            with self.subTest(page.name):
+                out = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout
+                self.assertEqual(json.loads(out), [self.DATA["games"]["rows"], [], self.DATA["games"]["rows"]])
+
+
 class APageGetsTheFieldsItReads(unittest.TestCase):
     """Each page embeds only the row fields its script names (2026-12-08:
     both pages carried every field, and the test lane went over its bundle
@@ -375,7 +422,8 @@ class TheRecord(unittest.TestCase):
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
                                          "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
                                          "cities100", "campuses100", "population100",
-                                         "army50", "army100", "settler_army", "screen", "arm"])
+                                         "army50", "army100", "settler_army",
+                                         "dvp150", "rival_dvp150", "favor150", "screen", "arm"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -386,11 +434,13 @@ class TheRecord(unittest.TestCase):
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
         unread = [-1] * 26
+        # No summary held a turn-150 board: the race reads -1.
+        race = [-1] * 3
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, 0, -1]])
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -472,7 +522,10 @@ class TheRecord(unittest.TestCase):
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
                     7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, population=40,
-                    military=476, rival_military=896)},
+                    military=476, rival_military=896),
+                    # At turn 150 we held 14 Diplomatic Victory points to the
+                    # best rival's 10 and made 6.6 Favor a turn.
+                    "150": board(8, 9, 70.0, 200.0, dvp=14, rival_dvp=10, favor=6.6)},
                     "diplo_wonder_marks": {"statue_of_liberty": {"offered": 150, "started": 140, "built": 166}},
                     "clock_margin": {"lanes": {"diplomatic": {"points_short": 2.0}, "religious": {"progress": 0.614}}},
                     "religion_marks": {"at": {"100": {"cities_following": 3}, "150": {"cities_following": 14}}},
@@ -518,6 +571,7 @@ class TheRecord(unittest.TestCase):
                                       "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40,
                                       "army50": 38, "army100": 53, "settler_army": 2,
+                                      "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
@@ -531,6 +585,7 @@ class TheRecord(unittest.TestCase):
                                        "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1,
                                        "army50": -1, "army100": -1, "settler_army": -1,
+                                       "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
                                        "screen": "", "arm": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
