@@ -456,6 +456,9 @@ impl AdvancedAi {
         /// Opt-in gene `duel-scout-charts-the-rival`; see
         /// `advanced/duel_scout_charts_the_rival.rs`.
         duel_scout_charts_the_rival => enable_duel_scout_charts_the_rival, disable_duel_scout_charts_the_rival;
+        /// Opt-in gene `duel-war-learns-the-castle`; see
+        /// `advanced/duel_war_learns_the_castle.rs`.
+        duel_war_learns_the_castle => enable_duel_war_learns_the_castle, disable_duel_war_learns_the_castle;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -574,6 +577,9 @@ impl AdvancedAi {
         /// `advanced/chop_feeds_the_long_build.rs`.
         first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
+        /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+        heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.
         idle_sea_scout_within_reach => enable_idle_sea_scout_within_reach, disable_idle_sea_scout_within_reach;

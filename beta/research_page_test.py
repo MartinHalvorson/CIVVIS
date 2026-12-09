@@ -858,6 +858,65 @@ class BuildOrders(unittest.TestCase):
         self.assertEqual(research_page.held_openings(taken).keys(), {key for key, _ in taken["games"]})
 
 
+class SelfPlayHours(unittest.TestCase):
+    """Past the snapshot, the self-play endings come from the ledger's
+    benchmark hours (2026-12-09: the snapshot stopped at 2026-11-24)."""
+
+    @staticmethod
+    def hour(taken: str, minutes: float = 60.0, **endings) -> dict:
+        return {"taken": taken, "minutes": minutes, "games": 9, "charts": {"seats": 54, "endings": endings}}
+
+    def test_each_hour_past_the_snapshot_is_a_group_of_its_games(self):
+        hours = [
+            self.hour("2026-11-24T02:00:05Z", science={"201": 4}),  # the snapshot's last day
+            self.hour("2026-12-09T02:00:05Z", 75.5, science={"201": 2, "199": 1}, culture={"180": 1}, nothing={"10": 9}),
+            self.hour("2026-12-09T08:00:05Z", science={"oops": 3, "205": True, "210": 2}),
+            self.hour("2026-12-10T02:00:05Z"),  # nothing finished
+            {"taken": "2026-12-10T08:00:05Z", "games": 4},  # an hour from before `charts`
+            self.hour("10 December", science={"200": 1}),
+        ]
+        groups = research_page.hour_groups(hours, after="2026-11-24")
+        self.assertEqual(groups, [
+            {"day": "2026-12-09", "games": 4, "turns": {"science": {201: 2, 199: 1}, "culture": {180: 1}}, "at": "2026-12-09T03:15:35Z"},
+            {"day": "2026-12-09", "games": 2, "turns": {"science": {210: 2}}, "at": "2026-12-09T09:00:05Z"},
+        ])
+        self.assertEqual(len(research_page.hour_groups(hours, after=None)), 3)
+
+    def test_the_short_windows_count_back_from_the_newest_hour(self):
+        groups = research_page.hour_groups([
+            self.hour("2026-12-07T02:00:05Z", science={"201": 5}),
+            self.hour("2026-12-08T20:00:05Z", culture={"180": 1}),
+            self.hour("2026-12-09T02:00:05Z", science={"190": 2}),
+        ], after=None)
+        recent = research_page.hour_windows(groups)
+        self.assertEqual(list(recent), ["1", "3"])
+        self.assertEqual((recent["1"]["games"], recent["1"]["hours"], recent["1"]["until"]), (3, 24, "2026-12-09T03:00:05Z"))
+        self.assertEqual(recent["3"]["games"], 8)
+        self.assertEqual(recent["1"]["victories"]["science"]["median"], 190)
+        self.assertEqual(research_page.hour_windows([]), {})
+
+    def test_the_record_reads_the_snapshot_then_the_hours(self):
+        snapshot = {"taken": "2026-11-24", "batches": [{"ended": "2026-11-24", "games": 3, "turns": {"science": {"200": 3}}}]}
+        hours = [self.hour("2026-12-09T02:00:05Z", science={"201": 2})]
+        with tempfile.TemporaryDirectory() as scratch:
+            source = pathlib.Path(scratch)
+            (source / research_page.SELF_PLAY).parent.mkdir(parents=True)
+            (source / research_page.SELF_PLAY).write_text(json.dumps(snapshot), encoding="utf-8")
+            with mock.patch.object(research_page.self_play_hours, "lines", return_value=hours), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                out = research_page.research(source)
+            with mock.patch.object(research_page.self_play_hours, "lines", return_value=None), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                before = research_page.research(source)
+        windows = out["self_play"]["windows"]
+        self.assertEqual((windows["all"]["games"], windows["all"]["to"]), (5, "2026-12-09"))
+        self.assertEqual((windows["1"]["games"], windows["1"]["until"]), (2, "2026-12-09T03:00:05Z"))
+        self.assertEqual(out["self_play_taken"], "2026-12-09")
+        # Without hours the page reads the snapshot exactly as before.
+        self.assertEqual((before["self_play"]["windows"]["all"]["games"], before["self_play_taken"]), (3, "2026-11-24"))
+        self.assertNotIn("1", before["self_play"]["windows"])
+
+
 class Windows(unittest.TestCase):
     def test_a_window_counts_back_from_the_newest_game(self):
         groups = [
@@ -1456,6 +1515,23 @@ class Page(unittest.TestCase):
         # 28% of the way to dark green, and both still read in dark text.
         self.assertEqual(pink, {"background": "rgb(231, 103, 103)", "color": "#101820"})
         self.assertEqual(green, {"background": "rgb(190, 212, 198)", "color": "#101820"})
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run the page's stall note")
+    def test_two_hours_or_more_since_the_newest_game_is_said(self):
+        # 2026-12-09: the live host stopped at 06:24 UTC and the charts read
+        # its last game for hours with nothing to say so.
+        start = PAGE.index("    const stalled = (to, now) => {")
+        script = "const fmt = (n) => Number(n).toLocaleString('en-US');" + PAGE[start : PAGE.index("    };", start) + 6]
+        at = "Date.parse('2026-12-09T06:24Z')"
+        out = subprocess.run(
+            ["node", "-e", script + f"console.log(JSON.stringify([stalled('2026-12-09 06:24Z', {at} + 119 * 6e4),"
+             f" stalled('2026-12-09 06:24Z', {at} + 3.7 * 36e5), stalled('2026-12-09 06:24Z', {at} + 30 * 36e5),"
+             f" stalled('', {at})]));"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(json.loads(out), ["", " (3 hours ago: none has finished since)",
+                                           " (30 hours ago: none has finished since)", ""])
+        self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());', PAGE)
 
     def test_a_cell_of_fewer_than_5_games_is_grey_and_has_no_rate(self):
         # Operator 2026-11-26: "for the firaxis civ 6 ai benchmark, lets

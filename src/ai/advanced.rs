@@ -7351,6 +7351,11 @@ pub struct AdvancedAi {
     duel_scout_charts_the_rival: bool,
     /// `duel-scout-charts-the-rival`: the turn its last Scout claim landed.
     duel_scout_claimed_turn: Option<u32>,
+    /// Opt-in gene `duel-war-learns-the-castle`: at war in a native duel with
+    /// a rival fielding at least our power, the capital wall goal reaches for
+    /// Castles up to eight turns out with no siege gun in sight. See
+    /// `advanced/duel_war_learns_the_castle.rs`.
+    duel_war_learns_the_castle: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8294,6 +8299,11 @@ pub struct AdvancedAi {
     /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
     first_pad_calls_the_builders: bool,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
+    /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
+    /// Tourism first, and it may take a lower-ranked card's seat. See
+    /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+    heritage_tourism_takes_the_held_art: bool,
     /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
     /// only when it launches the sea scout within 15 turns. See
     /// `advanced/idle_sea_scout_within_reach.rs`. Off by default.
@@ -12671,6 +12681,8 @@ mod duel_lead_keeps_the_offensive;
 /// cities trains a Scout from a working queue and hunts them. One opt-in
 /// gene; see `advanced/duel_scout_charts_the_rival.rs`.
 mod duel_scout_charts_the_rival;
+/// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
+mod duel_war_learns_the_castle;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -12684,6 +12696,10 @@ mod culture_road_triggers;
 mod culture_routes;
 /// `culture-seat-allies`: see `advanced/culture_seat_allies.rs`.
 mod culture_seat_allies;
+/// `heritage-tourism-takes-the-held-art`: Heritage Tourism first, and it may
+/// take a lower-ranked card's seat, once a Culture seat houses enough Art and
+/// Artifacts. See `advanced/heritage_tourism_takes_the_held_art.rs`.
+mod heritage_tourism_takes_the_held_art;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 

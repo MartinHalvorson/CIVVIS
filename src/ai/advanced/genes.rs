@@ -6110,6 +6110,14 @@ pub const GENES: &[Gene] = &[
     // capital hunt reads the rival's unseen cities. Opt-in; see
     // `advanced/duel_scout_charts_the_rival.rs`.
     Gene { tag: "duel-scout-charts-the-rival", field: "duel_scout_charts_the_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_scout_charts_the_rival, disable: AdvancedAi::disable_duel_scout_charts_the_rival },
+    // `duel-war-learns-the-castle`: the Lv 8 duel cell is 4-132, 81 lost to
+    // Conquest; 9 of 14 traced capitals fell behind Ancient Walls as late as
+    // t115-148 while Castles sat researchable at 2-7 turns from the
+    // declaration (151104Z: war t105, Castles t138, fell t140; 132720Z: war
+    // t81, Castles t112, fell t115). At war with a rival fielding at least our
+    // power, the duel wall goal takes Castles up to eight turns out with no
+    // siege gun in sight. Opt-in; see `advanced/duel_war_learns_the_castle.rs`.
+    Gene { tag: "duel-war-learns-the-castle", field: "duel_war_learns_the_castle", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle, disable: AdvancedAi::disable_duel_war_learns_the_castle },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6396,6 +6404,14 @@ pub const GENES: &[Gene] = &[
     // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
     Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
     // ---- append: g-k ------------------------------------------------
+    // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
+    // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
+    // card may take the seat of a wanted card ranked after it. T11 Culture
+    // lane 2026-12-08: 074004Z learned Cultural Heritage at t144 with 12 Art
+    // and 3 Artifacts housed and slotted the card at t155 (a value-review New
+    // Deal held the seat); 133159Z waited t172-t185. See
+    // `advanced/heritage_tourism_takes_the_held_art.rs`.
+    Gene { tag: "heritage-tourism-takes-the-held-art", field: "heritage_tourism_takes_the_held_art", kind: Kind::OptIn, enable: AdvancedAi::enable_heritage_tourism_takes_the_held_art, disable: AdvancedAi::disable_heritage_tourism_takes_the_held_art },
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
     // (Divodurum t117: a 60-turn Caravel at 2 Production), and the naval
