@@ -387,6 +387,15 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       victory points a turn: 1 unaided, each laser station adds), the most
       any run saw, 0 when none flew. All three are -1 for a game whose
       summaries predate the reading (2026-12-08).
+    - `space_offered` and `space_ours`, the space race's Great People
+      (Robert Goddard, Wernher von Braun, Sergei Korolev, Stephanie Kwolek,
+      Carl Sagan) the game offered and the ones we took
+      (`civ6_ladder.space_person_marks`), and `space_share`, the median of
+      our points for the class when each came on offer, as a whole percent
+      of the cost, -1 when none was offered. Off the run that saw the most
+      of them offered; all three -1 for a game whose summaries predate the
+      reading (2026-12-09). At or above the cost when offered we took 7 of 7
+      in the games of 2026-12-05..08, under a quarter of it 9 of 62.
     - `settler_army`, the Settlers the capital dropped unfinished for a
       soldier or Walls in its build order (`settlers_for_army`), off the
       game's first run's `build_order` read the way the reader reads now
@@ -416,7 +425,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
         summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
-        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None))
+        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
+        summary.get("space_person_marks")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -429,12 +439,20 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         religious = -1
         spaceport, launches, space_lost = -1, -1, 0
         exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
+        space_offered, space_ours, space_share = -1, -1, -1
         following: dict[str, int] = {}
         screen, arm = "", -1
         modded = False
         builds = None
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening = read.get(tag, (None,) * 11)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people = read.get(tag, (None,) * 12)
+            # ⭐ The space race's Great People (2026-12-09): the run that
+            # saw the most of them offered leads, as a reload holds only
+            # the turns it played through.
+            if isinstance(people, dict) and _count(people.get("offered")) > space_offered:
+                space_offered = _count(people.get("offered"))
+                space_ours = max(_count(people.get("ours")), 0)
+                space_share = _count(people.get("share"))
             builds = builds or opening
             modded = modded or bool(mods)
             if isinstance(ended, dict) and ended.get("kind") == "victory":
@@ -523,6 +541,9 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "offworld": offworld,
             "flight": flight,
             "rival_flight": rival_flight,
+            "space_offered": space_offered,
+            "space_ours": space_ours,
+            "space_share": space_share,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
@@ -1274,7 +1295,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("army50", -1), ("army100", -1), ("settler_army", -1),
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
-            ("screen", 0), ("arm", -1)]
+            ("screen", 0), ("arm", -1),
+            ("space_offered", -1), ("space_ours", -1), ("space_share", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]
 

@@ -368,6 +368,32 @@ class TheLastLeg(unittest.TestCase):
             self.assertIn('"' + head + '"', script)
 
 
+class TheSpacePeople(unittest.TestCase):
+    """The space race's Great People (2026-12-09): of Goddard, von Braun,
+    Korolev, Kwolek and Sagan, the share of those offered that we took, and
+    our points for the class when one came on offer. Filled from the games
+    after the ladder began reading them."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ⭐ The space race's Great People"):PAGE.index("const space = () =>")]
+        read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
+        self.assertEqual(read, ["space_offered", "space_ours", "space_share"])
+        for field in read:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_taken_counts_people_not_games_and_both_panels_wait_for_a_reading(self):
+        script = PAGE[PAGE.index("const space = () =>"):PAGE.index("// ---- What our science is made of")]
+        # Each game weighs by the space people it offered.
+        self.assertIn("const offeredCount = offeredPeople.reduce((a, r) => a + r[SPACE_OFFERED], 0);", script)
+        self.assertIn("reads(SPACE_SHARE)", script)
+        self.assertIn('...(weeks.some((w) => w.peopleOurs) ? [panel("The space race’s Great People we took"', script)
+        self.assertIn('...(weeks.some((w) => w.peopleBank) ? [panel("Our points when one of them came on offer"', script)
+        for head in ("Space people ours", "Our points when offered"):
+            self.assertIn('"' + head + '"', script)
+
+
 class TheScienceMakeup(unittest.TestCase):
     """What our science is made of, week by week (2026-12-08): the Science
     games' turn-100 mark off Civ Analytics' rows, so each publish fills it.
