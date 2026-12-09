@@ -106,7 +106,11 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            if turns > PAUSED_DISTRICT_FINISH_TURNS || !g.can_produce(pid, cid, &item) {
+            // `culture-seat-finishes-the-paused-theater`: a Culture seat's
+            // Theater Square at peace reaches further. See
+            // `advanced/culture_seat_finishes_the_paused_theater.rs`.
+            let window = self.paused_district_window(g, pid, foundation.district);
+            if turns > window || !g.can_produce(pid, cid, &item) {
                 continue;
             }
             let better = best.as_ref().is_none_or(|(old, old_turns, _)| {
@@ -122,6 +126,13 @@ impl AdvancedAi {
             // The head the host finishes this turn keeps its turn.
             if g.host_production_turns(cid, head)
                 .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 1.0)
+            {
+                return None;
+            }
+            // Past the stock two turns (`culture-seat-finishes-the-paused-theater`)
+            // a Settler, Walls, a wonder or a project keeps its place.
+            if turns > PAUSED_DISTRICT_FINISH_TURNS
+                && Self::head_outranks_the_paused_theater(g, head)
             {
                 return None;
             }

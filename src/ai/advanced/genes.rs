@@ -5972,6 +5972,16 @@ pub const GENES: &[Gene] = &[
     // trade, industry, harbour and housing heads the routine claims hold.
     // See `advanced/culture_theater_buildings_pass_the_claims.rs`.
     Gene { tag: "culture-theater-buildings-pass-the-claims", field: "culture_theater_buildings_pass_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_theater_buildings_pass_the_claims, disable: AdvancedAi::disable_culture_theater_buildings_pass_the_claims },
+    // `culture-seat-finishes-the-paused-theater`: T11/T12 6P Culture seats
+    // 12-08/09: the first Theaters took a median 20 turns queued-to-done and
+    // sat paused a median 12.5 (Campuses on Science seats: 6 and 0); a
+    // started Theater sat paused at peace on 174 city-turns of 7 games with
+    // the host quoting 8 turns or fewer, 13 within the stock two (074004Z
+    // Râ-Kedet: 39 of 70, 3 turns from t52, back only at t75). A Culture
+    // seat at peace returns it up to six host turns out; a Settler, Walls, a
+    // wonder or a project keeps its head. Rides `paused-district-finishes`.
+    // Opt-in; see `advanced/culture_seat_finishes_the_paused_theater.rs`.
+    Gene { tag: "culture-seat-finishes-the-paused-theater", field: "culture_seat_finishes_the_paused_theater", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_seat_finishes_the_paused_theater, disable: AdvancedAi::disable_culture_seat_finishes_the_paused_theater },
     // Live Deity 6p Continents 11-18/19, 53 Culture seats: a Writer, Artist
     // or Musician was Faith-affordable on 773 game-turns and 59 were
     // patronized; 319 affordable creators went to the rivals. The pass wanted

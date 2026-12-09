@@ -7237,6 +7237,11 @@ pub struct AdvancedAi {
     /// head over the Campus, trade, industry, harbour and housing claims. See
     /// `advanced/culture_theater_buildings_pass_the_claims.rs`. Off by default.
     culture_theater_buildings_pass_the_claims: bool,
+    /// Opt-in gene `culture-seat-finishes-the-paused-theater`: a Culture
+    /// seat at peace returns a paused Theater Square up to six host turns
+    /// from done to the head of its queue. Rides `paused-district-finishes`.
+    /// See `advanced/culture_seat_finishes_the_paused_theater.rs`.
+    culture_seat_finishes_the_paused_theater: bool,
     /// `culture-faith-patronizes-the-creators`: a Culture seat with no
     /// religion buys the cheapest offered Writer, Artist or Musician with
     /// Faith above its reserve once a slot stands or is being built. See
@@ -12608,6 +12613,9 @@ mod culture_great_person_cards;
 mod culture_theater_buildings_pass_the_claims;
 /// `culture-seat-theater-first`: see `advanced/culture_theater_first.rs`.
 mod culture_theater_first;
+/// `culture-seat-finishes-the-paused-theater`: see
+/// `advanced/culture_seat_finishes_the_paused_theater.rs`.
+mod culture_seat_finishes_the_paused_theater;
 /// `culture-road-takes-the-unique-first`: see `advanced/culture_unique_first.rs`.
 mod culture_unique_first;
 /// `diplo-match-point-beelines-the-points`; see
