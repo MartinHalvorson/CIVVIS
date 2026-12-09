@@ -1883,16 +1883,22 @@ def main(argv: list[str] | None = None) -> int:
                 query, query,
                 lambda seen: seen["ready"] or (seen["opening"].get("baked") and seen["turns"] >= 1))
             later = drawn
+            noted = "civvis-engine-note" in shim
             if drawn.get("opening", {}).get("baked") and not drawn.get("ready") and not drawn.get("error"):
                 time.sleep(STILL_SECONDS)
-                later = held_back_visit(None, query, lambda seen: True)
+                # Read once the note is up, on a shim that puts one up: it is
+                # due well inside the wait, but a runner that is still
+                # drawing the first frame runs the page's timers late, and
+                # a page watched for longer is held to no less.
+                later = held_back_visit(
+                    None, query,
+                    lambda seen: not noted or seen["ready"] or "Loading the game engine" in (seen["note"] or ""))
             Handler.engine_seconds = 0.0
             after = held_back_visit(
                 None, query,
                 lambda seen: seen["ready"] and opening_checked(seen)
                 and (not watched or seen["turns"] >= ENGINE_TURNS_WANTED))
-            problem = drawn_problem(after, what) or still_problem(
-                drawn, later, what, noted="civvis-engine-note" in shim)
+            problem = drawn_problem(after, what) or still_problem(drawn, later, what, noted=noted)
             if problem:
                 return problem
             if watched and after.get("turns", 0) < ENGINE_TURNS_WANTED:
