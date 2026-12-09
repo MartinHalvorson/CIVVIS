@@ -641,19 +641,23 @@ class Scoreboard(unittest.TestCase):
         games = elo_page.official_games(ROOT, text)
         dev, holy, d8, p4 = ("person", "dev"), ("agent", "holy", 0), ("level", 8), ("level", 4)
         pair = ("pair", "dev", "jack")
+        # The Deity AI's head start is in no standing, ahead of the person or
+        # behind (`head_start`); the finished game keeps it.
         self.assertEqual([(g["table"], g["seats"], g["winner"], g.get("stage")) for g in games], [
-            ("on", [(dev, 1), (holy, 1), (d8, 1), (p4, 1)], d8, None),
-            ("on", [(dev, 1), (holy, 1), (p4, 1)], dev, 1),
-            ("on", [(dev, 1), (holy, 1), (d8, 1)], dev, None),
+            ("on", [(dev, 1), (holy, 1), (p4, 1)], dev, None),
+            ("on", [(dev, 1), (holy, 1)], dev, None),
             ("on", [(pair, 1), (holy, 1), (d8, 1), (p4, 1)], p4, None)])
-        # Counted once a game, and the person's place below a Firaxis AI still
-        # rates them above the seats they stood ahead of.
+        self.assertEqual([elo_page.head_start(p_) for p_ in (d8, ("level", 5), ("mod", "rhai", 8), p4,
+                                                              ("mod", "rhai", 4), holy, None)],
+                         [True, True, True, False, False, False, False])
+        # Counted once a game, and the person's place ahead of the players who
+        # began even rates them above them.
         games = sorted(games + self.games("holy", 4, 40, 80, table="on") + self.games("holy", 8, 10, 80, table="on"),
                        key=lambda g: g["at"])
         read = elo_page.verified(games, self.NAMES)["continents6"]
         self.assertEqual((read["games"], read["rated"]), (163, 163))
         person = read["people"][0]
-        self.assertEqual((person["name"], person["games"], person["wins"], person["bound"]), ("dev", 2, 1, ""))
+        self.assertEqual((person["name"], person["games"], person["wins"], person["bound"]), ("dev", 2, 2, "lower"))
         self.assertGreater(person["elo"], next(a["elo"] for a in read["agents"] if a["id"] == "holy"))
         # They place the person and the pair on the scale the verification
         # games make and move nobody on it: the levels and the agents read as
@@ -664,12 +668,12 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(p_["person"], p_["id"], p_["games"], p_["wins"]) for p_ in read["pairs"]], [("dev", "jack", 1, 0)])
         # An agent with no figure from the verification games stays without
         # one: it is left out of the person's table.
-        jack = "\n".join([line("with-jack", [deity, {"who": "person"}, {"who": "jack", "cheat": 0}], agents=["jack"])])
+        jack = "\n".join([line("with-jack", [prince, {"who": "person"}, {"who": "jack", "cheat": 0}], agents=["jack"])])
         read = elo_page.verified(sorted(elo_page.official_games(ROOT, jack) + self.games("holy", 8, 10, 80, table="on")
                                         + self.games("holy", 4, 40, 80, table="on"), key=lambda g: g["at"]),
                                  self.NAMES)["continents6"]
         self.assertEqual([a["id"] for a in read["agents"]], ["holy"])
-        # Second to the Deity AI, ahead of JackOfAllTrades alone: the place
+        # Second to the Prince AI, ahead of JackOfAllTrades alone: the place
         # says nothing (nobody rated was behind them), so their figure is at
         # most what it is. Ahead of a rated player it would be no bound
         # (above, ahead of HolyRoller and the Prince AI).
