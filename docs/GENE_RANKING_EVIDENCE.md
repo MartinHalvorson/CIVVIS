@@ -216,6 +216,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `idle-sea-scout-within-reach` | off (unmeasured) | Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`. | 1 \| 1 |
 | `losing-war-skips-expansion` | off (unmeasured) | `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`. | 1 \| 1 |
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
+| `one-capped-city-calls-engineering` | off (unmeasured) | Opt-in gene `one-capped-city-calls-engineering`; see `advanced/engineering_for_capped_fresh_water.rs`. | 1 \| 1 |
 | `opening-builder-keeps-the-defender-gold` | off (unmeasured) | Opt-in gene `opening-builder-keeps-the-defender-gold`; see `advanced/opening_builder_keeps_the_defender_gold.rs`. | 1 \| 1 |
 | `outgrown-army-holds-the-claims` | off (unmeasured) | Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army holds the economy's claims for the deterrent; see `advanced/outgrown_army_holds_the_claims.rs`. | 1 \| 1 |
 | `overdue-clock-counts-the-held-turns` | off (unmeasured) | Opt-in gene `overdue-clock-counts-the-held-turns`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |

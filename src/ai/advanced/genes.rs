@@ -6671,6 +6671,18 @@ pub const GENES: &[Gene] = &[
     // runs on every game turn since the walk began. Opt-in; see
     // `advanced/settler_walk_deadline.rs`.
     Gene { tag: "overdue-clock-counts-the-held-turns", field: "overdue_clock_counts_the_held_turns", kind: Kind::OptIn, enable: AdvancedAi::enable_overdue_clock_counts_the_held_turns, disable: AdvancedAi::disable_overdue_clock_counts_the_held_turns },
+    // Tourney T11 2026-12-08 (housing-capped-without-aqueducts, 3 of 40
+    // games): engineering-for-capped-fresh-water was armed in all 3 and never
+    // opened while it mattered. It waits for two capped cities with their
+    // Granary built and a legal Aqueduct site, and coastal cities with no
+    // fresh water have no site at all: 184731Z had one such city (Niani, 14
+    // of 13 housing) from t100 and Engineering 0.75 turns away, yet the Wheel
+    // waited to t127 and Engineering to t165; 232304Z (t90) had Angkor Thom
+    // capped and Kompong Svay capped with its Granary still to build. One
+    // capped city with a site is enough when the path is short, and a Granary
+    // still to build does not stop the research. Opt-in; see
+    // `advanced/engineering_for_capped_fresh_water.rs`.
+    Gene { tag: "one-capped-city-calls-engineering", field: "one_capped_city_calls_engineering", kind: Kind::OptIn, enable: AdvancedAi::enable_one_capped_city_calls_engineering, disable: AdvancedAi::disable_one_capped_city_calls_engineering },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
