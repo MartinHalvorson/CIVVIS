@@ -446,7 +446,7 @@ class SheetsAfterTheWorldTests(unittest.TestCase):
         bank = root / "assets" / "openings"
         bank.mkdir(parents=True)
         (bank / "7.json.gz").write_bytes(b"world")
-        (bank / "7.turns.json.gz").write_bytes(b"turns")
+        (root / "assets" / "sheet.webp").write_bytes(b"sheet")
         handler = __import__("functools").partial(verify.Handler, directory=str(root))
         server = verify.Server(("127.0.0.1", 0), handler)
         self.addCleanup(server.server_close)
@@ -462,9 +462,82 @@ class SheetsAfterTheWorldTests(unittest.TestCase):
             return time.monotonic() - began
 
         self.assertGreaterEqual(seconds("/assets/openings/7.json.gz?v=1"), 0.4)
-        self.assertLess(seconds("/assets/openings/7.turns.json.gz?v=1"), 0.3)
+        self.assertLess(seconds("/assets/sheet.webp?v=1"), 0.3)
         verify.Handler.world_seconds = 0.0
         self.assertLess(seconds("/assets/openings/7.json.gz?v=1"), 0.3)
+
+
+class NoRecordingTests(unittest.TestCase):
+    """A page is shown no turn its own engine has not played (operator
+    2026-12-09: "we don't want a recording. we want the simulation to start
+    immediately and be blazingly fast, but nothing from a precomputed
+    recording"). The gate refuses a build that carries a recording, and a
+    page that moves while it has no engine."""
+
+    BANK = {"settings": {"ms": 0}, "engine_pace": 500, "seeds": {"7": "0123456789abcdef"},
+            "modes": {"fronts": {"preset": "{}", "at": "0e1f2a3b4c5d-", "view": 0, "seeds": {"9": "fedcba9876543210"}}}}
+    FILES = {"7.json.gz", "7.json.br", "0e1f2a3b4c5d-9.json.gz", "0e1f2a3b4c5d-9.json.br"}
+
+    def test_a_bank_of_worlds_alone_passes(self) -> None:
+        self.assertIsNone(verify.recording_problem(self.BANK, self.FILES))
+        self.assertIsNone(verify.recording_problem({}, set()))
+
+    def test_a_bank_that_names_a_recording_is_refused(self) -> None:
+        problem = verify.recording_problem({**self.BANK, "turns": {"7": "aaaaaaaaaaaaaaaa"}}, self.FILES)
+        self.assertIn("names a recording of a world's turns for its first visit", problem)
+        modes = {"fronts": {**self.BANK["modes"]["fronts"], "turns": {"9": "bbbbbbbbbbbbbbbb"}}}
+        problem = verify.recording_problem({**self.BANK, "modes": modes}, self.FILES)
+        self.assertIn("for its fronts page", problem)
+
+    def test_a_recording_left_in_the_folder_is_refused(self) -> None:
+        for name in ("7.turns.json.gz", "7.turns.json.br", "0e1f2a3b4c5d-9.turns.json.gz"):
+            problem = verify.recording_problem(self.BANK, self.FILES | {name})
+            self.assertIn("carries 1 files of a world's recorded turns", problem, name)
+            self.assertIn(name, problem)
+
+    DRAWN = {"ready": False, "turns": 1, "lastTurn": 1, "played": {}, "opening": {"baked": True},
+             "awaited": True, "loading": True, "note": None, "recordings": 0}
+    STILL = {**DRAWN, "note": "Loading the game engine \u00b7 4%"}
+
+    def still(self, later, *, drawn=None, noted=True):
+        return verify.still_problem(drawn or self.DRAWN, later, "a first visit", noted=noted)
+
+    def test_a_world_that_stood_still_and_said_why_passes(self) -> None:
+        self.assertIsNone(self.still(self.STILL))
+        # A shim from before the note, the stopwatch and the held globe says
+        # nothing of them, and is held to standing still.
+        old = {**self.DRAWN, "awaited": None, "loading": None}
+        self.assertIsNone(self.still(old, drawn=old, noted=False))
+
+    def test_a_turn_shown_with_no_engine_is_named(self) -> None:
+        problem = self.still({**self.STILL, "turns": 8, "lastTurn": 8})
+        self.assertIn("was shown turns no engine of its own had played", problem)
+        self.assertIn("turn 1 when its world was drawn, turn 8", problem)
+        # As a shim that played recordings said it: by its own count too.
+        problem = self.still({**self.STILL, "turns": 8, "lastTurn": 8, "played": {"frames": 32, "turns": 7}})
+        self.assertIn("7 of them from a recording", problem)
+        self.assertIn("no engine of its own", self.still({**self.STILL, "played": {"turns": 1}}))
+        # Another frame of the same turn is a turn's worth of play as well.
+        self.assertIn("no engine of its own", self.still({**self.STILL, "lastTurn": 2}))
+
+    def test_a_recording_asked_for_or_spoken_of_is_named(self) -> None:
+        self.assertIn("asked for 1 files of recorded turns", self.still({**self.STILL, "recordings": 1}))
+        problem = self.still({**self.STILL, "note": "Loading the game engine \u00b7 4%First turns from a recording"})
+        self.assertIn("says its turns are from a recording", problem)
+
+    def test_a_page_that_runs_its_clock_or_turns_its_world_is_named(self) -> None:
+        self.assertIn("started its stopwatch", self.still({**self.STILL, "awaited": False}))
+        self.assertIn("let its world turn", self.still({**self.STILL, "loading": False}))
+
+    def test_a_still_world_that_does_not_say_why_is_named(self) -> None:
+        self.assertIn("did not say why", self.still({**self.STILL, "note": None}))
+        self.assertIn("did not say why", self.still({**self.STILL, "note": "One moment"}))
+        self.assertIsNone(self.still({**self.STILL, "note": None}, noted=False))
+
+    def test_a_visit_that_shows_nothing_of_a_world_with_no_engine_is_not_a_pass(self) -> None:
+        self.assertIn("could not be read", self.still({}))
+        self.assertIn("could not be read", verify.still_problem({}, self.STILL, "a first visit", noted=True))
+        self.assertIn("engine was in while it was being held back", self.still({**self.STILL, "ready": True}))
 
 
 class TetherTests(unittest.TestCase):
@@ -573,18 +646,18 @@ class BankCopiesTests(unittest.TestCase):
         copy = lambda text: subprocess.run(
             ["node", "-e", "process.stdout.write(require('node:zlib').brotliCompressSync(require('node:fs').readFileSync(0)))"],
             input=text, capture_output=True, check=True).stdout
-        (self.bank / "7.turns.json.gz").write_bytes(gzip.compress(b'{"frames":[]}'))
-        names = ["7.json.gz", "7.turns.json.gz"]
+        (self.bank / "0e1f2a3b4c5d-9.json.gz").write_bytes(gzip.compress(b'{"state":{}}'))
+        names = ["7.json.gz", "0e1f2a3b4c5d-9.json.gz"]
         (self.bank / "7.json.br").write_bytes(copy(self.text))
-        (self.bank / "7.turns.json.br").write_bytes(copy(b'{"frames":[]}'))
+        (self.bank / "0e1f2a3b4c5d-9.json.br").write_bytes(copy(b'{"state":{}}'))
         self.assertIsNone(verify.bank_copies_problem(self.bank, names))
 
-        (self.bank / "7.turns.json.br").write_bytes(copy(b'{"frames":[1]}'))
-        self.assertIn("7.turns.json.br is not the text", verify.bank_copies_problem(self.bank, names))
-        (self.bank / "7.turns.json.br").write_bytes(b"not brotli")
-        self.assertIn("7.turns.json.br is not the text", verify.bank_copies_problem(self.bank, names))
-        (self.bank / "7.turns.json.br").unlink()
-        self.assertIn("7.turns.json.br is not the text", verify.bank_copies_problem(self.bank, names))
+        (self.bank / "0e1f2a3b4c5d-9.json.br").write_bytes(copy(b'{"state":{"turn":1}}'))
+        self.assertIn("0e1f2a3b4c5d-9.json.br is not the text", verify.bank_copies_problem(self.bank, names))
+        (self.bank / "0e1f2a3b4c5d-9.json.br").write_bytes(b"not brotli")
+        self.assertIn("0e1f2a3b4c5d-9.json.br is not the text", verify.bank_copies_problem(self.bank, names))
+        (self.bank / "0e1f2a3b4c5d-9.json.br").unlink()
+        self.assertIn("0e1f2a3b4c5d-9.json.br is not the text", verify.bank_copies_problem(self.bank, names))
 
     def test_copies_cannot_be_read_without_node(self) -> None:
         with mock.patch.object(verify.shutil, "which", return_value=None):
