@@ -450,6 +450,15 @@ impl AdvancedAi {
         /// Opt-in gene `defender-gold-outlasts-the-full-garrison`; see
         /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
         defender_gold_outlasts_the_full_garrison => enable_defender_gold_outlasts_the_full_garrison, disable_defender_gold_outlasts_the_full_garrison;
+        /// Opt-in gene `duel-lead-holds-the-handed-lane`; see
+        /// `advanced/duel_lead_holds_the_handed_lane.rs`.
+        duel_lead_holds_the_handed_lane => enable_duel_lead_holds_the_handed_lane, disable_duel_lead_holds_the_handed_lane;
+        /// Opt-in gene `duel-scout-charts-the-rival`; see
+        /// `advanced/duel_scout_charts_the_rival.rs`.
+        duel_scout_charts_the_rival => enable_duel_scout_charts_the_rival, disable_duel_scout_charts_the_rival;
+        /// Opt-in gene `duel-war-learns-the-castle`; see
+        /// `advanced/duel_war_learns_the_castle.rs`.
+        duel_war_learns_the_castle => enable_duel_war_learns_the_castle, disable_duel_war_learns_the_castle;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -564,7 +573,13 @@ impl AdvancedAi {
         /// Opt-in gene `faith-bank-raises-the-chapel`; see
         /// `advanced/faith_bank_raises_the_chapel.rs`.
         faith_bank_raises_the_chapel => enable_faith_bank_raises_the_chapel, disable_faith_bank_raises_the_chapel;
+        /// Opt-in gene `first-pad-calls-the-builders`; see
+        /// `advanced/chop_feeds_the_long_build.rs`.
+        first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
+        /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+        heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.
         idle_sea_scout_within_reach => enable_idle_sea_scout_within_reach, disable_idle_sea_scout_within_reach;
@@ -599,6 +614,10 @@ impl AdvancedAi {
         /// opens the future tree; see
         /// `advanced/hidden_goal_opens_the_tree.rs`.
         hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
+        /// Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while
+        /// a major's army stands at a city whose Defend row is short; see
+        /// `advanced/home_war_calls_off_the_camp.rs`.
+        home_war_calls_off_the_camp => enable_home_war_calls_off_the_camp, disable_home_war_calls_off_the_camp;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -855,6 +874,12 @@ impl AdvancedAi {
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `space-person-is-worth-the-wait`; see
+        /// `advanced/space_person_is_worth_the_wait.rs`.
+        space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;
+        /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
+        /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+        science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city
         /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.

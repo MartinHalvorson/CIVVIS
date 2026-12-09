@@ -2705,6 +2705,85 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
                       "font-variant-numeric: tabular-nums;"):
             self.assertIn(piece, row)
 
+    def test_a_tick_of_the_same_width_is_not_a_change_for_the_fitter(self):
+        # A tick that keeps the reading's shape stands as wide (the figures are
+        # tabular, above), so the fitter's observer passes it over, before it
+        # looks for the panel the change was in.
+        clock = self.clock
+        block = clock[clock.index("function liveClockTickKeepsShape("):clock.index("let liveClockValue = null;")]
+        script = block + r"""
+const text = data => ({textContent: data});
+const clock = {matches: selector => selector === "[data-live-time]", textContent: ""};
+const label = {matches: () => false, textContent: ""};
+const tick = (target, was, now) => {
+  target.textContent = now;
+  return liveClockTickKeepsShape({type: "childList", target, removedNodes: was === null ? [] : [text(was)]});
+};
+const seen = [
+  tick(clock, "1:04", "1:05"), tick(clock, "59", "12"), tick(clock, "1:09:59", "1:10:00"),
+  tick(clock, "9", "10"), tick(clock, "59", "1:00"), tick(clock, "9:59", "10:00"),
+  tick(clock, null, "0"), tick(label, "1:04", "1:05"),
+  liveClockTickKeepsShape({type: "characterData", target: text("1:05"), removedNodes: []}),
+];
+console.log(JSON.stringify(seen));
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertEqual(json.loads(done.stdout),
+                         [True, True, True, False, False, False, False, False, False])
+        observer = self.cut("const responsiveTypeMutationObserver = new MutationObserver(records => {",
+                            "flushResponsiveType(changedRoots);")
+        self.assertIn("for (const record of records) {\n    if (liveClockTickKeepsShape(record)) continue;",
+                      observer)
+        # The clock still asks for a refit whenever its plate is rebuilt: that
+        # is a change of the plate's children, not of the clock's own words.
+        self.assertIn("record.target.matches?.(\"[data-live-time]\")", block)
+
+    def test_the_host_readout_writes_no_words_it_already_shows(self):
+        # Sampled every five seconds whether or not a host answers; a write of
+        # the same words is still a change the fitter's observer answers.
+        block = self.cut("function machineMetricText(", "function setDisplayResourceCap(")
+        script = r"""
+const DISPLAY_CPU_GUIDANCE_CONTROLS = [], DISPLAY_MEMORY_GUIDANCE_CONTROLS = [];
+let displayResourceCaps = {cpu: 80, memory: 80};
+let machineMetrics = {cpu: null, memory: null, status: "sampling", samples: 0, everAvailable: false};
+const writes = [];
+const element = id => {
+  let words = "";
+  return {id, hidden: false, style: {}, classList: {toggle() {}, add() {}, remove() {}},
+    setAttribute() {}, removeAttribute() {}, closest: () => null,
+    get textContent() { return words; },
+    set textContent(next) { words = next; writes.push(id); }};
+};
+const elements = {};
+const document = {getElementById: id => elements[id] ||= element(id)};
+""" + block + r"""
+const counts = [];
+const sample = (status, cpu, memory) => {
+  Object.assign(machineMetrics, {status, cpu, memory});
+  writes.length = 0;
+  updateMachineMetricsDisplay();
+  counts.push(writes.length);
+};
+sample("sampling", null, null); sample("unavailable", null, null); sample("unavailable", null, null);
+sample("available", 40, 50); sample("available", 40, 50); sample("available", 95, 50);
+console.log(JSON.stringify({counts, cpu: elements["cpu-load-value"].textContent,
+  advice: elements["display-load-advice"].textContent}));
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        seen = json.loads(done.stdout)
+        # First fill: both values and the advice. Unchanged: nothing.
+        self.assertEqual(seen["counts"], [3, 3, 0, 3, 0, 2])
+        self.assertEqual(seen["cpu"], "95%")
+        self.assertTrue(seen["advice"].startswith("CPU is over its warning threshold."))
+
+    def test_a_world_turning_every_few_seconds_is_refitted_in_its_turns(self):
+        # The full pass waits for content still as long as its period, so it
+        # is never due in a frame between turns that come sooner than that.
+        self.assertIn("const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000;\n"
+                      "const RESPONSIVE_TYPE_SETTLE_MS = RESPONSIVE_TYPE_WHOLE_EVERY_MS;", self.source)
+
 
 ARENA_STATS_SCENARIOS = r"""
 const stored = {};

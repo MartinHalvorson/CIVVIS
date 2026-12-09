@@ -323,7 +323,9 @@ SCOREBOARD = ("continents6", "continents6_no_diplo", "continents6_no_diplo_relig
 #: nothing (T13's own set, PR #6799), so a mod's place on the Scale of
 #: Cheating is its level's. A game against any other mod (the difficulty
 #: mods, and the AI mods that add bonuses of their own) is in no reading.
-MODS = {"real-strategy": "Real Strategy", "rhai": "RHAI", "ai-plus": "AI+"}
+#: Each name carries the version the games were played against: the pin's
+#: `label` in the registry, which `tools/test_civ6_rival_mods.py` holds this to.
+MODS = {"real-strategy": "Real Strategy v2.3.1", "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)"}
 #: The mods with a row at every level, rated yet or not (operator: "the top
 #: civ strategy mods (rhai and real strategy at least) tested at cheat lv
 #: 0-4").
@@ -338,6 +340,12 @@ DEV = "dev"
 #: `winner` on a line of the people's record a Firaxis AI seat won
 #: (`tools/people_elo.py`).
 FIRAXIS = "firaxis"
+#: The kinds of player the people's record seats (`side`): a person, and a
+#: person with an agent closing their game out.
+PEOPLE = ("person", "pair")
+#: `victory` on a line of the people's record for a game the person left
+#: unfinished, read by its `standing` (`tools/people_elo.py`, `standing_row`).
+STANDING = "standing"
 #: The six victories' switches, as a seat event names them, and each one's
 #: victory type: a line of the people's record lists the types switched off.
 VICTORY_TYPES = {"conquest": "VICTORY_CONQUEST", "score": "VICTORY_SCORE", "diplomatic": "VICTORY_DIPLOMATIC",
@@ -738,7 +746,8 @@ def table_of(game: dict) -> tuple[list[tuple[tuple, int]], tuple]:
     return [(us, 1), (them, int(game.get("rivals") or RIVALS))], us if game["won"] else them
 
 
-def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple) -> tuple[dict, list] | None:
+def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple,
+               held: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
     """Every player whose tables lead to `anchor`'s, rated together with
     `anchor` held at `BASELINE`: each player's `(elo, 95% margin)`, and the
     tables the fit read. `None` when no table seats `anchor`. A table is its
@@ -748,34 +757,45 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
     `1 / (1 + k * 10^((them - us) / 400))`. Every player but the anchor has
     the imaginary pair, one game won and one lost against a player at the
     baseline. The margin is the fit's own, from the curvature of the
-    likelihood."""
+    likelihood. Whatever a table carries after its winner (`fit_verified`'s
+    mark of a standing's later choices) is kept on the tables it returns.
+
+    `held` players stand at the figure given, as `anchor` does: the fit then
+    places the others on their scale and moves none of them, and rates
+    every player whose tables lead to `anchor`'s or a held one's (the held
+    ones are not in the answer). A margin is then the placed player's alone,
+    the held figures taken as exact."""
     merged = []
-    for groups, winner in tables:
+    for groups, winner, *more in tables:
         seated: dict[tuple, int] = {}
         for player, count in groups:
             seated[player] = seated.get(player, 0) + count
         if winner in seated:
-            merged.append((list(seated.items()), winner))
+            merged.append((list(seated.items()), winner, *more))
     links: dict[tuple, set] = {}
-    for groups, _ in merged:
+    for groups, *_ in merged:
         for player, _ in groups:
             links.setdefault(player, set()).update(p_ for p_, _ in groups)
-    if anchor not in links:
+    held = dict(held or {})
+    fixed = {anchor, *held}
+    if not fixed & links.keys():
         return None
-    reached, todo = {anchor}, [anchor]
+    reached = {p_ for p_ in fixed if p_ in links} | {anchor}
+    todo = list(reached - {anchor} if anchor not in links else reached)
     while todo:
         for other in links[todo.pop()] - reached:
             reached.add(other)
             todo.append(other)
-    kept = [(groups, winner) for groups, winner in merged if groups[0][0] in reached]
-    free = sorted(reached - {anchor}, key=lambda p: tuple(str(part) for part in p))
+    kept = [table for table in merged if table[0][0][0] in reached]
+    free = sorted(reached - fixed, key=lambda p: tuple(str(part) for part in p))
     at = {p: i for i, p in enumerate(free)}
-    elo = {p: BASELINE for p in reached}
+    elo = {p: held.get(p, BASELINE) for p in reached}
+    elo[anchor] = BASELINE
     curve: list[list[float]] = []
     for _ in range(100):
         slope = [0.0] * len(free)
         curve = [[0.0] * len(free) for _ in free]
-        for groups, winner in kept:
+        for groups, winner, *_ in kept:
             weight = [count * strength(elo[p_] - BASELINE) for p_, count in groups]
             total = sum(weight)
             share = [w / total for w in weight]
@@ -811,7 +831,10 @@ def fit_verified(games: list[dict]) -> dict | None:
     a table of several of ours (`seats`). Every player but Prince has the
     imaginary pair, one game won and one lost against a player at the
     baseline. A player whose games never lead to Prince's is left out: the
-    games say nothing of where it stands from Prince. Returns the levels
+    games say nothing of where it stands from Prince. A table with a person
+    at it (`PEOPLE`) rates the person alone: the others are rated from the
+    rest, and the person placed against their figures (see the comment
+    below). Returns the levels
     highest first and the agents that play with no bonus strongest first
     (`agents`), each `elo`, `margin`, `bound`, `games` and `wins`, a level's
     wins being our seats' against it, and an agent's record level by level,
@@ -820,15 +843,56 @@ def fit_verified(games: list[dict]) -> dict | None:
     people (`people`) and the people an agent closed out for (`pairs`), each
     strongest first; and how many tables the fit read (`tables`)."""
     anchor = ("level", BASELINE_LEVEL)
-    fitted = fit_tables([table_of(g) for g in games], anchor)
-    if fitted is None:
+    marked = [(*table_of(g), bool(g.get("stage"))) for g in games]
+    people = lambda groups: any(p_[0] in PEOPLE for p_, _ in groups)  # noqa: E731
+    fitted = fit_tables([table for table in marked if not people(table[0])], anchor)
+    ratings, read = fitted if fitted is not None else ({anchor: (BASELINE, 0.0)}, [])
+    # A standing's later choices (`official_games`) are in the fit and in
+    # nobody's games or wins: its first table is the game.
+    tables = [(groups, winner) for groups, winner, stage in read if not stage]
+    # The people's games place them on the scale the verification games
+    # made and move no one else (operator 2026-12-07: the scoreboard is
+    # "based only on the verification games played against firaxis"). A
+    # player at a person's table with no figure of its own here is left out
+    # of it, which under the table model is the ranking of the others; a
+    # table it won says nothing of them.
+    held = {p_: elo for p_, (elo, _) in ratings.items()}
+    theirs = []
+    for groups, winner, stage in marked:
+        if not people(groups):
+            continue
+        rated = [(p_, n) for p_, n in groups if p_ in held or p_[0] in PEOPLE]
+        if winner in dict(rated) and len(rated) > 1:
+            theirs.append((rated, winner, stage, groups))
+    placed = fit_tables([table[:3] for table in theirs], anchor, held) if theirs else None
+    if placed is not None:
+        ratings.update({p_: figure for p_, figure in placed[0].items() if p_[0] in PEOPLE})
+    elif fitted is None:
         return None
-    ratings, tables = fitted
+    # Whether a person ever won or lost a table the fit read them at, a
+    # standing's later choices too (the place they took ahead of the rest is
+    # a table they won): what says their figure is a bound.
+    reckoned: dict[tuple, list[int]] = {}
+    for rated, winner, _, _ in theirs:
+        for p_, _ in rated:
+            if p_[0] in PEOPLE:
+                tally = reckoned.setdefault(p_, [0, 0])
+                tally[0] += 1
+                tally[1] += 1 if p_ == winner else 0
     played: dict[tuple, list[int]] = {}
     record: dict[tuple, dict[int, list[int]]] = {}
-    for groups, winner in tables:
+    # A person's game counts in their own record (the whole table, the
+    # players left out of the fit too) and in no one else's.
+    shown = [(groups, winner, None) for groups, winner in tables]
+    shown += [(whole, winner, [p_ for p_, _ in whole if p_[0] in PEOPLE and p_ in ratings])
+              for _, winner, stage, whole in theirs if not stage]
+    for groups, winner, only in shown:
+        if only == []:
+            continue
         ours_won = winner[0] not in ("level", "mod")
         for p_, _ in groups:
+            if only is not None and p_ not in only:
+                continue
             tally = played.setdefault(p_, [0, 0])
             tally[0] += 1
             # An AI's wins are our seats' against it; a seat's are its own.
@@ -837,19 +901,21 @@ def fit_verified(games: list[dict]) -> dict | None:
             if them[0] != "level":
                 continue
             for us, _ in groups:
-                if us[0] in ("level", "mod"):
+                if us[0] in ("level", "mod") or (only is not None and us not in only):
                     continue
                 mine = record.setdefault(us, {}).setdefault(them[1], [0, 0])
                 mine[0] += 1
                 mine[1] += 1 if us == winner else 0
 
     def rating(p_: tuple) -> dict:
-        n, wins = played[p_]
+        n, wins = played.get(p_, (0, 0))
         if p_ == anchor:
             return {"elo": BASELINE, "margin": 0, "bound": "", "games": n, "wins": wins, "baseline": True}
         # A seat never beaten is at least its figure; an AI our seats
         # always beat is at most its own, and the other way round.
         never_lost, never_won = (wins == 0, wins == n) if p_[0] in ("level", "mod") else (wins == n, wins == 0)
+        if p_ in reckoned:
+            never_lost, never_won = reckoned[p_][1] == reckoned[p_][0], reckoned[p_][1] == 0
         return {"elo": round(ratings[p_][0], 1), "margin": round(ratings[p_][1]),
                 "bound": "lower" if never_lost else "upper" if never_won else "", "games": n, "wins": wins}
 
@@ -871,7 +937,7 @@ def fit_verified(games: list[dict]) -> dict | None:
         "people": strongest([{"name": p_[1], **rating(p_), "levels": met(p_)} for p_ in of("person")], "name"),
         "pairs": strongest([{"person": p_[1], "id": p_[2], **rating(p_), "levels": met(p_)} for p_ in of("pair")],
                            "person", "id"),
-        "tables": len(tables),
+        "tables": len([only for _, _, only in shown if only != []]),
     }
 
 
@@ -898,8 +964,10 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
             agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
         for mod in fitted["mods"]:
             mod["name"] = MODS.get(mod["id"], mod["id"])
-        met = [sum(count for player, count in table_of(g)[0] if player[0] in ("level", "mod")) for g in mine]
-        out[key] = {"to": to.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": VERIFIED_DAYS, "games": len(mine),
+        # A standing's later choices are the same game (`official_games`).
+        whole = [g for g in mine if not g.get("stage")]
+        met = [sum(count for player, count in table_of(g)[0] if player[0] in ("level", "mod")) for g in whole]
+        out[key] = {"to": to.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": VERIFIED_DAYS, "games": len(whole),
                     "rated": fitted.pop("tables"),
                     "rivals": max(sorted(set(met)), key=met.count), "baseline": BASELINE_LEVEL, **fitted}
     return out
@@ -1017,13 +1085,32 @@ def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
     AI seats at its table (`firaxis`, one or more) at a level rated: the
     person's seat (theirs with `closer`, the agent that played their game
     out), each CIVVIS agent at the table with the AI bonuses it was given
-    (`agents`, `agent_cheat_level`), and the AI's seats, on the game's mod
-    where it had one (`rival_mods`). `winner` is `person`, an agent at the
-    table or `firaxis`. Its category is the one of the four its table is
-    (`research_page.rate_table`, on the map the benchmark plays: 6P
-    Continents, or the 2P Pangaea duel for Domination and Score); a game at
-    any other table, a game nobody won, and one a line cannot place are in
-    no reading. Empty when this clone's ledger holds no people's record."""
+    (`agents`, `agent_cheat_level`), and the AI's seats, each at its own
+    level where the line says (`firaxis_levels`), on the game's mod where it
+    had one (`rival_mods`). `winner` is `person`, an agent at the table or
+    `firaxis` (the seat at `winner_difficulty` where they played at more than
+    one level). Its category is the one of the four its table is
+    (`research_page.rate_table`): the 2P Pangaea duel for Domination and
+    Score, or for a table of three or more, the six-player category its
+    victories put it in, on whatever map and with however many players
+    (operator 2026-12-08: "we should have elo ratings for everything"; every
+    official game of dev's was a hot seat table of four to six on Pangaea,
+    which no category's own games are). A game at a table none of the four
+    is, a game nobody won or led, and one a line cannot place are in no
+    reading. Empty when this clone's ledger holds no people's record.
+
+    A game the person left unfinished (`victory` `standing`, operator:
+    "dev elo should be based on the partial games we have that are fully
+    commanded by the human dev") is read by its standing, its players in
+    order of their score when the person stopped: as the order it is, each
+    place taken by the one who took it from the players not yet placed
+    (the table model's own chance of winning, among those left), down to the
+    person's place. Each of those choices is a table of its own; the first,
+    every player the standing orders with the one who led it, is the game,
+    and the later ones are marked `stage` (counted in no player's games and
+    wins). A player the standing leaves out (no seat had met them) is in none
+    of them, nor is a Firaxis AI above Prince (`head_start`), and a standing
+    with no Firaxis AI in it is no official game."""
     if text is None:
         try:
             shown = subprocess.run(["git", "-C", str(source), "show", PEOPLE_REF], capture_output=True, check=False)
@@ -1050,31 +1137,110 @@ def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
         if not (began and name and ais > 0 and level in LEVELS and row.get("winner")):
             continue
         off = [str(v) for v in row.get("victories_off")] if isinstance(row.get("victories_off"), list) else None
-        if off is None or (row.get("players") != 2 and row.get("map") != research_page.TABLE["map"]):
+        if off is None or (row.get("players") != 2 and row.get("speed") not in (None, "GAMESPEED_ONLINE")):
             continue
-        if row.get("players") != 2 and row.get("speed") not in (None, "GAMESPEED_ONLINE"):
-            continue
-        table = research_page.rate_table({"victories_off": off, "seat": {
-            "players": row.get("players"), "map": row.get("map"), "size": row.get("map_size"), "speed": row.get("speed"),
-            "victories": {switch: kind not in off for switch, kind in VICTORY_TYPES.items()}}})
+        seat = {"players": row.get("players"), "map": row.get("map"), "size": row.get("map_size"),
+                "speed": row.get("speed"), "victories": {switch: kind not in off for switch, kind in VICTORY_TYPES.items()}}
+        if row.get("players") != 2:
+            # A person's table of three or more, on any map: the six-player
+            # category of its victories.
+            seat.update(players=research_page.TABLE["players"], map=research_page.TABLE["map"])
+        table = research_page.rate_table({"victories_off": off, "seat": seat})
         mods = [str(m) for m in row.get("rival_mods")] if isinstance(row.get("rival_mods"), list) else []
         if not table or len(mods) > 1 or any(m not in MODS for m in mods):
             continue
-        ai = ("mod", mods[0], level) if mods else ("level", level)
+        said = row.get("firaxis_levels")
+        levels = [ranks.level(v) for v in said] if isinstance(said, list) and len(said) == ais else [level] * ais
+        if any(each not in LEVELS for each in levels):
+            continue
+
+        def ai_of(each: int) -> tuple:
+            return ("mod", mods[0], each) if mods else ("level", each)
+
+        def firaxis_seat(difficulty) -> tuple | None:
+            if len(set(levels)) == 1:
+                return ai_of(levels[0])
+            wanted = ranks.level(difficulty)
+            return ai_of(wanted) if wanted in levels else None
+
+        rivals = [(ai_of(each), levels.count(each)) for each in sorted(set(levels), reverse=True)]
         closer = str(row.get("closer") or "").strip()
         person = ("pair", name, closer) if closer else ("person", name)
         met = [str(a) for a in row.get("agents") or [] if a]
         given = row.get("agent_cheat_level") if isinstance(row.get("agent_cheat_level"), list) else []
         sat = [("agent", agent, int(given[i]) if i < len(given) and isinstance(given[i], int) else 0)
                for i, agent in enumerate(met)]
+        seats = [(person, 1), *((entrant, 1) for entrant in sat), *rivals]
+        base = {"at": began, "level": level, "table": table, "diplo": None}
+        if row.get("victory") == STANDING:
+            games.extend(standing_tables(row, base, seats, person, firaxis_seat))
+            continue
         won = row["winner"]
-        winner = (person if won == PERSON else ai if won == FIRAXIS
+        winner = (person if won == PERSON else firaxis_seat(row.get("winner_difficulty")) if won == FIRAXIS
                   else next((entrant for entrant in sat if entrant[1] == won), None))
         if winner is None:
             continue
-        games.append({"at": began, "level": level, "table": table, "diplo": None,
-                      "seats": [(person, 1), *((entrant, 1) for entrant in sat), (ai, ais)], "winner": winner})
-    return sorted(games, key=lambda g: g["at"])
+        games.append({**base, "seats": seats, "winner": winner})
+    return sorted(games, key=lambda g: (g["at"], g.get("stage") or 0))
+
+
+def head_start(player: tuple | None) -> bool:
+    """Whether `player` is a Firaxis AI (or a mod's AI) above Prince: one
+    that begins with extra Settlers, Builders and Warriors in its first city
+    and plays on larger yields (`docs/CIV6_HOTSEAT_HANDICAP.md`)."""
+    return bool(player) and ((player[0] == "level" and player[1] > BASELINE_LEVEL)
+                             or (player[0] == "mod" and player[2] > BASELINE_LEVEL))
+
+
+def standing_tables(row: dict, base: dict, seats: list[tuple[tuple, int]], person: tuple, firaxis_seat) -> list[dict]:
+    """A game the person left unfinished as the tables its standing is
+    (`official_games`): from the top of the order down to the person's
+    place, the one who took each place from those not yet placed. Nothing
+    when the standing does not place the person, orders no Firaxis AI, or
+    names a player the table did not seat.
+
+    A Firaxis AI with a head start (`head_start`) is in none of the tables,
+    ahead of the person or behind: a score some fifty turns in is mostly
+    that head start (Deity's two extra Settlers are two extra cities), and
+    in the one game of Dev's played to its end the Deity AI that led on
+    turn 48 lost to the empire Dev had built (operator 2026-12-08: "dev is
+    much better still than all civvis strategies. evening much above deity
+    (cheating)"). The person's place among the players who began even, the
+    agents and a Prince AI, is what an early score can say."""
+    order = []
+    for entry in row.get("standing") if isinstance(row.get("standing"), list) else []:
+        if not isinstance(entry, dict):
+            return []
+        who = entry.get("who")
+        if who == PERSON:
+            order.append(person)
+        elif who == FIRAXIS:
+            order.append(firaxis_seat(entry.get("difficulty")))
+        else:
+            cheat = entry.get("cheat") if isinstance(entry.get("cheat"), int) else 0
+            order.append(("agent", str(who), cheat))
+    if person not in order or not any(p_ and p_[0] in ("level", "mod") for p_ in order):
+        return []
+    seated: dict[tuple, int] = {}
+    for player, count in seats:
+        seated[player] = seated.get(player, 0) + count
+    if any(p_ is None or p_ not in seated or order.count(p_) > seated[p_] for p_ in order):
+        return []
+    order = [p_ for p_ in order if not head_start(p_)]
+    left: dict[tuple, int] = {}
+    for player, _ in seats:
+        if player in order and player not in left:
+            left[player] = order.count(player)
+    out = []
+    for place, player in enumerate(order):
+        if sum(left.values()) < 2:
+            break
+        out.append({**base, "seats": [(p_, n) for p_, n in left.items() if n], "winner": player,
+                    **({"stage": place} if place else {})})
+        if player == person:
+            break
+        left[player] -= 1
+    return out
 
 
 def shown_person(name: str) -> str:

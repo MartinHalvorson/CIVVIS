@@ -3256,7 +3256,10 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
             marks = civ6_ladder.launch_marks(events)
         self.assertEqual(marks, {"spaceport_turn": 201,
                                  "launches_completed": 2,
-                                 "last_launch_turn": 219})
+                                 "last_launch_turn": 219,
+                                 "offworld_turn": None,
+                                 "flight_speed": None,
+                                 "rival_flight_speed": None})
 
     def test_a_spaceport_and_no_launch_is_zero_with_a_turn(self):
         with TemporaryDirectory() as tmp:
@@ -3269,7 +3272,10 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
         # Manhattan is a nuclear milestone in the same list, not a launch.
         self.assertEqual(marks, {"spaceport_turn": 204,
                                  "launches_completed": 0,
-                                 "last_launch_turn": None})
+                                 "last_launch_turn": None,
+                                 "offworld_turn": None,
+                                 "flight_speed": None,
+                                 "rival_flight_speed": None})
 
     def test_the_base_game_mars_parts_count_once_and_only_whole(self):
         with TemporaryDirectory() as tmp:
@@ -3303,6 +3309,51 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
             marks = civ6_ladder.launch_marks(events)
         self.assertEqual(marks["launches_completed"], 4)
         self.assertEqual(marks["last_launch_turn"], 230)
+
+    def test_the_flight_reads_offworld_mission_and_the_fastest_speeds(self):
+        launched = ["PROJECT_LAUNCH_EARTH_SATELLITE",
+                    "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE",
+                    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"]
+
+        def board(turn, ours, rivals, techs=("TECH_SMART_MATERIALS",)):
+            state = self._state(turn, launched, spaceport=True)
+            state["techs"] = list(techs)
+            state["science_victory_points_per_turn"] = ours
+            state["rivals"] = [{"science_victory_points_per_turn": v}
+                               for v in rivals]
+            return state
+
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                # Before the flight: 0 is no speed, -1 an older export.
+                board(180, 0, [0, -1]),
+                board(181, 1, [1, 0]),
+                # Offworld Mission dates from the first board that knows it;
+                # a laser station takes ours to 3, a rival's peaks at 7.
+                board(190, 1, [7, 4], techs=("TECH_SMART_MATERIALS",
+                                             "TECH_OFFWORLD_MISSION")),
+                board(193, 3, [5, 4], techs=("TECH_SMART_MATERIALS",
+                                             "TECH_OFFWORLD_MISSION")),
+                # The last board can fall back; the fastest is kept.
+                board(195, 2, [6, "x"], techs=("TECH_SMART_MATERIALS",
+                                               "TECH_OFFWORLD_MISSION")),
+            ])
+            marks = civ6_ladder.launch_marks(events)
+        self.assertEqual(marks["offworld_turn"], 190)
+        self.assertEqual(marks["flight_speed"], 3)
+        self.assertEqual(marks["rival_flight_speed"], 7)
+
+    def test_a_flight_never_sped_up_reads_one_and_no_offworld_turn(self):
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                {**self._state(202, ["PROJECT_LAUNCH_EXOPLANET_EXPEDITION"],
+                               spaceport=True),
+                 "techs": ["TECH_SMART_MATERIALS"],
+                 "science_victory_points_per_turn": 1, "rivals": []},
+            ])
+            marks = civ6_ladder.launch_marks(events)
+        self.assertEqual((marks["offworld_turn"], marks["flight_speed"],
+                          marks["rival_flight_speed"]), (None, 1, None))
 
     def test_an_older_district_export_without_complete_is_taken_at_its_word(self):
         with TemporaryDirectory() as tmp:
@@ -3376,6 +3427,132 @@ class TheRowCarriesTheSpaceRace(unittest.TestCase):
         self.assertIn('partial["launch_marks"] = launches', play)
 
 
+class TheRowCarriesTheSpacePeople(unittest.TestCase):
+    """`space_person_marks` reads, to the run's last board, which of the
+    space race's Great People the game offered, our points for the class
+    when each came on offer, and whether we took them: our points fell at
+    least half the cost below what the turn's income would have left them,
+    or our Faith or Gold fell by most of the patronage quote. A Pass costs a
+    fifth and keeps the rest, so it is not a recruitment."""
+
+    ENGINEER = "GREAT_PERSON_CLASS_ENGINEER"
+    SCIENTIST = "GREAT_PERSON_CLASS_SCIENTIST"
+    VON_BRAUN = "GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN"
+    KOROLEV = "GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV"
+    KWOLEK = "GREAT_PERSON_INDIVIDUAL_STEPHANIE_KWOLEK"
+    TANGE = "GREAT_PERSON_INDIVIDUAL_KENZO_TANGE"
+
+    @staticmethod
+    def _events(path: Path, records: list[dict]) -> Path:
+        path.write_text("".join(json.dumps(r) + "\n" for r in records),
+                        encoding="utf-8")
+        return path
+
+    @classmethod
+    def _state(cls, turn: int, engineer: str | None, points: dict, *,
+               scientist: str | None = None, rate: float = 10, cost: int = 600,
+               faith: float = 0, faith_rate: float = 0, quote: dict | None = None,
+               frame: int = 0):
+        offers = {}
+        if engineer:
+            offers[cls.ENGINEER] = {"individual": engineer, **(quote or {})}
+        if scientist:
+            offers[cls.SCIENTIST] = {"individual": scientist}
+        return {"kind": "state", "turn": turn, "frame": frame,
+                "great_person_offers": offers,
+                "great_person_points": points,
+                "great_person_points_per_turn": {cls.ENGINEER: rate, cls.SCIENTIST: rate},
+                "great_person_costs": {cls.ENGINEER: cost, cls.SCIENTIST: cost},
+                "faith": faith, "faith_per_turn": faith_rate, "gold": 0, "gold_per_turn": 0}
+
+    def test_recruited_taken_by_a_rival_and_passed(self):
+        e, s = self.ENGINEER, self.SCIENTIST
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                # Tange holds the Engineer offer while our bank fills.
+                self._state(190, self.TANGE, {e: 560, s: 100}, scientist=self.TANGE),
+                # von Braun comes on offer with 590 of 600 banked (98%), and
+                # Kwolek with 110 (18%).
+                self._state(191, self.VON_BRAUN, {e: 590, s: 110}, scientist=self.KWOLEK),
+                # A mid-turn frame repeats the board; only the opening counts.
+                self._state(191, self.VON_BRAUN, {e: 0, s: 0}, scientist=self.KWOLEK, frame=1),
+                # We take von Braun: 590 + 10 would have been 600, we hold 0.
+                # A rival takes Kwolek: our points rose by the turn's income.
+                self._state(192, self.KOROLEV, {e: 0, s: 120}, scientist=self.TANGE),
+                # Korolev came on offer with nothing banked; our points kept
+                # their income while a rival took him.
+                self._state(193, self.KOROLEV, {e: 10, s: 130}),
+                self._state(194, self.TANGE, {e: 20, s: 140}),
+            ])
+            marks = civ6_ladder.space_person_marks(events)
+        people = marks["people"]
+        self.assertEqual(people[self.VON_BRAUN], {"class": e, "offered": 191, "share": 98,
+                                                  "gone": 192, "ours": True})
+        self.assertEqual(people[self.KWOLEK], {"class": s, "offered": 191, "share": 18,
+                                               "gone": 192, "ours": False})
+        self.assertEqual(people[self.KOROLEV]["share"], 0)
+        self.assertEqual(people[self.KOROLEV]["gone"], 194)
+        self.assertFalse(people[self.KOROLEV]["ours"])
+        # Tange is no space person; the median of 98, 18 and 0 is 18.
+        self.assertEqual((marks["offered"], marks["ours"], marks["share"]), (3, 1, 18))
+
+    def test_a_pass_is_not_a_recruitment(self):
+        e = self.ENGINEER
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                # von Braun comes on offer with 610 of 600 banked; we Pass:
+                # 610 + 10 - 120 (a fifth of the cost) = 500, and a rival
+                # takes the discounted person.
+                self._state(200, self.VON_BRAUN, {e: 610}),
+                self._state(201, self.TANGE, {e: 500}),
+            ])
+            marks = civ6_ladder.space_person_marks(events)
+        self.assertEqual(marks["people"][self.VON_BRAUN],
+                         {"class": e, "offered": 200, "share": 102, "gone": 201, "ours": False})
+
+    def test_a_class_the_table_leaves_out_holds_no_points(self):
+        e, s = self.ENGINEER, self.SCIENTIST
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                # The export leaves out a class at 0: Korolev is offered
+                # with nothing banked, not with an unread bank.
+                self._state(163, self.KOROLEV, {s: 584}),
+                self._state(170, self.KOROLEV, {e: 70, s: 600}),
+            ])
+            marks = civ6_ladder.space_person_marks(events)
+        self.assertEqual(marks["people"][self.KOROLEV],
+                         {"class": e, "offered": 163, "share": 0, "gone": None, "ours": False})
+        # Still on offer at the end: offered, not taken.
+        self.assertEqual((marks["offered"], marks["ours"], marks["share"]), (1, 0, 0))
+
+    def test_patronage_reads_off_the_faith_it_spent(self):
+        e = self.ENGINEER
+        quote = {"can_patron_faith": True, "patron_faith": 860, "patron_gold": 1265}
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                self._state(180, self.VON_BRAUN, {e: 300}, faith=1042, faith_rate=16, quote=quote),
+                # Our points kept their income; 1042 + 16 - 900 = 158 Faith
+                # spent is past four fifths of the 860 quote.
+                self._state(181, self.TANGE, {e: 310}, faith=158, faith_rate=16),
+            ])
+            marks = civ6_ladder.space_person_marks(events)
+        self.assertTrue(marks["people"][self.VON_BRAUN]["ours"])
+        self.assertEqual(marks["people"][self.VON_BRAUN]["share"], 50)
+
+    def test_no_space_person_offered_and_an_export_without_the_offers(self):
+        e = self.ENGINEER
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [
+                self._state(120, self.TANGE, {e: 100}),
+            ])
+            self.assertEqual(civ6_ladder.space_person_marks(events),
+                             {"offered": 0, "ours": 0, "share": None, "people": {}})
+            older = self._events(Path(tmp) / "older.jsonl", [
+                {"kind": "state", "turn": 120, "great_person_points": {e: 100}},
+            ])
+            self.assertIsNone(civ6_ladder.space_person_marks(older))
+
+
 class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
     """At a 1% win rate wins cannot tell a good change from a bad one, so every
     row carries the economy, the religious race and what we have conquered.
@@ -3395,6 +3572,8 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             "trade_routes": [{"trader": 1}],
             "public_stats": {"population": 30, "production": 61.04},
             "faith_per_turn": 12.04,
+            "military": 87,
+            "dvp": 6, "favor_per_turn": 7.04,
             "cities_following_religion": 4,
             "cities": [{"name": "Rome", "original_owner": 0}],
             "rivals": [],
@@ -3408,10 +3587,10 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
 
     def test_each_mark_reads_its_first_frame_and_the_best_of_each_rival_field(self):
         rivals = [
-            {"science": 90.04, "public_stats": {
+            {"science": 90.04, "military": 227, "dvp": 9, "public_stats": {
                 "city_count": 5, "population": 20, "production": 300.0}},
             # Most cities, least science: the bests come from different rivals.
-            {"science": 12.0, "public_stats": {
+            {"science": 12.0, "military": 666, "dvp": 4, "public_stats": {
                 "city_count": 9, "population": 50, "production": 80.0},
              # What we have SEEN of it, which must not be read as its size.
              "cities": [{"name": "Only one we saw"}]},
@@ -3427,6 +3606,8 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             "housing_capped": None, "amenity_short": None, "granaries": None, "aqueducts": 0,
             "rival_cities": 9, "rival_population": 50,
             "rival_science": 90.0, "rival_production": 300.0,
+            "military": 87, "rival_military": 666,
+            "dvp": 6, "rival_dvp": 9, "favor": 7.0,
         })
 
     def test_the_growth_counts_read_our_cities_the_way_the_host_slows_them(self):
@@ -3478,13 +3659,15 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
 
     def test_an_unreadable_figure_is_unknown_and_never_negative(self):
         mark = self._read(civ6_ladder.economy_marks, [self._board(
-            50, science=-1, trade_capacity=-1, faith_per_turn=-1,
+            50, science=-1, trade_capacity=-1, faith_per_turn=-1, military=-1,
+            dvp=-1, favor_per_turn=-1,
             public_stats={"population": -1, "production": -1},
             trade_routes=None,
-            rivals=[{"science": -1, "public_stats": {"city_count": -1}}])])["50"]
+            rivals=[{"science": -1, "military": -1, "dvp": -1, "public_stats": {"city_count": -1}}])])["50"]
         for field in ("population", "science", "production", "faith", "trade_routes",
                       "trade_capacity", "rival_cities", "rival_science",
-                      "rival_population", "rival_production"):
+                      "rival_population", "rival_production", "military", "rival_military",
+                      "dvp", "rival_dvp", "favor"):
             self.assertIsNone(mark[field], field)
 
     def test_silence_without_the_export(self):

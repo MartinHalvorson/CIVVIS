@@ -2564,10 +2564,14 @@ function playerHudSeatWidth(column, style) {
                   parseFloat(style.getPropertyValue(column.min)) || 0);
 }
 
-// True when the set of seated columns changed, which needs a repaint.
+// True when the set of seated columns changed, which needs a repaint. Before the
+// first table, its width is the panel's second track: the table was built with
+// every column and built again without those it could not seat (2026-12-08).
 function syncPlayerHudShedColumns() {
   const hud = document.getElementById("playerhud");
-  const tableWidth = hud?.querySelector(":scope > .player-standings")?.clientWidth;
+  const table = hud?.querySelector(":scope > .player-standings");
+  const tracks = !table && hud ? getComputedStyle(hud).gridTemplateColumns.split(" ") : [];
+  const tableWidth = table ? table.clientWidth : tracks.length === 2 ? Math.round(parseFloat(tracks[1])) : 0;
   if (!tableWidth) return false;
   const style = getComputedStyle(hud);
   const wanted = wantedPlayerHudColumns();
@@ -3684,16 +3688,19 @@ let responsiveTypeFrame = 0;
 //
 // That shortcut is taken only on the path that follows a change of content.
 // A root whose own size or tracks changed is fitted from nothing, exactly as
-// before, and so is every root once its content has been still for a second
-// and at least every four seconds while it has not — so what a resting page
-// shows is always the full pass's answer, never a remembered one.
+// before, and so is every root once its content has been still for four
+// seconds and at least every four seconds while it has not — so what a resting
+// page shows is always the full pass's answer, never a remembered one. The wait
+// is no shorter than the period so that a world turning every few seconds is
+// fitted from nothing in a turn's own task, not in a frame between two turns:
+// a full pass is a pause in the globe's turn (60 ms to a second, 4 GB laptop).
 const responsiveTypeFits = new WeakMap();
 const responsiveTypeWholeRoots = new Set();
 const responsiveTypeWholeAt = new WeakMap();
 const responsiveTypeSettling = new Set();
 let responsiveTypeSettleTimer = 0;
 const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000;
-const RESPONSIVE_TYPE_SETTLE_MS = 1000;
+const RESPONSIVE_TYPE_SETTLE_MS = RESPONSIVE_TYPE_WHOLE_EVERY_MS;
 
 function responsiveTypeBand(root, width) {
   if (root.id === "playerhud") return width < 760 ? "compact" : width >= 1250 ? "roomy" : "standard";
@@ -3976,6 +3983,7 @@ for (const root of document.querySelectorAll(RESPONSIVE_TYPE_ROOT_SELECTOR))
 const responsiveTypeMutationObserver = new MutationObserver(records => {
   const changedRoots = new Set();
   for (const record of records) {
+    if (liveClockTickKeepsShape(record)) continue; // app_clock.js
     const owner = record.target.nodeType === Node.ELEMENT_NODE
       ? record.target.closest?.(RESPONSIVE_TYPE_ROOT_SELECTOR)
       : record.target.parentElement?.closest(RESPONSIVE_TYPE_ROOT_SELECTOR);
@@ -5232,6 +5240,9 @@ function advanceSkyWorldSpin(dt) {
   const radius = planetEarthRadius();
   const [centerX, centerY] = planetEarthCenter(radius);
   for (const body of visibleSkyBodies()) {
+    // A star or the Sun has no ground (`skyGroundFade` is 0 without a
+    // frequency), so it is not placed on every frame only to be passed over.
+    if (!skyFrequency(body)) continue;
     const place = skyPlacement(body, radius, centerX, centerY);
     if (skyOnCanvas(place) && skyGroundFade(place) > 0)
       skyView(body.id).longitude -= 2 * Math.PI * dt / worldSpinPeriodMs;
@@ -6438,7 +6449,9 @@ function setMachineLoadRow(kind) {
   row.classList.toggle("is-near-cap", nearCap);
   row.classList.toggle("is-over-cap", overCap);
   fill.style.width = `${percent ?? 0}%`;
-  value.textContent = machineMetricText(kind, percent);
+  // Written only when they change: the type fitter answers any change of words in the deck.
+  const text = machineMetricText(kind, percent);
+  if (value.textContent !== text) value.textContent = text;
   if (percent === null) {
     meter.removeAttribute("aria-valuenow");
     meter.removeAttribute("aria-valuetext");
@@ -6485,21 +6498,14 @@ function updateMachineMetricsDisplay() {
   const memoryNear = memory !== null && !memoryOver && memory >= displayResourceCaps.memory * .85;
   panel.classList.toggle("is-unavailable", machineMetrics.status === "unavailable");
   updateDisplayLoadGuidance(cpuOver || cpuNear, memoryOver || memoryNear);
-  if (machineMetrics.status === "sampling") {
-    advice.textContent = "Sampling the machine serving this viewer…";
-  } else if (machineMetrics.status === "unavailable") {
-    advice.textContent = "Machine telemetry is unavailable here. Use the display choices below manually.";
-  } else if (cpuOver && memoryOver) {
-    advice.textContent = "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below.";
-  } else if (cpuOver) {
-    advice.textContent = "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below.";
-  } else if (memoryOver) {
-    advice.textContent = "Memory is over its warning threshold. Prefer the Balanced or Fast preset and hide unneeded overlays below.";
-  } else if (cpuNear || memoryNear) {
-    advice.textContent = "Near a selected warning threshold. Lower render resolution or optional map detail below before load rises further.";
-  } else {
-    advice.textContent = "Within the selected warning thresholds. High quality — this display's native resolution — and optional map detail are available.";
-  }
+  const words = machineMetrics.status === "sampling" ? "Sampling the machine serving this viewer…"
+    : machineMetrics.status === "unavailable" ? "Machine telemetry is unavailable here. Use the display choices below manually."
+    : cpuOver && memoryOver ? "CPU and memory are over their warning thresholds. Prefer the Fast preset, then reduce tile layers, animations, or unneeded overlays below."
+    : cpuOver ? "CPU is over its warning threshold. Prefer the Fast preset, then reduce yields, resource markers, or rocket and satellite animations below."
+    : memoryOver ? "Memory is over its warning threshold. Prefer the Balanced or Fast preset and hide unneeded overlays below."
+    : cpuNear || memoryNear ? "Near a selected warning threshold. Lower render resolution or optional map detail below before load rises further."
+    : "Within the selected warning thresholds. High quality — this display's native resolution — and optional map detail are available.";
+  if (advice.textContent !== words) advice.textContent = words;
 }
 function setDisplayResourceCap(kind, value) {
   if (kind !== "cpu" && kind !== "memory") return;
@@ -9252,8 +9258,13 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
   drawSoloHud();
+  // The deck and the standings are laid first: the standings fit the map area
+  // to the rows they hold, and a refit after the map was painted wiped the
+  // canvas and painted the globe and the chart again, on every first visit
+  // and every turn that moved it (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
+  drawSide(newWorld); drawPlayerHud();
   renderOwesMapPaint = false;
-  draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
+  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   // That was a complete paint, so the animation loop's clocks start from it:
   // otherwise animTick paints the same world (and the chart) again at once, and
@@ -10683,169 +10694,9 @@ function drawStrategicGeothermalFissureIcon(x, y) {
   cx.stroke();
 }
 
-// Sea ice is ground, not an icon. Each tile carries one sheet that runs right
-// up to the shared edge wherever the tile across it is ice too, so a field of
-// ice is one field, and draws back into a ragged front, with the odd floe
-// adrift in the gap, wherever open water or a coast begins.
-//
-// `corners` go round the cell. `linked[side]` says the tile across the side
-// from corners[side] to corners[side + 1] is ice (or is not on the chart, so
-// the cap runs off the edge of the world instead of stopping short of it).
-// `share[side]` is a number in [0, 1) that every cell meeting at corners[side]
-// works out alike: two sheets leave their shared edge at the same point.
-function iceSheetGeometry(corners, centre, linked, share, q, r, detail) {
-  const n = corners.length;
-  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const rnd = (side, salt) =>
-    hash2(q * 53 + side * 7 + salt * 131, r * 59 + side * 13 + salt * 17);
-  // Where the outline passes each corner.
-  const turn = [];
-  for (let side = 0; side < n; side++) {
-    const before = (side + n - 1) % n;
-    if (linked[before] && linked[side]) turn.push(corners[side]);
-    else if (!linked[before] && !linked[side])
-      turn.push(mix(corners[side], centre, .13 + .11 * rnd(side, 1)));
-    else
-      turn.push(mix(corners[side], corners[linked[before] ? before : (side + 1) % n],
-                    .10 + .22 * share[side]));
-  }
-  const sheet = [], fronts = [], floes = [], cracks = [];
-  for (let side = 0; side < n; side++) {
-    const next = (side + 1) % n;
-    sheet.push(turn[side]);
-    if (linked[side]) continue;
-    const a = corners[side], b = corners[next];
-    let depth = .07, ragged = .11;
-    if (detail && rnd(side, 2) < .42) {
-      // A piece that has come away from this front. It keeps inside its own
-      // tile: the one across the edge may be land.
-      const mid = mix(a, b, .5);
-      const ex = b[0] - a[0], ey = b[1] - a[1];
-      const ix = centre[0] - mid[0], iy = centre[1] - mid[1];
-      const inset = .17 + .03 * rnd(side, 8);
-      const along = .13 + .05 * rnd(side, 9), across = .09 + .03 * rnd(side, 10);
-      const base = mix(a, b, .42 + .16 * rnd(side, 7));
-      const fx = base[0] + ix * inset, fy = base[1] + iy * inset;
-      const spin = rnd(side, 11) * 6.283;
-      const floe = [];
-      for (let i = 0; i < 5; i++) {
-        const angle = spin + i * 1.2566 + (rnd(side, 12 + i) - .5) * .5;
-        const reach = .78 + .3 * rnd(side, 17 + i);
-        const u = along * Math.cos(angle) * reach, v = across * Math.sin(angle) * reach;
-        floe.push([fx + ex * u + ix * v, fy + ey * u + iy * v]);
-      }
-      floes.push(floe);
-      depth = inset + across + .06; ragged = .05;
-    }
-    const front = [turn[side]];
-    for (const [t, salt] of [[.36, 3], [.68, 4]]) {
-      const point = mix(mix(a, b, t + (rnd(side, salt) - .5) * .14), centre,
-                        depth + ragged * rnd(side, salt + 2));
-      sheet.push(point); front.push(point);
-    }
-    front.push(turn[next]);
-    fronts.push(front);
-  }
-  if (detail) {
-    // On some tiles a pressure crack: across the middle with one slight
-    // kink, well inside the sheet whatever its front does.
-    if (rnd(0, 30) < .55) {
-      const from = Math.floor(rnd(0, 31) * n);
-      cracks.push([
-        mix(centre, corners[from], .2 + .25 * rnd(0, 32)),
-        mix(centre, corners[(from + 1 + Math.floor(rnd(0, 33) * 2)) % n], .03 + .1 * rnd(0, 34)),
-        mix(centre, corners[(from + Math.ceil(n / 2)) % n], .2 + .25 * rnd(0, 35)),
-      ]);
-    }
-  }
-  return {sheet, fronts, floes, cracks};
-}
-
-// Paints sheets of `{shape, unit, alpha}`: `unit` is the cell's inradius, which
-// every line weight follows, and `alpha` its presence under fog. Sheets of one
-// size and presence go down as one path, and every shelf goes down before any
-// sheet, so no tile's ice is washed by its neighbour's water line.
-function paintIceSheets(sheets) {
-  if (!sheets.length) return;
-  const groups = new Map();
-  for (const sheet of sheets) {
-    const groupKey = `${sheet.unit}:${sheet.alpha}`;
-    let group = groups.get(groupKey);
-    if (!group) groups.set(groupKey, group = {unit:sheet.unit, alpha:sheet.alpha, shapes:[]});
-    group.shapes.push(sheet.shape);
-  }
-  const trace = (points, close) => {
-    cx.moveTo(points[0][0], points[0][1]);
-    for (let i = 1; i < points.length; i++) cx.lineTo(points[i][0], points[i][1]);
-    if (close) cx.closePath();
-  };
-  cx.save();
-  cx.lineJoin = "round"; cx.lineCap = "round";
-  const presence = cx.globalAlpha;
-  // The shelf under the water line, round every front and floe.
-  cx.strokeStyle = "#a9d7e6";
-  for (const {unit, alpha, shapes} of groups.values()) {
-    if (unit < 6) continue;
-    cx.globalAlpha = presence * alpha * .42;
-    cx.lineWidth = unit * .2;
-    cx.beginPath();
-    for (const shape of shapes) {
-      for (const front of shape.fronts) trace(front, false);
-      for (const floe of shape.floes) trace(floe, true);
-    }
-    cx.stroke();
-  }
-  for (const {unit, alpha, shapes} of groups.values()) {
-    cx.globalAlpha = presence * alpha;
-    cx.beginPath();
-    for (const shape of shapes) trace(shape.sheet, true);
-    cx.fillStyle = "#e2f0f4"; cx.fill();
-    // Half a pixel over each shared edge: two sheets close without a hairline
-    // of sea between them.
-    cx.strokeStyle = "#e2f0f4"; cx.lineWidth = .9; cx.stroke();
-    if (unit < 6) continue;
-    cx.beginPath();
-    for (const shape of shapes) for (const crack of shape.cracks) trace(crack, false);
-    cx.strokeStyle = "#cbe1e9"; cx.lineWidth = Math.max(.6, unit * .03); cx.stroke();
-    cx.beginPath();
-    for (const shape of shapes) for (const front of shape.fronts) trace(front, false);
-    cx.strokeStyle = "#7db3c5"; cx.lineWidth = Math.max(.8, unit * .05); cx.stroke();
-    cx.beginPath();
-    for (const shape of shapes) for (const floe of shape.floes) trace(floe, true);
-    cx.fillStyle = "#edf6f9"; cx.fill();
-    cx.lineWidth = Math.max(.7, unit * .04); cx.stroke();
-  }
-  cx.restore();
-}
-
-function drawFlatIceSheets(tiles) {
-  const sheets = [];
-  const unit = S * SQ3 / 2;
-  const detail = cam.scale * S >= 9;
-  for (const t of tiles) {
-    if (t.feature !== "ice") continue;
-    const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-    const y = y0 - elev(t);
-    const corners = [], linked = [], around = [], share = [];
-    for (let side = 0; side < 6; side++) {
-      corners.push(corner(x, y, S, side));
-      // Side `side` runs from corner `side` to the next; DIRS goes round the
-      // other way (EDGE_CORNERS).
-      const d = DIRS[(6 - side) % 6];
-      const at = canonPos([t.pos[0] + d[0], t.pos[1] + d[1]]);
-      const neighbor = TMAP.get(key(at));
-      around.push(at);
-      linked.push(!neighbor || neighbor.feature === "ice");
-    }
-    for (let side = 0; side < 6; side++) {
-      const a = around[(side + 5) % 6], b = around[side];
-      share.push(hash2(t.pos[0] + a[0] + b[0], t.pos[1] + a[1] + b[1]));
-    }
-    sheets.push({shape:iceSheetGeometry(corners, [x, y], linked, share,
-                                        t.pos[0], t.pos[1], detail), unit, alpha:1});
-  }
-  paintIceSheets(sheets);
-}
+// Sea ice: the sheet's geometry, its painter and the flat board's pass are in
+// app_palette.js, loaded ahead of this script (`iceSheetGeometry`,
+// `paintIceSheets`, `drawFlatIceSheets`). The globe's pass, below, calls them.
 
 function drawStrategicTerrainMark(t, x, y, hillSeated = false) {
   if (t.feature === "volcano") { drawStrategicMountainIcon(x, y, true); return; }
@@ -15373,6 +15224,24 @@ function planetGpuWhenDone(gl, then) {
   setTimeout(poll, 20);
 }
 
+// `then` once the graphics process has caught up with the page: a fresh fence
+// signals within `PLANET_GPU_CAUGHT_UP_MS`, or `PLANET_GPU_CAUGHT_UP_WAIT_MS`
+// have passed. A readback waits for every command the page sent before it;
+// read as soon as the first frame's fence signalled, the globe's check held
+// the page 2.5 s at boot on a 4 GB laptop, where fences then took 0.3-2.3 s
+// (2026-12-08). Read at the wait's end, 0.2 s.
+const PLANET_GPU_CAUGHT_UP_MS = 100, PLANET_GPU_CAUGHT_UP_WAIT_MS = 10000;
+function planetGpuWhenCaughtUp(gl, then, deadline = performance.now() + PLANET_GPU_CAUGHT_UP_WAIT_MS) {
+  planetGpuWhenDone(gl, () => {
+    const asked = performance.now();
+    planetGpuWhenDone(gl, () => {
+      const now = performance.now();
+      if (now - asked <= PLANET_GPU_CAUGHT_UP_MS || now >= deadline) then();
+      else planetGpuWhenCaughtUp(gl, then, deadline);
+    });
+  });
+}
+
 // A path that finds, after the fact, that the graphics processor failed it:
 // the Canvas painter draws the world again at once rather than at the next turn.
 function planetGpuRedraw() {
@@ -16078,6 +15947,8 @@ function planetGpuMapTexture(gl, target) {
   return texture;
 }
 
+const PLANET_GPU_MAP_GROUND_ATTRIBUTES = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3",
+  "iC4", "iC5", "iGround", "iMark"]; // also linked early, "The globe's programs" in app_setup.js
 // Programs, buffers and textures, made once per context. `null` means this
 // browser cannot run the path, and it is not asked again.
 function planetGpuMapResources(gpu) {
@@ -16093,10 +15964,8 @@ function planetGpuMapResources(gpu) {
     PLANET_GPU_MAP_STATS.declined = "too few attributes or texture units";
     return null;
   }
-  const groundAttributes = ["aTemplate", "iCenter", "iC0", "iC1", "iC2", "iC3", "iC4", "iC5",
-                            "iGround", "iMark"];
   const groundLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS,
-    groundAttributes);
+    PLANET_GPU_MAP_GROUND_ATTRIBUTES);
   const oceanLinked = planetGpuMapLink(gl, PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS,
     ["aCorner"]);
   const ground = planetGpuMapProgram(gl, groundLinked,
@@ -16962,10 +16831,10 @@ function drawPlanetGpuMap(camera, scale, radius, centerX, centerY, visible, spec
 // so a frame with it on the canvas is read back (`drawPlanetGpuMap` says
 // which): all black there retires this path for the session and the Canvas
 // painter draws the world again. The pixels are copied into a buffer of the
-// graphics processor's and read from it once that is done
-// (`planetGpuWhenDone`): read straight into an array, the first frame waited
+// graphics processor's and read from it once it has caught up
+// (`planetGpuWhenCaughtUp`): read straight into an array, the first frame waited
 // for everything before it (366 ms on a 4 GB laptop). A driver that draws
-// nothing shows that frame and the next few blank.
+// nothing shows that frame and the next few blank, up to the wait on a slow one.
 function planetGpuMapProbe(gpu, centerPx) {
   const {gl} = gpu;
   const side = 16;
@@ -16979,7 +16848,7 @@ function planetGpuMapProbe(gpu, centerPx) {
   gl.bufferData(gl.PIXEL_PACK_BUFFER, side * side * 4, gl.STREAM_READ);
   gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, 0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-  planetGpuWhenDone(gl, () => {
+  planetGpuWhenCaughtUp(gl, () => {
     if (gl.isContextLost()) return;
     const pixels = new Uint8Array(side * side * 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
@@ -18244,11 +18113,13 @@ function skyBody(id) {
 function skyEpochSeed() {
   return (state?.seed ?? 0) | 0;
 }
-let SKY_POS_CACHE = null, SKY_POS_KEY = null;
+// Asked once for every body placed, twice a frame while the world turns, so
+// the arrangement is checked against its seed and target without building a
+// key string each time.
+let SKY_POS_CACHE = null, SKY_POS_SEED = null, SKY_POS_TARGET = null;
 function skyPositions() {
-  const key = `${skyEpochSeed()}:${skyTargetId()}`;
-  if (SKY_POS_CACHE && SKY_POS_KEY === key) return SKY_POS_CACHE;
-  const seed = skyEpochSeed();
+  const seed = skyEpochSeed(), target = skyTargetId();
+  if (SKY_POS_CACHE && SKY_POS_SEED === seed && SKY_POS_TARGET === target) return SKY_POS_CACHE;
   const helio = new Map();
   // Parents before children: the Moon's place is the Earth's place plus its own
   // orbit, and Jupiter's moons the same one level down.
@@ -18275,7 +18146,7 @@ function skyPositions() {
   for (const body of [...SKY_STARS, skyExoBody()])
     out.set(body.id, [body.galactic.x * LIGHT_YEAR - earth[0],
                       body.galactic.y * LIGHT_YEAR - earth[1]]);
-  SKY_POS_CACHE = out; SKY_POS_KEY = key;
+  SKY_POS_CACHE = out; SKY_POS_SEED = seed; SKY_POS_TARGET = target;
   return out;
 }
 // Where a body sits, in Earth radii from the Earth's centre. The camera is the
@@ -27291,24 +27162,6 @@ function planetMiniContains(point, projection, slack = 0) {
                  point[1] - projection.centerY) <= projection.half + slack
     : azimuthalMiniInsideSquare(point, projection, slack);
 }
-function planetMiniCellScreenPoints(entry, projection) {
-  if (projection.kind !== "globe") {
-    const points = [];
-    for (const vertex of entry.vertices) {
-      const point = azimuthalMiniScreenPoint(vertex, projection);
-      if (!point) return [];
-      points.push(point);
-    }
-    return points;
-  }
-  const reachesFront = entry.vertices.some(vertex =>
-    dot3(vertex, projection.basis.out) >= 0);
-  if (!reachesFront && dot3(entry.cell.center, projection.basis.out) < 0) return [];
-  const points = entry.vertices.map(vertex =>
-    orthographicMiniScreenPoint(vertex, projection, true)).filter(Boolean);
-  return points.length >= 3 ? points : [];
-}
-
 let PLANET_MINI_INDEX = null;
 function planetMiniCellIndex() {
   if (PLANET_MINI_INDEX?.planet === PLANET) return PLANET_MINI_INDEX;
@@ -27502,9 +27355,16 @@ function drawPlanetMini() {
   const visible = tileSight().turnVisible;
   const spectator = !Number.isInteger(state.view_player);
   const index = planetMiniCellIndex();
-  for (const entry of index.entries) {
-    entry.tile = TMAP.get(entry.key);
-    entry.color = planetMiniCellColor(entry.tile, visible, spectator);
+  // A cell's colour is its tile's and the seat's, not the camera's, so the
+  // redraws that follow a turning world reuse the ones this state was given.
+  const coloured = index.coloured;
+  if (!coloured || coloured.state !== state || coloured.tiles !== TMAP ||
+      coloured.visible !== visible || coloured.spectator !== spectator) {
+    for (const entry of index.entries) {
+      entry.tile = TMAP.get(entry.key);
+      entry.color = planetMiniCellColor(entry.tile, visible, spectator);
+    }
+    index.coloured = {state, tiles:TMAP, visible, spectator};
   }
 
   // The chart is painted forward: every cell polygon is projected and filled,
@@ -27530,18 +27390,19 @@ function drawPlanetMini() {
   const paintReach = Math.min(Math.PI - .01,
                               Math.SQRT2 * AZIMUTHAL_MINI_SQUARE_HALF + .15);
   const towardFloor = Math.cos(paintReach);
+  // Each corner projected once (`planetMiniCornerScreen`, app_setup.js).
+  const screen = planetMiniCornerScreen(projection);
   const batches = new Map();
   for (const entry of index.entries) {
     if (projection.kind !== "globe" &&
         dot3(entry.cell.center, projection.basis.out) < towardFloor) continue;
-    const points = planetMiniCellScreenPoints(entry, projection);
-    if (!points.length) continue;
+    if (!planetMiniCellShows(entry, projection, screen)) continue;
     const color = entry.color;
     const packed = ((color[0] + .5) | 0) << 16 |
                    ((color[1] + .5) | 0) << 8 | ((color[2] + .5) | 0);
     let batch = batches.get(packed);
     if (!batch) { batch = []; batches.set(packed, batch); }
-    batch.push(points);
+    batch.push(entry);
   }
   // The crop cuts ground off mid-projection, so the ground fill and
   // everything over it — perimeters, the footprint, cities — is clipped to
@@ -27549,21 +27410,16 @@ function drawPlanetMini() {
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
   mx2.lineJoin = "round";
-  for (const [packed, polygons] of batches) {
+  for (const [packed, cells] of batches) {
     const style = `rgb(${packed >> 16 & 255},${packed >> 8 & 255},${packed & 255})`;
     mx2.fillStyle = style; mx2.strokeStyle = style; mx2.lineWidth = 1;
     // Filled in chunks because a canvas fill is superlinear in the subpaths
     // of one path: the same polygons cost ~5ms as one path per colour and
     // ~0.5ms at 48 subpaths per fill (and 22ms as one path for everything).
-    for (let start = 0; start < polygons.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
-      const end = Math.min(polygons.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
+    for (let start = 0; start < cells.length; start += AZIMUTHAL_MINI_FILL_CHUNK) {
+      const end = Math.min(cells.length, start + AZIMUTHAL_MINI_FILL_CHUNK);
       mx2.beginPath();
-      for (let poly = start; poly < end; poly++) {
-        const points = polygons[poly];
-        mx2.moveTo(points[0][0], points[0][1]);
-        for (let i = 1; i < points.length; i++) mx2.lineTo(points[i][0], points[i][1]);
-        mx2.closePath();
-      }
+      for (let cell = start; cell < end; cell++) planetMiniCellPath(cells[cell], screen);
       // The stroke closes the hairline seams an antialiased fill leaves
       // between neighbouring polygons.
       mx2.fill(); mx2.stroke();
@@ -28246,27 +28102,57 @@ function fitVictoryTracker(victoryHud, tracks, fixedRows = null) {
   const rail = victoryHud.querySelector(".hud-rail");
   const total = tracks[0].querySelectorAll(".victory-entry").length;
   if (!total) return {rows:0, type:null};
-  if (!rail?.clientHeight)
+  const room = rail ? victoryRailBox(rail) : null;
+  if (!room?.height)
     return {rows:victoryTrackerRows ?? Math.min(DEFAULT_VICTORY_LEADERS, total), type:null};
   const focusRank = fixedRows !== null ? -1 : Math.max(-1, ...tracks.map(track =>
     [...track.querySelectorAll(".victory-entry")]
       .findIndex(entry => entry.dataset.victoryFocus === "true")));
   const layout = chooseVictoryLayout({
-    width:rail.clientWidth, height:rail.clientHeight, count:tracks.length, total, focusRank, fixedRows,
+    width:room.width, height:room.height, count:tracks.length, total, focusRank, fixedRows,
   });
   const shape = layout.columns === 1 ? "rail" : layout.columns === tracks.length ? "wide" : "grid";
   if (victoryHud.dataset.typeShape !== shape) victoryHud.dataset.typeShape = shape;
   if (victoryHud.style.getPropertyValue("--vt-columns") !== `${layout.columns}`)
     victoryHud.style.setProperty("--vt-columns", `${layout.columns}`);
   victoryTrackerRows = layout.rows;
-  return {rows:layout.rows, type:layout.type, focusRank};
+  return {rows:layout.rows, type:layout.type, focusRank, width:room.width, columns:layout.columns};
 }
 let victoryTrackerRows = null;
+
+// The rail's box as the last layout left it. Every turn patches the standings
+// and then fits the tracker, and asking the rail its size there laid the page
+// out before the fit had hidden the rows it would not show (2026-12-08,
+// docs/VIEWER_SMOOTHNESS.md). It is the panel's `1fr` row, so its
+// box moves only when the panel, the stats below it or the heading above it
+// does, and a ResizeObserver hears that before the frame is painted and fits
+// the tracker again. It watches the border box: rows the fit hides can take a
+// scrollbar away, and that must not ask for another fit.
+let victoryRail = null;
+const victoryRailObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(entries => {
+      const rail = entries.at(-1).target;
+      if (rail !== victoryRail?.element) return;
+      const width = rail.clientWidth, height = rail.clientHeight;
+      if (width === victoryRail.width && height === victoryRail.height) return;
+      victoryRail = {element:rail, width, height};
+      if (state) syncVictoryLeaderCapacity();
+    })
+  : null;
+
+function victoryRailBox(rail) {
+  if (!victoryRailObserver || victoryRail?.element !== rail) {
+    victoryRail = {element:rail, width:rail.clientWidth, height:rail.clientHeight};
+    victoryRailObserver?.disconnect();
+    victoryRailObserver?.observe(rail, {box:"border-box"});
+  }
+  return victoryRail;
+}
 
 function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victoryhud")) {
   const tracks = [...(victoryHud?.querySelectorAll(".victory-track") || [])];
   if (!tracks.length) return;
-  const {rows, type, focusRank} =
+  const {rows, type, focusRank, width, columns} =
     fitVictoryTracker(victoryHud, tracks, DEDICATED_DISPLAY ? DEDICATED_VICTORY_LEADERS : null);
   for (const track of tracks) {
     for (const [index, entry] of [...track.querySelectorAll(".victory-entry")].entries()) {
@@ -28282,8 +28168,10 @@ function syncVictoryLeaderCapacity(victoryHud = document.getElementById("victory
   if (type === null) return;
   // The row count is settled by height. Width can only take the type down, and
   // never below the floor: past that a long name ends in an ellipsis instead.
+  // A path's width follows from the rail's and the columns it is divided
+  // into, so the key asks no layout.
   const names = [...victoryHud.querySelectorAll(".victory-entry:not([hidden]) .victory-civ")];
-  const key = `${victoryHud.dataset.typeShape}|${tracks[0].clientWidth}|${type}|${rows}|` +
+  const key = `${victoryHud.dataset.typeShape}|${width}|${columns}|${type}|${rows}|` +
     names.map(name => name.textContent).join();
   if (key !== victoryTypeGuard.key) {
     applyVictoryType(victoryHud, type, rows, focusRank);
@@ -28998,9 +28886,14 @@ function drawPlayerHud() {
   // The seats take their row each, up to their share of the map; the open
   // list adds its rows to the masthead's height only as far as its own share
   // of the map area allows, and the rest of the list scrolls in the ribbon.
-  const seatHeight = playerHudSeatHeight(majors.length, mapArea.clientHeight);
+  // Its height is read once: the panels in it are absolutely positioned and
+  // nothing here can resize it, but `playerHudRowPitch` restyles the page, so
+  // a second read laid the page out again before the patch (~200 ms a turn
+  // on a 4 GB laptop, 2026-12-08); the patch's own read pays that layout.
+  const mapHeight = mapArea.clientHeight;
+  const seatHeight = playerHudSeatHeight(majors.length, mapHeight);
   const cityRowsShown = Math.min(cityRows, Math.max(0, Math.floor(
-    (mapArea.clientHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight) /
+    (mapHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight) /
       playerHudRowPitch())));
   const rows = Math.max(1, majors.length + cityRowsShown);
   const seats = seatKeysById(majors);
@@ -29014,11 +28907,11 @@ function drawPlayerHud() {
   // counter; every additional civilization gets exactly one more row, until
   // the masthead reaches its share of the map and the rest of the table scrolls.
   const requestedHeight = playerHudContentHeight(rows);
-  const pickPlayerHudHeight = () => mapArea.style.setProperty("--player-hud-height",
-    `${Math.max(Math.min(turnPlateNeed, Math.floor(mapArea.clientHeight * PLAYER_HUD_DEFAULT_MAP_SHARE)),
+  const pickPlayerHudHeight = (height = mapArea.clientHeight) => mapArea.style.setProperty("--player-hud-height",
+    `${Math.max(Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE)),
       Math.min(requestedHeight, seatHeight + cityRowsShown * playerHudRowPitch()))}px`);
   if (!HUD_LAYOUT.players) {
-    pickPlayerHudHeight();
+    pickPlayerHudHeight(mapHeight);
   } else if (hudLayoutGesture?.name !== "players") {
     // A window can shrink under a saved height; the map bound still holds.
     const metrics = hudWidgetMetrics(hud);
@@ -36747,11 +36640,16 @@ function uncoveredMapBox(origin, width, height) {
 // But they are a column of reading rather than a control at the edge, and the
 // camera composes into the ground they leave open (operator 2026-10-14: "center
 // the map on the open screen"). Box local to `origin`, or null while hidden.
+// Without `origin` it is the canvas's box, read only once the research box is
+// known to show: a box read after the page has changed lays the page out, and
+// the sky's frame asks this on every state drawn while the box is hidden, as
+// it is in the spectator's viewer (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
 function liveControlsBox(origin) {
   const element = document.getElementById("livepause");
   if (!element || element.hidden) return null;
   const rect = element.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
+  origin ??= cv.getBoundingClientRect();
   return {left:rect.left - origin.left, right:rect.right - origin.left,
           top:rect.top - origin.top, bottom:rect.bottom - origin.top};
 }
@@ -36818,7 +36716,8 @@ function reframeCurrentMapFocus(world) {
   const [x, y] = cameraCenterForWorld(world[0], world[1]);
   cam.x = x;
   cam.y = keepFocus ? y : clampCameraY(y);
-  draw(); drawMini();
+  // `render` paints from this camera once its panels are laid.
+  if (!renderOwesMapPaint) { draw(); drawMini(); }
 }
 function cameraTargetFor(pos, scale = cam.scale) {
   if (planetMap()) {

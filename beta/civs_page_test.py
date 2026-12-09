@@ -13,7 +13,9 @@ import io
 import json
 import pathlib
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -246,6 +248,186 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(re.findall(r'(?:href|src)="(/[^"]*)"', PAGE), [])
 
 
+class APageGetsItsRowsPacked(unittest.TestCase):
+    """The game rows ride as one string, -1 as nothing, to a page that
+    unpacks them (2026-12-09: the test lane stood at 99% of its bundle
+    budget, and 57% of the cells were -1)."""
+
+    DATA = {"games": {"fields": ["level", "won", "flight"], "rows": [[8, 1, -1], [6, 0, 12], [-1, -1, -2]]},
+            "civs": {"games": 3}}
+    PAGES = [pathlib.Path(civs_page.__file__).with_name(name) for name in ("civs.html", "random.html")]
+
+    def test_a_page_that_unpacks_gets_one_string_with_nothing_for_unread(self):
+        out = civs_page.packed(self.DATA, civs_page.UNPACKS)
+        self.assertEqual(out["games"]["rows"], "8,1,;6,0,12;,,-2")
+        self.assertEqual(out["games"]["fields"], ["level", "won", "flight"])
+        self.assertEqual(out["civs"], {"games": 3})
+        self.assertIsInstance(self.DATA["games"]["rows"], list)
+
+    def test_a_page_that_cannot_or_rows_that_are_not_whole_numbers_stay_as_they_are(self):
+        self.assertIs(civs_page.packed(self.DATA, "no unpacking here"), self.DATA)
+        odd = {"games": {"fields": ["level"], "rows": [[8], [True]]}}
+        self.assertIs(civs_page.packed(odd, civs_page.UNPACKS), odd)
+        self.assertIsNone(civs_page.packed(None, civs_page.UNPACKS))
+        self.assertEqual(civs_page.packed({"civs": {}}, civs_page.UNPACKS), {"civs": {}})
+
+    def test_each_real_page_unpacks_before_it_reads_a_row(self):
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            with self.subTest(page.name):
+                self.assertEqual(text.count(civs_page.UNPACKS), 1)
+                start = text.index(civs_page.UNPACKS)
+                self.assertLess(start, text.index("data.games.rows.length"))
+                self.assertLess(text.index("JSON.parse(document.getElementById(\"civ-data\")"), start)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_each_real_page_turns_the_string_back_into_the_same_rows(self):
+        packed = civs_page.packed(self.DATA, civs_page.UNPACKS)["games"]["rows"]
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            start = text.index(civs_page.UNPACKS)
+            define = text[start:text.index(";\n", start) + 1]
+            script = define + "process.stdout.write(JSON.stringify([unpackRows(%s), unpackRows(%s), unpackRows(%s)]));" % (
+                json.dumps(packed), json.dumps(""), json.dumps(self.DATA["games"]["rows"]))
+            with self.subTest(page.name):
+                out = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout
+                self.assertEqual(json.loads(out), [self.DATA["games"]["rows"], [], self.DATA["games"]["rows"]])
+
+
+class APageGetsTheFieldsItReads(unittest.TestCase):
+    """Each page embeds only the row fields its script names (2026-12-08:
+    both pages carried every field, and the test lane went over its bundle
+    budget)."""
+
+    DATA = {"games": {"fields": ["level", "won", "flight", "religion"], "first": "2026-11-20",
+                      "rows": [[8, 1, 3, 22], [6, 0, -1, 0]], "names": ["Tithe"]},
+            "civs": {"games": 2}}
+
+    def test_a_field_the_page_never_names_is_left_out_in_order(self):
+        page = 'const [LEVEL, WON] = ["level", "won"].map(F); const R = F("religion");'
+        out = civs_page.for_page(self.DATA, page)
+        self.assertEqual(out["games"]["fields"], ["level", "won", "religion"])
+        self.assertEqual(out["games"]["rows"], [[8, 1, 22], [6, 0, 0]])
+        # Everything else in the record rides as it was.
+        self.assertEqual(out["games"]["names"], ["Tithe"])
+        self.assertEqual(out["civs"], {"games": 2})
+        # The record handed in is not changed.
+        self.assertEqual(self.DATA["games"]["fields"], ["level", "won", "flight", "religion"])
+
+    def test_a_page_naming_every_field_or_a_record_without_rows_is_untouched(self):
+        page = '"level" "won" "flight" "religion"'
+        self.assertIs(civs_page.for_page(self.DATA, page), self.DATA)
+        self.assertIsNone(civs_page.for_page(None, page))
+        self.assertEqual(civs_page.for_page({"civs": {}}, page), {"civs": {}})
+
+    def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
+        data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
+        page = '"level" "won" "flight" "religion"'
+        self.assertNotIn("blocks", civs_page.for_page(data, page)["games"])
+        self.assertEqual(civs_page.for_page(data, page + " GAMES.blocks")["games"]["blocks"], data["games"]["blocks"])
+
+    def test_each_real_page_names_every_field_it_looks_up(self):
+        # A page looks fields up only through `F`, by a name in quotes; a
+        # field named any other way would be cut from its rows.
+        for name in ("civs.html", "random.html"):
+            page = (BETA / name).read_text(encoding="utf-8")
+            self.assertIn("GAMES.fields.indexOf(name)", page)
+            self.assertNotRegex(page, r"\bF\((?!\")[^)]")
+            self.assertNotIn("fields[", page)
+
+
+class TheDealtBlocks(unittest.TestCase):
+    """Genes the live host dealt some games and not others with no screen
+    named (2026-12-09: from 12-04 it dealt 44 genes to about half its games,
+    and four smaller sets each to their own half, read by no chart)."""
+
+    @staticmethod
+    def table(arms: dict[str, list[int]], games: int = 120, always=("asks-go-once-a-turn",), **more):
+        """`games` games a minute apart, each forced `always` and every gene
+        of `arms` whose list holds a 1 at its place; `more` gives a game's
+        table, lane or screen by its place."""
+        out = []
+        for at in range(games):
+            began = f"20261204T{at // 60:02d}{at % 60:02d}00Z"
+            forced = [*always, *(gene for gene, on in arms.items() if on[at])]
+            out.append((began, more.get("tables", ["t11"] * games)[at], more.get("lanes", ["science"] * games)[at],
+                        forced, more.get("screens", [""] * games)[at]))
+        return out
+
+    def test_genes_dealt_to_the_same_games_are_one_block_and_a_lasting_gene_none(self):
+        import random
+
+        draw = random.Random(7)
+        one = [draw.randrange(2) for _ in range(120)]
+        two = [draw.randrange(2) for _ in range(120)]
+        played = self.table({
+            "b-one": one, "b-two": one, "c-solo": two,
+            # On for good from the 60th game: a list changed once, not a deal.
+            "lasting": [int(at >= 60) for at in range(120)],
+        })
+        blocks = civs_page.dealt_blocks(played)
+        self.assertEqual([(b["name"], b["genes"]) for b in blocks],
+                         [("b-one + 1 more", ["b-one", "b-two"]), ("c-solo", ["c-solo"])])
+        # Every run on or off is short: every game was dealt, the ones
+        # before the first on and after the last on too.
+        self.assertEqual(blocks[0]["on"], [at for at in range(120) if one[at]])
+        self.assertEqual(blocks[0]["off"], [at for at in range(120) if not one[at]])
+        # Places are the games as handed in, whatever order they came in.
+        shuffled = list(reversed(played))
+        again = civs_page.dealt_blocks(shuffled)
+        self.assertEqual(sorted(shuffled[at][0] for at in again[0]["on"]),
+                         sorted(played[at][0] for at in blocks[0]["on"]))
+
+    def test_a_gene_the_list_held_before_its_deal_joins_its_block(self):
+        import random
+
+        draw = random.Random(11)
+        deal = [0] * 50 + [draw.randrange(2) for _ in range(150)]
+        before = [1] * 45 + [0] * 5 + deal[50:]
+        blocks = civs_page.dealt_blocks(self.table({"fresh": deal, "held-before": before}, games=200))
+        self.assertEqual([b["genes"] for b in blocks], [["fresh", "held-before"]])
+        self.assertTrue(all(at >= 50 for at in blocks[0]["on"] + blocks[0]["off"]))
+
+    def test_a_screen_a_lean_or_a_thin_deal_is_no_block(self):
+        import random
+
+        draw = random.Random(3)
+        arm = [draw.randrange(2) for _ in range(120)]
+        tables = ["t7" if on else "t9" for on in arm]
+        # A screen's gene rides its on arm, and the screen names it.
+        screened = self.table({"free-shot-is-taken": arm},
+                              screens=["free-shot-is-taken"] * 120)
+        self.assertEqual(civs_page.dealt_blocks(screened), [])
+        # Two tables playing two lists in turn.
+        self.assertEqual(civs_page.dealt_blocks(self.table({"t7-only": arm}, tables=tables)), [])
+        # Too few games off.
+        thin = [0 if at in (10, 20, 30) else 1 for at in range(120)]
+        self.assertEqual(civs_page.dealt_blocks(self.table({"mostly": thin})), [])
+        # A game nobody recorded is no game.
+        unrecorded = [(began, table, lane, [], screen) for began, table, lane, _, screen in self.table({"x": arm})]
+        self.assertEqual(civs_page.dealt_blocks(unrecorded), [])
+
+    def test_the_rows_carry_the_blocks_of_their_newest_days_off_the_summaries(self):
+        import random
+
+        draw = random.Random(5)
+        arm = [draw.randrange(2) for _ in range(80)]
+        tags = [[f"civvis-t11-20261204T{at // 60:02d}{at % 60:02d}00Z"] for at in range(80)]
+        tags[3].append(tags[3][0] + "-cont1")
+        # The oldest row is beyond `DEALT_DAYS`: not read.
+        days = [0] + [civs_page.DEALT_DAYS + 5] * 79
+        played = [(game, "science", "") for game in tags]
+        forced = {game[0]: ["asks-go-once-a-turn", *(["dealt"] if arm[at] else [])] for at, game in enumerate(tags)}
+        with mock.patch.object(civs_page.research_page, "summaries",
+                               side_effect=lambda source, asked, said: {tag: forced[tag] for tag in asked}) as read:
+            blocks = civs_page.dealt(BETA.parent, played, 5, days)
+        self.assertNotIn(tags[0][0], read.call_args[0][1])
+        self.assertNotIn(tags[3][1], read.call_args[0][1])
+        self.assertEqual([(b["name"], b["genes"]) for b in blocks], [("dealt", 1)])
+        self.assertEqual(blocks[0]["on"], [at for at in range(1, 80) if arm[at]])
+        self.assertEqual(blocks[0]["off"], [at for at in range(1, 80) if not arm[at]])
+
+
 class TheRecord(unittest.TestCase):
     def test_the_record_is_the_tree_the_games_the_self_play_and_the_civs(self):
         tree = {"level": 8, "games": 2, "tree": [[0, 2, 1]], "items": ["Scout"]}
@@ -289,14 +471,29 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(held["g"]["religion"], {"turn": 30, "founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"})
         self.assertEqual(held["h"], {"cities": [1], "pantheon": None, "religion": None})
 
+    def test_a_game_ends_in_the_victory_of_the_run_that_counts(self):
+        """The best outcome any run reached, as `build_games` counts it: a
+        defeat outranks a rival's victory, and an unfinished run none."""
+        ended = civs_page.endings([
+            run("w", "unfinished"), run("w-cont1", "win", victory="VICTORY_TECHNOLOGY"),
+            run("r", "rival_victory", victory="VICTORY_CULTURE"),
+            run("d", "rival_victory", victory="VICTORY_RELIGIOUS"), run("d-cont1", "defeat"),
+            run("s", "unfinished"),
+            run("x", "rival_victory", victory="VICTORY_NOT_A_KIND")])
+        self.assertEqual(ended, {"w": 1, "r": 2, "d": 0, "s": 0, "x": 0})
+        self.assertEqual(len(civs_page.ENDINGS), len(civs_page.TARGET_NAMES))
+
     def test_a_row_per_game_with_its_level_switch_result_day_cities_and_faith(self):
+        # "e" was played against an AI mod (T12): in no row and not finished.
         games = [("a", ["a"], True, "2026-11-20", 8), ("b", ["b"], False, "2026-11-22", 8),
-                 ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6)]
+                 ("c", ["c"], False, "2026-11-21", 6), ("d", ["d"], False, "2026-11-21", 6),
+                 ("e", ["e"], True, "2026-11-19", 8)]
         held = {
             "a": {"cities": [1, 12, 25], "pantheon": "BELIEF_DIVINE_SPARK",
-                  "religion": {"founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"}},
+                  "religion": {"turn": 22, "founder": "BELIEF_TITHE", "follower": "BELIEF_WORK_ETHIC"}},
             "b": {"cities": [1, 30], "pantheon": "BELIEF_DIVINE_SPARK", "religion": None},
             "c": {"cities": [1], "pantheon": None, "religion": None},
+            "e": {"cities": [1, 9, 14], "pantheon": None, "religion": None},
         }
         with mock.patch.object(civs_page, "finished_games", return_value=games), \
                 mock.patch.object(civs_page, "summary_marks", return_value={}), \
@@ -304,29 +501,53 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page, "progress", return_value={
                     "a": {"cities50": 6, "rival_cities50": 5, "science100": 81, "victory": 1,
                           "screen": "free-shot-is-taken", "arm": 1},
-                    "b": {"screen": "", "arm": -1}}), \
-                mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}):
-            out = civs_page.game_rows(BETA.parent, [{}], held, {"a": 41})
-        self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
+                    "b": {"screen": "", "arm": -1},
+                    "e": {"cities50": 5, "victory": 1, "screen": "", "arm": -1, "rival_mods": True}}), \
+                mock.patch.object(civs_page.research_page, "switches", return_value={"a": True, "b": False}), \
+                mock.patch.object(civs_page, "_held_openings", return_value={
+                    # "b"'s opening is in the snapshot alone: a Settler dropped
+                    # for Walls, one for a Builder.
+                    "b": ["UNIT_SCOUT", "UNIT_SETTLER:dropped", "BUILDING_WALLS", "UNIT_SETTLER:dropped", "UNIT_BUILDER",
+                          "UNIT_SETTLER"]}):
+            # "a" was won with a Diplomatic victory; "b"'s continuation ended in
+            # a rival's Science victory; "c" names no victory.
+            out = civs_page.game_rows(BETA.parent, [
+                run("a", "win", victory="VICTORY_DIPLOMATIC"), run("b", "unfinished"),
+                run("b-cont1", "rival_victory", victory="VICTORY_TECHNOLOGY"), run("c", "defeat")], held, {"a": 41})
+        self.assertEqual(out["fields"], ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
                                          "cities50", "rival_cities50", "science100", "victory", "capped100", "short100",
                                          "statue_offered", "statue_started", "statue_built", "dvp_short",
                                          "faith50", "faith100", "science_ours100",
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
-                                         "spaceport", "launches", "space_lost", "cities100", "campuses100", "population100",
-                                         "screen", "arm"])
+                                         "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
+                                         "cities100", "campuses100", "population100",
+                                         "army50", "army100", "settler_army",
+                                         "dvp150", "rival_dvp150", "favor150", "screen", "arm",
+                                         "space_offered", "space_ours", "space_share",
+                                         "techs100", "rival_techs100", "techs150", "rival_techs150",
+                                         "boosted100", "inspired100"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
         # "a" was dealt the on arm of a screen; "b" none.
         self.assertEqual(out["screens"], ["free-shot-is-taken"])
+        # No summary here tells what the games were forced: no block.
+        self.assertEqual(out["blocks"], [])
         # Oldest first; "d" has no reading and is only counted as finished.
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
         # target.
-        unread = [-1] * 20
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 41, 6, 5, 81, 1, *unread, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, -1, -1, -1, -1, 0, *unread, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0, *unread, 0, -1]])
+        unread = [-1] * 26
+        # No summary held a turn-150 board: the race reads -1.
+        race = [-1] * 3
+        research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
+        # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
+        # one Settler for a soldier or Walls, by the snapshot of the openings.
+        # The space race's Great People trail the row, unread (-1) here.
+        people = [-1, -1, -1]
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people, *research],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people, *research],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -359,8 +580,22 @@ class TheRecord(unittest.TestCase):
         })
 
 
+    def test_a_settler_counts_when_the_next_step_finished_is_a_soldier_or_walls(self):
+        count = civs_page.settlers_for_army
+        self.assertEqual(count(None), -1)
+        self.assertEqual(count([]), -1)
+        # A Settler finished, or dropped for a Builder or a Monument: none.
+        self.assertEqual(count(["UNIT_SCOUT", "UNIT_SETTLER", "UNIT_SETTLER:dropped", "UNIT_BUILDER",
+                                "UNIT_SETTLER:dropped", "BUILDING_MONUMENT"]), 0)
+        # Dropped for Walls, for a unique soldier past another drop, and a
+        # last drop with nothing finished after it.
+        self.assertEqual(count(["UNIT_SETTLER:dropped", "BUILDING_WALLS", "UNIT_SETTLER:dropped", "UNIT_SCOUT:dropped",
+                                "UNIT_MAYAN_HULCHE", "UNIT_SETTLER:dropped"]), 2)
+
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):
         first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
+        fourth = "civvis-t12-20261120T040000Z"
+        fifth = "civvis-20261120T050000Z"
         board = lambda cities, rivals, science, best, **growth: {"cities": cities, "rival_cities": rivals, "science": science, "rival_science": best, **growth}
         with tempfile.TemporaryDirectory() as scratch:
             repo = ledger(scratch, [], {
@@ -373,19 +608,40 @@ class TheRecord(unittest.TestCase):
                 # not outrank; the reload holds turn 150 (14) and ends the
                 # game 61% of the way to a Religious victory. The Mahabodhi
                 # Temple was offered on 64 and never built.
-                first: ([], {"economy_marks": {"50": board(4, 5, 11.5, 65.7, faith=19.6)}, "victory_target": "religious",
+                first: ([], {"economy_marks": {"50": board(4, 5, 11.5, 65.7, faith=19.6, military=87, rival_military=227)}, "victory_target": "religious",
                              "diplo_wonder_marks": {"statue_of_liberty": {"offered": 131, "started": None, "built": None},
                                                     "mahabodhi_temple": {"offered": 64, "started": None, "built": None}},
                              "clock_margin": {"lanes": {"diplomatic": {"points_short": 5.0},
                                                         "religious": {"progress": 0.333}}},
                              "religion_marks": {"at": {"100": {"cities_following": 9, "converted": 0}}},
                              "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
-                             # The first run read the race and saw no Spaceport yet.
-                             "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None}}),
+                             # Its capital dropped a Settler for a Slinger, then one
+                             # for a Builder it also dropped, then a Warrior: two.
+                             "build_order": [["UNIT_SCOUT", 4], ["UNIT_SETTLER", 12, "dropped"], ["UNIT_SLINGER", 13],
+                                             ["UNIT_SETTLER", 15, "dropped"], ["UNIT_BUILDER", 17, "dropped"],
+                                             ["UNIT_WARRIOR", 18], ["UNIT_SETTLER", 22]],
+                             "build_order_reading": 2,
+                             # The first run read the race and saw no Spaceport yet,
+                             # no Offworld Mission and no flight.
+                             "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
+                                              "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None},
+                             # It saw one space person offered, at a tenth of the cost.
+                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}},
+                             # It stopped before turn 150: 27 technologies at
+                             # turn 100 to the best rival's 41.
+                             "tech_marks": {"100": {"techs": 27, "rival_techs": 41}},
+                             # By turn 100 it had boosted 9 technologies and
+                             # inspired 5 civics.
+                             "boosts": {"at_t100": {"techs_boosted": 9, "civics_inspired": 5, "techs_researched": 27},
+                                        "techs_boosted": 20}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
-                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, population=40)},
+                    7, 9, 51.0, 183.0, housing_capped=3, amenity_short=7, faith=131.4, campuses=5, population=40,
+                    military=476, rival_military=896),
+                    # At turn 150 we held 14 Diplomatic Victory points to the
+                    # best rival's 10 and made 6.6 Favor a turn.
+                    "150": board(8, 9, 70.0, 200.0, dvp=14, rival_dvp=10, favor=6.6)},
                     "diplo_wonder_marks": {"statue_of_liberty": {"offered": 150, "started": 140, "built": 166}},
                     "clock_margin": {"lanes": {"diplomatic": {"points_short": 2.0}, "religious": {"progress": 0.614}}},
                     "religion_marks": {"at": {"100": {"cities_following": 3}, "150": {"cities_following": 14}}},
@@ -393,14 +649,42 @@ class TheRecord(unittest.TestCase):
                     # on turn 171 and two stages were done before a rival won
                     # with a Science victory on turn 196.
                     "screen_gene": "religion-seat-claims-the-mahabodhi", "screen_arm": "off",
-                    "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190},
+                    # Offworld Mission came on turn 188; our flight never
+                    # passed 1 a turn while a rival's reached 6.
+                    "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190,
+                                     "offworld_turn": 188, "flight_speed": 1, "rival_flight_speed": 6},
+                    # The reload saw three offered and took one: the run
+                    # that saw the most of them leads.
+                    "space_person_marks": {"offered": 3, "ours": 1, "share": 42, "people": {}},
+                    # The reload's turn 100 does not override the first run's;
+                    # its turn 150 is the game's.
+                    "tech_marks": {"100": {"techs": 30, "rival_techs": 40}, "150": {"techs": 44, "rival_techs": 63}},
+                    # Nor does the reload's count of boosts.
+                    "boosts": {"at_t100": {"techs_boosted": 12, "civics_inspired": 7}},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
-                # with no science.
-                second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0)}, "victory_target": "space"}),
+                # with no science and no army.
+                second: ([], {"economy_marks": {"100": board(3, 4, 5.0, 0, military=50, rival_military=0)},
+                              "victory_target": "space"}),
+                # A T12 game: its rivals played Deity ++; its continuation
+                # does not repeat the list.
+                fourth: ([], {"economy_marks": {"50": board(4, 6, 10.0, 20.0)}, "victory_target": "science",
+                              "rival_mods": ["deity-plus-plus"]}),
+                fourth + "-cont1": ([], {"victory_target": "science"}),
+                # Launched on turn 188; its continuation opened after the
+                # launch and first saw the stage on its own first board.
+                # Its opening was read another way (before drops were marked).
+                fifth: ([], {"victory_target": "science",
+                             "build_order": [["UNIT_SCOUT", 4], ["UNIT_SETTLER", 12, "dropped"], ["UNIT_SLINGER", 13]],
+                             "build_order_reading": 1,
+                             "launch_marks": {"spaceport_turn": 160, "launches_completed": 4, "last_launch_turn": 188}}),
+                fifth + "-cont1": ([], {"launch_marks": {"spaceport_turn": 192, "launches_completed": 4,
+                                                         "last_launch_turn": 192}}),
             })
             out = civs_page.progress(repo, [(first, [first, first + "-cont1"], True, "2026-11-20"),
-                                            (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20")])
+                                            (second, [second], False, "2026-11-20"), (third, [third], False, "2026-11-20"),
+                                            (fourth, [fourth, fourth + "-cont1"], False, "2026-11-20"),
+                                            (fifth, [fifth, fifth + "-cont1"], False, "2026-11-20")])
         self.assertEqual(out[first], {"cities50": 4, "rival_cities50": 5, "science100": 28, "victory": 4,
                                       "capped100": 43, "short100": 100,
                                       "statue_offered": 131, "statue_started": 140, "statue_built": 166, "dvp_short": 2,
@@ -408,8 +692,14 @@ class TheRecord(unittest.TestCase):
                                       "follow100": 9, "follow150": 14, "rel_progress": 61,
                                       "mahabodhi_offered": 64, "mahabodhi_built": 0,
                                       "spaceport": 171, "launches": 2, "space_lost": 196,
+                                      "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40,
-                                      "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
+                                      "army50": 38, "army100": 53, "settler_army": 2,
+                                      "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
+                                      "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
+                                      "space_offered": 3, "space_ours": 1, "space_share": 42,
+                                      "techs100": 27, "rival_techs100": 41, "techs150": 44, "rival_techs150": 63,
+                                      "boosted100": 9, "inspired100": 5})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -419,10 +709,25 @@ class TheRecord(unittest.TestCase):
                                        "follow100": -1, "follow150": -1, "rel_progress": -1,
                                        "mahabodhi_offered": -1, "mahabodhi_built": -1,
                                        "spaceport": -1, "launches": -1, "space_lost": 0,
+                                       "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1,
-                                       "screen": "", "arm": -1})
+                                       "army50": -1, "army100": -1, "settler_army": -1,
+                                       "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
+                                       "screen": "", "arm": -1,
+                                       "space_offered": -1, "space_ours": -1, "space_share": -1,
+                                       "techs100": -1, "rival_techs100": -1, "techs150": -1, "rival_techs150": -1,
+                                       "boosted100": -1, "inspired100": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
+        # The Exoplanet launch is the earliest any run saw all four stages.
+        self.assertEqual(out[fifth]["exoplanet"], 188)
+        # An opening read another way than the reader reads now is unread.
+        self.assertEqual(out[fifth]["settler_army"], -1)
+        # Only a game against an AI mod carries `rival_mods`.
+        self.assertTrue(out[fourth]["rival_mods"])
+        self.assertEqual(out[fourth]["cities50"], 4)
+        self.assertNotIn("rival_mods", out[first])
+        self.assertNotIn("rival_mods", out[second])
 
 
 class TheSnapshots(unittest.TestCase):
@@ -674,6 +979,41 @@ class TheSnapshots(unittest.TestCase):
         # The civs over every batch, best win rate first.
         self.assertEqual(drawn["civs"]["rows"], [["Rome", 3, 2], ["Greece", 2, 0]])
         self.assertEqual((drawn["civs"]["seats"], drawn["civs"]["batches"]), (5, 2))
+
+    def test_the_self_play_hours_carry_the_seats_past_the_snapshot_a_batch_a_week(self):
+        """2026-12-09: the snapshot stopped at 2026-11-24 while the
+        tournament played on; each benchmark hour on the ledger now carries
+        its games' seats (`tools/self_play_hour.py` `charts`)."""
+        sys.path.insert(0, str(ROOT / "tools"))
+        import self_play_hour
+
+        # The hour keeps the snapshot's table, and the page reads its line.
+        self.assertEqual(self_play_hour.SETUP, civs_page.research_page.SETUP)
+        hour = lambda taken, **tallies: {"taken": taken, "games": 9, "charts": tallies}
+        hours = [
+            hour("2026-11-24T02:00:05Z", seats=6, civs={"Rome": [6, 1]}),  # the snapshot's last day
+            hour("2026-12-09T02:00:05Z", seats=12, city2={"12": [4, 2], "9": [1, 1]}, religion={"1": [3, 1]}, civs={"Rome": [6, 1], "Inca": [6, 1]}),
+            hour("2026-12-13T20:00:05Z", seats=6, city2={"12": [2, 0], "0": [1, 0]}, civs={"Rome": [6, 0]}),
+            hour("2026-12-14T02:00:05Z", seats=6, civs={"Maya": [6, 1]}),  # the next Monday
+            # Nothing the page can count: no seats, a broken day, a bad pair.
+            hour("2026-12-10T02:00:05Z", seats=0, civs={"Rome": [6, 1]}),
+            hour("December 10", seats=6, civs={"Rome": [6, 1]}),
+            {"taken": "2026-12-10T08:00:05Z", "games": 9},
+            hour("2026-12-11T02:00:05Z", seats=6, civs={"Rome": [6, True], "Gaul": [6, 1]}),
+        ]
+        weeks = civs_page.hour_batches(hours, after="2026-11-24")
+        self.assertEqual([(w["batch"], w["began"], w["ended"], w["seats"]) for w in weeks],
+                         [("hours-2026-12-07", "2026-12-09", "2026-12-13", 24), ("hours-2026-12-14", "2026-12-14", "2026-12-14", 6)])
+        self.assertEqual(weeks[0]["city2"], {"0": [1, 0], "9": [1, 1], "12": [6, 2]})
+        self.assertEqual(weeks[0]["civs"], {"Gaul": [6, 1], "Inca": [6, 1], "Rome": [12, 1]})
+        self.assertEqual(weeks[0]["religion"], {"1": [3, 1]})
+        # The page draws them after the snapshot's own batches.
+        drawn = civs_page.self_play({"batches": [{"batch": "20261123T000000Z-aaaa", "began": "2026-11-23", "ended": "2026-11-24",
+                                                  "seats": 6, "religion": {"1": [6, 1]}, "civs": {"Rome": [6, 1]}}, *weeks]})
+        self.assertEqual([(b["from"], b["to"]) for b in drawn["batches"]], [("2026-11-23", "2026-11-24"), ("2026-12-09", "2026-12-13")])
+        self.assertIn(["Maya", 6, 1], drawn["civs"]["rows"])
+        self.assertEqual((drawn["civs"]["batches"], drawn["civs"]["to"]), (3, "2026-12-14"))
+        self.assertEqual(civs_page.hour_batches([], after=None), [])
 
     def test_the_committed_snapshots_hold_what_the_page_reads(self):
         marks = json.loads((ROOT / civs_page.MARKS).read_text(encoding="utf-8"))

@@ -11,8 +11,10 @@ paths that run every boot.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import subprocess
 import unittest
 
 APP = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js"
@@ -32,6 +34,52 @@ def code(body: str) -> str:
     return "\n".join(line for line in body.split("\n") if not line.strip().startswith("//"))
 
 
+CAUGHT_UP = r"""
+let now = 0;
+const timers = [];
+const setTimeout = (fn, ms) => timers.push({at: now + ms, fn});
+const performance = {now: () => now};
+// Each fence signals `lags.shift()` ms after it is made.
+let lags;
+const gl = {SYNC_GPU_COMMANDS_COMPLETE: 1, SYNC_STATUS: 2, SIGNALED: 3,
+  isContextLost: () => false, flush() {}, deleteSync() {},
+  fenceSync() { return {done: now + lags.shift()}; },
+  getSyncParameter(fence) { return now >= fence.done ? 3 : 0; }};
+__BLOCK__
+const run = (given) => {
+  lags = given.slice(); now = 0; timers.length = 0;
+  let read = null;
+  planetGpuWhenCaughtUp(gl, () => { read = now; });
+  while (read === null && timers.length) {
+    timers.sort((a, b) => a.at - b.at);
+    const next = timers.shift(); now = next.at; next.fn();
+  }
+  return read;
+};
+console.log(JSON.stringify([
+  run([40, 60]),                 // caught up at once: read after the second fence
+  run([1500, 900, 300, 80]),     // behind, then caught up
+  run(Array(400).fill(400)),     // never caught up: read at the wait's end
+]));
+"""
+
+
+class TheFirstFrameIsReadWhenTheGraphicsProcessHasCaughtUp(unittest.TestCase):
+    def test_a_fresh_fence_that_signals_quickly_or_the_wait_lets_the_read_go(self):
+        text = source()
+        block = text[text.index("function planetGpuWhenDone("):text.index("// A path that finds, after the fact")]
+        block = block.replace("const PLANET_GPU_CAUGHT_UP_MS", "var PLANET_GPU_CAUGHT_UP_MS")
+        done = subprocess.run(["node", "-e", CAUGHT_UP.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        quick, behind, never = json.loads(done.stdout)
+        self.assertEqual(quick, 100)     # first fence signals at 40, the fresh one 60 ms later
+        self.assertGreater(behind, 2700)
+        self.assertLess(behind, 3000)
+        self.assertGreaterEqual(never, 10000)
+        self.assertLess(never, 10900)
+
+
 class TheWholeGlobeAsksNothingThatWaits(unittest.TestCase):
     def test_the_painter_asks_no_get_error(self):
         self.assertNotIn("getError", code(function("drawPlanetGpuMap")))
@@ -40,7 +88,7 @@ class TheWholeGlobeAsksNothingThatWaits(unittest.TestCase):
         probe = code(function("planetGpuMapProbe"))
         self.assertIn("gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);", probe)
         self.assertIn("gl.readPixels(x, y, side, side, gl.RGBA, gl.UNSIGNED_BYTE, 0);", probe)
-        self.assertLess(probe.index("planetGpuWhenDone(gl, () => {"), probe.index("gl.getBufferSubData("))
+        self.assertLess(probe.index("planetGpuWhenCaughtUp(gl, () => {"), probe.index("gl.getBufferSubData("))
         # Read straight into an array, readPixels waits.
         self.assertIsNone(re.search(r"readPixels\([^)]*pixels\)", probe))
 

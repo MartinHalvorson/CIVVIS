@@ -120,6 +120,13 @@ impl AdvancedAi {
                 rivals.push(racer);
             }
         }
+        // `duel-scout-charts-the-rival`: the one rival of a duel whose cities
+        // we have not all seen (`advanced/duel_scout_charts_the_rival.rs`).
+        if let Some(rival) = self.duel_rival_to_chart(g, pid) {
+            if !rivals.contains(&rival) {
+                rivals.push(rival);
+            }
+        }
         rivals
     }
 

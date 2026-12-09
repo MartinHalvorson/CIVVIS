@@ -21,7 +21,8 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
 - seats 2-5: Civ VI's own AI, all four playing the deal's test: Firaxis'
-  own AI (`stock`), or Real Strategy, RHAI or AI+ (`--rival-mods`). Every one
+  own AI (`stock`), or Real Strategy v2.3.1, RHAI v3.2.8 or AI+ of 2019-03-15
+  (`--rival-mods`; the versions are the pins in `rival_mods`). Every one
   of them gives the AI no bonus; the difficulty mods, Dootoon's AI 2024 and AI
   Booster (bonuses by their Workshop pages) are left out;
 - every seat at Prince, where the game hands nobody anything; 6P Continents,
@@ -75,6 +76,8 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from civ6_control import rival_mods  # noqa: E402
+
 #: The tournament's tag prefix (`data/tournaments.json`).
 PREFIX = "civvis-t13-"
 #: This conductor's records, one directory per table as the ledger keeps runs.
@@ -95,9 +98,9 @@ class Test:
 
 TESTS = (
     Test("stock", "Firaxis AI", ()),
-    Test("real-strategy", "Real Strategy", ("real-strategy",)),
-    Test("rhai", "RHAI", ("rhai",)),
-    Test("ai-plus", "AI+", ("ai-plus",)),
+    # Each mod's name carries the version the table plays (`RivalMod.label`),
+    # so the wins by player say which RHAI they beat.
+    *(Test(name, rival_mods.REGISTRY[name].label, (name,)) for name in ("real-strategy", "rhai", "ai-plus")),
 )
 #: The victories switched off, a quarter each: every victory, Diplomatic off
 #: twice, Diplomatic and Religious off.

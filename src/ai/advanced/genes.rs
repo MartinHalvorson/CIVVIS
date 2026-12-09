@@ -1420,6 +1420,14 @@ pub const GENES: &[Gene] = &[
     // three quarters of the clock for as long as a living major plays a
     // government with more slots than ours.
     Gene { tag: "government-ladder-2", field: "government_ladder_2", kind: Kind::OptIn, enable: AdvancedAi::enable_government_ladder_2, disable: AdvancedAi::disable_government_ladder_2 },
+    // `science-ladder-takes-the-merchant-republic`: under `government-ladder-2`
+    // a Science aim on Monarchy or Theocracy takes Exploration (the Merchant
+    // Republic, which the Science list ranks above both) before the
+    // eight-slot gate. T11 Lv 5-8 no-Diplomatic/no-Religious 2026-12-07/08:
+    // every Science seat kept Monarchy t69-t94 to Communism t158-t163 and
+    // reached Exploration at t170-t200 or never. See
+    // `advanced/science_ladder_takes_the_merchant_republic.rs`.
+    Gene { tag: "science-ladder-takes-the-merchant-republic", field: "science_ladder_takes_the_merchant_republic", kind: Kind::OptIn, enable: AdvancedAi::enable_science_ladder_takes_the_merchant_republic, disable: AdvancedAi::disable_science_ladder_takes_the_merchant_republic },
     // An explicit `victory_target` is a set of hard refusals, not a
     // preference: Great Work buildings score `-10_000` off the Culture lane,
     // space-race projects `-10_000` off the Science lane, the wonder gate
@@ -6086,6 +6094,30 @@ pub const GENES: &[Gene] = &[
     // eliminations bought a Trader there. One defender's Gold stays. Opt-in;
     // see `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     Gene { tag: "defender-gold-outlasts-the-full-garrison", field: "defender_gold_outlasts_the_full_garrison", kind: Kind::OptIn, enable: AdvancedAi::enable_defender_gold_outlasts_the_full_garrison, disable: AdvancedAi::disable_defender_gold_outlasts_the_full_garrison },
+    // T11 civvis-t11-20261208T045702Z (Lv 8 duel): the duel hand-over took
+    // Conquest at t88 on 501 against 400 (1.25x), staged 441 of 443 on Coba's
+    // ring, and handed the plan back to Expansion at t93 on 525 against 445
+    // (1.18x); friendship offered at t99. The handed lane now holds while the
+    // lead stays at 1.10x or more. Carries the hand-over itself. Opt-in; see
+    // `advanced/duel_lead_holds_the_handed_lane.rs`.
+    Gene { tag: "duel-lead-holds-the-handed-lane", field: "duel_lead_holds_the_handed_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_holds_the_handed_lane, disable: AdvancedAi::disable_duel_lead_holds_the_handed_lane },
+    // T11 civvis-t11-20261208T142109Z (Lv 6 duel): no land scout from t16 to
+    // t75 (the idle-queue land eye never found an idle queue), 1 of Cree's
+    // 6-7 cities known at t80-t100 while our army stood at 1.8-2.1x Cree's,
+    // and the capture gate read only Cree's walled core for 65 turns. In 33
+    // duels of 12-07/08, 253 of 439 led turns (t40-t140) knew 2+ fewer rival
+    // cities than the public count. A Scout takes a working queue and the
+    // capital hunt reads the rival's unseen cities. Opt-in; see
+    // `advanced/duel_scout_charts_the_rival.rs`.
+    Gene { tag: "duel-scout-charts-the-rival", field: "duel_scout_charts_the_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_scout_charts_the_rival, disable: AdvancedAi::disable_duel_scout_charts_the_rival },
+    // `duel-war-learns-the-castle`: the Lv 8 duel cell is 4-132, 81 lost to
+    // Conquest; 9 of 14 traced capitals fell behind Ancient Walls as late as
+    // t115-148 while Castles sat researchable at 2-7 turns from the
+    // declaration (151104Z: war t105, Castles t138, fell t140; 132720Z: war
+    // t81, Castles t112, fell t115). At war with a rival fielding at least our
+    // power, the duel wall goal takes Castles up to eight turns out with no
+    // siege gun in sight. Opt-in; see `advanced/duel_war_learns_the_castle.rs`.
+    Gene { tag: "duel-war-learns-the-castle", field: "duel_war_learns_the_castle", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle, disable: AdvancedAi::disable_duel_war_learns_the_castle },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6363,7 +6395,23 @@ pub const GENES: &[Gene] = &[
     // Recovery seat with 600 stranded Faith puts its Plaza's next building at
     // the head of the queue. See `advanced/faith_bank_raises_the_chapel.rs`.
     Gene { tag: "faith-bank-raises-the-chapel", field: "faith_bank_raises_the_chapel", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_bank_raises_the_chapel, disable: AdvancedAi::disable_faith_bank_raises_the_chapel },
+    // `first-pad-calls-the-builders`: live T11 Lv 6, 2026-12-08: three
+    // first Spaceports took 21-32 turns (22, 43 and 25 host turns at the
+    // order) with `chop-feeds-the-space-race` forced on, and not one
+    // clearing went into them: its native leg only uses a Builder already
+    // standing on a choppable tile of the pad city. On the native seat a
+    // Builder with a charge now walks up to six tiles to clear into the
+    // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
+    Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
     // ---- append: g-k ------------------------------------------------
+    // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
+    // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
+    // card may take the seat of a wanted card ranked after it. T11 Culture
+    // lane 2026-12-08: 074004Z learned Cultural Heritage at t144 with 12 Art
+    // and 3 Artifacts housed and slotted the card at t155 (a value-review New
+    // Deal held the seat); 133159Z waited t172-t185. See
+    // `advanced/heritage_tourism_takes_the_held_art.rs`.
+    Gene { tag: "heritage-tourism-takes-the-held-art", field: "heritage_tourism_takes_the_held_art", kind: Kind::OptIn, enable: AdvancedAi::enable_heritage_tourism_takes_the_held_art, disable: AdvancedAi::disable_heritage_tourism_takes_the_held_art },
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
     // (Divodurum t117: a 60-turn Caravel at 2 Production), and the naval
@@ -6431,6 +6479,14 @@ pub const GENES: &[Gene] = &[
     // to what can reveal the goal. Opt-in; see
     // `advanced/hidden_goal_opens_the_tree.rs`.
     Gene { tag: "hidden-goal-opens-the-future-tree", field: "hidden_goal_opens_the_future_tree", kind: Kind::OptIn, enable: AdvancedAi::enable_hidden_goal_opens_the_future_tree, disable: AdvancedAi::disable_hidden_goal_opens_the_future_tree },
+    // Bench fixer 2026-12-08, mistake camp-clearing-force-during-home-war:
+    // three Lv 8 T11 games sent land forces after barbarian camps while a
+    // major's army pressed our cities (Cologne fell at t51, Cairo at t48).
+    // A camp row outvalued a small city's short Defend. With the gene on,
+    // no ClearCamp row is posted while a major's soldier stands within
+    // relief range of a city whose Defend row is short. Opt-in; see
+    // `advanced/home_war_calls_off_the_camp.rs`.
+    Gene { tag: "home-war-calls-off-the-camp", field: "home_war_calls_off_the_camp", kind: Kind::OptIn, enable: AdvancedAi::enable_home_war_calls_off_the_camp, disable: AdvancedAi::disable_home_war_calls_off_the_camp },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
@@ -6939,6 +6995,14 @@ pub const GENES: &[Gene] = &[
     // `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
     Gene { tag: "reserve-marches-to-the-short-defence", field: "reserve_marches_to_the_short_defence", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_marches_to_the_short_defence, disable: AdvancedAi::disable_reserve_marches_to_the_short_defence },
     // ---- append: s-s ------------------------------------------------
+    // `space-person-is-worth-the-wait`: the four space-race people were offered
+    // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
+    // when they appeared took 5 of 5, under a quarter 9 of 48. 26 times we had
+    // just spent the bank on a non-space person of the class (182910Z: Kenzo
+    // Tange t196, von Braun offered t197 and lost; the space race lost by one
+    // turn). A Science seat passes on those people while a space person of the
+    // class is still to come. See `advanced/space_person_is_worth_the_wait.rs`.
+    Gene { tag: "space-person-is-worth-the-wait", field: "space_person_is_worth_the_wait", kind: Kind::OptIn, enable: AdvancedAi::enable_space_person_is_worth_the_wait, disable: AdvancedAi::disable_space_person_is_worth_the_wait },
     // `statue-outranks-the-lost-race`: T11 civvis-t11-20261204T234201Z (Deity
     // Maya, Science) lost the Cree's Science win at t179 on 16 points with the
     // Statue on its menu from t128: the first-pad hold displaced it 16 times,

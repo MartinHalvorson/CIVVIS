@@ -145,7 +145,7 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(summary["by_player"]["winner"], "TouristTrap")
         self.assertEqual(summary["by_player"]["winner_kind"], "civvis")
         self.assertEqual([p["name"] for p in summary["by_player"]["players"]],
-                         ["HolyRoller", "TouristTrap", "Real Strategy"])
+                         ["HolyRoller", "TouristTrap", "Real Strategy v2.3.1"])
         self.assertEqual(summary["by_player"]["players"][-1]["seats"], 4)
         row = ladder.result_row(ladder.result_entry(summary))
         self.assertEqual(row["outcome"], "win")
@@ -156,17 +156,24 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(row["turns"], 201)
         self.assertTrue(summary["t13"]["counted"])
 
+    def test_every_mod_opponent_is_named_with_its_pinned_version(self) -> None:
+        # Operator 2026-12-08: "lets make sure to label rhai and any other mods
+        # with the correct version we are testing".
+        self.assertEqual({test.name: test.label for test in t13.TESTS},
+                         {"stock": "Firaxis AI", "real-strategy": "Real Strategy v2.3.1",
+                          "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)"})
+
     def test_a_firaxis_ai_win_is_the_tests(self) -> None:
         result = {"kind": "victory", "team": 4, "victory": 0, "turn": 230, "ours": False,
                   "winner_seat": None, "members": [4], "victory_type": "VICTORY_TECHNOLOGY"}
         summary = t13.ledger_summary(table(result=result), REAL)
-        self.assertEqual(summary["by_player"]["winner"], "Real Strategy")
+        self.assertEqual(summary["by_player"]["winner"], "Real Strategy v2.3.1")
         self.assertEqual(ladder.result_row(ladder.result_entry(summary))["outcome"], "rival_victory")
 
     def test_both_civvis_seats_out_is_the_tests_game(self) -> None:
         summary = t13.ledger_summary(table(result={"kind": "defeat", "turn": 150, "ours": False}), REAL)
         self.assertEqual((summary["by_player"]["winner"], summary["by_player"]["how"]),
-                         ("Real Strategy", "CIVVIS eliminated"))
+                         ("Real Strategy v2.3.1", "CIVVIS eliminated"))
         self.assertEqual(ladder.result_row(ladder.result_entry(summary))["outcome"], "defeat")
 
     def test_a_table_with_no_result_or_the_wrong_opponent_counts_nowhere(self) -> None:

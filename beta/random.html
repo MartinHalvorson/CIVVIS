@@ -561,6 +561,9 @@
   .rnd-civs .civ-gap-panel .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .rnd-civs .civ-gap-panel .dot { stroke: var(--panel); stroke-width: 2; }
   .rnd-civs .civ-gap-panel .dot.is-few { opacity: 0.4; }
+  .rnd-civs .civ-gap-panel .bar.is-few { opacity: 0.4; }
+  .rnd-civs .civ-gap-panel .bar-value { fill: var(--text); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rnd-civs .civ-gap-panel .bar-value.is-few { fill: var(--muted); font-weight: 600; }
   .rnd-civs .civ-gap-panel .hit { fill: transparent; cursor: default; outline: none; }
   .rnd-civs .civ-gap-panel .hit:focus-visible { stroke: var(--accent); stroke-width: 1.5; }
   .rnd-civs .civ-gap-table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -568,7 +571,7 @@
   .rnd-civs .civ-gap-table th:first-child, .rnd-civs .civ-gap-table td:first-child { text-align: left; }
   .rnd-civs .civ-gap-table th { color: var(--muted); font-weight: 600; }
   .rnd-civs .civ-gap-table td { color: var(--text); }
-  .rnd-civs .civ-gap-table .civ-verdict { display: block; color: var(--muted); font-size: 11.5px; }
+  .rnd-civs .civ-gap-table .civ-verdict { display: block; color: var(--muted); font-size: 11.5px; white-space: normal; }
   .rnd-civs .civ-gap-wide { overflow-x: auto; }
 
   /* From Win Analytics. */
@@ -1089,7 +1092,12 @@
              city makes 2.5x our production and holds 1.5x our people, and a
              census of 40 games' boards found half our cities housing-capped
              and half short of Amenities at turn 100 (`housing_capped`,
-             `amenity_short` in the run summary's `economy_marks`). -->
+             `amenity_short` in the run summary's `economy_marks`). The sixth
+             (2026-12-08) is that gap against the result: at Deity a game
+             level with or ahead of the biggest rival in cities at turn 50
+             won two to three times as often as one 2+ behind, on every seat
+             (Religious 10% -> 40% level; duels 1 of 299 behind), and half
+             the games were 2+ behind. -->
         <section class="res-section" id="civ-gap" aria-labelledby="civ-gap-title">
           <h3 class="rank-title" id="civ-gap-title">The early gap, week by week</h3>
           <p class="rank-sub" id="civ-gap-sub">Each week&#8217;s games, by the Monday it began, from the first week of ten games. A figure over fewer than ten games is a faint dot off the line. Days does not apply.</p>
@@ -1101,6 +1109,7 @@
               Cities at turn 50 and science at turn 100 are read on the first board of that turn, in the first of a game&#8217;s runs whose summary holds it; the rival is the most cities any rival we had met held, and the best science of any. A week&#8217;s figure counts only its games that hold that reading.
               Invaded is the first turn another civilization&#8217;s unit fought us on our own ground: an attack on a city or district of ours, or on a unit of ours where it or its attacker stood on our land; a barbarian or city-state is not another civilization.
               A city that cannot grow freely is housing-capped (the game slows its growth: one under its housing or more) or short of Amenities (fewer than it needs), each a share of our cities at turn 100, recorded from December 7, 2026.
+              The lead at turn 50 is our cities less the most any rival we had met held, over every week&#8217;s games that hold both; its table splits the wins by the victory each game aimed for.
             </p>
             <div class="civ-gap-wide" id="civ-gap-figures"></div>
           </details>
@@ -1120,8 +1129,8 @@
              with the Diplomatic victory on; the funnel is one blue stepped
              light to dark (an ordinal ramp, validated on the panel). -->
         <section class="res-section" id="civ-statue" aria-labelledby="civ-statue-title">
-          <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty, week by week</h3>
-          <p class="rank-sub" id="civ-statue-sub">Games with the Diplomatic victory on, by the week each began: how often the Statue of Liberty was ours to build, started and built, when, and how short our losses ended.</p>
+          <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty and the Diplomatic race, week by week</h3>
+          <p class="rank-sub" id="civ-statue-sub">Diplomatic-victory games by the week each began: the Statue of Liberty ours to build, started and built, when, how short our losses ended, and the race at turn 150.</p>
           <div class="civ-gap-grid" id="civ-statue-grid"></div>
           <p class="civ-none" id="civ-statue-none" hidden></p>
           <details class="fine">
@@ -1129,18 +1138,21 @@
             <p class="rank-note">
               The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading, recorded from December 7, 2026.
               Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A figure over fewer than ten games is a faint dot off the line; the Diplomatic victory pick and Days do not apply.
+              The Diplomatic race is read on the first board of turn 150 (or the next two), recorded from December 9, 2026: our Diplomatic Victory points against the most any rival we had met held, and our Diplomatic Favor a turn, whole. A game that ended sooner is not in it. Its wins are split between the Science seat, which takes most of our Diplomatic victories, and every other seat, so the seats&#8217; mix does not pass for the race.
+              In the first week the Science seat&#8217;s Diplomatic wins stood a median four points clear at turn 150 and made 7 Favor a turn; its losses stood one and a half clear and made 4, and the gap was the Favor from Embassies.
             </p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
           </details>
         </section>
         <section class="res-section" id="civ-faith" aria-labelledby="civ-faith-title">
           <h3 class="rank-title" id="civ-faith-title">The religious race, week by week</h3>
-          <p class="rank-sub" id="civ-faith-sub">Games aiming at a Religious victory, by the week each began: our Faith a turn, the cities following our religion, how far our losses got, and the Mahabodhi Temple.</p>
+          <p class="rank-sub" id="civ-faith-sub">Games aiming at a Religious victory, by the week each began: our religion by turn 35 and its worth, our Faith a turn, cities following it, how far our losses got, and the Mahabodhi Temple.</p>
           <div class="civ-gap-grid" id="civ-faith-grid"></div>
           <p class="civ-none" id="civ-faith-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
+              A religion of ours by turn 35 is the share of the week&#8217;s games that founded one by then, off each game&#8217;s log, so it has history; the bars put every game of the pick, all weeks together, by the turn our religion was founded. On the Deity Religious seat&#8217;s games from November 16 to December 8, one founded by turn 25 won 25% of them, on turns 26 to 30 22% and on 31 to 35 24%; the 45 that founded later or never won none. Its median turn rose from 24 in the week of November 16 to 31 from December 4.
               Faith a turn is ours on the first board of turn 50 and of turn 100, the median of the week&#8217;s games that reached that turn; recorded from December 7, 2026.
               Cities following are every civilization&#8217;s cities whose majority follows our religion on the first board of turn 100 and of turn 150, the median of the week&#8217;s games that reached that turn; a game with no religion yet counts none.
               The way to a Religious victory is, on the last board of a game we lost, each major civilization&#8217;s share of the cities our religion still needed there, ourselves included, averaged: 100% is the victory.
@@ -1152,13 +1164,15 @@
         </section>
         <section class="res-section" id="civ-space" aria-labelledby="civ-space-title">
           <h3 class="rank-title" id="civ-space-title">The space race, week by week</h3>
-          <p class="rank-sub" id="civ-space-sub">Games aiming at a Science victory, by the week each began: how often our Spaceport stood, its turn against a rival&#8217;s Science victory, the stages we finished, and how the games ended.</p>
+          <p class="rank-sub" id="civ-space-sub">Games aiming at a Science victory, by the week each began: our Spaceport and Exoplanet launch against a rival&#8217;s Science victory, the stages done, how games ended, and how fast the Expedition flew.</p>
           <div class="civ-gap-grid" id="civ-space-grid"></div>
           <p class="civ-none" id="civ-space-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               A Spaceport stands from the first board that shows one of ours finished, in any of a game&#8217;s runs: its share counts every game of the week that read the race, and its turn is the median of those that built one.
+              Our Exoplanet launch is the turn the race&#8217;s last stage first showed, the median of the games that launched it, on a scale from turn 150. On the Deity Science seat&#8217;s games from November 16 to December 8, the 14 Science victories launched at a median turn 178.5; the 30 lost to a rival&#8217;s Science victory after launching did so at 191, and the rival won a median five turns later.
+              The flight is World Rankings&#8217; light years a turn: one without help, and each laser station adds to it. Both stations need Offworld Mission, a future-era technology whose prerequisites the game draws at random and hides; its share counts the games that learned it, and its turn is the median of those. Ours is the fastest our Expedition flew, the median of the games it flew in; the rivals&#8217; is the fastest any rival&#8217;s flew. In all 14 of those victories ours reached 2 to 8; in 22 of the 30 losses it never passed 1. These readings, Offworld Mission and the two flights, begin with the games played from December 9; the launch turn has its history.
               The stages are the four of the space race done by a game&#8217;s end (the Earth Satellite, the Moon landing, the Mars colony and the Exoplanet expedition), the mean.
               A rival&#8217;s Science victory is the turn another civilization won the game with one, the median of the games that ended so: the clock our Spaceport races, and the way the Science seat loses most often.
               A figure over fewer than ten games is a faint dot off the line; Days does not apply.
@@ -1181,16 +1195,96 @@
             <div class="civ-gap-wide" id="civ-makeup-figures"></div>
           </details>
         </section>
+        <section class="res-section" id="civ-research" aria-labelledby="civ-research-title">
+          <h3 class="rank-title" id="civ-research-title">The research race, week by week</h3>
+          <p class="rank-sub" id="civ-research-sub">Science seats, week by week: our technologies at turns 100 and 150 against the best met rival&#8217;s, our Eurekas and Inspirations by turn 100, and the games won by how far behind we were.</p>
+          <div class="civ-gap-grid" id="civ-research-grid"></div>
+          <p class="civ-none" id="civ-research-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A count is the technologies finished on the opening board of the turn: ours, and the most any rival we had met held, read from November 25 on. The weekly figure is the median of the week&#8217;s games that read it. The bars split every week&#8217;s games by how many technologies the best rival held over ours at turn 100.
+              Why: on 229 Deity games aimed at Science from November 25 to December 9, we held a median 28 technologies at turn 100 against the best rival&#8217;s 42, and were level in none. Our 28 holds at every level (Prince 28 against 29.5, King 28 against 32, Emperor 27 against 37.5, Immortal 26.5 against 40), so the gap grows with the rivals&#8217; level. In our 28 space wins from December 4 to 9, Rocketry came at a median turn 140; then came a median 40 turns of research to Smart Materials, 11 to build the Exoplanet expedition and 9 of flight. A Deity rival&#8217;s Science victory comes at a median turn 186.
+              Eurekas and Inspirations are the technologies we had boosted and the civics we had inspired by turn 100, on record from November; a boost cuts the item&#8217;s cost by 40%. From December 1 to 9, six-player Science seats had a median 9 to 11 boosted of 27 to 28 technologies at every level (Prince 11, Deity 9), and 5 civics inspired. At Deity the gene eureka-chasing-production left the count at 8.3 against 8.2 without it (88 and 74 games).
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-research-figures"></div>
+          </details>
+        </section>
+        <section class="res-section" id="civ-army" aria-labelledby="civ-army-title">
+          <h3 class="rank-title" id="civ-army-title">Our army against the strongest rival&#8217;s, week by week</h3>
+          <p class="rank-sub" id="civ-army-sub">Every game, by the week it began: our army at turns 50 and 100 against the strongest met rival&#8217;s, first invasions in turns 50 to 99, and Settlers our capital dropped for soldiers.</p>
+          <div class="civ-gap-grid" id="civ-army-grid"></div>
+          <p class="civ-none" id="civ-army-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Strength is the game&#8217;s own military strength reading, ours over the strongest of the rivals we had met, read from December 8 on. The weekly figure is the median of the week&#8217;s games that read it.
+              Invaded counts a game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.
+              Why: in 45 Deity games from December 4 to 8, the rivals that declared war on us held a median 2.6 times our army, and an Unfriendly rival weaker than us declared within ten turns a third as often as one at least as strong. Their opinion of us did not set them apart. At turn 50 our army was a median 28% of the strongest rival&#8217;s.
+              A Settler dropped for a soldier is one our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity); a game counts once its opening is on record, which for Deity reaches back to October. Each drop held the next city up a median six turns. Over the whole Deity record (2,102 games to December 9) two drops or more left us about half a city fewer at turn 50 on every seat, and only the Science seat with the Diplomatic victory on won less for it: 21% with none, 17% with one, 11% with two or more.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-army-figures"></div>
+          </details>
+        </section>
+        <section class="res-section" id="civ-volume" aria-labelledby="civ-volume-title">
+          <h3 class="rank-title" id="civ-volume-title">Where the games go, week by week</h3>
+          <p class="rank-sub" id="civ-volume-sub">The games begun a day at the level, week by week, by the victory the seat aimed for, on one scale: what each seat&#8217;s charts and every live screen have to read from.</p>
+          <div class="civ-gap-grid" id="civ-volume-grid"></div>
+          <p class="civ-none" id="civ-volume-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A game counts in the week it began, under the Diplomatic pick, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played); the two-player duels aim for Domination. A seat gets a panel once it was dealt a game in the last two weeks. Only games against Firaxis&#8217; own AI count, as everywhere on this page. A week of fewer than ten games in all is a faint dot off the line; Days does not apply.
+              Why: a seat&#8217;s charts and a live screen&#8217;s verdict on it are only as good as the games it is dealt, and a screen needs about a hundred games an arm on the seat it is for. At Deity the Religious seat began 161 games in the week of November 23 and 20 in the week of November 30, and from December 6 about five a day, while the two-player Domination duels, which win about one game in twenty-five, took about twenty a day. At five a day a Religious-seat screen takes some forty days.
+            </p>
+            <div class="civ-gap-wide" id="civ-volume-figures"></div>
+          </details>
+        </section>
+        <section class="res-section" id="civ-ends" aria-labelledby="civ-ends-title">
+          <h3 class="rank-title" id="civ-ends-title">How the games end, week by week</h3>
+          <p class="rank-sub" id="civ-ends-sub">Science, Religious and Domination seats, week by week: the share won by the seat&#8217;s own victory and by a Diplomatic one, and the share a rival&#8217;s Science victory ended (Domination, for the Domination seat).</p>
+          <div class="civ-gap-grid" id="civ-ends-grid"></div>
+          <p class="civ-none" id="civ-ends-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              A game ends in the victory its result names: ours when we won, else the rival&#8217;s. A game of several runs ends the best way any of them did, as the wins are counted everywhere on this page. An elimination, or a game conceded or stopped, names none and is counted under &#8220;Lost otherwise&#8221;.
+              Why: from November 16 to December 8, 71 of the Science seat&#8217;s 86 Deity wins in six-player games were Diplomatic victories, and a rival&#8217;s Science victory ended half its games. With the Diplomatic victory off it won 2% of them before November 30 and 9% since; set the Diplomatic pick to off to see those games alone.
+              The Domination seat (December 9): at Deity from December 4 to 9 every one of its 141 games was a two-player Duel, and 123 had only the Domination and Score victories on; the one rival&#8217;s Domination victory ended 81 of those, at a median turn 148, its Score 35, and the seat won 4. None of the defences the live ladder dealt in those days moved that share clearly. Duels and six-player games are counted together here.
+              A share over fewer than ten games is a faint dot off the line; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-ends-figures"></div>
+          </details>
+        </section>
+        <section class="res-section" id="civ-cities" aria-labelledby="civ-cities-title">
+          <h3 class="rank-title" id="civ-cities-title">How many cities win</h3>
+          <p class="rank-sub" id="civ-cities-sub">Science and Religious seats: how often each won by our cities at turn 100, how often our cities at turn 50 led to eight, and each week&#8217;s share that got there.</p>
+          <div class="civ-gap-grid" id="civ-cities-grid"></div>
+          <p class="civ-none" id="civ-cities-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Our cities are the turn-100 economy mark&#8217;s; a game with no turn-100 mark is left out. The bars pool every week at the level and under the Diplomatic pick.
+              Why: from November 16 to December 4 at Deity with the Diplomatic victory off, the Religious seat won none of its 49 games under six cities at turn 100 and 19 of 48 with eight or more; the Science seat won none of 90 under eight and 3 of 95 with eight or more, and with the Diplomatic victory on, 11% under six against 41% with eight or nine. Our citizens a city stay near six at every count, so it is the cities that grow the economy, and the weekly share says how often we get there.
+              Only games against Firaxis&#8217; own AI count here, as everywhere on this page: T12&#8217;s games against AI mods are left out, and the ELO Rankings rate the mods.
+              From turn 50 to turn 100: of the games no one had invaded by turn 50 (a game invaded earlier is left out of that panel), by our cities at turn 50, the share holding eight or more at turn 100, apart for the games first invaded in turns 50 to 99. Both seats count together. From November 16 to December 4 at Deity, 57% of the games with four cities at turn 50 got to eight against 25% with three; invaded in turns 50 to 99, those with four got there half as often (34% against 68%). Getting to four cities by turn 50 and keeping the next fifty turns free of an invasion are the two halves of the expansion this section measures.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-cities-figures"></div>
+          </details>
+        </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
-          <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 50, our cities at turn 50, and our science at turn 100.</p>
+          <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 100, our cities at turn 50, and our science at turn 100.</p>
           <div class="civ-gap-grid" id="civ-screens-grid"></div>
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
-              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 50, the early gap&#8217;s reading: at Deity such a game is won about a third as often, and a gene that keeps the rivals off shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 100: at Deity a game invaded by then is won about a third as often (4% against 10% over 2,108 games to December 9), and over half of those first invasions came in turns 50 to 99, games won no more often than the ones invaded sooner, so the early gap&#8217;s turn-50 reading would miss most of what a gene that keeps the rivals off is for. Such a gene still shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for with the Diplomatic victory on or off: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. A block is genes the ladder dealt some games and not others, at random, with no screen named: they are drawn as one screen, named for the first of them with how many more it holds, over the days they were dealt; the host has dealt several at once, each game a draw of each. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
               The verdict reads the on less off intervals: won more or less, or invaded less or more, once an interval leaves zero; a screen can stop once the share won cannot be 8 points higher with the gene on, the least a screen is run to find; otherwise it names about how many more games each arm needs to rule out that much, at the difference it has shown so far.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
@@ -1822,6 +1916,11 @@
     let data = null;
     try { data = JSON.parse(document.getElementById("civ-data").textContent); } catch (_) { return; }
     if (!data) return;
+    // ⭐ The game rows come packed (`civs_page.packed`, 2026-12-09): one
+    // string, a game to each ";", a field to each ",", nothing for -1.
+    const unpackRows = (rows) => (typeof rows !== "string" ? rows
+      : rows ? rows.split(";").map((row) => row.split(",").map((cell) => (cell === "" ? -1 : Number(cell)))) : []);
+    if (data.games) data.games.rows = unpackRows(data.games.rows);
     const GAMES = data.games && Array.isArray(data.games.rows) && data.games.rows.length ? data.games : null;
     const SELF = data.self_play && Array.isArray(data.self_play.batches) && data.self_play.batches.length ? data.self_play : null;
     if (!GAMES && !SELF) return;
@@ -1975,6 +2074,8 @@
     // game lacks is -1 in its row (`invaded` is -1 unread, 0 never), and a
     // week's figure counts only the games that hold it.
     const [CITIES, RIVAL, SCIENCE, INVADED, CAPPED, SHORT] = ["cities50", "rival_cities50", "science100", "invaded", "capped100", "short100"].map(F);
+    // Our cities at turn 50 less the most a met rival held: every game once.
+    const LEAD_BANDS = [["2+ behind", -Infinity, -1], ["1 behind", -1, 0], ["Level", 0, 1], ["Ahead", 1, Infinity]];
     const CIVVIS_INK = "#3987e5", RIVAL_INK = "#d95926", AMENITY_INK = "#199e70";
     const svg = (tag, attrs) => {
       const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -2028,7 +2129,8 @@
     // One small chart: `series` are [name, ink, key] over the weeks, on one
     // scale from 0 to `top`; `say` words a figure for the tooltip, and `unit`
     // follows each tick but the 0.
-    const panel = (name, weeks, series, top, ticks, say, unit = "") => {
+    // `floor` starts the scale above zero, for turns that never come early.
+    const panel = (name, weeks, series, top, ticks, say, unit = "", floor = 0) => {
       const fig = el("figure", "civ-gap-panel");
       fig.append(el("p", "civ-gap-name", name));
       // Two series carry a key; one is named in words, without a swatch.
@@ -2043,7 +2145,7 @@
       const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
       const span = Math.max(1, weeks.length ? (weeks[weeks.length - 1].monday - weeks[0].monday) / 7 : 1);
       const x = (w) => L + (W - L - R) * (weeks.length > 1 ? (w.monday - weeks[0].monday) / 7 / span : 0.5);
-      const y = (v) => T + (H - T - B) * (1 - Math.min(v, top) / top);
+      const y = (v) => T + (H - T - B) * (1 - (Math.max(floor, Math.min(v, top)) - floor) / (top - floor));
       for (const t of ticks) {
         root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
         const label = svg("text", { class: "tick", x: L - 5, y: y(t) + 3.5, "text-anchor": "end" });
@@ -2106,6 +2208,12 @@
       const invadedTop = ceiling(top("invaded"), 10, 30);
       const wonTop = ceiling(top("won"), 10, 30);
       const growthTop = ceiling(Math.max(top("capped"), top("short")), 20, 60);
+      const lv = Number(pick.games);
+      const read = GAMES.rows.filter((r) => r[LEVEL] === lv && (pick.diplo === "any" || r[DIPLO] === (pick.diplo === "on" ? 1 : 0))
+        && r[CITIES] >= 0 && r[RIVAL] >= 0);
+      const leading = (rs, lo, hi) => rs.filter((r) => r[CITIES] - r[RIVAL] >= lo && r[CITIES] - r[RIVAL] < hi);
+      const wonOf = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
+      const leads = LEAD_BANDS.map(([label, lo, hi]) => ({ label, share: wonOf(leading(read, lo, hi)) }));
       const half = (t, unit) => [0, Math.round(t / 2 / unit) * unit, t];
       const one = (v) => v.toFixed(1);
       const whole = (v) => Math.round(v) + "%";
@@ -2122,6 +2230,15 @@
         panel("Our cities at turn 100 that cannot grow freely", weeks,
           [["Housing-capped, the mean share", CIVVIS_INK, "capped"], ["Short of Amenities, the mean share", AMENITY_INK, "short"]],
           growthTop, half(growthTop, 10), whole, "%"),
+        // ⭐ Won, by our cities against the biggest rival's at turn 50
+        // (2026-12-08): every game at the level and switch picked, pooled
+        // over the weeks. Live Deity 2026-08-25..12-08, every seat: 2+ behind
+        // 7% won (817 games), 1 behind 9% (421), level 14% (228), ahead 19%
+        // (85); Domination duels 1 of 299 behind, 8 of 115 level or ahead.
+        // Half the games are 2+ behind.
+        ...(leads.some((b) => b.share) ? [bars("Won, by our cities against the biggest rival’s at turn 50", "Share of the games won, every week", leads,
+          CIVVIS_INK, (v) => whole(v) + " won", (b) => b.label === "Level" ? "as many cities as the biggest rival at turn 50"
+            : b.label === "Ahead" ? "more cities than any rival at turn 50" : b.label + " the biggest rival in cities at turn 50")] : []),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
@@ -2144,13 +2261,46 @@
         tbody.append(tr);
       }
       table.append(thead, tbody);
-      figures.replaceChildren(table);
+      // The lead at turn 50: each band's games, its wins, and each seat's
+      // wins, a seat that aimed for one victory, with ten games or more.
+      const aims = ((GAMES.targets || [])).map((name, i) => [name, i + 1])
+        .filter(([, lane]) => read.filter((r) => r[VICTORY] === lane).length >= FEW);
+      const byLead = el("table", "civ-gap-table");
+      const leadHead = el("tr");
+      for (const h of ["Lead at turn 50", "Games", "Won", ...aims.map(([name]) => name + ", won")]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        leadHead.append(th);
+      }
+      const leadThead = el("thead");
+      leadThead.append(leadHead);
+      const leadBody = el("tbody");
+      const of = (fig) => (fig ? whole(fig[0]) + " of " + fmt(fig[1]) : "–");
+      for (const [label, lo, hi] of LEAD_BANDS) {
+        const rs = leading(read, lo, hi);
+        const tr = el("tr");
+        for (const text of [label, fmt(rs.length), of(wonOf(rs)), ...aims.map(([, lane]) => of(wonOf(rs.filter((r) => r[VICTORY] === lane))))]) {
+          tr.append(el("td", "", text));
+        }
+        leadBody.append(tr);
+      }
+      byLead.append(leadThead, leadBody);
+      figures.replaceChildren(table, byLead);
     };
 
     // ---- The Statue of Liberty, week by week: the games at the level
     // picked with the Diplomatic victory on, put in the week each began. A
     // turn is 0 for a game whose readings never saw it, -1 for no reading.
-    const [OFFERED, STARTED, BUILT, DVP_SHORT] = ["statue_offered", "statue_started", "statue_built", "dvp_short"].map(F);
+    const [OFFERED, STARTED, BUILT, DVP_SHORT, DVP150, RIVAL_DVP150, FAVOR150] =
+      ["statue_offered", "statue_started", "statue_built", "dvp_short", "dvp150", "rival_dvp150", "favor150"].map(F);
+    // ⭐ The Diplomatic race at turn 150 (2026-12-09): our points against the
+    // best met rival's, and our Favor a turn. Wins are split by seat, the
+    // Science seat (the first target) against every other, two hues.
+    const SCIENCE_SEAT = 1;
+    const SEAT_INKS = [CIVVIS_INK, AMENITY_INK];
+    const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["4+ ahead", 4, Infinity]];
+    const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
+    const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["8+", 8, Infinity]];
     // The funnel is one blue, light to dark: ours to build, started, built.
     const [OFFER_INK, START_INK, BUILT_INK] = ["#b6d5f8", "#6aabf1", "#2370cd"];
     const statue = () => {
@@ -2182,6 +2332,9 @@
           startedAt: middle(rs.map((r) => r[STARTED]).filter((v) => v > 0)),
           builtAt: middle(rs.map((r) => r[BUILT]).filter((v) => v > 0)),
           short: middle(rs.filter((r) => !r[WON] && r[DVP_SHORT] >= 0).map((r) => r[DVP_SHORT])),
+          dvp: middle(rs.map((r) => r[DVP150]).filter((v) => v >= 0)),
+          rivalDvp: middle(rs.map((r) => r[RIVAL_DVP150]).filter((v) => v >= 0)),
+          favor: middle(rs.map((r) => r[FAVOR150]).filter((v) => v >= 0)),
         };
       });
       if (!weeks.length) {
@@ -2199,6 +2352,19 @@
       const turnTop = ceiling(Math.max(top("startedAt"), top("builtAt")), 50, 200);
       const shortTop = ceiling(top("short"), 2, 8);
       const whole = (v) => Math.round(v) + "%";
+      // The race at turn 150: each band's games won, the Science seat's
+      // and every other seat's apart.
+      const raced = rows.filter((r) => r[DVP150] >= 0 && r[RIVAL_DVP150] >= 0);
+      const lead = (r) => r[DVP150] - r[RIVAL_DVP150];
+      const bySeat = (rs) => [rs.filter((r) => r[VICTORY] === SCIENCE_SEAT), rs.filter((r) => r[VICTORY] !== SCIENCE_SEAT)]
+        .map((g) => (g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null));
+      const raceBands = RACE_BANDS.map(([label, lo, hi], i) => ({ label, words: RACE_WORDS[i], rs: raced.filter((r) => lead(r) >= lo && lead(r) < hi) }));
+      const favorBands = FAVOR_BANDS.map(([label, lo, hi]) => ({ label, words: label.replace("–", " to ").replace("+", " or more").toLowerCase() + " Favor a turn",
+        rs: rows.filter((r) => r[FAVOR150] >= lo && r[FAVOR150] < hi) }));
+      for (const b of [...raceBands, ...favorBands]) b.shares = bySeat(b.rs);
+      const seatWords = (j) => (j ? "every seat but the Science seat" : "the Science seat");
+      const pointsTop = ceiling(Math.max(top("dvp"), top("rivalDvp")), 5, 20);
+      const favorTop = ceiling(top("favor"), 2, 10);
       grid.replaceChildren(
         panel("The Statue of Liberty by the game’s end", weeks,
           [["Ours to build", OFFER_INK, "offered"], ["Started", START_INK, "started"], ["Built", BUILT_INK, "built"]],
@@ -2208,6 +2374,17 @@
           turnTop, [0, turnTop / 2, turnTop], (v) => "Turn " + Math.round(v)),
         panel("Our losses: Diplomatic points short of twenty", weeks, [["The median", CIVVIS_INK, "short"]],
           shortTop, [0, shortTop / 2, shortTop], (v) => v.toFixed(1) + " points"),
+        ...(weeks.some((w) => w.dvp) ? [
+          panel("Diplomatic points at turn 150", weeks,
+            [["Ours, the median", CIVVIS_INK, "dvp"], ["The best met rival’s, the median", RIVAL_INK, "rivalDvp"]],
+            pointsTop, [0, pointsTop / 2, pointsTop], (v) => v.toFixed(1) + " points"),
+          panel("Our Diplomatic Favor a turn at turn 150", weeks, [["The median", CIVVIS_INK, "favor"]],
+            favorTop, [0, favorTop / 2, favorTop], (v) => v.toFixed(1) + " Favor a turn"),
+          bars("Won, by our Diplomatic points against the best rival’s at turn 150", ["The Science seat", "Every other seat"], raceBands,
+            SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + " at turn 150"),
+          bars("Won, by our Diplomatic Favor a turn at turn 150", ["The Science seat", "Every other seat"], favorBands,
+            SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + " at turn 150"),
+        ] : []),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
@@ -2231,7 +2408,28 @@
         tbody.append(tr);
       }
       table.append(thead, tbody);
-      figures.replaceChildren(table);
+      // The race's bands, the Science seat's games and every other seat's.
+      const race = el("table", "civ-gap-table");
+      const raceHead = el("tr");
+      for (const h of ["At turn 150", "Science seat games", "Won", "Other seats’ games", "Won"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        raceHead.append(th);
+      }
+      const raceThead = el("thead");
+      raceThead.append(raceHead);
+      const raceBody = el("tbody");
+      for (const [kind, bands] of [["Points", raceBands], ["Favor", favorBands]]) {
+        for (const b of bands) {
+          const tr = el("tr");
+          for (const text of [kind + ": " + b.label, ...b.shares.flatMap((s) => (s ? [fmt(s[1]), whole(s[0])] : ["0", "–"]))]) {
+            tr.append(el("td", "", text));
+          }
+          raceBody.append(tr);
+        }
+      }
+      race.append(raceThead, raceBody);
+      figures.replaceChildren(table, ...(raced.length ? [race] : []));
     };
 
     // ---- The religious race, week by week
@@ -2242,6 +2440,11 @@
     const [FAITH50, FAITH100, FOLLOW100, FOLLOW150, REL_PROGRESS, MAHA_OFFERED, MAHA_BUILT] =
       ["faith50", "faith100", "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built"].map(F);
     const RELIGIOUS = 4;
+    // ⭐ When our religion was founded (2026-12-08), off every game's log: a
+    // Religious seat that founds after turn 35, or never, has not won.
+    const RELIGION_TURN = F("religion");
+    const FOUNDED_BY = 35;
+    const FOUNDING_BANDS = [["By 25", 1, 26], ["26–30", 26, 31], ["31–35", 31, 36], ["36 or later", 36, Infinity], ["None", 0, 1]];
     const faith = () => {
       const grid = document.getElementById("civ-faith-grid");
       const none = document.getElementById("civ-faith-none");
@@ -2277,8 +2480,16 @@
           progress: middle(rs.filter((r) => !r[WON] && r[REL_PROGRESS] >= 0).map((r) => r[REL_PROGRESS])),
           offered: share(rs, MAHA_OFFERED),
           built: share(rs, MAHA_BUILT),
+          by35: RELIGION_TURN < 0 ? null
+            : [100 * rs.filter((r) => r[RELIGION_TURN] > 0 && r[RELIGION_TURN] <= FOUNDED_BY).length / rs.length, rs.length],
+          founded: middle(RELIGION_TURN < 0 ? [] : rs.map((r) => r[RELIGION_TURN]).filter((v) => v > 0)),
         };
-      }).filter((w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered);
+      }).filter((w) => w.faith50 || w.faith100 || w.follow100 || w.follow150 || w.progress || w.offered || w.by35);
+      // Every week of the pick together, by the turn our religion was founded.
+      const founding = RELIGION_TURN < 0 ? [] : FOUNDING_BANDS.map(([label, lo, hi]) => {
+        const g = rows.filter((r) => r[RELIGION_TURN] >= lo && r[RELIGION_TURN] < hi);
+        return { label, share: g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null };
+      });
       if (!weeks.length) {
         grid.hidden = true;
         grid.replaceChildren();
@@ -2295,6 +2506,10 @@
       const faithTop = ceiling(Math.max(top("faith50"), top("faith100")), 50, 200);
       const whole = (v) => Math.round(v) + "%";
       grid.replaceChildren(
+        ...(weeks.some((w) => w.by35) ? [panel("A religion of ours by turn " + FOUNDED_BY, weeks, [["Share of the games", CIVVIS_INK, "by35"]],
+          100, [0, 50, 100], whole, "%")] : []),
+        ...(founding.some((b) => b.share) ? [bars("Won, by the turn our religion was founded", "Share of the games won, every week", founding,
+          CIVVIS_INK, whole, (b) => b.label === "None" ? "no religion of ours" : "our religion founded " + (b.label.startsWith("By") ? "by turn 25" : "on turn " + b.label))] : []),
         // Drawn once a week holds the reading (recorded from December 7, 2026).
         ...(weeks.some((w) => w.faith50 || w.faith100) ? [panel("Our Faith a turn", weeks,
           [["Turn 50, the median", OFFER_INK, "faith50"], ["Turn 100, the median", BUILT_INK, "faith100"]],
@@ -2312,7 +2527,7 @@
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Faith at t50", "Faith at t100", "Following at t100", "Following at t150", "Losses: the way", "Mahabodhi ours to build", "Mahabodhi built"]) {
+      for (const h of ["Week of", "Games", "Won", "Religion by t35", "Founded, median turn", "Faith at t50", "Faith at t100", "Following at t100", "Following at t150", "Losses: the way", "Mahabodhi ours to build", "Mahabodhi built"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2324,7 +2539,7 @@
       const cities = (v) => String(Math.round(v));
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
-        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.faith50, cities), cell(w.faith100, cities), cell(w.follow100, cities), cell(w.follow150, cities),
+        for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.by35, whole), cell(w.founded, (v) => String(Math.round(v))), cell(w.faith50, cities), cell(w.faith100, cities), cell(w.follow100, cities), cell(w.follow150, cities),
           cell(w.progress, whole), cell(w.offered, whole), cell(w.built, whole)]) {
           tr.append(el("td", "", text));
         }
@@ -2338,6 +2553,13 @@
     // (the first of the targets), under the Diplomatic pick, read to each
     // game's end (`civ6_ladder.launch_marks`, the last run's `outcome`).
     const [SPACEPORT, LAUNCHES, SPACE_LOST] = ["spaceport", "launches", "space_lost"].map(F);
+    // ⭐ The last leg (2026-12-08): our Exoplanet launch, Offworld Mission
+    // (both laser stations need it) and the fastest each flight flew.
+    const [EXOPLANET, OFFWORLD, FLIGHT, RIVAL_FLIGHT] = ["exoplanet", "offworld", "flight", "rival_flight"].map(F);
+    // ⭐ The space race's Great People (2026-12-09): Goddard, von Braun,
+    // Korolev, Kwolek and Sagan offered and taken, and our points for the
+    // class when each came on offer (`civ6_ladder.space_person_marks`).
+    const [SPACE_OFFERED, SPACE_OURS, SPACE_SHARE] = ["space_offered", "space_ours", "space_share"].map(F);
     const SPACE_LANE = 1;
     const space = () => {
       const grid = document.getElementById("civ-space-grid");
@@ -2360,6 +2582,11 @@
         const rs = byWeek.get(monday);
         const read = rs.filter((r) => r[SPACEPORT] >= 0);
         const stages = rs.map((r) => r[LAUNCHES]).filter((v) => v >= 0);
+        // A field the record lacks reads as no game.
+        const reads = (field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
+        const knew = reads(OFFWORLD);
+        const offeredPeople = reads(SPACE_OFFERED).filter((r) => r[SPACE_OFFERED] > 0);
+        const offeredCount = offeredPeople.reduce((a, r) => a + r[SPACE_OFFERED], 0);
         return {
           monday,
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
@@ -2370,6 +2597,14 @@
           stages: stages.length ? [mean(stages), stages.length] : null,
           lostAt: middle(rs.filter((r) => r[SPACE_LOST] > 0).map((r) => r[SPACE_LOST])),
           lost: [100 * rs.filter((r) => r[SPACE_LOST] > 0).length / rs.length, rs.length],
+          launchedAt: middle(reads(EXOPLANET).filter((r) => r[EXOPLANET] > 0).map((r) => r[EXOPLANET])),
+          offworld: knew.length ? [100 * knew.filter((r) => r[OFFWORLD] > 0).length / knew.length, knew.length] : null,
+          offworldAt: middle(knew.filter((r) => r[OFFWORLD] > 0).map((r) => r[OFFWORLD])),
+          flight: middle(reads(FLIGHT).filter((r) => r[FLIGHT] > 0).map((r) => r[FLIGHT])),
+          rivalFlight: middle(reads(RIVAL_FLIGHT).filter((r) => r[RIVAL_FLIGHT] > 0).map((r) => r[RIVAL_FLIGHT])),
+          peopleOurs: offeredCount
+            ? [100 * offeredPeople.reduce((a, r) => a + Math.max(r[SPACE_OURS], 0), 0) / offeredCount, offeredCount] : null,
+          peopleBank: middle(reads(SPACE_SHARE).map((r) => r[SPACE_SHARE])),
         };
       }).filter((w) => w.built || w.stages);
       if (!weeks.length) {
@@ -2395,11 +2630,23 @@
         panel("How the games ended", weeks,
           [["We won", CIVVIS_INK, "won"], ["A rival won with a Science victory", RIVAL_INK, "lost"]],
           100, [0, 50, 100], whole, "%"),
+        panel("Our Exoplanet launch against a rival’s Science victory", weeks,
+          [["Our launch, the median turn", CIVVIS_INK, "launchedAt"], ["A rival’s Science victory, the median turn", RIVAL_INK, "lostAt"]],
+          250, [150, 200, 250], (v) => "turn " + Math.round(v), "", 150),
+        panel("How fast the Exoplanet Expedition flew", weeks,
+          [["Ours at its fastest, the median", CIVVIS_INK, "flight"], ["The fastest rival’s, the median", RIVAL_INK, "rivalFlight"]],
+          12, [0, 6, 12], (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + " light years a turn"),
+        // Drawn once a week holds the reading (recorded from December 9, 2026).
+        ...(weeks.some((w) => w.peopleOurs) ? [panel("The space race’s Great People we took", weeks,
+          [["Ours, of those offered", CIVVIS_INK, "peopleOurs"]], 100, [0, 50, 100], whole, "%")] : []),
+        ...(weeks.some((w) => w.peopleBank) ? [panel("Our points when one of them came on offer", weeks,
+          [["The median share of the cost", CIVVIS_INK, "peopleBank"]], 100, [0, 50, 100], whole, "%")] : []),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Week of", "Games", "Won", "Spaceport", "Spaceport turn", "Stages done", "Rival Science victories", "Their turn"]) {
+      for (const h of ["Week of", "Games", "Won", "Spaceport", "Spaceport turn", "Stages done", "Rival Science victories", "Their turn",
+        "Exoplanet launch", "Offworld Mission", "Its turn", "Our flight", "Rivals’ flight", "Space people ours", "Our points when offered"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2411,7 +2658,10 @@
       for (const w of [...weeks].reverse()) {
         const tr = el("tr");
         for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.built, whole), cell(w.builtAt, (v) => String(Math.round(v))),
-          cell(w.stages, (v) => v.toFixed(1)), whole(w.lost[0]), cell(w.lostAt, (v) => String(Math.round(v)))]) {
+          cell(w.stages, (v) => v.toFixed(1)), whole(w.lost[0]), cell(w.lostAt, (v) => String(Math.round(v))),
+          cell(w.launchedAt, (v) => String(Math.round(v))), cell(w.offworld, whole), cell(w.offworldAt, (v) => String(Math.round(v))),
+          cell(w.flight, (v) => String(Math.round(v * 10) / 10)), cell(w.rivalFlight, (v) => String(Math.round(v * 10) / 10)),
+          cell(w.peopleOurs, whole), cell(w.peopleBank, whole)]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);
@@ -2502,19 +2752,605 @@
       figures.replaceChildren(table);
     };
 
+    // ---- The research race: games aimed at a Science victory, our
+    // technologies against the met rival with the most at turns 100 and 150
+    // (`civ6_ladder.tech_marks`). ⭐ 2026-12-09: our count at turn 100 is
+    // about 28 at every level and the best rival's climbs with the level
+    // (Deity 42), so this is where the Science seat's race is lost.
+    // ⭐ Eurekas and Inspirations by turn 100 (2026-12-09): 9 to 11 boosted
+    // of about 28 technologies at every level, and a gene that chases them
+    // with production moved none; the chart keeps the count in view.
+    const [TECHS100, RIVAL_TECHS100, TECHS150, RIVAL_TECHS150, BOOSTED100, INSPIRED100] =
+      ["techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100"].map(F);
+    // How many technologies the best rival held over ours at turn 100.
+    const TECH_BANDS = [["Under 9", -999, 8], ["9 to 12", 9, 12], ["13 to 16", 13, 16], ["17 or more", 17, 999]];
+    const research = () => {
+      const grid = document.getElementById("civ-research-grid");
+      const none = document.getElementById("civ-research-none");
+      const figures = document.getElementById("civ-research-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || TECHS100 < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        const late = rs.filter((r) => r[TECHS150] >= 0 && r[RIVAL_TECHS150] > 0);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          ours100: middle(rs.map((r) => r[TECHS100])),
+          rival100: middle(rs.map((r) => r[RIVAL_TECHS100])),
+          ours150: middle(late.map((r) => r[TECHS150])),
+          rival150: middle(late.map((r) => r[RIVAL_TECHS150])),
+          boosted: BOOSTED100 < 0 ? null : middle(rs.filter((r) => r[BOOSTED100] >= 0).map((r) => r[BOOSTED100])),
+          inspired: INSPIRED100 < 0 ? null : middle(rs.filter((r) => r[INSPIRED100] >= 0).map((r) => r[INSPIRED100])),
+        };
+      });
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science victory holds these readings for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const top = (keys) => ceiling(Math.max(0, ...weeks.flatMap((w) => keys.filter((k) => w[k]).map((k) => w[k][0]))), 10, 40);
+      const top100 = top(["ours100", "rival100"]), top150 = top(["ours150", "rival150"]);
+      const topBoosts = ceiling(Math.max(0, ...weeks.flatMap((w) => ["boosted", "inspired"].filter((k) => w[k]).map((k) => w[k][0]))), 5, 15);
+      const techs = (v) => Math.round(v) + " technologies";
+      const bands = TECH_BANDS.map(([label, lo, hi]) => {
+        const rs = rows.filter((r) => r[RIVAL_TECHS100] - r[TECHS100] >= lo && r[RIVAL_TECHS100] - r[TECHS100] <= hi);
+        return { label, share: rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null };
+      });
+      grid.replaceChildren(
+        panel("Technologies at turn 100", weeks, [["Ours, the median", CIVVIS_INK, "ours100"], ["The best met rival’s, the median", RIVAL_INK, "rival100"]],
+          top100, [0, top100 / 2, top100], techs),
+        panel("Technologies at turn 150", weeks, [["Ours, the median", CIVVIS_INK, "ours150"], ["The best met rival’s, the median", RIVAL_INK, "rival150"]],
+          top150, [0, top150 / 2, top150], techs),
+        panel("Eurekas and Inspirations by turn 100", weeks, [["Technologies boosted, the median", CIVVIS_INK, "boosted"], ["Civics inspired, the median", AMENITY_INK, "inspired"]],
+          topBoosts, [0, topBoosts / 2, topBoosts], (v) => Math.round(v) + " by turn 100"),
+        bars("Won, by how far behind we were at turn 100", "Technologies behind the best rival, every week", bands, CIVVIS_INK,
+          (v) => Math.round(v) + "% won", (b) => b.label.toLowerCase() + " technologies behind the best met rival at turn 100"),
+      );
+      // The figures, newest week first.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Games", "Ours at t100", "Best rival at t100", "Ours at t150", "Best rival at t150", "Eurekas by t100", "Inspirations by t100"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const cell = (fig) => (fig ? String(Math.round(fig[0])) : "–");
+      for (const w of [...weeks].reverse()) {
+        const tr = el("tr");
+        for (const text of [w.label, fmt(w.games), cell(w.ours100), cell(w.rival100), cell(w.ours150), cell(w.rival150), cell(w.boosted), cell(w.inspired)]) {
+          tr.append(el("td", "", text));
+        }
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+    // ---- Our army against the strongest rival's: our military strength at
+    // turns 50 and 100 as a share of the strongest met rival's, and the
+    // games first invaded in turns 50-99 among those no one had invaded by
+    // turn 50, by the week and by our share at turn 50. Every lane, at the
+    // level and under the Diplomatic pick.
+    const [ARMY50, ARMY100, SETTLER_ARMY] = ["army50", "army100", "settler_army"].map(F);
+    const ARMY_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–99%", 50, 100], ["Level or more", 100, Infinity]];
+    // ⭐ The Settlers the capital dropped unfinished for a soldier or Walls
+    // (2026-12-08, `civs_page.settlers_for_army`): each drop held the next
+    // city up a median six turns. Every game once: none, one, two or more.
+    const SETTLER_BANDS = [["None", 0, 1], ["One", 1, 2], ["Two or more", 2, Infinity]];
+    // Of `rs`, the games whose opening is on record, and the share of them
+    // whose capital dropped a Settler for a soldier.
+    const settlerDropped = (rs) => {
+      const read = SETTLER_ARMY < 0 ? [] : rs.filter((r) => r[SETTLER_ARMY] >= 0);
+      return read.length ? [100 * read.filter((r) => r[SETTLER_ARMY] > 0).length / read.length, read.length] : null;
+    };
+    // Of `rs`, the games no one had invaded by turn 50, and the share of
+    // them first invaded in turns 50-99.
+    const invadedMid = (rs) => {
+      const open = rs.filter((r) => r[INVADED] === 0 || r[INVADED] >= 50);
+      return open.length ? [100 * open.filter((r) => r[INVADED] >= 50 && r[INVADED] < 100).length / open.length, open.length] : null;
+    };
+    // One small bar chart of shares (0-100%) over named bands; a band of no
+    // games draws no bar. With `ink` a list, each band holds a bar per
+    // series side by side (`b.shares`, one per ink), and
+    // `words` is the series' names, keyed with their swatches.
+    const bars = (name, words, bands, ink, say, about = (b) => "our army " + b.label.toLowerCase() + " of the strongest rival's at turn 50") => {
+      const fig = el("figure", "civ-gap-panel");
+      const inks = Array.isArray(ink) ? ink : [ink];
+      const key = el("p", "civ-gap-key" + (inks.length > 1 ? "" : " is-plain"), inks.length > 1 ? "" : words);
+      if (inks.length > 1) {
+        for (const [i, label] of words.entries()) {
+          const s = el("span", "", label);
+          s.style.setProperty("--key", inks[i]);
+          key.append(s);
+        }
+      }
+      fig.append(el("p", "civ-gap-name", name), key);
+      const W = 320, H = 128, L = 30, R = 8, T = 14, B = 20;
+      const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
+      const y = (v) => T + (H - T - B) * (1 - Math.min(v, 100) / 100);
+      for (const t of [0, 50, 100]) {
+        root.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(t), y2: y(t) }));
+        const label = svg("text", { class: "tick", x: L - 5, y: y(t) + 3.5, "text-anchor": "end" });
+        label.textContent = t + (t ? "%" : "");
+        root.append(label);
+      }
+      // Paired bars stand 8 apart, so two value labels at one height clear.
+      const slot = (W - L - R) / bands.length, gap = 8;
+      const width = inks.length > 1 ? Math.min(20, (slot * 0.7 - gap) / inks.length) : Math.min(28, slot / 2);
+      for (const [i, b] of bands.entries()) {
+        const mid = L + slot * (i + 0.5);
+        const label = svg("text", { class: "tick", x: mid, y: H - 5, "text-anchor": "middle" });
+        label.textContent = b.label;
+        root.append(label);
+        const shares = inks.length > 1 ? b.shares || [] : [b.share];
+        for (const [j, fig] of shares.entries()) {
+          if (!fig) continue;
+          const [value, n] = fig;
+          const at = mid + (j - (inks.length - 1) / 2) * (width + gap);
+          const top = y(value), base = y(0), left = at - width / 2, right = at + width / 2;
+          const r = Math.min(4, base - top, width / 2);
+          root.append(svg("path", { class: "bar" + (n < FEW ? " is-few" : ""), fill: inks[j],
+            d: `M${left} ${base}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${base}Z` }));
+          const shown = svg("text", { class: "bar-value" + (n < FEW ? " is-few" : ""), x: at, y: top - 4, "text-anchor": "middle" });
+          shown.textContent = Math.round(value) + "%";
+          root.append(shown);
+          const wide = slot / inks.length;
+          const hit = svg("rect", { class: "hit", x: mid - slot / 2 + wide * j + 1, y: T, width: wide - 2, height: base - T });
+          tipped(hit, say(value), name + ": " + about(b, j) + ", over " + plural(n, "game", "games") + ".");
+          root.append(hit);
+        }
+      }
+      fig.append(root);
+      return fig;
+    };
+    const army = () => {
+      const grid = document.getElementById("civ-army-grid");
+      const none = document.getElementById("civ-army-none");
+      const figures = document.getElementById("civ-army-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || ARMY50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          army50: middle(rs.filter((r) => r[ARMY50] >= 0).map((r) => r[ARMY50])),
+          army100: middle(rs.filter((r) => r[ARMY100] >= 0).map((r) => r[ARMY100])),
+          invaded: invadedMid(rs),
+          settler: settlerDropped(rs),
+        };
+      }).filter((w) => w.invaded || w.army50 || w.army100 || w.settler);
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game holds these readings for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const read = rows.filter((r) => r[ARMY50] >= 0);
+      const bands = ARMY_BANDS.map(([label, lo, hi]) => ({ label, share: invadedMid(read.filter((r) => r[ARMY50] >= lo && r[ARMY50] < hi)) }));
+      const top = ceiling(Math.max(0, ...weeks.flatMap((w) => [w.army50, w.army100].filter(Boolean).map((f) => f[0]))), 50, 100);
+      const share = (v) => Math.round(v) + "%";
+      const opened = SETTLER_ARMY < 0 ? [] : rows.filter((r) => r[SETTLER_ARMY] >= 0);
+      const settled = (lo, hi) => opened.filter((r) => r[SETTLER_ARMY] >= lo && r[SETTLER_ARMY] < hi);
+      const wonShare = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
+      const settlerBands = SETTLER_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(settled(lo, hi)) }));
+      grid.replaceChildren(
+        panel("Our army at turn 50", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army50"]],
+          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
+        panel("Our army at turn 100", weeks, [["The median share of the strongest rival's", CIVVIS_INK, "army100"]],
+          top, [0, top / 2, top], (v) => share(v) + " of the strongest rival's", "%"),
+        panel("Invaded in turns 50 to 99", weeks, [["Of the games no one had invaded by turn 50", RIVAL_INK, "invaded"]],
+          100, [0, 50, 100], (v) => share(v) + " invaded", "%"),
+        bars("Invaded in turns 50 to 99, by our army at turn 50", "Its share of the strongest rival's, every week", bands, RIVAL_INK,
+          (v) => share(v) + " invaded"),
+        ...(weeks.some((w) => w.settler) ? [
+          panel("Settlers the capital dropped for a soldier", weeks, [["Games that dropped one or more, the share", CIVVIS_INK, "settler"]],
+            100, [0, 50, 100], (v) => share(v) + " of the games", "%"),
+          bars("Won, by the Settlers the capital dropped for a soldier", "Share of the games won, every week", settlerBands, CIVVIS_INK,
+            (v) => share(v) + " won", (b) => b.label === "None" ? "no Settler dropped for a soldier"
+              : (b.label === "One" ? "one Settler" : "two or more Settlers") + " dropped for a soldier"),
+        ] : []),
+      );
+      // The figures: newest week first, then the bands.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table");
+        const head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig) => (fig ? share(fig[0]) : "–");
+      figures.replaceChildren(
+        table(["Week of", "Games", "Army at t50", "Army at t100", "Invaded t50–99", "Settler for a soldier"],
+          [...weeks].reverse().map((w) => [w.label, fmt(w.games), cell(w.army50), cell(w.army100),
+            w.invaded ? share(w.invaded[0]) + " of " + fmt(w.invaded[1]) : "–",
+            w.settler ? share(w.settler[0]) + " of " + fmt(w.settler[1]) : "–"])),
+        table(["Settlers dropped for a soldier", "Games", "Won", "Cities at t50, the mean"],
+          SETTLER_BANDS.map(([label, lo, hi]) => {
+            const rs = settled(lo, hi), held = rs.filter((r) => r[CITIES] >= 0);
+            return [label, fmt(rs.length), rs.length ? share(wonShare(rs)[0]) : "–",
+              held.length ? (held.reduce((a, r) => a + r[CITIES], 0) / held.length).toFixed(1) : "–"];
+          })),
+        table(["Our army at t50", "Games not invaded by t50", "Invaded t50–99", "Won"],
+          ARMY_BANDS.map(([label, lo, hi]) => {
+            const rs = read.filter((r) => r[ARMY50] >= lo && r[ARMY50] < hi && (r[INVADED] === 0 || r[INVADED] >= 50));
+            const mid = invadedMid(rs);
+            return [label, fmt(rs.length), mid ? share(mid[0]) : "–",
+              rs.length ? share(100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length) : "–"];
+          })),
+      );
+    };
+
+    // ---- Where the games go: each week's games at the level, under the
+    // Diplomatic pick, by the victory the seat aimed for (`victory`), a panel
+    // a seat on one scale, so a seat dealt too few games to read shows.
+    const volume = () => {
+      const grid = document.getElementById("civ-volume-grid");
+      const none = document.getElementById("civ-volume-none");
+      const figures = document.getElementById("civ-volume-figures");
+      const lv = Number(pick.games);
+      const names = (GAMES && GAMES.targets) || [];
+      let rows = pick.games === "self" || !GAMES ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      // The seats dealt a game in the last two weeks on record.
+      const newest = Math.max(-1, ...rows.map((r) => r[DAY]));
+      const seats = names.map((name, i) => [name, i + 1]).filter(([, lane]) => rows.some((r) => r[VICTORY] === lane && r[DAY] > newest - 14));
+      if (!seats.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game here names the victory it aimed for.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const first = isoDay(GAMES.first);
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        // Games a day over the days of the week on record, so the newest
+        // week, still being played, reads like the others.
+        const days = Math.min(monday + 6, first + newest) - Math.max(monday, first) + 1;
+        const week = { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length, days };
+        for (const [name, lane] of seats) {
+          const mine = rs.filter((r) => r[VICTORY] === lane);
+          // A seat dealt nothing that week reads 0; the faint rule follows
+          // the week's games, so a thin week shows on every panel.
+          week[name] = [mine.length / days, rs.length];
+          week[name + "-games"] = mine.length;
+          week[name + "-won"] = mine.filter((r) => r[WON]).length;
+        }
+        return week;
+      });
+      const top = ceiling(Math.max(0, ...weeks.flatMap((w) => seats.map(([name]) => w[name][0]))), 10, 10);
+      const games = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) + " games a day";
+      grid.replaceChildren(...seats.map(([name]) => panel("The " + name + " seat", weeks, [["Games begun a day, of all the week's", CIVVIS_INK, name]],
+        top, [0, top / 2, top], games)));
+      // The figures, newest week first: each seat's games and wins.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Days", "Games", ...seats.map(([name]) => name + ": games (won)")]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      for (const w of [...weeks].reverse()) {
+        const tr = el("tr");
+        for (const text of [w.label, fmt(w.days), fmt(w.games), ...seats.map(([name]) => (w[name + "-games"] ? fmt(w[name + "-games"]) + " (" + fmt(w[name + "-won"]) + ")" : "–"))]) {
+          tr.append(el("td", "", text));
+        }
+        tbody.append(tr);
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+
+    // ---- How the games end: for the Science, Religious and Domination
+    // seats, the share of the week's games won by the seat's own victory and
+    // by a Diplomatic one, and the share the rival victory that most often
+    // beats the seat ended (Science; Domination for the Domination seat).
+    // `ended` names the victory a game ended in (a place in `targets`), ours
+    // when we won.
+    // ⭐ WHY the Domination seat (2026-12-09): a quarter of the Deity games
+    // from December 3 were Duels with only Domination and Score on, and the
+    // rival's Domination victory ended two thirds of them by about turn 148.
+    const ENDED = F("ended");
+    const ends = () => {
+      const grid = document.getElementById("civ-ends-grid");
+      const none = document.getElementById("civ-ends-none");
+      const figures = document.getElementById("civ-ends-figures");
+      const lv = Number(pick.games);
+      const names = (GAMES && GAMES.targets) || [];
+      const named = (name) => names.indexOf(name) + 1;
+      const [SCI, REL, DIP, DOM] = [named("Science"), named("Religious"), named("Diplomatic"), named("Domination")];
+      let rows = pick.games === "self" || !GAMES || ENDED < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && [SCI, REL, DOM].includes(r[VICTORY]));
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
+      const weekly = (seat) => {
+        const byWeek = new Map();
+        for (const r of rows.filter((r) => r[VICTORY] === seat)) {
+          const d = first + r[DAY];
+          const monday = d - ((d + 3) % 7);
+          if (!byWeek.has(monday)) byWeek.set(monday, []);
+          byWeek.get(monday).push(r);
+        }
+        return [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+          const rs = byWeek.get(monday);
+          const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;
+          return {
+            monday,
+            label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+            games: rs.length,
+            own: share(rs, (r) => r[WON] && r[ENDED] === seat),
+            diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP),
+            science: share(rs, lost(SCI)),
+            culture: share(rs, lost(named("Culture"))),
+            religious: share(rs, lost(REL)),
+            domination: share(rs, lost(DOM)),
+            score: share(rs, lost(named("Score"))),
+            otherwise: share(rs, (r) => !r[WON] && ![SCI, named("Culture"), REL, DOM, named("Score")].includes(r[ENDED])),
+          };
+        });
+      };
+      // Each seat with the rival victory its second panel follows.
+      const seats = [["Science", weekly(SCI), "Science", "science"], ["Religious", weekly(REL), "Science", "science"],
+        ["Domination", weekly(DOM), "Domination", "domination"]].filter(([, weeks]) => weeks.length);
+      if (!seats.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science, a Religious or a Domination victory ended here for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const pct = (v) => Math.round(v) + "%";
+      const panels = [];
+      for (const [seat, weeks, rival, key] of seats) {
+        const top = ceiling(Math.max(0, ...weeks.flatMap((w) => [w.own, w.diplomatic].filter(Boolean).map((f) => f[0]))), 25, 50);
+        panels.push(
+          panel("The " + seat + " seat's wins", weeks, [["By a " + seat + " victory", CIVVIS_INK, "own"], ["By a Diplomatic victory", AMENITY_INK, "diplomatic"]],
+            top, [0, top / 2, top], (v) => pct(v) + " won", "%"),
+          panel("The " + seat + " seat's games a rival's " + rival + " victory ended", weeks, [["The share", RIVAL_INK, key]],
+            100, [0, 50, 100], (v) => pct(v) + " lost", "%"),
+        );
+      }
+      grid.replaceChildren(...panels);
+      // The figures, each seat's newest week first.
+      const table = el("table", "civ-gap-table");
+      const head = el("tr");
+      for (const h of ["Week of", "Seat", "Games", "Won, own victory", "Won, Diplomatic", "Lost to Science", "Lost to Culture", "Lost to Religious", "Lost to Domination", "Lost to Score", "Lost otherwise"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        head.append(th);
+      }
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      const cell = (fig) => (fig ? pct(fig[0]) : "–");
+      for (const [seat, weeks] of seats) {
+        for (const w of [...weeks].reverse()) {
+          const tr = el("tr");
+          for (const text of [w.label, seat, fmt(w.games), cell(w.own), cell(w.diplomatic), cell(w.science), cell(w.culture),
+            cell(w.religious), cell(w.domination), cell(w.score), cell(w.otherwise)]) {
+            tr.append(el("td", "", text));
+          }
+          tbody.append(tr);
+        }
+      }
+      table.append(thead, tbody);
+      figures.replaceChildren(table);
+    };
+
+    // ---- How many cities win: for the Science and Religious seats, the win
+    // rate by our cities at turn 100 (`cities100`, every week pooled), and
+    // each week's share of games holding eight or more, at the level and
+    // under the Diplomatic pick.
+    const CITY_BANDS = [["Under 6", 0, 6], ["6–7", 6, 8], ["8–9", 8, 10], ["10 or more", 10, Infinity]];
+    const ENOUGH = 8;
+    const FIFTY_BANDS = [["Up to 2", 0, 3], ["3", 3, 4], ["4", 4, 5], ["5 or more", 5, Infinity]];
+    const cities = () => {
+      const grid = document.getElementById("civ-cities-grid");
+      const none = document.getElementById("civ-cities-none");
+      const figures = document.getElementById("civ-cities-figures");
+      const lv = Number(pick.games);
+      const names = (GAMES && GAMES.targets) || [];
+      const [SCI, REL] = [names.indexOf("Science") + 1, names.indexOf("Religious") + 1];
+      let rows = pick.games === "self" || !GAMES || CITIES100 < 0 ? []
+        : GAMES.rows.filter((r) => r[LEVEL] === lv && (r[VICTORY] === SCI || r[VICTORY] === REL) && r[CITIES100] >= 0);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const share = (rs, hit) => (rs.length ? [100 * rs.filter(hit).length / rs.length, rs.length] : null);
+      const seats = [["Science", SCI], ["Religious", REL]].map(([seat, lane]) => {
+        const rs = rows.filter((r) => r[VICTORY] === lane);
+        return { seat, lane, rs, bands: CITY_BANDS.map(([label, lo, hi]) => {
+          const held = rs.filter((r) => r[CITIES100] >= lo && r[CITIES100] < hi);
+          return { label, held, share: share(held, (r) => r[WON]) };
+        }) };
+      }).filter((s) => s.rs.length);
+      if (!seats.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks."
+          : "No game aiming at a Science or a Religious victory holds a turn-100 mark for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const first = isoDay(GAMES.first);
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        const week = { monday, label: day(new Date(monday * 864e5).toISOString().slice(0, 10)), games: rs.length };
+        for (const { seat, lane } of seats) week[seat] = share(rs.filter((r) => r[VICTORY] === lane), (r) => r[CITIES100] >= ENOUGH);
+        return week;
+      });
+      const pct = (v) => Math.round(v) + "%";
+      const inks = { Science: CIVVIS_INK, Religious: AMENITY_INK };
+      // From turn 50 to turn 100, both seats: of the games no one had
+      // invaded by turn 50, by our cities then, the share holding eight or
+      // more at turn 100 when no one invaded us in turns 50-99, and when
+      // someone did.
+      const fifty = (r) => r[CITIES] >= 0 && r[INVADED] >= 0 && (r[INVADED] === 0 || r[INVADED] >= 50);
+      const midInvaded = (r) => r[INVADED] >= 50 && r[INVADED] < 100;
+      const reached = (r) => r[CITIES100] >= ENOUGH;
+      const starts = FIFTY_BANDS.map(([label, lo, hi]) => {
+        const open = rows.filter((r) => fifty(r) && r[CITIES] >= lo && r[CITIES] < hi);
+        const held = open.filter((r) => !midInvaded(r)), hit = open.filter(midInvaded);
+        return { label, open, held, hit, shares: [share(held, reached), share(hit, reached)] };
+      });
+      const top = ceiling(Math.max(0, ...weeks.flatMap((w) => seats.map((s) => w[s.seat]).filter(Boolean).map((f) => f[0]))), 25, 50);
+      grid.replaceChildren(
+        ...seats.map((s) => bars("The " + s.seat + " seat's wins, by our cities at turn 100", "Every week", s.bands, inks[s.seat],
+          (v) => pct(v) + " won", (b) => b.label.toLowerCase() + " cities at turn 100")),
+        bars("Reaching " + ENOUGH + " cities by turn 100, by our cities at turn 50", ["Not invaded in turns 50 to 99", "Invaded in turns 50 to 99"],
+          starts, [CIVVIS_INK, RIVAL_INK], (v) => pct(v) + " reached " + ENOUGH,
+          (b, j) => b.label.toLowerCase() + " cities at turn 50, " + (j ? "invaded" : "not invaded") + " in turns 50 to 99"),
+        panel("Games with " + ENOUGH + " or more cities at turn 100", weeks, seats.map((s) => ["The " + s.seat + " seat", inks[s.seat], s.seat]),
+          top, [0, top / 2, top], (v) => pct(v) + " of the games", "%"),
+      );
+      // The figures: each seat's bands, then the weeks, newest first.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table");
+        const head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig) => (fig ? pct(fig[0]) + " of " + fmt(fig[1]) : "–");
+      figures.replaceChildren(
+        table(["Seat", "Cities at t100", "Games", "Won", "Win rate"],
+          seats.flatMap((s) => s.bands.map((b) => [s.seat, b.label, fmt(b.held.length),
+            fmt(b.held.filter((r) => r[WON]).length), b.share ? pct(b.share[0]) : "–"]))),
+        table(["Cities at t50", "Not invaded by t50", "Not invaded t50–99: " + ENOUGH + "+ at t100", "Invaded t50–99: " + ENOUGH + "+ at t100", "Won"],
+          starts.map((b) => [b.label, fmt(b.open.length), cell(b.shares[0]), cell(b.shares[1]),
+            b.open.length ? pct(100 * b.open.filter((r) => r[WON]).length / b.open.length) : "–"])),
+        table(["Week of", ...seats.map((s) => s.seat + " seat, " + ENOUGH + "+ cities")],
+          [...weeks].reverse().map((w) => [w.label, ...seats.map((s) => cell(w[s.seat]))])),
+      );
+    };
+
     // ---- Live screens, gene by gene: every game the live ladder dealt an
     // arm of a screened gene (`docs/LIVE_SCREEN.md`), at the level and under
     // the Diplomatic pick, over every day. Off is the light step of the
     // Statue's ramp and on the dark one: a gene's control, then the gene.
     const [SCREEN, ARM, OURS] = ["screen", "arm", "science_ours100"].map(F);
     const SCREENS_DRAWN = 6;
+    // A gene named for a seat (`religion-seat-…`) acts only on that seat, so
+    // its verdict reads that seat's games alone: pooled with the seats it
+    // never touches, `religion-seat-takes-the-faith-beliefs` read "can
+    // stop" at Deity over 1,209 games, 225 of them Religious, where it read
+    // +0.5 (-10 to +11).
+    const SEAT_GENES = [["religion-seat-", "Religious"], ["science-seat-", "Science"], ["culture-seat-", "Culture"],
+      ["diplo-seat-", "Diplomatic"], ["score-seat-", "Score"]];
     const screens = () => {
       const grid = document.getElementById("civ-screens-grid");
       const none = document.getElementById("civ-screens-none");
       const figures = document.getElementById("civ-screens-figures");
       const lv = Number(pick.games);
+      // A block the host dealt without naming a screen (`civs_page.dealt_blocks`)
+      // stands after the named screens, its games read as if a screen had
+      // dealt them its arms: a game can be in a screen and a block at once.
+      const blocks = (GAMES && GAMES.blocks) || [];
+      const names = GAMES ? [...GAMES.screens, ...blocks.map((b) => b.name)] : [];
       let rows = pick.games === "self" || !GAMES || SCREEN < 0 ? []
-        : GAMES.rows.filter((r) => r[LEVEL] === lv && r[SCREEN] > 0 && r[ARM] >= 0);
+        : GAMES.rows.filter((r) => r[SCREEN] > 0 && r[ARM] >= 0);
+      if (GAMES && pick.games !== "self" && SCREEN >= 0) {
+        for (const [b, block] of blocks.entries()) {
+          for (const [on, places] of [[1, block.on], [0, block.off]]) {
+            for (const at of places) {
+              const r = GAMES.rows[at];
+              if (!r) continue;
+              const dealt = r.slice();
+              dealt[SCREEN] = GAMES.screens.length + 1 + b;
+              dealt[ARM] = on;
+              rows.push(dealt);
+            }
+          }
+        }
+      }
+      rows = rows.filter((r) => r[LEVEL] === lv);
       if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
       const byGene = new Map();
       for (const r of rows) {
@@ -2530,7 +3366,13 @@
         return { value: 100 * p, lo: 100 * (c - h) / d, hi: 100 * (c + h) / d, n, k };
       };
       const won = (rs) => wilson(rs, (r) => r[WON] === 1);
-      const early = (r) => r[INVADED] > 0 && r[INVADED] < 50;
+      // Invaded by turn 100, not the early gap's turn 50: at Deity over half
+      // the first invasions before turn 100 come in turns 50 to 99, and those
+      // games are won no more often (4.2% against 3.3%, 10.2% when not
+      // invaded by then, 2,108 games to 2026-12-09). Read through turn 50,
+      // the 44-gene dealt block's rise was +8 points (-1 to 18); through
+      // turn 100 it is +16 (3 to 29).
+      const early = (r) => r[INVADED] > 0 && r[INVADED] < 100;
       const invaded = (rs) => wilson(rs.filter((r) => r[INVADED] >= 0), early);
       const averaged = (xs) => {
         const n = xs.length;
@@ -2548,14 +3390,21 @@
       // under ten games in either arm. A share (`binary`, read as 0 or 100)
       // takes its spread off (k + 1) / (n + 2): a lane none of whose games
       // either arm won has no spread of its own, and Wald's interval on it
-      // would read a certain 0 where it knows nothing.
+      // would read a certain 0 where it knows nothing. A lane is a victory
+      // aimed for under one Diplomatic setting: the Science seat wins about
+      // half its Deity games with the Diplomatic victory on and a tenth with
+      // it off, and a dealt block's arms need not draw the two alike (on
+      // 2026-12-09 the 44-gene block's Deity Science games were 37 off and
+      // 10 on against its control's 26 and 20, which read -17.7 won by the
+      // victory alone and -10 by both).
       const laned = (rs, read, binary = false) => {
         const lanes = new Map();
         for (const r of rs) {
           const v = read(r);
           if (v === null) continue;
-          if (!lanes.has(r[VICTORY])) lanes.set(r[VICTORY], [[], []]);
-          lanes.get(r[VICTORY])[r[ARM]].push(v);
+          const lane = r[VICTORY] * 3 + r[DIPLO];
+          if (!lanes.has(lane)) lanes.set(lane, [[], []]);
+          lanes.get(lane)[r[ARM]].push(v);
         }
         let sum = 0, weight = 0, spread = 0, offs = 0, ons = 0;
         const variance = (xs, m) => {
@@ -2579,12 +3428,24 @@
       };
       const genes = [...byGene.entries()].map(([place, rs]) => {
         const arm = (on) => rs.filter((r) => r[ARM] === on);
+        const named = place <= GAMES.screens.length && SEAT_GENES.find(([prefix]) => names[place - 1].startsWith(prefix));
+        const ownAt = named ? (GAMES.targets || []).indexOf(named[1]) + 1 : 0;
+        const own = ownAt > 0 ? rs.filter((r) => r[VICTORY] === ownAt) : null;
         const days = rs.map((r) => r[DAY]);
         const cities = (on) => averaged(arm(on).map((r) => r[CITIES]).filter((v) => v >= 0));
         const science = (on) => averaged(arm(on).map((r) => r[OURS]).filter((v) => v >= 0));
+        // The seats its games aimed for, the most first: a screen dealt
+        // almost all to one seat speaks for that seat. At Deity
+        // `near-rival-deterrence-opens-early`'s 120 games were 118
+        // Domination duels, and `free-shot-is-taken` read the same fall in
+        // early invasions there while its Science seats read a rise.
+        const aims = new Map();
+        for (const r of rs) aims.set(r[VICTORY], (aims.get(r[VICTORY]) || 0) + 1);
+        const seats = [...aims.entries()].sort((a, b) => b[1] - a[1])
+          .map(([v, n]) => ((GAMES.targets || [])[v - 1] ?? "No aim") + " " + fmt(n));
 
         return {
-          name: GAMES.screens[place - 1],
+          name: names[place - 1],
           from: day(isoOf(first + Math.min(...days))),
           to: day(isoOf(first + Math.max(...days))),
           last: Math.max(...days),
@@ -2595,6 +3456,14 @@
           science: [science(0), science(1)],
           wonGap: laned(rs, (r) => 100 * r[WON], true),
           scienceGap: laned(rs, (r) => (r[OURS] >= 0 ? r[OURS] : null)),
+          seats: "Seats: " + seats.slice(0, 2).join(", ") + (seats.length > 2 ? ", …" : ""),
+          // The same reading over the named seat's games alone.
+          seat: own && {
+            label: named[1],
+            won: [won(own.filter((r) => r[ARM] === 0)), won(own.filter((r) => r[ARM] === 1))],
+            wonGap: laned(own, (r) => 100 * r[WON], true),
+            invadedGap: laned(own, (r) => (r[INVADED] >= 0 ? 100 * early(r) : null), true),
+          },
         };
       }).sort((a, b) => b.last - a.last);
       if (!genes.length) {
@@ -2663,7 +3532,7 @@
       grid.replaceChildren(
         bars("CIVVIS won", "won", wonTop, [0, wonTop / 2, wonTop],
           (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
-        bars("Invaded before turn 50", "invaded", invadedTop, [0, invadedTop / 2, invadedTop],
+        bars("Invaded before turn 100", "invaded", invadedTop, [0, invadedTop / 2, invadedTop],
           (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
         bars("Our cities at turn 50", "cities", citiesTop, [0, citiesTop / 2, citiesTop],
           (f) => f.value.toFixed(1) + " cities (" + f.lo.toFixed(1) + "–" + f.hi.toFixed(1) + ")", ""),
@@ -2673,7 +3542,7 @@
       // The figures, every screen, newest first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 50", "On less off", "Science at 100", "On less off"]) {
+      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 100", "On less off", "Science at 100", "On less off"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2709,7 +3578,8 @@
         const tr = el("tr");
         // The verdict sits under the gene's name, so the table keeps its width.
         const name = el("td", "", g.name);
-        name.append(el("span", "civ-verdict", verdict(g)));
+        const said = g.seat ? "on " + g.seat.label + " seats, " + verdict(g.seat) : verdict(g);
+        name.append(el("span", "civ-verdict", said), el("span", "civ-verdict", g.seats));
         tr.append(name);
         for (const text of [g.from === g.to ? g.from : g.from + "–" + g.to, both(g.won, (f) => fmt(f.n)),
           both(g.won, (f) => share(f.value)), gap(g, g.wonGap), both(g.invaded, (f) => share(f.value)), gap(g, g.invadedGap),
@@ -2746,6 +3616,11 @@
       faith();
       space();
       makeup();
+      research();
+      army();
+      volume();
+      ends();
+      cities();
       screens();
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.

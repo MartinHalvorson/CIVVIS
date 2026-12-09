@@ -513,7 +513,7 @@ class Scoreboard(unittest.TestCase):
         # Each category names them from the roster and the mods' own names.
         out = elo_page.verified(sorted(base + more, key=lambda g: g["at"]), self.NAMES)["continents6_no_diplo"]
         self.assertEqual((out["games"], out["rated"], out["rivals"]), (420, 420, 5))
-        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["pairs"][0]["name"]), ("HolyRoller", "RHAI", "HolyRoller"))
+        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["pairs"][0]["name"]), ("HolyRoller", "RHAI v3.2.8", "HolyRoller"))
 
     def test_the_mods_series_is_read_by_its_tags_each_game_against_the_mod_its_summary_names(self):
         rows = [self.row("20261206T030000Z", "DIFFICULTY_DEITY", "rival_victory"),
@@ -582,7 +582,9 @@ class Scoreboard(unittest.TestCase):
             # No Firaxis AI at the table (a duel with one of our agents): not an official game.
             line("agents-only", agents=["holy"], firaxis=0, players=2),
             line("warlord", difficulty="DIFFICULTY_WARLORD"),          # below Prince the game helps the person
-            line("pangaea-six", map="Pangaea.lua"),                    # not a table the benchmark plays
+            # A person's table on another map, of another size: the six-player
+            # category of its victories (operator: "elo ratings for everything").
+            line("pangaea-four", at="2026-12-08T06:00:00Z", map="Pangaea.lua", map_size="MAPSIZE_TINY", players=4, firaxis=3),
             line("standard", speed="GAMESPEED_STANDARD"),
             line("duel-with-science", players=2, firaxis=1, map="Pangaea.lua", map_size="MAPSIZE_DUEL", victories_off=["VICTORY_DIPLOMATIC"]),
             line("no-switches", victories_off=None),
@@ -595,11 +597,88 @@ class Scoreboard(unittest.TestCase):
             ("off", [(dev, 1), (deity, 5)], deity),
             ("religion_off", [(("pair", "dev", "holy"), 1), (deity, 5)], ("pair", "dev", "holy")),
             ("on", [(dev, 1), (("agent", "holy", 0), 1), (("agent", "siege", 2), 1), (deity, 3)], ("agent", "siege", 2)),
-            ("duel", [(dev, 1), (("mod", "rhai", 8), 1)], dev)])
+            ("duel", [(dev, 1), (("mod", "rhai", 8), 1)], dev),
+            ("on", [(dev, 1), (deity, 3)], dev)])
         self.assertEqual({g["level"] for g in games}, {8})
         # The reading against the agents' simulator ratings leaves a table with Firaxis AI at it out.
         self.assertEqual(elo_page.people_games(ROOT, text), [
             {"at": at("2026-12-08T01:00:00Z"), "person": "dev", "agents": ["holy"], "won": True, "diplo": None, "tag": "agents-only"}])
+
+    def test_a_game_the_person_left_unfinished_is_read_by_its_standing(self):
+        """Operator 2026-12-08: "dev elo should be based on the partial games
+        we have that are fully commanded by the human dev". A standing is the
+        order it is: who led among all, then who led among the rest, down to
+        the person's place."""
+        def line(tag, standing, **more):
+            return json.dumps({"tag": tag, "at": "2026-12-08T01:00:00Z", "person": "dev", "agents": ["holy"],
+                               "agent_cheat_level": [0], "winner": "firaxis", "victory": "standing", "turn": 48,
+                               "difficulty": "DIFFICULTY_DEITY", "players": 5, "firaxis": 2,
+                               "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"], "map": "Pangaea.lua",
+                               "map_size": "MAPSIZE_SMALL", "speed": "GAMESPEED_ONLINE", "victories_off": [],
+                               "standing": standing, **more})
+
+        deity = {"who": "firaxis", "difficulty": "DIFFICULTY_DEITY"}
+        prince = {"who": "firaxis", "difficulty": "DIFFICULTY_PRINCE"}
+        text = "\n".join([
+            line("second", [deity, {"who": "person"}, {"who": "holy", "cheat": 0}, prince]),
+            line("first", [{"who": "person"}, deity, {"who": "holy", "cheat": 0}], at="2026-12-08T02:00:00Z",
+                 winner="person"),
+            # Nobody of Civilization VI's own AI in the order: no official game.
+            line("no-firaxis-met", [{"who": "person"}, {"who": "holy", "cheat": 0}]),
+            # A player the table did not seat, and a standing without the person.
+            line("stranger", [deity, {"who": "person"}, {"who": "siege", "cheat": 0}]),
+            line("person-left-out", [deity, prince]),
+            # The game's ending with Firaxis AI at two levels: the one at `winner_difficulty`.
+            json.dumps({"tag": "taken", "at": "2026-12-08T03:00:00Z", "person": "dev", "closer": "jack", "agents": ["holy"],
+                        "winner": "firaxis", "winner_difficulty": "DIFFICULTY_PRINCE", "difficulty": "DIFFICULTY_DEITY",
+                        "players": 5, "firaxis": 2, "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"],
+                        "map": "Pangaea.lua", "speed": "GAMESPEED_ONLINE", "victories_off": []}),
+            # Two levels and no word of which won: not guessed.
+            json.dumps({"tag": "unsaid", "at": "2026-12-08T04:00:00Z", "person": "dev", "closer": "jack", "agents": [],
+                        "winner": "firaxis", "difficulty": "DIFFICULTY_DEITY", "players": 5, "firaxis": 2,
+                        "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"], "map": "Pangaea.lua",
+                        "victories_off": []})])
+        games = elo_page.official_games(ROOT, text)
+        dev, holy, d8, p4 = ("person", "dev"), ("agent", "holy", 0), ("level", 8), ("level", 4)
+        pair = ("pair", "dev", "jack")
+        # The Deity AI's head start is in no standing, ahead of the person or
+        # behind (`head_start`); the finished game keeps it.
+        self.assertEqual([(g["table"], g["seats"], g["winner"], g.get("stage")) for g in games], [
+            ("on", [(dev, 1), (holy, 1), (p4, 1)], dev, None),
+            ("on", [(dev, 1), (holy, 1)], dev, None),
+            ("on", [(pair, 1), (holy, 1), (d8, 1), (p4, 1)], p4, None)])
+        self.assertEqual([elo_page.head_start(p_) for p_ in (d8, ("level", 5), ("mod", "rhai", 8), p4,
+                                                              ("mod", "rhai", 4), holy, None)],
+                         [True, True, True, False, False, False, False])
+        # Counted once a game, and the person's place ahead of the players who
+        # began even rates them above them.
+        games = sorted(games + self.games("holy", 4, 40, 80, table="on") + self.games("holy", 8, 10, 80, table="on"),
+                       key=lambda g: g["at"])
+        read = elo_page.verified(games, self.NAMES)["continents6"]
+        self.assertEqual((read["games"], read["rated"]), (163, 163))
+        person = read["people"][0]
+        self.assertEqual((person["name"], person["games"], person["wins"], person["bound"]), ("dev", 2, 2, "lower"))
+        self.assertGreater(person["elo"], next(a["elo"] for a in read["agents"] if a["id"] == "holy"))
+        # They place the person and the pair on the scale the verification
+        # games make and move nobody on it: the levels and the agents read as
+        # they do without them, their games and wins too.
+        alone = elo_page.verified([g for g in games if "seats" not in g], self.NAMES)["continents6"]
+        for group in ("levels", "agents"):
+            self.assertEqual(read[group], alone[group])
+        self.assertEqual([(p_["person"], p_["id"], p_["games"], p_["wins"]) for p_ in read["pairs"]], [("dev", "jack", 1, 0)])
+        # An agent with no figure from the verification games stays without
+        # one: it is left out of the person's table.
+        jack = "\n".join([line("with-jack", [prince, {"who": "person"}, {"who": "jack", "cheat": 0}], agents=["jack"])])
+        read = elo_page.verified(sorted(elo_page.official_games(ROOT, jack) + self.games("holy", 8, 10, 80, table="on")
+                                        + self.games("holy", 4, 40, 80, table="on"), key=lambda g: g["at"]),
+                                 self.NAMES)["continents6"]
+        self.assertEqual([a["id"] for a in read["agents"]], ["holy"])
+        # Second to the Prince AI, ahead of JackOfAllTrades alone: the place
+        # says nothing (nobody rated was behind them), so their figure is at
+        # most what it is. Ahead of a rated player it would be no bound
+        # (above, ahead of HolyRoller and the Prince AI).
+        self.assertEqual([(p_["name"], p_["games"], p_["wins"], p_["bound"]) for p_ in read["people"]],
+                         [("dev", 1, 0, "upper")])
 
     def test_every_player_has_a_row_rated_yet_or_not(self):
         games = sorted(

@@ -7335,6 +7335,27 @@ pub struct AdvancedAi {
     /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     /// Off by default.
     defender_gold_outlasts_the_full_garrison: bool,
+    /// `duel-lead-holds-the-handed-lane`: a two-civilization Domination seat
+    /// that has handed Expansion to its lane on a quarter's lead keeps the
+    /// lane while it still leads by a tenth. See
+    /// `advanced/duel_lead_holds_the_handed_lane.rs`. Off by default.
+    duel_lead_holds_the_handed_lane: bool,
+    /// `duel-lead-holds-the-handed-lane`: whether the duel hand-over is
+    /// latched. See `advanced/duel_lead_holds_the_handed_lane.rs`.
+    duel_lane_handed: std::cell::Cell<bool>,
+    /// `duel-scout-charts-the-rival`: a two-civilization seat that knows
+    /// fewer of the rival's cities than the host's public count and has no
+    /// land scout takes a working queue for one, and hunts the rival's
+    /// unseen cities. See `advanced/duel_scout_charts_the_rival.rs`. Off by
+    /// default.
+    duel_scout_charts_the_rival: bool,
+    /// `duel-scout-charts-the-rival`: the turn its last Scout claim landed.
+    duel_scout_claimed_turn: Option<u32>,
+    /// Opt-in gene `duel-war-learns-the-castle`: at war in a native duel with
+    /// a rival fielding at least our power, the capital wall goal reaches for
+    /// Castles up to eight turns out with no siege gun in sight. See
+    /// `advanced/duel_war_learns_the_castle.rs`.
+    duel_war_learns_the_castle: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8271,7 +8292,18 @@ pub struct AdvancedAi {
     /// toward the Grand Master's Chapel, at the head of the Plaza city's
     /// queue. See `advanced/faith_bank_raises_the_chapel.rs`. Off by default.
     faith_bank_raises_the_chapel: bool,
+    /// `first-pad-calls-the-builders`: on the native seat, with the scoped
+    /// space chop (`chop-feeds-the-space-race`) on, a Builder with a charge
+    /// walks up to `SPACE_RACE_RADIUS` tiles to clear into the launch-critical
+    /// city (the first Spaceport until one stands, then the running launch).
+    /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
+    first_pad_calls_the_builders: bool,
     // ---- append: g-k ------------------------------------------------
+    /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
+    /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
+    /// Tourism first, and it may take a lower-ranked card's seat. See
+    /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+    heritage_tourism_takes_the_held_art: bool,
     /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
     /// only when it launches the sea scout within 15 turns. See
     /// `advanced/idle_sea_scout_within_reach.rs`. Off by default.
@@ -8658,6 +8690,10 @@ pub struct AdvancedAi {
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
     hidden_goal_opens_the_future_tree: bool,
+    /// `home-war-calls-off-the-camp`: no ClearCamp row while a major's army
+    /// stands at a city whose Defend row is short. See
+    /// `advanced/home_war_calls_off_the_camp.rs`. Opt-in.
+    home_war_calls_off_the_camp: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -10238,6 +10274,22 @@ pub struct AdvancedAi {
     /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
     religion_seat_claims_the_mahabodhi: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
+    /// a non-space Atomic or Information era Engineer or Scientist while a
+    /// space-race person of the class is still to come. See
+    /// `advanced/space_person_is_worth_the_wait.rs`.
+    space_person_is_worth_the_wait: bool,
+    /// `space-person-is-worth-the-wait`: each class's last live Great Person
+    /// offer, by class (mirror spelling). Live across frames.
+    space_person_last_offers: BTreeMap<&'static str, String>,
+    /// `space-person-is-worth-the-wait`: the space-race people seen leaving
+    /// the offer (claimed by someone). Live across frames.
+    space_people_gone: BTreeSet<&'static str>,
+    /// Opt-in gene `science-ladder-takes-the-merchant-republic`: under
+    /// `government-ladder-2`, a Science aim on Monarchy or Theocracy takes
+    /// Exploration as its rung before the eight-slot gate. See
+    /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+    science_ladder_takes_the_merchant_republic: bool,
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
     /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
@@ -12612,10 +12664,20 @@ mod duel_capital_ring_holds_the_one_blow_tests;
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
+/// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
+/// holds while the lead stays above a tenth. One opt-in gene; see
+/// `advanced/duel_lead_holds_the_handed_lane.rs`.
+mod duel_lead_holds_the_handed_lane;
 /// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
 /// offensive through a threatened city while our army leads by a quarter.
 /// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
 mod duel_lead_keeps_the_offensive;
+/// `duel-scout-charts-the-rival`: a duel seat blind to most of the rival's
+/// cities trains a Scout from a working queue and hunts them. One opt-in
+/// gene; see `advanced/duel_scout_charts_the_rival.rs`.
+mod duel_scout_charts_the_rival;
+/// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
+mod duel_war_learns_the_castle;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -12629,6 +12691,10 @@ mod culture_road_triggers;
 mod culture_routes;
 /// `culture-seat-allies`: see `advanced/culture_seat_allies.rs`.
 mod culture_seat_allies;
+/// `heritage-tourism-takes-the-held-art`: Heritage Tourism first, and it may
+/// take a lower-ranked card's seat, once a Culture seat houses enough Art and
+/// Artifacts. See `advanced/heritage_tourism_takes_the_held_art.rs`.
+mod heritage_tourism_takes_the_held_art;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 
@@ -12668,6 +12734,10 @@ mod culture_defensive_research;
 /// Two Deity habits: chase eurekas with Builders and with the production
 /// queue. Two opt-in genes; see `advanced/deity_habits.rs`.
 mod deity_habits;
+/// `science-ladder-takes-the-merchant-republic`: a Science aim on Monarchy or
+/// Theocracy climbs to Exploration first. See
+/// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+mod science_ladder_takes_the_merchant_republic;
 
 /// Boost-aware research: research what is already boosted, wait out an
 /// eureka a short node would outrun, and buy the permission the other
@@ -13358,6 +13428,9 @@ mod space_denial_spy_cards;
 /// `space-people-call-the-projects`: see
 /// `advanced/space_people_call_the_projects.rs`.
 mod space_people_call_the_projects;
+/// `space-person-is-worth-the-wait`: see
+/// `advanced/space_person_is_worth_the_wait.rs`.
+mod space_person_is_worth_the_wait;
 mod spaceport_above_sea;
 /// The Science lane's launch sites: how many Spaceports it wants, which cities
 /// carry them, and what those cities build. See `advanced/spaceports.rs`.
@@ -13461,6 +13534,9 @@ mod government_plaza;
 /// `hidden-goal-opens-the-future-tree`: see
 /// `advanced/hidden_goal_opens_the_tree.rs`.
 mod hidden_goal_opens_the_tree;
+/// `home-war-calls-off-the-camp`: see
+/// `advanced/home_war_calls_off_the_camp.rs`.
+mod home_war_calls_off_the_camp;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
@@ -29526,6 +29602,10 @@ impl AdvancedAi {
             // `sea-scout-claims-the-queue`: the same eye, from a working queue
             // once it can cross Ocean. Exact no-op while the gene is off.
             self.claim_queue_for_the_sea_scout(g, pid, &plan);
+            // `duel-scout-charts-the-rival`: the land eye from a working
+            // queue in a duel blind to the rival's cities. Exact no-op while
+            // the gene is off.
+            self.claim_queue_for_the_duel_scout(g, pid, &plan);
             self.reserve_idle_naval_recon(g, pid, &plan);
             // And the land eye, which the settler veto reads: the loyalty
             // forecast's unexplored-ground clause held four settlers idle for

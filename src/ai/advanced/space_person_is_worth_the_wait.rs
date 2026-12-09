@@ -1,0 +1,150 @@
+//! `space-person-is-worth-the-wait`: a Science seat PASSES on a non-space
+//! Atomic or Information era Great Engineer or Great Scientist while a
+//! space-race person of the same class is still to come, so the banked points
+//! meet Wernher von Braun, Sergei Korolev, Stephanie Kwolek or Carl Sagan on
+//! the turn the host offers them.
+//!
+//! **Why (live T11/T12, 2026-12-05..08).** The four space-race people (the
+//! ones `space-people-call-the-projects` chases) were offered 104 times and
+//! we recruited 31. The bank we held when they appeared decided it: at or
+//! above their cost we took 5 of 5, under a quarter of it 9 of 48. The bank
+//! was usually low because we had just spent it. 26 times we recruited a
+//! non-space person of the class (Kenzo Tange, John A. Roebling, Abdus Salam,
+//! Janaki Ammal, ...) late in the game and the very next offer was a space
+//! person; a rival took 15 of those, usually within one to seven turns.
+//! 182910Z (Emperor, Science) lost the space race by one turn at t231 after
+//! spending 660 Engineer points on Tange at t196: von Braun came on offer at
+//! t197 and a rival had him by t204. 180107Z (Deity): Tange at t170, von
+//! Braun offered t171 and gone t172.
+//!
+//! **What a pass does.** `REJECT_GREAT_PERSON` keeps all but the host's
+//! reject cost. The person stays on offer to the rivals, who pay less by what
+//! we spent, so the class moves on sooner. A person from this pool stayed on
+//! offer for a median 10 turns (quartiles 6-17, n = 122) before a rival took
+//! them, and our bank kept growing meanwhile. ⚠ This needs the actuator fix
+//! `gp-pass-reads-the-reserved-claim`: before it, the control mod refused
+//! every live pass as `gp_pass_not_offered`.
+//!
+//! **What the gene does.** While the seat races Science (`raced_target`), the
+//! class's live offer is one of [`WAITED_OUT`], and a space person of the
+//! class has not yet been seen leaving the offer, the bridge drops the class's
+//! recruit orders (a recruit spends the bank; patronage pays Gold or Faith,
+//! keeps it, and is left alone). Once the banked points meet the live cost it
+//! sends `gp_pass` naming that individual. The space people themselves,
+//! and everyone outside the pool, are untouched. "Seen leaving": the gene
+//! remembers each class's last live offer across frames, and a space person
+//! replaced on offer by someone else has been claimed. The memory lives in
+//! the `--serve` decider for the whole game. A decider restart forgets it, and
+//! the worst that does is wait out one person after the space people have
+//! gone. Headless games never
+//! fire it, because the mirror's live offer individual is empty there. Off,
+//! nothing changes.
+use super::{AdvancedAi, VictoryTarget};
+use crate::game::Game;
+
+/// The space-race people, by class, in mirror spelling: the four
+/// `space-people-call-the-projects` reads.
+const SPACE_PEOPLE: [(&str, &str); 4] = [
+    ("engineer", "wernher_von_braun"),
+    ("engineer", "sergei_korolev"),
+    ("scientist", "stephanie_kwolek"),
+    ("scientist", "carl_sagan"),
+];
+
+/// The non-space Atomic and Information era Engineers and Scientists of
+/// Gathering Storm and its packs (`GreatPeople_*.xml`, Babylon's Kenzo
+/// Tange). These are the people whose recruitment emptied the bank right
+/// before a space person in the games above.
+const WAITED_OUT: [(&str, &str); 10] = [
+    ("engineer", "jane_drew"),
+    ("engineer", "john_a_roebling"),
+    ("engineer", "charles_correa"),
+    ("engineer", "joseph_paxton"),
+    ("engineer", "kenzo_tange"),
+    ("scientist", "erwin_schrodinger"),
+    ("scientist", "janaki_ammal"),
+    ("scientist", "mary_leakey"),
+    ("scientist", "margaret_mead"),
+    ("scientist", "abdus_salam"),
+];
+
+/// The classes this gene reads, and their host class types.
+const CLASSES: [(&str, &str); 2] = [
+    ("engineer", "GREAT_PERSON_CLASS_ENGINEER"),
+    ("scientist", "GREAT_PERSON_CLASS_SCIENTIST"),
+];
+
+/// One class's pass decision: the host class type, the host individual type
+/// (`GREAT_PERSON_INDIVIDUAL_*`) and whether the claim is due.
+pub type SpacePersonWait = (&'static str, String, bool);
+
+impl AdvancedAi {
+    /// The classes whose offer the seat should pass on now, when the gene is
+    /// on. Updates the across-frame memory of space people seen leaving the
+    /// offer, so it takes `&mut self`. Empty when off. See the module.
+    pub fn space_person_waits(&mut self, g: &Game, pid: usize) -> Vec<SpacePersonWait> {
+        if !self.space_person_is_worth_the_wait {
+            return Vec::new();
+        }
+        self.note_space_person_offers(g, pid);
+        if self.raced_target() != Some(VictoryTarget::Science) {
+            return Vec::new();
+        }
+        CLASSES
+            .iter()
+            .filter_map(|&(kind, class)| {
+                let individual = g.live_great_person_offer_individual(pid, kind)?;
+                if !WAITED_OUT.contains(&(kind, individual)) || !self.space_person_ahead(kind) {
+                    return None;
+                }
+                let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
+                let due = points + f64::EPSILON >= g.gp_cost(pid, kind);
+                Some((
+                    class,
+                    format!(
+                        "GREAT_PERSON_INDIVIDUAL_{}",
+                        individual.to_ascii_uppercase()
+                    ),
+                    due,
+                ))
+            })
+            .collect()
+    }
+
+    /// Remember each class's live offer; a space person the host has replaced
+    /// with someone else is gone. A frame with no offer (an exhausted class,
+    /// or a frame without the field) neither clears nor marks anything.
+    fn note_space_person_offers(&mut self, g: &Game, pid: usize) {
+        for &(kind, _) in &CLASSES {
+            let Some(now) = g.live_great_person_offer_individual(pid, kind) else {
+                continue;
+            };
+            let replaced = self
+                .space_person_last_offers
+                .get(kind)
+                .filter(|last| last.as_str() != now)
+                .and_then(|last| {
+                    SPACE_PEOPLE
+                        .iter()
+                        .find(|&&(k, name)| k == kind && name == last.as_str())
+                        .map(|&(_, name)| name)
+                });
+            if let Some(name) = replaced {
+                self.space_people_gone.insert(name);
+            }
+            self.space_person_last_offers.insert(kind, now.to_string());
+        }
+    }
+
+    /// Whether a space person of `kind` has not yet been seen leaving the
+    /// offer.
+    fn space_person_ahead(&self, kind: &str) -> bool {
+        SPACE_PEOPLE
+            .iter()
+            .any(|&(k, name)| k == kind && !self.space_people_gone.contains(name))
+    }
+}
+
+#[cfg(test)]
+#[path = "space_person_is_worth_the_wait/tests.rs"]
+mod tests;

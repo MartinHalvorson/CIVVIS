@@ -203,10 +203,16 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-capital-keeps-the-guard` | off (unmeasured) | Opt-in gene `duel-capital-keeps-the-guard`; see `advanced/objective_board/duel_capital_keeps_the_guard.rs`. | 1 \| 1 |
 | `duel-capital-ring-holds-the-one-blow` | off (unmeasured) | Opt-in gene `duel-capital-ring-holds-the-one-blow`; see `advanced/duel_capital_ring_holds_the_one_blow.rs`. | 1 \| 1 |
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
+| `duel-lead-holds-the-handed-lane` | off (unmeasured) | Opt-in gene `duel-lead-holds-the-handed-lane`; see `advanced/duel_lead_holds_the_handed_lane.rs`. | 1 \| 1 |
 | `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `duel-peace-takes-the-bargain-wonders` | off (unmeasured) | Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`. | 1 \| 1 |
+| `duel-scout-charts-the-rival` | off (unmeasured) | Opt-in gene `duel-scout-charts-the-rival`; see `advanced/duel_scout_charts_the_rival.rs`. | 1 \| 1 |
+| `duel-war-learns-the-castle` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle`; see `advanced/duel_war_learns_the_castle.rs`. | 1 \| 1 |
 | `faith-bank-raises-the-chapel` | off (unmeasured) | Opt-in gene `faith-bank-raises-the-chapel`; see `advanced/faith_bank_raises_the_chapel.rs`. | 1 \| 1 |
+| `first-pad-calls-the-builders` | off (unmeasured) | Opt-in gene `first-pad-calls-the-builders`; see `advanced/chop_feeds_the_long_build.rs`. | 1 \| 1 |
 | `first-ship-sails-from-open-water` | off (unmeasured) | Opt-in gene `first-ship-sails-from-open-water`; see `advanced/first_ship_sails_from_open_water.rs`. | 1 \| 1 |
+| `heritage-tourism-takes-the-held-art` | off (unmeasured) | Opt-in gene `heritage-tourism-takes-the-held-art`; see `advanced/heritage_tourism_takes_the_held_art.rs`. | 1 \| 1 |
+| `home-war-calls-off-the-camp` | off (unmeasured) | Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while a major's army stands at a city whose Defend row is short; see `advanced/home_war_calls_off_the_camp.rs`. | 1 \| 1 |
 | `idle-sea-scout-within-reach` | off (unmeasured) | Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`. | 1 \| 1 |
 | `losing-war-skips-expansion` | off (unmeasured) | `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`. | 1 \| 1 |
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
@@ -224,8 +230,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `reserve-marches-to-the-short-defence` | off (unmeasured) | Opt-in gene `reserve-marches-to-the-short-defence`; see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`. | 1 \| 1 |
 | `retainers-prices-the-coming-garrisons` | off (unmeasured) | Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`. | 1 \| 1 |
 | `saved-envoys-work-the-takeover` | off (unmeasured) | Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is placed toward the city-state whose next paying step is nearest; see `advanced/saved_envoys_work_the_takeover.rs`. | 1 \| 1 |
+| `science-ladder-takes-the-merchant-republic` | off (unmeasured) | Opt-in gene `science-ladder-takes-the-merchant-republic`; see `advanced/science_ladder_takes_the_merchant_republic.rs`. | 1 \| 1 |
 | `science-lane-outlasts-the-futile-counter` | off (unmeasured) | Opt-in gene `science-lane-outlasts-the-futile-counter`; see `advanced/science_lane_outlasts_the_futile_counter.rs`. | 1 \| 1 |
 | `space-city-leans-on-production` | off (unmeasured) | Opt-in gene `space-city-leans-on-production`: a city building a Spaceport or a launch asks the host for a Production focus; see `advanced/space_city_leans_on_production.rs`. | 1 \| 1 |
+| `space-person-is-worth-the-wait` | off (unmeasured) | Opt-in gene `space-person-is-worth-the-wait`; see `advanced/space_person_is_worth_the_wait.rs`. | 1 \| 1 |
 | `stacked-great-people-step-apart` | off (unmeasured) | Opt-in gene `stacked-great-people-step-apart`; see `advanced/stacked_great_people_step_apart.rs`. | 1 \| 1 |
 | `statue-claim-outlasts-the-army-hold` | off (unmeasured) | `statue-claim-outlasts-the-army-hold`: see `advanced/statue_claim_outlasts_the_army_hold.rs`. | 1 \| 1 |
 | `statue-outranks-the-lost-race` | off (unmeasured) | Opt-in gene `statue-outranks-the-lost-race`: while our space race trails a rival, the Statue of Liberty goes back to the head of a city our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`. | 1 \| 1 |

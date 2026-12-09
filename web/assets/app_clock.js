@@ -151,7 +151,23 @@ function restoreLiveClock(st) {
 // not words in the plate. Every change of words inside the masthead is
 // answered by the type fitter, which measures the whole masthead; an
 // attribute is not one of the changes it follows, so the fraction can move
-// with every painted frame and the fitter still runs once a second.
+// with every painted frame.
+//
+// The seconds are words, and the fitter answered each one with a pass of its
+// own, once a second between turns. A masthead changed every second is never
+// still, so the fitter's rule for a page that is never still fitted all of it
+// from nothing every four seconds, on a tick, in a task of its own: a pause in
+// the globe's turn every four seconds, of 60 ms to over a second on a 4 GB
+// laptop (2026-12-08). The figures are tabular, so a reading of the same shape
+// as the last, a digit wherever a digit was ("1:05" after "1:04"), stands
+// exactly as wide, and the fitter's observer passes it over. A reading that
+// gains a place ("10:00" after "9:59") is a change it follows.
+function liveClockTickKeepsShape(record) {
+  if (record.type !== "childList" || !record.target.matches?.("[data-live-time]")) return false;
+  const shape = text => text.replace(/\d/g, "0");
+  return shape(Array.from(record.removedNodes, node => node.textContent).join("")) ===
+    shape(record.target.textContent);
+}
 let liveClockValue = null;
 function paintLiveClock() {
   if (!liveClockValue?.isConnected) liveClockValue = document.querySelector("[data-live-time]");

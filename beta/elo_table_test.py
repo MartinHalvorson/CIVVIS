@@ -155,8 +155,8 @@ def elo_record(ledger: bool = True) -> dict:
             # a mod at Prince and at Deity, Dev, and Dev with HolyRoller
             # closing the game out.
             "boosted": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", "cheat": 2, **rated(1900, 260, 6, 5), "levels": [[8, 6, 5]]}],
-            "mods": [{"id": "real-strategy", "name": "Real Strategy", "level": 8, **rated(1460, 300, 8, 1)},
-                     {"id": "rhai", "name": "RHAI", "level": 4, **rated(1080, 240, 9, 6)}],
+            "mods": [{"id": "real-strategy", "name": "Real Strategy v2.3.1", "level": 8, **rated(1460, 300, 8, 1)},
+                     {"id": "rhai", "name": "RHAI v3.2.8", "level": 4, **rated(1080, 240, 9, 6)}],
             "people": [{"name": "dev", **rated(1330, 280, 4, 2), "levels": [[8, 4, 2]]}],
             "pairs": [{"person": "dev", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
@@ -335,6 +335,33 @@ class Cheating(unittest.TestCase):
         # An agent and a person are handed nothing.
         self.assertEqual(SCRIPT.count(", cheating: 0 })"), 2)
 
+    def test_the_scale_runs_two_steps_past_deity(self):
+        """Operator 2026-12-08: "add a lv 5 and lv 6 on the cheat scale (so what
+        a lv 9 ai and a lv 10 ai would cheat at)". Lv 9 and Lv 10 keep a row
+        each, 5 and 6 on the scale, by the engine's own `data/cheat_scale.json`:
+        the shipped per-step amounts carried one and two steps past Deity."""
+        beyond = re.findall(r'\[(\d+), "(\w+ \w+)"\]', cut(SCRIPT, "const BEYOND = [", "].map("))
+        self.assertEqual(beyond, [("10", "2 steps"), ("9", "1 step")])
+        self.assertIn('tilt: "Deity + " + steps + ", none rated yet"', SCRIPT)
+        self.assertIn('name: "Lv " + n,', SCRIPT)
+        self.assertIn("cheating: n - FAIR, at: { control: {}, self: {} } }));", SCRIPT)
+        self.assertIn("for (const r of [...order(sort), ...BEYOND, MODS]) {", SCRIPT)
+        self.assertIn("0 at Prince, 4 at Deity. 5 and 6 are Lv 9 and Lv 10, one and two steps past Deity.", SCRIPT)
+        ladder = json.loads((ROOT / "data" / "difficulties.json").read_text(encoding="utf-8"))
+        past = json.loads((ROOT / "data" / "cheat_scale.json").read_text(encoding="utf-8"))
+        fair, step, deity = ladder["prince"], ladder["king"], ladder["deity"]
+        self.assertEqual(sorted(past), ["lv10", "lv9"])
+        for level, _ in beyond:
+            rung, scale = past["lv" + level], int(level) - self.FAIR
+            self.assertEqual(rung["name"], "Lv " + level)
+            self.assertEqual(rung["order"] - fair["order"], scale)
+            self.assertEqual(rung["ai_era_boosts"], scale)
+            self.assertEqual(rung["ai_xp_pct"], scale * step["ai_xp_pct"])
+            for kind, pct in step["ai_yield_pct"].items():
+                self.assertEqual(rung["ai_yield_pct"][kind], scale * pct, (level, kind))
+            self.assertEqual(rung["ai_combat_strength"], deity["ai_combat_strength"] + scale - 4)
+            self.assertEqual(rung["ai_bonus_units"], {"warrior": scale, "builder": (scale + 1) // 2, "settler": scale // 2})
+
     def test_the_scale_counts_the_steps_of_bonus_the_game_hands_its_own_ai(self):
         # The engine's ladder is the game's own (`data/difficulties.json`):
         # Prince hands the AI nothing, and each level over it one more step
@@ -496,6 +523,8 @@ class Drawn(unittest.TestCase):
             ["6", "SiegeTheDay", "0", dash, dash, dash, "1290"],
             ["", "Lv 7 Immortal", "3", dash, dash, dash, dash],
             ["", "Lv 6 Emperor", "2", dash, dash, dash, dash],
+            ["", "Lv 10", "6", dash, dash, dash, dash],
+            ["", "Lv 9", "5", dash, dash, dash, dash],
             ["", "Mods", dash, dash, dash, dash, dash],
         ])
         # Nothing of self-play or of the people: the record's self-play
@@ -600,6 +629,8 @@ class Drawn(unittest.TestCase):
             ["7", "MoonshotMaven", "0", dash, "1250", dash, dash],
             ["", "Lv 7 Immortal", "3", dash, dash, dash, dash],
             ["", "Lv 6 Emperor", "2", dash, dash, dash, dash],
+            ["", "Lv 10", "6", dash, dash, dash, dash],
+            ["", "Lv 9", "5", dash, dash, dash, dash],
             ["", "Mods", dash, dash, dash, dash, dash],
         ])
         # Self-play: the agents in every fit that rated them; a level's
@@ -616,6 +647,9 @@ class Drawn(unittest.TestCase):
             ["1000", "1000"] + [dash] * 7 + ["1000", "1000", dash, dash],
             [dash] * 13,
             [dash] * 13,
+            [dash] * 13,
+            [dash] * 13,
+            # Lv 10 and Lv 9: nothing rates either yet.
             [dash] * 13,
             [dash] * 13,
         ])
@@ -637,7 +671,12 @@ class Drawn(unittest.TestCase):
                       "95% interval 1740–1920", said[1])
         self.assertIn("Civilization VI, 6P Continents Online, Diplo on: won 2 of 3 games against the Civ AI Agents in Civilization VI", said[3])
         self.assertIn("Scale of cheating 0: Civilization VI hands its own AI no bonus at this level", said[5])
-        self.assertEqual(said[9], "Mods of Civilization VI’s AI: none is rated yet")
+        # The two steps past Deity say what they are, and that nothing rates them yet.
+        self.assertEqual(said[9], "Lv 10\nScale of cheating 6: 6 steps of the bonuses Civilization VI hands its own AI, two more "
+                                  "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
+        self.assertEqual(said[10], "Lv 9\nScale of cheating 5: 5 steps of the bonuses Civilization VI hands its own AI, one more "
+                                  "than Deity’s. The game has no such level: CIVVIS hands them to an AI. None is rated yet")
+        self.assertEqual(said[11], "Mods of Civilization VI’s AI: none is rated yet")
         self.assertEqual(drawn["cells"][6][4], "Civilization VI, 6P Continents Online, Diplo on: won 2 of 12 benchmark games, each against five "
                                                "of the classic Firaxis AI (Lv 8: 2 of 12), rated against the levels’ figures in this column; "
                                                "95% interval 1110–1390")
@@ -678,7 +717,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(again["pressed"], ["self:continents6_science"])
         self.assertEqual([row[1] for row in again["rows"]],
                          ["JackOfAllTrades", "HolyRoller", "Lv 8 Deity", "dev", "Lv 5 King", "Lv 4 Prince", "MoonshotMaven", "Lv 7 Immortal",
-                          "Lv 6 Emperor", "Mods"])
+                          "Lv 6 Emperor", "Lv 10", "Lv 9", "Mods"])
         self.assertEqual(again["rows"][0][10], "1400")
         # Civilization VI's Diplo on ranks the strategies among the levels
         # and the person by what each did there.
@@ -687,7 +726,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(again["pressed"], ["control:continents6"])
         self.assertEqual([row[1] for row in again["rows"]],
                          ["HolyRoller", "Lv 8 Deity", "MoonshotMaven", "dev", "Lv 5 King", "JackOfAllTrades", "Lv 4 Prince", "Lv 7 Immortal",
-                          "Lv 6 Emperor", "Mods"])
+                          "Lv 6 Emperor", "Lv 10", "Lv 9", "Mods"])
         self.assertEqual([row[4] for row in again["rows"]][:5], ["1500", "1402", "1250", "1210", "978"])
         self.assertEqual(again["rows"][0][8], "1920")
         # The duels' column ranks the players by what each did in a duel:
@@ -752,9 +791,9 @@ class Drawn(unittest.TestCase):
             ["is-pair", "", "Dev+HolyRoller Religion", dash, "1650+ ±290", dash, dash],
             ["is-person", "", "Dev", dash, "1330 ±280", dash, dash],
             ["is-agent", "", "SiegeTheDay Domination", dash, dash, dash, "1290 ±175"],
-            ["is-mod", "", "RHAI Lv 4 Prince", dash, "1080 ±240", dash, dash],
+            ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", dash, "1080 ±240", dash, dash],
             ["is-agent", "", "JackOfAllTrades Balanced", dash, dash, dash, dash],
-            ["is-mod", "", "Real Strategy Lv 4 Prince", dash, dash, dash, dash]])
+            ["is-mod", "", "Real Strategy v2.3.1 Lv 4 Prince", dash, dash, dash, dash]])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
         self.assertEqual(read["titles"][0][3], "MoonshotMaven · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
                                                "won 20 of 60 official games in the last 30 days")
@@ -787,7 +826,7 @@ class Drawn(unittest.TestCase):
                          ("Cheating scoreboard", "Scale of Cheating 1 and up", ["continents6_no_diplo"]))
         self.assertEqual([row[:4] for row in cheats["rows"]][:4], [
             ["is-agent", "1", "HolyRoller Religion", "2"], ["is-level", "2", "Firaxis AI Lv 8 Deity", "4"],
-            ["is-mod", "3", "Real Strategy Lv 8 Deity", "4"], ["is-level", "4", "Firaxis AI Lv 5 King", "1"]])
+            ["is-mod", "3", "Real Strategy v2.3.1 Lv 8 Deity", "4"], ["is-level", "4", "Firaxis AI Lv 5 King", "1"]])
         self.assertTrue(all(int(row[3]) > 0 for row in cheats["rows"]))
         # Neither checked: no player is listed, and the page says how to list some.
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
@@ -822,7 +861,7 @@ class Drawn(unittest.TestCase):
               margin: !!cell.querySelector('.elo-box small'), small: cell.querySelectorAll('small').length};
           }))""")
         cells = [cell for row in boxes for cell in row]
-        self.assertEqual(len(cells), 10 * 17)
+        self.assertEqual(len(cells), 12 * 17)
         for cell in cells:
             self.assertEqual(cell["count"], 1, cell)
             self.assertTrue(all(side >= 2 for side in cell["inset"]), cell)
@@ -850,7 +889,7 @@ class Drawn(unittest.TestCase):
             if lit[1]:
                 break
             time.sleep(0.1)
-        self.assertEqual(lit, [False, True] + [False] * 8)
+        self.assertEqual(lit, [False, True] + [False] * 10)
         self.assertEqual(self.dev.console, [])
 
     def test_tournaments_draws_the_same_table_as_elo_rankings(self):
@@ -874,7 +913,8 @@ class Drawn(unittest.TestCase):
         dash = self.DASH
         self.assertEqual([row[:3] for row in drawn["rows"]], [
             ["1", "HolyRoller", "0"], ["2", "JackOfAllTrades", "0"], ["3", "Lv 4 Prince", "0"], ["4", "Lv 8 Deity", "4"],
-            ["", "Lv 7 Immortal", "3"], ["", "Lv 6 Emperor", "2"], ["", "Lv 5 King", "1"], ["", "Mods", dash]])
+            ["", "Lv 7 Immortal", "3"], ["", "Lv 6 Emperor", "2"], ["", "Lv 5 King", "1"],
+            ["", "Lv 10", "6"], ["", "Lv 9", "5"], ["", "Mods", dash]])
         self.assertTrue(all(row[3:7] == [dash] * 4 for row in drawn["rows"]))
         self.assertEqual(drawn["rows"][3][7:], [dash] * 9 + ["1940", "1955", dash, dash])
         self.assertNotIn("A CIVVIS AI in Civilization VI", drawn["note"])

@@ -1849,6 +1849,13 @@ impl AdvancedAi {
         if g.turn as f64 > g.max_turns.max(1) as f64 * window {
             return None;
         }
+        // `science-ladder-takes-the-merchant-republic`: a Science aim on a
+        // six-slot government its list ranks below the Merchant Republic
+        // climbs sideways first. See
+        // `advanced/science_ladder_takes_the_merchant_republic.rs`.
+        if let Some(civic) = self.science_merchant_republic_rung(g, pid, objective) {
+            return Some(civic);
+        }
         let priorities = Self::government_priorities(objective, false);
         let culture_match = Self::culture_government_match(g, pid, objective);
         g.rules

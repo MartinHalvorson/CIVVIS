@@ -503,6 +503,25 @@ fn game_options(
         teams
     };
     let leader_pool = leader_pool(args);
+    // A headless game has nobody at the keyboard, so the difficulty only
+    // reaches the AI side of the ladder unless a seat is named human.
+    let human_seats: BTreeSet<usize> = arg_text(args, "--human-seats", "")
+        .split(',')
+        .filter_map(|seat| seat.trim().parse().ok())
+        .collect();
+    // `--cheat-levels 5` (every AI seat a Lv 9 AI) or `--cheat-levels
+    // 0,5,-,6` (seat by seat): any seat's own place on the scale of cheating,
+    // whatever plays it. See `GameOptions::seat_cheat_levels`.
+    let seat_cheat_levels = GameOptions::seat_cheat_levels_from_text(
+        &arg_text(args, "--cheat-levels", ""),
+        player_count,
+        &human_seats,
+        rules.top_cheat_level(),
+    )
+    .unwrap_or_else(|problem| {
+        eprintln!("--cheat-levels: {problem}");
+        std::process::exit(2);
+    });
     GameOptions {
         base_ruleset: base_ruleset(args),
         start_era: start_era(args, seed),
@@ -533,12 +552,8 @@ fn game_options(
         difficulty,
         barbarian_difficulty,
         speed,
-        // A headless game has nobody at the keyboard, so the difficulty only
-        // reaches the AI side of the ladder unless a seat is named human.
-        human_seats: arg_text(args, "--human-seats", "")
-            .split(',')
-            .filter_map(|seat| seat.trim().parse().ok())
-            .collect(),
+        human_seats,
+        seat_cheat_levels,
         teams,
         leader_pool,
         // Who the player is. `--civ Egypt` seats Egypt at seat 0; `--civs
@@ -2093,6 +2108,13 @@ fn play_command(args: Vec<String>) {
             difficulty: play_options.difficulty,
             speed: play_options.speed,
             teams: play_options.teams,
+            // `--cheat-levels`, seat by seat; the session's own rule for who
+            // is a person's seat (`--spectate`) decides a single level's reach.
+            cheat_levels: civvis::server::cheat_levels_param(
+                &arg_text(&args, "--cheat-levels", ""),
+                players as usize,
+                spectate,
+            ),
             leader_pool: play_options.leader_pool,
             civs: play_options.civs,
             supervised: args.iter().any(|a| a == "--supervised"),

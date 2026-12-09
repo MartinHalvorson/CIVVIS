@@ -2154,7 +2154,18 @@ path). these should alert on the top section out in the distance."
     what it has shown and what it holds ahead (`split.history`,
     `pane.ahead`): the trunk from the first turn, a branch from the turn it
     parts on, the turns held ahead of the open one fainter. The axes ease to
-    what is on them. On it: a gold line down the open turn, the followed
+    what is on them. *Log scale* (`strangeClimbScale`, `strangeLogTicks`,
+    `strangeScaleFlip`, `strangeScalePlace`), a button beside the column's
+    name in the corner, puts the numbers up the side on a log scale.
+    Operator, 2026-12-08: "add an option to flip doc strange civvis graph to
+    a log scale on y axis". The scale is of one more than the number
+    (`log10(1 + n)`), so a world with none of something still has a place at
+    the foot and a number under nought stands as far below it. It runs from
+    the least on it and not from nought, and is numbered 1, 2, 5, 10, 20, 50
+    and on while those fit, or by the tens alone. The button is gold while
+    the scale is a log one, the page remembers which scale it was left on
+    (`civvis-strange-climb-log`), and pressed again the scale is even. On
+    it: a gold line down the open turn, the followed
     world's eras, the game's last turn under its flag, a gem where a city
     was founded, the wars and nuclear detonations a world has seen at their
     turns (a detonation named), black swans, each world's number where it
