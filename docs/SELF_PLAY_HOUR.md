@@ -67,6 +67,7 @@ One JSON object on one line.
 | `reserved` | Whether the hour was set aside for self-play. `false` for an hour taken beside the machine's other work. |
 | `build`, `batch` | The tournament's source commit and batch. |
 | `host`, `machine`, `machine_cores` | The machine. |
+| `charts` | From 2026-12-09: the hour's games as the self-play charts read them. `seats` is the seats counted; `city2` and `city3` (the turn of a seat's second and third cities, 0 for never), `religion` (`1` founded, `0` not) and `civs` each give `[seats, wins]`; `endings` gives, per victory, the games that ended on each turn. Only batches of the charts' table (`SETUP`: six players, Continents, Online speed, 250 turns, every seat an agent) count. Civ Analytics reads the seats past its snapshot, a batch a week (`beta/civs_page.py` `hour_batches`). |
 
 `running`, `cores`, `host_busy`, `load`, `civ6` and `battery` are means over
 samples taken every thirty seconds, from the scheduler's own `status.json`

@@ -15,6 +15,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -859,6 +860,41 @@ class TheSnapshots(unittest.TestCase):
         # The civs over every batch, best win rate first.
         self.assertEqual(drawn["civs"]["rows"], [["Rome", 3, 2], ["Greece", 2, 0]])
         self.assertEqual((drawn["civs"]["seats"], drawn["civs"]["batches"]), (5, 2))
+
+    def test_the_self_play_hours_carry_the_seats_past_the_snapshot_a_batch_a_week(self):
+        """2026-12-09: the snapshot stopped at 2026-11-24 while the
+        tournament played on; each benchmark hour on the ledger now carries
+        its games' seats (`tools/self_play_hour.py` `charts`)."""
+        sys.path.insert(0, str(ROOT / "tools"))
+        import self_play_hour
+
+        # The hour keeps the snapshot's table, and the page reads its line.
+        self.assertEqual(self_play_hour.SETUP, civs_page.research_page.SETUP)
+        hour = lambda taken, **tallies: {"taken": taken, "games": 9, "charts": tallies}
+        hours = [
+            hour("2026-11-24T02:00:05Z", seats=6, civs={"Rome": [6, 1]}),  # the snapshot's last day
+            hour("2026-12-09T02:00:05Z", seats=12, city2={"12": [4, 2], "9": [1, 1]}, religion={"1": [3, 1]}, civs={"Rome": [6, 1], "Inca": [6, 1]}),
+            hour("2026-12-13T20:00:05Z", seats=6, city2={"12": [2, 0], "0": [1, 0]}, civs={"Rome": [6, 0]}),
+            hour("2026-12-14T02:00:05Z", seats=6, civs={"Maya": [6, 1]}),  # the next Monday
+            # Nothing the page can count: no seats, a broken day, a bad pair.
+            hour("2026-12-10T02:00:05Z", seats=0, civs={"Rome": [6, 1]}),
+            hour("December 10", seats=6, civs={"Rome": [6, 1]}),
+            {"taken": "2026-12-10T08:00:05Z", "games": 9},
+            hour("2026-12-11T02:00:05Z", seats=6, civs={"Rome": [6, True], "Gaul": [6, 1]}),
+        ]
+        weeks = civs_page.hour_batches(hours, after="2026-11-24")
+        self.assertEqual([(w["batch"], w["began"], w["ended"], w["seats"]) for w in weeks],
+                         [("hours-2026-12-07", "2026-12-09", "2026-12-13", 24), ("hours-2026-12-14", "2026-12-14", "2026-12-14", 6)])
+        self.assertEqual(weeks[0]["city2"], {"0": [1, 0], "9": [1, 1], "12": [6, 2]})
+        self.assertEqual(weeks[0]["civs"], {"Gaul": [6, 1], "Inca": [6, 1], "Rome": [12, 1]})
+        self.assertEqual(weeks[0]["religion"], {"1": [3, 1]})
+        # The page draws them after the snapshot's own batches.
+        drawn = civs_page.self_play({"batches": [{"batch": "20261123T000000Z-aaaa", "began": "2026-11-23", "ended": "2026-11-24",
+                                                  "seats": 6, "religion": {"1": [6, 1]}, "civs": {"Rome": [6, 1]}}, *weeks]})
+        self.assertEqual([(b["from"], b["to"]) for b in drawn["batches"]], [("2026-11-23", "2026-11-24"), ("2026-12-09", "2026-12-13")])
+        self.assertIn(["Maya", 6, 1], drawn["civs"]["rows"])
+        self.assertEqual((drawn["civs"]["batches"], drawn["civs"]["to"]), (3, "2026-12-14"))
+        self.assertEqual(civs_page.hour_batches([], after=None), [])
 
     def test_the_committed_snapshots_hold_what_the_page_reads(self):
         marks = json.loads((ROOT / civs_page.MARKS).read_text(encoding="utf-8"))

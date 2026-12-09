@@ -6404,6 +6404,14 @@ pub const GENES: &[Gene] = &[
     // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
     Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
     // ---- append: g-k ------------------------------------------------
+    // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
+    // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
+    // card may take the seat of a wanted card ranked after it. T11 Culture
+    // lane 2026-12-08: 074004Z learned Cultural Heritage at t144 with 12 Art
+    // and 3 Artifacts housed and slotted the card at t155 (a value-review New
+    // Deal held the seat); 133159Z waited t172-t185. See
+    // `advanced/heritage_tourism_takes_the_held_art.rs`.
+    Gene { tag: "heritage-tourism-takes-the-held-art", field: "heritage_tourism_takes_the_held_art", kind: Kind::OptIn, enable: AdvancedAi::enable_heritage_tourism_takes_the_held_art, disable: AdvancedAi::disable_heritage_tourism_takes_the_held_art },
     // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
     // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
     // (Divodurum t117: a 60-turn Caravel at 2 Production), and the naval

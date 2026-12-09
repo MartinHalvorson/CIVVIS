@@ -577,6 +577,9 @@ impl AdvancedAi {
         /// `advanced/chop_feeds_the_long_build.rs`.
         first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
+        /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+        heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.
         idle_sea_scout_within_reach => enable_idle_sea_scout_within_reach, disable_idle_sea_scout_within_reach;
