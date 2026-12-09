@@ -1516,6 +1516,23 @@ class Page(unittest.TestCase):
         self.assertEqual(pink, {"background": "rgb(231, 103, 103)", "color": "#101820"})
         self.assertEqual(green, {"background": "rgb(190, 212, 198)", "color": "#101820"})
 
+    @unittest.skipUnless(shutil.which("node"), "needs node to run the page's stall note")
+    def test_two_hours_or_more_since_the_newest_game_is_said(self):
+        # 2026-12-09: the live host stopped at 06:24 UTC and the charts read
+        # its last game for hours with nothing to say so.
+        start = PAGE.index("    const stalled = (to, now) => {")
+        script = "const fmt = (n) => Number(n).toLocaleString('en-US');" + PAGE[start : PAGE.index("    };", start) + 6]
+        at = "Date.parse('2026-12-09T06:24Z')"
+        out = subprocess.run(
+            ["node", "-e", script + f"console.log(JSON.stringify([stalled('2026-12-09 06:24Z', {at} + 119 * 6e4),"
+             f" stalled('2026-12-09 06:24Z', {at} + 3.7 * 36e5), stalled('2026-12-09 06:24Z', {at} + 30 * 36e5),"
+             f" stalled('', {at})]));"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertEqual(json.loads(out), ["", " (3 hours ago: none has finished since)",
+                                           " (30 hours ago: none has finished since)", ""])
+        self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());', PAGE)
+
     def test_a_cell_of_fewer_than_5_games_is_grey_and_has_no_rate(self):
         # Operator 2026-11-26: "for the firaxis civ 6 ai benchmark, lets
         # exclude cells with sample size less than 5 from results. can show

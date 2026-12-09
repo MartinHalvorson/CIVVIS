@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// Opt-in gene `duel-scout-charts-the-rival`; see
         /// `advanced/duel_scout_charts_the_rival.rs`.
         duel_scout_charts_the_rival => enable_duel_scout_charts_the_rival, disable_duel_scout_charts_the_rival;
+        /// Opt-in gene `duel-war-learns-the-castle`; see
+        /// `advanced/duel_war_learns_the_castle.rs`.
+        duel_war_learns_the_castle => enable_duel_war_learns_the_castle, disable_duel_war_learns_the_castle;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

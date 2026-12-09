@@ -475,10 +475,10 @@ def main(argv: list[str] | None = None) -> int:
         check(problems, "and the shim",
               shim["body"] == "asset:/shim.js.br" and "javascript" in (shim["contentType"] or ""),
               f"got {shim['body']!r} {shim['contentType']!r}")
-        # The bank a first visit's world and first turns come from is gzip
+        # The bank a first visit's world comes from is gzip
         # the page decodes itself, with each file's text in brotli beside it:
         # a browser that reads brotli is sent that, as the JSON it is.
-        for banked in ("/assets/openings/123.json.gz", "/test/assets/openings/123.turns.json.gz",
+        for banked in ("/assets/openings/123.json.gz", "/test/assets/openings/123.json.gz",
                        "/test/assets/openings/0123456789ab-77.json.gz"):
             world = hit(path=banked + "?v=abc", accepts="gzip, br", compressed=True)
             check(problems, f"{banked} is served from its text's brotli copy",

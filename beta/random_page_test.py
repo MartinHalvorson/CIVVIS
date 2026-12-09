@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-army", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -419,6 +419,34 @@ class TheScienceMakeup(unittest.TestCase):
         self.assertIn('id="civ-makeup-figures"', group("civs"))
 
 
+class TheResearchRace(unittest.TestCase):
+    """The research race, week by week (2026-12-09): our technologies and the
+    best met rival's at turns 100 and 150 off Civ Analytics' rows, so each
+    publish fills it. Every field it reads is one `civs_page` writes."""
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        script = PAGE[PAGE.index("// ---- The research race"):PAGE.index("const research = () =>")]
+        read = re.findall(r'"(\w+)"', script[script.index("const [TECHS100"):script.index(".map(F)")])
+        self.assertEqual(read, ["techs100", "rival_techs100", "techs150", "rival_techs150", "boosted100", "inspired100"])
+        for field in read + ["level", "diplo", "day", "victory", "won"]:
+            self.assertIn(field, civs_page.FIELDS)
+
+    def test_it_counts_science_games_with_a_reading_and_is_drawn_with_the_others(self):
+        script = PAGE[PAGE.index("const research = () =>"):PAGE.index("// ---- Our army against the strongest rival's")]
+        self.assertIn("r[VICTORY] === SPACE_LANE && r[TECHS100] >= 0 && r[RIVAL_TECHS100] > 0", script)
+        self.assertIn("r[TECHS150] >= 0 && r[RIVAL_TECHS150] > 0", script)
+        # Eurekas and Inspirations (2026-12-09): a week's median over the
+        # games that read them, in a panel and two columns of the table.
+        self.assertIn("middle(rs.filter((r) => r[BOOSTED100] >= 0).map((r) => r[BOOSTED100]))", script)
+        self.assertIn('panel("Eurekas and Inspirations by turn 100", weeks,', script)
+        self.assertIn('"Eurekas by t100", "Inspirations by t100"]', script)
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("research();", render)
+        self.assertIn('id="civ-research-figures"', group("civs"))
+
+
 class TheArmy(unittest.TestCase):
     """Our army against the strongest rival's, week by week (2026-12-08): the
     turn-50 and turn-100 military marks and the turn 50-99 invasions off Civ
@@ -505,6 +533,12 @@ class TheEndings(unittest.TestCase):
         self.assertIn("own: share(rs, (r) => r[WON] && r[ENDED] === seat)", script)
         self.assertIn("diplomatic: share(rs, (r) => r[WON] && r[ENDED] === DIP)", script)
         self.assertIn("const lost = (kind) => (r) => !r[WON] && r[ENDED] === kind;", script)
+        # The Domination seat too (2026-12-09), its second panel the games a
+        # rival's Domination victory ended, and a column for those losses.
+        self.assertIn('["Domination", weekly(DOM), "Domination", "domination"]', script)
+        self.assertIn("domination: share(rs, lost(DOM)),", script)
+        self.assertIn('"Lost to Domination", "Lost to Score", "Lost otherwise"', script)
+        self.assertIn("cell(w.domination), cell(w.score), cell(w.otherwise)", script)
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("ends();", render)
         self.assertIn('id="civ-ends-figures"', group("civs"))
@@ -559,16 +593,29 @@ class TheLiveScreens(unittest.TestCase):
     def test_it_counts_only_dealt_games_and_is_drawn_with_the_others(self):
         script = PAGE[PAGE.index("const screens = () =>"):PAGE.index("const BOXES = [")]
         self.assertIn("r[SCREEN] > 0 && r[ARM] >= 0", script)
-        self.assertIn("GAMES.screens[place - 1]", script)
+        self.assertIn("names[place - 1]", script)
+        # A block the host dealt unnamed (`civs_page.dealt_blocks`) is read
+        # as a screen after the named ones, a copy of each game it dealt
+        # standing in its arm, and is never judged as a seat's gene.
+        self.assertIn("const names = GAMES ? [...GAMES.screens, ...blocks.map((b) => b.name)] : [];", script)
+        self.assertIn("for (const [on, places] of [[1, block.on], [0, block.off]])", script)
+        self.assertIn("dealt[SCREEN] = GAMES.screens.length + 1 + b;", script)
+        self.assertIn("dealt[ARM] = on;", script)
+        self.assertIn("const named = place <= GAMES.screens.length && SEAT_GENES.find(", script)
+        self.assertIn("rows = rows.filter((r) => r[LEVEL] === lv);", script)
         # Science at turn 100 is our own a turn, and the differences are taken
         # lane by lane, the victory each game aimed for.
         self.assertIn("r[OURS]", script)
-        self.assertIn("lanes.get(r[VICTORY])[r[ARM]]", script)
+        # A lane is a victory aimed for under one Diplomatic setting.
+        self.assertIn("const lane = r[VICTORY] * 3 + r[DIPLO];", script)
+        self.assertIn("lanes.get(lane)[r[ARM]]", script)
         # A share's spread never collapses to nothing on a lane nobody won.
         self.assertIn("laned(rs, (r) => 100 * r[WON], true)", script)
         self.assertIn("(xs.length + 2)", script)
-        # Invaded before turn 50 is the early gap chart's own reading.
-        self.assertIn("r[INVADED] > 0 && r[INVADED] < 50", script)
+        # Invaded before turn 100, not the early gap's turn 50: over half the
+        # Deity first invasions before turn 100 come in turns 50 to 99.
+        self.assertIn("r[INVADED] > 0 && r[INVADED] < 100", script)
+        self.assertIn('bars("Invaded before turn 100", "invaded"', script)
         # The verdict reads the lane-by-lane intervals and the stop rule.
         self.assertIn("const WORTH = 8;", script)
         self.assertIn('if (won.hi < WORTH) return "can stop: under +" + WORTH + " won";', script)

@@ -1164,6 +1164,11 @@ end
 --    window (CivvisControlAutoClose.lua, `CivvisCoverQueue.stage`), and while
 --    one of the screens that is no popup is up (the leader screens) the cover
 --    is simply opaque again.
+--  * WHAT IS THE PERSON'S IS (since 2026-12-08, `GLASS_VIEW`). Their own city
+--    banners, unit flags, resource icons and map pins stay, drawn for their
+--    seat by the shipped contexts behind CivvisHotseatView.lua, and so does
+--    their minimap (the HUD's other panels hidden one by one). A layer whose
+--    context does not say so stays hidden as above.
 -- Without the key none of this runs and the cover is exactly as it was.
 CivvisHotseatCover.glass = nil;  -- while see-through: the person's view and hands (glassUp)
 -- Kept hidden while see-through. Containers and contexts by the paths the
@@ -1206,6 +1211,60 @@ CivvisHotseatCover.GLASS_HIDE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame
 -- top bar must stay where it ticks (the seat watch's clock), under the bar.
 CivvisHotseatCover.GLASS_OFFSTAGE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame/Screens" };
 CivvisHotseatCover.GLASS_FAR = 30000;
+-- ★ EXCEPT THE PERSON'S OWN LAYERS (`publishView`, CivvisHotseatView.lua):
+-- each of these stays on screen while the person's fog is held, when every
+-- context it holds says it draws the held seat's map (`armed`). Otherwise it
+-- is hidden as above.
+CivvisHotseatCover.GLASS_VIEW = {
+	["/InGame/BannerAndFlags"] = { "CityBannerManager", "UnitFlagManager" },
+	["/InGame/WorldViewIconsManager"] = { "WorldViewIconsManager" },
+	["/InGame/MapPinManager"] = { "MapPinManager" },
+};
+-- ★ AND THEIR MINIMAP. The minimap's picture is the engine's, drawn with the
+-- observer's fog (the held seat's: see-through-20261128T2226Z still2), but it
+-- sits in the HUD group with the panels that are the CIVVIS seat's (its
+-- research, units, notifications). So while the fog is held the HUD's panels
+-- are hidden and moved below the window ONE BY ONE, the minimap's panel left
+-- where it is, and the group itself is not: a screen's bulk show (InGame.lua:161)
+-- shows the group, not a panel hidden in it. Where the panels cannot be listed
+-- (no `GetChildren`, no minimap among them) the group is hidden as before.
+CivvisHotseatCover.GLASS_HUD = "/InGame/HUD";
+CivvisHotseatCover.GLASS_MINIMAP = "MinimapPanel";
+-- The held seat is the person this wait is for.
+function CivvisHotseatCover.viewHeld()
+	local c = CivvisHotseatCover;
+	local g = c.glass;
+	return g ~= nil and c.holding ~= nil and c.holding == g.seat and c.viewSeat == g.seat;
+end
+-- Every context of a `GLASS_VIEW` path draws the held seat's layers.
+function CivvisHotseatCover.viewArmed(path)
+	local names = CivvisHotseatCover.GLASS_VIEW[path];
+	if names == nil then return false; end
+	local armed = nil;
+	pcall(function() armed = ExposedMembers.CivvisView.armed; end);
+	if type(armed) ~= "table" then return false; end
+	for _, name in ipairs(names) do
+		if armed[name] ~= true then return false; end
+	end
+	return true;
+end
+-- The HUD's panels but the minimap's, once a wait (false: not listable).
+function CivvisHotseatCover.glassPanels(g)
+	if g.panels ~= nil then return g.panels; end
+	g.panels = false;
+	pcall(function()
+		local hud = ContextPtr:LookUpControl(CivvisHotseatCover.GLASS_HUD);
+		local list, minimap = {}, false;
+		for _, child in ipairs(hud:GetChildren()) do
+			local id = nil;
+			pcall(function() id = child:GetID(); end);
+			if id == CivvisHotseatCover.GLASS_MINIMAP then minimap = true;
+			else list[#list + 1] = { id = tostring(id), control = child }; end
+		end
+		if minimap and #list > 0 then g.panels = list; end
+	end);
+	return g.panels;
+end
 -- Screens that are no popup (nothing queues them, so nothing can draw them
 -- elsewhere): opaque while one is up.
 -- (The leader's own scene comes and goes with those two, LeaderScene.lua:121,
@@ -1287,7 +1346,30 @@ function CivvisHotseatCover.holdSync()
 		if c.holding ~= nil and seen ~= nil and seen ~= pid then c.observe(pid); end
 	end
 	c.holding = want;
+	c.publishView(want);
 	return want;
+end
+-- ★ THE MAP'S OWN LAYERS ARE THE HELD SEAT'S TOO (CivvisHotseatView.lua). The
+-- banners, flags, resource icons and map pins are built for the local player,
+-- so through a CIVVIS seat's turn they were that seat's and were hidden
+-- (`GLASS_HIDE`): the owner saw bare land through every wait, and asked
+-- (2026-12-07) "ensure we can see our own map during hotseat playtesting".
+-- Where the see-through wait is installed those four contexts run behind a
+-- script that makes the local player THEIRS the seat whose fog is held: named
+-- here, the moment the hold is (`publishView`), and nil as it is let go. The
+-- contexts that report themselves armed are left on screen while it is held
+-- (`GLASS_VIEW`); any other is hidden as before.
+CivvisHotseatCover.viewSeat = nil;
+function CivvisHotseatCover.publishView(seat)
+	local c = CivvisHotseatCover;
+	if seat == c.viewSeat then return false; end
+	c.viewSeat = seat;
+	pcall(function()
+		ExposedMembers.CivvisView = ExposedMembers.CivvisView or {};
+		ExposedMembers.CivvisView.seat = seat;
+	end);
+	pcall(function() LuaEvents.CivvisViewSeat(seat); end);
+	return true;
 end
 function CivvisHotseatCover.lookAt()
 	local wx, wy = nil, nil;
@@ -1462,6 +1544,10 @@ function CivvisHotseatCover.glassDown(reason)
 		{ "observer_frames", g.slips.frame }, { "camera_frames", g.astray or 0 },
 		-- A leader screen had turned the popup queue off (the cover with it).
 		{ "queue_on", c.requeued - (g.requeued or 0) },
+		-- The person's own layers left on screen (`GLASS_VIEW`; "HUD": the
+		-- minimap, its panels hidden one by one), and how often each was built
+		-- again or an event lowered (CivvisHotseatView.lua).
+		{ "view_drawn", c.glassDrawn(g) }, { "view_counts", c.viewCounts() },
 		{ "shown", shown }, { "unstaged", unstaged }, { "at", c.clock() } });
 	return g;
 end
@@ -1500,38 +1586,92 @@ end
 -- Everything on the list hidden, every frame: what was showing is remembered
 -- and shown again by `glassDown`.
 function CivvisHotseatCover.glassEnforce()
-	local g = CivvisHotseatCover.glass;
+	local c = CivvisHotseatCover;
+	local g = c.glass;
 	if g == nil then return 0; end
 	local count = 0;
-	for _, path in ipairs(CivvisHotseatCover.GLASS_HIDE) do
-		pcall(function()
-			local control = g.controls[path];
-			if control == nil then
-				control = ContextPtr:LookUpControl(path);
-				g.controls[path] = control;
-			end
-			if control ~= nil and not control:IsHidden() then
-				control:SetHide(true);
-				g.hidden[path] = control;
-				count = count + 1;
-			end
-		end);
+	-- The person's own layers and minimap stay while their fog is held
+	-- (`GLASS_VIEW`, `GLASS_HUD`); a group hidden once in a wait stays hidden
+	-- until it ends.
+	local held = c.viewHeld();
+	local panels = held and g.hidden[c.GLASS_HUD] == nil and c.glassPanels(g) or false;
+	g.drawn = g.drawn or {};
+	local function hide(key, control)
+		if control ~= nil and not control:IsHidden() then
+			control:SetHide(true);
+			g.hidden[key] = control;
+			count = count + 1;
+		end
 	end
-	-- The groups a screen's own bulk show can bring back: below the window,
-	-- once (`false`: a control that would not move is not asked again).
-	for _, path in ipairs(CivvisHotseatCover.GLASS_OFFSTAGE) do
-		if g.staged[path] == nil then
-			g.staged[path] = false;
+	for _, path in ipairs(c.GLASS_HIDE) do
+		if held and g.hidden[path] == nil and c.viewArmed(path) then
+			g.drawn[path] = true;
+		elseif path == c.GLASS_HUD and panels then
+			g.drawn[path] = true;
+			for _, panel in ipairs(panels) do
+				pcall(hide, c.GLASS_HUD .. "/" .. panel.id, panel.control);
+			end
+		else
+			g.drawn[path] = nil;
 			pcall(function()
-				local control = g.controls[path] or ContextPtr:LookUpControl(path);
-				if control ~= nil then
-					control:SetOffsetVal(0, CivvisHotseatCover.GLASS_FAR);
-					g.staged[path] = control;
+				local control = g.controls[path];
+				if control == nil then
+					control = ContextPtr:LookUpControl(path);
+					g.controls[path] = control;
 				end
+				hide(path, control);
 			end);
 		end
 	end
+	-- The groups a screen's own bulk show can bring back: below the window,
+	-- once (`false`: a control that would not move is not asked again).
+	local function stage(key, find)
+		if g.staged[key] ~= nil then return; end
+		g.staged[key] = false;
+		pcall(function()
+			local control = find();
+			if control ~= nil then
+				control:SetOffsetVal(0, c.GLASS_FAR);
+				g.staged[key] = control;
+			end
+		end);
+	end
+	for _, path in ipairs(c.GLASS_OFFSTAGE) do
+		if path == c.GLASS_HUD and panels and g.staged[path] == nil then
+			-- (Each panel instead: the minimap's stays where it is.)
+			for _, panel in ipairs(panels) do
+				stage(c.GLASS_HUD .. "/" .. panel.id, function() return panel.control; end);
+			end
+		else
+			stage(path, function() return g.controls[path] or ContextPtr:LookUpControl(path); end);
+		end
+	end
 	return count;
+end
+-- Which of the person's own layers were left on screen in a wait, by name.
+function CivvisHotseatCover.glassDrawn(g)
+	local names = {};
+	for _, path in ipairs(CivvisHotseatCover.GLASS_HIDE) do
+		if g ~= nil and g.drawn ~= nil and g.drawn[path] then
+			names[#names + 1] = path:match("([^/]+)$") or path;
+		end
+	end
+	return table.concat(names, "+");
+end
+-- Per view context: built again, seat changes let pass, events lowered, dropped.
+function CivvisHotseatCover.viewCounts()
+	local parts = {};
+	pcall(function()
+		local names = {};
+		for name in pairs(ExposedMembers.CivvisView.counts) do names[#names + 1] = name; end
+		table.sort(names);
+		for _, name in ipairs(names) do
+			local built, passed, lowered, dropped = ExposedMembers.CivvisView.counts[name]();
+			parts[#parts + 1] = name .. ":" .. tostring(built) .. "/" .. tostring(passed) .. "/"
+				.. tostring(lowered) .. "/" .. tostring(dropped);
+		end
+	end);
+	return table.concat(parts, " ");
 end
 -- A screen that cannot be drawn elsewhere is up.
 function CivvisHotseatCover.glassBlocked()
@@ -2247,6 +2387,7 @@ function CivvisHotseatCover.arm()
 			c.observeHold(nil);
 			c.holding = nil;
 		end
+		c.publishView(nil);
 		c.up = false;
 		c.publishUp();
 		c.resetScale("shutdown");

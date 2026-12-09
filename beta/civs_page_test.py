@@ -320,6 +320,12 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         self.assertIsNone(civs_page.for_page(None, page))
         self.assertEqual(civs_page.for_page({"civs": {}}, page), {"civs": {}})
 
+    def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
+        data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
+        page = '"level" "won" "flight" "religion"'
+        self.assertNotIn("blocks", civs_page.for_page(data, page)["games"])
+        self.assertEqual(civs_page.for_page(data, page + " GAMES.blocks")["games"]["blocks"], data["games"]["blocks"])
+
     def test_each_real_page_names_every_field_it_looks_up(self):
         # A page looks fields up only through `F`, by a name in quotes; a
         # field named any other way would be cut from its rows.
@@ -328,6 +334,98 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
             self.assertIn("GAMES.fields.indexOf(name)", page)
             self.assertNotRegex(page, r"\bF\((?!\")[^)]")
             self.assertNotIn("fields[", page)
+
+
+class TheDealtBlocks(unittest.TestCase):
+    """Genes the live host dealt some games and not others with no screen
+    named (2026-12-09: from 12-04 it dealt 44 genes to about half its games,
+    and four smaller sets each to their own half, read by no chart)."""
+
+    @staticmethod
+    def table(arms: dict[str, list[int]], games: int = 120, always=("asks-go-once-a-turn",), **more):
+        """`games` games a minute apart, each forced `always` and every gene
+        of `arms` whose list holds a 1 at its place; `more` gives a game's
+        table, lane or screen by its place."""
+        out = []
+        for at in range(games):
+            began = f"20261204T{at // 60:02d}{at % 60:02d}00Z"
+            forced = [*always, *(gene for gene, on in arms.items() if on[at])]
+            out.append((began, more.get("tables", ["t11"] * games)[at], more.get("lanes", ["science"] * games)[at],
+                        forced, more.get("screens", [""] * games)[at]))
+        return out
+
+    def test_genes_dealt_to_the_same_games_are_one_block_and_a_lasting_gene_none(self):
+        import random
+
+        draw = random.Random(7)
+        one = [draw.randrange(2) for _ in range(120)]
+        two = [draw.randrange(2) for _ in range(120)]
+        played = self.table({
+            "b-one": one, "b-two": one, "c-solo": two,
+            # On for good from the 60th game: a list changed once, not a deal.
+            "lasting": [int(at >= 60) for at in range(120)],
+        })
+        blocks = civs_page.dealt_blocks(played)
+        self.assertEqual([(b["name"], b["genes"]) for b in blocks],
+                         [("b-one + 1 more", ["b-one", "b-two"]), ("c-solo", ["c-solo"])])
+        # Every run on or off is short: every game was dealt, the ones
+        # before the first on and after the last on too.
+        self.assertEqual(blocks[0]["on"], [at for at in range(120) if one[at]])
+        self.assertEqual(blocks[0]["off"], [at for at in range(120) if not one[at]])
+        # Places are the games as handed in, whatever order they came in.
+        shuffled = list(reversed(played))
+        again = civs_page.dealt_blocks(shuffled)
+        self.assertEqual(sorted(shuffled[at][0] for at in again[0]["on"]),
+                         sorted(played[at][0] for at in blocks[0]["on"]))
+
+    def test_a_gene_the_list_held_before_its_deal_joins_its_block(self):
+        import random
+
+        draw = random.Random(11)
+        deal = [0] * 50 + [draw.randrange(2) for _ in range(150)]
+        before = [1] * 45 + [0] * 5 + deal[50:]
+        blocks = civs_page.dealt_blocks(self.table({"fresh": deal, "held-before": before}, games=200))
+        self.assertEqual([b["genes"] for b in blocks], [["fresh", "held-before"]])
+        self.assertTrue(all(at >= 50 for at in blocks[0]["on"] + blocks[0]["off"]))
+
+    def test_a_screen_a_lean_or_a_thin_deal_is_no_block(self):
+        import random
+
+        draw = random.Random(3)
+        arm = [draw.randrange(2) for _ in range(120)]
+        tables = ["t7" if on else "t9" for on in arm]
+        # A screen's gene rides its on arm, and the screen names it.
+        screened = self.table({"free-shot-is-taken": arm},
+                              screens=["free-shot-is-taken"] * 120)
+        self.assertEqual(civs_page.dealt_blocks(screened), [])
+        # Two tables playing two lists in turn.
+        self.assertEqual(civs_page.dealt_blocks(self.table({"t7-only": arm}, tables=tables)), [])
+        # Too few games off.
+        thin = [0 if at in (10, 20, 30) else 1 for at in range(120)]
+        self.assertEqual(civs_page.dealt_blocks(self.table({"mostly": thin})), [])
+        # A game nobody recorded is no game.
+        unrecorded = [(began, table, lane, [], screen) for began, table, lane, _, screen in self.table({"x": arm})]
+        self.assertEqual(civs_page.dealt_blocks(unrecorded), [])
+
+    def test_the_rows_carry_the_blocks_of_their_newest_days_off_the_summaries(self):
+        import random
+
+        draw = random.Random(5)
+        arm = [draw.randrange(2) for _ in range(80)]
+        tags = [[f"civvis-t11-20261204T{at // 60:02d}{at % 60:02d}00Z"] for at in range(80)]
+        tags[3].append(tags[3][0] + "-cont1")
+        # The oldest row is beyond `DEALT_DAYS`: not read.
+        days = [0] + [civs_page.DEALT_DAYS + 5] * 79
+        played = [(game, "science", "") for game in tags]
+        forced = {game[0]: ["asks-go-once-a-turn", *(["dealt"] if arm[at] else [])] for at, game in enumerate(tags)}
+        with mock.patch.object(civs_page.research_page, "summaries",
+                               side_effect=lambda source, asked, said: {tag: forced[tag] for tag in asked}) as read:
+            blocks = civs_page.dealt(BETA.parent, played, 5, days)
+        self.assertNotIn(tags[0][0], read.call_args[0][1])
+        self.assertNotIn(tags[3][1], read.call_args[0][1])
+        self.assertEqual([(b["name"], b["genes"]) for b in blocks], [("dealt", 1)])
+        self.assertEqual(blocks[0]["on"], [at for at in range(1, 80) if arm[at]])
+        self.assertEqual(blocks[0]["off"], [at for at in range(1, 80) if not arm[at]])
 
 
 class TheRecord(unittest.TestCase):
@@ -425,12 +523,16 @@ class TheRecord(unittest.TestCase):
                                          "cities100", "campuses100", "population100",
                                          "army50", "army100", "settler_army",
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
-                                         "space_offered", "space_ours", "space_share"])
+                                         "space_offered", "space_ours", "space_share",
+                                         "techs100", "rival_techs100", "techs150", "rival_techs150",
+                                         "boosted100", "inspired100"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
         # "a" was dealt the on arm of a screen; "b" none.
         self.assertEqual(out["screens"], ["free-shot-is-taken"])
+        # No summary here tells what the games were forced: no block.
+        self.assertEqual(out["blocks"], [])
         # Oldest first; "d" has no reading and is only counted as finished.
         # "a" was first invaded on turn 41, "b" never, and of "c" no log says.
         # A game no summary told of its marks reads -1 for each, 0 for its
@@ -438,13 +540,14 @@ class TheRecord(unittest.TestCase):
         unread = [-1] * 26
         # No summary held a turn-150 board: the race reads -1.
         race = [-1] * 3
+        research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
         # The space race's Great People trail the row, unread (-1) here.
         people = [-1, -1, -1]
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people]])
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people, *research],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people, *research],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -523,7 +626,14 @@ class TheRecord(unittest.TestCase):
                              "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
                                               "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None},
                              # It saw one space person offered, at a tenth of the cost.
-                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}}}),
+                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}},
+                             # It stopped before turn 150: 27 technologies at
+                             # turn 100 to the best rival's 41.
+                             "tech_marks": {"100": {"techs": 27, "rival_techs": 41}},
+                             # By turn 100 it had boosted 9 technologies and
+                             # inspired 5 civics.
+                             "boosts": {"at_t100": {"techs_boosted": 9, "civics_inspired": 5, "techs_researched": 27},
+                                        "techs_boosted": 20}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -546,6 +656,11 @@ class TheRecord(unittest.TestCase):
                     # The reload saw three offered and took one: the run
                     # that saw the most of them leads.
                     "space_person_marks": {"offered": 3, "ours": 1, "share": 42, "people": {}},
+                    # The reload's turn 100 does not override the first run's;
+                    # its turn 150 is the game's.
+                    "tech_marks": {"100": {"techs": 30, "rival_techs": 40}, "150": {"techs": 44, "rival_techs": 63}},
+                    # Nor does the reload's count of boosts.
+                    "boosts": {"at_t100": {"techs_boosted": 12, "civics_inspired": 7}},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -582,7 +697,9 @@ class TheRecord(unittest.TestCase):
                                       "army50": 38, "army100": 53, "settler_army": 2,
                                       "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
-                                      "space_offered": 3, "space_ours": 1, "space_share": 42})
+                                      "space_offered": 3, "space_ours": 1, "space_share": 42,
+                                      "techs100": 27, "rival_techs100": 41, "techs150": 44, "rival_techs150": 63,
+                                      "boosted100": 9, "inspired100": 5})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -597,7 +714,9 @@ class TheRecord(unittest.TestCase):
                                        "army50": -1, "army100": -1, "settler_army": -1,
                                        "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
                                        "screen": "", "arm": -1,
-                                       "space_offered": -1, "space_ours": -1, "space_share": -1})
+                                       "space_offered": -1, "space_ours": -1, "space_share": -1,
+                                       "techs100": -1, "rival_techs100": -1, "techs150": -1, "rival_techs150": -1,
+                                       "boosted100": -1, "inspired100": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
