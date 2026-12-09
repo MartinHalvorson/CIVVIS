@@ -1104,6 +1104,11 @@
     let data = null;
     try { data = JSON.parse(document.getElementById("civ-data").textContent); } catch (_) { return; }
     if (!data) return;
+    // ⭐ The game rows come packed (`civs_page.packed`, 2026-12-09): one
+    // string, a game to each ";", a field to each ",", nothing for -1.
+    const unpackRows = (rows) => (typeof rows !== "string" ? rows
+      : rows ? rows.split(";").map((row) => row.split(",").map((cell) => (cell === "" ? -1 : Number(cell)))) : []);
+    if (data.games) data.games.rows = unpackRows(data.games.rows);
     const el = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
