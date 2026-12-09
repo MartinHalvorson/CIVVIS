@@ -248,7 +248,8 @@ class TheStatue(unittest.TestCase):
 
         script = PAGE[PAGE.index("// ---- The Statue of Liberty, week by week"):PAGE.index("const statue = () =>")]
         read = re.findall(r'"(\w+)"', script[:script.index(".map(F)")])
-        self.assertEqual(read, ["statue_offered", "statue_started", "statue_built", "dvp_short"])
+        self.assertEqual(read, ["statue_offered", "statue_started", "statue_built", "dvp_short",
+                                "dvp150", "rival_dvp150", "favor150"])
         for field in read + ["level", "diplo", "won", "day"]:
             self.assertIn(field, civs_page.FIELDS)
 

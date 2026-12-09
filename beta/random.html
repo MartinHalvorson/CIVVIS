@@ -1129,8 +1129,8 @@
              with the Diplomatic victory on; the funnel is one blue stepped
              light to dark (an ordinal ramp, validated on the panel). -->
         <section class="res-section" id="civ-statue" aria-labelledby="civ-statue-title">
-          <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty, week by week</h3>
-          <p class="rank-sub" id="civ-statue-sub">Games with the Diplomatic victory on, by the week each began: how often the Statue of Liberty was ours to build, started and built, when, and how short our losses ended.</p>
+          <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty and the Diplomatic race, week by week</h3>
+          <p class="rank-sub" id="civ-statue-sub">Diplomatic-victory games by the week each began: the Statue of Liberty ours to build, started and built, when, how short our losses ended, and the race at turn 150.</p>
           <div class="civ-gap-grid" id="civ-statue-grid"></div>
           <p class="civ-none" id="civ-statue-none" hidden></p>
           <details class="fine">
@@ -1138,6 +1138,8 @@
             <p class="rank-note">
               The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading, recorded from December 7, 2026.
               Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A figure over fewer than ten games is a faint dot off the line; the Diplomatic victory pick and Days do not apply.
+              The Diplomatic race is read on the first board of turn 150 (or the next two), recorded from December 9, 2026: our Diplomatic Victory points against the most any rival we had met held, and our Diplomatic Favor a turn, whole. A game that ended sooner is not in it. Its wins are split between the Science seat, which takes most of our Diplomatic victories, and every other seat, so the seats&#8217; mix does not pass for the race.
+              In the first week the Science seat&#8217;s Diplomatic wins stood a median four points clear at turn 150 and made 7 Favor a turn; its losses stood one and a half clear and made 4, and the gap was the Favor from Embassies.
             </p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
           </details>
@@ -1897,6 +1899,11 @@
     let data = null;
     try { data = JSON.parse(document.getElementById("civ-data").textContent); } catch (_) { return; }
     if (!data) return;
+    // ⭐ The game rows come packed (`civs_page.packed`, 2026-12-09): one
+    // string, a game to each ";", a field to each ",", nothing for -1.
+    const unpackRows = (rows) => (typeof rows !== "string" ? rows
+      : rows ? rows.split(";").map((row) => row.split(",").map((cell) => (cell === "" ? -1 : Number(cell)))) : []);
+    if (data.games) data.games.rows = unpackRows(data.games.rows);
     const GAMES = data.games && Array.isArray(data.games.rows) && data.games.rows.length ? data.games : null;
     const SELF = data.self_play && Array.isArray(data.self_play.batches) && data.self_play.batches.length ? data.self_play : null;
     if (!GAMES && !SELF) return;
@@ -2267,7 +2274,16 @@
     // ---- The Statue of Liberty, week by week: the games at the level
     // picked with the Diplomatic victory on, put in the week each began. A
     // turn is 0 for a game whose readings never saw it, -1 for no reading.
-    const [OFFERED, STARTED, BUILT, DVP_SHORT] = ["statue_offered", "statue_started", "statue_built", "dvp_short"].map(F);
+    const [OFFERED, STARTED, BUILT, DVP_SHORT, DVP150, RIVAL_DVP150, FAVOR150] =
+      ["statue_offered", "statue_started", "statue_built", "dvp_short", "dvp150", "rival_dvp150", "favor150"].map(F);
+    // ⭐ The Diplomatic race at turn 150 (2026-12-09): our points against the
+    // best met rival's, and our Favor a turn. Wins are split by seat, the
+    // Science seat (the first target) against every other, two hues.
+    const SCIENCE_SEAT = 1;
+    const SEAT_INKS = [CIVVIS_INK, AMENITY_INK];
+    const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["4+ ahead", 4, Infinity]];
+    const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
+    const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["8+", 8, Infinity]];
     // The funnel is one blue, light to dark: ours to build, started, built.
     const [OFFER_INK, START_INK, BUILT_INK] = ["#b6d5f8", "#6aabf1", "#2370cd"];
     const statue = () => {
@@ -2299,6 +2315,9 @@
           startedAt: middle(rs.map((r) => r[STARTED]).filter((v) => v > 0)),
           builtAt: middle(rs.map((r) => r[BUILT]).filter((v) => v > 0)),
           short: middle(rs.filter((r) => !r[WON] && r[DVP_SHORT] >= 0).map((r) => r[DVP_SHORT])),
+          dvp: middle(rs.map((r) => r[DVP150]).filter((v) => v >= 0)),
+          rivalDvp: middle(rs.map((r) => r[RIVAL_DVP150]).filter((v) => v >= 0)),
+          favor: middle(rs.map((r) => r[FAVOR150]).filter((v) => v >= 0)),
         };
       });
       if (!weeks.length) {
@@ -2316,6 +2335,19 @@
       const turnTop = ceiling(Math.max(top("startedAt"), top("builtAt")), 50, 200);
       const shortTop = ceiling(top("short"), 2, 8);
       const whole = (v) => Math.round(v) + "%";
+      // The race at turn 150: each band's games won, the Science seat's
+      // and every other seat's apart.
+      const raced = rows.filter((r) => r[DVP150] >= 0 && r[RIVAL_DVP150] >= 0);
+      const lead = (r) => r[DVP150] - r[RIVAL_DVP150];
+      const bySeat = (rs) => [rs.filter((r) => r[VICTORY] === SCIENCE_SEAT), rs.filter((r) => r[VICTORY] !== SCIENCE_SEAT)]
+        .map((g) => (g.length ? [100 * g.reduce((a, r) => a + r[WON], 0) / g.length, g.length] : null));
+      const raceBands = RACE_BANDS.map(([label, lo, hi], i) => ({ label, words: RACE_WORDS[i], rs: raced.filter((r) => lead(r) >= lo && lead(r) < hi) }));
+      const favorBands = FAVOR_BANDS.map(([label, lo, hi]) => ({ label, words: label.replace("–", " to ").replace("+", " or more").toLowerCase() + " Favor a turn",
+        rs: rows.filter((r) => r[FAVOR150] >= lo && r[FAVOR150] < hi) }));
+      for (const b of [...raceBands, ...favorBands]) b.shares = bySeat(b.rs);
+      const seatWords = (j) => (j ? "every seat but the Science seat" : "the Science seat");
+      const pointsTop = ceiling(Math.max(top("dvp"), top("rivalDvp")), 5, 20);
+      const favorTop = ceiling(top("favor"), 2, 10);
       grid.replaceChildren(
         panel("The Statue of Liberty by the game’s end", weeks,
           [["Ours to build", OFFER_INK, "offered"], ["Started", START_INK, "started"], ["Built", BUILT_INK, "built"]],
@@ -2325,6 +2357,17 @@
           turnTop, [0, turnTop / 2, turnTop], (v) => "Turn " + Math.round(v)),
         panel("Our losses: Diplomatic points short of twenty", weeks, [["The median", CIVVIS_INK, "short"]],
           shortTop, [0, shortTop / 2, shortTop], (v) => v.toFixed(1) + " points"),
+        ...(weeks.some((w) => w.dvp) ? [
+          panel("Diplomatic points at turn 150", weeks,
+            [["Ours, the median", CIVVIS_INK, "dvp"], ["The best met rival’s, the median", RIVAL_INK, "rivalDvp"]],
+            pointsTop, [0, pointsTop / 2, pointsTop], (v) => v.toFixed(1) + " points"),
+          panel("Our Diplomatic Favor a turn at turn 150", weeks, [["The median", CIVVIS_INK, "favor"]],
+            favorTop, [0, favorTop / 2, favorTop], (v) => v.toFixed(1) + " Favor a turn"),
+          bars("Won, by our Diplomatic points against the best rival’s at turn 150", ["The Science seat", "Every other seat"], raceBands,
+            SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + " at turn 150"),
+          bars("Won, by our Diplomatic Favor a turn at turn 150", ["The Science seat", "Every other seat"], favorBands,
+            SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + " at turn 150"),
+        ] : []),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
@@ -2348,7 +2391,28 @@
         tbody.append(tr);
       }
       table.append(thead, tbody);
-      figures.replaceChildren(table);
+      // The race's bands, the Science seat's games and every other seat's.
+      const race = el("table", "civ-gap-table");
+      const raceHead = el("tr");
+      for (const h of ["At turn 150", "Science seat games", "Won", "Other seats’ games", "Won"]) {
+        const th = el("th", "", h);
+        th.scope = "col";
+        raceHead.append(th);
+      }
+      const raceThead = el("thead");
+      raceThead.append(raceHead);
+      const raceBody = el("tbody");
+      for (const [kind, bands] of [["Points", raceBands], ["Favor", favorBands]]) {
+        for (const b of bands) {
+          const tr = el("tr");
+          for (const text of [kind + ": " + b.label, ...b.shares.flatMap((s) => (s ? [fmt(s[1]), whole(s[0])] : ["0", "–"]))]) {
+            tr.append(el("td", "", text));
+          }
+          raceBody.append(tr);
+        }
+      }
+      race.append(raceThead, raceBody);
+      figures.replaceChildren(table, ...(raced.length ? [race] : []));
     };
 
     // ---- The religious race, week by week

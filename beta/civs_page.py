@@ -401,6 +401,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       game's first run's `build_order` read the way the reader reads now
       (`build_order_reading`, from 2026-11-24 on); -1 when no summary holds
       one (`game_rows` then asks the snapshot of the openings).
+    - `dvp150`, `rival_dvp150` and `favor150`, our Diplomatic Victory points
+      at turn 150, the most a met rival held, and our Diplomatic Favor a
+      turn, whole (`economy_marks`, read from 2026-12-09 on: a game before
+      that, or one that ended before turn 150, has -1).
     - `screen` and `arm`, the gene the live ladder screened in the game and
       the arm it dealt the game, 1 for the gene on and 0 off
       (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
@@ -491,7 +495,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             for mark, board in (marks or {}).items():
                 if isinstance(board, dict) and _count(board.get("cities_following")) >= 0:
                     following.setdefault(str(mark), round(board["cities_following"]))
-        at50, at100 = boards.get("50") or {}, boards.get("100") or {}
+        at50, at100, at150 = boards.get("50") or {}, boards.get("100") or {}, boards.get("150") or {}
         ours, best = _count(at100.get("science")), at100.get("rival_science")
         share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
         cities100 = _count(at100.get("cities"))
@@ -515,6 +519,9 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "army50": army(at50),
             "army100": army(at100),
             "settler_army": settlers_for_army(builds),
+            "dvp150": _count(at150.get("dvp")),
+            "rival_dvp150": _count(at150.get("rival_dvp")),
+            "favor150": _count(at150.get("favor")),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -1287,6 +1294,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("army50", -1), ("army100", -1), ("settler_army", -1),
+            ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
             ("screen", 0), ("arm", -1),
             ("space_offered", -1), ("space_ours", -1), ("space_share", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
@@ -1490,6 +1498,33 @@ def for_page(data: dict | None, page: str) -> dict | None:
                               "rows": [[row[i] for i in keep] for row in games["rows"]]}}
 
 
+#: What a page holds when it can read packed rows (`packed`).
+UNPACKS = "const unpackRows = "
+
+
+def packed(data: dict | None, page: str) -> dict | None:
+    """The record with its game rows written as one string, for a page that
+    unpacks them (`UNPACKS`): a game to each ";", a field to each ",", and
+    nothing for -1, the figure a game's summaries did not hold.
+
+    ⭐ WHY (2026-12-09). The test lane stood at 26,120,469 bytes of its
+    26,214,400 budget after #6866, with the rows growing by about a hundred
+    games a day. 57% of the charts page's 221,240 cells were -1, three bytes
+    each as JSON: packed, its rows took 345,479 bytes in place of 607,049.
+    The page turns the string back into the same rows before it reads one.
+    Left as they are when any cell is not a whole number.
+    """
+    games = (data or {}).get("games")
+    if (UNPACKS not in page or not isinstance(games, dict) or not games.get("fields")
+            or not isinstance(games.get("rows"), list) or not games["rows"]):
+        return data
+    rows = games["rows"]
+    if not all(isinstance(cell, int) and not isinstance(cell, bool) for row in rows for cell in row):
+        return data
+    text = ";".join(",".join("" if cell == -1 else str(cell) for cell in row) for row in rows)
+    return {**data, "games": {**games, "rows": text}}
+
+
 def fill(page: str, data: dict | None) -> str | None:
     """The page with its slot filled, or `None` when it has no slot."""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -1555,7 +1590,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
-    data = for_page(record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text), text)
+    data = packed(for_page(record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text), text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
