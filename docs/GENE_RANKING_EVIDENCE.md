@@ -208,6 +208,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `duel-peace-takes-the-bargain-wonders` | off (unmeasured) | Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`. | 1 \| 1 |
 | `duel-scout-charts-the-rival` | off (unmeasured) | Opt-in gene `duel-scout-charts-the-rival`; see `advanced/duel_scout_charts_the_rival.rs`. | 1 \| 1 |
 | `faith-bank-raises-the-chapel` | off (unmeasured) | Opt-in gene `faith-bank-raises-the-chapel`; see `advanced/faith_bank_raises_the_chapel.rs`. | 1 \| 1 |
+| `first-pad-calls-the-builders` | off (unmeasured) | Opt-in gene `first-pad-calls-the-builders`; see `advanced/chop_feeds_the_long_build.rs`. | 1 \| 1 |
 | `first-ship-sails-from-open-water` | off (unmeasured) | Opt-in gene `first-ship-sails-from-open-water`; see `advanced/first_ship_sails_from_open_water.rs`. | 1 \| 1 |
 | `home-war-calls-off-the-camp` | off (unmeasured) | Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while a major's army stands at a city whose Defend row is short; see `advanced/home_war_calls_off_the_camp.rs`. | 1 \| 1 |
 | `idle-sea-scout-within-reach` | off (unmeasured) | Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`. | 1 \| 1 |

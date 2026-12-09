@@ -570,6 +570,9 @@ impl AdvancedAi {
         /// Opt-in gene `faith-bank-raises-the-chapel`; see
         /// `advanced/faith_bank_raises_the_chapel.rs`.
         faith_bank_raises_the_chapel => enable_faith_bank_raises_the_chapel, disable_faith_bank_raises_the_chapel;
+        /// Opt-in gene `first-pad-calls-the-builders`; see
+        /// `advanced/chop_feeds_the_long_build.rs`.
+        first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.
