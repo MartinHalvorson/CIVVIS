@@ -1277,14 +1277,14 @@
         </section>
         <section class="res-section" id="civ-screens" aria-labelledby="civ-screens-title">
           <h3 class="rank-title" id="civ-screens-title">Live screens, gene by gene</h3>
-          <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 50, our cities at turn 50, and our science at turn 100.</p>
+          <p class="rank-sub" id="civ-screens-sub">Each gene the live ladder screened, its games with the gene on against off: how often CIVVIS won and was invaded before turn 100, our cities at turn 50, and our science at turn 100.</p>
           <div class="civ-gap-grid" id="civ-screens-grid"></div>
           <p class="civ-none" id="civ-screens-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               A live screen deals every game of the ladder one arm of one gene, on or off, from the game&#8217;s own tag, so both arms play through the same days and builds; a continuation keeps its game&#8217;s arm.
-              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 50, the early gap&#8217;s reading: at Deity such a game is won about a third as often, and a gene that keeps the rivals off shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for with the Diplomatic victory on or off: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. A block is genes the ladder dealt some games and not others, at random, with no screen named: they are drawn as one screen, named for the first of them with how many more it holds, over the days they were dealt; the host has dealt several at once, each game a draw of each. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
+              Each bar is the 95% interval: Wilson&#8217;s for the shares won and invaded, the mean&#8217;s for cities and science. Invaded is a game another civilization first invaded before turn 100: at Deity a game invaded by then is won about a third as often (4% against 10% over 2,108 games to December 9), and over half of those first invasions came in turns 50 to 99, games won no more often than the ones invaded sooner, so the early gap&#8217;s turn-50 reading would miss most of what a gene that keeps the rivals off is for. Such a gene still shows here long before it can in the share won. Science at turn 100 is our own a turn: it tells a Deity win from a loss as well as any earlier figure, and unlike our share of the best rival&#8217;s it does not carry how strong that rival happened to be, so it moves before the share won can. In the table each pair is off / on, and on less off compares the arms lane by lane, the victory each game aimed for with the Diplomatic victory on or off: a lane&#8217;s two means differ, and the lanes&#8217; differences are averaged by their games, with a 95% interval. The lanes themselves win and grow very differently, so taking them out lets a screen of the science a turn read a change in about a fifth fewer games. Two arms whose bars overlap have not told the gene from noise yet. A block is genes the ladder dealt some games and not others, at random, with no screen named: they are drawn as one screen, named for the first of them with how many more it holds, over the days they were dealt; the host has dealt several at once, each game a draw of each. The newest six screens are drawn, each over every day it ran; the level and Diplomatic victory picks apply, Days does not.
               The verdict reads the on less off intervals: won more or less, or invaded less or more, once an interval leaves zero; a screen can stop once the share won cannot be 8 points higher with the gene on, the least a screen is run to find; otherwise it names about how many more games each arm needs to rule out that much, at the difference it has shown so far.
             </p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
@@ -3366,7 +3366,13 @@
         return { value: 100 * p, lo: 100 * (c - h) / d, hi: 100 * (c + h) / d, n, k };
       };
       const won = (rs) => wilson(rs, (r) => r[WON] === 1);
-      const early = (r) => r[INVADED] > 0 && r[INVADED] < 50;
+      // Invaded by turn 100, not the early gap's turn 50: at Deity over half
+      // the first invasions before turn 100 come in turns 50 to 99, and those
+      // games are won no more often (4.2% against 3.3%, 10.2% when not
+      // invaded by then, 2,108 games to 2026-12-09). Read through turn 50,
+      // the 44-gene dealt block's rise was +8 points (-1 to 18); through
+      // turn 100 it is +16 (3 to 29).
+      const early = (r) => r[INVADED] > 0 && r[INVADED] < 100;
       const invaded = (rs) => wilson(rs.filter((r) => r[INVADED] >= 0), early);
       const averaged = (xs) => {
         const n = xs.length;
@@ -3526,7 +3532,7 @@
       grid.replaceChildren(
         bars("CIVVIS won", "won", wonTop, [0, wonTop / 2, wonTop],
           (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
-        bars("Invaded before turn 50", "invaded", invadedTop, [0, invadedTop / 2, invadedTop],
+        bars("Invaded before turn 100", "invaded", invadedTop, [0, invadedTop / 2, invadedTop],
           (f) => share(f.value) + " (" + share(f.lo) + "–" + share(f.hi) + ")", "%"),
         bars("Our cities at turn 50", "cities", citiesTop, [0, citiesTop / 2, citiesTop],
           (f) => f.value.toFixed(1) + " cities (" + f.lo.toFixed(1) + "–" + f.hi.toFixed(1) + ")", ""),
@@ -3536,7 +3542,7 @@
       // The figures, every screen, newest first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
-      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 50", "On less off", "Science at 100", "On less off"]) {
+      for (const h of ["Gene", "Ran", "Games", "Won", "On less off", "Invaded before 100", "On less off", "Science at 100", "On less off"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
