@@ -48,7 +48,16 @@ one's, and both are read. A game is a seed, and its first row is the game.
 - `reserved`: whether the hour was set aside for self-play. `false` for an
   hour taken beside everything else the machine was doing;
 - `build` and `batch` (the tournament's source commit and batch), `host`,
-  `machine` and `machine_cores`.
+  `machine` and `machine_cores`;
+- `charts` (from 2026-12-09), the hour's games as the self-play charts read
+  them (`charts`): its seats, `seats`, and per turn of a seat's second and
+  third cities (`city2`, `city3`, 0 for never), per religion founded (`1`)
+  or not (`0`) and per civ (`civs`), the seats and their wins, `[seats,
+  wins]`; and per victory, the games that ended on each turn (`endings`).
+  Only batches of the charts' own table (`SETUP`) count. Civ Analytics read
+  its self-play seats off a snapshot rebuilt by hand on this machine, last
+  on 2026-11-24, while the tournament played on: the hours keep the charts
+  going without one.
 
 **An hour the tournament was held through.** The scheduler's governor stops
 the tournament's workers while the machine is busy, and it can stop all of
@@ -118,6 +127,11 @@ HOURS = [2, 8, 14, 20]
 #: may run in all: under the six hours to the next one.
 LEAST_GAMES = 20
 LONGEST_MINUTES = 240.0
+
+#: The table the self-play charts keep (`beta/research_page.py` `SETUP`; a
+#: test holds the two equal): a batch whose header says anything else is left
+#: out of an hour's `charts`.
+SETUP = {"speed": "online", "turns": 250, "players": 6, "map": "continents", "all_seats": True}
 
 #: Civilization VI's processes, by the exact names the scheduler's governor
 #: looks for.
@@ -224,6 +238,78 @@ def finished(state_dir: Path, start: dict, end: dict) -> list[dict]:
     return list(games.values())
 
 
+def of_the_table(path: Path) -> bool:
+    """Whether a batch's rows file opens with the charts' table (`SETUP`)."""
+    try:
+        with path.open(encoding="utf-8") as lines:
+            first = lines.readline()
+    except OSError:
+        return False
+    try:
+        header = json.loads(first)
+    except ValueError:
+        return False
+    return isinstance(header, dict) and header.get("kind") == "header" and all(header.get(key) == value for key, value in SETUP.items())
+
+
+def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
+    """The hour's games as the self-play charts read them (the module's
+    account, `charts`), or `None` when none of the charts' table finished.
+
+    Every seat of a game writes a row: a seat is a row with its `win`, and a
+    game is its seed's first row, as `beta/civs_page.py` `batch_seats` and
+    `beta/research_page.py` `batch_endings` read a whole batch. The cities
+    are left out when no row of the hour carries them."""
+    tallies: dict[str, dict[str, list[int]]] = {"city2": {}, "city3": {}, "religion": {}, "civs": {}}
+    endings: dict[str, dict[str, int]] = {}
+    games: set = set()
+    seats = 0
+    recorded = False
+    for path, begin, upto in spans(state_dir, start, end):
+        if not of_the_table(path):
+            continue
+        for line in whole_lines(path, begin, upto):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or row.get("kind") != "game":
+                continue
+            game = (path.parent.name, row.get("seed"))
+            victory, turn = row.get("victory"), row.get("turn")
+            if game not in games and isinstance(victory, str) and victory and isinstance(turn, int) and not isinstance(turn, bool):
+                games.add(game)
+                ended = endings.setdefault(victory, {})
+                ended[str(turn)] = ended.get(str(turn), 0) + 1
+            if not isinstance(row.get("win"), bool):
+                continue
+            seats += 1
+            won = int(row["win"])
+            recorded = recorded or "city_two_turn" in row or "city_three_turn" in row
+            marks = {
+                "city2": str(row.get("city_two_turn") or 0),
+                "city3": str(row.get("city_three_turn") or 0),
+                "religion": ("1" if row["founded_religion"] else "0") if isinstance(row.get("founded_religion"), bool) else None,
+                "civs": row.get("civ") if isinstance(row.get("civ"), str) and row.get("civ") else None,
+            }
+            for field, value in marks.items():
+                if value is not None:
+                    tally = tallies[field].setdefault(value, [0, 0])
+                    tally[0] += 1
+                    tally[1] += won
+    if not seats and not endings:
+        return None
+    if not recorded:
+        del tallies["city2"], tallies["city3"]
+    out: dict = {"seats": seats}
+    for field, tally in tallies.items():
+        if tally:
+            out[field] = dict(sorted(tally.items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+    if endings:
+        out["endings"] = {victory: dict(sorted(turns.items(), key=lambda item: int(item[0]))) for victory, turns in sorted(endings.items())}
+    return out
+
+
 def real(value: object) -> bool:
     """A reading that is a positive, finite number."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
@@ -276,7 +362,8 @@ def machine() -> dict:
     return {"machine": chip or platform.processor() or platform.machine(), "machine_cores": os.cpu_count()}
 
 
-def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, host: str = "", reserved: bool = False, asked: float | None = None) -> dict:
+def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, host: str = "", reserved: bool = False, asked: float | None = None,
+            tallies: dict | None = None) -> dict:
     """The hour as one line of the ledger; see the module's own account."""
     minutes = max(0.0, end["at"] - start["at"]) / 60
     secs = sorted(game["secs"] for game in games)
@@ -307,6 +394,7 @@ def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, h
         "batch": end["batch"],
         "host": host,
         **machine(),
+        **({"charts": tallies} if tallies else {}),
     }
 
 
@@ -432,7 +520,8 @@ def run(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir).expanduser()
     host = args.host or default_host(Path(args.repo))
     start, end, samples = watch(state_dir, args.minutes, args.sample_seconds, least_games=args.min_games, longest=args.max_minutes)
-    row = reading(start, end, finished(state_dir, start, end), samples, host=host, asked=args.minutes)
+    row = reading(start, end, finished(state_dir, start, end), samples, host=host, asked=args.minutes,
+                  tallies=charts(state_dir, start, end))
     with (state_dir / JOURNAL).open("a", encoding="utf-8") as out:
         out.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
     print(json.dumps(row, sort_keys=True), flush=True)

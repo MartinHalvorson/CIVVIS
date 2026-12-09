@@ -88,8 +88,9 @@ From the top:
   religion, and its civ, with whether it won. Its games are rows on the
   machine that plays them, not in the repository, so they come from a
   snapshot, `data/research/self_play_seats.json`, which `--self-play`
-  rebuilds from the batch directories. A self-play seat has no record of its
-  pantheon or beliefs.
+  rebuilds from the batch directories, and after the snapshot from the
+  self-play hours on the ledger branch (`hour_batches`), a batch a week. A
+  self-play seat has no record of its pantheon or beliefs.
 - **civs**, the winningest civs against Deity: `home_rankings.civs`, off
   `results.jsonl` on the ledger branch, and beside it the self-play seats'
   civs (`self_play_civs`), at the bottom.
@@ -109,6 +110,7 @@ import sys
 
 import home_rankings as ranks
 import research_page
+import self_play_hours
 
 SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
 #: What a page that draws the charts of techs and policy cards carries.
@@ -1383,6 +1385,58 @@ def self_play_snapshot(batches: pathlib.Path) -> dict:
     }
 
 
+def hour_batches(hours: list[dict], after: str | None) -> list[dict]:
+    """The self-play hours' seats past the snapshot, a batch a week.
+
+    ⭐ WHY (2026-12-09). The snapshot is rebuilt by hand on the machine that
+    plays the tournament, and was last on 2026-11-24: two weeks of about a
+    thousand games a day never reached Civ Analytics. Each benchmark hour on
+    the ledger (`tools/self_play_hour.py`, `benchmarks/self_play_hours.jsonl`)
+    carries its games' seats from 2026-12-09 (`charts`), four hours a day,
+    each the snapshot's tallies (`[seats, wins]` per second and third city
+    turn, religion and civ). An hour taken on or before `after`, the
+    snapshot's last day, is left out, so no game is counted twice; the hours
+    of one Monday-to-Sunday week are one batch, as the snapshot's batch was
+    a day or more."""
+    weeks: dict[str, dict] = {}
+    for hour in hours:
+        tallies, taken = hour.get("charts"), hour.get("taken")
+        if not isinstance(tallies, dict) or not isinstance(taken, str):
+            continue
+        seats = tallies.get("seats")
+        if isinstance(seats, bool) or not isinstance(seats, int) or seats <= 0:
+            continue
+        try:
+            day = datetime.date.fromisoformat(taken[:10])
+        except ValueError:
+            continue
+        if after and day.isoformat() <= after:
+            continue
+        monday = (day - datetime.timedelta(days=day.weekday())).isoformat()
+        week = weeks.setdefault(monday, {"batch": "hours-" + monday, "began": day.isoformat(), "ended": day.isoformat(), "seats": 0})
+        week["began"], week["ended"] = min(week["began"], day.isoformat()), max(week["ended"], day.isoformat())
+        week["seats"] += seats
+        for field in ("city2", "city3", "religion", "civs"):
+            for key, pair in (tallies.get(field) or {}).items() if isinstance(tallies.get(field), dict) else ():
+                if (not isinstance(pair, list) or len(pair) != 2
+                        or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in pair)):
+                    continue
+                tally = week.setdefault(field, {}).setdefault(str(key), [0, 0])
+                tally[0] += pair[0]
+                tally[1] += pair[1]
+    out = []
+    for monday in sorted(weeks):
+        week = weeks[monday]
+        for field in ("city2", "city3"):
+            if field in week:
+                week[field] = dict(sorted(week[field].items(), key=lambda item: (int(item[0]) if item[0].isdigit() else -1, item[0])))
+        for field in ("religion", "civs"):
+            if field in week:
+                week[field] = dict(sorted(week[field].items()))
+        out.append(week)
+    return out
+
+
 def written_self_play(data: dict) -> str:
     """The snapshot as its file holds it: a line per batch."""
     head = {key: value for key, value in data.items() if key != "batches"}
@@ -1463,7 +1517,11 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
         print(f"civs_page: no games' policy cards and techs ({error})", file=sys.stderr)
     try:
-        out["self_play"] = self_play(json.loads((source / SELF_PLAY).read_text(encoding="utf-8")))
+        snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
+        held = snapshot.get("batches") or []
+        after = max((b["ended"] for b in held if isinstance(b.get("ended"), str)), default=None)
+        snapshot = {**snapshot, "batches": held + hour_batches(self_play_hours.lines(source) or [], after)}
+        out["self_play"] = self_play(snapshot)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no self-play seats ({error})", file=sys.stderr)
     try:
