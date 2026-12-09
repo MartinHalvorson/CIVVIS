@@ -1114,6 +1114,179 @@ def launch_mark_columns(summary: dict) -> dict:
     return {column: marks.get(column) for column in LAUNCH_COLUMNS}
 
 
+#: The Great People whose ability speeds the space race, by class: each carries
+#: a space-race modifier (`GreatPeople_Engineers.xml`,
+#: `GreatPeople_Scientists.xml`: `GREATPERSON_SPACE_RACE_PRODUCTION_RATE_*`,
+#: `GREATPERSON_GRANT_PRODUCTION_IN_CITY_*_SPACE_RACE`). See
+#: `space_person_marks`.
+SPACE_RACE_PEOPLE = {
+    "GREAT_PERSON_INDIVIDUAL_ROBERT_GODDARD": "GREAT_PERSON_CLASS_ENGINEER",
+    "GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN": "GREAT_PERSON_CLASS_ENGINEER",
+    "GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV": "GREAT_PERSON_CLASS_ENGINEER",
+    "GREAT_PERSON_INDIVIDUAL_STEPHANIE_KWOLEK": "GREAT_PERSON_CLASS_SCIENTIST",
+    "GREAT_PERSON_INDIVIDUAL_CARL_SAGAN": "GREAT_PERSON_CLASS_SCIENTIST",
+}
+
+#: How far our points must fall below what the turn's income would have left
+#: them, as a share of the person's cost, for the person's departure to read
+#: as our recruitment. A Pass costs a fifth of the cost and keeps the rest.
+SPACE_PERSON_RECRUIT_DROP = 0.5
+
+#: How much of a patronage quote our Faith or Gold must fall by, beyond the
+#: turn's income, for the departure to read as our patronage.
+SPACE_PERSON_PATRON_DROP = 0.8
+
+
+def _number(value) -> float | None:
+    """`value` when it is a real number (not a bool), else None."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def _person_board(event: dict) -> dict:
+    """The Great Person readings of one `state` frame that
+    `space_person_marks` compares from turn to turn."""
+    offers = event.get("great_person_offers") or {}
+
+    def by_class(field: str) -> dict:
+        values = event.get(field)
+        return values if isinstance(values, dict) else {}
+
+    return {
+        "turn": event.get("turn"),
+        "offer": {klass: offer.get("individual") for klass, offer in offers.items()
+                  if isinstance(offer, dict)},
+        "quote": {klass: offer for klass, offer in offers.items()
+                  if isinstance(offer, dict)},
+        "points": by_class("great_person_points"),
+        # The export leaves out a class whose points are zero (a class just
+        # recruited from reads absent), so a missing class on a board that
+        # carries the table is 0, and unread only when the table is.
+        "points_read": isinstance(event.get("great_person_points"), dict),
+        "rate": by_class("great_person_points_per_turn"),
+        "cost": by_class("great_person_costs"),
+        "faith": _number(event.get("faith")),
+        "faith_rate": _number(event.get("faith_per_turn")) or 0.0,
+        "gold": _number(event.get("gold")),
+        "gold_rate": _number(event.get("gold_per_turn")) or 0.0,
+    }
+
+
+def _held(board: dict, klass: str) -> float | None:
+    """Our points for `klass` on `board`: 0 for a class the table leaves
+    out, None when the board carries no table."""
+    if not board["points_read"]:
+        return None
+    return _number(board["points"].get(klass, 0))
+
+
+def _recruited_by_us(before: dict, after: dict, klass: str) -> bool:
+    """Whether the person `before` offered in `klass` left the offer by
+    `after` because we took them: our points for the class fell at least
+    half the cost below what the turns' income would have left them, or our
+    Faith or Gold fell by most of the patronage quote the class carried."""
+    turns = max(1, after["turn"] - before["turn"])
+    held, now = _held(before, klass), _held(after, klass)
+    cost = _number(before["cost"].get(klass))
+    rate = _number(before["rate"].get(klass)) or 0.0
+    if held is not None and now is not None and cost and cost > 0:
+        if held + rate * turns - now >= SPACE_PERSON_RECRUIT_DROP * cost:
+            return True
+    quote = before["quote"].get(klass) or {}
+    for currency in ("faith", "gold"):
+        price = _number(quote.get("patron_" + currency))
+        bank, left = before[currency], after[currency]
+        if (quote.get("can_patron_" + currency) is True and price and price > 0
+                and bank is not None and left is not None
+                and bank + before[currency + "_rate"] * turns - left
+                >= SPACE_PERSON_PATRON_DROP * price):
+            return True
+    return False
+
+
+def space_person_marks(events_path: Path) -> dict | None:
+    """The space race's Great People as of the LAST `state` frame:
+    ``{"offered": n, "ours": n, "share": pct, "people": {individual:
+    {"class": c, "offered": t, "share": pct, "gone": t, "ours": bool}}}``.
+
+    ⭐ WHY THIS ROW EXISTS (2026-12-09). Robert Goddard, Wernher von Braun,
+    Sergei Korolev, Stephanie Kwolek and Carl Sagan speed the space race
+    (`SPACE_RACE_PEOPLE`). In the T11/T12 games of 2026-12-05..08 the four
+    the Science seat chases were offered 104 times and we took 31, and what
+    decided it was the bank we held when one came on offer: at or above the
+    cost we took 5 of 5, under a quarter of it 9 of 48. The bank was low
+    mostly because we had just spent it on an Atomic or Information era
+    person of the same class (26 times the very next offer was a space
+    person, and a rival took 15 of those). civvis-t11-20261208T182910Z
+    recruited Kenzo Tange at t196, von Braun came on offer at t197 and went
+    to a rival, and the space race was lost by one turn. The gene
+    `space-person-is-worth-the-wait` passes those people to keep the bank;
+    this mark reads, from every game, whether we got them.
+
+    For each space person the class offered: `offered`, the first turn they
+    were on offer; `share`, our points for the class on that board as a
+    whole percent of the cost (None when either is unread); `gone`, the
+    first turn they were no longer on offer, None while still offered at
+    the end; `ours`, whether we took them, read from that departure: our
+    points fell at least half the cost below what the turns' income would
+    have left them (a Pass costs a fifth), or our Faith or Gold fell by most
+    of a patronage quote the class carried. `offered` and `ours` at the top
+    count the people; `share` there is the median of theirs, None when no
+    space person was offered. Only each turn's opening board is read, so a
+    turn's frames agree on the bank.
+
+    `None` when no `state` frame carried the Great Person offers -- an
+    export predating them.
+    """
+    seen = False
+    people: dict[str, dict] = {}
+    before: dict | None = None
+    for event in events_of(events_path):
+        if not isinstance(event, dict) or event.get("kind") != "state":
+            continue
+        turn = event.get("turn")
+        if (not isinstance(turn, int) or isinstance(turn, bool)
+                or not isinstance(event.get("great_person_offers"), dict)):
+            continue
+        if before is not None and turn <= before["turn"]:
+            continue
+        seen = True
+        board = _person_board(event)
+        for individual, klass in SPACE_RACE_PEOPLE.items():
+            on = board["offer"].get(klass) == individual
+            mark = people.get(individual)
+            if on and mark is None:
+                held = _held(board, klass)
+                cost = _number(board["cost"].get(klass))
+                people[individual] = {
+                    "class": klass,
+                    "offered": turn,
+                    "share": (round(100 * held / cost)
+                              if held is not None and cost and cost > 0 else None),
+                    "gone": None,
+                    "ours": False,
+                }
+            elif (mark is not None and mark["gone"] is None and not on
+                    and before is not None):
+                mark["gone"] = turn
+                mark["ours"] = _recruited_by_us(before, board, klass)
+        before = board
+    if not seen:
+        return None
+    shares = sorted(m["share"] for m in people.values() if m["share"] is not None)
+    middle = None
+    if shares:
+        half = len(shares) // 2
+        middle = round(shares[half] if len(shares) % 2 else (shares[half - 1] + shares[half]) / 2)
+    return {
+        "offered": len(people),
+        "ours": sum(1 for m in people.values() if m["ours"]),
+        "share": middle,
+        "people": people,
+    }
+
+
 #: The turns `economy_marks` reads. At Deity the gap opens in the first fifty
 #: turns, before `BOOST_MARK_TURNS` first looks: 3 cities and 10 science against
 #: the best rival's 5 and 69 at t50 (80 games, 2026-11-08/09).

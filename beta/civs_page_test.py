@@ -375,7 +375,8 @@ class TheRecord(unittest.TestCase):
                                          "follow100", "follow150", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
                                          "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
                                          "cities100", "campuses100", "population100",
-                                         "army50", "army100", "settler_army", "screen", "arm"])
+                                         "army50", "army100", "settler_army", "screen", "arm",
+                                         "space_offered", "space_ours", "space_share"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -388,9 +389,11 @@ class TheRecord(unittest.TestCase):
         unread = [-1] * 26
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, 0, -1]])
+        # The space race's Great People trail the row, unread (-1) here.
+        people = [-1, -1, -1]
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, 1, 1, *people],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, 0, -1, *people],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, 0, -1, *people]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -467,7 +470,9 @@ class TheRecord(unittest.TestCase):
                              # The first run read the race and saw no Spaceport yet,
                              # no Offworld Mission and no flight.
                              "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
-                                              "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None}}),
+                                              "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None},
+                             # It saw one space person offered, at a tenth of the cost.
+                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -484,6 +489,9 @@ class TheRecord(unittest.TestCase):
                     # passed 1 a turn while a rival's reached 6.
                     "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190,
                                      "offworld_turn": 188, "flight_speed": 1, "rival_flight_speed": 6},
+                    # The reload saw three offered and took one: the run
+                    # that saw the most of them leads.
+                    "space_person_marks": {"offered": 3, "ours": 1, "share": 42, "people": {}},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -518,7 +526,8 @@ class TheRecord(unittest.TestCase):
                                       "exoplanet": 0, "offworld": 188, "flight": 1, "rival_flight": 6,
                                       "cities100": 7, "campuses100": 71, "population100": 40,
                                       "army50": 38, "army100": 53, "settler_army": 2,
-                                      "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
+                                      "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
+                                      "space_offered": 3, "space_ours": 1, "space_share": 42})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -531,7 +540,8 @@ class TheRecord(unittest.TestCase):
                                        "exoplanet": -1, "offworld": -1, "flight": -1, "rival_flight": -1,
                                        "cities100": 3, "campuses100": -1, "population100": -1,
                                        "army50": -1, "army100": -1, "settler_army": -1,
-                                       "screen": "", "arm": -1})
+                                       "screen": "", "arm": -1,
+                                       "space_offered": -1, "space_ours": -1, "space_share": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
