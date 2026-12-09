@@ -5230,6 +5230,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
+    /// neighbour's steady power the bounded raid opens on any lane, with no
+    /// capture forecast, no score veto and a smaller prize. See
+    /// `advanced/army_edge_raids_the_neighbour.rs`.
+    army_edge_raids_the_neighbour: bool,
     /// `border-cities-wall-against-the-stronger`: an unwalled city within
     /// nine tiles of a stronger major's city starts its Walls before that
     /// major declares. See
@@ -12975,6 +12980,9 @@ mod gun_resource;
 /// bought as a tile. See `advanced/gun_resource_tile.rs`.
 mod gun_resource_tile;
 pub use gun_resource::{BarterSpare, GunResourceWant};
+/// `army-edge-raids-the-neighbour`: see
+/// `advanced/army_edge_raids_the_neighbour.rs`.
+mod army_edge_raids_the_neighbour;
 mod army_upgrade_materials;
 pub use army_upgrade_materials::ArmyUpgradeMaterialWant;
 mod culture_war_materials;
