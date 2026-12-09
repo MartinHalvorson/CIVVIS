@@ -425,7 +425,9 @@ class TheRecord(unittest.TestCase):
                                          "cities100", "campuses100", "population100",
                                          "army50", "army100", "settler_army",
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
-                                         "space_offered", "space_ours", "space_share"])
+                                         "space_offered", "space_ours", "space_share",
+                                         "met50", "seen100", "public100",
+                                         "raid_wars", "raid_pillages", "edge_turns", "soft_seen"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -440,8 +442,9 @@ class TheRecord(unittest.TestCase):
         race = [-1] * 3
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
-        # The space race's Great People trail the row, unread (-1) here.
-        people = [-1, -1, -1]
+        # The space race's Great People trail the row, unread (-1) here, and
+        # after them what we had found of our rivals and the raids we ran.
+        people = [-1, -1, -1] + [-1] * 7
         self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people],
                                        [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people],
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people]])
@@ -523,7 +526,14 @@ class TheRecord(unittest.TestCase):
                              "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
                                               "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None},
                              # It saw one space person offered, at a tenth of the cost.
-                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}}}),
+                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}},
+                             # It had met two rivals by turn 50; it opened one war,
+                             # pillaged twice, held an edge for ten turns at peace
+                             # and let three unescorted civilians pass.
+                             "reach_marks": {"at": {"50": {"rivals_met": 2, "rival_cities_seen": 3,
+                                                           "rival_cities_public": 9}}},
+                             "raid_marks": {"first": 1, "last": 99, "declared": 1, "first_declared": 61,
+                                            "pillages": 2, "war_turns": 12, "edge_turns": 10, "soft": 3}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -546,6 +556,13 @@ class TheRecord(unittest.TestCase):
                     # The reload saw three offered and took one: the run
                     # that saw the most of them leads.
                     "space_person_marks": {"offered": 3, "ours": 1, "share": 42, "people": {}},
+                    # The reload's turn 50 does not outrank the first run's; its
+                    # turn 100 had seen 12 of the 30 cities of the rivals met.
+                    # Its raid counts add to the first run's.
+                    "reach_marks": {"at": {"50": {"rivals_met": 5}, "100": {
+                        "rivals_met": 4, "rival_cities_seen": 12, "rival_cities_public": 30}}},
+                    "raid_marks": {"first": 100, "last": 196, "declared": 0, "first_declared": None,
+                                   "pillages": 3, "war_turns": 0, "edge_turns": 5, "soft": 1},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -554,6 +571,10 @@ class TheRecord(unittest.TestCase):
                 # A T12 game: its rivals played Deity ++; its continuation
                 # does not repeat the list.
                 fourth: ([], {"economy_marks": {"50": board(4, 6, 10.0, 20.0)}, "victory_target": "science",
+                              # A met rival's city count could not be read at turn
+                              # 100, and the run read no raid.
+                              "reach_marks": {"at": {"100": {"rivals_met": 3, "rival_cities_seen": 4,
+                                                             "rival_cities_public": None}}},
                               "rival_mods": ["deity-plus-plus"]}),
                 fourth + "-cont1": ([], {"victory_target": "science"}),
                 # Launched on turn 188; its continuation opened after the
@@ -582,7 +603,9 @@ class TheRecord(unittest.TestCase):
                                       "army50": 38, "army100": 53, "settler_army": 2,
                                       "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
-                                      "space_offered": 3, "space_ours": 1, "space_share": 42})
+                                      "space_offered": 3, "space_ours": 1, "space_share": 42,
+                                      "met50": 2, "seen100": 12, "public100": 30,
+                                      "raid_wars": 1, "raid_pillages": 5, "edge_turns": 15, "soft_seen": 4})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -597,7 +620,13 @@ class TheRecord(unittest.TestCase):
                                        "army50": -1, "army100": -1, "settler_army": -1,
                                        "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
                                        "screen": "", "arm": -1,
-                                       "space_offered": -1, "space_ours": -1, "space_share": -1})
+                                       "space_offered": -1, "space_ours": -1, "space_share": -1,
+                                       "met50": -1, "seen100": -1, "public100": -1,
+                                       "raid_wars": -1, "raid_pillages": -1, "edge_turns": -1, "soft_seen": -1})
+        # A total a met rival's unread count leaves partial is unread, and
+        # a game whose runs read no raid has no raid counts.
+        self.assertEqual([out[fourth][field] for field in ("met50", "seen100", "public100", "raid_wars", "soft_seen")],
+                         [-1, 4, -1, -1, -1])
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.

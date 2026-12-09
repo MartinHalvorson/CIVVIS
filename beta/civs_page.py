@@ -301,6 +301,12 @@ def _founded(turn) -> int:
     return turn if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0 else 0
 
 
+#: The counts of `civ6_ladder.raid_marks` that `progress` sums over a game's
+#: runs: the wars we opened, our pillages, the turns an army edge went unused
+#: at peace, and the unescorted civilians that passed our soldiers.
+RAID_COUNTS = ("declared", "pillages", "edge_turns", "soft")
+
+
 def _count(value) -> int:
     """A count off a board, or -1 when the board does not hold one."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
@@ -398,6 +404,21 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       of them offered; all three -1 for a game whose summaries predate the
       reading (2026-12-09). At or above the cost when offered we took 7 of 7
       in the games of 2026-12-05..08, under a quarter of it 9 of 62.
+    - `met50`, `seen100` and `public100`, the rivals we had met at turn 50
+      and, at turn 100, the cities of the rivals we had met that we had seen
+      and the cities the game's rankings give those rivals
+      (`civ6_ladder.reach_marks`, in the summaries from 2026-11-28 on); each
+      -1 where no summary of the game reads it, `public100` also where a
+      met rival's count could not be read. Over the six-player games of
+      2026-12-05..09 the games we won had seen 240 of 552 such cities, the
+      games we lost 384 of 1,155.
+    - `raid_wars`, `raid_pillages`, `edge_turns` and `soft_seen`, summed
+      over the game's runs (`civ6_ladder.raid_marks`, from 2026-12-09 on;
+      all -1 for a game no summary of which reads it): the wars we opened,
+      our pillages, the turns that opened at peace while a near neighbour
+      that was no friend fielded two-thirds of our military or less, and
+      the unescorted Settlers and Builders of a major at peace with us that
+      stood within two tiles of one of our soldiers by turn 100.
     - `settler_army`, the Settlers the capital dropped unfinished for a
       soldier or Walls in its build order (`settlers_for_army`), off the
       game's first run's `build_order` read the way the reader reads now
@@ -428,7 +449,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
         summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
         research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
-        summary.get("space_person_marks")))
+        summary.get("space_person_marks"), summary.get("reach_marks"), summary.get("raid_marks")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -442,12 +463,25 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         spaceport, launches, space_lost = -1, -1, 0
         exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
         space_offered, space_ours, space_share = -1, -1, -1
+        found: dict[str, dict] = {}
+        raids: dict[str, int] | None = None
         following: dict[str, int] = {}
         screen, arm = "", -1
         modded = False
         builds = None
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people = read.get(tag, (None,) * 12)
+            (economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people,
+             reach, raid) = read.get(tag, (None,) * 14)
+            # ⭐ Scouting and raids (2026-12-09). What we had found is a
+            # mark's first reading; a raid count is the sum of the runs,
+            # each of which read only the turns it played.
+            for mark, board in (reach.get("at") or {}).items() if isinstance(reach, dict) else ():
+                if isinstance(board, dict):
+                    found.setdefault(str(mark), board)
+            if isinstance(raid, dict):
+                raids = raids or dict.fromkeys(RAID_COUNTS, 0)
+                for count in RAID_COUNTS:
+                    raids[count] += max(_count(raid.get(count)), 0)
             # ⭐ The space race's Great People (2026-12-09): the run that
             # saw the most of them offered leads, as a reload holds only
             # the turns it played through.
@@ -546,6 +580,13 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "space_offered": space_offered,
             "space_ours": space_ours,
             "space_share": space_share,
+            "met50": _count((found.get("50") or {}).get("rivals_met")),
+            "seen100": _count((found.get("100") or {}).get("rival_cities_seen")),
+            "public100": _count((found.get("100") or {}).get("rival_cities_public")),
+            "raid_wars": raids["declared"] if raids else -1,
+            "raid_pillages": raids["pillages"] if raids else -1,
+            "edge_turns": raids["edge_turns"] if raids else -1,
+            "soft_seen": raids["soft"] if raids else -1,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
@@ -1298,7 +1339,9 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("army50", -1), ("army100", -1), ("settler_army", -1),
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
             ("screen", 0), ("arm", -1),
-            ("space_offered", -1), ("space_ours", -1), ("space_share", -1)]
+            ("space_offered", -1), ("space_ours", -1), ("space_share", -1),
+            ("met50", -1), ("seen100", -1), ("public100", -1),
+            ("raid_wars", -1), ("raid_pillages", -1), ("edge_turns", -1), ("soft_seen", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]
 
