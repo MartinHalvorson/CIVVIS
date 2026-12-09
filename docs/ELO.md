@@ -404,7 +404,11 @@ game helps a player. Civilization VI hands its own AI its bonuses by level,
 in steps over Prince, where it hands it none (`data/difficulties.json`: at
 each step more yield, experience and free units, and from Emperor Combat
 Strength), and the scale is the count of those steps, which
-`beta/elo_table_test.py` holds to that file. An agent is rated unhandicapped
+`beta/elo_table_test.py` holds to that file. Since 2026-12-08 the scale runs
+two steps past Deity (operator: "add a lv 5 and lv 6 on the cheat scale (so
+what a lv 9 ai and a lv 10 ai would cheat at)"): Lv 9 at 5 and Lv 10 at 6
+each keep a row above Mods, unrated until games are played against them
+([CHEAT_SCALE.md](CHEAT_SCALE.md)). An agent is rated unhandicapped
 and a person plays as people do, so both stand at 0; that is what makes the
 column worth reading beside the Elo, a Deity AI at 4 against an agent at 0.
 There a level rated keeps its row whether or not the window holds a game of
@@ -473,7 +477,7 @@ The stock and diplo-off fits are four-player tables on the default map
 (Pangaea); `continents6` and `continents6-no-diplo` are the same two games at
 the benchmark's own size and map. `continents6-no-diplo-religion` is the third kind of 6P
 Continents game the tournaments play (T11's "no diplo or religion"), and the
-third of Home's non-cheating tables (operator 2026-12-06: "a third
+third column of Home's scoreboard (operator 2026-12-06: "a third
 noncheating new table with 6P continents no diplo no religion"); once its fit
 is published, the benchmark's games of that kind are read against it.
 
@@ -496,8 +500,130 @@ here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
 Prince on 2026-12-07. Home's one table shows only the Civilization VI columns
-of this reading, and its three non-cheating tables are read from it too.
+of this reading, and its scoreboard is read from it too.
 Tournaments and ELO Rankings keep the whole table.
+
+### The scoreboard: non-cheating first, cheating on a check
+
+Over the one table Home has a scoreboard (operator 2026-12-08: "we should
+have a noncheating elo section on home as teh default and user can check
+cheating to include the cheating as well (they can uncheck noncheating if
+they want).. lv 4 prince is 1000 for all elo scales. 4 cols: 6P continenst
+(all (often diplo), no diplo (often religion), no diplo or religion (often
+science or culture)), and 2P domination or score only"). It is one table,
+`elo_page.scoreboard`: a row a player, a column each of the four categories of
+the reading above, and two checks that say which rows are listed. A row's
+place on the Scale of Cheating is the steps of the AI bonuses its player is
+given: 0 for none, 1 at King's to 4 at Deity's. **Non-cheating**, checked when
+the page opens, lists the rows at 0; **Cheating** lists the rows above it.
+Both checked rank every player together; a column's name ranks by it.
+
+The rows, each with a figure only where its games in a category lead to
+Prince's, and a dash until then:
+
+| Player | Cheat Lv | From |
+| --- | --- | --- |
+| Every CIVVIS AI strategy of the roster | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
+| A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
+| Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
+| An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15) | 0-4 | T12's games, T13's tables |
+| Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
+| Dev+JackOfAllTrades: a person who began the game, an agent closing it out | 0 | the same record, `closer` |
+
+Only official games count (operator: "only can count official games played
+against firaxis ai (single player or hotseat setups)"): games in Civilization
+VI with its own AI at the table, stock or on a mod, at one of the four
+tables. No simulator figure is read, and a person's duel against our agents
+alone (no Firaxis AI seat) is not in this reading; it still rates them in the
+one table's self-play columns. The mods rated are the ones that change how
+the AI plays and hand it nothing (T13's set), so a mod's place on the scale
+is its level's; the difficulty mods and the AI mods with bonuses of their own
+are in no reading.
+
+**One fit for all of them.** `elo_page.fit_tables` is the model
+`strategy_elo` fits, for any table: a player wins with probability its seats
+times `10^(elo/400)` over the table's sum. Our one seat against five AIs is
+the benchmark's own formula; T13's two agents and four AIs, and a hot seat
+table of a person, agents and Firaxis AI seats, are read the same way, the
+winner being whichever of them won. Who sat in our seat is a player of its
+own: an agent with no bonus, the same agent with two steps of them, Dev, and
+Dev with HolyRoller closing are four rows.
+
+**People are placed, not fitted with the rest.** The verification games
+alone rate the strategies, the levels and the mods (operator 2026-12-07:
+"based only on the verification games played against firaxis"); the
+people's games then place each person and each pair on that scale, the
+other players at their tables held at their figures (`fit_tables` `held`),
+and move nobody else. A player at a person's table with no figure of its
+own in that category is left out of it, which under the table model is the
+ranking of the rest; a table such a player won says nothing of them. So
+Dev's hot seat games, four to six players on Pangaea with agents that have
+no figure there, add the Dev and Dev+agent rows and change no other figure.
+A person's margin is their own, the held figures taken as exact. A person's
+figure is a bound ("at least", "at most") when they won, or lost, every
+table they were placed by, a standing's later choices included.
+
+**Where the games come from.** `elo_page.record` adds three readers to the
+benchmark's: `mod_games` (the conductor's T12 series, read by its tags since
+no tournament the site lists holds them; a game's mod is its run summary's
+`rival_mods`), `table_games` (a tournament whose definition counts wins
+`by_player`, from each run's `by_player`), and `official_games` (the people's
+record). A person's game gets onto that record five ways
+(`tools/people_elo.py`): a hot seat table with Firaxis AI seats records
+itself; `record <run_dir> --name dev` records a single player run CIVVIS
+closed out for them, the run's lane being the closer; `add --name dev
+--difficulty deity --kind no-diplo --won` records a game they played alone;
+`record <run_dir> --name dev --standing` records a game they left
+unfinished; and `record <run_dir> --name dev` on an unattended table resumed
+from their game records the agent that took their seat over closing it out.
+
+**Dev, from the games Dev left unfinished.** Operator 2026-12-08: "dev elo
+should be based on the partial games we have that are fully commanded by the
+human dev. dev+civvis is that total game effort of the dev starting out and
+having an ai play out the rest of the game for me". Nobody won a game the
+person stopped playing, so it is read by its standing: the players in order
+of their score at the last turn the CIVVIS seats saw before the person
+stopped (the seats' `state` events, over the run and every run it resumed).
+The order is read as it happened in the model: the leader won among all the
+players, the second among the rest, and so on down to the person's place,
+each choice a table of its own (`official_games`, `standing_tables`). The
+first is the game, counted in the person's games and wins; the later ones
+place them too and count in no tally. Civilization VI's score is an early
+reading of a game: Dev stopped between turns 25 and 50, where HolyRoller,
+playing for a Religious victory, scores low.
+
+A Firaxis AI above Prince is left out of a standing, ahead of the person or
+behind (`head_start`; operator 2026-12-08: "dev is much better still than all
+civvis strategies. evening much above deity (cheating)"). It begins with extra
+Settlers, Builders and Warriors and plays on larger yields
+([the handicap table](CIV6_HOTSEAT_HANDICAP.md): Deity's two extra Settlers
+are two extra cities), so its score fifty turns in is mostly that head start,
+not a lead in play. In the one game of Dev's played to its end, the Deity AI
+led Dev 260 to 186 on turn 48 and lost: the empire Dev had built, played on
+by JackOfAllTrades, won a Science victory on turn 211. So Dev second to a
+Deity AI, ahead of HolyRoller and a Prince AI, is a table won over HolyRoller
+and the Prince AI, and the Deity AI is placed by the finished games alone.
+A player no seat had met is left out of the order, and a standing in which
+no Firaxis AI is placed is no official game. A standing gives way to the
+game's ending, or to a later standing, on the record.
+
+The game the person began and an agent finished is the pair's whole game
+(`Dev+JackOfAllTrades`): one table, every player at it, won by the pair when
+the game was won from the person's seat. It is a line beside the person's
+standing for the part they played, so one game rates both rows.
+
+A person's table of three or more players is read in the six-player category
+of its victories, whatever the map and however many sat at it (operator: "we
+should have elo ratings for everything"): every official game Dev has played
+was a hot seat table of four to six on Pangaea, a table no category's own
+games are. A table with Firaxis AI at two levels (a Deity and a Prince seat)
+seats each at its own (`firaxis_levels`), and the line names which level's
+seat won (`winner_difficulty`).
+
+What it cannot say yet: a row is a dash until some official game leads from
+it to Prince, so a new mod level or a strategy the benchmark never deals
+waits for its first games. The host's conductor deals the missing cells (the
+mods below Deity, and Prince in every category) beside the benchmark.
 
 The first reading (2026-12-07, every benchmark game since 2026-11-19):
 
@@ -516,6 +642,15 @@ The levels come out in Civilization VI's order without being made to (King
 and Prince in the duel are within each other's margin), and the 6P
 Continents Deity reads about 250 points weaker with the Diplomatic victory
 on, where our seat wins a quarter of its Deity games, than off.
+
+Dev's first reading (2026-12-08, 6P all victories, the column every game of
+theirs is in; the strategies and levels as published that day, Deity 1476,
+HolyRoller 1578, MoonshotMaven 1604):
+
+| Player | Games | Elo | From |
+|---|---:|---:|---|
+| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: HolyRoller in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only HolyRoller and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
+| Dev+JackOfAllTrades | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
 

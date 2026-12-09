@@ -74,6 +74,27 @@ class Opener:
 
 
 class RegistryTest(unittest.TestCase):
+    def test_every_mod_is_named_with_the_version_its_pin_holds(self) -> None:
+        # Operator 2026-12-08: "lets make sure to label rhai and any other mods
+        # with the correct version we are testing". RHAI's pinned update
+        # (1710250960) is its author's v3.2.8 in the Workshop change notes;
+        # Real Strategy's commit is its v2.3.1; the others number no release.
+        labels = {name: mod.label for name, mod in rival_mods.REGISTRY.items()}
+        self.assertEqual((labels["rhai"], labels["real-strategy"], labels["ai-plus"]),
+                         ("RHAI v3.2.8", "Real Strategy v2.3.1", "AI+ (2019-03-15)"))
+        self.assertEqual(len(set(labels.values())), len(labels), "two mods share a name")
+        for mod in rival_mods.REGISTRY.values():
+            with self.subTest(mod.name):
+                version = mod.release.split(" (")[0] if mod.release.startswith("v") else \
+                    "(" + mod.release.removeprefix("Workshop ") + ")"
+                self.assertTrue(mod.label.endswith(version), (mod.label, mod.release))
+
+    def test_the_pages_name_each_mod_as_the_registry_does(self) -> None:
+        # The ELO Rankings and the Tournaments page read `elo_page.MODS`.
+        sys.path.insert(0, str(HERE.parent / "beta"))
+        import elo_page  # noqa: E402
+        self.assertEqual(elo_page.MODS, {name: rival_mods.REGISTRY[name].label for name in elo_page.MODS})
+
     def test_real_strategy_is_registered_at_its_last_release(self) -> None:
         mod = rival_mods.REGISTRY["real-strategy"]
         self.assertEqual((mod.mod_id, mod.release, mod.modinfo),

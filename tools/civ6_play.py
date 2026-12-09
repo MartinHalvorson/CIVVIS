@@ -8132,6 +8132,11 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
         if launches:
             summary["launch_marks"] = launches
+        # Whether we got the space race's Great People, and the bank we held
+        # when each came on offer. Absent when the export predates the offers.
+        space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
+        if space_people:
+            summary["space_person_marks"] = space_people
         # And what a change can be graded on when wins are too rare to: the
         # economy against the best rival, the religious race, and conquest.
         summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
@@ -8486,6 +8491,9 @@ def _play(args: argparse.Namespace) -> int:
             launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
             if launches:
                 partial["launch_marks"] = launches
+            space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
+            if space_people:
+                partial["space_person_marks"] = space_people
             partial.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
         except Exception:  # noqa: BLE001 - best-effort evidence at exit
             pass
@@ -9771,6 +9779,11 @@ def _play(args: argparse.Namespace) -> int:
         launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
         if launches:
             summary["launch_marks"] = launches
+        # Whether we got the space race's Great People, and the bank we held
+        # when each came on offer. Absent when the export predates the offers.
+        space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
+        if space_people:
+            summary["space_person_marks"] = space_people
         # And what a change can be graded on when wins are too rare to: the
         # economy against the best rival, the religious race, and conquest.
         summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))

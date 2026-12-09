@@ -171,6 +171,11 @@ impl AdvancedAi {
             // still wants against a racer past its Moon. `None` with that
             // gene off. See `advanced/denial_spies_skip_the_upkeep_wait.rs`.
             && self.denial_spy_upkeep_racer(g, pid, cid, item).is_none()
+            // `faith-bank-raises-the-chapel`: the claimed Plaza building on the
+            // way to the Grand Master's Chapel keeps its queue; its 1-2 Gold
+            // of upkeep turns a stranded Faith bank into soldiers. `false`
+            // with that gene off. See `advanced/faith_bank_raises_the_chapel.rs`.
+            && !self.chapel_claim_holds(g, pid, cid, plan, item)
     }
 
     /// The gate's own test (see [`Self::upkeep_waits_for`]) before the

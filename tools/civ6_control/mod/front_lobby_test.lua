@@ -33,9 +33,10 @@ local function world(opts)
 	local w = { calls = {}, lines = {}, rows = {}, raised = {}, records = {}, bus = {}, hidden = true }
 	local function note(name) w.calls[#w.calls + 1] = name end
 	for id, status in pairs(opts.rows or {}) do
-		local row = { status = status, name = "" }
+		local row = { status = status, name = "", values = {} }
 		w.rows[id] = row
 		row.config = {
+			SetValue = function(_, key, value) row.values[key] = value end,
 			GetSlotStatus = function() return row.status end,
 			SetSlotStatus = function(_, s) row.status = s end,
 			SetMajorCiv = function() row.major = true end,
@@ -52,8 +53,27 @@ local function world(opts)
 		CivvisFrontLobbyConfig = opts.config,
 		SlotStatus = { SS_COMPUTER = AI, SS_TAKEN = HUMAN, SS_CLOSED = CLOSED },
 		PlayerConfigurations = configs,
-		GameConfiguration = { IsHotseat = function() return opts.hotseat ~= false end },
-		Network = { BroadcastPlayerInfo = function(id) w.raised[#w.raised + 1] = id end },
+		GameConfiguration = {
+			IsHotseat = function() return opts.hotseat ~= false end,
+			GetValue = function(key) return (opts.values or {})[key] end,
+			SetValue = function(key, value)
+				note("config:" .. key .. "=" .. tostring(value))
+				if opts.values then opts.values[key] = value end
+			end,
+			GetParticipatingPlayerIDs = function()
+				local ids = {}
+				for id in pairs(w.rows) do ids[#ids + 1] = id end
+				table.sort(ids)
+				return ids
+			end,
+		},
+		Network = {
+			BroadcastPlayerInfo = function(id) w.raised[#w.raised + 1] = id end,
+			BroadcastGameConfig = function() note("BroadcastGameConfig") end,
+		},
+		DB = { MakeHash = function(text) return "#" .. text end },
+		g_GameParameters = opts.parameters,
+		GameSetup_RefreshParameters = function() note("GameSetup_RefreshParameters") end,
 		ContextPtr = {
 			SetShowHandler = function(_, fn) w.show = fn end,
 			SetUpdate = function(_, fn)
@@ -101,6 +121,15 @@ local function world(opts)
 	if role == "setup" and not opts.no_handler then
 		env.OnConfirmClick = function()
 			note("OnConfirmClick")
+			if opts.parameters then
+				-- What the press reads: the page's settings at that moment.
+				local p = opts.parameters.Parameters
+				w.confirmed_with = {}
+				for pid, parameter in pairs(p) do
+					local value = parameter.Value
+					w.confirmed_with[pid] = type(value) == "table" and value.Value or value
+				end
+			end
 			if opts.press_raises then error("no session") end
 		end
 	end
@@ -316,16 +345,16 @@ local function launch(over)
 	local l = { bus = {}, confirm = {}, ready = {} }
 	local function config(role)
 		local c = { ArmedAt = over.armed or 1000, WindowSeconds = 1200, Seats = { 1, 2 },
-			Quick = over.quick ~= false or nil, Role = role }
+			Quick = over.quick ~= false or nil, Role = role, Table = over.table, Modes = over.modes }
 		return c
 	end
 	local rows = over.rows or { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI }
 	local now = over.now or 1010
 	l.menu = world({ config = config(nil), now = now, bus = l.bus, rows = rows,
-		hotseat_raises = over.hotseat_raises })
+		hotseat_raises = over.hotseat_raises, values = over.values })
 	l.setup = world({ config = config("setup"), now = now, bus = l.bus, rows = rows,
 		controls = { ConfirmButton = button(l.confirm) }, press_raises = over.press_raises,
-		no_update = over.no_update })
+		no_update = over.no_update, parameters = over.parameters, values = over.values })
 	l.room = world({ config = config("room"), now = now, bus = l.bus, rows = rows,
 		controls = { ReadyButton = button(l.ready) } })
 	return l
@@ -536,6 +565,145 @@ do
 		Role = "setup" }, now = 1000, no_handler = true })
 	check(w.loaded and said(w, "loaded ok=false") and said(w, "role=setup") and w.show == nil,
 		"a setup script without its handler loads, says so, and installs nothing")
+end
+
+-- 6: the quick game's table (`Table`): our single-player game, not Civ VI's
+-- own Hot Seat defaults. The setup page's parameters as the shipped
+-- SetupParameters holds them: a single value is a {Value} entry, a game mode a
+-- boolean.
+local function page(over)
+	over = over or {}
+	local P = { Parameters = {}, order = {} }
+	local function entry(value) return { Value = value } end
+	local function single(pid, id, now, offered)
+		local values = {}
+		for _, value in ipairs(offered) do values[#values + 1] = entry(value) end
+		P.Parameters[pid] = { ParameterId = pid, ConfigurationId = id, Value = entry(now), Values = values }
+	end
+	single("Map", "MAP_SCRIPT", "Pangaea.lua", { "Pangaea.lua", "Continents.lua", "Fractal.lua" })
+	single("MapSize", "MAP_SIZE", "MAPSIZE_SMALL", over.sizes or { "MAPSIZE_TINY", "MAPSIZE_SMALL" })
+	-- Hot Seat's own start position default is Balanced (1); single player's
+	-- is Standard (2). `over.starts` gives the values as the text a typeless
+	-- column may hand back.
+	local starts = over.starts or { 1, 2, 3 }
+	single("StartPosition", "start", starts[1], starts)
+	single("GameSpeeds", "GAME_SPEED_TYPE", "GAMESPEED_ONLINE", { "GAMESPEED_ONLINE", "GAMESPEED_QUICK" })
+	P.Parameters.GameMode_Heroes = { ParameterId = "GameMode_Heroes", ConfigurationId = "GAMEMODE_HEROES", Value = true }
+	P.Parameters.GameMode_Random = { ParameterId = "GameMode_Random", ConfigurationId = "GAMEMODE_RANDOM", Value = 1 }
+	P.Parameters.GameMode_Monopolies = { ParameterId = "GameMode_Monopolies", ConfigurationId = "GAMEMODE_MONOPOLIES", Value = false }
+	function P:SetParameterValue(parameter, value)
+		self.order[#self.order + 1] = parameter.ParameterId
+		if over.refuse == parameter.ParameterId then return end
+		parameter.Value = value
+	end
+	return P
+end
+local TABLE = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+	GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_DEITY", ModesOff = true }
+local MODES = { "GAMEMODE_APOCALYPSE", "GAMEMODE_HEROES", "GAMEMODE_RANDOM" }
+do
+	local P = page()
+	local values = { GAMEMODE_APOCALYPSE = 1, GAMEMODE_HEROES = true, GAMEMODE_RANDOM = 1 }
+	local l = launch({ table = TABLE, modes = MODES, parameters = P, values = values,
+		rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED } })
+	check(said(l.setup, "role=setup quick table"), "the setup copy says it carries the table")
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 0.75)
+	check(#P.order == 0, "nothing is set in the page's first second")
+	ticks(l.setup, 0.5)
+	check(count(l.setup, "OnConfirmClick") == 1, "Confirm Settings is still pressed")
+	local with = l.setup.confirmed_with or {}
+	check(with.Map == "Continents.lua" and with.MapSize == "MAPSIZE_SMALL"
+		and with.StartPosition == 2 and with.GameSpeeds == "GAMESPEED_ONLINE",
+		"the press confirms our table: Continents, Small, Standard starts, Online")
+	check(with.GameMode_Heroes == false and with.GameMode_Random == false
+		and with.GameMode_Monopolies == false, "with every game mode on the page off")
+	check(P.order[1] == "Map" and P.order[2] == "StartPosition" and P.order[3] == "GameMode_Random"
+		and P.order[4] == "GameMode_Heroes" and #P.order == 4,
+		"only what differs is set, the start position after the map, Random before the modes it hides: "
+		.. table.concat(P.order, ","))
+	check(values.GAMEMODE_APOCALYPSE == false and values.GAMEMODE_HEROES == true,
+		"a mode the page does not list is switched off in the configuration")
+	check(count(l.setup, "GameSetup_RefreshParameters") == 1, "and the page refreshed for it")
+	check(said(l.setup, "table ok=true Map=set MapSize=kept StartPosition=set GameSpeeds=kept modes=off(2+1)"),
+		"what was set is said")
+	check(written(l.setup, "CIVVIS_FRONT_LOBBY table ok=true"), "in the file")
+	l.menu.staging()
+	local rows = l.menu.rows
+	check(rows[0].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY"
+		and rows[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY"
+		and rows[3].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY"
+		and rows[4].values.HANDICAP_TYPE_ID == nil,
+		"every row that plays is at Deity, the person's and Civ VI's AI's too; a closed row is not touched")
+	check(said(l.menu, "difficulty ok=true DIFFICULTY_DEITY rows 0,1,2,3"), "and said")
+	check(values.CIVVIS_QUICK_TABLE == "DIFFICULTY_DEITY",
+		"and the game is stamped as the quick game's table (the AI bonuses read it)")
+	l.menu.staging()
+	check(count(l.menu, "OnHotSeat") == 1, "the menu still opened the page once")
+end
+-- A value the page does not offer, or will not take: left, said, and the game
+-- still goes on.
+do
+	local P = page({ sizes = { "MAPSIZE_TINY" }, refuse = "Map" })
+	P.Parameters.MapSize.Value = { Value = "MAPSIZE_TINY" }
+	local l = launch({ table = TABLE, parameters = P, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	check(count(l.setup, "OnConfirmClick") == 1, "Confirm Settings is pressed anyway")
+	check(said(l.setup, "Map=refused:Pangaea.lua") and said(l.setup, "MapSize=not-offered:MAPSIZE_TINY"),
+		"and what could not be set is said")
+end
+-- The start position's values read back as text: Standard is still found.
+do
+	local P = page({ starts = { "1", "2", "3" } })
+	local l = launch({ table = TABLE, parameters = P, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	check(said(l.setup, "StartPosition=set") and (l.setup.confirmed_with or {}).StartPosition == "2",
+		"a start position held as the text \"2\" is chosen as our 2")
+	P.Parameters.StartPosition.Value = { Value = "2" }
+	local again = launch({ table = TABLE, parameters = P, values = {} })
+	raise(again.menu)
+	raise(again.setup)
+	ticks(again.setup, 2)
+	check(said(again.setup, "StartPosition=kept"), "and one already at \"2\" is kept")
+end
+-- A page with no setup parameters: said, and still confirmed.
+do
+	local l = launch({ table = TABLE })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	check(count(l.setup, "OnConfirmClick") == 1 and said(l.setup, "table ok=true no setup parameters"),
+		"no parameters: said, and Confirm Settings still pressed")
+end
+-- The player at the setup page before the press: their settings, their difficulty.
+do
+	local P = page()
+	local l = launch({ table = TABLE, parameters = P, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	l.setup.input(256, 0, 0)
+	ticks(l.setup, 3)
+	check(#P.order == 0 and count(l.setup, "OnConfirmClick") == 0, "nothing of the table is set")
+	l.menu.staging()
+	check(l.menu.rows[0].values.HANDICAP_TYPE_ID == nil, "and no row's difficulty is changed")
+	check(count(l.menu, "config:CIVVIS_QUICK_TABLE=DIFFICULTY_DEITY") == 0,
+		"nor the game stamped as the quick game's")
+end
+-- Without `Table` (an install from before it, or not a quick game): nothing set.
+do
+	local P = page()
+	local l = launch({ parameters = P, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	check(#P.order == 0 and l.menu.rows[0].values.HANDICAP_TYPE_ID == nil
+		and count(l.setup, "OnConfirmClick") == 1, "no table: the game's own defaults, as before")
 end
 
 if failures > 0 then

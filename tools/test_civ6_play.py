@@ -721,7 +721,46 @@ class AttachSummaryTests(unittest.TestCase):
                 args, config, state, run_dir, "completed")
         self.assertEqual(summary["launch_marks"],
                          {"spaceport_turn": 201, "launches_completed": 2,
-                          "last_launch_turn": 219})
+                          "last_launch_turn": 219, "offworld_turn": None,
+                          "flight_speed": None, "rival_flight_speed": None})
+
+    def test_attached_summary_carries_the_space_people(self):
+        engineer = "GREAT_PERSON_CLASS_ENGINEER"
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "civvis-attach-space-people"
+            run_dir.mkdir()
+            (run_dir / "events.jsonl").write_text("".join(
+                json.dumps(row) + "\n" for row in [
+                    # von Braun comes on offer with 300 of 600 banked; a
+                    # rival takes him while our bank keeps its income.
+                    {"kind": "state", "turn": 197, "frame": 0,
+                     "great_person_offers": {engineer: {
+                         "individual": "GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN"}},
+                     "great_person_points": {engineer: 300},
+                     "great_person_points_per_turn": {engineer: 10},
+                     "great_person_costs": {engineer: 600}},
+                    {"kind": "state", "turn": 198, "frame": 0,
+                     "great_person_offers": {engineer: {
+                         "individual": "GREAT_PERSON_INDIVIDUAL_CHARLES_CORREA"}},
+                     "great_person_points": {engineer: 310},
+                     "great_person_points_per_turn": {engineer: 10},
+                     "great_person_costs": {engineer: 660}},
+                ]))
+            args = SimpleNamespace(
+                tag=run_dir.name, ruleset="RULESET_EXPANSION_2", game_mode=[],
+                civvis_decides=True, civvis_victory="science",
+                civvis_without=[], civvis_with=[], move_fallback=True)
+            config = {"Difficulty": "DIFFICULTY_EMPEROR",
+                      "MapSize": "MAPSIZE_SMALL", "GameSpeed": "GAMESPEED_ONLINE",
+                      "MapSeed": None, "MaxTurns": 250}
+            state = {"turn": 226, "score": 470, "outcome": None,
+                     "configured": True, "modes": [],
+                     "ruleset": "RULESET_EXPANSION_2"}
+            summary = civ6_play.attached_summary(
+                args, config, state, run_dir, "completed")
+        marks = summary["space_person_marks"]
+        self.assertEqual((marks["offered"], marks["ours"], marks["share"]), (1, 0, 50))
+        self.assertEqual(marks["people"]["GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN"]["gone"], 198)
 
     def test_attached_summary_carries_the_progress_marks_to_the_ladder_row(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -5837,6 +5876,18 @@ class AStoppedRunStillLeavesARecord(unittest.TestCase):
         self.assertIn('civ6_ladder.launch_marks(run_dir / "events.jsonl")', block)
         self.assertIn('partial["launch_marks"] = launches', block)
         self.assertLess(block.index('partial["launch_marks"]'),
+                        block.index("path.write_text"))
+
+    def test_the_fallback_reads_the_space_people_before_writing(self):
+        """A game the harness ends by hand still records whether we got the
+        space race's Great People."""
+        source = (Path(__file__).resolve().parent
+                  / "civ6_play.py").read_text(encoding="utf-8")
+        block = source[source.index("def _partial_summary_if_stopped"):
+                       source.index("atexit.register(_partial_summary_if_stopped)")]
+        self.assertIn('civ6_ladder.space_person_marks(run_dir / "events.jsonl")', block)
+        self.assertIn('partial["space_person_marks"] = space_people', block)
+        self.assertLess(block.index('partial["space_person_marks"]'),
                         block.index("path.write_text"))
 
     def test_the_fallback_is_registered_and_never_overwrites(self):

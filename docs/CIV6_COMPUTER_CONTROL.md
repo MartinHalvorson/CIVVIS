@@ -1010,6 +1010,34 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   :309, did nothing from this context). The hand-over, queued above the cover
   for most of a wait, passes its input on while the cover is see-through
   (PlayerChange.lua:33 consumes everything).
+- *What is the person's is drawn* (since 2026-12-08; owner 2026-12-07: "ensure
+  we can see our own map during hotseat playtesting"). Until then the wait
+  showed the land, the fog and the units, and none of the layers over them.
+  The banners, flags, resource icons and map pins are built for the LOCAL
+  PLAYER, which through a CIVVIS seat's turn is that seat. Now, where the
+  see-through wait is installed, four shipped contexts (UnitFlagManager,
+  CityBannerManager, WorldViewIconsManager, MapPinManager) run behind one
+  script, `CivvisHotseatView.lua` (`ReplaceUIScript`, no LoadOrder), that loads
+  the shipped one unchanged and, in that context's own globals only:
+  answers `Game.GetLocalPlayer()`/`GetLocalObserver()` with the seat whose
+  fog is held (`ExposedMembers.CivvisView.seat`, named by the cover with the
+  hold, `publishView`); calls the shipped `LocalPlayerChanged` handlers
+  ("hide everything, the engine will tell us again") only when the seat the
+  layers draw changes, not at every seat change; and, while that seat is held
+  over another's turn, never lets a visibility event show more than it sees
+  (a unit only if `IsUnitVisible` for it, a city, district, plot or resource
+  at no more than its own state there; another seat's selections dropped).
+  Each context says it is armed (`ExposedMembers.CivvisView.armed`); the
+  cover leaves a layer on screen while the fog is held only when every
+  context it holds is armed (`GLASS_VIEW`), so a context another mod
+  replaced, or whose shipped script did not load, is hidden as before. The
+  minimap's picture is the engine's, drawn with the observer's fog; its panel
+  sits in the HUD with the CIVVIS seat's panels, so those are hidden and
+  moved below the window one by one (`GLASS_HUD`, by `GetChildren`) and the
+  group itself is not. The record as the cover comes down names what stayed
+  (`view_drawn`) and each context's counts (`view_counts`: built again /
+  seat changes let pass / events lowered / dropped). Tests:
+  `hotseat_view_test.lua`, `hotseat_see_through_test.lua` section 6.
 - *What is not drawn.* The HUD groups InGame.lua:161 bulk-hides, the diplomacy
   ribbon, the banners and flags (built for the local player) and the shipped
   hotseat backdrop's image are kept hidden, checked every frame, and shown as

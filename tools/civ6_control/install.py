@@ -408,6 +408,27 @@ HOTSEAT_OBSERVER_ACTION = """		<!-- The see-through wait only (install.py): whos
 """
 
 
+#: The see-through wait only, beside the observer: the map's own layers (unit
+#: flags, city banners, resource icons, map pins) drawn for the person whose
+#: fog is held, not for the CIVVIS seat that is playing (CivvisHotseatView.lua,
+#: owner 2026-12-07: "ensure we can see our own map during hotseat
+#: playtesting"). One script in front of the shipped one in each context; it
+#: loads that one unchanged. No LoadOrder: where another mod replaces one of
+#: these contexts it wins, this one never reports itself armed, and the cover
+#: keeps that layer hidden through the wait as it did before.
+HOTSEAT_VIEW = "CivvisHotseatView"
+HOTSEAT_VIEW_CONTEXTS = ("UnitFlagManager", "CityBannerManager", "WorldViewIconsManager", "MapPinManager")
+HOTSEAT_VIEW_ACTIONS = "".join(
+    f"""		<!-- The see-through wait only (install.py): {context} drawn for the person. -->
+		<ReplaceUIScript id="CivvisHotseatView{context}">
+			<Properties>
+				<LuaContext>{context}</LuaContext>
+				<LuaReplace>{HOTSEAT_VIEW}.lua</LuaReplace>
+			</Properties>
+		</ReplaceUIScript>
+""" for context in HOTSEAT_VIEW_CONTEXTS)
+
+
 HOTSEAT_HANDICAP = "CivvisHotseatHandicap"
 HOTSEAT_HANDICAP_ACTIONS = """		<UpdateDatabase id="CivvisHotseatHandicapModifiers">
 			<Properties><LoadOrder>100000</LoadOrder></Properties>
@@ -567,7 +588,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                      for name in names + ([HOTSEAT_COVER] if cover else [])
                      + ([HOTSEAT_WATCH] if watch else []))
     if see_through:
-        listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n"
+        listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n\t\t<File>{HOTSEAT_VIEW}.lua</File>\n"
     if handicap:
         listed += "".join(f"\t\t<File>{HOTSEAT_HANDICAP}.{ext}</File>\n"
                           for ext in ("lua", "sql"))
@@ -575,7 +596,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
-               + (HOTSEAT_OBSERVER_ACTION if see_through else "")
+               + (HOTSEAT_OBSERVER_ACTION + HOTSEAT_VIEW_ACTIONS if see_through else "")
                + (HOTSEAT_WATCH_ACTION if watch else "")
                + (HOTSEAT_HANDICAP_ACTIONS if handicap else ""))
     return text.replace("\t</InGameActions>", actions + "\t</InGameActions>", 1)
@@ -765,12 +786,21 @@ def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
     # Every row's name is told, never worked out in the game: it is the name
     # the seat claims on its first turn too (`hotseat_seat_config`).
     names = front_row_names(config)
+    # The quick game's table (`civ6_hotseat.QUICK_TABLE`): set on the setup
+    # page before Confirm Settings, and every row's Difficulty in the staging
+    # room. Only a quick game's copies carry it: a player who sets the game up
+    # by hand keeps the page as Civ VI gives it.
+    table = config.get("FrontLobbyTable") if quick else None
+    modes = (table or {}).get("Modes") or []
+    table = {key: value for key, value in (table or {}).items() if key != "Modes"}
     # `quick` and `role` are `front_scripts`'s: the quick game's three copies.
     settings = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
                 f"Seats = {{ {', '.join(str(int(seat)) for seat in seats)} }}"
                 + (f", Names = {lua_value(names)}" if names else "")
                 + (", Quick = true" if quick else "")
+                + (f", Table = {lua_value(table)}" if table else "")
+                + (f", Modes = {lua_value(list(modes))}" if table and modes else "")
                 + (f', Role = "{role}"' if role else "") + " };\n")
     hook = (MOD_SOURCE / f"{FRONT_LOBBY}.lua").read_text(encoding="utf-8")
     return stock + b"\n\n" + (settings + hook).encode("utf-8")
@@ -803,9 +833,38 @@ def person_facing_modinfo(text: str, front_lobby: bool = False,
     return text
 
 
+#: A quick game's AI bonus level for a CIVVIS row (`civ6_hotseat.QUICK_AI_BONUSES`):
+#: the bonuses Civ VI gives its own AI at the Difficulty the row is set to
+#: (mod/CivvisHotseatHandicap.lua, "row").
+ROW_LEVEL = "row"
+
+
+def without_unseated_row_bonuses(config: dict) -> dict:
+    """`config` without a quick game's "row" AI bonuses when the quick game
+    itself cannot be installed (`front_scripts`: all three scripts, or none).
+    They ride on its table: set up by hand, every row's Difficulty is the
+    player's own choice and no bonus follows it (docs/CIV6_HOTSEAT_HANDICAP.md:
+    never a hidden change to the game's difficulty box)."""
+    levels = config.get("HotseatAgentCheatLevels") or {}
+    if not any(level == ROW_LEVEL for level in levels.values()):
+        return config
+    if config.get("RequireHarness") and len(front_scripts(config)) == len(FRONT_FILES):
+        return config
+    kept = {seat: level for seat, level in levels.items() if level != ROW_LEVEL}
+    config = dict(config, HotseatAgentCheatLevels=kept)
+    if not kept:
+        config.pop("HotseatAgentCheatLevels")
+        # Raised Firaxis rows (`--firaxis-cheat-level`) are given on the same
+        # new game's first turn.
+        if not config.get("HotseatFiraxisCheatLevels"):
+            config.pop("HotseatAgentCheatNewGame", None)
+    return config
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
+    config = without_unseated_row_bonuses(config)
     text = prelude(config)
     # Each playable agent reports the body it was installed with. Hash the
     # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
@@ -817,14 +876,21 @@ def _write_mod(target: Path, config: dict) -> None:
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
-    handicap = bool(config.get("Hotseat") and config.get("HotseatAgentCheatLevels"))
+    handicap = bool(config.get("Hotseat") and (config.get("HotseatAgentCheatLevels")
+                                               or config.get("HotseatFiraxisCheatLevels")))
     for src in sorted(MOD_SOURCE.iterdir()):
         if src.stem == HOTSEAT_HANDICAP:
             if handicap:
                 if src.suffix == ".lua":
+                    # `--firaxis-cheat-level`: the rows Civ VI's own AI plays, and
+                    # the level their Difficulty already gives them.
+                    raised = {key: config[key] for key in ("HotseatFiraxisCheatLevels",
+                                                           "HotseatFiraxisBaseLevel")
+                              if config.get("HotseatFiraxisCheatLevels") and key in config}
                     _write_script(target / src.name, prelude({
-                        "HotseatAgentCheatLevels": config["HotseatAgentCheatLevels"],
+                        "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                        **raised,
                     }) + installed_lua(src.read_text()))
                 else:
                     shutil.copy2(src, target / src.name)
@@ -835,8 +901,8 @@ def _write_mod(target: Path, config: dict) -> None:
         elif src.stem == FRONT_LOBBY:
             # Never a file of its own: `front_menu` appends it to the menu script.
             continue
-        elif src.stem == HOTSEAT_OBSERVER:
-            # In no install but a see-through game's. It reads no settings.
+        elif src.stem in (HOTSEAT_OBSERVER, HOTSEAT_VIEW):
+            # In no install but a see-through game's. Neither reads settings.
             if see_through:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_WATCH:

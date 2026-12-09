@@ -112,12 +112,52 @@ elif [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ]; then
   python3 "$repo_root/tools/wasm_gene_prune.py" "$engine_tree"
 fi
 
-echo "==> building the engine for wasm32 from $short"
+# LLVM inlines a private function with one caller whatever its size (a
+# fixed bonus of 15000 against an instruction cost of 5, so up to some 3,000
+# instructions), and under LTO nearly every function of the crate is private.
+# The engine's big routines came out as single functions of 50 to 330 KB of
+# WebAssembly: the advanced AI's turn (`take_turn_inner`, 275 phases), the
+# observer, map generation. A browser compiles each one whole when it gets
+# hot. On a 4 GB laptop the largest took 13 s of a background core and held
+# 213 MB of compiler memory, while the AI ran unoptimised (measured
+# 2026-12-06 in Node's V8, docs/VIEWER_SMOOTHNESS.md, "The engine's biggest
+# function").
+#
+# The bonus is a constant, not an option. Every other term of LLVM's inline
+# cost is an option, so each is multiplied by the same factor here: the
+# ordinary decisions (a call within so many instructions of the threshold)
+# are the same, and the fixed bonus covers that factor less code. A phase
+# called once stays a function of its own. `CIVVIS_WASM_INLINE_SCALE=1` is
+# LLVM's own inliner. Only the engine's own crate and only this wasm build;
+# the native binary is built as before.
+#
+# 12, measured on one runner against 1 (2026-12-07, pull request #6790, play
+# to turn 120 in Node): the largest function 331 -> 98 KB, the largest
+# optimising compile 148 -> 28 MB, all optimising compiles 5.6 -> 2.9 s, peak
+# memory 448 -> 347 MB, the first dozen turns about a quarter faster, the
+# module 2% smaller under brotli, the same speed to turn 120 (+0.1%) and the
+# same world hash.
+inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"
+inline_args=()
+if [ "$inline_scale" != 1 ]; then
+  [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
+    || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
+  # LLVM's -O3 values: threshold, hint, cold callee, hot and locally hot call
+  # site, cold call site, cost of an instruction and of a call in the callee.
+  for knob in inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45 \
+      hot-callsite-threshold=3000 locally-hot-callsite-threshold=525 \
+      inline-cold-callsite-threshold=45 inline-instr-cost=5 inline-call-penalty=25; do
+    inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
+  done
+fi
+
+echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
 (
   cd "$engine_tree"
   CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" \
     cargo rustc --lib \
-    --target wasm32-unknown-unknown --release --crate-type cdylib
+    --target wasm32-unknown-unknown --release --crate-type cdylib \
+    ${inline_args[@]+-- "${inline_args[@]}"}
 )
 
 raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}/wasm32-unknown-unknown/release/civvis.wasm"
@@ -157,6 +197,27 @@ if command -v wasm-opt >/dev/null; then
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
   cp "$raw_wasm" "$out/civvis.wasm"
+fi
+
+# The engine's largest functions, named when the function map was kept. A
+# browser optimises each hot one whole (see the inline cost scale above), so
+# one that outgrows the limit is a warning on the build that made it.
+echo "==> the engine's largest functions"
+size_args=(--top 5 --max-kb "${CIVVIS_WASM_FUNCTION_MAX_KB:-160}")
+if [ -n "$symbols_out" ] && [ -f "$symbols_out/functions.map" ]; then
+  size_args+=(--map "$symbols_out/functions.map")
+fi
+# It exits 3 for a function over the limit; anything else it says is about
+# the report itself and is no verdict on the engine.
+size_tool="$repo_root/tools/wasm_function_sizes.py"
+if [ -f "$size_tool" ]; then
+  size_status=0
+  python3 "$size_tool" "$out/civvis.wasm" "${size_args[@]}" || size_status=$?
+  if [ "$size_status" = 3 ]; then
+    echo "::warning::the engine has a function over ${CIVVIS_WASM_FUNCTION_MAX_KB:-160} KB: a slow computer's browser holds hundreds of MB to optimise it (docs/VIEWER_SMOOTHNESS.md, \"The engine's biggest function\")"
+  elif [ "$size_status" != 0 ]; then
+    echo "(the size report could not read the engine: exit $size_status)"
+  fi
 fi
 
 echo "==> assembling the pages"
@@ -888,7 +949,7 @@ for address in carried:
     path.write_text(text, encoding="utf-8")
 PY
 
-# The first visit's world, played ahead of time. On a first visit the engine
+# The first visit's world, made ahead of time. On a first visit the engine
 # is most of what the page fetches and nothing could be drawn until it had
 # arrived; `bake_openings.mjs` asks this lane's own engine now for the answers
 # the first frame needs, for a bank of seeds drawn from this build, and
@@ -898,14 +959,16 @@ PY
 # the shim's bytes, and so the address the page asks for it by. A failure
 # here costs only the head start, so it warns rather than stopping the build.
 #
-# And each of those worlds' first turns, which the page shows from the
-# recording while the engine is still on its way and the engine plays again
-# when it arrives: a first visit through 3 Mbit/s drew its world at 3 s and
-# then stood still until 12 s (2026-12-06). `CIVVIS_OPENING_TURNS=0` records
-# none.
+# Where each world starts, and no turn of its play: from 2026-12-06 to
+# 2026-12-09 the worlds' first thirty-two turns were recorded here too and
+# shown in the engine's place while it came down, and the operator had that
+# out ("we don't want a recording. we want the simulation to start
+# immediately and be blazingly fast, but nothing from a precomputed
+# recording"). Every turn a page shows is one its own engine played, and
+# `verify.py` refuses a lane whose bank holds a recording.
 if command -v node >/dev/null; then
   echo "==> baking the opening worlds"
-  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" "${CIVVIS_OPENING_TURNS:-32}" || {
+  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" || {
     echo "::warning::the opening worlds could not be baked; a first visit waits for the engine"
     rm -rf "$out/assets/openings"
   }
@@ -1010,17 +1073,15 @@ while read -r file; do
   fi
   download_bytes=$(( download_bytes + $(echo "$bytes" | tr -d ' ') ))
 done < <(viewer_files)
-# A first visit also fetches one baked opening, and that world's first turns:
-# their brotli copies, which are what the site sends a browser, where the bank
-# has them (bake_openings.mjs writes all of them or none).
+# A first visit also fetches one baked opening: its brotli copy, which is
+# what the site sends a browser, where the bank has them (bake_openings.mjs
+# writes all of them or none).
 if [ -d "$out/assets/openings" ]; then
   banked=gz
   if compgen -G "$out/assets/openings/*.json.br" >/dev/null; then banked=br; fi
-  opening_bytes=$(find "$out/assets/openings" -type f -name "*.json.$banked" ! -name "*.turns.json.$banked" -exec wc -c {} + 2>/dev/null \
+  opening_bytes=$(find "$out/assets/openings" -type f -name "*.json.$banked" -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  turns_bytes=$(find "$out/assets/openings" -type f -name "*.turns.json.$banked" -exec wc -c {} + 2>/dev/null \
-    | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  download_bytes=$(( download_bytes + opening_bytes + turns_bytes ))
+  download_bytes=$(( download_bytes + opening_bytes ))
 fi
 
 # `status.json`: the live ledger's state, exactly as `tools/live_status.py

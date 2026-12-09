@@ -173,11 +173,39 @@ The question a player asks first, so the answer with its evidence:
 3. **A quick game** (#6367; in the download since the rebuild of
    2026-12-04). The window's first choice, "Quick game: it starts by itself",
    is the default, and with it there is nothing more to press: Civilization
-   VI opens its Hot Seat setup page, confirms its own standard settings,
-   seats CIVVIS in the five rows under yours and starts. The game you get is
-   said under the choice before you press Play: 6 players on a Small Pangaea
-   map at Online speed, with a random leader for you (and Prince difficulty,
-   Gathering Storm rules). The window says "Starting your game" meanwhile.
+   VI opens its Hot Seat setup page, sets it to our single-player game,
+   confirms it, seats CIVVIS in the five rows under yours and starts. The
+   game you get is said under the choice before you press Play: 6 players on
+   a Small Continents map at Online speed, every row at Deity, no game modes,
+   with a random leader for you (Gathering Storm rules), and each CIVVIS seat
+   with the bonuses Civ VI gives its own AI at Deity: the table the
+   single-player ladder plays (Lv 8, 6P Continents; `civ6_hotseat.QUICK_TABLE`
+   says where each value comes from). The civs are placed as in a
+   single-player game too: Standard start positions, where Hot Seat's own
+   default is Balanced (the ladder never changes it; besides the map, the
+   speed and the difficulty it is the only setup default Hot Seat has of its
+   own). Until 2026-12-08 it was Civ VI's own
+   Hot Seat defaults instead: Small Pangaea, Balanced starts, every row
+   Prince, the CIVVIS seats with no bonus, and whatever game modes were last
+   set on the install. The started game's own record (`hotseat_lobby`) is
+   read back against the table, start position included.
+   The game's log says what was set (`CIVVIS_FRONT_LOBBY table ...` and
+   `difficulty ...` in Automation.log, the harness's own log what became of
+   each seat's bonuses). Seen in the real game on 2026-12-08
+   (`hotseat-20261208T111728Z`, a stand-in at seat 0, 8 turns, from a
+   checkout of `1749c962`): the setup page set Continents and Standard starts
+   (Small and Online were already set, no game mode was on), every row at
+   Deity, and the game's own record read Continents, Small, start 2, Online,
+   six rows at Deity. The CIVVIS rows' AI bonuses did NOT take in that game:
+   the bonus script stopped at load (docs/CIV6_HOTSEAT_HANDICAP.md, "The
+   first live game"). Fixed by #6841 and seen the same day
+   (`hotseat-20261208T132457Z`, from `fc1a208c`): every CIVVIS row "AI
+   bonuses on (9 effects), Deity", its 4 extra Warriors placed, the table read
+   back as before. City-states and barbarians have no difficulty of their own
+   to match: every rule that reads a player's difficulty is on the major-civ
+   trait (Leaders.xml), and the only other is the AI's extra starting units
+   (Eras.xml), which the CIVVIS rows get. The window says
+   "Starting your game" meanwhile.
    Seen twenty-two times in the real game by the fifth rebuild, starting 41
    to 52 seconds after Play (section 2); on a first start ever it starts
    once Continue has been pressed (step 2). **To take the setup back, press a key** in Civilization VI
@@ -300,12 +328,13 @@ player wants.
   fog, while CIVVIS and any Civ VI AI seats play: the wheel zooms it, a left
   drag or the arrow keys move it (and the screen edges, where you have edge
   panning on), and nothing can be clicked. A bar along the top says whose
-  turn it is and about how long is left. Until your turn begins the game's
-  panels, the city banners, the unit flags, the resource icons and the map
-  pins are hidden (they would be the CIVVIS seat's), so what you see is the
-  land, the cities and the units themselves, as your own civilization sees
-  them: nothing another seat has explored, and no move of theirs outside
-  what you can see. (A unit the game starts to draw where you see nothing,
+  turn it is and about how long is left. Your own city banners, unit flags,
+  resource icons, map pins and minimap stay on screen, drawn for your own
+  civilization (since 2026-12-08; before that they were hidden for the whole
+  wait and you saw only the land, the cities and the units). The game's other
+  panels are hidden until your turn begins (they would be the CIVVIS
+  seat's). What you see is your own civilization's view: nothing another
+  seat has explored, and no move of theirs outside what you can see. (A unit the game starts to draw where you see nothing,
   such as one a CIVVIS city has just built or a barbarian attacking it
   while the round turns over, is taken off your screen again within a
   moment; before 2026-12-05 it stood there until a later turn.) As your turn ends the view

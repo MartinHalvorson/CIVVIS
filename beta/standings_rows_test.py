@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""A standings table that was only re-sorted is not measured again.
+
+Operator, 2026-12-06, from a 4 GB Windows on ARM laptop: "optimize the
+performance of www.civvis.ai to load immediately and run fast on less
+powerful machines, such as this one." On that laptop a turn's repaint held
+the page for about half a second, most of it the browser laying the page out
+again and again (docs/VIEWER_SMOOTHNESS.md, "A turn's repaint on a 4 GB
+laptop").
+
+One of the things it laid the page out for: the Player and Elo columns are
+held to their widest content, "measured when the table changes rather than on
+every repaint". The measurement was kept under a key that listed the names
+and ratings in the table's order, and the rows of a close game change places
+on most turns, so the same four names in another order were a changed table:
+18 repaints of 28 put a probe for every cell into the page, forced a layout
+to read them, and took them out, twice. The key lists the texts in their own
+order now.
+
+`syncRatedPlayerFloors` is cut out of `web/assets/app.js` as it ships and run
+in node on stand-ins for the document, so what is checked is the page's own
+code.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import shutil
+import subprocess
+import unittest
+
+APP = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets" / "app.js"
+
+
+def cut(begin: str, end: str) -> str:
+    text = APP.read_text(encoding="utf-8")
+    start = text.index(begin)
+    return text[start:text.index(end, start)]
+
+
+def node(script: str):
+    out = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True).stdout
+    return json.loads(out)
+
+
+# The table's cells and the two custom properties the floors are written to,
+# with the measurement itself replaced by a count of how often it was asked.
+FLOORS = """
+let named = true;
+function namedTableInPlay() { return named; }
+const HUD_ELO_MAX_TYPE_SIZE = 13;
+const measured = [];
+function widestPlayerHudText(cells, typeSize) {
+  measured.push(cells.map(cell => cell.textContent).join());
+  return Math.max(...cells.map(cell => cell.textContent.length)) * typeSize;
+}
+const document = {fonts: {status: "loaded"}};
+const written = {};
+const table = (names, ratings) => ({
+  querySelectorAll: selector => (selector === ".diplomacy-player" ? names : ratings).map(textContent => ({textContent})),
+  style: {getPropertyValue: name => written[name] || "", setProperty(name, value) { written[name] = value; },
+          removeProperty(name) { delete written[name]; }},
+});
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class FloorsAreMeasuredForATableNotAnOrder(unittest.TestCase):
+    def run_floors(self, steps: str):
+        return node(FLOORS + cut("const HUD_PLAYER_MIN_TYPE_SIZE", "// A heading cell *is* its column") + "\n" + steps)
+
+    def test_the_same_names_in_another_order_are_not_measured_again(self):
+        out = self.run_floors("""
+            const moved = [];
+            moved.push(syncRatedPlayerFloors(table(["HolyRoller", "TouristTrap", "JackOfAllTrades", "ForwardSettle"], ["1564", "1286", "1152", "1144"])));
+            const first = measured.length, floors = {...written};
+            // The table of 2026-12-06, a turn later: the same four, re-sorted.
+            moved.push(syncRatedPlayerFloors(table(["ForwardSettle", "TouristTrap", "JackOfAllTrades", "HolyRoller"], ["1144", "1286", "1152", "1564"])));
+            moved.push(syncRatedPlayerFloors(table(["TouristTrap", "HolyRoller", "JackOfAllTrades", "ForwardSettle"], ["1286", "1564", "1152", "1144"])));
+            console.log(JSON.stringify({first, after: measured.length, moved, same: JSON.stringify(floors) === JSON.stringify(written), written}));
+        """)
+        # Both columns once, for the table; nothing for either re-sorting.
+        self.assertEqual((out["first"], out["after"]), (2, 2))
+        self.assertEqual(out["moved"], [True, False, False])
+        self.assertTrue(out["same"])
+        self.assertEqual(set(out["written"]), {"--hud-player-min", "--hud-elo-min"})
+
+    def test_a_new_name_a_new_rating_or_a_font_arriving_measures_again(self):
+        out = self.run_floors("""
+            const counts = [];
+            const names = ["HolyRoller", "TouristTrap"], ratings = ["1564", "1286"];
+            syncRatedPlayerFloors(table(names, ratings)); counts.push(measured.length);
+            syncRatedPlayerFloors(table(["HolyRoller", "JackOfAllTrades"], ratings)); counts.push(measured.length);
+            syncRatedPlayerFloors(table(["HolyRoller", "JackOfAllTrades"], ["1564", "1301"])); counts.push(measured.length);
+            document.fonts.status = "loading";
+            syncRatedPlayerFloors(table(["HolyRoller", "JackOfAllTrades"], ["1564", "1301"])); counts.push(measured.length);
+            // Two seats under one name are not one seat: the count is part of the table.
+            syncRatedPlayerFloors(table(["HolyRoller", "HolyRoller", "JackOfAllTrades"], ["1564", "1564", "1301"])); counts.push(measured.length);
+            console.log(JSON.stringify({counts}));
+        """)
+        self.assertEqual(out["counts"], [2, 4, 6, 8, 10])
+
+    def test_a_name_and_a_rating_are_not_mistaken_for_each_other(self):
+        # The two columns are keyed apart, so a text leaving one for the other
+        # is a changed table even though the texts on the page are the same.
+        out = self.run_floors("""
+            syncRatedPlayerFloors(table(["1564", "TouristTrap"], ["HolyRoller", "1286"]));
+            const first = measured.length;
+            syncRatedPlayerFloors(table(["HolyRoller", "TouristTrap"], ["1564", "1286"]));
+            console.log(JSON.stringify({first, after: measured.length}));
+        """)
+        self.assertEqual((out["first"], out["after"]), (2, 4))
+
+    def test_a_table_of_no_named_players_gives_the_floors_back_once(self):
+        out = self.run_floors("""
+            syncRatedPlayerFloors(table(["HolyRoller"], ["1564"]));
+            named = false;
+            const moved = [syncRatedPlayerFloors(table([], [])), syncRatedPlayerFloors(table([], []))];
+            console.log(JSON.stringify({moved, written, measured: measured.length}));
+        """)
+        self.assertEqual(out["moved"], [True, False])
+        self.assertEqual(out["written"], {})
+        self.assertEqual(out["measured"], 2)
+
+
+class TheKeyIsTheTablesContent(unittest.TestCase):
+    def test_the_key_sorts_each_column_and_keeps_the_fonts_state(self):
+        rule = cut("function syncRatedPlayerFloors(hud) {", "\n}\n")
+        self.assertIn("const texts = cells => cells.map(cell => cell.textContent).sort().join();", rule)
+        self.assertIn("const key = `${document.fonts?.status}|${texts(names)}|${texts(ratings)}`;", rule)
+        # What the Rust suite pins, and what makes the key worth having.
+        self.assertIn("if (key === ratedPlayerFloorKey || (!names.length && !ratings.length)) return false;", rule)
+
+
+if __name__ == "__main__":
+    unittest.main()

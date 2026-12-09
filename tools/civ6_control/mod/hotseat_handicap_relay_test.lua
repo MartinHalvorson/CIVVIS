@@ -104,14 +104,15 @@ activate(3)
 activate(3)
 ui.announce("begin")
 local round = said(1)
-assert(#round == 6, "five bonus entries, then the turn: " .. #round)
-assert(round[6].kind == "hotseat_turn", "the bonuses are said before the turn that carries them")
-for i = 1, 5 do assert(round[i].kind == "hotseat_handicap", round[i].kind) end
-has(round[1].fields, '"player":1,"status":"applied","level":4,"attachments":9')
-has(round[2].fields, '"player":1,"status":"warriors","added":4,"pending":0')
-has(round[3].fields, '"player":2,"status":"applied","level":1,"attachments":8')
-has(round[4].fields, '"player":2,"status":"warriors","added":0,"pending":1')
-has(round[5].fields, '"player":3,"status":"refused","level":4,"why":"the row is not a Hot Seat human')
+assert(#round == 7, "the script's load, five bonus entries, then the turn: " .. #round)
+assert(round[7].kind == "hotseat_turn", "the bonuses are said before the turn that carries them")
+for i = 1, 6 do assert(round[i].kind == "hotseat_handicap", round[i].kind) end
+has(round[1].fields, '"player":-1,"status":"loaded"')
+has(round[2].fields, '"player":1,"status":"applied","level":4,"attachments":9')
+has(round[3].fields, '"player":1,"status":"warriors","added":4,"pending":0')
+has(round[4].fields, '"player":2,"status":"applied","level":1,"attachments":8')
+has(round[5].fields, '"player":2,"status":"warriors","added":0,"pending":1')
+has(round[6].fields, '"player":3,"status":"refused","level":4,"why":"the row is not a Hot Seat human')
 
 -- Each entry once: the next announcement says only what is new.
 local mark = #reports + 1
@@ -151,10 +152,11 @@ for _ = 1, 3 do
 	activate(4)
 end
 mark = #reports + 1
-assert(ui.relayHandicap() == 3, "one entry per seat and load")
-has(reports[mark].fields, '"player":1,"status":"carried","level":4')
-has(reports[mark + 1].fields, '"player":2,"status":"kept","saved":1,"requested":3')
-has(reports[mark + 2].fields, '"player":4,"status":"refused","level":2,"why":"this save has no AI bonuses')
+assert(ui.relayHandicap() == 4, "the load, then one entry per seat")
+has(reports[mark].fields, '"player":-1,"status":"loaded"')
+has(reports[mark + 1].fields, '"player":1,"status":"carried","level":4')
+has(reports[mark + 2].fields, '"player":2,"status":"kept","saved":1,"requested":3')
+has(reports[mark + 3].fields, '"player":4,"status":"refused","level":2,"why":"this save has no AI bonuses')
 assert(#Players[4].mods == 0 and #Players[1].mods == 9, "a load attaches nothing")
 
 -- No gameplay turn hook: said for the whole table (player -1).

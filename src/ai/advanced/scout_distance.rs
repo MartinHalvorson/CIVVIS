@@ -88,7 +88,10 @@ impl AdvancedAi {
         let native_denial = pid == crate::game::MIRRORED_SEAT
             && !g.host_observed.is_empty()
             && self.denial_racer(g, pid) == Some(rival);
+        // `duel-scout-charts-the-rival`: the duel rival's unseen cities.
+        let duel_chart = self.duel_rival_to_chart(g, pid) == Some(rival);
         if !(native_denial
+            || duel_chart
             || self.find_the_capital && self.unfound_capital_rivals(g, pid).contains(&rival))
             || !(g.is_at_war(pid, rival)
                 || g.players[rival]
@@ -129,6 +132,8 @@ impl AdvancedAi {
         }?;
         let objective = if native_denial {
             "launch sites"
+        } else if duel_chart && !self.unfound_capital_rivals(g, pid).contains(&rival) {
+            "unseen cities"
         } else {
             "original capital"
         };

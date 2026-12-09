@@ -43,7 +43,10 @@ From the top:
   Diplomatic victory switch (`research_page.switches`), whether CIVVIS won,
   the day it began, the turns its second and third cities were founded, and
   its pantheon and its religion's two founding beliefs, as places in
-  `names`; then how the game stood at two marks and what it aimed for
+  `names`, and the turn it founded its religion (0 when no log of the game
+  saw one; 2026-12-08: on the Deity Religious seat from 2026-11-16, a
+  religion founded by turn 35 won about a quarter of its games, one founded
+  later or never none of 45); then how the game stood at two marks and what it aimed for
   (operator 2026-11-24: "reflect on the top most important decisions a civ
   player has to make throughout the game. rank them into a list
   chronologically. make a top chart or two that shows monitors the
@@ -85,8 +88,9 @@ From the top:
   religion, and its civ, with whether it won. Its games are rows on the
   machine that plays them, not in the repository, so they come from a
   snapshot, `data/research/self_play_seats.json`, which `--self-play`
-  rebuilds from the batch directories. A self-play seat has no record of its
-  pantheon or beliefs.
+  rebuilds from the batch directories, and after the snapshot from the
+  self-play hours on the ledger branch (`hour_batches`), a batch a week. A
+  self-play seat has no record of its pantheon or beliefs.
 - **civs**, the winningest civs against Deity: `home_rankings.civs`, off
   `results.jsonl` on the ledger branch, and beside it the self-play seats'
   civs (`self_play_civs`), at the bottom.
@@ -106,6 +110,7 @@ import sys
 
 import home_rankings as ranks
 import research_page
+import self_play_hours
 
 SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
 #: What a page that draws the charts of techs and policy cards carries.
@@ -263,6 +268,38 @@ def written_marks(data: dict) -> str:
 TARGETS = research_page.VICTORIES
 TARGET_NAMES = ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]
 
+#: The victories a game can end in, ours or a rival's (a ledger row's
+#: `victory`), in `TARGET_NAMES`' order.
+ENDINGS = ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS",
+           "VICTORY_CONQUEST", "VICTORY_SCORE"]
+
+
+def endings(rows: list[dict]) -> dict[str, int]:
+    """The victory each game ended in, a place in `ENDINGS` counted from 1,
+    0 when its ending run names none (an elimination, a game conceded or
+    stopped). The ending run is the one `research_page.build_games` counts:
+    the best outcome any of the game's runs reached, the first such run.
+
+    ⭐ How the seats win (2026-12-08). Of the Science seat's 86 Deity wins
+    from 2026-11-16 to 12-08 in six-player games, 71 were Diplomatic
+    victories and 15 Science victories, while a rival's Science victory
+    ended half its games (277 of 527). With the Diplomatic victory on it won
+    26% then 47% (2026-11-30 on); with it off, 2% then 9%."""
+    best: dict[str, dict] = {}
+    for row in rows:
+        key = row.get("game") or row.get("tag")
+        if not key or row.get("outcome") not in ranks.OUTCOMES:
+            continue
+        if key not in best or ranks.OUTCOMES.index(row["outcome"]) < ranks.OUTCOMES.index(best[key]["outcome"]):
+            best[key] = row
+    return {key: ENDINGS.index(row["victory"]) + 1 if row.get("victory") in ENDINGS else 0
+            for key, row in best.items()}
+
+
+def _founded(turn) -> int:
+    """The turn a game's religion was founded, 0 when none was."""
+    return turn if isinstance(turn, int) and not isinstance(turn, bool) and turn > 0 else 0
+
 
 def _count(value) -> int:
     """A count off a board, or -1 when the board does not hold one."""
@@ -281,6 +318,28 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       turns (`civ6_ladder.ECONOMY_MARK_TURNS`).
     - `science100`, our science a turn at turn 100 as a whole percent of the
       best rival's.
+    - `science_ours100`, our own science a turn at turn 100, whole. It tells
+      a Deity win from a loss as well as the share does (on 397 Deity games
+      of 2026-11-28..12-07 both rank a win over a loss 71% of the time; for
+      the Science and Religious seats ours does better, 75% and 72%) with
+      less noise (a spread of 0.49 of its mean against the share's 0.60),
+      since the share also carries how strong the best rival happened to
+      be: a live screen reads a change in our play off it in about a third
+      fewer games.
+    - `cities100`, our cities at turn 100; `campuses100`, the whole percent
+      of them with a Campus; and `population100`, their citizens. With
+      `science_ours100` they say what our science is made of. On 502 Deity
+      games aimed at Science (2026-11-10..12-07), at the same number of
+      cities, a Campus in three-quarters of them or more went with about 1.7
+      times the science of one in fewer than half (7-8 cities: 89 against
+      53), and our science rose about in step with our cities.
+    - `army50` and `army100`, our military strength at turns 50 and 100 as
+      a whole percent of the strongest met rival's (`economy_marks`'
+      `military` and `rival_military`, read from 2026-12-08 on). In 45 live
+      Deity games (2026-12-04..08) the rivals that declared war on us held a
+      median 2.6 times our army, and an Unfriendly rival weaker than us
+      declared within ten turns a third as often as one at least as strong;
+      at turn 50 ours was a median 28% of the strongest rival's.
     - `victory`, the victory the seat was set to aim for, a place in
       `TARGETS` counted from 1.
     - `capped100` and `short100`, the whole percent of our cities at turn
@@ -295,6 +354,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     - `dvp_short`, the Diplomatic Victory points we stood short of twenty on
       the game's last reading, 0 for a game we won with them
       (`clock_margin`'s Diplomatic lane, off the last run that holds it).
+    - `faith50` and `faith100`, our Faith a turn at turns 50 and 100, whole
+      (`economy_marks`, read from 2026-12-07 on).
     - `follow100` and `follow150`, the cities of every civilization that
       follow our religion at turns 100 and 150 (`religion_marks.at`), 0
       before we found one.
@@ -305,16 +366,85 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     - `mahabodhi_offered` and `mahabodhi_built`, the turn the Mahabodhi
       Temple (two Apostles) was first ours to build and first ours, 0 when
       the game's readings never saw it, as the Statue's.
+    - `spaceport`, the turn our first Spaceport stood, the earliest of the
+      game's runs (`civ6_ladder.launch_marks`), 0 when its readings never
+      saw one; `launches`, the stages of the space race done by the game's
+      end (Earth Satellite, Moon, Mars, Exoplanet: 0 to 4), the most any
+      run saw; and `space_lost`, the turn a rival won the game with a
+      Science victory, 0 when none did (the `outcome` of the last run that
+      ended in a victory: its `victory_type` and `won`). The Science seat
+      loses most often that way, so its turn is the clock our Spaceport
+      races.
+    - `exoplanet`, the turn our Exoplanet Expedition launched (the race's
+      last stage, `last_launch_turn` once all four are done), the earliest
+      of the game's runs, 0 when its readings never saw it. The Deity
+      Science seat's 14 Science victories from 2026-11-16 to 12-08 launched
+      at a median turn 178.5, and its 30 games lost to a rival's Science
+      victory after launching at 191, the rival winning a median five turns
+      later: the race is mostly lost by the launch, not in flight.
+    - `offworld`, the turn we first knew Offworld Mission, the technology
+      both laser stations need, the earliest of the game's runs, 0 when its
+      readings never saw it; `flight` and `rival_flight`, the fastest our
+      Exoplanet Expedition and any rival's flew (World Rankings' science
+      victory points a turn: 1 unaided, each laser station adds), the most
+      any run saw, 0 when none flew. All three are -1 for a game whose
+      summaries predate the reading (2026-12-08).
+    - `space_offered` and `space_ours`, the space race's Great People
+      (Robert Goddard, Wernher von Braun, Sergei Korolev, Stephanie Kwolek,
+      Carl Sagan) the game offered and the ones we took
+      (`civ6_ladder.space_person_marks`), and `space_share`, the median of
+      our points for the class when each came on offer, as a whole percent
+      of the cost, -1 when none was offered. Off the run that saw the most
+      of them offered; all three -1 for a game whose summaries predate the
+      reading (2026-12-09). At or above the cost when offered we took 7 of 7
+      in the games of 2026-12-05..08, under a quarter of it 9 of 62.
+    - `settler_army`, the Settlers the capital dropped unfinished for a
+      soldier or Walls in its build order (`settlers_for_army`), off the
+      game's first run's `build_order` read the way the reader reads now
+      (`build_order_reading`, from 2026-11-24 on); -1 when no summary holds
+      one (`game_rows` then asks the snapshot of the openings).
+    - `dvp150`, `rival_dvp150` and `favor150`, our Diplomatic Victory points
+      at turn 150, the most a met rival held, and our Diplomatic Favor a
+      turn, whole (`economy_marks`, read from 2026-12-09 on: a game before
+      that, or one that ended before turn 150, has -1).
+    - `techs100`, `rival_techs100`, `techs150` and `rival_techs150`, the
+      technologies we and the met rival with the most had finished on the
+      opening board of turns 100 and 150 (`civ6_ladder.tech_marks`, read
+      from 2026-11-25 on; -1 where no run reached the mark). ⭐ WHY
+      (2026-12-09): on 229 Deity games aimed at Science from 2026-11-25 to
+      12-09 we held a median 28 technologies at turn 100 against the best
+      rival's 42, and were level in none; our 28 is the same at every level
+      (Prince 28 against 29.5, Deity 28 against 42), so the gap is the
+      rivals' level, and the Science seat's race is lost there.
+    - `boosted100` and `inspired100`, the technologies we had boosted (a
+      Eureka) and the civics we had inspired by turn 100 (`boosts.at_t100`,
+      on record from November on; -1 where no run reached turn 100). ⭐ WHY
+      (2026-12-09): six-player Science seats from 2026-12-01 to 12-09 had a
+      median 9 to 11 boosted of 27 to 28 technologies at every level (Prince
+      11, Deity 9) and 5 inspired, and the gene `eureka-chasing-production`
+      left Deity's at 8.3 against 8.2 without it (88 and 74 games).
+    - `screen` and `arm`, the gene the live ladder screened in the game and
+      the arm it dealt the game, 1 for the gene on and 0 off
+      (`screen_gene`, `screen_arm`; `docs/LIVE_SCREEN.md`). A
+      continuation inherits its game's arm, so the first run that names a
+      screen leads; an unscreened game reads "" and -1.
+    - `rival_mods`, there (and true) only for a game whose rivals played an
+      AI mod (`summary["rival_mods"]`, T12's games): `game_rows` leaves it
+      out, as the ELO Rankings leave out every mod they do not rate.
 
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
     played through). A figure no summary holds is -1, a target 0; a game
     with no summary at all is not in the answer."""
     tags = sorted({tag for game in games for tag in game[1]})
+    reading = research_page.ladder().BUILD_ORDER_READING
     read = research_page.summaries(source, tags, lambda summary: (
         summary.get("economy_marks"), summary.get("victory_target"),
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
-        summary.get("religion_marks")))
+        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
+        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
+        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
+        summary.get("space_person_marks"), summary.get("tech_marks"), summary.get("boosts")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -325,9 +455,54 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         mahabodhi: dict[str, int] | None = None
         short = -1
         religious = -1
+        spaceport, launches, space_lost = -1, -1, 0
+        exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
+        space_offered, space_ours, space_share = -1, -1, -1
         following: dict[str, int] = {}
+        screen, arm = "", -1
+        modded = False
+        builds = None
+        research: dict[str, dict] = {}
+        boosted: dict = {}
         for tag in game_tags:
-            economy, aim, wonders, clock, faith = read.get(tag, (None,) * 5)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people, techs, boosts = read.get(tag, (None,) * 14)
+            if not boosted and isinstance(boosts, dict) and isinstance(boosts.get("at_t100"), dict):
+                boosted = boosts["at_t100"]
+            if isinstance(techs, dict):
+                for mark, board in techs.items():
+                    if isinstance(board, dict) and _count(board.get("techs")) >= 0:
+                        research.setdefault(str(mark), board)
+            # ⭐ The space race's Great People (2026-12-09): the run that
+            # saw the most of them offered leads, as a reload holds only
+            # the turns it played through.
+            if isinstance(people, dict) and _count(people.get("offered")) > space_offered:
+                space_offered = _count(people.get("offered"))
+                space_ours = max(_count(people.get("ours")), 0)
+                space_share = _count(people.get("share"))
+            builds = builds or opening
+            modded = modded or bool(mods)
+            if isinstance(ended, dict) and ended.get("kind") == "victory":
+                lost = ended.get("victory_type") == "VICTORY_TECHNOLOGY" and ended.get("won") is False
+                space_lost = _count(ended.get("turn")) if lost and _count(ended.get("turn")) > 0 else 0
+            if isinstance(launch, dict):
+                built = launch.get("spaceport_turn")
+                if _count(built) > 0:
+                    spaceport = _count(built) if spaceport <= 0 else min(spaceport, _count(built))
+                elif spaceport < 0:
+                    spaceport = 0
+                launches = max(launches, _count(launch.get("launches_completed")))
+                flown = _count(launch.get("last_launch_turn")) if _count(launch.get("launches_completed")) == 4 else -1
+                exoplanet = flown if flown > 0 and (exoplanet <= 0 or flown < exoplanet) else max(exoplanet, 0)
+                # ⭐ The flight (2026-12-08): read only where the run's
+                # summary knows it, so an older run stays unread (-1).
+                if "offworld_turn" in launch:
+                    known = _count(launch.get("offworld_turn"))
+                    offworld = known if known > 0 and (offworld <= 0 or known < offworld) else max(offworld, 0)
+                if "flight_speed" in launch:
+                    flight = max(flight, _count(launch.get("flight_speed")), 0)
+                    rival_flight = max(rival_flight, _count(launch.get("rival_flight_speed")), 0)
+            if not screen and isinstance(gene, str) and gene and dealt in ("on", "off"):
+                screen, arm = gene, int(dealt == "on")
             if isinstance(economy, dict):
                 for mark, board in economy.items():
                     if isinstance(board, dict):
@@ -346,7 +521,7 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             for mark, board in (marks or {}).items():
                 if isinstance(board, dict) and _count(board.get("cities_following")) >= 0:
                     following.setdefault(str(mark), round(board["cities_following"]))
-        at50, at100 = boards.get("50") or {}, boards.get("100") or {}
+        at50, at100, at150 = boards.get("50") or {}, boards.get("100") or {}, boards.get("150") or {}
         ours, best = _count(at100.get("science")), at100.get("rival_science")
         share = round(100 * at100["science"] / best) if ours >= 0 and _count(best) > 0 else -1
         cities100 = _count(at100.get("cities"))
@@ -355,10 +530,30 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             held = _count(at100.get(field))
             return round(100 * held / cities100) if held >= 0 and cities100 > 0 else -1
 
+        def army(board: dict) -> int:
+            mine, theirs = _count(board.get("military")), _count(board.get("rival_military"))
+            return round(100 * mine / theirs) if mine >= 0 and theirs > 0 else -1
+
         out[key] = {
             "cities50": _count(at50.get("cities")),
             "rival_cities50": _count(at50.get("rival_cities")),
             "science100": share,
+            "science_ours100": ours,
+            "cities100": cities100,
+            "campuses100": of_cities("campuses"),
+            "population100": _count(at100.get("population")),
+            "army50": army(at50),
+            "army100": army(at100),
+            "settler_army": settlers_for_army(builds),
+            "dvp150": _count(at150.get("dvp")),
+            "rival_dvp150": _count(at150.get("rival_dvp")),
+            "favor150": _count(at150.get("favor")),
+            "techs100": _count((research.get("100") or {}).get("techs")),
+            "rival_techs100": _count((research.get("100") or {}).get("rival_techs")),
+            "techs150": _count((research.get("150") or {}).get("techs")),
+            "rival_techs150": _count((research.get("150") or {}).get("rival_techs")),
+            "boosted100": _count(boosted.get("techs_boosted")),
+            "inspired100": _count(boosted.get("civics_inspired")),
             "victory": TARGETS.index(target) + 1 if target else 0,
             "capped100": of_cities("housing_capped"),
             "short100": of_cities("amenity_short"),
@@ -366,11 +561,26 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "statue_started": statue["started"] if statue else -1,
             "statue_built": statue["built"] if statue else -1,
             "dvp_short": short,
+            "faith50": _count(at50.get("faith")),
+            "faith100": _count(at100.get("faith")),
             "follow100": following.get("100", -1),
             "follow150": following.get("150", -1),
             "rel_progress": religious,
+            "spaceport": spaceport,
+            "launches": launches,
+            "space_lost": space_lost,
+            "exoplanet": exoplanet,
+            "offworld": offworld,
+            "flight": flight,
+            "rival_flight": rival_flight,
+            "space_offered": space_offered,
+            "space_ours": space_ours,
+            "space_share": space_share,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
+            "screen": screen,
+            "arm": arm,
+            **({"rival_mods": True} if modded else {}),
         }
     return out
 
@@ -386,6 +596,55 @@ def _earliest(held: dict[str, int] | None, seen, steps: tuple[str, ...]) -> dict
         if turn > 0 and (held[step] == 0 or turn < held[step]):
             held[step] = turn
     return held
+
+
+#: The units a capital builds that are not soldiers (`settlers_for_army`).
+CIVILIANS = frozenset({"UNIT_SETTLER", "UNIT_BUILDER", "UNIT_TRADER", "UNIT_SCOUT", "UNIT_MISSIONARY",
+                       "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU", "UNIT_NATURALIST", "UNIT_ARCHAEOLOGIST"})
+
+
+def settlers_for_army(builds: list[str] | None) -> int:
+    """The Settlers the capital dropped unfinished for a soldier or Walls: a
+    Settler step marked dropped (`research_page.DROPPED`) whose next step
+    the capital finished is a unit that is not a civilian (`CIVILIANS`) or
+    `BUILDING_WALLS`, over the steps on record (`civ6_ladder`'s
+    `BUILD_ORDER_LIMIT`, ten: about the first thirty turns at Deity). -1
+    when no opening is on record.
+
+    ⭐ WHY (2026-12-08). A dropped Settler held the next city up a median
+    six turns (257 drops in 207 live Deity six-player games of 2026-12-04..
+    08, the next Settler finished a median 6 turns after the drop, quartiles
+    5 and 9), and seven in ten of those drops were for a Slinger, a Warrior,
+    an Archer or Walls. Over the whole Deity record as published on
+    2026-12-09 (2,102 games, every one read), two drops or more left a
+    seat about half a city fewer at turn 50 (Science 4.0 with none against
+    3.4, Culture 3.7 against 2.7), but only the Science seat with the
+    Diplomatic victory on won less for it: 21% with none (102 games), 17%
+    with one (242), 11% with two or more (71). The Religious and Domination
+    seats won as often either way. A first look at 207 games of
+    2026-12-04..08 had read 30% against 15%; the whole record keeps the
+    gap on the Science seat alone, and smaller."""
+    if not builds:
+        return -1
+    dropped = research_page.DROPPED
+    count = 0
+    for at, item in enumerate(builds):
+        if item != "UNIT_SETTLER" + dropped:
+            continue
+        done = next((later for later in builds[at + 1:] if not later.endswith(dropped)), None)
+        if done == "BUILDING_WALLS" or (done and done.startswith("UNIT_") and done not in CIVILIANS):
+            count += 1
+    return count
+
+
+def _held_openings(source: pathlib.Path) -> dict[str, list[str]]:
+    """The snapshot of the Deity openings read off their logs
+    (`research_page.BUILD_ORDERS`), each game's build order under its key;
+    none when it cannot be read."""
+    try:
+        return research_page.held_openings(json.loads((source / research_page.BUILD_ORDERS).read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return {}
 
 
 # --- The turn a game was first invaded ---------------------------------------
@@ -949,7 +1208,11 @@ def game_rows(
     `invaded` are the snapshots, the summaries answering for the games they
     do not hold). After them comes what `progress` read (`PROGRESS`: -1 for
     a figure no summary holds, 0 for no target), the targets being places
-    in `targets` counted from 1. `finished` is the finished games of each
+    in `targets` counted from 1, and the screened gene a place in `screens`
+    counted from 1, 0 for a game no screen dealt an arm. `blocks` are the
+    genes the live ladder dealt some games and not others without naming a
+    screen (`dealt_blocks`), each with the rows (places in `rows`) it dealt
+    on and off. `finished` is the finished games of each
     level, those without a reading among them. `capital_settlement` pools
     recorded capital foundings on turns 1 through 5 across these levels,
     with one observation per finished game whose opening run records
@@ -968,8 +1231,18 @@ def game_rows(
     invaded = invaded or {}
     invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
     marks = progress(source, games)
+    opened = _held_openings(source)
+    ended = endings(rows)
     switched = research_page.switches(source, sorted({tag for game in games for tag in game[1]}))
     names: list[str] = []
+    screens: list[str] = []
+
+    def screened(gene) -> int:
+        if not gene:
+            return 0
+        if gene not in screens:
+            screens.append(gene)
+        return screens.index(gene) + 1
 
     def place(belief: str | None) -> int:
         if not belief:
@@ -983,9 +1256,20 @@ def game_rows(
     finished: dict[str, int] = {}
     capital_settlement = {turn: {"games": 0, "wins": 0} for turn in CAPITAL_TURNS}
     for key, tags, won, day, level in games:
+        reached = marks.get(key) or {}
+        # ⭐ Only games against Firaxis' own AI (2026-12-08). T12 plays our
+        # seats against AI mods, some of which hand the AI bonuses past its
+        # level's (Deity ++, Late Game AI, the smooth-difficulty mods): from
+        # 2026-12-07 they were 21 of the Science seat's 39 six-player Deity
+        # games, and pooled as Deity they moved every weekly line. The ELO
+        # Rankings rate the mods (`elo_page.MODS`).
+        if reached.get("rival_mods"):
+            continue
+        # A game from before the summaries carried its opening: the snapshot's.
+        if reached.get("settler_army", -1) < 0 and key in opened:
+            reached = {**reached, "settler_army": settlers_for_army(opened[key])}
         finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
-        reached = marks.get(key) or {}
         if not found or not day:
             continue
         cities = found.get("cities") or []
@@ -996,7 +1280,7 @@ def game_rows(
             tally["wins"] += int(won)
         religion = found.get("religion") or {}
         on = next((switched[tag] for tag in tags if tag in switched), None)
-        counted.append((day, [
+        counted.append((day, tags, [
             level,
             2 if on is None else int(on),
             int(won),
@@ -1006,21 +1290,29 @@ def game_rows(
             place(found.get("pantheon")),
             place(religion.get("founder")),
             place(religion.get("follower")),
+            _founded(religion.get("turn")),
             invaded.get(key, -1),
-            *(reached.get(field, unread) for field, unread in PROGRESS),
+            ended.get(key, 0),
+            *(screened(reached.get(field)) if field == "screen" else reached.get(field, unread)
+              for field, unread in PROGRESS),
         ]))
     if not counted:
         return None
-    first = min(day for day, _ in counted)
+    first = min(item[0] for item in counted)
     start = datetime.date.fromisoformat(first)
     out = []
-    for day, row in sorted(counted, key=lambda item: item[0]):
+    played = []
+    for day, tags, row in sorted(counted, key=lambda item: item[0]):
         row[3] = (datetime.date.fromisoformat(day) - start).days
         out.append(row)
+        screen = row[FIELDS.index("screen")]
+        played.append((tags, row[FIELDS.index("victory")], screens[screen - 1] if screen > 0 else ""))
     return {
         "fields": FIELDS,
         "first": first,
         "names": names,
+        "screens": screens,
+        "blocks": dealt(source, played, out[-1][3] - DEALT_DAYS, [row[3] for row in out]),
         "rows": out,
         "finished": finished,
         "capital_settlement": capital_settlement,
@@ -1029,14 +1321,170 @@ def game_rows(
     }
 
 
+#: ⭐ WHY (2026-12-09): from 2026-12-04 the live host dealt 48 genes
+#: (`boosted-bargain-first`, `settler-target-floor`, `solver-plays-the-host`,
+#: …) to about half its games and not the rest, in no order, with no screen
+#: named: 182 Deity games on and 175 off by 2026-12-09, a screen in all but
+#: name that no chart read. Read lane by lane it moved nothing: won -2.5
+#: points (-9 to +4), invaded before turn 50 +4 (-4 to +12), cities at turn
+#: 50 -0.1 (-0.3 to +0.1). So the rows say which games such a block dealt,
+#: and the live screens draw it beside the named ones.
+#:
+#: How far back a dealt block is looked for, in days before the newest row:
+#: the screens chart draws the newest six screens.
+DEALT_DAYS = 42
+#: The fewest games each arm of a dealt block holds, and the fewest times its
+#: games switch arm in the order they began: a gene added to the host's list
+#: for good switches once, one dealt at random about as often as it is off.
+DEALT_ARM = 20
+DEALT_SWITCHES = 10
+#: The longest run of games, one after another, a dealt gene stays on or off:
+#: at even odds a run of 40 comes once in a trillion, and a gene the host's
+#: list held for days before (or after) its deal is read over the deal alone.
+DEALT_RUN = 40
+#: Neither arm may hold more than this share of a table's or a lane's games,
+#: so two tables playing two lists in turn are not read as a block.
+DEALT_LEAN = 0.8
+_STAMP = re.compile(r"\d{8}T\d{6}Z")
+
+
+def _dealt_stretch(steps: list[int], games: int) -> tuple[int, int] | None:
+    """The newest stretch of a gene's games, `(first, last)` places in the
+    order they began, over which it was dealt: on and off in runs none
+    longer than `DEALT_RUN`, each arm `DEALT_ARM` games or more, switching
+    `DEALT_SWITCHES` times or more and at least a third as often as the
+    smaller arm holds games. `steps` are the places it was on; `None` when
+    no stretch was dealt."""
+    runs, start = [], steps[0]
+    if start > 0:
+        runs.append((0, 0, start))
+    for before, step in zip(steps, steps[1:] + [games + 1]):
+        if step != before + 1:
+            runs.append((1, start, before - start + 1))
+            gap = min(step, games) - before - 1
+            if gap > 0:
+                runs.append((0, before + 1, gap))
+            start = step
+    last = len(runs) - 1
+    while last >= 0 and runs[last][2] > DEALT_RUN:
+        last -= 1
+    first = last
+    while first > 0 and runs[first - 1][2] <= DEALT_RUN:
+        first -= 1
+    if last < 0:
+        return None
+    on = sum(length for value, _, length in runs[first:last + 1] if value)
+    off = sum(length for value, _, length in runs[first:last + 1] if not value)
+    if on < DEALT_ARM or off < DEALT_ARM or last - first < max(DEALT_SWITCHES, min(on, off) // 3):
+        return None
+    return runs[first][1], runs[last][1] + runs[last][2] - 1
+
+
+def dealt_blocks(played: list[tuple]) -> list[dict]:
+    """The genes the live ladder dealt some games and not others, at random,
+    without naming a screen: `played` is a game each, `(began, table, lane,
+    forced, screen)`, `forced` the genes its first run was forced to play (an
+    empty one is a game nobody recorded) and `screen` the gene a live screen
+    dealt it an arm of, if any. In the order the games began, each gene
+    is read over the stretch it was dealt (`_dealt_stretch`). Genes dealt
+    the very same games over the stretch both were dealt, nine tenths of
+    each, are one block, named for the first of them and counting the rest,
+    and read over that shared stretch. A block one table or lane holds
+    nearly all of one arm of (`DEALT_LEAN`) is two lists in turn, not a
+    deal, and a gene a screen named in any game of its stretch is that
+    screen's. Each block
+    reads its genes and the games, places in `played`, it dealt on and
+    off."""
+    order = sorted((at for at, game in enumerate(played) if game[3]), key=lambda at: played[at][0])
+    present: dict[str, list[int]] = {}
+    screened: dict[str, list[int]] = {}
+    for step, at in enumerate(order):
+        for gene in set(played[at][3]):
+            present.setdefault(gene, []).append(step)
+        if played[at][4]:
+            screened.setdefault(played[at][4], []).append(step)
+    stretches = {}
+    for gene, steps in present.items():
+        stretch = _dealt_stretch(steps, len(order))
+        if stretch and not any(stretch[0] <= step <= stretch[1] for step in screened.get(gene, ())):
+            stretches[gene] = stretch
+    groups: list[list] = []  # [lead's on steps, (first, last), genes]
+    for gene in sorted(stretches, key=lambda gene: (stretches[gene][0] - stretches[gene][1], gene)):
+        first, last = stretches[gene]
+        on = set(present[gene])
+        for group in groups:
+            lo, hi = max(first, group[1][0]), min(last, group[1][1])
+            shared = hi - lo + 1
+            if (shared >= 0.9 * (last - first + 1) and shared >= 0.9 * (group[1][1] - group[1][0] + 1)
+                    and all((step in on) == (step in group[0]) for step in range(lo, hi + 1))):
+                group[1] = (lo, hi)
+                group[2].append(gene)
+                break
+        else:
+            groups.append([on, (first, last), [gene]])
+    blocks = []
+    for dealt_on, (first, last), genes in groups:
+        span = range(first, last + 1)
+        leans = False
+        for side in (1, 2):
+            arms: dict = {}
+            for step in span:
+                arms.setdefault(played[order[step]][side], [0, 0])[step in dealt_on] += 1
+            leans = leans or any(off + on >= DEALT_ARM and max(off, on) > DEALT_LEAN * (off + on)
+                                 for off, on in arms.values())
+        if leans:
+            continue
+        genes.sort()
+        blocks.append({
+            "name": genes[0] + (f" + {len(genes) - 1} more" if len(genes) > 1 else ""),
+            "genes": genes,
+            "on": [order[step] for step in span if step in dealt_on],
+            "off": [order[step] for step in span if step not in dealt_on],
+        })
+    return sorted(blocks, key=lambda block: block["name"])
+
+
+def dealt(source: pathlib.Path, played: list[tuple], since: int, days: list[int]) -> list[dict]:
+    """`dealt_blocks` over the rows' games (`played`, each row's `(tags,
+    lane, screen)`) from day `since` on, read off each game's first run's
+    summary (`forced`); a block carries how many genes it holds, not their
+    names."""
+    recent = [at for at, day in enumerate(days) if day >= since]
+    # A continuation plays its game's list: the game's own first run answers.
+    began = {at: next((tag for tag in played[at][0] if "-cont" not in tag), played[at][0][0])
+             for at in recent if played[at][0]}
+    forced = research_page.summaries(source, sorted(set(began.values())), lambda summary: summary.get("forced")) if began else {}
+    games = []
+    for at in recent:
+        tag = began.get(at, "")
+        stamp = _STAMP.search(tag)
+        genes = forced.get(tag)
+        games.append((stamp.group(0) if stamp else tag, tag.split("-")[1] if tag.count("-") else "",
+                      played[at][1], genes if isinstance(genes, list) else [], played[at][2]))
+    return [{"name": block["name"], "genes": len(block["genes"]),
+             "on": [recent[at] for at in block["on"]], "off": [recent[at] for at in block["off"]]}
+            for block in dealt_blocks(games)]
+
+
 #: The fields `progress` adds to a row after the cities and the faith, each
 #: with what it reads when no summary holds it.
 PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("victory", 0),
             ("capped100", -1), ("short100", -1),
             ("statue_offered", -1), ("statue_started", -1), ("statue_built", -1), ("dvp_short", -1),
+            ("faith50", -1), ("faith100", -1), ("science_ours100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
-            ("mahabodhi_offered", -1), ("mahabodhi_built", -1)]
-FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded", *(field for field, _ in PROGRESS)]
+            ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
+            ("spaceport", -1), ("launches", -1), ("space_lost", -1),
+            ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
+            ("cities100", -1), ("campuses100", -1), ("population100", -1),
+            ("army50", -1), ("army100", -1), ("settler_army", -1),
+            ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
+            ("screen", 0), ("arm", -1),
+            ("space_offered", -1), ("space_ours", -1), ("space_share", -1),
+            ("techs100", -1), ("rival_techs100", -1), ("techs150", -1), ("rival_techs150", -1),
+            ("boosted100", -1), ("inspired100", -1)]
+FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
+          *(field for field, _ in PROGRESS)]
 
 
 # --- The self-play seats ------------------------------------------------------
@@ -1121,6 +1569,58 @@ def self_play_snapshot(batches: pathlib.Path) -> dict:
     }
 
 
+def hour_batches(hours: list[dict], after: str | None) -> list[dict]:
+    """The self-play hours' seats past the snapshot, a batch a week.
+
+    ⭐ WHY (2026-12-09). The snapshot is rebuilt by hand on the machine that
+    plays the tournament, and was last on 2026-11-24: two weeks of about a
+    thousand games a day never reached Civ Analytics. Each benchmark hour on
+    the ledger (`tools/self_play_hour.py`, `benchmarks/self_play_hours.jsonl`)
+    carries its games' seats from 2026-12-09 (`charts`), four hours a day,
+    each the snapshot's tallies (`[seats, wins]` per second and third city
+    turn, religion and civ). An hour taken on or before `after`, the
+    snapshot's last day, is left out, so no game is counted twice; the hours
+    of one Monday-to-Sunday week are one batch, as the snapshot's batch was
+    a day or more."""
+    weeks: dict[str, dict] = {}
+    for hour in hours:
+        tallies, taken = hour.get("charts"), hour.get("taken")
+        if not isinstance(tallies, dict) or not isinstance(taken, str):
+            continue
+        seats = tallies.get("seats")
+        if isinstance(seats, bool) or not isinstance(seats, int) or seats <= 0:
+            continue
+        try:
+            day = datetime.date.fromisoformat(taken[:10])
+        except ValueError:
+            continue
+        if after and day.isoformat() <= after:
+            continue
+        monday = (day - datetime.timedelta(days=day.weekday())).isoformat()
+        week = weeks.setdefault(monday, {"batch": "hours-" + monday, "began": day.isoformat(), "ended": day.isoformat(), "seats": 0})
+        week["began"], week["ended"] = min(week["began"], day.isoformat()), max(week["ended"], day.isoformat())
+        week["seats"] += seats
+        for field in ("city2", "city3", "religion", "civs"):
+            for key, pair in (tallies.get(field) or {}).items() if isinstance(tallies.get(field), dict) else ():
+                if (not isinstance(pair, list) or len(pair) != 2
+                        or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in pair)):
+                    continue
+                tally = week.setdefault(field, {}).setdefault(str(key), [0, 0])
+                tally[0] += pair[0]
+                tally[1] += pair[1]
+    out = []
+    for monday in sorted(weeks):
+        week = weeks[monday]
+        for field in ("city2", "city3"):
+            if field in week:
+                week[field] = dict(sorted(week[field].items(), key=lambda item: (int(item[0]) if item[0].isdigit() else -1, item[0])))
+        for field in ("religion", "civs"):
+            if field in week:
+                week[field] = dict(sorted(week[field].items()))
+        out.append(week)
+    return out
+
+
 def written_self_play(data: dict) -> str:
     """The snapshot as its file holds it: a line per batch."""
     head = {key: value for key, value in data.items() if key != "batches"}
@@ -1201,7 +1701,11 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
         print(f"civs_page: no games' policy cards and techs ({error})", file=sys.stderr)
     try:
-        out["self_play"] = self_play(json.loads((source / SELF_PLAY).read_text(encoding="utf-8")))
+        snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
+        held = snapshot.get("batches") or []
+        after = max((b["ended"] for b in held if isinstance(b.get("ended"), str)), default=None)
+        snapshot = {**snapshot, "batches": held + hour_batches(self_play_hours.lines(source) or [], after)}
+        out["self_play"] = self_play(snapshot)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no self-play seats ({error})", file=sys.stderr)
     try:
@@ -1211,6 +1715,60 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     if not any(out.values()):
         return None
     return out
+
+
+def for_page(data: dict | None, page: str) -> dict | None:
+    """The record with each game row cut to the fields `page` names.
+
+    ⭐ WHY (2026-12-08). Civ Analytics and the Unreviewed Gen AI Charts both
+    embed the game rows, one per game since 2026-08-25 (5,511 on the test
+    lane), and each new field cost both pages a copy: the four space-race
+    fields of #6860 took the test lane's bundle to 26,312,572 bytes, over its
+    26,214,400 budget, and stopped its publish. A page looks a field up by its
+    name in quotes (`F("level")`, `["faith50", "faith100"].map(F)`), so a
+    field it never names is one it cannot read: Civ Analytics names 13 of 44,
+    the charts page 39. `fields` names what is kept, in order, so `F` still
+    finds every field the page reads.
+    """
+    games = (data or {}).get("games")
+    if not isinstance(games, dict) or not games.get("rows"):
+        return data
+    # The dealt blocks go only to a page that reads them (`GAMES.blocks`).
+    if "blocks" in games and ".blocks" not in page:
+        games = {key: value for key, value in games.items() if key != "blocks"}
+        data = {**data, "games": games}
+    keep = [i for i, field in enumerate(games["fields"]) if f'"{field}"' in page]
+    if len(keep) == len(games["fields"]):
+        return data
+    return {**data, "games": {**games, "fields": [games["fields"][i] for i in keep],
+                              "rows": [[row[i] for i in keep] for row in games["rows"]]}}
+
+
+#: What a page holds when it can read packed rows (`packed`).
+UNPACKS = "const unpackRows = "
+
+
+def packed(data: dict | None, page: str) -> dict | None:
+    """The record with its game rows written as one string, for a page that
+    unpacks them (`UNPACKS`): a game to each ";", a field to each ",", and
+    nothing for -1, the figure a game's summaries did not hold.
+
+    ⭐ WHY (2026-12-09). The test lane stood at 26,120,469 bytes of its
+    26,214,400 budget after #6866, with the rows growing by about a hundred
+    games a day. 57% of the charts page's 221,240 cells were -1, three bytes
+    each as JSON: packed, its rows took 345,479 bytes in place of 607,049.
+    The page turns the string back into the same rows before it reads one.
+    Left as they are when any cell is not a whole number.
+    """
+    games = (data or {}).get("games")
+    if (UNPACKS not in page or not isinstance(games, dict) or not games.get("fields")
+            or not isinstance(games.get("rows"), list) or not games["rows"]):
+        return data
+    rows = games["rows"]
+    if not all(isinstance(cell, int) and not isinstance(cell, bool) for row in rows for cell in row):
+        return data
+    text = ";".join(",".join("" if cell == -1 else str(cell) for cell in row) for row in rows)
+    return {**data, "games": {**games, "rows": text}}
 
 
 def fill(page: str, data: dict | None) -> str | None:
@@ -1278,7 +1836,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
-    data = record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text)
+    data = packed(for_page(record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text), text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)

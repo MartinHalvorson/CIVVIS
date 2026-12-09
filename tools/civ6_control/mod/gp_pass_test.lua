@@ -32,8 +32,17 @@ assert(got.individual==LEAKEY)
 canRecruit=false;reject('gp_pass_not_due');canRecruit=true
 -- The host will not let us pass (already passed).
 canReject=false;reject('gp_cannot_pass');canReject=true
--- A rival took her, or the row names someone not on offer.
-claimant=1;reject('gp_pass_not_offered');claimant=nil
+-- 080107Z t134: the turn our points meet her cost the host RESERVES her for
+-- us (Claimant set, CanRecruitPerson still true). That is the one turn a
+-- pass can go, and the old `Claimant == nil` test refused it.
+claimant=0
+local before=requests
+ok,why=CivvisApplyOrder(player,0,row,144)
+assert(ok and why=='GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY' and requests==before+1,tostring(why))
+assert(got.individual==LEAKEY)
+-- A rival holds her and we cannot recruit her: not ours to pass.
+claimant=1;canRecruit=false;reject('gp_pass_not_offered');claimant=nil;canRecruit=true
+-- The row names someone not on offer.
 row.verb='GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD';reject('gp_pass_not_offered')
 row.verb=nil;reject('gp_pass_no_individual')
 print('gp_pass_test: passed')
