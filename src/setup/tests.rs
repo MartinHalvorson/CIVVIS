@@ -281,6 +281,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::DuelPangaea,
             MapScript::MirrorPlanet,
             MapScript::MirrorTennisBall,
+            MapScript::MirrorContinents,
             MapScript::Tetrahedron,
             MapScript::MobiusStrip,
             MapScript::Battlefield,

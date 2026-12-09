@@ -572,3 +572,485 @@ standings' 122 runs, fitted when a turn changes them. `drawPlayerHud` lays
 the page out once more a turn than it must (`mapAreaSize` under
 `refitMapAreaToChrome`, 4% of the profile), and the sky's frame is measured
 with a forced layout (`observedFrameRect`, 2%). Only Edge was measured.
+
+## A turn's repaint on a 4 GB laptop (2026-12-06)
+
+Same laptop, `/test` at `099bc04` (lean), headless Edge at 1536x864 and a
+pixel ratio of 1.25, the page's files served from the laptop. The operator's
+own browser had the site open and running the whole time and the laptop was
+paging (commit 8.0 to 8.6 GB of 10.8, 30 to 300 MB free), so every time below
+is high for it and no two windows are alike. What is compared is counts: how
+often a thing happened to the same turns of the same world.
+
+**Where a turn goes.** A 15 s profile of play (some 7 turns, 14 frames a
+second): `render` is 24% of the page's thread, about 520 ms a turn, and
+`drawPlayerHud` is the largest piece of it (1,387 ms of the 15 s). The page
+is laid out 20 times and restyled 30 times for each repaint
+(`Performance.getMetrics`, 20 repaints). A trace of five repaints says who
+asked:
+
+| forced by | layouts | ms | style passes | ms |
+|---|---|---|---|---|
+| the type fitter (`responsiveFit`) | 15 | 918 | 15 | 195 |
+| the Player and Elo floors (`widestPlayerHudText`) | 8 | 118 | | |
+| the victory tracker (`fitVictoryTracker`) | 5 | 104 | | |
+| the sky's frame (`observedFrameRect`) | 11 | 98 | 18 | 260 |
+| the column bars (`syncPlayerHudColumnGrips`) | 5 | 92 | | |
+| the map area (`mapAreaSize`) | 4 | 13 | 5 | 81 |
+| all of them | 114 | 1,457 | 151 | 721 |
+
+Every one is a layout of the whole document (root node 2; 1,137 objects, 10
+to 75 of them dirty). The fitter's are the dear ones, 61 ms each for 63
+dirty objects.
+
+**The change.** The Player and Elo columns are held to their widest content,
+"measured when the table changes rather than on every repaint"
+(`syncRatedPlayerFloors`). The measurement was remembered under a key that
+listed the names and ratings in the table's order, and a re-sorted table was
+therefore a changed one. The key lists each column's texts in their own
+order.
+
+Published and changed pages, alternating in one browser, read from the first
+turn at or past 8 to the first at or past 32 of game 132624161:
+
+| | published | published | published | changed |
+|---|---|---|---|---|
+| repaints | 28 | 28 | 28 | 28 |
+| repaints that measured the floors again | 18 | 18 | 18 | 0 |
+| probes of the page (`widestPlayerHudText`) | 36 | 36 | 36 | 0 |
+
+Each of those was a probe span for every name and every rating appended to
+the body, a layout to read them, and their removal. Two more windows of the
+changed page, taken with the row keys of the next paragraph in it as well,
+measured the floors again on 0 repaints of 26 and 0 of 28. The frame rate
+of these windows follows the laptop and not the page (3.7, 3.6 and 5.9 a
+second published, 14.8 changed in a moment when turns came three times as
+fast); the claim here is the count.
+
+**Tried and not kept.** Giving each standings row its seat as a `data-key`,
+so that a row follows its seat instead of being rewritten as the seat that
+now ranks there, on the reasoning that rewritten names put whole name
+columns back through the fitter. The fitter's work did not follow it: 65 and
+132 fitted runs a repaint published (at 0.95 and 0.24 turns a second), 130
+and 94 keyed (at 0.24 and 0.49), which is the turn rate of each window and
+not the page. The slower the turns, the more of the fitter's passes are the
+ones that fit everything from nothing.
+
+**Not done.** That is the largest thing left: the fitter fits every run from
+nothing a second after each turn and at least every four seconds, two or
+three layouts of the whole document each time, and on a computer where a
+turn takes three seconds that is every turn. The sky's frame is still
+measured by forcing a style pass (`observedFrameRect` under `syncSkyNav`),
+and the victory tracker and the column bars each force a layout a turn.
+
+`a8ab.py` (one browser, alternating pages, windows by turn) with
+`a8-keys-install.js` and `a8-layoutscope.py`, beside the rest of the rig
+(`~/tools/civvis-web-perf` on the laptop), are the comparison and the
+counts.
+
+## The engine's biggest function (2026-12-07)
+
+The engine reaches the page as one WebAssembly module (15 MB, 3.3 MB under
+brotli). A browser runs each function first in its baseline compiler and
+compiles a function again with its optimising compiler once it is hot,
+whole, on a background thread. On the 4 GB laptop (Node's V8, the engine's
+default world, 2026-12-06) the optimising compiles of the first 142 s of
+play took 54 s of a core. One function took 13 s of them and held 213 MB
+of compiler memory: the advanced AI's turn (`take_turn_inner`, 331 KB of
+WebAssembly). The next were the AI's units (112 KB, 61 MB) and the
+observer (137 KB, 61 MB). Until a function is compiled the AI runs it in
+the baseline compiler's code.
+
+They were that big because LLVM inlines a private function with one caller
+whatever its size (a fixed bonus of 15,000 against an instruction cost of
+5), and under LTO nearly every function of the crate is private: every
+phase of the AI's turn became part of one function. The bonus is a
+constant; every other term of the inline cost is an option.
+`beta/publish.sh` now multiplies each of those terms by
+`CIVVIS_WASM_INLINE_SCALE` (12) for the engine's wasm build only, so the
+ordinary decisions are unchanged and the bonus covers a twelfth of the
+code. The native binary is built as before.
+
+Measured on one GitHub runner, the arms built from one revision and run in
+turn (four interleaved rounds, play to turn 120 of the bench world in
+Node, pull request #6790):
+
+| inline cost scale | 1 (LLVM's own) | 6 | 12 |
+|---|---|---|---|
+| module, brotli -q 11 | 3,286,594 B | 3,268,398 B | 3,208,543 B |
+| largest function | 330.8 KB | 100.1 KB | 97.8 KB |
+| functions over 64 KB | 11 | 1 | 1 |
+| largest optimising compile | 148 MB | 28 MB | 28 MB |
+| all optimising compiles | 5,632 ms | 3,272 ms | 2,911 ms |
+| peak memory of the process | 448 MB | 370 MB | 347 MB |
+| first 12 turns | 1,088-1,214 ms | 857-898 ms | 842-862 ms |
+| to turn 120, median of 4 | 15,168 ms | 15,479 ms (+2.0%) | 15,186 ms (+0.1%) |
+| world hash at turn 120 | 8b69b8922baf83af | the same | the same |
+
+With every function optimised before play (eager tier-up) the three were
+within 2.4% of each other: the engine is not slower for being in pieces.
+What changes is what a slow computer does in the first minutes: less than
+half the optimising work, no compile that holds 150 MB, a quarter off the
+first turns, a hundred MB less at the peak, and 78 KB less to download.
+
+`tools/wasm_function_sizes.py` lists a module's largest function bodies
+(named from the map `publish.sh --symbols-out` keeps), and `publish.sh`
+prints the five largest of each build and warns when one is over 160 KB
+(`CIVVIS_WASM_FUNCTION_MAX_KB`).
+
+## The page waited for the graphics process to answer (2026-12-08)
+
+Same 4 GB Windows on ARM laptop, Edge, www.civvis.ai through the caching
+relay (`/test/`), boot traced with the `gpu` category. The graphics
+process does all its work on one thread: this page's WebGL, and the
+painting of the page and its canvases (`RasterDecoderImpl::DoEndRasterCHROMIUM`,
+150 ms to 1.2 s a task while the world first comes up). A WebGL call that
+returns an answer (getError, a link or compile status, readPixels into an
+array, a uniform's location before the link is known) sends a command and
+waits for that thread to reach it, behind everything queued before it
+(`CommandBufferProxyImpl::WaitForGetOffset` in the trace).
+
+The whole-globe painter asked five kinds of question while the world came
+up: getError once per new bake (to catch a refused texture), readPixels on
+its first frame (to catch a driver that draws nothing), the compile status
+of each of its four shaders and the link status of each of its two
+programs one after another, and the same for the narrow surface's program
+at context creation. In one boot trace of the page as published, the
+page's own questions held its thread 2,537 ms: getError 1,020 ms after the
+first bake and 699 ms after a later one, readPixels 271 ms, link statuses
+449 ms, compile statuses 98 ms.
+
+**The change** (`app.js`, "planetGpuWhenDone"):
+
+- The first frame is read back into a pixel buffer and read from it once a
+  fence has signalled. Asking a fence does not wait, and neither does the
+  read after it.
+- The whole-globe painter asks no getError. A refused texture shows as a
+  black disc, like a driver that draws nothing, so the read-back is done
+  again on the first frame with a bake or mark sheet larger than any
+  before. Out of memory, Chromium loses the context, which the page
+  already handles. A getError asked from a timer once a fence after the
+  bake had signalled still held the page 1,216 ms: it waits for whatever
+  the graphics thread is doing, not only for this page's work.
+- Both programs are compiled and linked before either is asked about, and
+  a shader's own status only to say why a link failed. The surface's
+  program is asked about on the surface's first frame, and its getError
+  waits for a fence on WebGL 2. `KHR_parallel_shader_compile` is enabled.
+- The GPU canvas is made at the map's size, so its context's first drawing
+  buffer is the one it draws into.
+
+| one boot each, same relay | published | changed |
+|---|---|---|
+| getError asked by the page | 2, 1,719 ms | 0 |
+| readPixels | 1, 271 ms | 0 |
+| shader compile statuses | 6, 98 ms | 0 |
+| program link statuses | 3, 449 ms | 2, 192 ms |
+| drawing buffers made (two framebuffer checks each) | 5 | 3 |
+
+Counted from the traces (`trace_stream.py ... grep "=Renderer" CrRendererMain`).
+The laptop was paging throughout, so the boot times of those runs follow it;
+the claim is the count.
+
+**What is left.** Every drawing buffer the browser makes for the GPU canvas
+asks getError itself (`DrawingBuffer`), so each resize of that canvas waits
+for the graphics thread: 331 to 947 ms on the resize that follows the HUD's
+first change of the map area, in a turn's render after the first. In 30 s of
+play (turns 5 to 46) there was none. Making the map area settle before the
+globe is first drawn would take those away.
+
+## A turn's globe was painted, wiped and painted again (2026-12-08)
+
+Same 4 GB laptop and relay. A script added before the page's own wrapped
+`draw()` and `render()`, and logged every globe paint with the render it
+belonged to. `render` painted the map first and the panels after it, and
+the standings fit the map area to the rows they hold. When that refit
+moved the map area, it wiped the canvas, and `refreshMapArea` painted the
+globe and the chart again. That happens on every first visit, and on every
+turn on which a civilization is met or falls. A camera reframed for the
+standings' new edge painted once more on its own.
+
+The deck and the standings are now laid before the map is painted, while
+`render` still owes the paint. Neither a refit nor a reframe paints on
+that way through: the canvas is sized and the camera placed first, then
+the globe is painted once. It is still one task, so the map, chart,
+panels and controls still show the same state in the same frame.
+
+| one boot each, globe paints in a render | published | changed |
+|---|---|---|
+| first render | 4 (894, 93, 17, 13 ms) | 1 (1,025 ms) |
+| second render | 3 (149, 138, 11 ms) | 1 (87 ms) |
+| third render | 1 (112 ms) | 1 (254 ms) |
+
+The claim is the count. The laptop was paging, so one paint's length
+follows the laptop more than the code.
+
+## A turn laid the page out eleven times (2026-12-08)
+
+Same 4 GB laptop and relay, 20 s of `/test/` play traced with
+`devtools.timeline` and its stacks. A box read after the page has changed
+makes the browser lay the page out before it can answer. Nothing on the
+page is a relayout boundary, so every layout started at the document
+(one root at depth 1, about 1,300 objects). For each state the page drew,
+scripts forced about eleven of them: the text fitter two or three times,
+then the standings' column bars, the victory tracker's rail, the sky's
+frame, the camera's focus, the deck, the build marker and the minimap's
+geometry once each.
+
+Two of those reads had nothing new to learn, and they no longer ask:
+
+- **The sky's frame** read the canvas's box on every call, to place the
+  live research box. That box is hidden in the spectator's viewer, and
+  `liveControlsBox()` now reads the canvas only once the box shows.
+- **The victory tracker** asked its rail for its size, and a path for its
+  width, after every turn had patched the standings. The rail is the
+  panel's `1fr` row and moves only on a resize. Its box is kept from a
+  ResizeObserver, which watches the border box so a scrollbar taken away
+  by hidden rows asks for no fit, and the type guard's key uses the rail's
+  width and its columns. Rows the fit hides are now hidden before the
+  page is next laid out, not after.
+
+| 20 s traced, turns 5-33 | published | changed |
+|---|---|---|
+| states drawn | 17 | 18 |
+| layouts forced by script | 187 (11 a state) | 172 (9.6 a state) |
+| forced by the sky's frame | 17 | 0 |
+| forced by the tracker's rail | 17 | 0 |
+
+The time is not the claim. A layout skipped here is mostly paid by the
+next reader, which lays out the same changed text. Swapping the two
+versions of these functions in one page, in alternating blocks of renders
+(the first render of each block not counted), gave a median render of
+1,331 against 999 ms in one run (15 renders each) and 1,314 against
+1,310 ms in a longer one (26 and 25). That difference is within the
+laptop's paging noise.
+
+Tried and not kept: `contain: strict` on the standings, the tracker and
+the desktop deck made each a relayout boundary, and moved the median render
+from 248 to 233 ms, with the mean unchanged (375 and 379 ms). One HUD
+figure changed and read back costs 1.4 ms of layout in the standings,
+0.9 ms in the tracker and 2 to 15 ms in the deck, so the eleven layouts
+are mostly the text each state changes, laid out more than once.
+
+What is left: the text fitter lays out every run whose words changed at
+its ceiling, measures it, and then lays it out again at its fitted size
+(`responsiveFit` and `responsiveFitBox` were 6% of the page's thread in
+a 45 s profile). Measuring the run without a layout, with a canvas's
+`measureText` in the element's own font, would remove those, but it has
+to reproduce the corrections the fitter's comments record (glyph advances
+that round up, tracking that loosens as the type gets smaller, the
+ellipsis's fraction of a pixel). The standings' patch is the other large
+one: the column bars' read after it pays for the patch's layout, about
+100 ms a state while the laptop pages.
+
+## A pixel of standings held up the first world (2026-12-08)
+
+On the 4 GB laptop the boot's longest task was the second paint of the first
+world, and most of it was spent in one assignment: `syncPlanetGpuCanvas`
+setting the GPU globe's canvas to a new height (7.5 s of a 33 s boot profile
+taken while the laptop paged, 1.6 s of another). A WebGL canvas that changes
+size makes the page wait until the graphics process has caught up, and at that
+moment it is still drawing the first world: the six cube faces and their
+upload.
+
+The size changed by one pixel. A script added before the page's own logged
+every map-area change and canvas resize of a first visit:
+
+| boot | standings' bottom edge, 1st paint to 2nd | GPU canvas | the resize took |
+|---|---|---|---|
+| live `/test/` | 229 → 230 px | 1259×598 → 1259×596 | 737 ms |
+| through the relay | 228 → 229 px | 1260×544 → 1260×543 | 46 ms |
+| through the relay, this change | 228 px, held | 1260×544, kept | no resize |
+
+Two boot profiles show the same call from the same refit (`drawPlayerHud` →
+`refitMapAreaToChrome` → `syncMapViewport`), at 1.6 s and 5.1 s.
+
+The turn plate refits a pixel taller on the second paint, and the fitted map
+area follows the standings down at once (#6124 holds it only against their
+moving back up). Now the standings may grow over the map's top edge by up to
+`MAP_AREA_TOP_OVERLAP` (4) px before the map area is refitted
+(`app_setup.js`, "A fitted map does not follow every pixel the standings
+move"). The standings stand over the map (z-index 7 against 1), and the camera
+frames the world against the standings' own box, so the hidden strip is the
+dark margin above the world. A growth past 4 px, a new world, a resize or a
+hand-set area fits afresh as before. `beta/frame_budget_test.py`
+(`FittedMapTop`) runs the rule in node.
+
+## The minimap projected each corner three times (2026-12-08)
+
+In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the
+planet minimap's cell projection (`planetMiniCellScreenPoints`) was 3.6% of
+the page's thread, the minimap 6.1% in all, and garbage collection 6.7%. The
+minimap is redrawn on every turn and while the camera moves. Its projection
+cannot be kept between redraws, because it re-centres on the camera (above).
+Every corner of the planet is shared by three cells, and each cell projected
+its own corners, so a redraw projected each corner three times. Each time it
+made two small arrays, and it made a list of points for each cell.
+
+A redraw now projects each corner once, into typed arrays
+(`planetMiniCornerScreen` in `app_setup.js`, "The minimap projects each corner
+of the planet once a redraw"), and traces each cell's path from them. The
+arithmetic is that of `azimuthalMiniScreenPoint` and
+`orthographicMiniScreenPoint`, step for step, so the canvas gets the same
+commands with the same numbers.
+
+- In node, on Goldberg planets of 2,562 and 10,242 cells, for 40 chart and
+  globe projections each: the same 3.75 million canvas commands, none
+  different. A chart redraw of 10,242 cells takes 12-14 ms instead of 23-30,
+  and makes 7 MB of garbage instead of 17.
+- In the live page (3,242 cells, the chart beside a globe), both versions
+  were defined from source and called alternately, 30 redraws each:
+
+| one minimap redraw | median | middle half | mean |
+|---|---|---|---|
+| before | 25.7 ms | 17.1-41.7 ms | 36.1 ms |
+| after | 13.7 ms | 10.5-23.6 ms | 20.1 ms |
+
+- The minimap drawn by both, one after the other, compared byte for byte:
+  identical in 61 of 62 comparisons, at seven moments of play in three
+  pages, 30 of them with the page's clock held still across both draws.
+  One comparison differed in 63 of 202,500 bytes. Its cause is not known:
+  the canvas commands are the same (above), and no detonation, the only
+  drawing there that reads the clock, was animating in the later checks.
+
+`beta/frame_budget_test.py` (`MinimapCorners`) runs the new functions in
+node against the per-corner projections on two planets. It fails if any
+coordinate differs, including by a change in the order of rounding.
+
+## The turning world made garbage (2026-12-08)
+
+The globe sometimes stopped turning for a moment between turns (operator,
+2026-12-08: "there are sometimes pauses in the earths rotation"). On the
+4 GB laptop, in 30 s of live `/test/` play traced with V8's collector
+events (turns 20-33), the page's thread ran 13 minor and 3 major garbage
+collections. Each minor one cleared about 25 MB. Most took 15-50 ms, but
+one took 637 ms, one 96 ms and a major one 203 ms, and the globe stood
+still for each. A collection comes when the page has made enough garbage,
+every 2-3 s at the rate it made it, so less garbage means fewer of them.
+
+A sampling allocation profile of the same play (`HeapProfiler`, garbage
+included) counted 502 MB made in 30 s. The minimap made 39% of it, and
+#6847 halved that. Of what was left, three quarters was made by the
+frames of the turning world, not by its turns: the sky alone a fifth.
+
+- **The sky's turn.** On every frame the world turns, `advanceSkyWorldSpin`
+  placed every body the viewer can see, a copy of each (`skyPlacement`),
+  to find the few whose own ground is on the canvas and turn them with the
+  Earth. Most of the seventy are stars, and a star or the Sun has no ground
+  (`skyGroundFade` is 0 without a frequency). Those are now passed over
+  before they are placed.
+- **The sky's arrangement.** `skyPositions` built a key string from the
+  seed and the expedition's target on every call, once for every body
+  placed. It now compares the two.
+- **The minimap's colours.** Every redraw coloured every cell again, and
+  the minimap follows a turning world between turns. A cell's colour is
+  its tile's and the seat's, so the colours are kept until the state, the
+  tiles, the tiles in sight or the seat change.
+- **A lean page's unit flags.** Each flag is stamped from a sheet under a
+  key joined from twelve parts (`drawPlanetUnitFlag`, app_setup.js), and
+  the key was joined for every flag on every frame. It is now kept beside
+  the unit and joined again only when one of its parts changes.
+
+What it measured, on the same laptop:
+
+- Both versions of `skyPositions` and `advanceSkyWorldSpin` were defined
+  from source in the live page and alternated call by call for 45 s, with
+  allocations sampled. The sky's turn made 2.7 MB where the published code
+  made 11.6, and the arrangement's lookups 0.8 MB where they made 3.1. A
+  turning frame now places the 16 of the 74 bodies a spectator can see
+  that have ground.
+- Colouring the minimap's 3,242 cells took 6.9 ms (median of 9 redraws).
+  A lean page's minimap follows a turning world once a second and a full
+  page's ten times a second; those redraws no longer colour it.
+- The globe drew 40 flags a paint (turns 8-35). In the allocation profile
+  above, joining their keys made 4.3 MB of the 502. A paint now joins none
+  for a flag it has keyed.
+
+`beta/frame_budget_test.py` (`TurningWorldGarbage`) runs `skyPositions`,
+`advanceSkyWorldSpin` and the minimap's colouring in node: the same worlds
+turn by the same angles with 4 of 6 bodies placed, the arrangement is built
+once a seed and target, and the colours are those of a fresh pass after
+each change. `beta/lean_page_test.py` counts the joins a turning flag makes.
+
+Tried and not kept: keying each walked route's tiles once instead of on
+every frame (`drawPlanetUnitMovementTails`). In the same kind of A/B its
+allocation did not move (19.0 MB against 18.5): what the tails make is the
+geometry of the cells they cross, projected for them on every frame.
+
+## The clock kept the panels from resting (2026-12-08)
+
+The globe still stopped for a moment between turns (operator, 2026-12-08:
+"there are sometimes pauses in the earths rotation"). Each of the text
+fitter's passes on the live `/test/` page was logged on the 4 GB laptop
+with what caused it. In 70 s there were 62 passes, taking 6.1 s. More
+than half of that time went to full passes, which refit a panel from
+nothing, and those came every four seconds.
+
+The fitter refits a panel from nothing once its content has been still
+for a second, and at least every four seconds while it has not (above,
+"A turn's repaint on a 4 GB laptop"). The masthead's live clock changes
+its words every second, so the masthead was never still. Every second
+the fitter answered the tick with a pass of its own, and every fourth
+second that pass was a full one. It ran on the tick, in a task of its
+own between turns. A full pass lays the page out two or three times,
+with every run at its ceiling, and on this laptop one took 60 ms to
+over a second. That was a pause in the globe's turn every four seconds.
+The clock's passes also kept the settle timer, which is shared by all
+the panels, from ever firing.
+
+**The change.**
+
+- **The clock** (`liveClockTickKeepsShape` in `app_clock.js`). The
+  fitter's observer now passes over a tick that keeps the reading's
+  shape: a digit wherever there was a digit, like `1:05` after `1:04`.
+  The figures are tabular, so such a reading stands exactly as wide.
+  A reading that gains a place, like `10:00` after `9:59`, is still a
+  change the observer follows. The hundredths were already kept out of
+  the fitter's sight the same way, as an attribute (above).
+- **The settle wait** (`RESPONSIVE_TYPE_SETTLE_MS`). Without the clock,
+  the one-second settle pass fired a second after every turn on this
+  laptop, where turns come three to eight seconds apart. That swapped one
+  pause for another. The wait is now the full four seconds of the period.
+  - When turns come sooner than that, every full pass falls in a turn's
+    own task, beside the turn's complete frame, never in a frame between
+    two turns.
+  - A page that has been still for four seconds still shows the full
+    pass's answer.
+- **The host readout** (`setMachineLoadRow`, `updateMachineMetricsDisplay`).
+  It samples every five seconds and wrote its words again each time,
+  even on the published build, where no host answers and the words never
+  change. A write of the same words is still a change the observer
+  answers. It now writes only words it does not already show.
+
+**Results.** One live page on the laptop, with the published and the
+changed scheduling switched every 40 s. Three windows of each, turns 35
+to 75, about 45 s a window:
+
+| per window | published | changed |
+|---|---|---|
+| time in the fitter | 9.3, 4.7, 8.4 s | 1.2, 3.9, 1.5 s |
+| passes started by a tick of the clock | 21, 25, 24 | 0, 0, 0 |
+| of them full, and the longest | 4, 5, 5; 2.2, 1.1, 1.5 s | none |
+| passes started by the host readout | 5, 5, 3 | 0, 0, 0 |
+| settle passes, each in a frame of its own | 0, 0, 0 | 0, 2, 1 |
+| pauses between turns with a fitter pass in them | 12 or more each | 0, 1, 1 |
+
+A pause between turns is a frame gap over 100 ms with no turn drawn in
+it, and the log kept 12 of them a window. An earlier run of the first two
+changes without the third gave 2.1, 1.9 and 2.7 s in the fitter, against
+5.1, 4.9 and 4.5 s published.
+
+The laptop was paging, so the times vary from window to window, and
+turns came at different rates. The counts of passes do not depend on
+either. What is left between turns is the settle pass, when turns come
+more than four seconds apart. The two changed windows that had one ran a
+turn every 7 and 8 s, and the longest settle pass took 1.9 s.
+
+Tried and not kept: passing over the clock alone, with the one-second
+settle. In three 44 s windows its fitter took 2.8 to 4.0 s, against 5.0 to
+6.1 s published. But four to eight settle passes in each window came in
+frames of their own between turns, the longest of them 507 ms, 1,000 ms
+and 1,485 ms.
+
+`fit_ab.js` and `fit_ab3.js` in the rig (`~/tools/civvis-web-perf` on the
+laptop) are the A/B: one page, the published and changed scheduling
+switched every 40 s.

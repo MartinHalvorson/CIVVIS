@@ -178,7 +178,7 @@ fn recorded() -> Recorded {
         2,
         size.width,
         size.height,
-        5_765,
+        crate::rng::fixture_seed("WORLDBOUNDARY", 5_766),
         250,
         size.default_city_states,
     );
@@ -251,15 +251,43 @@ fn drop_agent_notes(save: &mut Value) {
     }
 }
 
+/// Where two saves differ, down to the field of the record: `players[1].gold`.
 fn differing_keys(a: &Value, b: &Value) -> Vec<String> {
-    let (a, b) = (a.as_object().unwrap(), b.as_object().unwrap());
-    a.keys()
-        .chain(b.keys())
-        .filter(|key| a.get(*key) != b.get(*key))
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+    let mut out = BTreeSet::new();
+    differing_paths(a, b, String::new(), 3, &mut out);
+    out.into_iter().collect()
+}
+
+fn differing_paths(a: &Value, b: &Value, path: String, depth: usize, out: &mut BTreeSet<String>) {
+    if a == b {
+        return;
+    }
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) if depth > 0 => {
+            for key in a.keys().chain(b.keys()) {
+                let (left, right) = (a.get(key), b.get(key));
+                let at = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                match (left, right) {
+                    (Some(left), Some(right)) => differing_paths(left, right, at, depth - 1, out),
+                    _ => {
+                        out.insert(at);
+                    }
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if depth > 0 && a.len() == b.len() => {
+            for (index, (left, right)) in a.iter().zip(b).enumerate() {
+                differing_paths(left, right, format!("{path}[{index}]"), depth - 1, out);
+            }
+        }
+        _ => {
+            out.insert(path);
+        }
+    }
 }
 
 #[test]

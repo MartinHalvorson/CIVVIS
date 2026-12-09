@@ -603,6 +603,11 @@ pub struct Params {
     pub difficulty: String,
     pub speed: String,
     pub teams: Vec<Option<usize>>,
+    /// Each major seat's own place on the scale of cheating, in seat order:
+    /// `Some(5)` is a Lv 9 AI's bonuses, `None` the game's own rung. Empty
+    /// (the stock table) deals nobody one. See
+    /// `GameOptions::seat_cheat_levels`.
+    pub cheat_levels: Vec<Option<usize>>,
     /// Roster used for every major seat the setup did not name explicitly.
     pub leader_pool: LeaderPool,
     /// Civilizations for the leading major seats, in seat order — seat 0 is
@@ -2324,6 +2329,12 @@ impl Session {
             difficulty: params.difficulty.clone(),
             speed: params.speed.clone(),
             human_seats,
+            seat_cheat_levels: params
+                .cheat_levels
+                .iter()
+                .enumerate()
+                .filter_map(|(seat, level)| level.map(|level| (seat, level)))
+                .collect(),
             teams: params.teams.clone(),
             civs: params.civs.clone(),
             leader_pool: params.leader_pool,
@@ -2442,6 +2453,12 @@ impl Session {
         params.game_speed = game.game_speed;
         params.max_turns = game.max_turns;
         params.difficulty = game.difficulty.clone();
+        params.cheat_levels = (0..params.num_players)
+            .map(|seat| game.seat_cheat_levels.get(&seat).copied())
+            .collect();
+        if params.cheat_levels.iter().all(Option::is_none) {
+            params.cheat_levels.clear();
+        }
         params.speed = game.speed.clone();
         params.leader_pool = game.leader_pool;
         params.victory_conditions = game.victory_conditions;
@@ -4269,9 +4286,10 @@ fn major_teams(game: &Game) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// The stock opening world: four majors playing themselves out on the Tiny
-/// Tennis Ball globe, with a hot equator and cold poles, one
-/// seat at a time.
+/// The stock opening world: six majors playing themselves out on a Small
+/// Continents planet, with a hot equator and cold poles, one seat at a time
+/// (operator, 2026-12-06: "change civvis.ai default to 6p continents planet
+/// map"). It was four on the Tiny Tennis Ball globe.
 ///
 /// This is the one description of "the game nobody has decided anything
 /// about yet". The browser build opens every civvis.ai visit on it (see
@@ -4281,11 +4299,12 @@ fn major_teams(game: &Game) -> Vec<Option<usize>> {
 /// held to it by test. Tweak this function to change what a first visit
 /// loads into.
 fn stock_opening_params(seed: u64) -> Params {
-    let size = MapSize::for_players(4);
+    let num_players = 6;
+    let size = MapSize::for_players(num_players);
     let map_topology = MapTopology::Planet;
     let (width, height) = size.dimensions(map_topology);
     Params {
-        num_players: 4,
+        num_players,
         width,
         height,
         seed,
@@ -4299,7 +4318,7 @@ fn stock_opening_params(seed: u64) -> Params {
         // `--turn-structure simultaneous`; it is simply not selectable
         // from here.
         turn_structure: TurnStructure::Sequential,
-        map_script: MapScript::TeninsBall,
+        map_script: MapScript::Continents,
         map_topology,
         // A first visit opens on latitude-banded heat: hot at the equator,
         // cold at the poles. Explicit setup choices still take precedence.
@@ -4327,6 +4346,7 @@ fn stock_opening_params(seed: u64) -> Params {
         difficulty: "prince".to_string(),
         speed: GameSpeed::Online.id().to_string(),
         teams: Vec::new(),
+        cheat_levels: Vec::new(),
         leader_pool: LeaderPool::Civ6,
         civs: Vec::new(),
         supervised: false,
@@ -4381,6 +4401,33 @@ pub(crate) fn simulation_settings(params: &Params) -> Value {
     })
 }
 
+/// A table's cheat levels as [`Params::cheat_levels`] carries them, from the
+/// one spelling every surface reads (`GameOptions::seat_cheat_levels_from_text`:
+/// `5`, or `0,5,-,6`). Seat 0 is the person's unless the table is spectated,
+/// which is the seat a single level skips. Text that does not parse deals
+/// nobody a level: a lobby request must not be able to take the server down,
+/// and the command line has already refused it by then (`game_options`).
+pub fn cheat_levels_param(text: &str, players: usize, spectate: bool) -> Vec<Option<usize>> {
+    let human_seats = if spectate {
+        BTreeSet::new()
+    } else {
+        BTreeSet::from([0usize])
+    };
+    let levels = GameOptions::seat_cheat_levels_from_text(
+        text,
+        players,
+        &human_seats,
+        Rules::shared().top_cheat_level(),
+    )
+    .unwrap_or_default();
+    if levels.is_empty() {
+        return Vec::new();
+    }
+    (0..players)
+        .map(|seat| levels.get(&seat).copied())
+        .collect()
+}
+
 /// The Civ AI Agents a person can hand their seat to or play against: the
 /// registry in `crate::strategies`, each with its handle, tilt and measured
 /// Elo. A row `strategy_elo` has not rated enough is marked provisional.
@@ -4403,6 +4450,7 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     if let Some(v) = request["num_players"].as_u64() {
         p.num_players = v as usize;
         p.teams.clear();
+        p.cheat_levels.clear();
         let size = MapSize::for_players(p.num_players);
         p.width = size.width;
         p.height = size.height;
@@ -4661,6 +4709,35 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     }
     if let Some(v) = request["spectate"].as_bool() {
         p.spectate = v;
+    }
+    // `cheat_levels`: any seat's own place on the scale of cheating, in the
+    // spelling the command line reads (`"5"`, `"0,5,-,6"`), a bare number, or
+    // a list with `null` for a seat left on the game's rung. Present and
+    // unreadable deals nobody a level; absent keeps the table's own.
+    let cheat_levels = &request["cheat_levels"];
+    if !cheat_levels.is_null() {
+        let text = match cheat_levels {
+            Value::String(text) => text.clone(),
+            Value::Number(level) => level.to_string(),
+            Value::Array(levels) => {
+                let entries: Vec<String> = levels
+                    .iter()
+                    .map(|level| match level {
+                        Value::Number(level) => level.to_string(),
+                        Value::String(level) => level.clone(),
+                        _ => "-".to_string(),
+                    })
+                    .collect();
+                // A one-seat list is one seat's entry, never "every AI seat".
+                if entries.len() == 1 && p.num_players != 1 {
+                    "?".to_string()
+                } else {
+                    entries.join(",")
+                }
+            }
+            _ => String::new(),
+        };
+        p.cheat_levels = cheat_levels_param(&text, p.num_players, p.spectate);
     }
     if let Some(teams) = request["teams"].as_array() {
         let parsed = teams

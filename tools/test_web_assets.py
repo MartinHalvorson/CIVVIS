@@ -1845,9 +1845,10 @@ class AHundredSeatMastheadStaysOnItsShare(unittest.TestCase):
     def test_the_window(self):
         source = (ASSETS / "app.js").read_text(encoding="utf-8")
         consts = source[source.index("const PLAYER_HUD_ROW_GAP = 2;"):
-                        source.index("function playerHudRowPitch()")]
-        heights = source[source.index("function playerHudSeatHeight"):
-                         source.index("const HUD_WIDGETS = {")]
+                        source.index("// The masthead's height helpers")]
+        # The height helpers moved to app_standings.js, which ends with them.
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        heights = standings[standings.index("function playerHudSeatHeight"):]
         window = source[source.index("function planPlayerHudWindow"):
                         source.index("function refillPlayerHudWindow")]
         chrome = source[source.index("const PLAYER_HUD_CHROME_HEIGHT ="):
@@ -1923,6 +1924,7 @@ class SimulationWorldRotation(unittest.TestCase):
         scenarios = r'''
 const WORLD_SPIN_STORAGE_KEY = "spin", saved = new Map([["spin", "1"]]);
 const localStorage = {getItem:k => saved.has(k) ? saved.get(k) : null, setItem:(k,v) => saved.set(k, v)};
+const window = {};
 let state = {}, SPEC = false, WORLD_SPIN = true;
 let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = null;
 let cameraFollowManual = false, wraps = true, worldSpinPeriodMs = 36000;
@@ -1977,6 +1979,41 @@ expect(!WORLD_SPIN && saved.get("spin") === "0", "the next world overrode the bu
 '''
         done = subprocess.run([NODE, "-e", block + scenarios], capture_output=True, text=True, timeout=15)
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_world_drawn_ahead_of_its_engine_holds_still_until_the_engine_has_loaded(self):
+        """Operator, 2026-12-06: "lets not spin the world while the simulation
+        is loaded. keep still, then spin".
+
+        On civvis.ai a first visit's world is on screen while its engine
+        downloads (beta/shim.js), and it turned all the while. The page that
+        drew it says the engine is loading, and the world holds still until
+        that flag comes down. `beta/shim_test.py` holds the other half: the
+        shim raising the flag and lowering it when the engine answers."""
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        start = source.index("function spinAvailable()")
+        block = source[start:source.index("function updateSpinButton()", start)]
+        scenarios = r'''
+const window = {}, REDUCED_MOTION_QUERY = {matches:false};
+let state = {}, SPEC = true, WORLD_SPIN = true;
+let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = null;
+let cameraFollowManual = false;
+function mapWrapsX() { return true; }
+function tetraNetIsOpen() { return false; }
+function expect(condition, message) { if (!condition) throw Error(message); }
+// A page that draws no world ahead of its engine never raises the flag.
+expect(spinRunning(), "a simulation's world does not turn");
+window.CIVVIS_ENGINE_LOADING = true;
+expect(!spinRunning(), "the world turns while its engine is loading");
+// Waiting is not a choice: the control stays live and the choice stays made.
+expect(spinAvailable() && WORLD_SPIN, "waiting on the engine took the control or the choice away");
+window.CIVVIS_ENGINE_LOADING = false;
+expect(spinRunning(), "the world did not turn once its engine had loaded");
+'''
+        done = subprocess.run([NODE, "-e", block + scenarios], capture_output=True, text=True, timeout=15)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shim = (REPO / "beta" / "shim.js").read_text(encoding="utf-8")
+        self.assertIn("window.CIVVIS_ENGINE_LOADING = true", shim)
+        self.assertIn("window.CIVVIS_ENGINE_LOADING = false", shim)
 
     def test_the_speed_bar_runs_from_a_halt_to_one_turn_a_second(self):
         source = (ASSETS / "app.js").read_text(encoding="utf-8")
@@ -2677,6 +2714,85 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
                       "font-variant-numeric: tabular-nums;"):
             self.assertIn(piece, row)
 
+    def test_a_tick_of_the_same_width_is_not_a_change_for_the_fitter(self):
+        # A tick that keeps the reading's shape stands as wide (the figures are
+        # tabular, above), so the fitter's observer passes it over, before it
+        # looks for the panel the change was in.
+        clock = self.clock
+        block = clock[clock.index("function liveClockTickKeepsShape("):clock.index("let liveClockValue = null;")]
+        script = block + r"""
+const text = data => ({textContent: data});
+const clock = {matches: selector => selector === "[data-live-time]", textContent: ""};
+const label = {matches: () => false, textContent: ""};
+const tick = (target, was, now) => {
+  target.textContent = now;
+  return liveClockTickKeepsShape({type: "childList", target, removedNodes: was === null ? [] : [text(was)]});
+};
+const seen = [
+  tick(clock, "1:04", "1:05"), tick(clock, "59", "12"), tick(clock, "1:09:59", "1:10:00"),
+  tick(clock, "9", "10"), tick(clock, "59", "1:00"), tick(clock, "9:59", "10:00"),
+  tick(clock, null, "0"), tick(label, "1:04", "1:05"),
+  liveClockTickKeepsShape({type: "characterData", target: text("1:05"), removedNodes: []}),
+];
+console.log(JSON.stringify(seen));
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertEqual(json.loads(done.stdout),
+                         [True, True, True, False, False, False, False, False, False])
+        observer = self.cut("const responsiveTypeMutationObserver = new MutationObserver(records => {",
+                            "flushResponsiveType(changedRoots);")
+        self.assertIn("for (const record of records) {\n    if (liveClockTickKeepsShape(record)) continue;",
+                      observer)
+        # The clock still asks for a refit whenever its plate is rebuilt: that
+        # is a change of the plate's children, not of the clock's own words.
+        self.assertIn("record.target.matches?.(\"[data-live-time]\")", block)
+
+    def test_the_host_readout_writes_no_words_it_already_shows(self):
+        # Sampled every five seconds whether or not a host answers; a write of
+        # the same words is still a change the fitter's observer answers.
+        block = self.cut("function machineMetricText(", "function setDisplayResourceCap(")
+        script = r"""
+const DISPLAY_CPU_GUIDANCE_CONTROLS = [], DISPLAY_MEMORY_GUIDANCE_CONTROLS = [];
+let displayResourceCaps = {cpu: 80, memory: 80};
+let machineMetrics = {cpu: null, memory: null, status: "sampling", samples: 0, everAvailable: false};
+const writes = [];
+const element = id => {
+  let words = "";
+  return {id, hidden: false, style: {}, classList: {toggle() {}, add() {}, remove() {}},
+    setAttribute() {}, removeAttribute() {}, closest: () => null,
+    get textContent() { return words; },
+    set textContent(next) { words = next; writes.push(id); }};
+};
+const elements = {};
+const document = {getElementById: id => elements[id] ||= element(id)};
+""" + block + r"""
+const counts = [];
+const sample = (status, cpu, memory) => {
+  Object.assign(machineMetrics, {status, cpu, memory});
+  writes.length = 0;
+  updateMachineMetricsDisplay();
+  counts.push(writes.length);
+};
+sample("sampling", null, null); sample("unavailable", null, null); sample("unavailable", null, null);
+sample("available", 40, 50); sample("available", 40, 50); sample("available", 95, 50);
+console.log(JSON.stringify({counts, cpu: elements["cpu-load-value"].textContent,
+  advice: elements["display-load-advice"].textContent}));
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        seen = json.loads(done.stdout)
+        # First fill: both values and the advice. Unchanged: nothing.
+        self.assertEqual(seen["counts"], [3, 3, 0, 3, 0, 2])
+        self.assertEqual(seen["cpu"], "95%")
+        self.assertTrue(seen["advice"].startswith("CPU is over its warning threshold."))
+
+    def test_a_world_turning_every_few_seconds_is_refitted_in_its_turns(self):
+        # The full pass waits for content still as long as its period, so it
+        # is never due in a frame between turns that come sooner than that.
+        self.assertIn("const RESPONSIVE_TYPE_WHOLE_EVERY_MS = 4000;\n"
+                      "const RESPONSIVE_TYPE_SETTLE_MS = RESPONSIVE_TYPE_WHOLE_EVERY_MS;", self.source)
+
 
 ARENA_STATS_SCENARIOS = r"""
 const stored = {};
@@ -2719,15 +2835,15 @@ expect(!/[^S] Arena Stats|>Arena Stats/.test(titled), "the old title is still pr
 // Before any game there is no record, so no day.
 reads("No finished games yet", null, "an empty record");
 
-// The first game a record counts stamps the day, and the day stands before
-// the games.
+// The first game a record counts stamps the day. The day is the summary's
+// tooltip, and the line itself gives only the games (operator, 2026-12-06:
+// "drop Dec 6 starts from the arena stats. lets just reclaim the space").
 recordSimulationResult(state, "first", [0]);
 expect(simulationStats.civ.since === now, "the first game did not stamp the start");
-reads("Nov 21 start, 1 game, avg 120 turns", "This record began Nov 21, 2026", "one game");
-// The start and the games are two parts, each kept whole, so a narrow panel
-// breaks the line between them. Reset is written ahead of both: it floats
-// beside the first line.
-expect(summary().parts === "<span>Nov 21 start,</span> <span>1 game, avg 120 turns</span>",
+reads("1 game, avg 120 turns", "This record began Nov 21, 2026", "one game");
+// The games are one part, kept whole, and no day stands before them. Reset
+// is written ahead of the summary: it floats beside the first line.
+expect(summary().parts === "<span>1 game, avg 120 turns</span>",
   `the summary's parts are ${summary().parts}`);
 expect(/<div class="sim-stats-summary-row"><button class="sim-stats-clear"[^>]*>Reset<\/button><div class="sim-stats-summary"/
   .test(summary().markup), "Reset is not ahead of the summary it floats beside");
@@ -2739,7 +2855,7 @@ now = new Date(2026, 10, 23, 9, 30).getTime();
 state = world(180);
 recordSimulationResult(state, "second", [1]);
 expect(simulationStats.civ.since === began, "a later game moved the start");
-reads("Nov 21 start, 2 games, avg 150 turns", "This record began Nov 21, 2026", "two games");
+reads("2 games, avg 150 turns", "This record began Nov 21, 2026", "two games");
 
 // Reset drops the day with the rest; the next game begins a new record.
 clearSimulationStats("civ");
@@ -2747,17 +2863,17 @@ expect(simulationStats.civ === undefined, "Reset left a record behind");
 reads("No finished games yet", null, "a reset record");
 now = new Date(2027, 0, 5, 0, 5).getTime();
 recordSimulationResult(state, "third", [0]);
-reads("Jan 5 start, 1 game, avg 180 turns", "This record began Jan 5, 2027", "a record begun in January");
+reads("1 game, avg 180 turns", "This record began Jan 5, 2027", "a record begun in January");
 
 // Each mode keeps its own record and its own day.
 now = new Date(2027, 0, 9, 23, 55).getTime();
 state = {...world(40), map: {script: "battlefield"}};
 recordSimulationResult(state, "fourth", [1]);
-reads("Jan 9 start, 1 game, avg 40 turns", "This record began Jan 9, 2027", "the Tactics record");
+reads("1 game, avg 40 turns", "This record began Jan 9, 2027", "the Tactics record");
 expect(simulationStats.civ.since === new Date(2027, 0, 5, 0, 5).getTime(), "Tactics moved the Civ start");
 
-// A record kept before the stamp existed has no day to give. It prints none,
-// and counting another game does not date the games already in it.
+// A record kept before the stamp existed has no day to give. Its tooltip
+// gives none, and counting another game does not date the games already in it.
 state = world(200);
 simulationStats.civ = {games: 5, turns: 500, civs: {}, agents: {}, victories: {}};
 reads("5 games, avg 100 turns", null, "a record with no saved start");
@@ -2787,7 +2903,9 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
     """Operator, 2026-11-21: "change "arena stats" to CIVVIS Arena Stats. add a
     MM-DD start before games". And 2026-12-06: "change arena start to Dec 4
     format. so it doesn't look like a record": "12-04 start" read as a 12–4
-    record beside the ledger's own records. Also that day: "have victory types,
+    record beside the ledger's own records. Later that day: "drop Dec 6 starts
+    from the arena stats. lets just reclaim the space": the day leaves the
+    summary's line and is its tooltip only. Also that day: "have victory types,
     strategies, civs all on the same line in that order", and "lest put arena
     stats below victory tracker. bottom third for arena stats. top two thirds
     for victory tracker".
@@ -2865,7 +2983,7 @@ class ArenaStatsNameTheProductAndTheDayTheRecordBegan(unittest.TestCase):
                       page)
         self.assertIn('{selector:"#victoryhud .sim-stats-controls", min:7, max:11, slack:8, parentWidth:true},', source)
 
-    def test_the_title_and_the_start_before_the_games(self):
+    def test_the_title_and_the_games_with_the_start_in_the_tooltip(self):
         script = (ASSETS / "app_arena.js").read_text(encoding="utf-8")
         done = subprocess.run(
             [NODE, "-e", ARENA_STATS_SCENARIOS.replace("__SCRIPT__", script)],

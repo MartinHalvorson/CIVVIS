@@ -86,6 +86,69 @@
 //! space-only arm uses a Builder the host already shows on the right plot,
 //! without sending other Builders away from their existing jobs.
 //!
+//! ## The third gene: `diplo-wonder-takes-the-chops`
+//!
+//! The leg of a wonder that pays Diplomatic Victory points
+//! ([`super::diplo_wonder_claim::diplomatic_points`]: the Statue of Liberty,
+//! Mahabodhi, Potala) alone, while the Diplomatic victory is on. A wonder
+//! like that is a long build under the same [`LONG_BUILD_TURNS`] floor; the
+//! Builder may come from [`SPACE_RACE_RADIUS`] away, and a clearing need save
+//! only [`DIPLO_WONDER_CHOP_TURNS_SAVED`] turn, and a tile the city works is
+//! priced in full (`chop-spares-the-worked-tile` prices it at nothing for the
+//! other legs). Its tiles rank after the space race and before every other
+//! long build. With only this gene on, no other district, wonder or
+//! space-race build is a long build.
+//!
+//! *Why (live T11/T12, Diplomatic victory on, 2026-12-06/07).* The Statue of
+//! Liberty decides those games, and it often goes up in a small coastal city,
+//! the only one with a free coast tile beside its Harbor:
+//! - civvis-t11-20261207T093543Z (Deity) lost to Norway's Culture victory at
+//!   t159 on 16 points. Beja (14-23 Production) had the Statue at about 520
+//!   of 620, some four turns short of the twenty points. Its two hills
+//!   rainforests, two tiles from a Builder with charges at t139, are priced
+//!   by `Game::builder_operation_payout` at 24 Production and 24 Food each;
+//!   Beja works both, so `chop-spares-the-worked-tile` (live) priced them at
+//!   nothing and no errand cleared them.
+//! - Wins finished it the turn before the win: civvis-t12-20261207T052538Z
+//!   (Gongju, t152), civvis-t11-20261207T075432Z (Jiaodong, t158) and
+//!   civvis-t12-20261207T082552Z (Nekhen, t169).
+//! - Six Statue cities of 2026-12-06/07 at the build's first turn: Beja two
+//!   rainforests, Edfu two forests, Gongju one forest, and none in Nekhen,
+//!   Jiaodong or Esztergom (marsh, reef, oasis and floodplain pay no
+//!   Production). A forest pays about 50 at t130-140, three turns of a
+//!   15-Production city.
+//!
+//! The paired read above priced the district leg early in the game; this leg
+//! acts only once the wonder is at the head, from Civil Engineering for the
+//! Statue (live t114-161).
+//!
+//! ## The fourth gene: `first-pad-calls-the-builders`
+//!
+//! On the native seat the space-race leg of the errand is skipped in favour
+//! of the scoped space chop (`native_space_chop.rs`), which clears only with
+//! a Builder the host already shows standing on a choppable tile of the
+//! launch city. With this gene on as well, the errand runs the space-race leg
+//! there too, for the launch-critical city alone: the first Spaceport, placed
+//! and unbuilt while no pad stands, or a space-race project. A Builder with a
+//! charge walks up to [`SPACE_RACE_RADIUS`] tiles to it, provided the build
+//! still needs [`FIRST_PAD_WALK_TURNS`] turns of the city's own Production, the
+//! city is at full health, and no other Builder already heads for that tile.
+//! A backup pad started while one already stands is never cleared for.
+//!
+//! *Why (live T11 Lv 6, 2026-12-08, `chop-feeds-the-space-race` forced on in
+//! all three).* The first Spaceport stood 21-32 turns after its order and not
+//! one clearing went into it:
+//! - civvis-t11-20261208T200139Z: Samarobriva, 22 host turns at the order
+//!   (t138), stood t159; win t212.
+//! - civvis-t11-20261208T203629Z: Angkor Thom, 43 host turns at the order
+//!   (t165), stood t197; lost to a rival Science victory at 1 launch of 4.
+//! - civvis-t11-20261208T230927Z: Mediolanum, 25 host turns at the order
+//!   (t153), stood t173; win t206.
+//! Each pad was already in the empire's forge (`first-pad-in-the-forge` is
+//! live); the only Production left to add is the land's. A forest pays about
+//! 100 Production by the space race (#6614), two to three turns of these
+//! cities' output.
+//!
 //! ⚠ The gene is off by default and inert while off:
 //! [`AdvancedAi::chop_feeds_the_long_build_step`] returns `None` before
 //! reading anything, so a game plays byte-identically.
@@ -125,6 +188,16 @@ pub(super) const LONG_BUILD_RADIUS: i32 = 3;
 /// workable radius of the project city and a turn of walking beyond it.
 pub(super) const SPACE_RACE_RADIUS: i32 = 6;
 
+/// `first-pad-calls-the-builders`: a Builder walks for the launch city only
+/// while the build still needs this many turns of the city's own Production.
+pub(super) const FIRST_PAD_WALK_TURNS: f64 = 4.0;
+
+/// `diplo-wonder-takes-the-chops`: the fewest turns of the city's own
+/// Production a clearing must replace to be worth a trip for a Diplomatic
+/// Victory point wonder. A rainforest pays about half a forest, and the
+/// Statue is often built in a small city where one turn is all it saves.
+pub(super) const DIPLO_WONDER_CHOP_TURNS_SAVED: f64 = 1.0;
+
 /// The long build at the head of one city's queue.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct LongBuild {
@@ -134,6 +207,9 @@ pub(super) struct LongBuild {
     pub(super) per_turn: f64,
     /// A space-race project, or the Spaceport itself.
     pub(super) space_race: bool,
+    /// `diplo-wonder-takes-the-chops`: a wonder that pays Diplomatic Victory
+    /// points, with the Diplomatic victory on.
+    pub(super) diplo_wonder: bool,
 }
 
 /// One qualifying tile, ranked.
@@ -144,6 +220,7 @@ pub(super) struct LongBuildChop {
     /// Turns of the owning city's Production the clearing replaces.
     pub(super) turns_saved: f64,
     pub(super) space_race: bool,
+    pub(super) diplo_wonder: bool,
     /// What the ordinary Builder ranking thinks this tile is worth improved.
     pub(super) improvement_value: f64,
     pub(super) distance: i32,
@@ -167,8 +244,20 @@ impl AdvancedAi {
             Item::Wonder { .. } => false,
             _ => return None,
         };
-        // `chop-feeds-the-space-race` runs the space-race leg alone.
-        if !space_race && !self.chop_feeds_the_long_build {
+        // `diplo-wonder-takes-the-chops` runs the leg of a wonder that pays
+        // Diplomatic Victory points alone, while that victory is on.
+        let diplo_wonder = !space_race
+            && self.diplo_wonder_takes_the_chops
+            && g.victory_conditions.diplomatic
+            && matches!(item, Item::Wonder { .. })
+            && super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0;
+        // `chop-feeds-the-space-race` runs the space-race leg alone; neither
+        // it nor the whole errand on, `diplo-wonder-takes-the-chops` alone
+        // leaves a space-race build to the ordinary queue.
+        if space_race && !self.chop_feeds_the_space_race && !self.chop_feeds_the_long_build {
+            return None;
+        }
+        if !space_race && !diplo_wonder && !self.chop_feeds_the_long_build {
             return None;
         }
         let remaining = g.item_cost_for_city(pid, cid, item) - city.production;
@@ -183,7 +272,33 @@ impl AdvancedAi {
             remaining,
             per_turn,
             space_race,
+            diplo_wonder,
         })
+    }
+
+    /// The Production one clearing pays into a long build.
+    ///
+    /// For a Diplomatic Victory point wonder (`diplo-wonder-takes-the-chops`)
+    /// a tile the city works is priced in full: `chop-spares-the-worked-tile`
+    /// keeps a worked Forest's yield for the rest of the game, but the wonder
+    /// decides the game within it. A worked hills Rainforest gives up one Food
+    /// a turn and pays its whole clearing into the wonder now.
+    pub(super) fn long_build_chop_payout(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        operation: &str,
+        diplo_wonder: bool,
+    ) -> f64 {
+        if !diplo_wonder {
+            return self.chop_production_payout(g, pid, pos, operation);
+        }
+        g.builder_operation_payout(pid, pos, operation)
+            .into_iter()
+            .filter(|(yield_type, _)| yield_type == "production")
+            .map(|(_, amount)| amount)
+            .sum()
     }
 
     /// Every owned tile within reach of `from` whose clearing would pay
@@ -200,7 +315,17 @@ impl AdvancedAi {
             let Some(build) = self.chop_long_build(g, pid, cid) else {
                 continue;
             };
-            let radius = if build.space_race {
+            // On the native seat the scoped space chop (`native_space_chop.rs`)
+            // owns the space-race leg; the errand reaches here then only for
+            // `diplo-wonder-takes-the-chops`, or for the launch-critical city
+            // under `first-pad-calls-the-builders`.
+            if build.space_race
+                && self.native_space_chop_is_scoped(g, pid)
+                && !self.first_pad_calls_for(g, pid, cid, &build)
+            {
+                continue;
+            }
+            let radius = if build.space_race || build.diplo_wonder {
                 SPACE_RACE_RADIUS
             } else {
                 LONG_BUILD_RADIUS
@@ -214,14 +339,21 @@ impl AdvancedAi {
                     .builder_operations(pid, *pos)
                     .into_iter()
                     .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
-                    .map(|operation| self.chop_production_payout(g, pid, *pos, &operation))
+                    .map(|operation| {
+                        self.long_build_chop_payout(g, pid, *pos, &operation, build.diplo_wonder)
+                    })
                     .fold(0.0_f64, f64::max);
                 if payout <= 0.0 {
                     continue;
                 }
                 // A clearing cannot save more turns than the item has left.
                 let turns_saved = payout.min(build.remaining) / build.per_turn.max(1.0);
-                if !build.space_race && turns_saved < LONG_BUILD_TURNS_SAVED {
+                let least_saved = if build.diplo_wonder {
+                    DIPLO_WONDER_CHOP_TURNS_SAVED
+                } else {
+                    LONG_BUILD_TURNS_SAVED
+                };
+                if !build.space_race && turns_saved < least_saved {
                     continue;
                 }
                 let improvement_value = self
@@ -243,6 +375,7 @@ impl AdvancedAi {
                     payout,
                     turns_saved,
                     space_race: build.space_race,
+                    diplo_wonder: build.diplo_wonder,
                     improvement_value,
                     distance,
                 });
@@ -261,15 +394,79 @@ impl AdvancedAi {
     ) -> Option<LongBuildChop> {
         self.long_build_chop_candidates(g, pid, from, strategy)
             .into_iter()
-            .min_by(|left, right| {
-                right
-                    .space_race
-                    .cmp(&left.space_race)
-                    .then(right.turns_saved.total_cmp(&left.turns_saved))
-                    .then(left.improvement_value.total_cmp(&right.improvement_value))
-                    .then(left.distance.cmp(&right.distance))
-                    .then(left.pos.cmp(&right.pos))
-            })
+            .min_by(Self::long_build_chop_rank)
+    }
+
+    /// Space race first, then the Diplomatic wonder, the most turns saved, the
+    /// cheapest improvement given up, the nearest, the lowest position.
+    fn long_build_chop_rank(left: &LongBuildChop, right: &LongBuildChop) -> std::cmp::Ordering {
+        right
+            .space_race
+            .cmp(&left.space_race)
+            .then(right.diplo_wonder.cmp(&left.diplo_wonder))
+            .then(right.turns_saved.total_cmp(&left.turns_saved))
+            .then(left.improvement_value.total_cmp(&right.improvement_value))
+            .then(left.distance.cmp(&right.distance))
+            .then(left.pos.cmp(&right.pos))
+    }
+
+    /// `first-pad-calls-the-builders`: whether the native seat's errand may
+    /// send a Builder to clear into `cid`'s space-race head. See the module.
+    pub(super) fn first_pad_calls_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        build: &LongBuild,
+    ) -> bool {
+        if !self.first_pad_calls_the_builders
+            || !build.space_race
+            || !g.victory_conditions.science
+            || self.active_victory_target(g) != Some(crate::ai::VictoryTarget::Science)
+        {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || city.hp != 200
+            || build.remaining < FIRST_PAD_WALK_TURNS * build.per_turn.max(1.0)
+        {
+            return false;
+        }
+        match city.queue.first() {
+            Some(Item::Project { project }) => Game::is_space_project(project.as_str()),
+            Some(Item::District { district, .. }) => {
+                *district == "spaceport"
+                    && Self::city_has_spaceport_foundation(g, cid)
+                    && !g
+                        .player_city_ids(pid)
+                        .iter()
+                        .any(|other| Self::city_has_spaceport(g, *other))
+            }
+            _ => false,
+        }
+    }
+
+    /// `first-pad-calls-the-builders`: tiles another Builder already heads
+    /// for, and the tile the scoped native chop picked this turn, so two
+    /// Builders never walk to one Forest.
+    fn first_pad_claimed_tiles(&self, uid: u32) -> std::collections::BTreeSet<Pos> {
+        let mut claimed: std::collections::BTreeSet<Pos> = self
+            .builder_targets
+            .iter()
+            .filter(|(other, _)| **other != uid)
+            .map(|(_, pos)| *pos)
+            .collect();
+        if let Some((_, _, pos)) = self
+            .native_space_chop
+            .as_ref()
+            .and_then(|observed| observed.pick.as_ref())
+        {
+            claimed.insert(*pos);
+        }
+        claimed
     }
 
     /// One Builder's turn on the errand.
@@ -283,27 +480,62 @@ impl AdvancedAi {
         uid: u32,
         strategy: GrandStrategy,
     ) -> Option<bool> {
-        if !self.chop_feeds_the_long_build && !self.chop_feeds_the_space_race {
+        if !self.chop_feeds_the_long_build
+            && !self.chop_feeds_the_space_race
+            && !self.diplo_wonder_takes_the_chops
+        {
             return None;
         }
         if self.native_space_chop_is_scoped(g, pid) {
             self.note_native_ready_space_chop(g, pid, uid);
-            return None;
+            // `first-pad-calls-the-builders`: a Builder the scoped chop just
+            // picked keeps that pick; the bridge trades its order for it.
+            let picked = self
+                .native_space_chop
+                .as_ref()
+                .and_then(|observed| observed.pick.as_ref())
+                .is_some_and(|(picked, _, _)| *picked == uid);
+            if self.first_pad_calls_the_builders && picked {
+                return None;
+            }
+            // The Diplomatic wonder leg still runs; the candidate loop keeps
+            // the space-race builds out of it on this seat, except the launch
+            // city under `first-pad-calls-the-builders`.
+            if !self.diplo_wonder_takes_the_chops && !self.first_pad_calls_the_builders {
+                return None;
+            }
         }
         let from = g.units.get(&uid)?.pos;
-        let best = self.best_long_build_chop(g, pid, from, strategy)?;
+        let best = if self.first_pad_calls_the_builders && self.native_space_chop_is_scoped(g, pid)
+        {
+            let claimed = self.first_pad_claimed_tiles(uid);
+            self.long_build_chop_candidates(g, pid, from, strategy)
+                .into_iter()
+                .filter(|chop| !claimed.contains(&chop.pos))
+                .min_by(Self::long_build_chop_rank)?
+        } else {
+            self.best_long_build_chop(g, pid, from, strategy)?
+        };
         if best.pos == from {
             let operation = g
                 .builder_operations(pid, from)
                 .into_iter()
                 .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
                 .max_by(|left, right| {
-                    self.chop_production_payout(g, pid, from, left)
-                        .total_cmp(&self.chop_production_payout(g, pid, from, right))
+                    self.long_build_chop_payout(g, pid, from, left, best.diplo_wonder)
+                        .total_cmp(&self.long_build_chop_payout(
+                            g,
+                            pid,
+                            from,
+                            right,
+                            best.diplo_wonder,
+                        ))
                         .then(right.cmp(left))
                 })?;
             let purpose = if best.space_race {
                 "the space race"
+            } else if best.diplo_wonder {
+                "a Diplomatic Victory point wonder (diplo-wonder-takes-the-chops)"
             } else {
                 "the long build"
             };
@@ -536,6 +768,142 @@ mod tests {
 
     /// The space-race gene alone clears for a project and for nothing else.
     #[test]
+    fn diplo_wonder_takes_the_chops_is_a_native_opt_in_off_in_both_controllers() {
+        opt_in_off_in_both_controllers("diplo-wonder-takes-the-chops", |ai| {
+            ai.diplo_wonder_takes_the_chops
+        });
+    }
+
+    fn statue(g: &Game, city: u32) -> Item {
+        Item::Wonder {
+            wonder: crate::name!("statue_of_liberty"),
+            pos: g.cities[&city].pos,
+        }
+    }
+
+    /// Alone, the gene clears into a Diplomatic Victory point wonder with the
+    /// Diplomatic victory on, and into nothing else: not a district, not a
+    /// space-race project, not the Statue with that victory off.
+    #[test]
+    fn the_diplo_wonder_gene_alone_clears_only_into_the_statue() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+
+        for item in [campus(), satellite()] {
+            build(&mut g, city, item, 10_000.0);
+            assert_eq!(ai.chop_long_build(&g, 0, city), None);
+            assert_eq!(
+                ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+                None
+            );
+            assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
+        }
+
+        let statue = statue(&g, city);
+        build(&mut g, city, statue.clone(), 10_000.0);
+        g.victory_conditions.diplomatic = false;
+        assert_eq!(
+            ai.chop_long_build(&g, 0, city),
+            None,
+            "Diplomatic victory off"
+        );
+        g.victory_conditions.diplomatic = true;
+        let long = ai
+            .chop_long_build(&g, 0, city)
+            .expect("the Statue is a long build");
+        assert!(long.diplo_wonder && !long.space_race);
+
+        ai.disable_diplo_wonder_takes_the_chops();
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None,
+            "off, nothing is read"
+        );
+        ai.enable_diplo_wonder_takes_the_chops();
+        let before = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&wood].feature, None, "the Forest is cleared");
+        assert!(g.cities[&city].production > before, "into the Statue");
+    }
+
+    /// On the native seat the scoped space chop keeps the space-race leg:
+    /// the errand, run for the Diplomatic wonder leg, leaves a space project
+    /// alone and still clears into the Statue.
+    #[test]
+    fn on_the_native_seat_the_diplo_leg_leaves_the_space_chop_scoped() {
+        let (mut g, mut ai, city, builder, woods) = native_launch();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+        assert!(ai.native_space_chop_is_scoped(&g, 0));
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
+
+        let statue = statue(&g, city);
+        build(&mut g, city, statue, 10_000.0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&woods].feature, None, "cleared into the Statue");
+    }
+
+    /// `chop-spares-the-worked-tile` keeps a worked Forest from a district,
+    /// but not from the Statue: the wonder pays for the yield it gives up.
+    #[test]
+    fn a_worked_forest_still_feeds_the_statue() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        ai.enable_chop_spares_the_worked_tile();
+        let owned = g.cities[&city].owned_tiles.len();
+        g.cities.get_mut(&city).unwrap().pop = owned as _;
+        assert!(ai.chop_spares(&g, wood), "fixture: the Forest is worked");
+
+        build(&mut g, city, campus(), 10_000.0);
+        assert!(ai
+            .best_long_build_chop(&g, 0, wood, GrandStrategy::Science)
+            .is_none());
+
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+        let statue = statue(&g, city);
+        build(&mut g, city, statue, 10_000.0);
+        let before = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&wood].feature, None, "cleared into the Statue");
+        assert!(g.cities[&city].production > before);
+    }
+
+    /// A Statue the city finishes inside the long-build floor keeps its
+    /// Forest, as any other wonder does.
+    #[test]
+    fn a_statue_nearly_done_keeps_its_forest() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_diplo_wonder_takes_the_chops();
+        g.victory_conditions.diplomatic = true;
+        let statue = statue(&g, city);
+        let per_turn = g.city_yields(city).production.max(1.0);
+        build(&mut g, city, statue, per_turn * (LONG_BUILD_TURNS - 1.0));
+        assert_eq!(ai.chop_long_build(&g, 0, city), None);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
+    }
+
+    #[test]
     fn the_space_race_gene_alone_ignores_a_district() {
         let (mut g, mut ai, city, builder, wood) = fixture();
         ai.disable_chop_feeds_the_long_build();
@@ -695,5 +1063,146 @@ mod tests {
             Some(crate::name!("forest")),
             "nothing was cleared"
         );
+    }
+
+    #[test]
+    fn first_pad_calls_the_builders_is_a_native_opt_in_off_in_both_controllers() {
+        opt_in_off_in_both_controllers("first-pad-calls-the-builders", |ai| {
+            ai.first_pad_calls_the_builders
+        });
+    }
+
+    /// The native launch board with the only Builder five tiles from the
+    /// launch city's Forest and a long launch at the head.
+    fn native_walk() -> (Game, AdvancedAi, u32, u32, Pos) {
+        let (mut g, ai, city, builder, woods) = native_launch();
+        let away = (10, 5);
+        assert!(g.wdist(away, woods) > 1 && g.wdist(away, woods) <= SPACE_RACE_RADIUS);
+        g.units.get_mut(&builder).unwrap().pos = away;
+        build(&mut g, city, satellite(), 10_000.0);
+        (g, ai, city, builder, woods)
+    }
+
+    /// Live T11 2026-12-08: with `chop-feeds-the-space-race` on, the native
+    /// seat sends no Builder to the launch city; the scoped chop waits for
+    /// one to be standing on the Forest. The gene walks it there.
+    #[test]
+    fn a_native_builder_walks_to_the_launch_city_only_with_the_gene() {
+        let (mut g, mut ai, _, builder, woods) = native_walk();
+        let away = g.units[&builder].pos;
+        ai.observe_native_space_chop(&g, 0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None,
+            "off, the native seat leaves the walk to the ordinary Builder"
+        );
+        assert_eq!(g.units[&builder].pos, away);
+
+        ai.enable_first_pad_calls_the_builders();
+        ai.observe_native_space_chop(&g, 0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_ne!(g.units[&builder].pos, away, "it set off for the Forest");
+        assert_eq!(ai.builder_targets[&builder], woods);
+    }
+
+    /// Arrived on the Forest, the Builder clears it into the launch.
+    #[test]
+    fn a_native_builder_on_the_launch_citys_forest_clears_it() {
+        let (mut g, mut ai, city, builder, woods) = native_walk();
+        g.units.get_mut(&builder).unwrap().pos = woods;
+        ai.enable_first_pad_calls_the_builders();
+        let before = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&woods].feature, None);
+        assert!(g.cities[&city].production > before);
+    }
+
+    /// A launch nearly done, a city under attack, or no Science target: no
+    /// Builder leaves its job.
+    #[test]
+    fn a_short_launch_a_wounded_city_or_another_target_calls_no_builder() {
+        let (mut g, mut ai, city, builder, _) = native_walk();
+        ai.enable_first_pad_calls_the_builders();
+        let per_turn = g.city_yields(city).production.max(1.0);
+        owe(&mut g, city, (FIRST_PAD_WALK_TURNS - 1.0) * per_turn);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        owe(&mut g, city, 10_000.0);
+        g.cities.get_mut(&city).unwrap().hp = 150;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        g.cities.get_mut(&city).unwrap().hp = 200;
+        g.victory_conditions.science = false;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+    }
+
+    /// The first placed Spaceport is the launch city while no pad stands; a
+    /// backup pad started beside a standing one is not.
+    #[test]
+    fn the_first_placed_pad_calls_builders_and_a_backup_pad_does_not() {
+        let (mut g, mut ai, city, builder, _) = native_walk();
+        ai.enable_first_pad_calls_the_builders();
+        let pos = (5, 6);
+        let pad = crate::name!("spaceport");
+        g.map.tiles.get_mut(&pos).unwrap().district_foundation =
+            Some(crate::world::DistrictFoundation {
+                district: pad,
+                cost: 10_000.0,
+            });
+        build(
+            &mut g,
+            city,
+            Item::District { district: pad, pos },
+            10_000.0,
+        );
+        let mut first = g.clone();
+        assert_eq!(
+            ai.clone().chop_feeds_the_long_build_step(
+                &mut first,
+                0,
+                builder,
+                GrandStrategy::Science
+            ),
+            Some(true),
+            "the first pad calls the Builder"
+        );
+        let standing = g.found_city_for(0, (12, 10), None);
+        crate::game::install_test_district(&mut g, standing, "spaceport");
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None,
+            "a backup pad does not"
+        );
+    }
+
+    /// Two Builders never walk to one Forest.
+    #[test]
+    fn a_second_builder_leaves_a_claimed_forest_alone() {
+        let (mut g, mut ai, _, builder, woods) = native_walk();
+        ai.enable_first_pad_calls_the_builders();
+        let second = g.spawn_test_unit("builder", 0, (10, 6));
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(ai.builder_targets[&builder], woods);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, second, GrandStrategy::Science),
+            None
+        );
+        assert!(!ai.builder_targets.contains_key(&second));
     }
 }

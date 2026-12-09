@@ -300,6 +300,51 @@ its middle. Two civilizations open on opposite lobes. It builds the next even
 globe for its size, so the middle of each waist is a tile, where a city-state
 can stand equally near both civilizations of the lobe.
 
+Comp also has **Mirror Continents** (`mirror_continents`;
+`src/mapgen/mirror_world/continents.rs`; operator, 2026-12-06: "balanced 4p map
+design - planet world, 4 identical landmasses equally apart (can calculate with
+4P... triangle pyramid on the globe). all players start on the same spot on the
+continent. small goodie islands between each two players and a big goodie
+island att each tripoint between 3 players. intent is for players to expand out
+to these islands"). The four continents stand at the corners of a tetrahedron
+set in the globe, which are four of the lattice's face middles, and the same
+three half-turns that carry a Tennis Ball's lobes carry the four onto each
+other. One continent is rolled with a coastline drawn from the seed, and the
+other three are that continent again. The capital is put within two tiles of
+the continent's middle, on the same tile of all four, so the capitals are
+nearly the same distance apart as the continents are (about 26 tiles at four
+players, give or take two). A continent is about 125 tiles at four players,
+room for four or five cities and a city-state. It is that small on purpose:
+on continents a third larger the AIs settled the large islands late and the
+small ones not at all.
+
+* **Six small islands**, one midway between each two continents, where a
+  half-turn's axis comes out of the globe. Fifteen to twenty tiles: one
+  city.
+* **Four large islands**, one opposite each continent, which is the point the
+  same distance from the other three. Forty to fifty tiles at four players:
+  two or three cities.
+
+The engine makes the islands worth the voyage, which the request left to it.
+Their ground is grassland and plains whatever climate was rolled there, with no
+mountains. A small island has a Tribal Village at its middle and a large one
+has three, one on the side facing each of its continents. Six kinds of luxury
+that no continent has are put on them: one kind to each pair of opposite small
+islands, two deposits beside the middle, and three kinds to every large island.
+A lane of shallow water runs from each continent to the six islands beside it,
+so the first ships that carry a Settler reach all of them, and two neighbours
+reach each other through the small island between them; the rest of the sea is
+open ocean. Each continent is a continent of its own to the rules, the small
+islands are a fifth and the large ones a sixth, so an island city is a city on
+another continent.
+
+City-states stand on the continents, four at a time, each the others' copy. A
+pair left over (the default six leaves one) takes the middles of two opposite
+small islands, the only ground that is as near one neighbour as the other; ask
+for four or eight to keep every island free. Like Mirror Tennis Ball it builds
+the next even globe for its size, so each small island has a tile at its
+middle, and its climates are scattered.
+
 Geometric also holds the **Möbius Strip** (`mobius_strip`; operator: "for
 mobius strip, we can have a flat world but going up past the 'north pole'
 introduces the character to the bottom of the opposite side of the world map").
@@ -2109,7 +2154,18 @@ path). these should alert on the top section out in the distance."
     what it has shown and what it holds ahead (`split.history`,
     `pane.ahead`): the trunk from the first turn, a branch from the turn it
     parts on, the turns held ahead of the open one fainter. The axes ease to
-    what is on them. On it: a gold line down the open turn, the followed
+    what is on them. *Log scale* (`strangeClimbScale`, `strangeLogTicks`,
+    `strangeScaleFlip`, `strangeScalePlace`), a button beside the column's
+    name in the corner, puts the numbers up the side on a log scale.
+    Operator, 2026-12-08: "add an option to flip doc strange civvis graph to
+    a log scale on y axis". The scale is of one more than the number
+    (`log10(1 + n)`), so a world with none of something still has a place at
+    the foot and a number under nought stands as far below it. It runs from
+    the least on it and not from nought, and is numbered 1, 2, 5, 10, 20, 50
+    and on while those fit, or by the tens alone. The button is gold while
+    the scale is a log one, the page remembers which scale it was left on
+    (`civvis-strange-climb-log`), and pressed again the scale is even. On
+    it: a gold line down the open turn, the followed
     world's eras, the game's last turn under its flag, a gem where a city
     was founded, the wars and nuclear detonations a world has seen at their
     turns (a detonation named), black swans, each world's number where it

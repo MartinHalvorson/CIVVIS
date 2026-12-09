@@ -135,6 +135,11 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+/// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
+/// Atomic or Information era Engineer or Scientist while a space-race person
+/// of the class is still to come.
+#[path = "civvis_orders/space_person_is_worth_the_wait.rs"]
+mod space_person_is_worth_the_wait;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
@@ -6535,6 +6540,19 @@ fn decide(
         note_bits.push(format!(
             "stranded_scientist_dropped={stranded_dropped},passed={}",
             u8::from(stranded_passed)
+        ));
+    }
+
+    // `space-person-is-worth-the-wait`: a non-space Atomic or Information era
+    // person is passed while a space-race person of the class is still to
+    // come. Empty with the gene off.
+    let (space_wait_dropped, space_wait_passed) = space_person_is_worth_the_wait::apply(
+        ai.space_person_waits(&mirror_state.game, 0),
+        &mut orders,
+    );
+    if space_wait_dropped > 0 || space_wait_passed > 0 {
+        note_bits.push(format!(
+            "space_person_wait_dropped={space_wait_dropped},passed={space_wait_passed}"
         ));
     }
 

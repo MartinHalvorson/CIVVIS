@@ -49,6 +49,7 @@
 //! a met rival, or in any world with a third major, nothing changes.
 //! Journal: "duel-lead-hands-over-the-lane:".
 
+use super::duel_lead_holds_the_handed_lane::DUEL_HANDED_LANE_RELEASE_RATIO;
 use super::duel_lead_keeps_the_offensive::{two_major_world, DUEL_LEAD_POWER_RATIO};
 use super::*;
 
@@ -65,11 +66,14 @@ impl AdvancedAi {
         my_power: f64,
         rival_power: f64,
     ) -> bool {
-        self.duel_lead_hands_over_the_lane
+        // `duel-lead-holds-the-handed-lane` carries this hand-over and, once
+        // it is latched, holds it down to a lower bar. See
+        // `advanced/duel_lead_holds_the_handed_lane.rs`.
+        (self.duel_lead_hands_over_the_lane || self.duel_lead_holds_the_handed_lane)
             && two_major_world(g, pid)
             && rival_power.is_finite()
             && rival_power > 0.0
-            && my_power >= DUEL_LEAD_POWER_RATIO * rival_power
+            && my_power >= self.duel_hand_over_bar() * rival_power
     }
 
     /// [`Self::duel_lead_hands_over_at`], journalled when it fires.
@@ -80,8 +84,17 @@ impl AdvancedAi {
         my_power: f64,
         rival_power: f64,
     ) -> bool {
+        let held = self.duel_lane_handed.get();
         let fires = self.duel_lead_hands_over_at(g, pid, my_power, rival_power);
-        if fires {
+        self.note_duel_hand_over(fires);
+        if fires && held && my_power < DUEL_LEAD_POWER_RATIO * rival_power {
+            think!(self.journal(), Strategy, Detail,
+                   "duel-lead-holds-the-handed-lane: the handed lane keeps the plan";
+                   "the lane was handed over on a quarter's lead; our power {my_power:.0} \
+                    still leads the rival's {rival_power:.0} by {:.2}x or more, so a \
+                    staged campaign is not dropped for Expansion",
+                   DUEL_HANDED_LANE_RELEASE_RATIO);
+        } else if fires {
             think!(self.journal(), Strategy, Detail,
                    "duel-lead-hands-over-the-lane: the lane takes the plan from Expansion";
                    "two majors on the board, our power {my_power:.0} is at least {:.2}x the \

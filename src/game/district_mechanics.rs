@@ -2843,10 +2843,11 @@ fn a_tactics_ocean_game_opens_with_two_fleets_afloat() {
 /// the mode seats is one the fleet it deals can take.
 #[test]
 fn a_galley_can_take_the_naval_arenas_port() {
+    let seed = crate::rng::fixture_seed("NAVALARENAPORT", 90_413);
     let mut game = Game::new_with(GameOptions {
         map_script: MapScript::TacticsOcean,
         map_topology: MapTopology::Planet,
-        ..GameOptions::new(2, 40, 18, 90_412, 250, 3)
+        ..GameOptions::new(2, 40, 18, seed, 250, 3)
     });
     let (city, port) = game
         .cities

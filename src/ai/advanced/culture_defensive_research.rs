@@ -394,8 +394,14 @@ impl AdvancedAi {
         // The native build quote becomes available only after the unlock.
         // Before then use the speed-scaled rules cost and this city's yield.
         let build = (g.item_cost_for_city(pid, cid, &wall) / g.city_yields(cid).production).ceil();
+        // `duel-war-learns-the-castle`: at war with a rival fielding at least
+        // our power, Castles may be further off and needs no sighting. `None`
+        // with the gene off. See `advanced/duel_war_learns_the_castle.rs`.
+        let war_reach = self.duel_war_castle_limits(g, pid, tech, truce_warning);
         let (research_limit, build_limit) = if truce_warning {
             (TRUCE_WALL_RESEARCH_TURNS, TRUCE_WALL_BUILD_TURNS)
+        } else if let Some(limits) = war_reach {
+            limits
         } else {
             (
                 DUEL_CAPITAL_WALL_RESEARCH_TURNS,
@@ -417,6 +423,7 @@ impl AdvancedAi {
             return None;
         }
         (truce_warning
+            || war_reach.is_some()
             || Self::native_duel_capital_column(g, cid, interrupting_research)
             || Self::native_duel_capital_armor(g, cid))
         .then_some(tech)

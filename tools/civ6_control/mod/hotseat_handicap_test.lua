@@ -89,4 +89,127 @@ load(true);
 turn, era = 1, "ERA_MODERN";
 activate(4);
 eq(#Players[4].mods, 0);
+-- "row" (the quick game): each seat gets the bonuses of the Difficulty its row
+-- is set to, as Civ VI's own AI would; Prince and below get none, and say so.
+local function hash(name) return #name * 7919 + name:byte(-1) end
+DB = { MakeHash = hash };
+local DIFFICULTIES = { "DIFFICULTY_SETTLER", "DIFFICULTY_PRINCE", "DIFFICULTY_KING",
+	"DIFFICULTY_IMMORTAL", "DIFFICULTY_DEITY" };
+GameInfo.Difficulties = function()
+	local i = 0;
+	return function()
+		i = i + 1;
+		if DIFFICULTIES[i] then return { DifficultyType = DIFFICULTIES[i] } end
+	end
+end
+local rows = { [1] = "DIFFICULTY_DEITY", [2] = "DIFFICULTY_PRINCE", [3] = "DIFFICULTY_IMMORTAL",
+	[4] = "DIFFICULTY_DEITY", [5] = "DIFFICULTY_KING" };
+PlayerConfigurations = setmetatable({}, { __index = function(_, pid)
+	if rows[pid] == nil then return nil end
+	return { GetHandicapTypeID = function() return rows[pid] == "unknown" and -1 or hash(rows[pid]) end };
+end });
+ExposedMembers = {};
+Players = { [0] = human(true), human(true), human(true), human(true), human(false), human(true) };
+rows[5] = "unknown";
+turn, era, ocean = 1, "ERA_ANCIENT", false;
+CivvisControlConfig = { HotseatAgentCheatLevels = { ["1"] = "row", ["2"] = "row", ["3"] = "row",
+	["4"] = "row", ["5"] = "row" }, HotseatAgentCheatNewGame = true };
+-- A game set up by hand (no `CIVVIS_QUICK_TABLE`): no bonus follows a row's
+-- Difficulty, and each seat says so once.
+local configured = {};
+GameConfiguration.GetValue = function(key) return configured[key] end;
+activate = nil;
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+activate(1);
+activate(1);
+eq(#Players[1].mods, 0);
+-- The script says once that it loaded (seat -1), then each seat its own word.
+eq(#ExposedMembers.CivvisHandicapReports, 2);
+eq(ExposedMembers.CivvisHandicapReports[1].seat, -1);
+eq(ExposedMembers.CivvisHandicapReports[1].status, "loaded");
+eq(ExposedMembers.CivvisHandicapReports[2].status, "none");
+assert(ExposedMembers.CivvisHandicapReports[2].why:find("set up by hand"));
+ExposedMembers = {};
+configured.CIVVIS_QUICK_TABLE = "DIFFICULTY_DEITY";
+activate = nil;
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+for pid = 0, 5 do activate(pid) end
+eq(#Players[0].mods, 0);
+eq(#Players[1].mods, 9);
+eq(Players[1]:GetProperty("CivvisHandicapLevel"), 4);
+eq(Players[1].mods[1], "CIVVIS_HANDICAP_4_HIGH_DIFFICULTY_SCIENCE_SCALING");
+eq(#Players[2].mods, 0);
+eq(Players[2]:GetProperty("CivvisHandicapLevel"), nil);
+eq(#Players[3].mods, 9);
+eq(Players[3]:GetProperty("CivvisHandicapLevel"), 3);
+eq(#Players[4].mods, 0);
+eq(#Players[5].mods, 0);
+local said = {};
+for _, entry in ipairs(ExposedMembers.CivvisHandicapReports) do
+	said[entry.seat] = said[entry.seat] or {};
+	said[entry.seat][#said[entry.seat] + 1] = entry;
+end
+eq(said[0], nil);
+eq(said[1][1].status, "applied");
+eq(said[2][1].status, "none");
+eq(said[2][1].difficulty, "DIFFICULTY_PRINCE");
+eq(#said[2], 1);
+eq(said[3][1].level, 3);
+eq(said[4][1].status, "refused");
+eq(said[4][1].level, 4);
+eq(said[5][1].status, "refused");
+assert(said[5][1].why:find("not a known difficulty"));
+-- Reloaded, the row's own level is the saved one: carried, never re-granted.
+activate = nil;
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+turn = 2;
+activate(1);
+activate(2);
+eq(#Players[1].mods, 9);
+eq(#Players[2].mods, 0);
+eq(ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports - 1].status, "carried");
+eq(ExposedMembers.CivvisHandicapReports[#ExposedMembers.CivvisHandicapReports].status, "none");
+
+-- ★ The gameplay context, as the live quick game of 2026-12-08 found it: a
+-- GameConfiguration with no IsHotseat (only the game's UI scripts call it).
+-- Calling it at the top level killed the script at load, silently; now the
+-- script hooks the turn, says it loaded, and gives the bonuses.
+local function fresh()
+	ExposedMembers = {};
+	Players = { [0] = human(true), human(true) };
+	turn, era, ocean = 1, "ERA_ANCIENT", false;
+	CivvisControlConfig = { HotseatAgentCheatLevels = { ["1"] = 4 }, HotseatAgentCheatNewGame = true };
+	activate = nil;
+end
+local uiOnly = GameConfiguration.IsHotseat;
+GameConfiguration.IsHotseat = nil;
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+assert(activate ~= nil, "without IsHotseat the turn is still hooked");
+eq(ExposedMembers.CivvisHandicapReports[1].status, "loaded");
+activate(1);
+eq(#Players[1].mods, 9);
+eq(ExposedMembers.CivvisHandicapReports[2].status, "applied");
+-- One that raises is a probe too.
+GameConfiguration.IsHotseat = function() error("not in this context") end;
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+assert(activate ~= nil, "an IsHotseat that raises still leaves the turn hooked");
+-- A hook that will not take the function: said, and the script still loads.
+GameConfiguration.IsHotseat = uiOnly;
+local hook = GameEvents;
+GameEvents = { PlayerTurnStarted = { Add = function() error("no") end } };
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+eq(ExposedMembers.CivvisHandicapReports[1].status, "refused");
+assert(ExposedMembers.CivvisHandicapReports[1].why:find("turn hook refused"));
+eq(#ExposedMembers.CivvisHandicapReports, 1);
+GameEvents = hook;
+-- Not a Hot Seat game, where the game can say so: nothing at all.
+hotseat = false;
+fresh();
+dofile("tools/civ6_control/mod/CivvisHotseatHandicap.lua");
+eq(activate, nil);
+eq(ExposedMembers.CivvisHandicapReports, nil);
+hotseat = true;
 print("hotseat_handicap_test: ok");

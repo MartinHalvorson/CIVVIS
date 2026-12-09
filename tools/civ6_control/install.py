@@ -765,12 +765,21 @@ def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
     # Every row's name is told, never worked out in the game: it is the name
     # the seat claims on its first turn too (`hotseat_seat_config`).
     names = front_row_names(config)
+    # The quick game's table (`civ6_hotseat.QUICK_TABLE`): set on the setup
+    # page before Confirm Settings, and every row's Difficulty in the staging
+    # room. Only a quick game's copies carry it: a player who sets the game up
+    # by hand keeps the page as Civ VI gives it.
+    table = config.get("FrontLobbyTable") if quick else None
+    modes = (table or {}).get("Modes") or []
+    table = {key: value for key, value in (table or {}).items() if key != "Modes"}
     # `quick` and `role` are `front_scripts`'s: the quick game's three copies.
     settings = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
                 f"Seats = {{ {', '.join(str(int(seat)) for seat in seats)} }}"
                 + (f", Names = {lua_value(names)}" if names else "")
                 + (", Quick = true" if quick else "")
+                + (f", Table = {lua_value(table)}" if table else "")
+                + (f", Modes = {lua_value(list(modes))}" if table and modes else "")
                 + (f', Role = "{role}"' if role else "") + " };\n")
     hook = (MOD_SOURCE / f"{FRONT_LOBBY}.lua").read_text(encoding="utf-8")
     return stock + b"\n\n" + (settings + hook).encode("utf-8")
@@ -803,9 +812,38 @@ def person_facing_modinfo(text: str, front_lobby: bool = False,
     return text
 
 
+#: A quick game's AI bonus level for a CIVVIS row (`civ6_hotseat.QUICK_AI_BONUSES`):
+#: the bonuses Civ VI gives its own AI at the Difficulty the row is set to
+#: (mod/CivvisHotseatHandicap.lua, "row").
+ROW_LEVEL = "row"
+
+
+def without_unseated_row_bonuses(config: dict) -> dict:
+    """`config` without a quick game's "row" AI bonuses when the quick game
+    itself cannot be installed (`front_scripts`: all three scripts, or none).
+    They ride on its table: set up by hand, every row's Difficulty is the
+    player's own choice and no bonus follows it (docs/CIV6_HOTSEAT_HANDICAP.md:
+    never a hidden change to the game's difficulty box)."""
+    levels = config.get("HotseatAgentCheatLevels") or {}
+    if not any(level == ROW_LEVEL for level in levels.values()):
+        return config
+    if config.get("RequireHarness") and len(front_scripts(config)) == len(FRONT_FILES):
+        return config
+    kept = {seat: level for seat, level in levels.items() if level != ROW_LEVEL}
+    config = dict(config, HotseatAgentCheatLevels=kept)
+    if not kept:
+        config.pop("HotseatAgentCheatLevels")
+        # Raised Firaxis rows (`--firaxis-cheat-level`) are given on the same
+        # new game's first turn.
+        if not config.get("HotseatFiraxisCheatLevels"):
+            config.pop("HotseatAgentCheatNewGame", None)
+    return config
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
+    config = without_unseated_row_bonuses(config)
     text = prelude(config)
     # Each playable agent reports the body it was installed with. Hash the
     # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
@@ -817,14 +855,21 @@ def _write_mod(target: Path, config: dict) -> None:
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
-    handicap = bool(config.get("Hotseat") and config.get("HotseatAgentCheatLevels"))
+    handicap = bool(config.get("Hotseat") and (config.get("HotseatAgentCheatLevels")
+                                               or config.get("HotseatFiraxisCheatLevels")))
     for src in sorted(MOD_SOURCE.iterdir()):
         if src.stem == HOTSEAT_HANDICAP:
             if handicap:
                 if src.suffix == ".lua":
+                    # `--firaxis-cheat-level`: the rows Civ VI's own AI plays, and
+                    # the level their Difficulty already gives them.
+                    raised = {key: config[key] for key in ("HotseatFiraxisCheatLevels",
+                                                           "HotseatFiraxisBaseLevel")
+                              if config.get("HotseatFiraxisCheatLevels") and key in config}
                     _write_script(target / src.name, prelude({
-                        "HotseatAgentCheatLevels": config["HotseatAgentCheatLevels"],
+                        "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                        **raised,
                     }) + installed_lua(src.read_text()))
                 else:
                     shutil.copy2(src, target / src.name)

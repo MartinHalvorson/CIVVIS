@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0x4b96_aeb3_6673_f595;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x5d64_96d0_4dbf_f564;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 19_905;
+const ANCHOR_DECISIONS: usize = 18_229;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -503,6 +503,25 @@ fn game_options(
         teams
     };
     let leader_pool = leader_pool(args);
+    // A headless game has nobody at the keyboard, so the difficulty only
+    // reaches the AI side of the ladder unless a seat is named human.
+    let human_seats: BTreeSet<usize> = arg_text(args, "--human-seats", "")
+        .split(',')
+        .filter_map(|seat| seat.trim().parse().ok())
+        .collect();
+    // `--cheat-levels 5` (every AI seat a Lv 9 AI) or `--cheat-levels
+    // 0,5,-,6` (seat by seat): any seat's own place on the scale of cheating,
+    // whatever plays it. See `GameOptions::seat_cheat_levels`.
+    let seat_cheat_levels = GameOptions::seat_cheat_levels_from_text(
+        &arg_text(args, "--cheat-levels", ""),
+        player_count,
+        &human_seats,
+        rules.top_cheat_level(),
+    )
+    .unwrap_or_else(|problem| {
+        eprintln!("--cheat-levels: {problem}");
+        std::process::exit(2);
+    });
     GameOptions {
         base_ruleset: base_ruleset(args),
         start_era: start_era(args, seed),
@@ -533,12 +552,8 @@ fn game_options(
         difficulty,
         barbarian_difficulty,
         speed,
-        // A headless game has nobody at the keyboard, so the difficulty only
-        // reaches the AI side of the ladder unless a seat is named human.
-        human_seats: arg_text(args, "--human-seats", "")
-            .split(',')
-            .filter_map(|seat| seat.trim().parse().ok())
-            .collect(),
+        human_seats,
+        seat_cheat_levels,
         teams,
         leader_pool,
         // Who the player is. `--civ Egypt` seats Egypt at seat 0; `--civs
@@ -2093,6 +2108,13 @@ fn play_command(args: Vec<String>) {
             difficulty: play_options.difficulty,
             speed: play_options.speed,
             teams: play_options.teams,
+            // `--cheat-levels`, seat by seat; the session's own rule for who
+            // is a person's seat (`--spectate`) decides a single level's reach.
+            cheat_levels: civvis::server::cheat_levels_param(
+                &arg_text(&args, "--cheat-levels", ""),
+                players as usize,
+                spectate,
+            ),
             leader_pool: play_options.leader_pool,
             civs: play_options.civs,
             supervised: args.iter().any(|a| a == "--supervised"),
@@ -2151,7 +2173,7 @@ fn print_usage() {
         "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius] [--poles poles|randomized] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \

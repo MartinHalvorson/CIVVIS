@@ -220,6 +220,7 @@ STOCK_WORLD_FIELDS = {
 STOCK_WORLD_IDS = {
     "MapScript::Lakes": "lakes",
     "MapScript::TeninsBall": "tenins_ball",
+    "MapScript::Continents": "continents",
     "MapTopology::Planet": "planet",
     "MapPoles::Poles": "poles",
     "MapPoles::Randomized": "randomized",

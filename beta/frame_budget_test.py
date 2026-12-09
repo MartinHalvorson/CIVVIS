@@ -51,6 +51,8 @@ LOOKUPS = "// ---- Two per-turn questions answered from what the turn already ha
 ROADS = "// ---- A road's last priced estimate holds for a few turns"
 REVEAL = "// ---- The exhibition's stage appears once its first world is in place"
 AFTER = "// ---- A finished move is let go of, drawn or not"
+MINI_CORNERS = "// ---- The minimap projects each corner of the planet once a redraw"
+SHED = "// ---- A page that cannot hold its frame rate sheds what the reader barely sees"
 
 
 def cut(script: str, begin: str, end: str) -> str:
@@ -231,6 +233,13 @@ class FittedMapTop(unittest.TestCase):
         # The heights the standings took over one exhibition world.
         self.assertEqual(self.tops("at(223); at(219); at(213); at(211); at(213); at(230); at(212);"),
                          [223, 223, 223, 223, 223, 230, 230])
+
+    def test_the_standings_can_grow_over_the_map_by_a_few_pixels_without_a_refit(self):
+        # A first visit's turn plate refits a pixel taller on the second paint
+        # (229 -> 230), which resized the GPU globe's canvas mid-boot.
+        self.assertEqual(self.tops("at(229); at(230); at(233); at(212); at(234);"),
+                         [229, 229, 229, 229, 234])
+        self.assertEqual(self.tops("at(229); at(231); at(205);"), [229, 229, 229])
 
     def test_a_big_change_a_new_world_a_resize_or_a_hand_set_area_fits_afresh(self):
         self.assertEqual(self.tops("at(223); at(198);"), [223, 198])
@@ -628,6 +637,106 @@ class GaugeGlide(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class MinimapCorners(unittest.TestCase):
+    """The minimap's typed corners give the canvas what projecting each cell's corners gave it."""
+
+    SCRIPT = r"""
+    // A Goldberg planet, as the page has one: the dual of a subdivided
+    // icosahedron, so every corner is shared by three cells.
+    function goldberg(levels) {
+      const t = (1 + Math.sqrt(5)) / 2, norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+      let verts = [[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]].map(norm);
+      let faces = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+                   [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+      for (let level = 0; level < levels; level++) {
+        const mids = new Map(), next = [];
+        const mid = (a, b) => { const k = a < b ? a + "," + b : b + "," + a;
+          if (!mids.has(k)) { verts.push(norm(verts[a].map((x, i) => (x + verts[b][i]) / 2))); mids.set(k, verts.length - 1); }
+          return mids.get(k); };
+        for (const [a, b, c] of faces) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+          next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+        faces = next;
+      }
+      const corners = new Float64Array(faces.length * 3), around = verts.map(() => []);
+      faces.forEach((face, f) => { corners.set(norm([0, 1, 2].map(i => face.reduce((s, v) => s + verts[v][i], 0) / 3)), 3 * f);
+                                   for (const v of face) around[v].push(f); });
+      const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const cells = verts.map((center, v) => {
+        const e1 = norm(cross(center, Math.abs(center[0]) < .9 ? [1, 0, 0] : [0, 1, 0])), e2 = cross(center, e1);
+        const angle = f => { const p = [corners[3*f], corners[3*f+1], corners[3*f+2]];
+          return Math.atan2(dot3(p, e2), dot3(p, e1)); };
+        return {center, ids: around[v].sort((a, b) => angle(a) - angle(b))};
+      });
+      return {corners, cells};
+    }
+    function basisFrom(out) {
+      const n = Math.hypot(...out); out = out.map(x => x / n);
+      const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const right = cross(Math.abs(out[2]) < .9 ? [0, 0, 1] : [1, 0, 0], out), rn = Math.hypot(...right);
+      const r = right.map(x => x / rn);
+      return {out, right: r, up: cross(out, r)};
+    }
+    // What each cell gave the canvas before: its corners projected one by one.
+    function published(entry, projection) {
+      const vertices = entry.cell.ids.map(id => [PLANET.corners[3*id], PLANET.corners[3*id+1], PLANET.corners[3*id+2]]);
+      if (projection.kind !== "globe") {
+        const points = [];
+        for (const vertex of vertices) { const point = azimuthalMiniScreenPoint(vertex, projection);
+          if (!point) return []; points.push(point); }
+        return points;
+      }
+      if (!vertices.some(vertex => dot3(vertex, projection.basis.out) >= 0) &&
+          dot3(entry.cell.center, projection.basis.out) < 0) return [];
+      const points = vertices.map(vertex => orthographicMiniScreenPoint(vertex, projection, true)).filter(Boolean);
+      return points.length >= 3 ? points : [];
+    }
+    let PLANET = null, seen = {cells: 0, painted: 0, differ: 0, nan: 0};
+    let mx2 = null;
+    let seed = 5;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (const levels of [2, 1]) {
+      PLANET = goldberg(levels);
+      const corner = f => [PLANET.corners[3*f], PLANET.corners[3*f+1], PLANET.corners[3*f+2]];
+      const outs = [corner(7), corner(7).map(v => -v), corner(0).map(v => -v)];
+      for (let i = 0; i < 12; i++) outs.push([rand() - .5, rand() - .5, rand() - .5]);
+      for (const out of outs) for (const kind of ["azimuthal", "globe"]) {
+        const projection = {kind, width: 150, height: 150, side: 150, half: 75, centerX: 75, centerY: 75,
+                            basis: basisFrom(out)};
+        const screen = planetMiniCornerScreen(projection);
+        seen.nan += [...screen.x].filter(Number.isNaN).length;
+        for (const cell of PLANET.cells) {
+          const entry = {cell};
+          const before = published(entry, projection), log = [];
+          mx2 = {moveTo: (x, y) => log.push(["M", x, y]), lineTo: (x, y) => log.push(["L", x, y]),
+                 closePath: () => log.push(["Z"])};
+          const shows = planetMiniCellShows(entry, projection, screen);
+          if (shows) planetMiniCellPath(entry, screen);
+          const expected = before.length
+            ? [...before.map((p, k) => [k ? "L" : "M", p[0], p[1]]), ["Z"]] : [];
+          seen.cells++;
+          if (shows) seen.painted++;
+          if (JSON.stringify(log) !== JSON.stringify(expected) || shows !== before.length > 0) seen.differ++;
+        }
+      }
+    }
+    console.log(JSON.stringify(seen));
+    """
+
+    def test_every_cell_gets_the_same_path_with_the_same_numbers(self):
+        script = ("const AZIMUTHAL_MINI_SQUARE_HALF = 1.994;\n" +
+                  next(line for line in (ASSETS / "app.js").read_text(encoding="utf-8").splitlines()
+                       if line.startswith("const dot3 = ")) + "\n" +
+                  function("app.js", "azimuthalMiniScreenPoint") + "\n}\n" +
+                  function("app.js", "orthographicMiniScreenPoint") + "\n}\n" +
+                  cut("app_setup.js", MINI_CORNERS, SHED) + self.SCRIPT)
+        seen = node(script)
+        self.assertEqual(seen["differ"], 0, seen)
+        self.assertGreater(seen["painted"], seen["cells"] // 4)
+        # The chart's exact antipode and the globe's centre behind it have no point.
+        self.assertGreater(seen["nan"], 0)
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
 class TurnLookups(unittest.TestCase):
     STAND_IN = r"""
     const key = pos => `${pos[0]},${pos[1]}`;
@@ -735,12 +844,129 @@ class RoadEstimates(unittest.TestCase):
         self.assertIn("...contenders.map(player => victoryRoadTurns(player, track.id)))]));", source)
 
 
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TurningWorldGarbage(unittest.TestCase):
+    """What a turning globe stopped building on every frame (2026-12-08)."""
+
+    def test_the_arrangement_is_built_once_for_a_seed_and_target(self):
+        stand_in = (
+            "let state = {seed: 7, me: {exoplanet_target: 'a'}};\n"
+            "const SKY_TARGET_FALLBACK = 'z', LIGHT_YEAR = 10;\n"
+            "const hash2 = (a, b) => ((a * 31 + b) % 97) / 97;\n"
+            "const SKY_SYSTEM = [{id: 'sun', orbitRadius: 0}, {id: 'earth', orbitRadius: 5},"
+            " {id: 'moon', parent: 'earth', orbitRadius: 1}];\n"
+            "const SKY_STARS = [{id: 'vega', galactic: {x: 2, y: 3}}];\n"
+            "const skyExoBody = () => ({id: 'exo', galactic: {x: state.me.exoplanet_target === 'a' ? 4 : 5, y: 1}});\n"
+            "let built = 0;\n"
+        )
+        positions = function("app.js", "skyPositions").replace("const helio = new Map();",
+                                                               "built++; const helio = new Map();", 1)
+        out = node(stand_in + function("app.js", "skyTargetId") + "\n}\n" + function("app.js", "skyEpochSeed") +
+                   "\n}\nlet SKY_POS_CACHE = null, SKY_POS_SEED = null, SKY_POS_TARGET = null;\n" + positions +
+                   "\n}\nconst first = skyPositions(); const again = skyPositions();"
+                   " state = {...state, me: {exoplanet_target: 'b'}}; const retargeted = skyPositions();"
+                   " state = {...state, seed: 8}; const reseeded = skyPositions(); skyPositions();"
+                   " console.log(JSON.stringify({same: first === again, built,"
+                   " exo: [first.get('exo'), retargeted.get('exo')], moved: reseeded !== retargeted}));")
+        self.assertTrue(out["same"])
+        self.assertEqual(out["built"], 3)
+        # A new target is placed anew: the destination moves a light-year's ten units.
+        self.assertEqual(out["exo"][1][0] - out["exo"][0][0], 10)
+        self.assertTrue(out["moved"])
+
+    def test_a_turning_world_turns_the_same_worlds_placing_only_those_with_ground(self):
+        stand_in = (
+            "const worldSpinPeriodMs = 1000;\n"
+            "let planetMainUsesChart = () => false, planetEarthRadius = () => 100,"
+            " planetEarthCenter = () => [0, 0], planetMap = () => true, planetFrequency = () => 20;\n"
+            "const bodies = [{id: 'sun', size: 100}, {id: 'moon', size: .27, frequency: 9, earthTiles: true},"
+            " {id: 'mars', size: .53, frequency: 11, earthTiles: true}, {id: 'jupiter', size: 11, frequency: 13},"
+            " {id: 'vega', kind: 'star', size: 2}, {id: 'io', size: .3, frequency: 7}];\n"
+            "const radii = {sun: 900, moon: 120, mars: 30, jupiter: 500, vega: 4, io: 3};\n"
+            "let visibleSkyBodies = () => bodies;\n"
+            "let placed = 0;\n"
+            "let skyPlacement = body => { placed++; return {...body, x: 0, y: 0, r: radii[body.id]}; };\n"
+            "let skyOnCanvas = () => true;\n"
+            "const views = {}; const skyView = id => (views[id] ||= {longitude: 0});\n"
+        )
+        reference = (
+            "function reference(dt) {\n"
+            "  for (const body of visibleSkyBodies()) {\n"
+            "    const place = skyPlacement(body, 100, 0, 0);\n"
+            "    if (skyOnCanvas(place) && skyGroundFade(place) > 0)\n"
+            "      skyView(body.id).longitude -= 2 * Math.PI * dt / worldSpinPeriodMs;\n"
+            "  }\n"
+            "}\n"
+        )
+        out = node(stand_in + function("app.js", "skyGroundFade") + "\n}\n" + function("app.js", "skyFrequency") +
+                   "\n}\n" + function("app.js", "advanceSkyWorldSpin") + "\n}\n" + reference +
+                   "reference(16); const theirs = JSON.parse(JSON.stringify(views)), theirPlaced = placed;"
+                   " for (const id in views) delete views[id]; placed = 0;"
+                   " advanceSkyWorldSpin(16);"
+                   " console.log(JSON.stringify({mine: views, theirs, placed, theirPlaced}));")
+        self.assertEqual(out["mine"], out["theirs"])
+        # Mars and Io are too small on screen to show their ground; the Sun and a star have none.
+        self.assertEqual(sorted(out["mine"]), ["jupiter", "moon"])
+        self.assertEqual((out["placed"], out["theirPlaced"]), (4, 6))
+
+    def test_the_minimap_colours_a_state_once(self):
+        source = function("app.js", "drawPlanetMini")
+        start = source.index("  const coloured = index.coloured;")
+        end = source.index("    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n") + len(
+            "    index.coloured = {state, tiles:TMAP, visible, spectator};\n  }\n")
+        block = source[start:end]
+        out = node(
+            "let colourings = 0;\n"
+            "const planetMiniCellColor = (tile, visible, spectator) => { colourings++;"
+            " return tile ? [tile.v, visible.has(tile.k) ? 1 : 0, spectator ? 1 : 0] : null; };\n"
+            "const index = {entries: [{key: 'a'}, {key: 'b'}, {key: 'c'}]};\n"
+            "let state, TMAP, visible, spectator;\n"
+            "const tiles = v => new Map([['a', {k: 'a', v}], ['b', {k: 'b', v: v + 1}]]);\n"
+            "const fresh = () => index.entries.map(e => { const t = TMAP.get(e.key);"
+            " return t ? [t.v, visible.has(t.k) ? 1 : 0, spectator ? 1 : 0] : null; });\n"
+            "const seen = [];\n"
+            "const redraw = () => { const before = colourings;\n" + block +
+            "  seen.push({recoloured: colourings > before,"
+            " right: JSON.stringify(index.entries.map(e => e.color)) === JSON.stringify(fresh())}); };\n"
+            "state = {}; TMAP = tiles(1); visible = new Set(['a']); spectator = false;\n"
+            "redraw(); redraw(); redraw();\n"
+            "TMAP = tiles(2); redraw(); redraw();\n"
+            "state = {}; redraw();\n"
+            "visible = new Set(['a', 'b']); redraw();\n"
+            "spectator = true; redraw(); redraw();\n"
+            "console.log(JSON.stringify(seen));")
+        self.assertEqual([step["recoloured"] for step in out],
+                         [True, False, False, True, False, True, True, True, False])
+        self.assertTrue(all(step["right"] for step in out))
+
+
 class ChartClock(unittest.TestCase):
     def test_a_turn_s_chart_restarts_the_chart_painter_s_clock(self):
         render = function("app.js", "render")
-        painted = render.index("draw(); drawSide(newWorld); drawMini(); drawPlayerHud();")
+        painted = render.index("  renderOwesMapPaint = false;\n  draw(); drawMini();")
         clock = render.index("lastMiniDraw = lastIdleDraw = performance.now();")
         self.assertLess(painted, clock)
+
+
+class StandingsMapHeight(unittest.TestCase):
+    """Before its patch the standings read the map area's height once.
+
+    A second read after `playerHudRowPitch` restyled the page laid the whole
+    page out again (2026-12-08); the patch's own read pays that layout. The
+    panels in the map area are absolutely positioned, so nothing between the
+    reads can resize it. Later calls of `pickPlayerHudHeight` read afresh."""
+
+    def test_one_read_before_the_patch(self):
+        hud = function("app.js", "drawPlayerHud")
+        before = hud[:hud.index("patchHudMarkup(hud, html);")]
+        self.assertEqual(before.count("mapArea.clientHeight"), 2)
+        self.assertIn("const mapHeight = mapArea.clientHeight;", before)
+        self.assertIn("const pickPlayerHudHeight = (height = mapArea.clientHeight) =>", before)
+        self.assertIn("playerHudSeatHeight(majors.length, mapHeight)", before)
+        self.assertIn("(mapHeight * PLAYER_HUD_CITY_LIST_MAP_SHARE - seatHeight)", before)
+        self.assertIn("if (!HUD_LAYOUT.players) {\n    pickPlayerHudHeight(mapHeight);", before)
+        after = hud[hud.index("patchHudMarkup(hud, html);"):]
+        self.assertIn("if (!HUD_LAYOUT.players) pickPlayerHudHeight();", after)
 
 
 if __name__ == "__main__":

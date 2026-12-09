@@ -401,8 +401,11 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         named += 1;
         let script = crate::setup::MapScript::from_id(map)
             .unwrap_or_else(|| panic!("a set world names a map the engine does not draw: {map}"));
+        // The menu's option for it, marked or not: the stock world's own map
+        // is the one the menu opens on.
         assert!(
-            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">"))
+                || EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\" selected>")),
             "a set world names a map the menu does not offer: {map}"
         );
         assert_eq!(
@@ -527,6 +530,7 @@ fn the_map_menu_lists_every_world_under_one_of_four_headings() {
         (MapScript::DuelPangaea, MapMenuGroup::Comp),
         (MapScript::MirrorPlanet, MapMenuGroup::Comp),
         (MapScript::MirrorTennisBall, MapMenuGroup::Comp),
+        (MapScript::MirrorContinents, MapMenuGroup::Comp),
         (MapScript::Tetrahedron, MapMenuGroup::Geometric),
     ] {
         assert_eq!(script.menu_group(), group, "{script:?}");
@@ -2649,7 +2653,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // The worlds those settings make: a Pangaea of four is a Tiny world, and
     // two seats are a Duel's, both laid flat. The AI Debugger (operator,
     // 2026-11-26: "lets use flat map on debugger") is the stock world laid
-    // flat: its four seats and its map, on a flat world's dimensions.
+    // flat: its seats and its map, on a flat world's dimensions.
     let stock = stock_opening_params(11);
     let debugged = new_game_params(&stock, &json!({"map_topology": "flat", "spectate": false}));
     assert_eq!(debugged.num_players, stock.num_players);
@@ -4070,7 +4074,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let state_assignment = render.find("state = st;").expect("install delivered state");
     let full_frame = render
         .find(
-            "draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
+            "drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
         )
         .expect("map, minimap, HUDs, and controls must repaint together");
     assert!(state_assignment < full_frame);
@@ -4934,6 +4938,7 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
         ("duel_pangaea", 2),
         ("mirror_planet", 4),
         ("mirror_tennis_ball", 4),
+        ("mirror_continents", 4),
     ] {
         let asked = new_game_params(
             &current(),
@@ -5602,6 +5607,7 @@ fn current() -> Params {
         difficulty: crate::game::default_difficulty(),
         speed: crate::game::default_speed(),
         teams: Vec::new(),
+        cheat_levels: Vec::new(),
         leader_pool: LeaderPool::Civ6,
         civs: Vec::new(),
         supervised: false,
@@ -5666,6 +5672,84 @@ fn new_game_takes_a_difficulty_and_a_leader_and_refuses_nonsense() {
     assert_eq!(majors.len(), 4);
     let unique: std::collections::BTreeSet<&str> = majors.iter().copied().collect();
     assert_eq!(unique.len(), 4, "two majors were seated as {majors:?}");
+}
+
+/// ⭐ A new game can deal any seat its own place on the scale of cheating
+/// (operator, 2026-12-08: "we should be able to add this capability to any of
+/// the ais"): `cheat_levels` in the request, in the command line's spelling,
+/// as a bare number or as a list. One level is every seat no person holds;
+/// nonsense deals nobody one; and the levels reach the game's seats, its
+/// state and a restored table alike.
+#[test]
+fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
+    let mut current = current();
+    current.num_players = 4;
+    let ask = |body: Value| new_game_params(&current, &body).cheat_levels;
+    // A played table: seat 0 is the person's, and one level skips it.
+    assert_eq!(
+        ask(json!({"cheat_levels": 5})),
+        [None, Some(5), Some(5), Some(5)]
+    );
+    assert_eq!(
+        ask(json!({"cheat_levels": "6"})),
+        [None, Some(6), Some(6), Some(6)]
+    );
+    assert_eq!(
+        ask(json!({"cheat_levels": 5, "spectate": true})),
+        [Some(5); 4]
+    );
+    // Seat by seat, `-` or null for the game's own rung.
+    assert_eq!(
+        ask(json!({"cheat_levels": "0,5,-,6"})),
+        [Some(0), Some(5), None, Some(6)]
+    );
+    assert_eq!(
+        ask(json!({"cheat_levels": [4, null, 6, "-"]})),
+        [Some(4), None, Some(6), None]
+    );
+    // Off the scale, the wrong count, or not a level at all: nobody is dealt one.
+    for nonsense in [
+        json!(7),
+        json!("5,5"),
+        json!("deity"),
+        json!([5]),
+        json!(true),
+        json!(-1),
+    ] {
+        assert!(
+            ask(json!({"cheat_levels": nonsense.clone()})).is_empty(),
+            "{nonsense}"
+        );
+    }
+    // Absent keeps the table's own; a new seat count starts from none.
+    let dealt = new_game_params(&current, &json!({"cheat_levels": "0,5,-,6"}));
+    assert_eq!(
+        new_game_params(&dealt, &json!({})).cheat_levels,
+        dealt.cheat_levels
+    );
+    assert!(new_game_params(&dealt, &json!({"num_players": 6}))
+        .cheat_levels
+        .is_empty());
+
+    let mut params = dealt;
+    params.difficulty = "prince".to_string();
+    let session = Session::new(params);
+    let game = &session.game;
+    assert_eq!(
+        game.seat_cheat_levels,
+        std::collections::BTreeMap::from([(0, 0), (1, 5), (3, 6)])
+    );
+    assert_eq!(game.handicap_yield_pct(1).production, 100.0);
+    assert_eq!(game.handicap_combat_strength(3), 6.0);
+    assert_eq!(
+        game.handicap_combat_strength(2),
+        0.0,
+        "an undealt seat plays Prince"
+    );
+    assert_eq!(
+        session.state()["seat_cheat_levels"],
+        json!({"0": 0, "1": 5, "3": 6})
+    );
 }
 
 /// A save name becomes a path, so it is checked rather than trusted.
@@ -7912,13 +7996,16 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "a live frame frees the repeat guard for the next result"
     );
     for arena_stats_contract in [
-        // The panel is titled for the product, and its summary opens with
-        // the day the record began, stamped with the first game it counts.
+        // The panel is titled for the product. The day the record began is
+        // stamped with the first game it counts and is the summary's tooltip;
+        // the line itself gives only the games (operator, 2026-12-06: "drop
+        // Dec 6 starts from the arena stats. lets just reclaim the space").
         "<span>CIVVIS Arena&nbsp;Stats</span>",
         "if (!bucket.games) bucket.since = Date.now();",
-        "`${start ? `<span>${start.short} start,</span> ` : \"\"}` +",
-        // A narrow panel breaks the summary after the start: Reset floats
-        // beside the first line and the games take the second.
+        "? `<span>${games} game${games === 1 ? \"\" : \"s\"}, avg ${Math.round(bucket.turns / games)} turns</span>`",
+        "${start ? ` title=\"This record began ${start.full}\"` : \"\"}",
+        // Reset floats beside the summary's first line, and the games, one
+        // part, never break inside.
         ".sim-stats-summary-row .sim-stats-clear { float: right; margin-left: 6px; }",
         ".sim-stats-summary > span { white-space: nowrap; }",
         // And the title stands on two lines there, fitted by its real run.
@@ -7948,6 +8035,10 @@ fn browser_orders_controls_interface_setup_and_logs() {
             "Arena Stats contract is missing: {arena_stats_contract}"
         );
     }
+    assert!(
+        !EMBEDDED_INDEX.contains("${start.short} start,"),
+        "the day the Arena Stats record began is its tooltip, not part of its line"
+    );
     let arena_stats_summary = EMBEDDED_INDEX
         .find("`<div class=\"sim-stats-summary-row\">` +")
         .expect("Arena Stats summary row");
@@ -9658,19 +9749,21 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     assert!(EMBEDDED_INDEX.contains("flex: 0 0 auto; margin: 12px 0 10px; padding: 7px;"));
 }
 
-/// The first world a civvis.ai visitor ever waits on is the smallest
-/// stock one: four majors on the Tiny Tennis Ball globe, sized by the
-/// shipped table, with a hot equator and cold poles,
-/// spectated, at Online speed, one seat at a time. The browser build's
+/// The first world a civvis.ai visitor ever waits on is the stock one: six
+/// majors on a Small Continents planet, sized by the shipped table, with a
+/// hot equator and cold poles, spectated, at Online speed, one seat at a
+/// time (operator, 2026-12-06: "change civvis.ai default to 6p continents
+/// planet map"). The browser build's
 /// `wasm::opening_params` is this function with the page's seed, so the
 /// contract is tested here, where the suite actually runs.
 #[test]
-fn the_stock_opening_world_is_the_tiny_tennis_ball_exhibition() {
+fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     let params = stock_opening_params(7);
     let size = MapSize::for_players(params.num_players);
 
-    assert_eq!(params.num_players, 4);
-    assert_eq!(params.map_script, MapScript::TeninsBall);
+    assert_eq!(params.num_players, 6);
+    assert_eq!(size.id, "small");
+    assert_eq!(params.map_script, MapScript::Continents);
     assert_eq!(params.map_topology, MapTopology::Planet);
     assert_eq!(params.map_poles, MapPoles::Poles);
     assert!(params.map_poles.has_poles());
@@ -12129,7 +12222,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     // A skipped paint is owed: when the camera stops the chart catches up.
     assert!(tick.contains("if (!cameraMoving && miniBehindCamera) {"));
     // Every turn still gets its complete chart, outside this budget.
-    assert!(EMBEDDED_INDEX.contains("draw(); drawSide(newWorld); drawMini(); drawPlayerHud();"));
+    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
 #[test]
@@ -12142,7 +12235,7 @@ fn a_turn_paints_the_map_once_and_a_frame_keeps_what_it_has_worked_out() {
         .and_then(|tail| tail.split("function drawCaptureChoice").next())
         .expect("render");
     let painted = render
-        .find("draw(); drawSide(newWorld); drawMini();")
+        .find("  renderOwesMapPaint = false;\n  draw(); drawMini();")
         .expect("the turn's paint");
     let clock = render
         .find("lastIdleDraw = performance.now();")
@@ -12295,9 +12388,8 @@ fn a_hundred_civ_world_keeps_the_map_and_paints_only_the_tiles_that_carry_ink() 
         "playerHudSeatHeight(majors.length, mapArea.clientHeight) + cityRowsShown * playerHudRowPitch()))}px`"
     ));
     // The turn box's floor under a short table answers to the same share.
-    assert!(EMBEDDED_INDEX.contains(
-        "Math.min(turnPlateNeed, Math.floor(mapArea.clientHeight * PLAYER_HUD_DEFAULT_MAP_SHARE))"
-    ));
+    assert!(EMBEDDED_INDEX
+        .contains("Math.min(turnPlateNeed, Math.floor(height * PLAYER_HUD_DEFAULT_MAP_SHARE))"));
     // A table past every stock world builds only the seats near what shows.
     assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_WINDOW_MIN_SEATS = 30;"));
     assert!(EMBEDDED_INDEX.contains(
@@ -12356,7 +12448,7 @@ fn browser_planet_minimap_paints_forward_cell_polygons_not_a_per_pixel_raster() 
         .and_then(|tail| tail.split("function chartUnrolledU").next())
         .expect("planet minimap renderer");
     assert!(planet_mini.contains("const batches = new Map();"));
-    assert!(planet_mini.contains("const points = planetMiniCellScreenPoints(entry, projection);"));
+    assert!(planet_mini.contains("if (!planetMiniCellShows(entry, projection, screen)) continue;"));
     assert!(planet_mini.contains("mx2.fill(); mx2.stroke();"));
     // A canvas fill is superlinear in its path's subpaths, so the ground
     // must stay chunked — one path per colour costs ~10x, one path for
@@ -12557,6 +12649,75 @@ fn browser_tile_yield_clusters_stand_on_one_shaded_plate_and_worked_tiles_get_on
     assert!(ring.contains("cx.strokeStyle = WORKED_YIELD_RING_OUTLINE;"));
     assert!(ring.contains("cx.lineWidth = whiteWidth + outlineWidth * 2;"));
     assert!(ring.contains("cx.strokeStyle = WORKED_YIELD_RING;"));
+}
+
+#[test]
+fn sea_ice_is_one_linked_sheet_of_ground_on_the_board_and_the_globe() {
+    // The sheet reaches the shared edge where the tile across it is ice (or
+    // is off the chart) and draws back, with the odd floe, everywhere else.
+    let geometry = EMBEDDED_INDEX
+        .split("function iceSheetGeometry(corners, centre, linked, share, q, r, detail) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("sea ice sheet geometry");
+    assert!(geometry.contains("if (linked[before] && linked[side]) turn.push(corners[side]);"));
+    assert!(geometry.contains("if (linked[side]) continue;"));
+    assert!(geometry.contains(".10 + .22 * share[side]"));
+    assert!(geometry.contains("floes.push(floe);"));
+    assert!(!geometry.contains("performance.now"));
+
+    let flat = EMBEDDED_INDEX
+        .split("function drawFlatIceSheets(tiles) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("flat sea ice pass");
+    assert!(flat.contains("const d = DIRS[(6 - side) % 6];"));
+    assert!(flat.contains("linked.push(!neighbor || neighbor.feature === \"ice\");"));
+
+    // Ground, not a mark: it is laid with Volcanic Soil, under the outlines,
+    // the grid and every border, and the icon it replaces is gone.
+    let ground_overlay = EMBEDDED_INDEX
+        .split("// Volcanic Soil is part of the ground")
+        .nth(1)
+        .and_then(|tail| tail.split("// --- hex grid (G)").next())
+        .expect("strategic ground-overlay pass");
+    assert!(ground_overlay.contains("drawFlatIceSheets(tiles);"));
+    assert!(!EMBEDDED_INDEX.contains("drawStrategicIceIcon"));
+    let marks = EMBEDDED_INDEX
+        .split("const STRATEGIC_FEATURE_MARKS = new Set([")
+        .nth(1)
+        .and_then(|tail| tail.split("]);").next())
+        .expect("strategic feature marks");
+    assert!(!marks.contains("\"ice\""));
+
+    // The globe lays the same sheets in both of its ground passes, and the
+    // GPU globe keeps no empty sprite for a tile whose only feature is ice.
+    let planet = EMBEDDED_INDEX
+        .split("function drawPlanetIceSheets(cells, visible, spectator) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("globe sea ice pass");
+    assert!(planet.contains("TMAP.get(cell.nbrs[side])"));
+    assert!(planet.contains("cell.ids[side]"));
+    assert!(planet.contains("paintIceSheets(sheets);"));
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("drawPlanetIceSheets(cells, visible, spectator);")
+            .count(),
+        1
+    );
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("drawPlanetIceSheets(entries, visible, spectator);")
+            .count(),
+        1
+    );
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("planetGpuMapMarkFeature(tile) ||")
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -12768,6 +12929,50 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     }
     assert!(viewer_path(request_path("/edge-of-tomorrow?instance=9232")));
     assert!(!viewer_path("/doctor-strange-2"));
+}
+
+/// Doctor Strange's climb flips to a log scale (operator, 2026-12-08: "add
+/// an option to flip doc strange civvis graph to a log scale on y axis").
+#[test]
+fn doctor_stranges_climb_flips_to_a_log_scale_up_the_side() {
+    // One button in the climb's corner, pressed or not, and the page's one
+    // answer to it.
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("<button class=\"strange-scale\" data-strange=\"scale\" aria-pressed=\"${strange.log}\"")
+            .count(),
+        1
+    );
+    assert!(EMBEDDED_INDEX.contains("else if (action === \"scale\") strangeScaleFlip();"));
+    // The log scale is of one more than the number, so none of something
+    // has a place on it, and what stands on it reads back as the number.
+    let scale = EMBEDDED_INDEX
+        .split("function strangeClimbScale(log) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("the climb's scale");
+    assert!(scale.contains("if (!log) return {log: false, to: value => value, from: at => at,"));
+    assert!(
+        scale.contains("const to = value => Math.sign(value) * Math.log10(1 + Math.abs(value));")
+    );
+    assert!(scale.contains("from: at => Math.sign(at) * (10 ** Math.abs(at) - 1),"));
+    // Every point of the climb is put up the side through the scale, and
+    // the range it eases in is the scale's own, begun again when it flips.
+    assert!(EMBEDDED_INDEX.contains("const scale = strangeClimbScale(strange.log);"));
+    assert!(EMBEDDED_INDEX.contains(
+        "const py = value => plot.bottom - (scale.to(value) - range.bottom) / Math.max(1e-9, range.top - range.bottom) * (plot.bottom - plot.top);"
+    ));
+    assert!(EMBEDDED_INDEX
+        .contains("strange.climbRange.key === key && strange.climbRange.log === scale.log"));
+    let flip = EMBEDDED_INDEX
+        .split("function strangeScaleFlip(log = !strange.log) {")
+        .nth(1)
+        .and_then(|tail| tail.split("\nfunction ").next())
+        .expect("the scale's flip");
+    assert!(flip.contains("strange.climbRange = null;"));
+    // The page remembers which scale it was left on.
+    assert!(flip.contains("localStorage.setItem(STRANGE_LOG_KEY, strange.log ? \"1\" : \"0\");"));
+    assert!(EMBEDDED_INDEX.contains("log: strangeLogKept(), scaleAt: null,"));
 }
 
 #[test]
@@ -14385,7 +14590,8 @@ fn the_camera_centres_in_the_ground_the_live_controls_leave_open() {
         "{...bounds, right:Math.min(bounds.right, box.left)},",
         "{...bounds, bottom:Math.min(bounds.bottom, box.top)},",
         "return openBesideBox(uncoveredMapBox(origin, Math.max(1, MAPW), Math.max(1, MAPH)),\n                       liveControlsBox(origin));",
-        "({left, right, top, bottom} = openBesideBox({left, right, top, bottom},\n                                              liveControlsBox(cv.getBoundingClientRect())));",
+        "({left, right, top, bottom} = openBesideBox({left, right, top, bottom}, liveControlsBox()));",
+        "origin ??= cv.getBoundingClientRect();",
         "function followLiveControls()",
         "if (element) new ResizeObserver(() => followLiveControls()).observe(element);",
     ] {
@@ -15720,7 +15926,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
         .find("  drawSoloHud();")
         .expect("the arrangement must be part of the render pass");
     let frame = EMBEDDED_INDEX
-        .find("draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar();")
+        .find("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
         .expect("the complete frame");
     assert!(solo < frame);
 
@@ -17517,9 +17723,9 @@ fn the_sky_carries_its_own_way_about() {
 
 /// The Moon and Mars are tiled to the Earth's scale and seeded with
 /// resources each game. A deposit count is a multiple of what the Earth
-/// carries on the same amount of land, so the page's figure for the Earth's
-/// strategic supply has to be the generator's own quota and its tile count
-/// the globe's own formula, not numbers that merely started out equal.
+/// carries on the same amount of land, so the page's tile count has to be the
+/// globe's own formula, not a number that merely started out equal, and its
+/// figures for the Earth are a census of the generator, strategics included.
 #[test]
 fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     for (world, deposits) in [
@@ -17558,9 +17764,9 @@ fn the_moon_and_mars_are_tiled_to_the_earth_and_seeded_each_game() {
     ));
     assert_eq!(crate::sphere::Sphere::tiles_for(18), 10 * 18 * 18 + 2);
     assert!(EMBEDDED_INDEX.contains("counts.push([resource, Math.max(1, whole + extra)]);"));
-    assert!(EMBEDDED_INDEX.contains("const SKY_EARTH_LAND_PER_STRATEGIC_DEPOSIT = 90;"));
-    assert!(include_str!("../mapgen.rs")
-        .contains("let quota = (num_major_spawns + 1).max(land.len() / 90);"));
+    assert!(EMBEDDED_INDEX.contains(
+        "stone:22.33, copper:8.99, salt:2.42, mercury:2.21, aluminum:6.46, uranium:4.41,"
+    ));
 
     // A new game or a new Earth size rebuilds the world rather than reusing
     // the last game's.

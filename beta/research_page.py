@@ -23,7 +23,10 @@ on a Continents map at Online speed, 250 turns:
   are the gene-screen tournament batches. Their games are rows on the machine
   that plays them, not in the repository, so the counts come from a snapshot,
   `data/research/self_play_endings.json`, which `--self-play` rebuilds from
-  the batch directories (one game per seed: the victory and the turn).
+  the batch directories (one game per seed: the victory and the turn), and
+  past the snapshot from the self-play hours on the ledger branch
+  (`hour_groups`), whose 1- and 3-day windows then count back from the
+  newest hour.
 - **against the game's AI**: one CIVVIS AI agent inside Civilization VI
   against the game's own AI. These are the verification games, read off
   `results.jsonl` on the ledger branch at publish, so the figures move with
@@ -169,6 +172,7 @@ import subprocess
 import sys
 
 import home_rankings as ranks
+import self_play_hours
 
 SLOT = re.compile(r'(<script type="application/json" id="research-data">)(.*?)(</script>)', re.S)
 
@@ -558,6 +562,64 @@ def self_play_groups(snapshot: dict) -> list[dict]:
     return groups
 
 
+def hour_groups(hours: list[dict], after: str | None) -> list[dict]:
+    """The self-play hours' endings past the snapshot, a group an hour.
+
+    ⭐ WHY (2026-12-09). The snapshot is rebuilt by hand on the machine that
+    plays the tournament, last on 2026-11-24, so the page's self-play stood
+    two weeks behind it. Each benchmark hour on the ledger
+    (`tools/self_play_hour.py`, `benchmarks/self_play_hours.jsonl`) carries
+    its games' endings from 2026-12-09 (`charts.endings`, per victory the
+    games that ended on each turn, a game per seed as `batch_endings` reads
+    a batch). An hour taken on or before `after`, the snapshot's last day,
+    is left out, so no game is counted twice. Each group is dated by the
+    day the hour was taken and keeps the moment it ended (`at`)."""
+    groups = []
+    for hour in hours:
+        tallies, taken = hour.get("charts"), hour.get("taken")
+        if not isinstance(tallies, dict) or not isinstance(taken, str) or not STAMPED.fullmatch(taken):
+            continue
+        if after and taken[:10] <= after:
+            continue
+        endings = tallies.get("endings")
+        turns: dict[str, dict[int, int]] = {}
+        for victory in VICTORIES:
+            held = endings.get(victory) if isinstance(endings, dict) else None
+            for turn, count in (held.items() if isinstance(held, dict) else ()):
+                if not str(turn).isdigit() or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+                    continue
+                at = turns.setdefault(victory, {})
+                at[int(turn)] = at.get(int(turn), 0) + count
+        games = sum(sum(at.values()) for at in turns.values())
+        if not games:
+            continue
+        began = datetime.datetime.strptime(taken, "%Y-%m-%dT%H:%M:%SZ")
+        minutes = hour.get("minutes")
+        ended = began + datetime.timedelta(minutes=minutes if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes > 0 else 60)
+        groups.append({"day": taken[:10], "games": games, "turns": turns, "at": ended.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    return groups
+
+
+def hour_windows(groups: list[dict]) -> dict:
+    """Self-play's windows of `RECENT` off the hours (`hour_groups`), as
+    `recent_windows` gives them off a snapshot: back from the moment the
+    newest hour ended."""
+    if not groups:
+        return {}
+    until = max(g["at"] for g in groups)
+    end = datetime.datetime.strptime(until, "%Y-%m-%dT%H:%M:%SZ")
+    out = {}
+    for key, days in RECENT:
+        since = (end - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        counted = window([g for g in groups if g["at"] > since], None)
+        if not counted or not counted["games"]:
+            continue
+        counted["hours"] = 24 * days
+        counted["until"] = until
+        out[key] = counted
+    return out
+
+
 #: A run tag's stamp, the moment the game was launched, and a result line's.
 STAMP = re.compile(r"(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z")
 STAMPED = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z")
@@ -869,8 +931,10 @@ def research(source: pathlib.Path) -> dict | None:
     out: dict = {"turns": TURNS, "victories": VICTORIES}
     try:
         snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
-        out["self_play"] = kind("CIVVIS self-play", self_play_groups(snapshot), recent_windows(snapshot))
-        out["self_play_taken"] = str(snapshot.get("taken") or "")
+        groups = self_play_groups(snapshot)
+        hours = hour_groups(self_play_hours.lines(source) or [], max((g["day"] for g in groups), default=None))
+        out["self_play"] = kind("CIVVIS self-play", groups + hours, hour_windows(hours) if hours else recent_windows(snapshot))
+        out["self_play_taken"] = max(g["day"] for g in hours) if hours else str(snapshot.get("taken") or "")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no self-play figures ({error})", file=sys.stderr)
         out["self_play"] = None

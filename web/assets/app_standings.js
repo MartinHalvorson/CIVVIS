@@ -7,7 +7,9 @@
 // at length: every script the page loads shares one global scope, and a name
 // moved EARLIER can never be read before its declaration has run. Nothing
 // here runs app.js code at load: `exactStat` and `PLAYER_HUD_HEAD_LABELS` are
-// read only when the standings are drawn or a heading is hovered.
+// read only when the standings are drawn or a heading is hovered, and the
+// masthead's height helpers at the end read app.js's `PLAYER_HUD_*` constants,
+// `playerHudChrome` and `SPEC` only when a draw asks for a height.
 //
 // Four of the columns are per-city averages (operator 2026-11-26: "in the
 // player hud, to the right of city let's track avg loyalty. to the right of
@@ -150,3 +152,60 @@ document.addEventListener("focusin", event => {
 document.addEventListener("focusout", event => { if (hudExplainHead(event)) hideHudExplain(); });
 document.addEventListener("pointerdown", hideHudExplain, true);
 addEventListener("scroll", hideHudExplain, true);
+
+// ── The masthead's height, in whole rows ─────────────────────────────────
+// (carved out of app.js with the four-row default, operator 2026-12-06).
+
+function playerHudRowPitch() {
+  const hud = document.getElementById("playerhud");
+  const style = hud ? getComputedStyle(hud) : null;
+  const height = Number.parseFloat(style?.getPropertyValue("--hud-row-height"));
+  const gap = Number.parseFloat(style?.getPropertyValue("--hud-row-gap"));
+  return (Number.isFinite(height) ? height : PLAYER_HUD_ROW_HEIGHT) +
+    (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP);
+}
+
+// The height the seats take by default: a row each up to four, in whole rows
+// no taller than the map's share.
+function playerHudSeatHeight(seats, mapHeight) {
+  const room = Math.floor((mapHeight * PLAYER_HUD_DEFAULT_MAP_SHARE - playerHudChrome) /
+    playerHudRowPitch());
+  return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));
+}
+
+function playerHudContentHeight(rows) {
+  // A watched world's turn plate opens with its live stopwatch, a section of
+  // its own above the age, so its floor keeps one more row's room: early on,
+  // with two civilizations met, the stopwatch otherwise pushed the plate's
+  // whole list — the Map row first — out of the masthead.
+  const floor = PLAYER_HUD_MIN_HEIGHT + (SPEC ? playerHudRowPitch() : 0);
+  return Math.max(floor, playerHudChrome + rows * playerHudRowPitch());
+}
+
+// The turn box's turn count is the height's floor: a short roster's table can
+// end above it. The list under the count (Mode, POV, the civilizations and
+// city-states left) no longer makes the masthead taller than four rows
+// (operator 2026-12-06, above); it is covered until the box is pulled taller,
+// as Edge of Tomorrow's minimized masthead first did (operator 2026-11-26).
+// Read after each draw into `turnPlateNeed` (app.js). A folded box asks
+// for nothing.
+function measureTurnPlateNeed(hud) {
+  const plate = hud.querySelector(".victory-turn");
+  const count = plate?.querySelector(".turn-count");
+  const box = plate?.getBoundingClientRect();
+  if (!count || !box.height) return 0;
+  // 8px: the plate's own bottom padding and border, under its turn count.
+  return Math.ceil(count.getBoundingClientRect().bottom - box.top + 8 +
+    hud.getBoundingClientRect().height - box.height);
+}
+
+// What the drawn masthead spends besides its rows (`playerHudChrome`): its
+// height less the ribbon's, less the gap the last row leaves unused. Nothing
+// to read while the standings are folded away.
+function measurePlayerHudChrome(hud) {
+  const ribbon = hud.querySelector(".diplomacy-ribbon");
+  if (!ribbon?.getClientRects().length) return playerHudChrome;
+  const gap = Number.parseFloat(getComputedStyle(ribbon).rowGap);
+  return Math.round(hud.getBoundingClientRect().height - ribbon.getBoundingClientRect().height -
+    (Number.isFinite(gap) ? gap : PLAYER_HUD_ROW_GAP));
+}

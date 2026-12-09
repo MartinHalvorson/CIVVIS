@@ -149,6 +149,74 @@ class TheGamesOfAnHour(unittest.TestCase):
         self.assertEqual(self_play_hour.status(self.state), {})
 
 
+class TheChartsOfAnHour(unittest.TestCase):
+    """An hour's games as the self-play charts read them (2026-12-09): the
+    seats' cities, religion and civ with their wins, and how the games
+    ended, only for a batch of the charts' table."""
+
+    TABLE = {"kind": "header", **self_play_hour.SETUP}
+
+    def setUp(self) -> None:
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.state = Path(self.scratch.name)
+        self.tournament = Tournament(self.state)
+        self.tournament.rows(BATCH).write_text(json.dumps(self.TABLE) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def game(seed: int, turn: int, victory: str, winner: int, **per_seat) -> str:
+        """A finished game, a row a seat: seat `winner` won, and each keyword
+        is a list of a figure per seat (left off where it is None)."""
+        rows = []
+        for seat in range(6):
+            row = {"kind": "game", "seed": seed, "seat": seat, "secs": 60.0, "turn": turn, "victory": victory, "win": seat == winner}
+            for key, values in per_seat.items():
+                if values[seat] is not None:
+                    row[key] = values[seat]
+            rows.append(json.dumps(row))
+        return "\n".join(rows) + "\n"
+
+    def test_the_seats_and_endings_of_the_hour_are_tallied(self):
+        self.tournament.finish(BATCH, self.game(1, 190, "science", 0, civ=["Rome"] * 6))  # before the hour
+        start = self_play_hour.mark(self.state, now=1000.0)
+        self.tournament.finish(BATCH, self.game(
+            2, 201, "science", 0, civ=["Rome", "Inca", "Inca", "Maya", "Rome", "Gaul"],
+            city_two_turn=[12, 14, None, 12, 20, 14], city_three_turn=[20, 25, None, 30, 41, 22],
+            founded_religion=[True, False, False, True, False, False]))
+        self.tournament.finish(BATCH, self.game(
+            3, 180, "culture", 1, civ=["Rome", "Inca", "Maya", "Maya", "Gaul", "Gaul"],
+            city_two_turn=[13, 12, 12, 15, 16, 18], city_three_turn=[22, 19, 24, 33, 35, 40],
+            founded_religion=[False, True, False, False, False, True]))
+        end = self_play_hour.mark(self.state, now=4600.0)
+        got = self_play_hour.charts(self.state, start, end)
+        self.assertEqual(got["seats"], 12)
+        self.assertEqual(got["city2"], {"0": [1, 0], "12": [4, 2], "13": [1, 0], "14": [2, 0], "15": [1, 0], "16": [1, 0], "18": [1, 0], "20": [1, 0]})
+        self.assertEqual(got["religion"], {"0": [8, 0], "1": [4, 2]})
+        self.assertEqual(got["civs"], {"Gaul": [3, 0], "Inca": [3, 1], "Maya": [3, 0], "Rome": [3, 1]})
+        self.assertEqual(got["endings"], {"culture": {"180": 1}, "science": {"201": 1}})
+        self.assertEqual(sum(n for n, _ in got["city3"].values()), 12)
+
+    def test_a_batch_of_another_table_and_rows_without_a_win_are_left_out(self):
+        self.tournament.play(NEXT)
+        self.tournament.rows(NEXT).write_text(json.dumps({"kind": "header", **self_play_hour.SETUP, "turns": 150}) + "\n", encoding="utf-8")
+        start = self_play_hour.mark(self.state, now=0.0)
+        self.tournament.finish(NEXT, self.game(5, 140, "science", 2, civ=["Rome"] * 6))
+        self.assertIsNone(self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=3600.0)))
+        # A batch of the table whose rows say no `win` gives the endings only.
+        self.tournament.play(BATCH)
+        start = self_play_hour.mark(self.state, now=3600.0)
+        self.tournament.finish(BATCH, seats(6, 60.0))
+        self.assertEqual(self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=7200.0)),
+                         {"seats": 0, "endings": {"science": {"200": 1}}})
+
+    def test_the_reading_carries_them_and_an_hour_without_them_says_nothing(self):
+        start = {"at": 0.0, "batch": BATCH, "commit": COMMIT}
+        end = dict(start, at=3600.0)
+        tallies = {"seats": 6, "civs": {"Rome": [6, 1]}}
+        self.assertEqual(self_play_hour.reading(start, end, [], [], tallies=tallies)["charts"], tallies)
+        self.assertNotIn("charts", self_play_hour.reading(start, end, [], []))
+
+
 class TheReading(unittest.TestCase):
     def test_it_says_the_games_the_times_and_the_conditions(self):
         games = [{"secs": float(60 + 10 * n), "cpu_secs": 40.0 + n, "turn": 180 + 2 * n, "victory": "science"} for n in range(10)]

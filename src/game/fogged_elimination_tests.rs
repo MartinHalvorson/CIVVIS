@@ -4,7 +4,8 @@ use crate::mirror::{
 };
 
 fn board() -> Game {
-    let mut g = Game::new_full(2, 40, 24, 3626, 400, 0, false);
+    let seed = crate::rng::fixture_seed("FOGGEDELIMINATION", 3627);
+    let mut g = Game::new_full(2, 40, 24, seed, 400, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

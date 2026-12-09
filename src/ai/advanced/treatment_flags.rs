@@ -186,6 +186,9 @@ impl AdvancedAi {
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
         diplo_wonder_takes_skyscrapers => enable_diplo_wonder_takes_skyscrapers, disable_diplo_wonder_takes_skyscrapers;
+        /// `diplo-wonder-takes-the-chops`: see
+        /// `advanced/chop_feeds_the_long_build.rs`.
+        diplo_wonder_takes_the_chops => enable_diplo_wonder_takes_the_chops, disable_diplo_wonder_takes_the_chops;
         /// Opt-in gene `duel-capital-keeps-the-guard`; see
         /// `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
         duel_capital_keeps_the_guard => enable_duel_capital_keeps_the_guard, disable_duel_capital_keeps_the_guard;
@@ -435,6 +438,27 @@ impl AdvancedAi {
         /// Opt-in gene `duel-capital-calls-the-garrisons`; see
         /// `advanced/duel_capital_calls_the_garrisons.rs`.
         duel_capital_calls_the_garrisons => enable_duel_capital_calls_the_garrisons, disable_duel_capital_calls_the_garrisons;
+        /// Opt-in gene `duel-capital-ring-holds-the-one-blow`; see
+        /// `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+        duel_capital_ring_holds_the_one_blow => enable_duel_capital_ring_holds_the_one_blow, disable_duel_capital_ring_holds_the_one_blow;
+        /// Opt-in gene `diplomacy-lane-outlasts-the-denial`; see
+        /// `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+        diplomacy_lane_outlasts_the_denial => enable_diplomacy_lane_outlasts_the_denial, disable_diplomacy_lane_outlasts_the_denial;
+        /// Opt-in gene `disrupt-from-the-first-landing`; see
+        /// `advanced/disrupt_from_the_first_landing.rs`.
+        disrupt_from_the_first_landing => enable_disrupt_from_the_first_landing, disable_disrupt_from_the_first_landing;
+        /// Opt-in gene `defender-gold-outlasts-the-full-garrison`; see
+        /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+        defender_gold_outlasts_the_full_garrison => enable_defender_gold_outlasts_the_full_garrison, disable_defender_gold_outlasts_the_full_garrison;
+        /// Opt-in gene `duel-lead-holds-the-handed-lane`; see
+        /// `advanced/duel_lead_holds_the_handed_lane.rs`.
+        duel_lead_holds_the_handed_lane => enable_duel_lead_holds_the_handed_lane, disable_duel_lead_holds_the_handed_lane;
+        /// Opt-in gene `duel-scout-charts-the-rival`; see
+        /// `advanced/duel_scout_charts_the_rival.rs`.
+        duel_scout_charts_the_rival => enable_duel_scout_charts_the_rival, disable_duel_scout_charts_the_rival;
+        /// Opt-in gene `duel-war-learns-the-castle`; see
+        /// `advanced/duel_war_learns_the_castle.rs`.
+        duel_war_learns_the_castle => enable_duel_war_learns_the_castle, disable_duel_war_learns_the_castle;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -546,7 +570,16 @@ impl AdvancedAi {
         /// Opt-in gene `first-ship-sails-from-open-water`; see
         /// `advanced/first_ship_sails_from_open_water.rs`.
         first_ship_sails_from_open_water => enable_first_ship_sails_from_open_water, disable_first_ship_sails_from_open_water;
+        /// Opt-in gene `faith-bank-raises-the-chapel`; see
+        /// `advanced/faith_bank_raises_the_chapel.rs`.
+        faith_bank_raises_the_chapel => enable_faith_bank_raises_the_chapel, disable_faith_bank_raises_the_chapel;
+        /// Opt-in gene `first-pad-calls-the-builders`; see
+        /// `advanced/chop_feeds_the_long_build.rs`.
+        first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
+        /// `advanced/heritage_tourism_takes_the_held_art.rs`.
+        heritage_tourism_takes_the_held_art => enable_heritage_tourism_takes_the_held_art, disable_heritage_tourism_takes_the_held_art;
         /// Opt-in gene `idle-sea-scout-within-reach`; see
         /// `advanced/idle_sea_scout_within_reach.rs`.
         idle_sea_scout_within_reach => enable_idle_sea_scout_within_reach, disable_idle_sea_scout_within_reach;
@@ -581,6 +614,10 @@ impl AdvancedAi {
         /// opens the future tree; see
         /// `advanced/hidden_goal_opens_the_tree.rs`.
         hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
+        /// Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while
+        /// a major's army stands at a city whose Defend row is short; see
+        /// `advanced/home_war_calls_off_the_camp.rs`.
+        home_war_calls_off_the_camp => enable_home_war_calls_off_the_camp, disable_home_war_calls_off_the_camp;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -658,6 +695,9 @@ impl AdvancedAi {
         /// Opt-in gene `overdue-settler-founds-what-it-reaches`; see
         /// `advanced/settler_walk_deadline.rs`.
         overdue_settler_founds_what_it_reaches => enable_overdue_settler_founds_what_it_reaches, disable_overdue_settler_founds_what_it_reaches;
+        /// Opt-in gene `overdue-clock-counts-the-held-turns`; see
+        /// `advanced/settler_walk_deadline.rs`.
+        overdue_clock_counts_the_held_turns => enable_overdue_clock_counts_the_held_turns, disable_overdue_clock_counts_the_held_turns;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -827,10 +867,19 @@ impl AdvancedAi {
         /// Opt-in gene `racer-seat-claims-the-competition`; see
         /// `advanced/diplo_competition_claim.rs`.
         racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
+        /// Opt-in gene `religion-seat-claims-the-mahabodhi`; see
+        /// `advanced/diplo_wonder_claim.rs`.
+        religion_seat_claims_the_mahabodhi => enable_religion_seat_claims_the_mahabodhi, disable_religion_seat_claims_the_mahabodhi;
         /// Opt-in gene `reserve-marches-to-the-short-defence`; see
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `space-person-is-worth-the-wait`; see
+        /// `advanced/space_person_is_worth_the_wait.rs`.
+        space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;
+        /// Opt-in gene `science-ladder-takes-the-merchant-republic`; see
+        /// `advanced/science_ladder_takes_the_merchant_republic.rs`.
+        science_ladder_takes_the_merchant_republic => enable_science_ladder_takes_the_merchant_republic, disable_science_ladder_takes_the_merchant_republic;
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city
         /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
@@ -1097,6 +1146,15 @@ impl AdvancedAi {
         /// civilian it took from us is struck for the civilian; see
         /// `advanced/taken_settler_is_retaken.rs`.
         taken_settler_is_retaken => enable_taken_settler_is_retaken, disable_taken_settler_is_retaken;
+        /// Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see
+        /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+        unfriendly_soldiers_make_a_neighbour => enable_unfriendly_soldiers_make_a_neighbour, disable_unfriendly_soldiers_make_a_neighbour;
+        /// Opt-in gene `walls-down-stack-keeps-the-melee`; see
+        /// `advanced/walls_down_stack_keeps_the_melee.rs`.
+        walls_down_stack_keeps_the_melee => enable_walls_down_stack_keeps_the_melee, disable_walls_down_stack_keeps_the_melee;
+        /// Opt-in gene `war-upgrade-outranks-the-far-rocket`; see
+        /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
+        war_upgrade_outranks_the_far_rocket => enable_war_upgrade_outranks_the_far_rocket, disable_war_upgrade_outranks_the_far_rocket;
     }
 
     toggles! {

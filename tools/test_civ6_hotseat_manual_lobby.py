@@ -456,7 +456,9 @@ class PersonFacingInstallTest(unittest.TestCase):
                 f"ArmedAt = {config['FrontLobbyAt']}, "
                 f"WindowSeconds = {install.FRONT_LOBBY_WINDOW_S}, "
                 "Seats = { 1, 2, 3, 4, 5 }, "
-                'Names = { [1] = "CIVVIS 1", [2] = "CIVVIS 2", [3] = "CIVVIS 3", [4] = "CIVVIS 4", [5] = "CIVVIS 5" }, Quick = true')
+                'Names = { [1] = "CIVVIS 1", [2] = "CIVVIS 2", [3] = "CIVVIS 3", [4] = "CIVVIS 4", [5] = "CIVVIS 5" }, Quick = true'
+                f", Table = {install.lua_value(hotseat.QUICK_TABLE)}"
+                f", Modes = {install.lua_value(list(hotseat.QUICK_MODES))}")
         for name, shipped, role in ((install.FRONT_MENU, self.STOCK_MENU, ""),
                                     (install.FRONT_SETUP, self.STOCK_SETUP, ', Role = "setup"'),
                                     (install.FRONT_ROOM, self.STOCK_ROOM, ', Role = "room"')):
@@ -524,10 +526,110 @@ class PersonFacingInstallTest(unittest.TestCase):
                           (out / name).read_text(encoding="utf-8"), name)
 
     def test_the_quick_steps_say_nothing_is_left_and_what_to_do_if_it_stops(self) -> None:
-        said = hotseat.QUICK_STEPS.format(start=hotseat.START_CIV, most=len(hotseat.MANUAL_SEATS))
-        for words in ("Nothing else", "default settings", "starts the game by itself",
+        said = hotseat.QUICK_STEPS.format(start=hotseat.START_CIV, most=len(hotseat.MANUAL_SEATS),
+                                          table=hotseat.QUICK_TABLE_WORDS)
+        for words in ("Nothing else", "our", "single-player game", hotseat.QUICK_TABLE_WORDS,
+                      "bonuses Civ VI gives its own AI at Deity", "starts the game by itself",
                       "Confirm Settings", "Start Game"):
-            self.assertIn(words, said)
+            self.assertIn(words, " ".join(said.split()))
+
+    def test_a_quick_game_is_our_single_player_table(self) -> None:
+        """Operator 2026-12-07: the playtest as close as possible to our single
+        player settings. The table the quick game sets is the ladder's: Small
+        Continents (six players), Standard start positions, Online speed, Lv 8
+        Deity, no game modes."""
+        self.assertEqual(hotseat.QUICK_TABLE, {
+            "Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "StartPosition": 2,
+            "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_DEITY", "ModesOff": True})
+        self.assertEqual(list(hotseat.QUICK_MODES), list(hotseat.play.GAME_MODES))
+        # The same map the single-player lane sets up (civ6_civvis_climb's own
+        # defaults; T11 and the live seat add Deity) at the speed every lane
+        # game plays.
+        climb = (Path(hotseat.__file__).parent / "civ6_civvis_climb.py").read_text(encoding="utf-8")
+        for flag, key in (("--map", "Map"), ("--map-size", "MapSize")):
+            default = re.search(rf'ap\.add_argument\("{flag}", default="([^"]+)"', climb)
+            self.assertIsNotNone(default, flag)
+            self.assertEqual(default.group(1), hotseat.QUICK_TABLE[key], flag)
+        self.assertEqual(hotseat.play.game_speed.DEFAULT_SPEED, hotseat.QUICK_TABLE["GameSpeed"])
+        # The ladder never sets a start position, so its games keep Civ VI's
+        # single-player default (SetupParameters.xml: Standard, 2); Hot Seat's
+        # own is Balanced (1).
+        play_source = Path(hotseat.play.__file__).read_text(encoding="utf-8")
+        for name, source in (("civ6_civvis_climb.py", climb), ("civ6_play.py", play_source)):
+            self.assertNotIn("StartPosition", source, name)
+            self.assertNotRegex(source, r'SetValue\(\s*["\']start["\']', name)
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True, quick_game=True),
+                                             Path("/r"), Path("/r/o"))
+        self.assertEqual(config["FrontLobbyTable"],
+                         dict(hotseat.QUICK_TABLE, Modes=list(hotseat.play.GAME_MODES)))
+        self.assertEqual(config["HotseatAgentCheatLevels"],
+                         {str(seat): "row" for seat in hotseat.MANUAL_SEATS})
+        self.assertIs(config["HotseatAgentCheatNewGame"], True)
+        picked = hotseat.manual_lobby_config(
+            manual_args(front_lobby=True, quick_game=True, front_seats=[1, 2, 4]),
+            Path("/r"), Path("/r/o"))
+        self.assertEqual(picked["HotseatAgentCheatLevels"], {"1": "row", "2": "row", "4": "row"},
+                         "a row left to Civ VI's own AI gets that AI's bonuses, not ours")
+        for plain in (manual_args(), manual_args(front_lobby=True)):
+            config = hotseat.manual_lobby_config(plain, Path("/r"), Path("/r/o"))
+            self.assertNotIn("FrontLobbyTable", config, "a game set up by hand keeps the page")
+            self.assertNotIn("HotseatAgentCheatLevels", config, "and no bonus follows its rows")
+
+    def test_the_quick_games_table_is_read_back_from_the_game(self) -> None:
+        """A setting sent is read back where it lands: the started game's own
+        record (`hotseat_lobby`, CivvisControlHeartbeat.lua) against the table."""
+        def lobby(**over):
+            players = [{"id": seat, "slot": "human", "difficulty": "DIFFICULTY_DEITY"}
+                       for seat in range(6)]
+            event = {"map": "Continents.lua", "size": "MAPSIZE_SMALL", "start": 2,
+                     "speed": "GAMESPEED_ONLINE", "players": players}
+            event.update(over)
+            return event
+        self.assertEqual(hotseat.quick_table_read_back(lobby()), [])
+        self.assertEqual(hotseat.quick_table_read_back(lobby(map="../Maps/Continents.lua")), [])
+        prince = lobby()
+        prince["players"][0]["difficulty"] = "DIFFICULTY_PRINCE"
+        prince["players"][3]["difficulty"] = None
+        self.assertEqual(hotseat.quick_table_read_back(prince),
+                         ["rows 1, 4 not at DIFFICULTY_DEITY"])
+        self.assertEqual(hotseat.quick_table_read_back(lobby(map="Pangaea.lua", size="MAPSIZE_TINY",
+                                                             start=1, speed=None)),
+                         ["map Pangaea.lua (ours Continents.lua)",
+                          "size MAPSIZE_TINY (ours MAPSIZE_SMALL)",
+                          "start 1 (ours 2)",
+                          "speed ? (ours GAMESPEED_ONLINE)"])
+        self.assertEqual(hotseat.quick_table_read_back(lobby(start=None)), ["start ? (ours 2)"],
+                         "a game that does not say its start position is not taken as ours")
+        source = Path(hotseat.__file__).read_text(encoding="utf-8")
+        self.assertIn("differs = quick_table_read_back(event)", source,
+                      "the manual run reads it back when the game's record arrives")
+
+    def test_a_quick_game_installs_its_ai_bonuses_only_with_its_table(self) -> None:
+        out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM)
+        script = (out / f"{install.HOTSEAT_HANDICAP}.lua").read_text(encoding="utf-8")
+        self.assertIn('["1"] = "row"', script)
+        self.assertIn('["5"] = "row"', script)
+        self.assertIn(f"{install.HOTSEAT_HANDICAP}.lua", (out / "CivvisControl.modinfo").read_text())
+        installed = json.loads((out / "config.json").read_text())
+        self.assertEqual(installed["HotseatAgentCheatLevels"]["3"], "row")
+        # The setup page's script is not the one the hook knows: no quick game,
+        # so no table, and no bonus follows the rows the player sets up by hand.
+        out, _ = self.quick_install(self.STOCK_SETUP.replace(b"OnConfirmClick", b"OnConfirm"),
+                                    self.STOCK_ROOM)
+        self.assertFalse((out / f"{install.HOTSEAT_HANDICAP}.lua").exists())
+        self.assertNotIn("HotseatAgentCheatLevels", json.loads((out / "config.json").read_text()))
+        self.assertNotIn("Table =", (out / install.FRONT_MENU).read_text(encoding="utf-8"))
+
+    def test_the_workshop_copy_carries_no_quick_table(self) -> None:
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True, quick_game=True),
+                                             Path("/r"), Path("/r/o"))
+        with patch.object(hotseat.workshop, "publish") as publish, \
+                patch.object(hotseat.modinstall, "mod_present", return_value=False):
+            hotseat.publish_to_workshop(config, Path("/w"), lambda *_: None)
+        published = publish.call_args.args[0]
+        for key in ("FrontLobbyQuick", "FrontLobbyTable", "HotseatAgentCheatLevels",
+                    "HotseatAgentCheatNewGame"):
+            self.assertNotIn(key, published, key)
 
     def test_the_real_hook_parses_under_each_role(self) -> None:
         """The three installed joins hold together as text: the settings line,

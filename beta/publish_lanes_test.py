@@ -618,6 +618,7 @@ class Script(unittest.TestCase):
                 "beta/engine_delta.mjs",
                 "beta/minify_html.py",
                 "tools/site_wasm_symbols.py",
+                "tools/wasm_function_sizes.py",
                 "tools/wasm_gene_prune.py",
             ],
         )

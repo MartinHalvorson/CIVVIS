@@ -1767,6 +1767,18 @@ pub struct Rules {
     pub civs: SpecMap<CivSpec>,
     pub agendas: SpecMap<AgendaSpec>,
     pub difficulties: SpecMap<DifficultySpec>,
+    /// ⭐ THE CHEAT SCALE PAST DEITY (operator, 2026-12-08: "add a lv 5 and lv
+    /// 6 on the cheat scale (so what a lv 9 ai and a lv 10 ai would cheat
+    /// at)"). The scale of cheating counts the steps of AI bonus over Prince:
+    /// 0 at Prince to 4 at Deity are `difficulties`' own rungs, and the game
+    /// ships no rung past Deity, so 5 and 6 live here: the same shipped
+    /// per-step amounts carried one and two steps on (`data/cheat_scale.json`,
+    /// `order` 8 and 9). These are never a game's difficulty: `difficulties`
+    /// stays the game's eight rungs, which the AI behaviours, the lobby and
+    /// the fidelity audit all read. They are only ever a SEAT's bonus package
+    /// (`Game::seat_cheat_levels`, [`Rules::cheat_rung`]), so only the `ai_*`
+    /// fields mean anything on them.
+    pub cheat_scale: SpecMap<DifficultySpec>,
     pub speeds: SpecMap<SpeedSpec>,
     /// Tribal village reward tables, the shipped seven categories.
     pub goody_huts: SpecMap<BTreeMap<String, GoodyRewardSpec>>,
@@ -2600,7 +2612,7 @@ pub struct CityStateRoster {
 }
 
 /// Every ruleset file the engine ships, by the name a mod overlay uses.
-pub const DATA_FILES: [(&str, &str); 30] = [
+pub const DATA_FILES: [(&str, &str); 31] = [
     ("terrains", include_str!("../data/terrains.json")),
     ("features", include_str!("../data/features.json")),
     ("resources", include_str!("../data/resources.json")),
@@ -2622,6 +2634,7 @@ pub const DATA_FILES: [(&str, &str); 30] = [
     ("civs", include_str!("../data/civs.json")),
     ("agendas", include_str!("../data/agendas.json")),
     ("difficulties", include_str!("../data/difficulties.json")),
+    ("cheat_scale", include_str!("../data/cheat_scale.json")),
     ("speeds", include_str!("../data/speeds.json")),
     ("goody_huts", include_str!("../data/goody_huts.json")),
     ("eras", include_str!("../data/eras.json")),
@@ -2802,6 +2815,37 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
 ];
 
 impl Rules {
+    /// The unhandicapped rung's `order`: the zero of the scale of cheating.
+    fn fair_order(&self) -> usize {
+        self.difficulties
+            .get(crate::strategies::PRINCE)
+            .map_or(3, |spec| spec.order)
+    }
+
+    /// ⭐ The rung whose AI bonuses stand at `level` on the scale of cheating:
+    /// that many steps over Prince. 0 is Prince (nothing), 1 to 4 are King to
+    /// Deity off the game's own ladder, and 5 and 6 are the two steps past
+    /// Deity off `cheat_scale` (Lv 9 and Lv 10). `None` past the top of the
+    /// scale. Only the `ai_*` fields are the seat's: see `cheat_scale`.
+    pub fn cheat_rung(&self, level: usize) -> Option<&DifficultySpec> {
+        let order = self.fair_order() + level;
+        self.difficulties
+            .values()
+            .chain(self.cheat_scale.values())
+            .find(|spec| spec.order == order)
+    }
+
+    /// The top of the scale of cheating: 6 with the shipped data.
+    pub fn top_cheat_level(&self) -> usize {
+        self.difficulties
+            .values()
+            .chain(self.cheat_scale.values())
+            .map(|spec| spec.order)
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(self.fair_order())
+    }
+
     /// Stable identity of the effective rules data. The algorithm name is
     /// part of the value so a future fingerprint upgrade is an explicit
     /// protocol change rather than an accidental mismatch.
@@ -3033,6 +3077,13 @@ impl Rules {
             civs: take(&mut files, "civs")?,
             agendas: take(&mut files, "agendas")?,
             difficulties: take(&mut files, "difficulties")?,
+            // Absent from a hand-built bundle written before the file
+            // existed: the scale then stops at the ladder's own top rung.
+            cheat_scale: if files.contains_key("cheat_scale") {
+                take(&mut files, "cheat_scale")?
+            } else {
+                SpecMap::default()
+            },
             speeds: take(&mut files, "speeds")?,
             goody_huts: take(&mut files, "goody_huts")?,
             eras: take(&mut files, "eras")?,

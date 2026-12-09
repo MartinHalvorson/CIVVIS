@@ -4,6 +4,13 @@
 -- AlexanderScenario.lua:193 and :247 use the native placement and turn APIs.
 local cfg = CivvisControlConfig or {};
 local levels = cfg.HotseatAgentCheatLevels or {};
+-- `--firaxis-cheat-level`: rows Civ VI's own AI plays, raised past the bonuses
+-- the game already gives it at its row's Difficulty (a Lv 9 or Lv 10 AI is a
+-- Deity AI with one or two more steps). Only the steps over its own are
+-- attached: the `RAISE_<its level>_TO_<level>` clones of CivvisHotseatHandicap.sql.
+local raised = cfg.HotseatFiraxisCheatLevels or {};
+-- The top of the scale of cheating: 4 is Deity, 5 and 6 are Lv 9 and Lv 10.
+local TOP_LEVEL = 6;
 local levelKey = "CivvisHandicapLevel";
 local pendingKey = "CivvisHandicapOpeningWarriors";
 local required = {
@@ -13,6 +20,7 @@ local required = {
 	"HIGH_DIFFICULTY_COMBAT_SCALING", "FERTILITY_RITES_BUILDER_MODIFIER",
 };
 local optional = { "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS" };
+local settlers = "RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER";
 
 -- What this script did, read back by the harness (`hotseat_handicap`). A
 -- gameplay script's `print` reaches no file on this build (no Lua.log) and its
@@ -52,11 +60,19 @@ local function reportOnce(pid, status, fields)
 	report(pid, status, fields);
 end
 
-local function apply(pid, player, level)
-	local prefix = "CIVVIS_HANDICAP_" .. tostring(level) .. "_";
+-- `base` is the level the game already gives the seat (0 for a Hot Seat human,
+-- which it gives nothing). Over 0 the whole of `level` is attached; over a
+-- Firaxis row's own level only the steps from there, and a raise that adds no
+-- Builder or Settler has no clone for one.
+local function apply(pid, player, level, base)
+	local whole = base == 0;
+	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
+		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
 	local modifiers = {};
-	for _, id in ipairs(required) do modifiers[#modifiers + 1] = prefix .. id; end
-	if level >= 2 then modifiers[#modifiers + 1] = prefix .. "RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER"; end
+	for _, id in ipairs(required) do
+		if whole or id:find("^HIGH_DIFFICULTY_") then modifiers[#modifiers + 1] = prefix .. id; end
+	end
+	if whole and level >= 2 then modifiers[#modifiers + 1] = prefix .. settlers; end
 	for _, id in ipairs(modifiers) do
 		if GameInfo.Modifiers[id] == nil then
 			reportOnce(pid, "refused", { { "level", level }, { "why", "missing " .. id } });
@@ -66,6 +82,11 @@ local function apply(pid, player, level)
 	for _, id in ipairs(optional) do
 		if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 	end
+	if not whole then
+		for _, id in ipairs({ required[#required], settlers }) do
+			if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
+		end
+	end
 	-- The stamp is in the save, not a local flag or a run tag. Never reattach
 	-- permanent grants on reload (including on a turn-one save).
 	player:SetProperty(levelKey, level);
@@ -74,10 +95,13 @@ local function apply(pid, player, level)
 			error("modifier refused: " .. id);
 		end
 	end
-	player:SetProperty(pendingKey, level);
+	-- One extra Warrior a step: the whole level's, or the steps of a raise.
+	player:SetProperty(pendingKey, level - base);
 	said[pid] = true;
-	report(pid, "applied", { { "level", tonumber(player:GetProperty(levelKey)) or level },
-		{ "attachments", #modifiers } });
+	local fields = { { "level", tonumber(player:GetProperty(levelKey)) or level },
+		{ "attachments", #modifiers } };
+	if not whole then fields[#fields + 1] = { "base", base }; end
+	report(pid, "applied", fields);
 	return true;
 end
 
@@ -98,12 +122,87 @@ local function place(pid, player, opening)
 	report(pid, "warriors", { { "added", added }, { "pending", pending - added } });
 end
 
+-- A seat whose level is "row" (the quick game, `civ6_hotseat.py --quick-game`)
+-- gets the bonuses Civ VI gives its own AI at the Difficulty its row is set to:
+-- the steps above Prince, as `--agent-cheat-level` counts them, and only in a
+-- game whose table the quick game set (`CIVVIS_QUICK_TABLE`). The row's
+-- difficulty is the player's own setting (SetupParameters.xml `PlayerDifficulty`,
+-- ConfigurationId HANDICAP_TYPE_ID, hashed). Returns the level and the
+-- difficulty's name, or nil and why not.
+local ROW_LEVELS = { DIFFICULTY_KING = 1, DIFFICULTY_EMPEROR = 2, DIFFICULTY_IMMORTAL = 3,
+	DIFFICULTY_DEITY = 4 };
+local function rowLevel(pid)
+	local config = PlayerConfigurations ~= nil and PlayerConfigurations[pid] or nil;
+	if config == nil then return nil, "no player configuration"; end
+	local id = config:GetHandicapTypeID();
+	-- By hash first, as the HUD's lobby record reads it (CivvisControlHeartbeat.lua
+	-- `CivvisLobby.typeOf`), then by each row's name.
+	local direct = nil;
+	pcall(function() direct = GameInfo.Difficulties[id]; end);
+	if type(direct) == "table" and type(direct.DifficultyType) == "string" then
+		return ROW_LEVELS[direct.DifficultyType] or 0, direct.DifficultyType;
+	end
+	for row in GameInfo.Difficulties() do
+		if row.Hash == id or DB.MakeHash(row.DifficultyType) == id then
+			return ROW_LEVELS[row.DifficultyType] or 0, row.DifficultyType;
+		end
+	end
+	return nil, "its row's difficulty " .. tostring(id) .. " is not a known difficulty";
+end
+
+-- The level Civ VI already gives its own AI at a Firaxis row's Difficulty, read
+-- from the game like a quick game's row (`rowLevel`). If the game will not
+-- say, the harness's own record of the row's Difficulty stands in
+-- (`HotseatFiraxisBaseLevel`). Returns the level, or nil and why not.
+local function stockLevel(pid)
+	local level = nil;
+	pcall(function() level = rowLevel(pid); end);
+	if level ~= nil then return level; end
+	local told = tonumber(cfg.HotseatFiraxisBaseLevel);
+	if told ~= nil and told >= 0 and told <= 4 and told % 1 == 0 then return told; end
+	return nil, "the game did not say the row's Difficulty";
+end
+
 local function turnStarted(pid)
-	local level = tonumber(levels[tostring(pid)]);
-	if level == nil or level < 1 or level > 4 or level % 1 ~= 0 then return; end
+	local wanted = levels[tostring(pid)];
+	local firaxis = false;
+	if wanted == nil then
+		wanted = raised[tostring(pid)];
+		firaxis = wanted ~= nil;
+	end
+	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
-	if not player:IsHuman() then
+	local level = tonumber(wanted);
+	if wanted == "row" and not firaxis then
+		-- Only in a game the quick game set up (CivvisFrontLobby.lua stamps it):
+		-- a player who set the table up by hand chose every Difficulty for
+		-- themselves, and no bonus follows it unasked.
+		if GameConfiguration.GetValue("CIVVIS_QUICK_TABLE") == nil then
+			reportOnce(pid, "none", { { "why", "the game was set up by hand, not by the quick game" } });
+			return;
+		end
+		local difficulty;
+		level, difficulty = rowLevel(pid);
+		if level == nil then
+			reportOnce(pid, "refused", { { "why", difficulty } });
+			return;
+		end
+		if level == 0 then
+			-- Prince or below: Civ VI's own AI gets no bonus there either.
+			reportOnce(pid, "none", { { "difficulty", difficulty } });
+			return;
+		end
+	end
+	if level == nil or level < 1 or level > TOP_LEVEL or level % 1 ~= 0 then return; end
+	local base = 0;
+	if firaxis then
+		if player:IsHuman() then
+			reportOnce(pid, "refused", { { "level", level },
+				{ "why", "the row is a Hot Seat human, not Civ VI's own AI" } });
+			return;
+		end
+	elseif not player:IsHuman() then
 		reportOnce(pid, "refused", { { "level", level },
 			{ "why", "the row is not a Hot Seat human, so Civ VI's own AI plays it" } });
 		return;
@@ -122,7 +221,21 @@ local function turnStarted(pid)
 				{ "why", "the AI bonuses currently need an Ancient Era start" } });
 			return;
 		end
-		if not apply(pid, player, level) then return; end
+		if firaxis then
+			local why;
+			base, why = stockLevel(pid);
+			if base == nil then
+				reportOnce(pid, "refused", { { "level", level }, { "why", why } });
+				return;
+			end
+			if base >= level then
+				reportOnce(pid, "refused", { { "level", level }, { "why",
+					"its row's Difficulty already gives Civ VI's AI level " .. tostring(base)
+					.. "; a Firaxis row can only be raised" } });
+				return;
+			end
+		end
+		if not apply(pid, player, level, base) then return; end
 	elseif saved ~= level then
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
 		return;
@@ -133,14 +246,39 @@ local function turnStarted(pid)
 	place(pid, player, opening);
 end
 
-if not GameConfiguration.IsHotseat() then return; end
+-- ★★ NOTHING HERE AT THE TOP LEVEL MAY RAISE. A gameplay script that raises
+-- while it loads stops there without a word on this build (no Lua.log), and
+-- nothing after it runs: no hook, no report, no bonus. Live 2026-12-08
+-- (hotseat-20261208T111728Z, the CIVVIS window's quick game, the first time
+-- this script ran in a real game): every row at Deity, the script registered
+-- and its SQL loaded (Modding.log), and in eight turns not one report and not
+-- one extra unit for any CIVVIS row. This line was
+-- `if not GameConfiguration.IsHotseat() then return; end`, a call none of the
+-- game's own gameplay scripts makes (only its UI/ scripts do). The installer
+-- adds this script to Hot Seat games only (install.py `handicap`), so the
+-- check is a probe now, and the script says once that it loaded: a seat that
+-- then stays silent is the hook's fault, not the load's.
+local hotseat = nil;
+pcall(function()
+	if GameConfiguration ~= nil and GameConfiguration.IsHotseat ~= nil then
+		hotseat = GameConfiguration.IsHotseat();
+	end
+end);
+if hotseat == false then return; end
 -- GameEvents belongs to the gameplay context, unlike the UI's Events.
 -- Report an unavailable hook rather than letting the script die at load.
 if GameEvents == nil or GameEvents.PlayerTurnStarted == nil then
 	report(-1, "refused", { { "why", "no gameplay turn hook" } });
 	return;
 end
-GameEvents.PlayerTurnStarted.Add(function(pid)
-	local ok, problem = pcall(turnStarted, pid);
-	if not ok then report(pid, "failed", { { "why", tostring(problem) } }); end
+local hooked, problem = pcall(function()
+	GameEvents.PlayerTurnStarted.Add(function(pid)
+		local ok, why = pcall(turnStarted, pid);
+		if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
+	end);
 end);
+if not hooked then
+	report(-1, "refused", { { "why", "the gameplay turn hook refused: " .. tostring(problem) } });
+	return;
+end
+report(-1, "loaded", {});

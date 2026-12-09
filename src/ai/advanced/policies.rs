@@ -745,6 +745,15 @@ impl AdvancedAi {
                 .filter(|card| g.players[pid].policies.contains(card))
                 .collect();
         }
+        // `heritage-tourism-takes-the-held-art`: Heritage Tourism first while
+        // our housed Art and Artifacts make it pay; it may take the seat of a
+        // wanted card ranked after it (see below). `None` with the gene off.
+        // See `advanced/heritage_tourism_takes_the_held_art.rs`.
+        let heritage_card = self.heritage_tourism_card(g, pid);
+        if let Some(card) = heritage_card {
+            desired.retain(|wanted| *wanted != card);
+            desired.insert(0, card);
+        }
 
         let elite_active = g.players[pid]
             .policies
@@ -1460,6 +1469,27 @@ impl AdvancedAi {
                             && !nobel_peace_direct_favor_cards.contains(&current.as_str())
                             && upgrade_card != Some(current.as_str())
                             && builder_window_card != Some(current.as_str())
+                            && !matches!(current.as_str(), "limitanei" | "praetorium")
+                            && !(liberalism_repair && current.as_str() == "liberalism")
+                            && !(maintenance_emergency
+                                && matches!(current.as_str(), "conscription" | "levee_en_masse")))
+                        // `heritage-tourism-takes-the-held-art`: the card takes
+                        // a seat from a card the portfolio ranks after it (a
+                        // value-review card such as New Deal held 074004Z's
+                        // seat for seven turns), never from a defensive,
+                        // emergency, race, wonder or repair card.
+                        || (heritage_card == Some(card)
+                            && desired
+                                .iter()
+                                .position(|wanted| *wanted == current.as_str())
+                                .is_none_or(|theirs| theirs > rank)
+                            && race_card != Some(current.as_str())
+                            && wonder_card != Some(current.as_str())
+                            && !culture_defense_cards.contains(&current.as_str())
+                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
+                            && upgrade_card != Some(current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && !great_person_cards_spare.contains(*current)
                             && !matches!(current.as_str(), "limitanei" | "praetorium")
                             && !(liberalism_repair && current.as_str() == "liberalism")
                             && !(maintenance_emergency

@@ -112,7 +112,7 @@ impl AdvancedAi {
     }
 
     /// Whether `uid` can take a step this frame at all.
-    fn step_apart_can_step(g: &Game, uid: u32) -> bool {
+    pub(super) fn step_apart_can_step(g: &Game, uid: u32) -> bool {
         g.units
             .get(&uid)
             .is_some_and(|unit| unit.moves_left > 0.0 && !g.is_embarked(unit))
@@ -214,7 +214,18 @@ impl AdvancedAi {
     ) -> usize {
         let usual_keeper = self.step_apart_keeper(g, layer);
         let capital_keeper = Self::native_capital_stack_keeper(g, pid, tile, layer);
-        let keeper = capital_keeper.unwrap_or(usual_keeper);
+        // `walls-down-stack-keeps-the-melee`: a walls-down centre under threat
+        // keeps the melee soldier that lends it the most defence. See
+        // `advanced/walls_down_stack_keeps_the_melee.rs`. `None` with the gene
+        // off.
+        let melee_keeper = match capital_keeper {
+            Some(_) => None,
+            None => self.walls_down_melee_keeper(g, pid, tile, layer, usual_keeper),
+        };
+        if let Some(melee) = melee_keeper {
+            self.note_walls_down_melee_keeper(g, pid, tile, melee, usual_keeper);
+        }
+        let keeper = capital_keeper.or(melee_keeper).unwrap_or(usual_keeper);
         let movers: Vec<u32> = layer
             .iter()
             .copied()

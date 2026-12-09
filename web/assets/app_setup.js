@@ -1602,7 +1602,16 @@ const OBSERVED_FRAME_KEEP_MS = 250;
 // A new world, a resize, a hand-set area, or a bigger change fits afresh.
 // The camera composes against the standings' own box (`uncoveredMapBox`),
 // so where the world is framed does not move with this.
+//
+// Nor does the edge follow the standings down by a pixel or two: up to
+// `MAP_AREA_TOP_OVERLAP` px of the map's top runs under the standings
+// (z-index 7 over the map's 1) instead. On a first visit the turn plate
+// refits a pixel taller on the world's second paint, and resizing the GPU
+// globe's canvas makes the page wait until the graphics process has drawn
+// the first world: 0.7-5 s of a 4 GB laptop's boot spent waiting for one
+// pixel (measured 2026-12-08).
 const MAP_AREA_TOP_SLACK = 24;
+const MAP_AREA_TOP_OVERLAP = 4;
 {
   const wanted = wantedMapAreaInsets;
   let held = null;
@@ -1612,7 +1621,8 @@ const MAP_AREA_TOP_SLACK = 24;
     const {width, height} = mapAreaSize();
     const world = state?.seed ?? null;
     if (held && held.world === world && held.width === width && held.height === height &&
-        insets.top <= held.top && insets.top >= held.top - MAP_AREA_TOP_SLACK)
+        insets.top <= held.top + MAP_AREA_TOP_OVERLAP &&
+        insets.top >= held.top - MAP_AREA_TOP_SLACK)
       return {...insets, top:held.top};
     held = {world, width, height, top:insets.top};
     return insets;
@@ -1954,6 +1964,84 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   };
 }
 
+// ---- The minimap projects each corner of the planet once a redraw
+//
+// The planet minimap is redrawn on every turn and while the camera moves
+// (`drawPlanetMini`). It used to project every cell's corners afresh, and
+// every corner is shared by three cells, so each was projected three times.
+// Each time it made two small arrays, and a list of points per cell: garbage
+// for every corner of every cell, every redraw. In 45 s of play on a 4 GB
+// laptop the projection was 3.6% of the page's thread and garbage collection
+// 6.7% (2026-12-08). A redraw now projects each corner once into typed arrays
+// and traces the cell paths from them. The arithmetic is
+// `azimuthalMiniScreenPoint`'s and `orthographicMiniScreenPoint`'s (with the
+// limb clamp) step for step, so the canvas is given the same commands with
+// the same numbers. A corner that has no point (the chart's exact antipode,
+// or the globe's dead centre behind it) is NaN.
+let PLANET_MINI_CORNERS = null;
+function planetMiniCornerScreen(projection) {
+  const corners = PLANET.corners, count = corners.length / 3;
+  if (PLANET_MINI_CORNERS?.planet !== PLANET)
+    PLANET_MINI_CORNERS = {planet:PLANET, x:new Float64Array(count),
+                           y:new Float64Array(count), toward:new Float64Array(count)};
+  const {x, y, toward} = PLANET_MINI_CORNERS;
+  const {out, right:across, up:upward} = projection.basis;
+  const {centerX, centerY, half} = projection;
+  const globe = projection.kind === "globe";
+  for (let id = 0, at = 0; id < count; id++, at += 3) {
+    const c0 = corners[at], c1 = corners[at + 1], c2 = corners[at + 2];
+    const ahead = c0 * out[0] + c1 * out[1] + c2 * out[2];
+    let right = c0 * across[0] + c1 * across[1] + c2 * across[2];
+    let up = c0 * upward[0] + c1 * upward[1] + c2 * upward[2];
+    toward[id] = ahead;
+    if (globe) {
+      if (ahead < 0) {
+        const length = Math.hypot(right, up);
+        if (!(length > 1e-9)) { x[id] = y[id] = NaN; continue; }
+        right /= length; up /= length;
+      }
+      x[id] = centerX + right * half;
+      y[id] = centerY - up * half;
+    } else {
+      const ring = Math.hypot(right, up);
+      if (ring < 1e-9 && ahead < 0) { x[id] = y[id] = NaN; continue; }
+      const reach = Math.atan2(ring, Math.max(-1, Math.min(1, ahead)));
+      const stretch = ring > 1e-9 ? reach / ring : 1;
+      x[id] = centerX + right * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
+      y[id] = centerY - up * stretch / AZIMUTHAL_MINI_SQUARE_HALF * half;
+    }
+  }
+  return PLANET_MINI_CORNERS;
+}
+// Whether a cell is painted: on the chart, when every corner has a point; on
+// the globe, when any of it reaches the front and three corners have points.
+function planetMiniCellShows(entry, projection, screen) {
+  const ids = entry.cell.ids;
+  if (projection.kind !== "globe") {
+    for (let index = 0; index < ids.length; index++)
+      if (Number.isNaN(screen.x[ids[index]])) return false;
+    return true;
+  }
+  let front = false, points = 0;
+  for (let index = 0; index < ids.length; index++) {
+    if (screen.toward[ids[index]] >= 0) front = true;
+    if (!Number.isNaN(screen.x[ids[index]])) points++;
+  }
+  if (!front && dot3(entry.cell.center, projection.basis.out) < 0) return false;
+  return points >= 3;
+}
+function planetMiniCellPath(entry, screen) {
+  const ids = entry.cell.ids;
+  let started = false;
+  for (let index = 0; index < ids.length; index++) {
+    const id = ids[index], px = screen.x[id];
+    if (Number.isNaN(px)) continue;
+    if (started) mx2.lineTo(px, screen.y[id]);
+    else { mx2.moveTo(px, screen.y[id]); started = true; }
+  }
+  mx2.closePath();
+}
+
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
 //
 // Two things on the page are paid for again on every frame the map under them
@@ -2106,6 +2194,11 @@ function wipeUnitFlagSheet() {
 }
 {
   const paint = drawPlanetUnitFlag;
+  // A unit's key is the same string while its parts are, and the globe asks
+  // for it on every frame it turns: it is kept beside the unit and joined
+  // again only when a part moves (2026-12-08, "The turning world made
+  // garbage" in docs/VIEWER_SMOOTHNESS.md).
+  const keys = new WeakMap();
   drawPlanetUnitFlag = function (unit, x, y, r, outline) {
     if (!leanEffects() || !(r > 0) || cx.globalAlpha !== 1) return paint(unit, x, y, r, outline);
     const sheet = unitFlagSheet;
@@ -2113,9 +2206,20 @@ function wipeUnitFlagSheet() {
     const fill = pcol(unit.owner), tokenInk = unitTokenInk(unit.owner);
     const ink = sel?.id === unit.id ? "#fff2a8" : tokenInk;
     const made = unitFlagPictureRadius(r, DPR);
-    const key = [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
-                 !!civ6FlagPlateShape(style), !!civ6UnitFlagPlate(style, fill),
-                 !!civ6UnitIconSprite(unit.type, tokenInk)].join("|");
+    const shaped = !!civ6FlagPlateShape(style), plated = !!civ6UnitFlagPlate(style, fill);
+    const iconed = !!civ6UnitIconSprite(unit.type, tokenInk);
+    let held = keys.get(unit);
+    if (!held || held.style !== style || held.fill !== fill || held.ink !== ink ||
+        held.tokenInk !== tokenInk || held.outline !== outline || held.type !== unit.type ||
+        held.made !== made || held.dpr !== DPR || held.reach !== CIV6_FLAG_PLATE_REACH ||
+        held.shaped !== shaped || held.plated !== plated || held.iconed !== iconed) {
+      held = {style, fill, ink, tokenInk, outline, type: unit.type, made, dpr: DPR,
+              reach: CIV6_FLAG_PLATE_REACH, shaped, plated, iconed,
+              key: [style, fill, ink, tokenInk, outline, unit.type, made, DPR, CIV6_FLAG_PLATE_REACH,
+                    shaped, plated, iconed].join("|")};
+      keys.set(unit, held);
+    }
+    const key = held.key;
     let picture = sheet.places.get(key);
     if (!picture) {
       if (!sheet.canvas) {
@@ -2142,6 +2246,51 @@ function wipeUnitFlagSheet() {
     cx.drawImage(sheet.canvas, picture.x, picture.y, picture.side, picture.side,
                  x - half, y - half, half * 2, half * 2);
     return style;
+  };
+}
+
+// ---- The globe's programs compile while the first world's panels are drawn
+//
+// `planetGpuMapResources` links the globe's ground and ocean programs and asks
+// at once whether they linked, and that answer waits for the graphics process
+// to compile them: 226, 243 and 287 ms of the first world's render in three
+// boots of the live page on a 4 GB laptop (2026-12-08). That render draws the
+// deck and the standings before the globe (`render` in app.js), about a second
+// of the page's thread there, so the two are linked as the deck is drawn and
+// compile meanwhile (`KHR_parallel_shader_compile`); they are asked about
+// where they always were, and the wait was 4-14 ms. It is done only when the
+// globe's GPU path would draw this world and has not made its programs, and a
+// program linked early is used only for the same shaders and attribute names.
+{
+  const link = planetGpuMapLink, side = drawSide;
+  let early = null;
+  planetGpuMapLink = function (gl, vertex, fragment, attributes) {
+    const held = early?.gl === gl ? early.links.get(vertex) : null;
+    if (held) {
+      early.links.delete(vertex);
+      if (held.fragment === fragment && held.attributes === attributes.join()) return held.linked;
+      gl.deleteShader(held.linked.vertex);
+      gl.deleteShader(held.linked.fragment);
+      gl.deleteProgram(held.linked.program);
+    }
+    return link(gl, vertex, fragment, attributes);
+  };
+  drawSide = function (...given) {
+    if (!early && PLANET_GPU_MAP && PLANET_GPU?.map === undefined && state?.map &&
+        !planetGpuMapDeclines(planetCameraBase())) {
+      const gl = createPlanetGpu()?.gl;
+      if (gl && typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext &&
+          gl.getParameter(gl.MAX_VERTEX_ATTRIBS) >= 10 && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 2) {
+        early = {gl, links: new Map()};
+        for (const [vertex, fragment, attributes] of [
+          [PLANET_GPU_MAP_GROUND_VS, PLANET_GPU_MAP_GROUND_FS, PLANET_GPU_MAP_GROUND_ATTRIBUTES],
+          [PLANET_GPU_MAP_OCEAN_VS, PLANET_GPU_MAP_OCEAN_FS, ["aCorner"]]]) {
+          early.links.set(vertex, {fragment, attributes: attributes.join(),
+                                   linked: link(gl, vertex, fragment, attributes)});
+        }
+      }
+    }
+    return side.apply(this, given);
   };
 }
 

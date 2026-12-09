@@ -310,8 +310,9 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
 
     // And the scale reaches the field rather than sitting in the data: one
     // report raises the exact difficulty-sized party at its own outpost.
+    let seed = crate::rng::fixture_seed("BARBRAIDPARTY", 4_174);
     let count = |difficulty: &str| {
-        let mut game = Game::new_full(2, 40, 26, 4_171, 200, 0, true);
+        let mut game = Game::new_full(2, 40, 26, seed, 200, 0, true);
         game.set_barbarian_difficulty(difficulty).unwrap();
         let camp = *game.barb_camps.keys().next().unwrap();
         let settler = game
@@ -351,7 +352,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
 
     // And the majors' rung is not what decides it any more: a Settler seat
     // with the default barbarian rung (Emperor) stays in the standard band.
-    let mut settler_seat = Game::new_full(2, 40, 26, 4_171, 200, 0, true);
+    let mut settler_seat = Game::new_full(2, 40, 26, seed, 200, 0, true);
     settler_seat.difficulty = "settler".to_string();
     assert_eq!(settler_seat.barbarian_raid_force_size(), 3);
 }

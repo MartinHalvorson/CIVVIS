@@ -11,6 +11,10 @@ python3 tools/civ6_hotseat.py --duel --agents holy --agent-cheat-level 4
 python3 tools/civ6_hotseat.py --players 4 --agents holy,jack,tourist --agent-cheat-level 4,0,2
 ```
 
+Levels run 0 to 6 on the scale of cheating ([CHEAT_SCALE.md](CHEAT_SCALE.md)):
+4 is Deity, and 5 and 6 are Lv 9 and Lv 10, the two steps past Deity that the
+game has no difficulty for.
+
 A single level applies to all CIVVIS seats. A list follows CIVVIS seat order:
 the second example gives HolyRoller Deity bonuses, JackOfAllTrades none, and
 the third agent Emperor bonuses. Human and Firaxis AI rows are skipped. The
@@ -32,10 +36,15 @@ simulator for their amounts, but apply the effects in the real game.
 | 2 | Emperor | +16% | +40% | +20% | +1 | 2 | 1, 1 |
 | 3 | Immortal | +24% | +60% | +30% | +2 | 3 | 1, 2 |
 | 4 | Deity | +32% | +80% | +40% | +4 | 4 | 2, 2 |
+| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 2, 3 |
+| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3, 3 |
 
 The live Deity combat value comes from the game's own preview, preserved
 in [the native combat readback](fidelity/native-deity-combat-2026-11-05.json).
-The other three combat values follow the projected stock ladder. The engine
+The other three combat values follow the projected stock ladder. Lv 9 and
+Lv 10 are not in the game: each shipped per-step amount is carried one and two
+steps past Deity (`data/cheat_scale.json`, the same numbers the simulator
+plays by). The engine
 grants random Eurekas and Inspirations only in rulesets that leave the
 corresponding AI modifiers linked to the major-civ trait. In particular,
 Gathering Storm removes that link. No extra map vision, smarter policy,
@@ -50,6 +59,25 @@ builders use the engine's first-city grant. Opening warriors use the engine's
 valid-hex placement, with unplaced warriors deferred to a turn when the seat
 has a capital. A persisted level and pending count prevent duplicate grants.
 
+## The quick game: a row's own Difficulty
+
+The CIVVIS window's quick game (`civ6_hotseat.py --manual-lobby --front-lobby
+--quick-game`) is our single-player game (`QUICK_TABLE`: Small Continents, six
+players, Online, Deity, no game modes), and in a single-player game every
+opponent is an AI with its difficulty's bonuses. So there each CIVVIS row's
+level is `row`: the bonuses of the Difficulty its row is set to, the steps
+above Prince as the table above counts them (Deity: level 4; Prince and below:
+none, said as `no AI bonuses at Prince`). The quick game puts every row at
+Deity in the staging room (`CivvisFrontLobby.lua`, the `PlayerDifficulty`
+parameter's own write, `HANDICAP_TYPE_ID`) and stamps the game configuration
+`CIVVIS_QUICK_TABLE`; `CivvisHotseatHandicap.lua` follows a row's Difficulty
+only in a game carrying that stamp. A player who takes the setup back (a key
+on the setup page) chooses every Difficulty for themselves and no bonus
+follows it, and an install that cannot carry the quick game's scripts drops
+the `row` levels altogether (`install.without_unseated_row_bonuses`): this is
+never a hidden change to the game's difficulty box. A row the player gives to
+Civ VI's own AI is not listed: that AI takes its own bonuses from its row.
+
 The initial, experimental control is for scripted Hot Seat launches with an
 Ancient Era start. Modifier definitions and lifecycle have offline coverage;
 full live-game parity has not yet been measured. The desktop app, Workshop and manual lobby paths do not yet expose
@@ -57,6 +85,44 @@ this option. The desktop control should sit on each CIVVIS row near the
 agent picker (display `AI bonuses · 4 Deity`), with an optional apply-to-all.
 Do not make this a hidden change to the game's difficulty box or to HolyRoller
 itself.
+
+## Raising Civ VI's own AI past Deity
+
+`--firaxis-cheat-level` is for the rows Civ VI's own AI plays (an unattended
+table's seats after `--civvis-seats`, a person's table's `--firaxis-seats`).
+Such a row already has the bonuses of its difficulty from the game itself, so
+only the steps past them are attached:
+
+```sh
+# Two CIVVIS seats against four Lv 9 Firaxis AIs.
+python3 tools/civ6_hotseat.py --players 6 --civvis-seats 2 \
+    --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5
+# One Lv 9 and one Lv 10 Firaxis AI, in row order.
+python3 tools/civ6_hotseat.py --players 4 --civvis-seats 2 \
+    --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5,6
+```
+
+At `DIFFICULTY_DEITY` the game gives the row level 4, so 5 adds one step
+(+8% Science, Culture and Faith, +20% Production and Gold, +10% XP, +1 Combat
+Strength, one Warrior, one Builder) and 6 adds two (twice those, two Warriors,
+a Builder and a Settler). A row can only be raised: a level at or below its
+difficulty's own is refused, and 0 leaves a row as it is. One level applies to
+every Firaxis row; a list follows row order.
+
+The SQL makes one set of clones per raise (`CIVVIS_HANDICAP_RAISE_4_TO_5_…`),
+each amount the difference of the two levels. The gameplay script reads the
+row's own difficulty from the game (the harness's `--difficulty` is its
+fallback), attaches the raise on the row's first turn and stamps the level in
+the save, as for a CIVVIS seat. The read-back names the row as Civ VI's AI:
+
+```text
+Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (8 effects over the game's own), Lv 9: +40% Science, Culture and Faith, +100% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers in its first city
+```
+
+The summary after the level is the whole Lv 9 package: the game's own Deity
+bonuses and the raise together. This path has offline coverage only
+(`hotseat_handicap_lv9_test.lua`, `HandicapSQLTest`); it has not yet been
+measured in a live game.
 
 ## Stock references and verification
 
@@ -87,7 +153,35 @@ A loaded save says `carried by the save`. A seat whose bonuses were refused
 (not an Ancient Era start, a save with none, a row Civ VI's AI plays, a
 missing modifier) or whose saved level differs from the one asked for gets a
 ⚠ line with the reason. If a bonus seat has said nothing by the end of the
-first whole round, the harness warns that the bonuses may not be on.
+first whole round, the harness warns that the bonuses may not be on; that
+counts a quick game's rows too, which no flag names. Before any seat speaks,
+the script says once that it loaded and hooked the turn (`the AI bonus script
+is running in the game`), so a silent seat is the hook's fault, not the load's.
+
+**The first live game (2026-12-08, `hotseat-20261208T111728Z`, the CIVVIS
+window's quick game with a stand-in at seat 0, 8 turns).** Every row was at
+Deity, the script was registered and its SQL loaded (Modding.log), and no
+CIVVIS row got anything: no report in eight turns, and 1 to 3 units each, the
+same as the stand-in's, where a Deity row gets 4 Warriors, 2 Builders and 2
+Settlers more. The harness said nothing about it, as it read the flags only.
+The script's first top-level line was `GameConfiguration.IsHotseat()`, which
+none of the game's own gameplay scripts calls (only its `UI/` scripts do; the
+gameplay ones use `GetStartTurn`, `GetMaxTurns`, `GetStartEra` and
+`GetValue`). Called where it is missing, it stops the script at load, and on
+this build that leaves no trace. The installer adds the script to Hot Seat
+games only, so the check is now a probe that cannot raise, the turn hook's
+registration is guarded too, and `hotseat_handicap_test.lua` loads the script
+with no `IsHotseat` (the old line fails there exactly so: "attempt to call
+field 'IsHotseat' (a nil value)").
+
+**Seen live after the change (2026-12-08, `hotseat-20261208T132457Z`, the
+same check from a checkout of `fc1a208c`, #6841).** The harness said "the AI
+bonus script is running in the game" before turn 1, then for each of the five
+CIVVIS rows "AI bonuses on (9 effects), Deity: +32% Science, Culture and
+Faith, +80% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra
+Warriors, 2 Builders and 2 Settlers in its first city" and "4 extra Warriors
+placed". Each CIVVIS row had 6 units at the end of turn 1 (the stand-in 2) and
+6 to 8 at turn 8 (the stand-in 3); no ⚠ line about the bonuses.
 
 The gameplay script's `print` reaches no file on this build and it may have
 no `Automation`, so `CivvisHotseatHandicap.lua` leaves each entry in

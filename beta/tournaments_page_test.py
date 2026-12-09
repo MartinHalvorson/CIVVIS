@@ -346,7 +346,12 @@ class TournamentsPage(unittest.TestCase):
         # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
         self.assertEqual(defined["descriptions"]["8"],
                          "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels")
-        self.assertNotIn("9", defined["descriptions"])
+        # Operator 2026-12-06 (T13): "a tournament testing the top noncheating mods". T12 has
+        # no definition, so T13 is Tournament 9.
+        self.assertEqual(defined["descriptions"]["9"],
+                         "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, "
+                         "Real Strategy v2.3.1, RHAI v3.2.8 or AI+ (2019-03-15), wins by player")
+        self.assertNotIn("10", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
         def game(tag: str, **more) -> dict:
@@ -364,8 +369,11 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(sorted(t["id"] for t in before["running"] + before["finished"]), [1, 2, 3, 4, 5, 6])
         self.assertEqual(before["benchmark"]["games"], 1)
         self.assertEqual(before["categories"], [])   # no summary says a game of it was played
-        self.assertEqual([(t["id"], t["description"], t["size"]) for t in before["scheduled"]],
+        # T11 never began in these rows, so the queue has passed it by; T13 waits behind
+        # Tournament 7.
+        self.assertEqual([(t["id"], t["description"], t["size"]) for t in before["scheduled"][:1]],
                          [(7, "100 Lv 8 Deity games, no Diplo allowed", 100)])
+        self.assertEqual([t["name"] for t in before["scheduled"][1:]], ["Top Non-Cheating AI Mods"])
         self.assertEqual([name for name, _ in before["scheduled"][0]["hyperparameters"]],
                          list(tournaments_page.HYPERPARAMETERS))
         # Its first game (tagged `civvis-t8-`, the benchmark's `end`) makes
@@ -373,10 +381,22 @@ class TournamentsPage(unittest.TestCase):
         # count does not take it; a game below Deity is not one of its own.
         during = listed(rows + [game("civvis-t8-20261126T070000Z"),
                                 game("civvis-t8-20261126T080000Z", difficulty="DIFFICULTY_IMMORTAL")])
-        self.assertEqual(during["scheduled"], [])
+        self.assertEqual([t["name"] for t in during["scheduled"]], ["Top Non-Cheating AI Mods"])
         self.assertEqual([(t["id"], t["description"], t["games"], t["size"]) for t in during["running"]],
                          [(7, "100 Lv 8 Deity games, no Diplo allowed", 1, 100)])
         self.assertEqual(during["benchmark"]["games"], 1)
+        # With T11 begun (Tournament 8), T13 is scheduled as 9, its own line and every
+        # hyperparameter; its first table makes it the running tournament 9.
+        later = listed(rows + [game("civvis-t8-20261126T070000Z"), game("civvis-t11-20261205T010000Z")])
+        self.assertEqual([(t["id"], t["description"], t["size"]) for t in later["scheduled"]],
+                         [(9, defined["descriptions"]["9"], None)])
+        self.assertEqual([name for name, _ in later["scheduled"][0]["hyperparameters"]],
+                         list(tournaments_page.HYPERPARAMETERS))
+        playing = listed(rows + [game("civvis-t8-20261126T070000Z"), game("civvis-t11-20261205T010000Z"),
+                                 game("civvis-t13-20261208T010000Z", difficulty="DIFFICULTY_PRINCE")])
+        self.assertEqual([(t["id"], t["name"], t["games"]) for t in playing["running"] if t["id"] == 9],
+                         [(9, "Top Non-Cheating AI Mods", 1)])
+        self.assertEqual(playing["scheduled"], [])
         # The page draws it in the left-hand column, under ELO Rankings
         # (operator 2026-11-27: "in tournaments, move elo rankings to left
         # side at the top. lets put the tournament on the rigth. scheudel can
@@ -394,6 +414,57 @@ class TournamentsPage(unittest.TestCase):
             '"Nothing is scheduled. Until something is, the agents play the benchmark."',
         ):
             self.assertIn(piece, PAGE)
+
+    def test_a_tournament_of_several_ais_counts_its_wins_by_player(self):
+        # Operator 2026-12-06 (T13): "lets track the total wins by player". Each table's
+        # run summary says who sat at it and who won (`by_player`, tools/civ6_t13.py).
+        spec = {"name": "Mods", "conditions": "c", "start": "civvis-t13-", "prefix": "civvis-t13-",
+                "indefinite": True, "by_player": True, "match": {"difficulty": "DIFFICULTY_PRINCE"}}
+        prince = {"difficulty": "DIFFICULTY_PRINCE"}
+        rows = [run("civvis-t13-20261208T010000Z", "win", "CIVILIZATION_GAUL+CIVILIZATION_KOREA", 1, **prince),
+                run("civvis-t13-20261208T020000Z", "rival_victory", "CIVILIZATION_ROME+CIVILIZATION_MALI", 2, **prince),
+                run("civvis-t13-20261208T030000Z", "defeat", "CIVILIZATION_ROME+CIVILIZATION_MALI", 3, **prince),
+                run("civvis-t13-20261208T040000Z", "unfinished", None, 4, **prince)]
+
+        def seated(*names, winner):
+            players = [{"seat": i, "name": name, "kind": "civvis", "seats": 1} for i, name in enumerate(names[:2])]
+            players.append({"seat": None, "name": names[2], "kind": "ai", "seats": 4})
+            return {"players": players, "winner": winner}
+        said = {
+            "civvis-t13-20261208T010000Z": seated("HolyRoller", "TouristTrap", "Firaxis AI", winner="TouristTrap"),
+            "civvis-t13-20261208T020000Z": seated("HolyRoller", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
+            "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "HolyRoller", "Real Strategy", winner="Real Strategy"),
+            "civvis-t13-20261208T040000Z": seated("HolyRoller", "TouristTrap", "AI+", winner=None),
+        }
+        asked = []
+        record = tournaments_page.record(rows, [spec], ["Rome"],
+                                         seating=lambda tags: asked.append(list(tags)) or {t: said.get(t) for t in tags})
+        (view,) = record["running"]
+        self.assertEqual(view["players"]["games"], 3, "a table that never finished is not counted")
+        self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
+                          for p in view["players"]["players"]], [
+            ("Real Strategy", "ai", 2, 2, 8, 25.0),
+            ("TouristTrap", "civvis", 1, 1, 1, 100.0),
+            ("Firaxis AI", "ai", 0, 1, 4, 0.0),
+            ("HolyRoller", "civvis", 0, 3, 3, 0.0),
+            ("SiegeTheDay", "civvis", 0, 2, 2, 0.0),
+        ])
+        self.assertEqual(len(asked), 1, "every table's players are read in one pass")
+        # A summary that does not say leaves its table out; a definition that does
+        # not count by player has no `players`, and nothing is read for it.
+        self.assertIsNone(tournaments_page.by_player([("civvis-t13-x", {"tag": "civvis-t13-x"})], {}))
+        plain = {key: value for key, value in spec.items() if key != "by_player"}
+        quiet = tournaments_page.record(rows, [plain], ["Rome"], seating=lambda tags: self.fail("read"))
+        self.assertNotIn("players", quiet["running"][0])
+        # The page draws it under the strip, in the running and the finished lists.
+        for piece in ('const standings = (t) => {', 'el("p", "tour-latest-title", "Wins by player")',
+                      'if (standings(t)) body.append(standings(t));', 'if (standings(t)) cell.append(standings(t));'):
+            self.assertIn(piece, PAGE)
+        # The committed T13 counts by player.
+        defined = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))
+        (t13,) = [spec for spec in defined["tournaments"] if spec.get("start") == "civvis-t13-"]
+        self.assertTrue(t13["by_player"])
+        self.assertEqual(t13["match"], {"difficulty": "DIFFICULTY_PRINCE", "players": 6, "map": "Continents.lua"})
 
     #: A benchmark, its third category, the tournament after them and one
     #: waiting: the committed list's shape since 2026-11-27.
@@ -886,6 +957,8 @@ class TournamentsPage(unittest.TestCase):
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
             "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
+            "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy v2.3.1, "
+                 "RHAI v3.2.8 or AI+ (2019-03-15), wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]

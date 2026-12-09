@@ -36,10 +36,15 @@
 //!
 //! [`MapScript::MirrorTennisBall`] is a Tennis Ball whose four half-lobes are
 //! one board, carried onto each other by half-turns of the globe: [`lobes`].
+//!
+//! [`MapScript::MirrorContinents`] is four continents in open sea, one board
+//! carried onto the other three by the same half-turns, with islands laid out
+//! in the sea between them: [`continents`].
 
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod continents;
 mod faces;
 mod lobes;
 
@@ -63,6 +68,9 @@ pub(super) enum Kind {
     /// No mirrors either: the two lobes of a Tennis Ball, and the two halves
     /// of each, made one board by half-turns of the globe ([`lobes`]).
     Lobes,
+    /// No mirrors, and no borders but the sea: four continents the same
+    /// distance apart, made one board by those half-turns ([`continents`]).
+    Continents,
 }
 
 /// The mirror world a script draws, if it draws one.
@@ -71,6 +79,7 @@ pub(super) fn kind(script: MapScript) -> Option<Kind> {
         MapScript::DuelPangaea => Some(Kind::Duel),
         MapScript::MirrorPlanet => Some(Kind::Quarters),
         MapScript::MirrorTennisBall => Some(Kind::Lobes),
+        MapScript::MirrorContinents => Some(Kind::Continents),
         MapScript::Tetrahedron => Some(Kind::Faces),
         _ => None,
     }
@@ -79,7 +88,9 @@ pub(super) fn kind(script: MapScript) -> Option<Kind> {
 impl Kind {
     /// The world type whose generator draws the ground before it is mirrored.
     /// Land Only on a globe is cut rather than grown, so the sector that is
-    /// kept is ground whichever sector it is.
+    /// kept is ground whichever sector it is. A continent world cuts its own
+    /// coastlines out of that ground, and keeps the few seas the script cut
+    /// inside them.
     pub(super) const fn base_script(self) -> MapScript {
         MapScript::LandOnly
     }
@@ -87,7 +98,7 @@ impl Kind {
     /// The shape the world is built on, whatever shape was asked for.
     pub(super) const fn topology(self) -> MapTopology {
         match self {
-            Kind::Duel | Kind::Quarters | Kind::Lobes => MapTopology::Planet,
+            Kind::Duel | Kind::Quarters | Kind::Lobes | Kind::Continents => MapTopology::Planet,
             Kind::Faces => MapTopology::Tetrahedron,
         }
     }
@@ -106,7 +117,7 @@ impl Kind {
         match self {
             Kind::Duel => vec![[0.0, 1.0, 0.0]],
             Kind::Quarters => vec![[0.0, 1.0, 0.0], across],
-            Kind::Faces | Kind::Lobes => Vec::new(),
+            Kind::Faces | Kind::Lobes | Kind::Continents => Vec::new(),
         }
     }
 }
@@ -171,13 +182,14 @@ impl Symmetry {
     /// Work out the reflections of a globe. `None` on any other shape, and on
     /// a globe a reflection does not close on, which no geodesic one is.
     ///
-    /// A face world draws which symmetries it has from `rng`; a mirror world
-    /// draws nothing.
+    /// A face world draws which symmetries it has from `rng`, and a continent
+    /// world its coastlines; a mirror world draws nothing.
     pub(super) fn of(wm: &WorldMap, kind: Kind, rng: &mut Rng) -> Option<Symmetry> {
         let sphere = wm.sphere()?;
-        if matches!(kind, Kind::Faces | Kind::Lobes) {
+        if matches!(kind, Kind::Faces | Kind::Lobes | Kind::Continents) {
             let faces = match kind {
                 Kind::Lobes => faces::Faces::lobes(wm)?,
+                Kind::Continents => faces::Faces::continents(wm, rng)?,
                 _ => faces::Faces::of(wm, rng)?,
             };
             return Some(Symmetry {
@@ -301,6 +313,16 @@ impl Symmetry {
 
     fn in_sector(&self, pos: Pos) -> bool {
         self.source[&pos] == pos
+    }
+
+    /// Whether a seat may be put on a tile at all. Anywhere, except on a
+    /// continent world, which keeps its islands for the civilizations to
+    /// settle ([`continents::Layout::seats`]).
+    fn seats(&self, pos: Pos) -> bool {
+        self.faces
+            .as_ref()
+            .and_then(|faces| faces.layout.as_ref())
+            .is_none_or(|layout| layout.seats(pos))
     }
 
     /// How far a tile stands from the nearest border, in tiles: from the
@@ -461,7 +483,7 @@ impl Barrier {
         let channels = kind == Kind::Quarters && rng.below(4) == 0;
         let water_share = match kind {
             Kind::Duel => 0.2,
-            Kind::Quarters | Kind::Faces | Kind::Lobes => 0.4,
+            Kind::Quarters | Kind::Faces | Kind::Lobes | Kind::Continents => 0.4,
         };
         let mut borders = Vec::new();
         for mirror in 0..symmetry.mirrors.len() {
@@ -472,7 +494,7 @@ impl Barrier {
                 // From one end of the axis the two mirrors share to the
                 // other, through the half of the circle the sector touches,
                 // which is the half on the positive side of the other mirror.
-                Kind::Quarters | Kind::Faces | Kind::Lobes => {
+                Kind::Quarters | Kind::Faces | Kind::Lobes | Kind::Continents => {
                     let other = symmetry.mirrors[1 - mirror];
                     (normalize(cross(normal, other)), other, false)
                 }
@@ -799,7 +821,7 @@ fn first_seat_fits(wm: &WorldMap, symmetry: &Symmetry, pos: Pos) -> bool {
             }) && angle(center, middle) / tile_arc(wm) <= (0.3 * frequency).max(3.0)
         }
         // Answered above.
-        Kind::Faces | Kind::Lobes => false,
+        Kind::Faces | Kind::Lobes | Kind::Continents => false,
     }
 }
 
@@ -860,6 +882,11 @@ pub(super) fn seat(
     if wm.sphere().is_none() {
         return Vec::new();
     }
+    // A continent world's islands are finished before anyone is seated, so a
+    // seat is chosen on the ground the game will be played on.
+    if let Some(faces) = &symmetry.faces {
+        faces.dress(wm, rules, rng);
+    }
     let nearest_mirror = |pos: Pos| -> f64 { symmetry.off_border(wm, pos) };
     let walkable: BTreeSet<Pos> = wm
         .tiles
@@ -873,7 +900,7 @@ pub(super) fn seat(
     let sector: Vec<Pos> = walkable
         .iter()
         .copied()
-        .filter(|pos| symmetry.in_sector(*pos))
+        .filter(|pos| symmetry.in_sector(*pos) && symmetry.seats(*pos))
         .collect();
     let mut quality: BTreeMap<Pos, i32> = BTreeMap::new();
 
@@ -954,14 +981,30 @@ pub(super) fn seat(
     // last on the axis two mirrors share, where it has one.
     //
     // A lobe world has one tile to a lobe that has fewer copies than four,
-    // the middle of its waist, so there the odd ones are seated first: a
-    // reflection's worth seated earlier is drawn to the same quiet ground and
-    // would leave that tile too near a neighbour to use.
-    let odd_first = symmetry.kind == Kind::Lobes;
+    // the middle of its waist, a face world has its fewest where a turn's
+    // axis comes out of the solid, and a continent world has the middles of
+    // its six small islands. Where the tiles with fewer copies are that
+    // few the odd ones are seated first: a reflection's worth seated earlier
+    // is drawn to the same quiet ground and would leave that tile too near a
+    // neighbour to use.
+    let odd_first = matches!(symmetry.kind, Kind::Lobes | Kind::Faces | Kind::Continents);
+    // How many copies a tile of this world can have, fewest first.
+    let sizes: Vec<usize> = sector
+        .iter()
+        .map(|pos| symmetry.copies(*pos).len())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let mut minors: Vec<Pos> = Vec::new();
     while minors.len() < num_minor_spawns {
         let owed = num_minor_spawns - minors.len();
-        let odd = owed % symmetry.sectors();
+        // The odd ones: what is left of the seats owed once every larger
+        // reflection has taken all it can.
+        let odd = sizes
+            .windows(2)
+            .map(|pair| owed % pair[1])
+            .find(|left| *left != 0)
+            .unwrap_or(0);
         let spaced = |pos: Pos, copies: &[Pos]| {
             copies.iter().enumerate().all(|(index, copy)| {
                 majors
@@ -1031,9 +1074,10 @@ pub(super) fn seat(
             .iter()
             .copied()
             .filter(|pos| {
-                spawns
-                    .iter()
-                    .all(|other| wm.distance(*pos, *other) >= MIN_START_SEPARATION)
+                symmetry.seats(*pos)
+                    && spawns
+                        .iter()
+                        .all(|other| wm.distance(*pos, *other) >= MIN_START_SEPARATION)
             })
             .collect();
         spare.sort();

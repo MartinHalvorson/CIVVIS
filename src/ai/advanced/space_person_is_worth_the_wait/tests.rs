@@ -1,0 +1,136 @@
+use super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+
+const TAG: &str = "space-person-is-worth-the-wait";
+const ENGINEER: &str = "GREAT_PERSON_CLASS_ENGINEER";
+const SCIENTIST: &str = "GREAT_PERSON_CLASS_SCIENTIST";
+
+/// Four majors with a city each; nobody offered anything yet.
+fn board() -> Game {
+    let mut g = Game::new_full(4, 30, 16, 79_104, 200, 1, false);
+    for pid in 0..g.players.len() {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|id| g.units[id].kind == "settler");
+        if let Some(uid) = settler {
+            let pos = g.units[&uid].pos;
+            g.found_city_for(pid, pos, None);
+            g.remove_unit(uid);
+        }
+    }
+    g.turn = 190;
+    g
+}
+
+/// The host offers `individual` (mirror spelling) in `kind`; `due` banks
+/// enough points to claim them.
+fn offer(g: &mut Game, kind: &str, individual: &str, due: bool) {
+    g.players[0]
+        .live_great_person_offer_individuals
+        .insert(kind.into(), individual.into());
+    let points = if due { 1.0e9 } else { 0.0 };
+    g.players[0].gpp.insert(kind.into(), points);
+}
+
+fn seat(target: VictoryTarget, enabled: bool) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(target);
+    if enabled {
+        ai.enable_space_person_is_worth_the_wait();
+    }
+    ai
+}
+
+fn pass(class: &'static str, individual: &str, due: bool) -> SpacePersonWait {
+    (class, format!("GREAT_PERSON_INDIVIDUAL_{individual}"), due)
+}
+
+#[test]
+fn space_person_is_worth_the_wait_is_opt_in() {
+    opt_in_off_in_both_controllers(TAG, |ai| ai.space_person_is_worth_the_wait);
+}
+
+/// 182910Z t196: Kenzo Tange offered with the claim due, von Braun still to
+/// come. Passed; off, nothing.
+#[test]
+fn tange_before_von_braun_is_passed() {
+    let mut g = board();
+    offer(&mut g, "engineer", "kenzo_tange", true);
+    assert_eq!(
+        seat(VictoryTarget::Science, true).space_person_waits(&g, 0),
+        vec![pass(ENGINEER, "KENZO_TANGE", true)]
+    );
+    assert!(seat(VictoryTarget::Science, false)
+        .space_person_waits(&g, 0)
+        .is_empty());
+}
+
+/// Short of the claim the decision stands (the bridge holds the recruit) but
+/// is not due, so no reject cost is paid early. Both classes at once.
+#[test]
+fn both_classes_wait_and_the_pass_waits_for_the_claim() {
+    let mut g = board();
+    offer(&mut g, "engineer", "john_a_roebling", false);
+    offer(&mut g, "scientist", "abdus_salam", true);
+    assert_eq!(
+        seat(VictoryTarget::Science, true).space_person_waits(&g, 0),
+        vec![
+            pass(ENGINEER, "JOHN_A_ROEBLING", false),
+            pass(SCIENTIST, "ABDUS_SALAM", true),
+        ]
+    );
+}
+
+/// The space people themselves, earlier people (Einstein) and seats not
+/// racing Science are untouched.
+#[test]
+fn space_people_earlier_people_and_other_lanes_are_untouched() {
+    let mut g = board();
+    offer(&mut g, "engineer", "wernher_von_braun", true);
+    offer(&mut g, "scientist", "albert_einstein", true);
+    assert!(seat(VictoryTarget::Science, true)
+        .space_person_waits(&g, 0)
+        .is_empty());
+
+    let mut g = board();
+    offer(&mut g, "engineer", "kenzo_tange", true);
+    assert!(seat(VictoryTarget::Culture, true)
+        .space_person_waits(&g, 0)
+        .is_empty());
+}
+
+/// Once both space people of the class have been seen leaving the offer
+/// there is nothing to wait for: the class's next person is left to the
+/// recruit. A frame without the offer neither clears nor marks the memory.
+#[test]
+fn the_wait_ends_when_both_space_people_are_gone() {
+    let mut ai = seat(VictoryTarget::Science, true);
+    let mut g = board();
+
+    offer(&mut g, "engineer", "sergei_korolev", false);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    // Korolev claimed by a rival: Jane Drew is offered. Von Braun is still
+    // to come, so she is waited out.
+    offer(&mut g, "engineer", "jane_drew", true);
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(ENGINEER, "JANE_DREW", true)]
+    );
+
+    offer(&mut g, "engineer", "wernher_von_braun", false);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    // A frame without the field: von Braun is not marked gone.
+    g.players[0].live_great_person_offer_individuals.clear();
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    assert!(ai.space_person_ahead("engineer"));
+    // Von Braun claimed: Joseph Paxton is the class's next, and recruitable.
+    offer(&mut g, "engineer", "joseph_paxton", true);
+    assert!(ai.space_person_waits(&g, 0).is_empty());
+    assert!(!ai.space_person_ahead("engineer"));
+    // The scientists' memory is separate.
+    offer(&mut g, "scientist", "mary_leakey", true);
+    assert_eq!(
+        ai.space_person_waits(&g, 0),
+        vec![pass(SCIENTIST, "MARY_LEAKEY", true)]
+    );
+}

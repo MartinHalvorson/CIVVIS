@@ -124,7 +124,11 @@ impl AdvancedAi {
                 .get(&spy)
                 .and_then(|agent| agent.city)
                 .and_then(|city| g.cities.get(&city))
-                .is_some_and(|city| Self::science_denial_stages(g, city.owner) < MATCH_POINT_STAGES)
+                // `disrupt-from-the-first-landing` moves the match point to the
+                // first landed project; see `match_point_stages`.
+                .is_some_and(|city| {
+                    Self::science_denial_stages(g, city.owner) < self.match_point_stages()
+                })
     }
 
     /// Before Mars, a ready agent may act on a pad the ordinary denial
@@ -344,7 +348,7 @@ impl AdvancedAi {
     /// disrupts: its own floor, or the match point under this gene.
     pub(super) fn disrupt_from_stages(&self) -> usize {
         if self.disrupt_waits_for_the_match_point {
-            MATCH_POINT_STAGES
+            self.match_point_stages()
         } else {
             super::disrupt_before_the_sources::DISRUPT_FROM_STAGES
         }

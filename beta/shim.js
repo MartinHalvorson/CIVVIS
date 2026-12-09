@@ -154,8 +154,6 @@
     paints: 0,    // next-turn requests, each one an acknowledged repaint
     aheadHits: 0,   // frames the page was handed from the read-ahead
     aheadMisses: 0, // read-ahead frames the page turned out not to ask for
-    played: null,   // a first visit's recorded opening turns (`playedAhead`)
-    playedEvery: null, // ms a recorded frame is held for, as last decided (`playedWait`)
     lastTurn: null,
     seenTurns: new Set(),
     fullMapFrames: 0,
@@ -212,17 +210,6 @@
   if (worker && ENGINE_FROM) worker.postMessage({ engineFrom: ENGINE_FROM });
   const pending = new Map();
   let nextId = 1;
-  // What the page's engine has yet to be asked, in the order it was asked
-  // for, while a first visit's recorded turns are on their way (below,
-  // "A first visit's engine is asked for once"); `null` when the engine's
-  // thread is asked as the page asks. Its download begins with the first
-  // thing it is asked.
-  let engineUnasked = null;
-  function askEngineNow() {
-    const unasked = engineUnasked;
-    engineUnasked = null;
-    if (unasked) for (const message of unasked) worker.postMessage(message);
-  }
 
   const answered = (event) => {
     // How the engine's download goes (`worker.js`, "seen through"): only the
@@ -271,9 +258,9 @@
   // A first visit may trade it for one of the build's baked openings
   // (`baked`, below), which are random seeds too, drawn when the build was.
   // The build's baked openings: `null` until beta/bake_openings.mjs writes
-  // `{settings, engine_pace, seeds: {<seed>: <content hash>}, turns: {…},
+  // `{settings, engine_pace, seeds: {<seed>: <content hash>},
   // modes: {<mode>: {preset, at, seeds: {…}}}}` here, a mode's world with
-  // `view` and `turns: {…}` as well on a page `modeEyes` names.
+  // `view` as well on a page `modeEyes` names.
   const OPENING_BANK = null;
   let OPENING_SEED = (() => {
     const asked = Number(new URL(window.location.href).searchParams.get("game"));
@@ -350,9 +337,8 @@
   // and not from above. CIVVIS: Three Fronts does: the page asks for that
   // view once its first frame is in (`frontsRead` in
   // web/assets/app_debugger.js: the first major civilization of the
-  // world). `bake_openings.mjs` reads this too, bakes such a page's world
-  // as that civilization sees it, and records its first turns so
-  // (`OPENING_BANK.modes.<mode>.view`).
+  // world). `bake_openings.mjs` reads this too and bakes such a page's world
+  // as that civilization sees it (`OPENING_BANK.modes.<mode>.view`).
   function modeEyes(mode) {
     return mode === "fronts";
   }
@@ -467,11 +453,10 @@
           return null;
         });
       // A page that watches through one civilization's eyes drew its baked
-      // world so, and its recording was made so: the engine is told whose
-      // before any read of the page's reaches it, which is where
-      // `bake_openings.mjs` told its own. The page finds the view it would
-      // have asked for already taken and asks for none. The answer is a
-      // whole state nobody reads.
+      // world so: the engine is told whose before any read of the page's
+      // reaches it, which is where `bake_openings.mjs` told its own. The
+      // page finds the view it would have asked for already taken and asks
+      // for none. The answer is a whole state nobody reads.
       if (baked && baked.view !== null) {
         ask("POST", "/view", JSON.stringify({ player: baked.view }), true).catch(() => {});
       }
@@ -489,9 +474,7 @@
           window.location.origin);
         return;
       }
-      const message = { id, method, path, body: body || "", wasmUrl: WASM_URL, seed: OPENING_SEED };
-      if (engineUnasked) engineUnasked.push(message);
-      else worker.postMessage(message);
+      worker.postMessage({ id, method, path, body: body || "", wasmUrl: WASM_URL, seed: OPENING_SEED });
     });
   }
 
@@ -848,10 +831,8 @@
   const FORKS_MOST = 64;
   const forks = [];
 
-  // One message to one worker, answered with whatever it answers. The
-  // page's own engine hears what it was asked before this first.
+  // One message to one worker, answered with whatever it answers.
   function tell(target, message, transfer, path, raw) {
-    if (target === worker) askEngineNow();
     return new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject, path, raw, on: target });
@@ -983,10 +964,7 @@
   // not understand. Each miss costs a whole map where a patch would have
   // done, so a run of them ends the guessing for this visit.
   const READ_AHEAD_MISS_LIMIT = 3;
-  let ahead = null; // { have, think, answer: Promise, taken } — the one frame asked for early
-  // A first visit's recorded opening turns, while one may still answer in
-  // the engine's place (`playedAhead`): { read, fetch, never, at, last, lastAt }.
-  let played = null;
+  let ahead = null; // { have, think, answer: Promise } — the one frame asked for early
   let aheadMispredicted = 0; // in a row
   // The world and the last thought in the state the page was most recently
   // handed, to tell from its next request whether it took that reasoning in.
@@ -999,9 +977,6 @@
   }
 
   function dropAhead(mispredicted) {
-    // The recorded opening turns answer one sequence of requests and no
-    // other (`playedAhead`).
-    played = null;
     if (ahead === null) return;
     ahead = null;
     report.aheadMisses++;
@@ -1029,7 +1004,7 @@
     if (![answer.seed, answer.turn, answer.frame_sequence, cursor].every(Number.isSafeInteger)) return;
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
     const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
-    const reading = { have, think, ...playedAhead(have, think, ask("GET", `/state?have=${have}&think=${think}`, "")) };
+    const reading = { have, think, answer: ask("GET", `/state?have=${have}&think=${think}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -1049,7 +1024,6 @@
       ahead = null;
       report.aheadHits++;
       aheadMispredicted = 0;
-      if (reading.taken) reading.taken();
       return reading.answer;
     }
     dropAhead(true);
@@ -1137,7 +1111,17 @@
   // at takes one of those seeds, fetches its ~190 KB of answers, and draws
   // the world from them. The engine is still asked every request, in the
   // same order, so the world it builds is the one on screen; whichever
-  // answers a read first is the answer, and the next turn is the engine's.
+  // answers a read first is the answer, and every turn is the engine's.
+  //
+  // It is a picture of where that world starts, and no more. The build
+  // records none of its play: from 2026-12-06 to 2026-12-09 a first visit
+  // was handed the world's first thirty-two turns from a recording while
+  // the engine came down, and the operator had it out (2026-12-09: "we
+  // don't want a recording. we want the simulation to start immediately and
+  // be blazingly fast, but nothing from a precomputed recording"). Nothing
+  // on the page moves until the engine moves it, and the note over the
+  // world says how much of the engine has arrived meanwhile
+  // (`engineNoteSoon`).
   //
   // Only while this browser does not hold this build's engine: a returning
   // visit has it in its cache, is drawn about as soon either way, and keeps
@@ -1150,9 +1134,9 @@
   // by the request that page posts, and a page that posts exactly that
   // request, its link naming nothing of its own, draws it. What the page
   // shows on it meanwhile is its own to decide: a played page keeps its
-  // controls shut until the engine has said whose turn it is. A watched
-  // page has nobody to wait for, and its first turns are recorded as the
-  // stock world's are (CIVVIS: Three Fronts, seen as `modeEyes` says).
+  // controls shut until the engine has said whose turn it is, and a watched
+  // one (CIVVIS: Three Fronts, seen as `modeEyes` says) stands as the stock
+  // world does until the engine plays it.
   let baked = (() => {
     if (!OPENING_BANK || PANE !== null) return null;
     let world = null;
@@ -1191,106 +1175,20 @@
     // shares a line among everything asked for at one priority, and the
     // world's file is what the first frame cannot be drawn without.
     window.CIVVIS_WORLD_FILE = read.then(() => {});
-    // The address of this world's recorded first turns, if the build
-    // recorded them (`playRecorded`), and the recording itself, asked for
-    // here: with the world, at low priority, and before the engine's thread
-    // is first asked for anything (the last lines of this file), which is
-    // when its download begins.
-    //
-    // It was asked for once the world had arrived, at high priority, and
-    // the first move waited on it for as long again as the world had
-    // stood: by then the server had finished the first frame's files and
-    // begun on the engine, megabytes that a later request does not get
-    // ahead of. Over HTTP/2 the two shared the line (the engine had 43% of
-    // it), and on a line with a queue of its own the engine's bytes already
-    // sent were ahead of the recording's first. Through a 3 Mbit/s line,
-    // 2026-12-06: first move 0.7 to 1.1 s after the world over HTTP/2, and
-    // 0.7 to 1.8 s after it over HTTP/3, the recording's first byte as much
-    // as 2 s after it was asked for.
-    //
-    // Asked for here, the server has it in hand before the engine: it
-    // comes straight after the first frame's files (they are asked for at
-    // high priority, and neither waits on this), with no request to make
-    // and nothing of the engine ahead of it. The same visits, this shim
-    // against the one before on the live site: first move 0.2 to 0.4 s
-    // after the world over HTTP/2 (at 2.7 to 2.8 s where it was 3.1 to
-    // 3.4 s), and over HTTP/3, where one visit is less like the next, at
-    // 3.2 s on average where it was 3.7 s, the latest of six at 3.7 s where
-    // it was 4.5 s; the world itself no later in either. Asked for after
-    // the engine instead, the same request waited for half of the engine.
-    //
-    // And the engine is not asked for until the recording's bytes are in
-    // (below, "A first visit's engine is asked for once").
-    const version = (world.turns && world.turns[seed]) || null;
-    const turns = version
-      ? new URL(`assets/openings/${world.at || ""}${seed}.turns.json.gz?v=${version}`, here).href : null;
-    let recorded = null;
-    if (turns && !ENGINE_FROM) {
-      if (worker) engineUnasked = [];
-      recorded = bakedFile(turns, "low", askEngineNow).catch(() => null);
-    }
     // Whose eyes the world was baked through, on a page that watches so.
     const view = world !== OPENING_BANK && modeEyes(PAGE_MODE) && Number.isSafeInteger(world.view) ? world.view : null;
-    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), turns, recorded, view };
+    return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]), view };
   })();
-  // A first visit's engine is asked for once its recorded turns are in.
-  //
-  // Asked for first is not sent first on every line. Over HTTP/2 the server
-  // sends in the order it was asked, and the recording, asked for ahead of
-  // the engine, arrives ahead of it. Over HTTP/3, which is how Chrome
-  // reaches the site, two requests of one priority are sent a piece of each
-  // in turn: the recording had half the line and megabytes of engine the
-  // other half, and the engine's bytes stood in the line's queue ahead of
-  // the first frame's files as well. Through a 3 Mbit/s line, 2026-12-06,
-  // this shim against the one before on the live site, thirteen visits
-  // each over HTTP/3: the first move at 2.6 s on average where it was
-  // 3.3 s (2.3 to 3.3 s where it was 2.8 to 4.0 s), and the world at 2.3 s
-  // where it was 2.7 s. Over HTTP/2 the same as before (first move at 2.6
-  // to 2.7 s). The engine in at the same moment in both, 11.5 to 12 s, the
-  // line being as full either way.
-  //
-  // So until the recording's bytes have arrived the engine's thread is
-  // asked nothing, which is what begins its download, and what the page
-  // asks of it meanwhile is kept in order (`engineUnasked`). Their arrival
-  // is what ends the wait, not their reading: on a fast line the recording
-  // is in a tenth of a second or two after it was asked for, and reading
-  // it, behind the first frame being drawn, took as long again (the
-  // engine answering 0.5 to 0.8 s later than it had; ended at their
-  // arrival, a tenth of a second later).
-  //
-  // The wait ends without the recording when there is none to come (it
-  // failed, or the world's own file did and the engine has the world to
-  // make), `ENGINE_WAITS_MS` after the world's file is in (the recording
-  // follows it down the line by less than a second at 3 Mbit/s), and
-  // `ENGINE_WAITS_MOST_MS` into the visit whatever has arrived. A browser
-  // that holds an engine has no recording to wait for, and its engine is
-  // asked at once.
-  const ENGINE_WAITS_MS = 4000;
-  const ENGINE_WAITS_MOST_MS = 12000;
-  if (engineUnasked) {
-    baked.read.then((opening) => {
-      if (opening) setTimeout(askEngineNow, ENGINE_WAITS_MS);
-      else askEngineNow();
-    });
-    setTimeout(askEngineNow, ENGINE_WAITS_MOST_MS);
-  }
   // One file of the bank: gzip the page decodes itself, so it reads the same
   // from any static host, or the JSON as a host that sent it encoded has
   // already left it. The site is such a host: a browser that reads brotli is
-  // sent the file's text in brotli, two thirds of the bytes for a world and
-  // half for its first turns (`BANKED` in beta/_worker.js). Asked for at high priority
-  // unless told otherwise: it is what the first frame is made of. `arrived`
-  // is called once, when the file's bytes are all in and before they are
-  // read, or when it is known that they are not coming.
-  async function bakedFile(url, priority = "high", arrived = () => {}) {
-    let bytes;
-    try {
-      const response = await networkFetch(url, { priority });
-      if (!response.ok) return null;
-      bytes = new Uint8Array(await response.arrayBuffer());
-    } finally {
-      arrived();
-    }
+  // sent the file's text in brotli, two thirds of the bytes (`BANKED` in
+  // beta/_worker.js). Asked for at high priority: it is what the first
+  // frame is made of.
+  async function bakedFile(url) {
+    const response = await networkFetch(url, { priority: "high" });
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b
       ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
       : new TextDecoder().decode(bytes);
@@ -1307,6 +1205,19 @@
   // told again when it has answered (`engineAnswered`); the stopwatch holds
   // at zero in between (web/assets/app_clock.js, `engineAwaited`).
   if (baked) window.CIVVIS_ENGINE_AWAITED = true;
+  // And the world holds still until the engine has answered: a world that
+  // turned while its engine was on its way looked like a game already
+  // running (operator 2026-12-06: "lets not spin the world while the
+  // simulation is loaded. keep still, then spin"). The page reads this
+  // before every turn of the world (web/assets/app.js, `engineLoading`),
+  // and `engineAnswered` lowers it.
+  if (baked) window.CIVVIS_ENGINE_LOADING = true;
+
+  // `?opening=check` holds the engine's own opening answer against the baked
+  // one that was drawn, whole and not only as which world at which turn. The
+  // publish check opens a lane that way, which is how a build proves the
+  // world it draws ahead of its engine is that engine's (beta/verify.py).
+  const OPENING_CHECK_WHOLE = new URL(window.location.href).searchParams.get("opening") === "check";
 
   // Which baked answer a request is, the first time it is asked: the page's
   // opening read of the world (whatever its viewer id, which the answer does
@@ -1342,7 +1253,7 @@
           if (!settled) { settled = true; resolve(answer); return; }
           // The engine has made the world that was drawn, or the bank is
           // not this engine's: the same world at the same turn on a visit,
-          // the same answer whole with `?played=check` (beta/verify.py).
+          // the same answer whole with `?opening=check` (beta/verify.py).
           if (drawn === null) return;
           report.opening.checked = true;
           report.opening.differed = !answer || answer.seed !== drawn.seed || answer.turn !== drawn.turn ||
@@ -1353,12 +1264,9 @@
         if (!opening || settled) return;
         settled = true;
         if (name === "state") {
-          // Before the page is handed the world: its next request is asked
-          // for as it is (`readAhead`), and is the recording's first.
-          playRecorded(baked ? baked.turns : null, baked ? baked.recorded : null);
           const world = opening.state;
           drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
-            whole: PLAYED_CHECK_WHOLE ? JSON.stringify(world) : null };
+            whole: OPENING_CHECK_WHOLE ? JSON.stringify(world) : null };
         }
         resolve(opening[name]);
         if (name !== "state") return;
@@ -1367,246 +1275,6 @@
         engineNoteSoon();
       });
     });
-  }
-
-  // --------------------------------------------- the opening's first turns
-  //
-  // A baked world stood still until the engine arrived, and on a slow line
-  // that is most of a first visit: the picture at 3 s and its first turn at
-  // 12 s through 3 Mbit/s (measured 2026-12-06), under a note saying why
-  // (operator 2026-11-27: "sometimes has map and clock starts but nothing
-  // moving"; 2026-12-05: "civvis appears to stall a bit on slow internet
-  // loading the simulation ... no stall"). The engine is 3.3 MB and cannot
-  // be had sooner. But its first turns are as fixed by the build and the
-  // seed as its opening is, so `bake_openings.mjs` records those too — the
-  // answers to the watching loop's first requests, each for the frame after
-  // the one before — and the page is handed them in the engine's place
-  // while the engine is on its way.
-  //
-  // Who plays the world does not change. The engine is still asked every
-  // request, in order, and plays every one of these turns itself when it
-  // arrives. Its answer to a request the recording has already answered is
-  // held against the frame that was shown (`report.played`), and the first
-  // request it answers before the recording does is where it takes over.
-  // It plays an opening turn in about half the time a page takes to show
-  // one, so it comes level a moment after it arrives.
-  //
-  // The frames are handed over at the pace that has the last of them on
-  // screen as the engine comes level: what is left of its download at the
-  // rate it is arriving, and the time it will take to play the recorded
-  // turns again, shared among the frames still to show; never faster than
-  // PLAYED_MIN_MS a frame or slower than PLAYED_MAX_MS. A world that plays
-  // slowly and keeps playing is the point: one that ran through its
-  // recording at the engine's own pace would then stand still for longer
-  // than it did with no recording at all, the engine having every one of
-  // those turns to play before its first new one.
-  //
-  // It plays through the read-ahead (`readAhead`), which asks for each frame
-  // as the one before it is handed over, and it stops where the read-ahead
-  // drops its guess: a pause, a pace, a new game, a request that is not the
-  // one recorded. From there the engine's answers are the only ones.
-  //
-  // The slowest pace is what decides how slow a line the recording covers:
-  // thirty-two frames at PLAYED_MAX_MS each. It was 600 ms, 19 s of playing,
-  // and on a line whose engine took 16 s where 12 was expected the last
-  // frames were held at that and still ran out 2.6 s before the engine's
-  // first new turn (2026-12-06, the real line sagging during a visit
-  // through the 3 Mbit/s relay). At 1200 ms the same frames reached 38 s,
-  // which is an engine arriving at 0.7 Mbit/s, and on any line slower than
-  // that the world played its recording out and stood still for what was
-  // left of the download: 17 s of a 0.5 Mbit/s line. At 2400 ms they reach
-  // 77 s, an engine arriving at 0.35 Mbit/s. A line that slow took 14 s to
-  // draw the world at all, and a turn every two seconds there is a world
-  // still being played, which one standing still is not. No line faster
-  // than 0.7 Mbit/s is played any slower for it: the pace is what the
-  // download asks for, and only a slower line asks for more than 1200 ms.
-  const PLAYED_MIN_MS = 50;
-  const PLAYED_MAX_MS = 2400;
-  // Before the engine's download says how fast it is arriving.
-  const PLAYED_UNKNOWN_MS = 250;
-  // A frame is held at most this many times as long as the one before it
-  // (PLAYED_UNKNOWN_MS standing for a shorter one, and for none). What a
-  // download says of its rate over a second or two is not its rate. Its
-  // first kilobyte arrives behind whatever was ahead of it on the line, and
-  // at that rate the engine is forty seconds away. And on a line that drops
-  // a packet, what was sent behind the lost one waits for it to be sent
-  // again: a second or two with nothing reported, then all of it at once.
-  // Over HTTP/3 through the 3 Mbit/s line the engine's download began that
-  // way on half the visits (2026-12-06), and with the hold let double, a
-  // world playing a turn every 0.3 s held the next three for 0.5, 1.0 and
-  // 1.2 s and then went back to 0.3 s. A quarter more each time, the same
-  // quiet second or two is 0.4 to 0.7 s a frame. A line that really has
-  // slowed says so again at every frame, and the hold reaches the slowest
-  // pace in eleven.
-  const PLAYED_GROWS = 1.25;
-  // What the engine takes to play a recorded turn again: 25 to 50 ms in the
-  // opening turns (see the read-ahead's own measurements, above).
-  const PLAYED_AGAIN_MS = 40;
-  // `?played=check` holds every frame the engine plays again against the
-  // recorded one, whole. The publish check opens the lane that way, which is
-  // how a build proves its recording is its engine's own world
-  // (beta/verify.py); a visit only checks which frame it is.
-  const PLAYED_CHECK_WHOLE = new URL(window.location.href).searchParams.get("played") === "check";
-
-  // One recorded frame from the one before it and what changed. These lines
-  // are run by `bake_openings.mjs` as they stand, on every frame it records,
-  // so a recording is only ever written in a form this file reads back
-  // exactly; the markers are how it finds them.
-  // <opening-turns-patch>
-  function patchedFrame(prev, node) {
-    if (Object.hasOwn(node, "$")) return node.$;
-    if (Object.hasOwn(node, "s")) {
-      // An array as runs of the old one and values of its own, in order.
-      const out = [];
-      for (const run of node.s) {
-        if (Array.isArray(run)) for (let at = run[0]; at < run[0] + run[1]; at++) out.push(prev[at]);
-        else for (const value of run.$) out.push(value);
-      }
-      return out;
-    }
-    if (Object.hasOwn(node, "n")) {
-      // An array place by place: its new length, and the places that changed.
-      const out = prev.slice(0, node.n);
-      for (const place of Object.keys(node.c)) {
-        const at = Number(place);
-        out[at] = at < prev.length ? patchedFrame(prev[at], node.c[place]) : node.c[place].$;
-      }
-      return out;
-    }
-    // An object: the keys it keeps in the order it had them, changed where
-    // the patch says, then the keys that are new.
-    const out = {};
-    const gone = new Set(node.d || []);
-    for (const key of Object.keys(prev)) {
-      if (gone.has(key)) continue;
-      out[key] = Object.hasOwn(node.k, key) ? patchedFrame(prev[key], node.k[key]) : prev[key];
-    }
-    for (const key of Object.keys(node.k)) {
-      if (!Object.hasOwn(prev, key)) out[key] = node.k[key].$;
-    }
-    return out;
-  }
-  // </opening-turns-patch>
-
-  // Called as the baked world is handed to the page, with the address of
-  // that world's recording.
-  function playRecorded(url, early) {
-    if (!url || report.ready || played) return;
-    let begin = null;
-    let asked = false;
-    const mine = {
-      read: new Promise((resolve) => { begin = resolve; }),
-      at: 0,
-      last: null,
-      lastAt: null,
-      // What the frame before was held for (`playedWait`).
-      held: 0,
-      fetch() {
-        if (asked) return;
-        asked = true;
-        begin((early || bakedFile(url))
-          .then((turns) => (turns && Array.isArray(turns.frames) && turns.frames.length ? turns : null))
-          .catch(() => null));
-      },
-      // Whether it had never been asked for, and now never will be.
-      never() {
-        if (asked) return false;
-        asked = true;
-        begin(null);
-        return true;
-      },
-    };
-    played = mine;
-    report.played = { frames: 0, turns: 0, checked: 0, differed: 0 };
-    mine.read.then((turns) => { if (turns) report.played.frames = turns.frames.length; });
-    // A browser patching the engine it holds has this build's a moment
-    // after the world, and the recording would only be on the line ahead of
-    // it. It is asked for if the patch comes to nothing (`engineLoading`).
-    // Any other has had it on its way since the world was asked for
-    // (`early`, from `baked`).
-    if (!ENGINE_FROM) mine.fetch();
-  }
-
-  // The engine's answer to a request for the next frame, or the recorded
-  // frame, whichever is first. A recorded frame is handed over when it is
-  // due and the page has asked for it (`taken`), not before: what is shown
-  // is what the page has, and the pace is kept between frames it was given.
-  function playedAhead(have, think, engineAnswer) {
-    const mine = played;
-    if (!mine) return { answer: engineAnswer, taken: null };
-    let settled = false;
-    let next = null;   // the recorded answer to this request
-    let due = false;
-    let asked = false;
-    let shown = null;  // the frame the page was handed in the engine's place
-    let finish = null;
-    const hand = () => {
-      if (!due || !asked || settled || played !== mine) return;
-      settled = true;
-      shown = next.patch ? patchedFrame(mine.last, next.patch) : next.frame;
-      mine.last = shown;
-      mine.at += 1;
-      mine.lastAt = performance.now();
-      report.played.turns = mine.at;
-      // The world is being played, from here: its stopwatch may run.
-      worldPlaying();
-      engineSay();
-      // The page's copy is its own, all the way down. It is handed the
-      // object and not its text (`json`), it is free to write on what it is
-      // handed, and the next frame is made from this one as the engine
-      // answered it.
-      finish(structuredClone(shown));
-    };
-    const answer = new Promise((resolve, reject) => {
-      finish = resolve;
-      engineAnswer.then(
-        (frame) => {
-          if (settled) {
-            if (shown) checkPlayed(shown, frame);
-            return;
-          }
-          settled = true;
-          // The engine is level with the page. The rest is its to play.
-          if (played === mine) played = null;
-          resolve(frame);
-        },
-        (error) => { if (!settled) { settled = true; reject(error); } });
-      mine.read.then((turns) => {
-        if (!turns || settled || played !== mine) return;
-        const recorded = turns.frames[mine.at];
-        if (!recorded || recorded.have !== have || recorded.think !== think) {
-          // Not the request that was recorded: the engine's to answer.
-          played = null;
-          return;
-        }
-        next = recorded;
-        setTimeout(() => { due = true; hand(); }, playedWait(mine, turns.frames.length - mine.at));
-      });
-    });
-    return { answer, taken() { asked = true; hand(); } };
-  }
-
-  // How long from now the next recorded frame is held.
-  function playedWait(mine, left) {
-    if (mine.lastAt === null) return 0;
-    const arrives = engineArrives();
-    const gap = arrives === null ? PLAYED_UNKNOWN_MS
-      : (arrives + PLAYED_AGAIN_MS * (mine.at + left)) / left;
-    const held = Math.max(PLAYED_MIN_MS, Math.min(
-      PLAYED_MAX_MS, gap, PLAYED_GROWS * Math.max(mine.held, PLAYED_UNKNOWN_MS)));
-    mine.held = held;
-    report.playedEvery = Math.round(held);
-    return Math.max(0, held - (performance.now() - mine.lastAt));
-  }
-
-  // The engine has played a turn the recording already showed. It is the
-  // same frame of the same world or the recording is not this engine's.
-  function checkPlayed(shown, answer) {
-    report.played.checked += 1;
-    const same = !!answer && answer.seed === shown.seed && answer.turn === shown.turn &&
-      answer.frame_sequence === shown.frame_sequence &&
-      (!PLAYED_CHECK_WHOLE || JSON.stringify(answer) === JSON.stringify(shown));
-    if (!same) report.played.differed += 1;
   }
 
   async function installedSuccessorBuild() {
@@ -2107,6 +1775,22 @@
     '<div class="civvis-beta-mark">CIVVIS</div>' +
     '<div class="civvis-beta-note">Starting a new world</div>' +
     '<div class="civvis-beta-detail">Runs in this browser</div>';
+  // What the engine is doing, in words and as a bar of how much of it has
+  // arrived: the same on the curtain and over a world drawn ahead of its
+  // engine (`engineNoteSoon`), and written by `engineSay`.
+  function engineProgress() {
+    const progress = document.createElement("div");
+    progress.className = "civvis-engine-progress";
+    progress.innerHTML =
+      '<div class="civvis-engine-words"></div>' +
+      '<div class="civvis-engine-bar"><div></div></div>';
+    return progress;
+  }
+  const curtainProgress = engineProgress();
+  // The curtain is up for a world being made as well: the line keeps its
+  // place, out of sight, until the engine has something to say.
+  curtainProgress.style.visibility = "hidden";
+  curtain.insertBefore(curtainProgress, curtain.lastChild);
   const style = document.createElement("style");
   style.textContent = `
     #civvis-beta-loading {
@@ -2121,7 +1805,25 @@
     .civvis-beta-mark { font-size: 40px; letter-spacing: 0.34em; text-indent: 0.34em; }
     .civvis-beta-note { font-size: 13px; letter-spacing: 0.18em; color: #6f8279; text-transform: uppercase; }
     .civvis-beta-detail { font: 12px/1.4 system-ui, sans-serif; color: #9eaea6; }
-    @media (prefers-reduced-motion: reduce) { #civvis-beta-loading { transition: none; } }
+    .civvis-engine-progress { width: min(360px, calc(100vw - 96px)); text-align: center; }
+    .civvis-engine-words { font: 600 20px/1.3 system-ui, sans-serif; letter-spacing: 0.01em; color: #d7b66a; }
+    .civvis-engine-bar {
+      height: 4px; margin-top: 12px; border-radius: 2px; overflow: hidden;
+      background: rgba(215, 182, 106, 0.22);
+    }
+    .civvis-engine-bar > div { width: 0; height: 100%; background: #d7b66a; transition: width 200ms linear; }
+    #civvis-engine-note {
+      position: fixed; left: 50%; top: 50%; z-index: 99998; transform: translate(-50%, -50%);
+      box-sizing: border-box; max-width: calc(100vw - 32px); padding: 20px 28px;
+      border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
+      background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);
+      pointer-events: none; animation: civvis-engine-note-in 300ms ease both;
+    }
+    @keyframes civvis-engine-note-in { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #civvis-beta-loading, .civvis-engine-bar > div { transition: none; }
+      #civvis-engine-note { animation: none; }
+    }
   `;
   const LOADING_NOTICE_DELAY_MS = 350;
   let loadingFinished = false;
@@ -2160,12 +1862,19 @@
   // clock running and nothing moving, which looked like a game that never
   // started (operator 2026-11-27: "sometimes has map and clock starts but
   // nothing moving"). So the page says what it is waiting for and how far it
-  // has got, under the curtain while it is up and in a note over the world
+  // has got, on the curtain while it is up and in a note over the world
   // once it has gone, from a moment after the world is handed over until
   // the engine answers. A download that broke and is being asked for again
   // says so. The moment is short enough that a still world is explained
   // before it looks stuck, and the note fades in, so an engine that arrives
   // just as it would have appeared does not flash it.
+  //
+  // The note stands at the centre of the screen in large type, over a bar
+  // of how much of the engine has arrived. It was a line of small type
+  // along the foot of the window, and on the curtain the last words of its
+  // smallest line, and a world waiting on its engine read as one that had
+  // stalled (operator 2026-12-06: "lets have 'loading the game engine' more
+  // visible. center of screen when that needs to happen").
   const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
   let engineNote = null;
@@ -2187,47 +1896,25 @@
       ? `Loading the game engine · ${Math.min(99, Math.floor(100 * load.bytes / engineBytes))}%`
       : `Loading the game engine · ${(load.bytes / 1048576).toFixed(1)} MB`;
   }
-  // While the opening turns are being shown from the build's recording, the
-  // note says that too: what is moving is not yet the engine's own play.
-  function engineSays() {
-    const words = engineWords();
-    const playing = !report.ready && report.played && report.played.turns > 0;
-    return playing && words ? words + " · first turns from a recording" : words;
+  // How much of the engine has arrived, of 1; `null` while that is not known.
+  function engineShare() {
+    const load = engineLoad;
+    if (!load || load.failed) return null;
+    if (load.done) return 1;
+    return load.bytes && engineBytes ? Math.min(0.99, load.bytes / engineBytes) : null;
   }
   function engineSay() {
     if (report.ready) return;
-    const words = engineSays();
-    const detail = curtain.querySelector(".civvis-beta-detail");
-    if (detail) detail.textContent = "Runs in this browser" + (words ? " · " + words : "");
-    if (engineNote) engineNote.textContent = words;
-  }
-  // How long until the engine is expected to answer, in milliseconds, from
-  // how fast its download has been arriving lately; `null` while that is not
-  // known. Lately, because the engine is sent last: its first bytes share
-  // the line with what the first frame still needs, and the rate then says
-  // nothing of the rate after.
-  const ENGINE_RATE_OVER_MS = 2000;
-  let engineArrivals = []; // { at, bytes } of this attempt's download
-  function engineArrived(loading) {
-    const last = engineArrivals[engineArrivals.length - 1];
-    if (last && loading.bytes < last.bytes) engineArrivals = [];
-    const at = performance.now();
-    engineArrivals.push({ at, bytes: loading.bytes });
-    while (engineArrivals.length > 2 && at - engineArrivals[1].at >= ENGINE_RATE_OVER_MS) engineArrivals.shift();
-  }
-  function engineArrives() {
-    const load = engineLoad;
-    if (report.ready || (load && load.done)) return 0;
-    if (!load || !load.bytes || !engineBytes || engineArrivals.length < 2) return null;
-    const first = engineArrivals[0];
-    const last = engineArrivals[engineArrivals.length - 1];
-    if (last.at - first.at < 400 || last.bytes <= first.bytes) return null;
-    // The time since the last bytes counts as time they took: a line gone
-    // quiet is arriving more slowly with every moment, and a rate that
-    // stopped at its last report would go on promising the engine at the
-    // pace of the line before it went quiet.
-    const over = Math.max(last.at, performance.now()) - first.at;
-    return Math.max(0, (engineBytes - last.bytes) * over / (last.bytes - first.bytes));
+    const share = engineShare();
+    for (const progress of [curtainProgress, engineNote && engineNote.firstChild]) {
+      if (!progress) continue;
+      // The note is only ever up for an engine on its way, and says so before
+      // the engine's thread has said anything of its download.
+      const words = engineWords() || (progress === curtainProgress ? "" : "Loading the game engine");
+      progress.style.visibility = words ? "" : "hidden";
+      progress.firstChild.textContent = words;
+      progress.lastChild.firstChild.style.width = `${100 * (share || 0)}%`;
+    }
   }
   // This build's engine is in the browser's cache, whole, under its own
   // address: the next visit has nothing to download and nothing to patch.
@@ -2261,13 +1948,7 @@
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();
-    if (loading.bytes) engineArrived(loading);
-    if (loading.unpatched) {
-      report.unpatched = loading.unpatched;
-      // The whole engine is coming after all, and its first turns can be
-      // shown meanwhile.
-      if (played) played.fetch();
-    }
+    if (loading.unpatched) report.unpatched = loading.unpatched;
     if (loading.patched) {
       report.patched = true;
       keepWholeEngine();
@@ -2282,50 +1963,45 @@
       engineNote.id = "civvis-engine-note";
       engineNote.setAttribute("role", "status");
       engineNote.setAttribute("aria-live", "polite");
-      engineNote.textContent = engineSays() || "Loading the game engine";
-      const look = document.createElement("style");
-      look.textContent = `
-        #civvis-engine-note {
-          position: fixed; left: 50%; bottom: 64px; z-index: 99998; transform: translateX(-50%);
-          max-width: calc(100vw - 32px); padding: 7px 14px; border: 1px solid rgba(215, 182, 106, 0.45);
-          border-radius: 999px; background: rgba(7, 17, 15, 0.88); color: #d7b66a;
-          font: 13px/1.3 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
-          overflow: hidden; text-overflow: ellipsis; pointer-events: none;
-          animation: civvis-engine-note-in 300ms ease both;
-        }
-        @keyframes civvis-engine-note-in { from { opacity: 0; } }
-        @media (prefers-reduced-motion: reduce) { #civvis-engine-note { animation: none; } }`;
-      document.head.appendChild(look);
+      engineNote.append(engineProgress());
+      engineSay();
+      document.head.appendChild(style);
       document.body.appendChild(engineNote);
     }, ENGINE_NOTE_DELAY_MS);
   }
   function dropEngineNote() {
     clearTimeout(engineNoteTimer);
     engineNoteTimer = null;
-    const detail = curtain.querySelector(".civvis-beta-detail");
-    if (detail) detail.textContent = "Runs in this browser";
+    curtainProgress.style.visibility = "hidden";
     if (engineNote) engineNote.remove();
     engineNote = null;
   }
-  // A world drawn ahead of its engine is being played from here, by the
-  // engine or from the build's recording of its first turns, and the page's
-  // stopwatch may run (`CIVVIS_ENGINE_AWAITED`; the event is named for the
-  // first of the two, which was once the only one).
+  // A world drawn ahead of its engine is being played from here, and the
+  // page's stopwatch may run (`CIVVIS_ENGINE_AWAITED`).
   function worldPlaying() {
     if (window.CIVVIS_ENGINE_AWAITED !== true) return;
     window.CIVVIS_ENGINE_AWAITED = false;
     window.dispatchEvent(new Event("civvis-engine-ready"));
   }
-  // The engine has answered. A recording that was never asked for never
-  // will be; one that is playing plays on until the engine is level with it
-  // (`playedAhead`).
+  // The engine has answered, and every turn from here is one it played.
   function engineAnswered() {
     report.ready = true;
+    // The world may turn from here (`CIVVIS_ENGINE_LOADING`).
+    if (window.CIVVIS_ENGINE_LOADING === true) window.CIVVIS_ENGINE_LOADING = false;
     dropEngineNote();
-    if (played && played.never()) played = null;
     worldPlaying();
   }
 
+  // The engine is asked for here, as this file runs and whatever else the
+  // visit is waiting for: the first thing its thread is asked is what begins
+  // its download. From 2026-12-06 to 2026-12-09 a first visit's engine was
+  // not asked for until that world's recorded turns had arrived, so that
+  // the recording had the line first. There is no recording now and nothing
+  // for the engine to stand behind: a first visit to civvis.ai on a fast
+  // line had its engine asked for 0.4 to 0.7 s after this file ran
+  // (2026-12-09), and that wait was all the simulation's. The engine is
+  // still asked for at low priority (`worker.js`), so a server that honours
+  // priorities sends the first frame's few files ahead of its megabytes.
   ensureOpeningPreset()
     .then(() => ask("GET", "/runtime", ""))
     .then(() => {

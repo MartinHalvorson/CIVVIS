@@ -298,6 +298,138 @@ class Ledger(unittest.TestCase):
             people_elo.branch_record(self.REPO, api=lambda repo, *a, body=None: (1, b"", "HTTP 502"))
 
 
+class Unfinished(unittest.TestCase):
+    """A game the person left unfinished, read by its standing, and the same
+    game an agent took over from their seat and played out (operator
+    2026-12-08: "dev elo should be based on the partial games we have that
+    are fully commanded by the human dev. dev+civvis is that total game
+    effort of the dev starting out and having an ai play out the rest of the
+    game for me")."""
+
+    @staticmethod
+    def table(**more) -> dict:
+        """Dev at seat 0, HolyRoller and JackOfAllTrades at 1 and 2, a Deity
+        and a Prince Firaxis AI at 3 and 4, on Pangaea: unfinished."""
+        return summary(**{"tag": "p5-dev", "players": 5, "map": "Pangaea.lua", "map_size": "MAPSIZE_SMALL",
+                          "difficulty": "DIFFICULTY_DEITY", "firaxis_difficulty": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"],
+                          "civvis_seats": [1, 2], "seat_agents": {"1": "holy", "2": "jack"}, "result": None, "turn": 48,
+                          **more})
+
+    @staticmethod
+    def seats(run: Path, events: dict[int, list[dict]], resumed_from: str | None = None) -> None:
+        run.mkdir(parents=True)
+        (run / "table.json").write_text(json.dumps({"resumed_from": resumed_from}), encoding="utf-8")
+        for seat, said in events.items():
+            folder = run / f"{run.name}-p{seat}"
+            folder.mkdir()
+            (folder / "events.jsonl").write_text(
+                "".join(json.dumps({"kind": "state", **event}) + "\n" for event in said) + "not json\n", encoding="utf-8")
+
+    @staticmethod
+    def rivals(**scores) -> list[dict]:
+        return [{"player": int(k[1:]), "score": v} for k, v in scores.items()]
+
+    def test_the_standing_is_every_player_the_seats_had_met_in_order_of_score(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runs = Path(folder)
+            # The game began in one run; the person played on from its save in another.
+            self.seats(runs / "p5-dev-first", {1: [{"turn": 20, "score": 40, "rivals": self.rivals(p0=50, p3=90)}]})
+            self.seats(runs / "p5-dev", {
+                1: [{"turn": 47, "score": 92, "rivals": self.rivals(p0=186, p2=97, p3=260)},
+                    {"turn": 60, "score": 999, "rivals": self.rivals(p0=1, p3=1)}],   # after the person stopped
+                2: [{"turn": 46, "score": 95, "rivals": self.rivals(p0=180, p1=90, p4=76)}]}, resumed_from="p5-dev-first")
+            row = people_elo.standing_row(self.table(), runs / "p5-dev", name="dev")
+        self.assertEqual([(e["seat"], e["who"], e.get("difficulty"), e["score"], e["turn"]) for e in row["standing"]], [
+            (3, "firaxis", "DIFFICULTY_DEITY", 260, 47), (0, "person", None, 186, 47), (2, "jack", None, 97, 47),
+            (1, "holy", None, 92, 47), (4, "firaxis", "DIFFICULTY_PRINCE", 76, 46)])
+        self.assertEqual((row["victory"], row["winner"], row["winner_difficulty"], row["turn"], row["firaxis"], row["unseen"]),
+                         ("standing", "firaxis", "DIFFICULTY_DEITY", 48, 2, []))
+        self.assertEqual(row["firaxis_levels"], ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"])
+        self.assertIn("dev stood 2 of 5 on turn 48 against holy, jack, 2 Firaxis AI at Deity, Prince", people_elo.said(row))
+
+    def test_a_standing_needs_the_person_and_a_firaxis_ai_seen_and_no_ending(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runs = Path(folder)
+            self.seats(runs / "p5-dev", {1: [{"turn": 24, "score": 37, "rivals": self.rivals(p0=40, p2=24)}]})
+            with self.assertRaisesRegex(people_elo.NotRecorded, "had met a Firaxis AI"):
+                people_elo.standing_row(self.table(), runs / "p5-dev")
+            for wrong, wanted in ((dict(result={"kind": "victory", "ours": True, "winner_seat": 1, "turn": 48}), "declared an ending"),
+                                  (dict(person_seat=None), "nobody sat at this table"),
+                                  (dict(players=3), "no Firaxis AI sat")):
+                with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
+                    people_elo.standing_row(self.table(**wrong), runs / "p5-dev")
+            with self.assertRaisesRegex(people_elo.NotRecorded, "saw the person's score"):
+                people_elo.standing_row(self.table(), runs / "nowhere")
+
+    def test_an_agent_that_took_the_persons_seat_over_closes_the_game_out_for_them(self):
+        began = self.table(started="2026-12-05T19:54:53Z")
+        taken = summary(tag="p5-dev-jack", person=None, person_seat=None, players=5, map="Pangaea.lua",
+                        difficulty="DIFFICULTY_DEITY", firaxis_difficulty=None, civvis_seats=[0, 1, 2],
+                        seat_agents={"0": "jack", "1": "holy", "2": "jack"}, started="2026-12-06T07:47:00Z",
+                        result={"kind": "victory", "ours": True, "winner_seat": 0, "turn": 211,
+                                "victory_type": "VICTORY_TECHNOLOGY"})
+        row = people_elo.taken_row(taken, [began])
+        self.assertEqual({k: row[k] for k in ("tag", "at", "person", "closer", "agents", "winner", "victory", "turn", "firaxis",
+                                              "firaxis_levels", "taken_over")},
+                         {"tag": "p5-dev-jack", "at": "2026-12-06T07:47:00Z", "person": "dev", "closer": "jack",
+                          "agents": ["holy", "jack"], "winner": "person", "victory": "VICTORY_TECHNOLOGY", "turn": 211,
+                          "firaxis": 2, "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"],
+                          "taken_over": {"tag": "p5-dev", "turn": 48}})
+        # Another seat of ours won: that agent's game, not the pair's.
+        other = people_elo.taken_row({**taken, "result": {**taken["result"], "winner_seat": 1}}, [began])
+        self.assertEqual(other["winner"], "holy")
+        # The Prince seat's victory, said by the game's own ending.
+        lost = people_elo.taken_row({**taken, "result": {"kind": "victory", "ours": False, "members": [4], "turn": 230,
+                                                         "victory_type": "VICTORY_CULTURE"}}, [began])
+        self.assertEqual((lost["winner"], lost["winner_difficulty"]), ("firaxis", "DIFFICULTY_PRINCE"))
+        for earlier, more, wanted in (([], {}, "resumed no person's game"),
+                                      ([began], {"civvis_seats": [1, 2], "seat_agents": {"1": "holy", "2": "jack"}},
+                                       "nobody took the game over"),
+                                      ([began], {"result": {"kind": "victory", "ours": False, "turn": 230}}, "does not say which"),
+                                      ([began], {"result": None}, "declared no ending")):
+            with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
+                people_elo.taken_row({**taken, **more}, earlier)
+
+    def test_the_persons_part_and_the_pairs_game_are_two_lines_and_a_standing_gives_way(self):
+        part = {"tag": "p5-dev", "at": "2026-12-05T19:54:53Z", "person": "dev", "victory": "standing", "turn": 24,
+                "winner": "firaxis"}
+        later = {**part, "tag": "p5-dev-resume", "turn": 48}
+        pair = {"tag": "p5-dev-jack", "at": part["at"], "person": "dev", "closer": "jack", "winner": "person",
+                "victory": "VICTORY_TECHNOLOGY", "turn": 211}
+        branch = Branch()
+        self.assertEqual(people_elo.publish(part, repo=Path("."), api=branch), "published")
+        self.assertEqual(people_elo.publish(pair, repo=Path("."), api=branch), "published")
+        # The person played on from the save: the later standing replaces the earlier.
+        self.assertEqual(people_elo.publish(later, repo=Path("."), api=branch), "published")
+        self.assertEqual(sorted(people_elo.parse_rows(branch.text)), ["p5-dev-jack", "p5-dev-resume"])
+        # An earlier turn, or the same standing again, changes nothing.
+        self.assertEqual(people_elo.publish(part, repo=Path("."), api=branch), "already, as p5-dev-resume")
+        self.assertEqual(people_elo.publish(later, repo=Path("."), api=branch), "already")
+        # An ending is never replaced by a standing.
+        self.assertEqual(people_elo.publish({**pair, "tag": "x", "victory": "standing", "turn": 300}, repo=Path("."), api=branch),
+                         "already, as p5-dev-jack")
+
+    def test_record_reads_a_resumed_unattended_table_as_the_takeover(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runs = Path(folder)
+            self.seats(runs / "p5-dev", {1: [{"turn": 47, "score": 92, "rivals": self.rivals(p0=186, p3=260)}]})
+            (runs / "p5-dev" / "summary.json").write_text(json.dumps(self.table(started="2026-12-05T19:54:53Z")), encoding="utf-8")
+            self.seats(runs / "p5-dev-jack", {}, resumed_from="p5-dev")
+            (runs / "p5-dev-jack" / "summary.json").write_text(json.dumps(summary(
+                tag="p5-dev-jack", person=None, person_seat=None, players=5, civvis_seats=[0, 1, 2],
+                seat_agents={"0": "jack", "1": "holy", "2": "jack"}, difficulty="DIFFICULTY_DEITY",
+                result={"kind": "victory", "ours": True, "winner_seat": 0, "turn": 211})), encoding="utf-8")
+            printed = []
+            for argv in (["record", str(runs / "p5-dev"), "--standing", "--dry-run"],
+                         ["record", str(runs / "p5-dev-jack"), "--dry-run"]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(people_elo.main(argv), 0)
+                printed.append(json.loads(out.getvalue()))
+        self.assertEqual([(r["tag"], r.get("closer"), r["winner"]) for r in printed],
+                         [("p5-dev", None, "firaxis"), ("p5-dev-jack", "jack", "person")])
+
+
 class Command(unittest.TestCase):
     def test_a_dry_run_prints_the_line_and_an_unfinished_game_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -334,7 +466,140 @@ class Command(unittest.TestCase):
         # One game won against the strongest agent: at least a little above it.
         rated = people_elo.ratings_text(people_elo.REPO, text)
         self.assertRegex(rated, r"^dev: Elo at least \d{4} ±\d+ \(1 of 1 won, Diplo on\)$")
-        self.assertEqual(people_elo.ratings_text(people_elo.REPO, ""), "nobody is rated yet")
+        self.assertIn("nobody is rated against the agents alone yet", people_elo.ratings_text(people_elo.REPO, ""))
+
+
+class Official(unittest.TestCase):
+    """The games Home's scoreboard rates a person from (operator 2026-12-08:
+    "only can count official games played against firaxis ai (single player
+    or hotseat setups). should have dev elo in the ranking as well. dev is
+    from my play. should have dev+<ai strategy> as an option too for the
+    overall gameplay of me starting games and having ai close out the game.
+    something like Dev+HolyRoller")."""
+
+    @staticmethod
+    def table(**more) -> dict:
+        """A six-player hot seat table: dev, two agents and three Firaxis AI."""
+        return summary(tag="hotseat-dev-6", players=6, map="Continents.lua", map_size="MAPSIZE_SMALL",
+                       difficulty="DIFFICULTY_DEITY", civvis_seats=[1, 2], seat_agents={"1": "holy", "2": "siege"},
+                       seat_cheat_levels={"1": 0, "2": 2}, victories_off=["VICTORY_DIPLOMATIC"], **more)
+
+    @staticmethod
+    def closed(**more) -> dict:
+        """A single player run's summary, as `civ6_play.py` writes it."""
+        base = {"tag": "civvis-closeout-1", "started_utc": "2026-12-08T01:00:00Z", "finished_utc": "2026-12-08T02:10:00Z",
+                "difficulty": "DIFFICULTY_DEITY", "victory_target": "religious", "last_turn": 201,
+                "victories_off": ["VICTORY_DIPLOMATIC"], "rival_mods": [],
+                "seat": {"players": 6, "map": "Continents.lua", "size": "MAPSIZE_SMALL", "speed": "GAMESPEED_ONLINE",
+                         "leader": "LEADER_SALADIN"},
+                "outcome": {"kind": "victory", "won": True, "victory_type": "VICTORY_RELIGIOUS", "turn": 201}}
+        base.update(more)
+        return base
+
+    def test_a_hot_seat_table_with_firaxis_seats_says_what_the_scoreboard_reads(self):
+        row = people_elo.game_row(self.table(result={"kind": "victory", "ours": True, "winner_seat": 2, "turn": 180,
+                                                     "victory_type": "VICTORY_CONQUEST"}))
+        self.assertEqual((row["firaxis"], row["agents"], row["agent_cheat_level"], row["victories_off"], row["winner"]),
+                         (3, ["holy", "siege"], [0, 2], ["VICTORY_DIPLOMATIC"], "siege"))
+        self.assertNotIn("rival_mods", row)
+        # The winner named, and neither the person nor one of ours: a Firaxis AI seat.
+        lost = people_elo.game_row(self.table(rival_mods=["rhai"], result={
+            "kind": "victory", "ours": False, "person": False, "team": 4, "members": [4], "turn": 200,
+            "victory_type": "VICTORY_TECHNOLOGY"}))
+        self.assertEqual((lost["winner"], lost["victory"], lost["rival_mods"]), ("firaxis", "VICTORY_TECHNOLOGY", ["rhai"]))
+        won = people_elo.game_row(self.table(result={"kind": "victory", "ours": False, "person": True, "turn": 200}))
+        self.assertEqual(won["winner"], "person")
+        # A table of agents alone is the line it always was: none of those fields.
+        duel = people_elo.game_row(summary())
+        for field in ("firaxis", "victories_off", "agent_cheat_level", "rival_mods"):
+            self.assertNotIn(field, duel)
+
+    def test_a_table_with_firaxis_seats_is_not_guessed_at(self):
+        for result, wanted in (({"kind": "victory", "ours": False, "turn": 200}, "does not say whether the person won"),
+                               ({"kind": "defeat", "turn": 120}, "goes on between the person and the Firaxis AI"),
+                               ({"kind": "eliminated", "ours": False, "turn": 90}, "goes on with Firaxis AI seats")):
+            with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
+                people_elo.game_row(self.table(result=result))
+        said = people_elo.game_row(self.table(result=None), winner="firaxis")
+        self.assertEqual((said["winner"], said["victory"]), ("firaxis", "concession"))
+        # `firaxis` is nobody at a table with no Firaxis AI seat.
+        with self.assertRaisesRegex(people_elo.NotRecorded, "--winner firaxis"):
+            people_elo.game_row(summary(result=None), winner="firaxis")
+
+    def test_a_single_player_run_is_the_game_civvis_closed_out_for_the_person(self):
+        row = people_elo.closed_row(self.closed(), name="dev")
+        self.assertEqual({key: row[key] for key in ("tag", "at", "person", "closer", "winner", "firaxis", "players", "map",
+                                                    "map_size", "speed", "difficulty", "victories_off", "agents", "turn")},
+                         {"tag": "civvis-closeout-1", "at": "2026-12-08T01:00:00Z", "person": "dev", "closer": "holy",
+                          "winner": "person", "firaxis": 5, "players": 6, "map": "Continents.lua", "map_size": "MAPSIZE_SMALL",
+                          "speed": "GAMESPEED_ONLINE", "difficulty": "DIFFICULTY_DEITY", "victories_off": ["VICTORY_DIPLOMATIC"],
+                          "agents": [], "turn": 201})
+        # A rival's victory, or our seat eliminated, is the Firaxis AI's game.
+        for outcome in ({"kind": "victory", "won": False, "victory_type": "VICTORY_TECHNOLOGY", "turn": 190}, {"kind": "defeat", "turn": 88}):
+            self.assertEqual(people_elo.closed_row(self.closed(outcome=outcome), name="dev")["winner"], "firaxis")
+        # The lane names the closer; no lane is the flagship's; one can be said.
+        self.assertEqual(people_elo.closed_row(self.closed(victory_target="science"), name="dev")["closer"], "moonshot")
+        self.assertEqual(people_elo.closed_row(self.closed(victory_target=None), name="dev")["closer"], "jack")
+        self.assertEqual(people_elo.closed_row(self.closed(), name="dev", closer="tourist")["closer"], "tourist")
+        # The switches from the seat's own word where the run lists none off.
+        seat = {**self.closed()["seat"], "victories": {"diplomatic": False, "religious": False, "score": True}}
+        self.assertEqual(people_elo.closed_row(self.closed(victories_off=None, seat=seat), name="dev")["victories_off"],
+                         ["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"])
+        for wrong, wanted in ((dict(name=None), "names no person"), (dict(name="dev", winner="holy"), "`person`'s or `firaxis`'s")):
+            with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
+                people_elo.closed_row(self.closed(), **wrong)
+        with self.assertRaisesRegex(people_elo.NotRecorded, "declared no ending"):
+            people_elo.closed_row(self.closed(outcome={}), name="dev")
+        with self.assertRaisesRegex(people_elo.NotRecorded, "no seat record"):
+            people_elo.closed_row(self.closed(seat={}), name="dev")
+
+    def test_a_game_played_alone_is_entered_by_hand_at_one_of_the_benchmark_s_tables(self):
+        row = people_elo.added_row(name="dev", difficulty="deity", kind="no-diplo-religion", won=True, at="2026-12-08T01:00:00Z")
+        self.assertEqual((row["tag"], row["winner"], row["players"], row["firaxis"], row["map"], row["difficulty"], row["victories_off"],
+                          row["source"]),
+                         ("person-dev-20261208T010000Z", "person", 6, 5, "Continents.lua", "DIFFICULTY_DEITY",
+                          ["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"], "by hand"))
+        self.assertNotIn("closer", row)
+        duel = people_elo.added_row(name="dev", difficulty="prince", kind="duel", won=False, closer="siege", mods=["rhai"],
+                                    at="2026-12-08T03:00:00Z")
+        self.assertEqual((duel["winner"], duel["players"], duel["firaxis"], duel["map"], duel["map_size"], duel["closer"], duel["rival_mods"]),
+                         ("firaxis", 2, 1, "Pangaea.lua", "MAPSIZE_DUEL", "siege", ["rhai"]))
+        for wrong, wanted in ((dict(kind="archipelago"), "--kind"), (dict(difficulty="settler"), "below Prince"),
+                              (dict(closer="stock"), "--closer"), (dict(at=None), "the moment it began")):
+            with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
+                people_elo.added_row(**{"name": "dev", "difficulty": "deity", "kind": "all", "won": True,
+                                        "at": "2026-12-08T01:00:00Z", **wrong})
+
+    def test_the_site_reads_each_of_them_as_a_table_against_the_firaxis_ai(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "beta"))
+        import elo_page  # noqa: PLC0415 - the site's own reading of the record
+        rows = [people_elo.added_row(name="dev", difficulty="deity", kind="all", won=True, at="2026-12-08T01:00:00Z"),
+                people_elo.closed_row(self.closed(started_utc="2026-12-08T02:00:00Z"), name="dev"),
+                people_elo.game_row(self.table(started="2026-12-08T04:00:00Z", result={
+                    "kind": "victory", "ours": True, "winner_seat": 2, "turn": 180})),
+                people_elo.added_row(name="dev", difficulty="king", kind="duel", won=False, at="2026-12-08T05:00:00Z")]
+        games = elo_page.official_games(Path("."), people_elo.rows_text({row["tag"]: row for row in rows}))
+        dev = ("person", "dev")
+        self.assertEqual([(g["table"], g["seats"], g["winner"]) for g in games], [
+            ("on", [(dev, 1), (("level", 8), 5)], dev),
+            ("off", [(("pair", "dev", "holy"), 1), (("level", 8), 5)], ("pair", "dev", "holy")),
+            ("off", [(dev, 1), (("agent", "holy", 0), 1), (("agent", "siege", 2), 1), (("level", 8), 3)], ("agent", "siege", 2)),
+            ("duel", [(dev, 1), (("level", 5), 1)], ("level", 5))])
+
+    def test_add_and_record_print_the_line_they_would_put_on_the_record(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = people_elo.main(["add", "--name", "dev", "--difficulty", "deity", "--kind", "no-diplo", "--won", "--closer", "holy",
+                                    "--at", "2026-12-08T01:00:00Z", "--dry-run"])
+        row = json.loads(out.getvalue())
+        self.assertEqual((code, row["closer"], row["winner"], row["firaxis"]), (0, "holy", "person", 5))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "summary.json").write_text(json.dumps(self.closed()), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = people_elo.main(["record", folder, "--name", "dev", "--dry-run"])
+            self.assertEqual((code, json.loads(out.getvalue())["closer"]), (0, "holy"))
+        self.assertIn("dev+holy won against 5 Firaxis AI at Deity", people_elo.said(row))
 
 
 if __name__ == "__main__":
