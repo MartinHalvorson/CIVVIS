@@ -182,3 +182,93 @@ fn a_host_menu_without_the_aqueduct_does_not_hide_the_site() {
         .expect("the site is the ruleset's question, not today's menu");
     assert_eq!(pick.tech, crate::name!("engineering"));
 }
+
+fn one_city_armed() -> AdvancedAi {
+    let mut ai = armed();
+    ai.enable_one_capped_city_calls_engineering();
+    ai
+}
+
+/// `one-capped-city-calls-engineering`: civvis-t11-20261208T184731Z's Niani
+/// was the only capped city of four with an Aqueduct site (the rest coastal,
+/// no fresh water) and Engineering sat 0.75 turns away from t100 to t165.
+#[test]
+fn one_capped_city_with_a_site_calls_engineering_with_the_gene() {
+    let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
+    nearly_researched(&mut game);
+    game.cities.get_mut(&cities[1]).unwrap().pop = 1;
+    assert!(armed()
+        .capped_fresh_water_engineering_goal(&game, 0)
+        .is_none());
+    let pick = one_city_armed()
+        .capped_fresh_water_engineering_goal(&game, 0)
+        .expect("one capped city with a site and a sliver of research");
+    assert_eq!(pick.tech, crate::name!("engineering"));
+    assert_eq!(pick.cities, 1);
+}
+
+/// The gene stands on its own: it opens the rule with the base gene off.
+#[test]
+fn the_gene_alone_opens_the_rule() {
+    let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
+    nearly_researched(&mut game);
+    game.cities.get_mut(&cities[1]).unwrap().pop = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_one_capped_city_calls_engineering();
+    assert_eq!(
+        ai.capped_fresh_water_engineering_goal(&game, 0)
+            .map(|pick| pick.cities),
+        Some(1)
+    );
+}
+
+/// civvis-t11-20261208T232304Z t90: Kompong Svay stood capped with a site and
+/// its Granary still to build; the research need not wait for it.
+#[test]
+fn a_granary_still_to_build_counts_with_the_gene() {
+    let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
+    nearly_researched(&mut game);
+    game.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .buildings
+        .retain(|b| *b != crate::name!("granary"));
+    assert!(armed()
+        .capped_fresh_water_engineering_goal(&game, 0)
+        .is_none());
+    assert_eq!(
+        one_city_armed()
+            .capped_fresh_water_engineering_goal(&game, 0)
+            .map(|pick| pick.cities),
+        Some(2)
+    );
+}
+
+/// One city buys only a short path; two keep the wider cap.
+#[test]
+fn one_city_on_a_longer_path_leaves_the_beeline_alone() {
+    let (mut game, cities) = capped_empire(2).expect("a two-city capped fixture");
+    game.players[0].research_overflow = 0.0;
+    let science = AdvancedAi::empire_science(&game, 0).max(1.0);
+    let single = game.standard_duration(ENGINEERING_SINGLE_CITY_MAX_STANDARD) as f64;
+    let wide = game.standard_duration(ENGINEERING_MAX_RESEARCH_STANDARD) as f64;
+    let owed = science * (single + wide) / 2.0;
+    let cost = game.tech_cost("engineering");
+    assert!(
+        owed < cost,
+        "the fixture's science leaves room to price the path"
+    );
+    game.players[0].research = Some("engineering".to_string());
+    game.players[0].research_progress = cost - owed;
+    assert_eq!(
+        one_city_armed()
+            .capped_fresh_water_engineering_goal(&game, 0)
+            .map(|pick| pick.cities),
+        Some(2),
+        "two cities keep the wide cap"
+    );
+    game.cities.get_mut(&cities[1]).unwrap().pop = 1;
+    assert!(one_city_armed()
+        .capped_fresh_water_engineering_goal(&game, 0)
+        .is_none());
+}
