@@ -241,7 +241,7 @@ def build(target: Path) -> Path:
     target.mkdir(parents=True)
     # The watch (`--watch`) is a harness game's only, never this person-facing build's.
     skip = {install.QUICK_DEALS_COMPAT, install.QUICK_DEALS_TERMS, install.HOTSEAT_OBSERVER,
-            install.HOTSEAT_WATCH}
+            install.HOTSEAT_VIEW, install.HOTSEAT_WATCH}
     base = loader(None)
     for src in sorted(install.MOD_SOURCE.iterdir()):
         if (src.name.endswith("_test.lua") or src.stem in skip or src.name in UNSHIPPED

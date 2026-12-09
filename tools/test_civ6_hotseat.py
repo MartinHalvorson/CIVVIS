@@ -2613,6 +2613,10 @@ class CoverTest(unittest.TestCase):
         the cover's own key and one gameplay script, in every person's covered
         game unless `--no-see-through`, and in no other install."""
         observer = "CivvisHotseatObserver.lua"
+        # ...and the map's own layers drawn for the person (CivvisHotseatView.lua,
+        # owner 2026-12-07: "ensure we can see our own map during hotseat
+        # playtesting"): one script in front of four shipped contexts.
+        view = "CivvisHotseatView.lua"
         for name, config in {
             "--no-see-through": self.config(see_through=False),
             "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
@@ -2631,8 +2635,10 @@ class CoverTest(unittest.TestCase):
                 self.assertIsNot(config.get("HotseatSeeThrough"), True)
                 out = self.install(config)
                 self.assertFalse((out / observer).exists())
+                self.assertFalse((out / view).exists())
                 modinfo = (out / "CivvisControl.modinfo").read_text()
                 self.assertNotIn("CivvisHotseatObserver", modinfo)
+                self.assertNotIn("CivvisHotseatView", modinfo)
                 self.assertNotIn("AddGameplayScripts", modinfo)
                 cover = out / "CivvisHotseatCover.lua"
                 if cover.exists():
@@ -2650,6 +2656,19 @@ class CoverTest(unittest.TestCase):
                 self.assertIn(observer, files)
                 scripts = [f.text for f in tree.findall("./InGameActions/AddGameplayScripts/File")]
                 self.assertEqual(scripts, [observer])
+                self.assertIn(view, files)
+                replaced = {a.findtext("./Properties/LuaContext"): a for a in
+                            tree.findall("./InGameActions/ReplaceUIScript")
+                            if a.findtext("./Properties/LuaReplace") == view}
+                self.assertEqual(sorted(replaced), sorted(install.HOTSEAT_VIEW_CONTEXTS))
+                self.assertEqual(sorted(replaced), ["CityBannerManager", "MapPinManager",
+                                                    "UnitFlagManager", "WorldViewIconsManager"])
+                # No LoadOrder: another mod's replacement of the same context wins,
+                # and the cover keeps that layer hidden (the script never arms).
+                for action in replaced.values():
+                    self.assertIsNone(action.find("./Properties/LoadOrder"))
+                self.assertEqual((out / view).read_text(),
+                                 (Path(install.__file__).parent / "mod" / view).read_text())
                 for action in tree.find("./InGameActions"):
                     for named in action.findall("File"):
                         self.assertIn(named.text, files)
@@ -2896,6 +2915,7 @@ class WatchTest(unittest.TestCase):
         # see-through's gameplay script not at all.
         self.assertIn("HotseatCover = false,", self.head(out / "CivvisHotseatCover.lua"))
         self.assertFalse((out / "CivvisHotseatObserver.lua").exists())
+        self.assertFalse((out / "CivvisHotseatView.lua").exists())
         self.assertIn("SeatLongTurnSeconds = 600,", self.head(out / "CivvisControlHeartbeat.lua"))
 
     def test_every_context_that_reads_the_watch_is_given_it(self) -> None:
