@@ -10258,6 +10258,17 @@ pub struct AdvancedAi {
     /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
     religion_seat_claims_the_mahabodhi: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
+    /// a non-space Atomic or Information era Engineer or Scientist while a
+    /// space-race person of the class is still to come. See
+    /// `advanced/space_person_is_worth_the_wait.rs`.
+    space_person_is_worth_the_wait: bool,
+    /// `space-person-is-worth-the-wait`: each class's last live Great Person
+    /// offer, by class (mirror spelling). Live across frames.
+    space_person_last_offers: BTreeMap<&'static str, String>,
+    /// `space-person-is-worth-the-wait`: the space-race people seen leaving
+    /// the offer (claimed by someone). Live across frames.
+    space_people_gone: BTreeSet<&'static str>,
     /// Opt-in gene `science-ladder-takes-the-merchant-republic`: under
     /// `government-ladder-2`, a Science aim on Monarchy or Theocracy takes
     /// Exploration as its rung before the eight-slot gate. See
@@ -13395,6 +13406,9 @@ mod space_denial_spy_cards;
 /// `space-people-call-the-projects`: see
 /// `advanced/space_people_call_the_projects.rs`.
 mod space_people_call_the_projects;
+/// `space-person-is-worth-the-wait`: see
+/// `advanced/space_person_is_worth_the_wait.rs`.
+mod space_person_is_worth_the_wait;
 mod spaceport_above_sea;
 /// The Science lane's launch sites: how many Spaceports it wants, which cities
 /// carry them, and what those cities build. See `advanced/spaceports.rs`.
