@@ -359,6 +359,92 @@ def sheets_problem(timing: dict | None) -> str | None:
     return None
 
 
+def recording_problem(bank: dict, on_disk) -> str | None:
+    """Why a lane's bank is not one a build may publish since 2026-12-09, or
+    `None`: it names, or its folder holds, a recording of a world's turns.
+
+    A build bakes where each world starts so that a first visit has it to
+    draw while its engine comes down. From 2026-12-06 it also recorded each
+    world's first thirty-two turns, and the page showed those in the
+    engine's place; the operator had that out (2026-12-09: "we don't want a
+    recording. we want the simulation to start immediately and be blazingly
+    fast, but nothing from a precomputed recording"). A shim from those
+    days hands over any recording its bank names, so a bank that names one
+    is refused whatever the shim, and so is a file of one left beside it."""
+    named = [what for what, world in [("its first visit", bank), *(
+        (f"its {mode} page", world) for mode, world in (bank.get("modes") or {}).items())]
+        if isinstance(world, dict) and world.get("turns")]
+    if named:
+        return (
+            f"the published shim's bank names a recording of a world's turns for {' and '.join(named)}: "
+            "every turn a page shows is one its own engine played")
+    files = sorted(name for name in on_disk if ".turns." in name)
+    if files:
+        return (
+            f"the lane carries {len(files)} files of a world's recorded turns ({files[0]}): "
+            "every turn a page shows is one its own engine played")
+    return None
+
+
+def held_back_reading_js(marker: str) -> str:
+    """The script that reads what a page says of itself on a visit made with
+    its engine held back, or `null` while the page at the address that
+    holds `marker` has no shim yet: what `still_problem` is given."""
+    return (
+        f"(() => {{ const r = location.search.includes({json.dumps(marker)}) && window.__civvisBeta; "
+        "if (!r) return null; "
+        "const note = document.getElementById('civvis-engine-note'); "
+        "const held = (value) => typeof value === 'boolean' ? value : null; "
+        "return {ready: !!r.ready, error: r.error, turns: r.turns || 0, lastTurn: r.lastTurn || 0, "
+        "played: r.played || {}, opening: r.opening || {}, presetError: r.presetError || null, "
+        "awaited: held(window.CIVVIS_ENGINE_AWAITED), loading: held(window.CIVVIS_ENGINE_LOADING), "
+        "note: note ? note.textContent : null, "
+        "recordings: performance.getEntriesByType('resource')"
+        ".filter((entry) => /\\.turns\\./.test(entry.name)).length}; })()")
+
+
+def still_problem(drawn: dict, later: dict, what: str, *, noted: bool) -> str | None:
+    """Why `what` did not stand still while it had no engine, or `None`.
+
+    `drawn` is what the page said of itself once it had drawn its world from
+    the bank, its engine held back, and `later` what it said
+    `STILL_SECONDS` on, the engine still held back: how many turns it had
+    been handed and the last of them (`turns`, `lastTurn`: every answer the
+    shim gives a page is counted there, whoever made it), what a shim that
+    played recordings says it played (`played`), how many files of recorded
+    turns the page asked for (`recordings`), whether its stopwatch and its
+    globe are held (`awaited`, `loading`: `None` on a shim that holds
+    neither), and what the note at the centre of the screen says (`note`).
+    `noted` is whether this shim puts that note up.
+
+    A page with no engine has nobody to play its world: a turn it is shown
+    then is a recording's."""
+    if not later or not drawn:
+        return f"with its engine held back {what} could not be read"
+    if later.get("ready"):
+        return f"{what}'s engine was in while it was being held back: the visit says nothing of a world with no engine"
+    shown = (later.get("played") or {}).get("turns", 0)
+    if (later.get("turns", 0) > drawn.get("turns", 0) or later.get("lastTurn") != drawn.get("lastTurn") or shown):
+        return (
+            f"with its engine held back {what} was shown turns no engine of its own had played "
+            f"(turn {drawn.get('lastTurn')} when its world was drawn, turn {later.get('lastTurn')} "
+            f"{STILL_SECONDS:g} s on" + (f", {shown} of them from a recording" if shown else "") + ")")
+    if later.get("recordings"):
+        return f"with its engine held back {what} asked for {later['recordings']} files of recorded turns"
+    note = later.get("note")
+    if note and "record" in note.lower():
+        return f"with its engine held back {what} says its turns are from a recording ({note!r})"
+    if later.get("awaited") is False:
+        return f"with its engine held back {what} started its stopwatch: nothing is playing its world"
+    if later.get("loading") is False:
+        return f"with its engine held back {what} let its world turn, which it holds still for an engine to load"
+    if noted and "Loading the game engine" not in (note or ""):
+        return (
+            f"with its engine held back {what} stood still for {STILL_SECONDS:g} s and did not say why "
+            f"(the note at the centre of its screen: {note!r})")
+    return None
+
+
 def page_at(address: str) -> str:
     """The page an address is, by its present address."""
     return (moves_from(address) or [address])[-1]
@@ -498,14 +584,17 @@ def required(mount: str, pages=None) -> list:
     ]
 
 
-#: The visit that checks a first visit's recorded opening turns: the pace its
-#: engine is held back to (the seconds the whole of it would take), and how
-#: many turns the page must show from the recording before the engine is let
-#: go. Held to turns shown and not to a time, so a slow runner waits longer
-#: and fails nothing.
-RECORDED_ENGINE_SECONDS = 90.0
-RECORDED_TURNS_WANTED = 6
-#: And how long that visit's world's file is held before it is sent: long
+#: The visits made as a browser that holds no engine: the pace the engine is
+#: held back to, as a slow line holds it (the seconds the whole of it would
+#: take), how long a page that has drawn its world is then watched for a turn
+#: it has no engine to have played (`still_problem`; a recording was shown at
+#: four frames a second), and how many turns the engine has to be seen to
+#: play of a watched world once it is let go, the one that was drawn among
+#: them.
+HELD_ENGINE_SECONDS = 90.0
+STILL_SECONDS = 2.0
+ENGINE_TURNS_WANTED = 3
+#: And how long such a visit's world's file is held before it is sent: long
 #: enough that the viewer's scripts have run by then, as they have on a slow
 #: line, so that what the page asks for meanwhile can be told from what it
 #: asks for once the file is in (`sheets_problem`).
@@ -525,10 +614,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     }
 
     #: How many seconds the engine is sent over. Zero is as fast as it is
-    #: read. The visit that checks a first visit's recorded opening turns
-    #: holds the engine back, as a slow line would, and lets go of it once
-    #: the page has shown what it was held back for (`main`): a download
-    #: under way is sent at whatever this says now.
+    #: read. The visits that check what a page shows while it has no engine
+    #: hold the engine back, as a slow line would, and let go of it once
+    #: the page has been watched (`main`): a download under way is sent at
+    #: whatever this says now.
     engine_seconds = 0.0
 
     #: How many seconds a world's file of the bank is held before it is sent
@@ -550,7 +639,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         check makes read the bytes a visitor's browser is sent."""
         path = self.path.split("?", 1)[0].split("#", 1)[0]
         banked = re.search(r"/assets/openings/[^/]+\.json\.gz$", path)
-        if banked and not path.endswith(".turns.json.gz") and Handler.world_seconds:
+        if banked and Handler.world_seconds:
             time.sleep(Handler.world_seconds)
         if banked and re.search(r"\bbr\b", self.headers.get("Accept-Encoding", "")):
             copy = pathlib.Path(self.translate_path(path)[:-len(".gz")] + ".br")
@@ -1455,19 +1544,17 @@ def main(argv: list[str] | None = None) -> int:
                 print("    the engine differences' index is not this lane's", file=sys.stderr)
                 return 1
 
-    recorded_turns = False
+    baked_visit = False
     baked_mode = None
-    recorded_mode = None
+    watched_mode = None
     bank_copied = False
-    # A first visit's world and its first turns, and the worlds the
-    # simulator's other pages open on (beta/bake_openings.mjs): the shim's
-    # bank and the files say the same thing, every file is the one its
-    # address names, and a recording is one the shim can hand over: its
-    # frames in order, each a request and its answer, the first one whole. A
-    # page that watches its world through one civilization's eyes has that
-    # world baked as seen so, and only such a page has a recording. A lane
-    # published without them (the step failed) has the bank still `null`
-    # and no files.
+    # A first visit's world, and the worlds the simulator's other pages open
+    # on (beta/bake_openings.mjs): the shim's bank and the files say the
+    # same thing, every file is the one its address names, and none of them
+    # is a recording of a world's turns (`recording_problem`). A page that
+    # watches its world through one civilization's eyes has that world baked
+    # as seen so. A lane published without them (the step failed) has the
+    # bank still `null` and no files.
     if "OPENING_BANK" in shim:
         told = read_shim_json_const("OPENING_BANK")
         if len(told) != 1:
@@ -1477,11 +1564,11 @@ def main(argv: list[str] | None = None) -> int:
         folder = dist / lane / "assets" / "openings"
         on_disk = {path.name for path in folder.glob("*")} if folder.is_dir() else set()
         named = set()
-        if not set(bank.get("turns", {})) <= set(bank.get("seeds", {})):
-            print("    the published shim records the first turns of a world it has no opening for", file=sys.stderr)
+        problem = recording_problem(bank, on_disk)
+        if problem:
+            print(f"    {problem}", file=sys.stderr)
             return 1
-        worlds = [("seeds", "", ".json.gz", bank.get("seeds", {}), None),
-                  ("turns", "", ".turns.json.gz", bank.get("turns", {}), None)]
+        worlds = [("", bank.get("seeds", {}), None)]
         for mode, world in bank.get("modes", {}).items():
             request = json.loads(world.get("preset", "null"))
             if (not isinstance(request, dict) or request.get("force") is not True
@@ -1489,36 +1576,26 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"    the published shim's world for its {mode} page is not one it can ask for", file=sys.stderr)
                 return 1
             view = world.get("view")
-            recorded = world.get("turns") or {}
-            if ((view is not None and (isinstance(view, bool) or not isinstance(view, int) or view < 0))
-                    or (recorded and (view is None or request.get("spectate") is not True
-                                      or not set(recorded) <= set(world["seeds"])))):
-                print(f"    the published shim's recording for its {mode} page is not of a world that page watches",
+            if view is not None and (isinstance(view, bool) or not isinstance(view, int) or view < 0
+                                     or request.get("spectate") is not True):
+                print(f"    the published shim's world for its {mode} page is seen through eyes that page does not watch by",
                       file=sys.stderr)
                 return 1
-            worlds.append(("seeds", world["at"], ".json.gz", world["seeds"], view))
-            if recorded:
-                worlds.append(("turns", world["at"], ".turns.json.gz", recorded, None))
-        for kind, prefix, suffix, files, view in worlds:
+            worlds.append((world["at"], world["seeds"], view))
+            if watched_mode is None and request.get("spectate") is True:
+                watched_mode = mode
+        for prefix, files, view in worlds:
             for seed, version in files.items():
-                file = folder / f"{prefix}{seed}{suffix}"
+                file = folder / f"{prefix}{seed}.json.gz"
                 if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()[:16] != version:
                     print(f"    the baked {file.name} is not the file the shim asks for", file=sys.stderr)
                     return 1
                 named.add(file.name)
                 baked = json.loads(gzip.decompress(file.read_bytes()))
-                if kind == "seeds":
-                    well_formed = all(isinstance(baked.get(part), dict) for part in ("state", "rules", "gene_program"))
-                else:
-                    frames = baked.get("frames")
-                    well_formed = (
-                        isinstance(frames, list) and bool(frames) and "frame" in frames[0]
-                        and all(isinstance(frame.get("have"), str) and isinstance(frame.get("think"), str)
-                                and ("frame" in frame) != ("patch" in frame) for frame in frames)
-                        and frames[0]["have"].startswith(f"{seed}:"))
-                well_formed = well_formed and (kind != "seeds" or (
-                    baked["state"].get("seed") == int(seed)
-                    and (view is None or baked["state"].get("view_player") == view)))
+                well_formed = (
+                    all(isinstance(baked.get(part), dict) for part in ("state", "rules", "gene_program"))
+                    and baked["state"].get("seed") == int(seed)
+                    and (view is None or baked["state"].get("view_player") == view))
                 if not well_formed:
                     print(f"    the baked {file.name} is not what the shim reads", file=sys.stderr)
                     return 1
@@ -1537,9 +1614,8 @@ def main(argv: list[str] | None = None) -> int:
         if named != on_disk:
             print("    the lane carries baked openings its shim does not name", file=sys.stderr)
             return 1
-        recorded_turns = bool(bank.get("turns"))
+        baked_visit = bool(bank.get("seeds"))
         baked_mode = next(iter(bank.get("modes", {})), None)
-        recorded_mode = next((mode for mode, world in bank.get("modes", {}).items() if world.get("turns")), None)
 
     asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', page)
     if not asset_urls:
@@ -1727,35 +1803,36 @@ def main(argv: list[str] | None = None) -> int:
             "document.getElementById('buildmark')?.textContent || ''"
         )
 
-        # A first visit's opening turns, shown from the build's recording
-        # while the engine is on its way (beta/bake_openings.mjs, and
-        # `playedAhead` in beta/shim.js). Here the engine arrives before the
-        # world is drawn and a recording would never be shown, so the visit
-        # is made again as a browser that holds no engine, with the engine
-        # held back as a slow line holds it until the page has shown turns
-        # from the recording. With `played=check` the page then holds every
-        # frame the engine plays again against the recorded one, whole: one
-        # that differs is a recording of another world than the engine's.
-        recorded_problem = None
+        # A first visit, which draws its world from the build's bank while
+        # its engine is on its way (beta/bake_openings.mjs, `baked` in
+        # beta/shim.js) and is shown nothing more until that engine plays
+        # (operator 2026-12-09: "we don't want a recording. we want the
+        # simulation to start immediately and be blazingly fast, but nothing
+        # from a precomputed recording"). Here the engine arrives before the
+        # world is drawn and the bank is never read, so the visit is made
+        # again as a browser that holds no engine, with the engine held back
+        # as a slow line holds it: the page draws its world, and is then
+        # watched for a turn it has no engine to have played. The engine is
+        # let go, and has to have made the world that was drawn (the page
+        # holds its opening answer against the baked one, whole) and to play
+        # it on.
+        held_back_problem = None
 
         def held_back_visit(query: str, marker: str, done) -> dict:
-            """The report of a visit by a browser that holds no engine, with
-            the engine held back, once `done` holds of it or the page has
-            failed; the last one read if neither comes in time. The visit is
-            begun when `query` is given, and read on when it is `None`."""
+            """What a page says of itself on a visit by a browser that holds
+            no engine, with the engine held back, once `done` holds of it or
+            the page has failed; the last that was read if neither comes in
+            time. The visit is begun when `query` is given, and read on when
+            it is `None`."""
             if query is not None:
-                Handler.engine_seconds = RECORDED_ENGINE_SECONDS
+                Handler.engine_seconds = HELD_ENGINE_SECONDS
                 Handler.world_seconds = WORLD_FILE_SECONDS
                 dev.call("Page.navigate", {"url": f"{url}?{query}"})
             seen = {}
             deadline = time.time() + args.seconds
             while time.time() < deadline:
                 try:
-                    seen = dev.evaluate(
-                        f"(() => {{ const r = location.search.includes('{marker}') && window.__civvisBeta; "
-                        "return r ? {ready: r.ready, error: r.error, played: r.played || {}, "
-                        "opening: r.opening || {}, presetError: r.presetError || null} : null; })()"
-                    ) or {}
+                    seen = dev.evaluate(held_back_reading_js(marker)) or {}
                 except Exception:
                     seen = {}
                 if seen.get("error") or (seen and done(seen)):
@@ -1772,8 +1849,8 @@ def main(argv: list[str] | None = None) -> int:
 
         def drawn_problem(seen: dict, what: str) -> str | None:
             """Why the world a visit drew from the bank is not its engine's,
-            or `None`: with `played=check` the page holds the engine's own
-            opening answer against the baked one, whole."""
+            or `None`: asked to, the page holds the engine's own opening
+            answer against the baked one, whole."""
             opening = seen.get("opening") or {}
             if seen.get("error") or seen.get("presetError") or not seen.get("ready"):
                 return f"with its engine held back {what} never started ({seen.get('error') or seen.get('presetError')})"
@@ -1788,61 +1865,62 @@ def main(argv: list[str] | None = None) -> int:
         # bank. The note is taken away in each new page itself, before its
         # scripts run, so no visit depends on what the page before it was
         # doing when it was left.
-        if recorded_turns or baked_mode:
+        if baked_visit or baked_mode:
             dev.call("Page.addScriptToEvaluateOnNewDocument", {
                 "source": "try { localStorage.removeItem('civvis-engine-seen'); } catch (_) {}"})
-        def recording_problem(query: str, what: str) -> str | None:
+        # What asks the page to hold its engine's opening answer against the
+        # baked one whole: `opening=check`, and `played=check` on a shim
+        # from before 2026-12-09.
+        whole = "opening=check&played=check"
+
+        def held_back_problem_of(query: str, what: str, watched: bool) -> str | None:
             """Why `what`, visited at `query` with its engine held back, did
-            not show its world's first turns from the build's recording, or
-            showed a world or turns that are not its engine's; `None` when
-            it showed them and they are."""
-            before = held_back_visit(
+            not draw its world from the bank, or did not stand still while
+            it had no engine, or drew a world that is not its engine's, or
+            (`watched`: a world that plays itself) was not played on by its
+            engine once that was in; `None` when it did all of them."""
+            drawn = held_back_visit(
                 query, query,
-                lambda seen: seen["ready"] or seen["played"].get("turns", 0) >= RECORDED_TURNS_WANTED)
+                lambda seen: seen["ready"] or (seen["opening"].get("baked") and seen["turns"] >= 1))
+            later = drawn
+            if drawn.get("opening", {}).get("baked") and not drawn.get("ready") and not drawn.get("error"):
+                time.sleep(STILL_SECONDS)
+                later = held_back_visit(None, query, lambda seen: True)
             Handler.engine_seconds = 0.0
             after = held_back_visit(
                 None, query,
                 lambda seen: seen["ready"] and opening_checked(seen)
-                and seen["played"].get("checked", 0) >= seen["played"].get("turns", 0))
-            waited = (before.get("played") or {}).get("turns", 0)
-            played = after.get("played") or {}
-            print(
-                f"    {waited} turns shown from the recording with the engine held back, "
-                f"{played.get('turns', 0)} of {played.get('frames', 0)} before it was level; "
-                f"{played.get('checked', 0)} played again by the engine, {played.get('differed', 0)} differently"
-            )
-            problem = drawn_problem(after, what)
+                and (not watched or seen["turns"] >= ENGINE_TURNS_WANTED))
+            problem = drawn_problem(after, what) or still_problem(
+                drawn, later, what, noted="civvis-engine-note" in shim)
             if problem:
                 return problem
-            if waited < RECORDED_TURNS_WANTED:
+            if watched and after.get("turns", 0) < ENGINE_TURNS_WANTED:
                 return (
-                    f"with its engine held back {what} showed {waited} turns from the build's recording, "
-                    f"not the {RECORDED_TURNS_WANTED} it was given time for"
-                )
-            if played.get("differed") or played.get("checked", 0) < played.get("turns", 0):
-                return (
-                    f"{played.get('differed', 0)} of the {played.get('turns', 0)} opening turns {what} showed from "
-                    f"the build's recording are not the turns its engine plays ({played.get('checked', 0)} compared)"
-                )
+                    f"once its engine was in {what} was played {after.get('turns', 0) - 1} turns on from the world "
+                    f"it had drawn, not the {ENGINE_TURNS_WANTED - 1} it was given time for")
+            print(
+                f"    its world was drawn from the bank and stood still at turn {later.get('lastTurn')} for "
+                f"{STILL_SECONDS:g} s with the engine held back; it is the world the engine then made"
+                + (f", and the engine played it on to turn {after.get('lastTurn')}" if watched else ""))
             return None
 
-        if recorded_turns:
+        if baked_visit:
             print("==> a first visit again, its engine held back")
-            recorded_problem = recording_problem("played=check", "a first visit")
+            held_back_problem = held_back_problem_of(whole, "a first visit", True)
             # Its first frame's picture sheets waited for its world's file,
             # which this server held back for that (`WORLD_FILE_SECONDS`),
             # on a build whose shim tells the page a file is on its way. The
             # shim alone decides that the check is made: a page that stops
             # listening to it is what the check is for.
-            if not recorded_problem and "CIVVIS_WORLD_FILE" in shim:
-                recorded_problem = sheets_problem(dev.evaluate(
+            if not held_back_problem and "CIVVIS_WORLD_FILE" in shim:
+                held_back_problem = sheets_problem(dev.evaluate(
                     "(() => { const all = performance.getEntriesByType('resource'); "
-                    "const world = all.find((entry) => /\\/assets\\/openings\\/[^?]*\\.json\\.gz/.test(entry.name) "
-                    "&& !/\\.turns\\./.test(entry.name)); "
+                    "const world = all.find((entry) => /\\/assets\\/openings\\/[^?]*\\.json\\.gz/.test(entry.name)); "
                     "const sheets = all.filter((entry) => "
                     "/\\/civ6-(unit-flags|yield-icons|city-banner-shields|unit-flag-plates)\\.[a-z]+(\\?|$)/.test(entry.name)); "
                     "return { world: world ? world.responseEnd : null, sheets: sheets.map((entry) => entry.startTime) }; })()"))
-                if not recorded_problem:
+                if not held_back_problem:
                     print("    its first frame's picture sheets were asked for once its world's file was in")
 
         # One of the simulator's other pages, the same way. It opens on a
@@ -1850,15 +1928,10 @@ def main(argv: list[str] | None = None) -> int:
         # and draws that world from the bank while the engine is held back;
         # the engine then has to have made the same world. Reached by the
         # old link's `mode=`, which a static server can serve.
-        if baked_mode and not recorded_problem:
+        if baked_mode and not held_back_problem:
             print(f"==> the {baked_mode} page, its engine held back")
-            marker = f"mode={baked_mode}&played=check"
-            held_back_visit(marker, marker, lambda seen: seen["ready"] or seen["opening"].get("baked"))
-            Handler.engine_seconds = 0.0
-            after = held_back_visit(None, marker, lambda seen: seen["ready"] and opening_checked(seen))
-            recorded_problem = drawn_problem(after, f"the {baked_mode} page")
-            if not recorded_problem:
-                print("    its world was drawn from the bank, and is the world the engine then made")
+            held_back_problem = held_back_problem_of(
+                f"mode={baked_mode}&{whole}", f"the {baked_mode} page", baked_mode == watched_mode)
             # The script that page runs before its first frame was asked for
             # from the page's head first (`ahead_problem`). Whether the
             # loader's tag then takes that answer is the browser's cache's
@@ -1867,29 +1940,29 @@ def main(argv: list[str] | None = None) -> int:
             # sends the script to be kept for a year and it is one request
             # (fifteen live first visits, 2026-12-06, three of them with the
             # script still arriving when the tag was written).
-            if not recorded_problem and 'meta[name="civvis-script-ahead"]' in page:
+            if not held_back_problem and 'meta[name="civvis-script-ahead"]' in page:
                 asked = dev.evaluate(
                     "performance.getEntriesByType('resource')"
                     ".filter((entry) => /\\/app_debugger\\.js/.test(entry.name))"
                     ".map((entry) => entry.initiatorType)") or []
                 if asked[:1] != ["link"]:
-                    recorded_problem = (
+                    held_back_problem = (
                         f"the {baked_mode} page asked for the script its first frame waits on "
                         f"{'only at the end of the page' if asked[:1] == ['script'] else f'as {asked}'}, not from its head")
                 else:
                     print("    the script its first frame waits on was asked for from the page's head")
         # And the page that is watched and not played, as the first visit
-        # was: its world is baked as its first civilization sees it and its
-        # first turns are recorded so, the shim having told the engine whose
-        # eyes. The world drawn and every turn shown are held whole against
-        # the engine's, which is what says the engine was told.
-        if recorded_mode and not recorded_problem:
-            print(f"==> the {recorded_mode} page, its engine held back")
-            recorded_problem = recording_problem(
-                f"mode={recorded_mode}&played=check", f"the {recorded_mode} page")
+        # was: where it watches through its first civilization's eyes its
+        # world is baked as seen so, the shim having told the engine whose
+        # eyes, and the world drawn is held whole against the engine's,
+        # which is what says the engine was told.
+        if watched_mode and watched_mode != baked_mode and not held_back_problem:
+            print(f"==> the {watched_mode} page, its engine held back")
+            held_back_problem = held_back_problem_of(
+                f"mode={watched_mode}&{whole}", f"the {watched_mode} page", True)
         Handler.engine_seconds = 0.0
         Handler.world_seconds = 0.0
-        if bank_copied and (recorded_turns or baked_mode):
+        if bank_copied and (baked_visit or baked_mode):
             print("    the bank's files went to this browser " + (
                 f"as their brotli copies ({Handler.bank_copies_sent}), as the site sends them"
                 if Handler.bank_copies_sent else "in gzip: it asked for no brotli"))
@@ -1916,8 +1989,8 @@ def main(argv: list[str] | None = None) -> int:
         patch_tiles = report.get("patchTiles", 0)
         full_bytes = report.get("fullMapBytes", 0)
         patch_bytes = report.get("patchBytes", 0)
-        if recorded_problem:
-            problems.append(recorded_problem)
+        if held_back_problem:
+            problems.append(held_back_problem)
         if boot_failed:
             problems.append("the page reported 'CIVVIS boot failed'")
         if isinstance(painted, int) and painted < 8:

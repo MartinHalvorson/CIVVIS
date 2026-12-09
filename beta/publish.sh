@@ -949,7 +949,7 @@ for address in carried:
     path.write_text(text, encoding="utf-8")
 PY
 
-# The first visit's world, played ahead of time. On a first visit the engine
+# The first visit's world, made ahead of time. On a first visit the engine
 # is most of what the page fetches and nothing could be drawn until it had
 # arrived; `bake_openings.mjs` asks this lane's own engine now for the answers
 # the first frame needs, for a bank of seeds drawn from this build, and
@@ -959,14 +959,16 @@ PY
 # the shim's bytes, and so the address the page asks for it by. A failure
 # here costs only the head start, so it warns rather than stopping the build.
 #
-# And each of those worlds' first turns, which the page shows from the
-# recording while the engine is still on its way and the engine plays again
-# when it arrives: a first visit through 3 Mbit/s drew its world at 3 s and
-# then stood still until 12 s (2026-12-06). `CIVVIS_OPENING_TURNS=0` records
-# none.
+# Where each world starts, and no turn of its play: from 2026-12-06 to
+# 2026-12-09 the worlds' first thirty-two turns were recorded here too and
+# shown in the engine's place while it came down, and the operator had that
+# out ("we don't want a recording. we want the simulation to start
+# immediately and be blazingly fast, but nothing from a precomputed
+# recording"). Every turn a page shows is one its own engine played, and
+# `verify.py` refuses a lane whose bank holds a recording.
 if command -v node >/dev/null; then
   echo "==> baking the opening worlds"
-  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" "${CIVVIS_OPENING_TURNS:-32}" || {
+  node "$repo_root/beta/bake_openings.mjs" "$out" "$commit" "${CIVVIS_OPENINGS:-8}" || {
     echo "::warning::the opening worlds could not be baked; a first visit waits for the engine"
     rm -rf "$out/assets/openings"
   }
@@ -1071,17 +1073,15 @@ while read -r file; do
   fi
   download_bytes=$(( download_bytes + $(echo "$bytes" | tr -d ' ') ))
 done < <(viewer_files)
-# A first visit also fetches one baked opening, and that world's first turns:
-# their brotli copies, which are what the site sends a browser, where the bank
-# has them (bake_openings.mjs writes all of them or none).
+# A first visit also fetches one baked opening: its brotli copy, which is
+# what the site sends a browser, where the bank has them (bake_openings.mjs
+# writes all of them or none).
 if [ -d "$out/assets/openings" ]; then
   banked=gz
   if compgen -G "$out/assets/openings/*.json.br" >/dev/null; then banked=br; fi
-  opening_bytes=$(find "$out/assets/openings" -type f -name "*.json.$banked" ! -name "*.turns.json.$banked" -exec wc -c {} + 2>/dev/null \
+  opening_bytes=$(find "$out/assets/openings" -type f -name "*.json.$banked" -exec wc -c {} + 2>/dev/null \
     | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  turns_bytes=$(find "$out/assets/openings" -type f -name "*.turns.json.$banked" -exec wc -c {} + 2>/dev/null \
-    | awk '$2 != "total" && $1 > max { max = $1 } END { print max + 0 }')
-  download_bytes=$(( download_bytes + opening_bytes + turns_bytes ))
+  download_bytes=$(( download_bytes + opening_bytes ))
 fi
 
 # `status.json`: the live ledger's state, exactly as `tools/live_status.py
