@@ -582,7 +582,16 @@ class TheLiveScreens(unittest.TestCase):
     def test_it_counts_only_dealt_games_and_is_drawn_with_the_others(self):
         script = PAGE[PAGE.index("const screens = () =>"):PAGE.index("const BOXES = [")]
         self.assertIn("r[SCREEN] > 0 && r[ARM] >= 0", script)
-        self.assertIn("GAMES.screens[place - 1]", script)
+        self.assertIn("names[place - 1]", script)
+        # A block the host dealt unnamed (`civs_page.dealt_blocks`) is read
+        # as a screen after the named ones, a copy of each game it dealt
+        # standing in its arm, and is never judged as a seat's gene.
+        self.assertIn("const names = GAMES ? [...GAMES.screens, ...blocks.map((b) => b.name)] : [];", script)
+        self.assertIn("for (const [on, places] of [[1, block.on], [0, block.off]])", script)
+        self.assertIn("dealt[SCREEN] = GAMES.screens.length + 1 + b;", script)
+        self.assertIn("dealt[ARM] = on;", script)
+        self.assertIn("const named = place <= GAMES.screens.length && SEAT_GENES.find(", script)
+        self.assertIn("rows = rows.filter((r) => r[LEVEL] === lv);", script)
         # Science at turn 100 is our own a turn, and the differences are taken
         # lane by lane, the victory each game aimed for.
         self.assertIn("r[OURS]", script)
