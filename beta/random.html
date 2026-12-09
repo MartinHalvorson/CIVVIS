@@ -1251,7 +1251,7 @@
             <p class="rank-note">
               A game ends in the victory its result names: ours when we won, else the rival&#8217;s. A game of several runs ends the best way any of them did, as the wins are counted everywhere on this page. An elimination, or a game conceded or stopped, names none and is counted under &#8220;Lost otherwise&#8221;.
               Why: from November 16 to December 8, 71 of the Science seat&#8217;s 86 Deity wins in six-player games were Diplomatic victories, and a rival&#8217;s Science victory ended half its games. With the Diplomatic victory off it won 2% of them before November 30 and 9% since; set the Diplomatic pick to off to see those games alone.
-              The Domination seat (December 9): at Deity from December 4 to 9, 123 of its games had only the Domination and Score victories on; a rival&#8217;s Domination victory ended 81 of them, at a median turn 148, a rival&#8217;s Score 35, and it won 4. None of the defences the live ladder dealt in those days moved that share clearly.
+              The Domination seat (December 9): at Deity from December 4 to 9 every one of its 141 games was a two-player Duel, and 123 had only the Domination and Score victories on; the one rival&#8217;s Domination victory ended 81 of those, at a median turn 148, its Score 35, and the seat won 4. None of the defences the live ladder dealt in those days moved that share clearly. Duels and six-player games are counted together here.
               A share over fewer than ten games is a faint dot off the line; Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-ends-figures"></div>
@@ -3100,8 +3100,8 @@
     // `ended` names the victory a game ended in (a place in `targets`), ours
     // when we won.
     // ⭐ WHY the Domination seat (2026-12-09): a quarter of the Deity games
-    // from December 3 had only Domination and Score on, and a rival's
-    // Domination victory ended two thirds of them by about turn 148.
+    // from December 3 were Duels with only Domination and Score on, and the
+    // rival's Domination victory ended two thirds of them by about turn 148.
     const ENDED = F("ended");
     const ends = () => {
       const grid = document.getElementById("civ-ends-grid");
