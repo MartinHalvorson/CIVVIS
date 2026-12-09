@@ -15,6 +15,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -423,7 +424,8 @@ class TheRecord(unittest.TestCase):
                                          "spaceport", "launches", "space_lost", "exoplanet", "offworld", "flight", "rival_flight",
                                          "cities100", "campuses100", "population100",
                                          "army50", "army100", "settler_army",
-                                         "dvp150", "rival_dvp150", "favor150", "screen", "arm"])
+                                         "dvp150", "rival_dvp150", "favor150", "screen", "arm",
+                                         "space_offered", "space_ours", "space_share"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -438,9 +440,11 @@ class TheRecord(unittest.TestCase):
         race = [-1] * 3
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1]])
+        # The space race's Great People trail the row, unread (-1) here.
+        people = [-1, -1, -1]
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -517,7 +521,9 @@ class TheRecord(unittest.TestCase):
                              # The first run read the race and saw no Spaceport yet,
                              # no Offworld Mission and no flight.
                              "launch_marks": {"spaceport_turn": None, "launches_completed": 0, "last_launch_turn": None,
-                                              "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None}}),
+                                              "offworld_turn": None, "flight_speed": None, "rival_flight_speed": None},
+                             # It saw one space person offered, at a tenth of the cost.
+                             "space_person_marks": {"offered": 1, "ours": 0, "share": 10, "people": {}}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -537,6 +543,9 @@ class TheRecord(unittest.TestCase):
                     # passed 1 a turn while a rival's reached 6.
                     "launch_marks": {"spaceport_turn": 171, "launches_completed": 2, "last_launch_turn": 190,
                                      "offworld_turn": 188, "flight_speed": 1, "rival_flight_speed": 6},
+                    # The reload saw three offered and took one: the run
+                    # that saw the most of them leads.
+                    "space_person_marks": {"offered": 3, "ours": 1, "share": 42, "people": {}},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -572,7 +581,8 @@ class TheRecord(unittest.TestCase):
                                       "cities100": 7, "campuses100": 71, "population100": 40,
                                       "army50": 38, "army100": 53, "settler_army": 2,
                                       "dvp150": 14, "rival_dvp150": 10, "favor150": 7,
-                                      "screen": "religion-seat-claims-the-mahabodhi", "arm": 0})
+                                      "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
+                                      "space_offered": 3, "space_ours": 1, "space_share": 42})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -586,7 +596,8 @@ class TheRecord(unittest.TestCase):
                                        "cities100": 3, "campuses100": -1, "population100": -1,
                                        "army50": -1, "army100": -1, "settler_army": -1,
                                        "dvp150": -1, "rival_dvp150": -1, "favor150": -1,
-                                       "screen": "", "arm": -1})
+                                       "screen": "", "arm": -1,
+                                       "space_offered": -1, "space_ours": -1, "space_share": -1})
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
@@ -849,6 +860,41 @@ class TheSnapshots(unittest.TestCase):
         # The civs over every batch, best win rate first.
         self.assertEqual(drawn["civs"]["rows"], [["Rome", 3, 2], ["Greece", 2, 0]])
         self.assertEqual((drawn["civs"]["seats"], drawn["civs"]["batches"]), (5, 2))
+
+    def test_the_self_play_hours_carry_the_seats_past_the_snapshot_a_batch_a_week(self):
+        """2026-12-09: the snapshot stopped at 2026-11-24 while the
+        tournament played on; each benchmark hour on the ledger now carries
+        its games' seats (`tools/self_play_hour.py` `charts`)."""
+        sys.path.insert(0, str(ROOT / "tools"))
+        import self_play_hour
+
+        # The hour keeps the snapshot's table, and the page reads its line.
+        self.assertEqual(self_play_hour.SETUP, civs_page.research_page.SETUP)
+        hour = lambda taken, **tallies: {"taken": taken, "games": 9, "charts": tallies}
+        hours = [
+            hour("2026-11-24T02:00:05Z", seats=6, civs={"Rome": [6, 1]}),  # the snapshot's last day
+            hour("2026-12-09T02:00:05Z", seats=12, city2={"12": [4, 2], "9": [1, 1]}, religion={"1": [3, 1]}, civs={"Rome": [6, 1], "Inca": [6, 1]}),
+            hour("2026-12-13T20:00:05Z", seats=6, city2={"12": [2, 0], "0": [1, 0]}, civs={"Rome": [6, 0]}),
+            hour("2026-12-14T02:00:05Z", seats=6, civs={"Maya": [6, 1]}),  # the next Monday
+            # Nothing the page can count: no seats, a broken day, a bad pair.
+            hour("2026-12-10T02:00:05Z", seats=0, civs={"Rome": [6, 1]}),
+            hour("December 10", seats=6, civs={"Rome": [6, 1]}),
+            {"taken": "2026-12-10T08:00:05Z", "games": 9},
+            hour("2026-12-11T02:00:05Z", seats=6, civs={"Rome": [6, True], "Gaul": [6, 1]}),
+        ]
+        weeks = civs_page.hour_batches(hours, after="2026-11-24")
+        self.assertEqual([(w["batch"], w["began"], w["ended"], w["seats"]) for w in weeks],
+                         [("hours-2026-12-07", "2026-12-09", "2026-12-13", 24), ("hours-2026-12-14", "2026-12-14", "2026-12-14", 6)])
+        self.assertEqual(weeks[0]["city2"], {"0": [1, 0], "9": [1, 1], "12": [6, 2]})
+        self.assertEqual(weeks[0]["civs"], {"Gaul": [6, 1], "Inca": [6, 1], "Rome": [12, 1]})
+        self.assertEqual(weeks[0]["religion"], {"1": [3, 1]})
+        # The page draws them after the snapshot's own batches.
+        drawn = civs_page.self_play({"batches": [{"batch": "20261123T000000Z-aaaa", "began": "2026-11-23", "ended": "2026-11-24",
+                                                  "seats": 6, "religion": {"1": [6, 1]}, "civs": {"Rome": [6, 1]}}, *weeks]})
+        self.assertEqual([(b["from"], b["to"]) for b in drawn["batches"]], [("2026-11-23", "2026-11-24"), ("2026-12-09", "2026-12-13")])
+        self.assertIn(["Maya", 6, 1], drawn["civs"]["rows"])
+        self.assertEqual((drawn["civs"]["batches"], drawn["civs"]["to"]), (3, "2026-12-14"))
+        self.assertEqual(civs_page.hour_batches([], after=None), [])
 
     def test_the_committed_snapshots_hold_what_the_page_reads(self):
         marks = json.loads((ROOT / civs_page.MARKS).read_text(encoding="utf-8"))

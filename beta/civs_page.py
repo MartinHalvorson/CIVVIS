@@ -88,8 +88,9 @@ From the top:
   religion, and its civ, with whether it won. Its games are rows on the
   machine that plays them, not in the repository, so they come from a
   snapshot, `data/research/self_play_seats.json`, which `--self-play`
-  rebuilds from the batch directories. A self-play seat has no record of its
-  pantheon or beliefs.
+  rebuilds from the batch directories, and after the snapshot from the
+  self-play hours on the ledger branch (`hour_batches`), a batch a week. A
+  self-play seat has no record of its pantheon or beliefs.
 - **civs**, the winningest civs against Deity: `home_rankings.civs`, off
   `results.jsonl` on the ledger branch, and beside it the self-play seats'
   civs (`self_play_civs`), at the bottom.
@@ -109,6 +110,7 @@ import sys
 
 import home_rankings as ranks
 import research_page
+import self_play_hours
 
 SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
 #: What a page that draws the charts of techs and policy cards carries.
@@ -387,6 +389,15 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
       victory points a turn: 1 unaided, each laser station adds), the most
       any run saw, 0 when none flew. All three are -1 for a game whose
       summaries predate the reading (2026-12-08).
+    - `space_offered` and `space_ours`, the space race's Great People
+      (Robert Goddard, Wernher von Braun, Sergei Korolev, Stephanie Kwolek,
+      Carl Sagan) the game offered and the ones we took
+      (`civ6_ladder.space_person_marks`), and `space_share`, the median of
+      our points for the class when each came on offer, as a whole percent
+      of the cost, -1 when none was offered. Off the run that saw the most
+      of them offered; all three -1 for a game whose summaries predate the
+      reading (2026-12-09). At or above the cost when offered we took 7 of 7
+      in the games of 2026-12-05..08, under a quarter of it 9 of 62.
     - `settler_army`, the Settlers the capital dropped unfinished for a
       soldier or Walls in its build order (`settlers_for_army`), off the
       game's first run's `build_order` read the way the reader reads now
@@ -416,7 +427,8 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
         summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
         summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
-        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None))
+        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
+        summary.get("space_person_marks")))
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -429,12 +441,20 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
         religious = -1
         spaceport, launches, space_lost = -1, -1, 0
         exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
+        space_offered, space_ours, space_share = -1, -1, -1
         following: dict[str, int] = {}
         screen, arm = "", -1
         modded = False
         builds = None
         for tag in game_tags:
-            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening = read.get(tag, (None,) * 11)
+            economy, aim, wonders, clock, faith, gene, dealt, launch, ended, mods, opening, people = read.get(tag, (None,) * 12)
+            # ⭐ The space race's Great People (2026-12-09): the run that
+            # saw the most of them offered leads, as a reload holds only
+            # the turns it played through.
+            if isinstance(people, dict) and _count(people.get("offered")) > space_offered:
+                space_offered = _count(people.get("offered"))
+                space_ours = max(_count(people.get("ours")), 0)
+                space_share = _count(people.get("share"))
             builds = builds or opening
             modded = modded or bool(mods)
             if isinstance(ended, dict) and ended.get("kind") == "victory":
@@ -523,6 +543,9 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             "offworld": offworld,
             "flight": flight,
             "rival_flight": rival_flight,
+            "space_offered": space_offered,
+            "space_ours": space_ours,
+            "space_share": space_share,
             "mahabodhi_offered": mahabodhi["offered"] if mahabodhi else -1,
             "mahabodhi_built": mahabodhi["built"] if mahabodhi else -1,
             "screen": screen,
@@ -1274,7 +1297,8 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("cities100", -1), ("campuses100", -1), ("population100", -1),
             ("army50", -1), ("army100", -1), ("settler_army", -1),
             ("dvp150", -1), ("rival_dvp150", -1), ("favor150", -1),
-            ("screen", 0), ("arm", -1)]
+            ("screen", 0), ("arm", -1),
+            ("space_offered", -1), ("space_ours", -1), ("space_share", -1)]
 FIELDS = ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "religion", "invaded", "ended",
           *(field for field, _ in PROGRESS)]
 
@@ -1361,6 +1385,58 @@ def self_play_snapshot(batches: pathlib.Path) -> dict:
     }
 
 
+def hour_batches(hours: list[dict], after: str | None) -> list[dict]:
+    """The self-play hours' seats past the snapshot, a batch a week.
+
+    ⭐ WHY (2026-12-09). The snapshot is rebuilt by hand on the machine that
+    plays the tournament, and was last on 2026-11-24: two weeks of about a
+    thousand games a day never reached Civ Analytics. Each benchmark hour on
+    the ledger (`tools/self_play_hour.py`, `benchmarks/self_play_hours.jsonl`)
+    carries its games' seats from 2026-12-09 (`charts`), four hours a day,
+    each the snapshot's tallies (`[seats, wins]` per second and third city
+    turn, religion and civ). An hour taken on or before `after`, the
+    snapshot's last day, is left out, so no game is counted twice; the hours
+    of one Monday-to-Sunday week are one batch, as the snapshot's batch was
+    a day or more."""
+    weeks: dict[str, dict] = {}
+    for hour in hours:
+        tallies, taken = hour.get("charts"), hour.get("taken")
+        if not isinstance(tallies, dict) or not isinstance(taken, str):
+            continue
+        seats = tallies.get("seats")
+        if isinstance(seats, bool) or not isinstance(seats, int) or seats <= 0:
+            continue
+        try:
+            day = datetime.date.fromisoformat(taken[:10])
+        except ValueError:
+            continue
+        if after and day.isoformat() <= after:
+            continue
+        monday = (day - datetime.timedelta(days=day.weekday())).isoformat()
+        week = weeks.setdefault(monday, {"batch": "hours-" + monday, "began": day.isoformat(), "ended": day.isoformat(), "seats": 0})
+        week["began"], week["ended"] = min(week["began"], day.isoformat()), max(week["ended"], day.isoformat())
+        week["seats"] += seats
+        for field in ("city2", "city3", "religion", "civs"):
+            for key, pair in (tallies.get(field) or {}).items() if isinstance(tallies.get(field), dict) else ():
+                if (not isinstance(pair, list) or len(pair) != 2
+                        or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in pair)):
+                    continue
+                tally = week.setdefault(field, {}).setdefault(str(key), [0, 0])
+                tally[0] += pair[0]
+                tally[1] += pair[1]
+    out = []
+    for monday in sorted(weeks):
+        week = weeks[monday]
+        for field in ("city2", "city3"):
+            if field in week:
+                week[field] = dict(sorted(week[field].items(), key=lambda item: (int(item[0]) if item[0].isdigit() else -1, item[0])))
+        for field in ("religion", "civs"):
+            if field in week:
+                week[field] = dict(sorted(week[field].items()))
+        out.append(week)
+    return out
+
+
 def written_self_play(data: dict) -> str:
     """The snapshot as its file holds it: a line per batch."""
     head = {key: value for key, value in data.items() if key != "batches"}
@@ -1441,7 +1517,11 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
         print(f"civs_page: no games' policy cards and techs ({error})", file=sys.stderr)
     try:
-        out["self_play"] = self_play(json.loads((source / SELF_PLAY).read_text(encoding="utf-8")))
+        snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
+        held = snapshot.get("batches") or []
+        after = max((b["ended"] for b in held if isinstance(b.get("ended"), str)), default=None)
+        snapshot = {**snapshot, "batches": held + hour_batches(self_play_hours.lines(source) or [], after)}
+        out["self_play"] = self_play(snapshot)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no self-play seats ({error})", file=sys.stderr)
     try:

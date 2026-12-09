@@ -2539,6 +2539,10 @@
     // ⭐ The last leg (2026-12-08): our Exoplanet launch, Offworld Mission
     // (both laser stations need it) and the fastest each flight flew.
     const [EXOPLANET, OFFWORLD, FLIGHT, RIVAL_FLIGHT] = ["exoplanet", "offworld", "flight", "rival_flight"].map(F);
+    // ⭐ The space race's Great People (2026-12-09): Goddard, von Braun,
+    // Korolev, Kwolek and Sagan offered and taken, and our points for the
+    // class when each came on offer (`civ6_ladder.space_person_marks`).
+    const [SPACE_OFFERED, SPACE_OURS, SPACE_SHARE] = ["space_offered", "space_ours", "space_share"].map(F);
     const SPACE_LANE = 1;
     const space = () => {
       const grid = document.getElementById("civ-space-grid");
@@ -2564,6 +2568,8 @@
         // A field the record lacks reads as no game.
         const reads = (field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
         const knew = reads(OFFWORLD);
+        const offeredPeople = reads(SPACE_OFFERED).filter((r) => r[SPACE_OFFERED] > 0);
+        const offeredCount = offeredPeople.reduce((a, r) => a + r[SPACE_OFFERED], 0);
         return {
           monday,
           label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
@@ -2579,6 +2585,9 @@
           offworldAt: middle(knew.filter((r) => r[OFFWORLD] > 0).map((r) => r[OFFWORLD])),
           flight: middle(reads(FLIGHT).filter((r) => r[FLIGHT] > 0).map((r) => r[FLIGHT])),
           rivalFlight: middle(reads(RIVAL_FLIGHT).filter((r) => r[RIVAL_FLIGHT] > 0).map((r) => r[RIVAL_FLIGHT])),
+          peopleOurs: offeredCount
+            ? [100 * offeredPeople.reduce((a, r) => a + Math.max(r[SPACE_OURS], 0), 0) / offeredCount, offeredCount] : null,
+          peopleBank: middle(reads(SPACE_SHARE).map((r) => r[SPACE_SHARE])),
         };
       }).filter((w) => w.built || w.stages);
       if (!weeks.length) {
@@ -2610,12 +2619,17 @@
         panel("How fast the Exoplanet Expedition flew", weeks,
           [["Ours at its fastest, the median", CIVVIS_INK, "flight"], ["The fastest rival’s, the median", RIVAL_INK, "rivalFlight"]],
           12, [0, 6, 12], (v) => (Number.isInteger(v) ? v : v.toFixed(1)) + " light years a turn"),
+        // Drawn once a week holds the reading (recorded from December 9, 2026).
+        ...(weeks.some((w) => w.peopleOurs) ? [panel("The space race’s Great People we took", weeks,
+          [["Ours, of those offered", CIVVIS_INK, "peopleOurs"]], 100, [0, 50, 100], whole, "%")] : []),
+        ...(weeks.some((w) => w.peopleBank) ? [panel("Our points when one of them came on offer", weeks,
+          [["The median share of the cost", CIVVIS_INK, "peopleBank"]], 100, [0, 50, 100], whole, "%")] : []),
       );
       // The figures, newest week first.
       const table = el("table", "civ-gap-table");
       const head = el("tr");
       for (const h of ["Week of", "Games", "Won", "Spaceport", "Spaceport turn", "Stages done", "Rival Science victories", "Their turn",
-        "Exoplanet launch", "Offworld Mission", "Its turn", "Our flight", "Rivals’ flight"]) {
+        "Exoplanet launch", "Offworld Mission", "Its turn", "Our flight", "Rivals’ flight", "Space people ours", "Our points when offered"]) {
         const th = el("th", "", h);
         th.scope = "col";
         head.append(th);
@@ -2629,7 +2643,8 @@
         for (const text of [w.label, fmt(w.games), whole(w.won[0]), cell(w.built, whole), cell(w.builtAt, (v) => String(Math.round(v))),
           cell(w.stages, (v) => v.toFixed(1)), whole(w.lost[0]), cell(w.lostAt, (v) => String(Math.round(v))),
           cell(w.launchedAt, (v) => String(Math.round(v))), cell(w.offworld, whole), cell(w.offworldAt, (v) => String(Math.round(v))),
-          cell(w.flight, (v) => String(Math.round(v * 10) / 10)), cell(w.rivalFlight, (v) => String(Math.round(v * 10) / 10))]) {
+          cell(w.flight, (v) => String(Math.round(v * 10) / 10)), cell(w.rivalFlight, (v) => String(Math.round(v * 10) / 10)),
+          cell(w.peopleOurs, whole), cell(w.peopleBank, whole)]) {
           tr.append(el("td", "", text));
         }
         tbody.append(tr);
