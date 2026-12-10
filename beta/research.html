@@ -1245,7 +1245,7 @@
         body.replaceChildren();
         for (const row of Array.isArray(table.levels) ? table.levels : []) {
           const tr = el("tr");
-          const level = el("td", "", "Lv " + row.level);
+          const level = el("td", "", String(row.level));
           if (RUNGS[row.level]) level.append(el("span", "res-wide", " " + RUNGS[row.level]));
           tr.append(level);
           for (const w of Array.isArray(row.windows) ? row.windows : []) {
