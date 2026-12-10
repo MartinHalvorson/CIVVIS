@@ -24,12 +24,19 @@ experiment inside experiments/. that is really what they are. isn't about
 winning. trying to learn."). `data/tournaments.json` defines them, in the order they are to be
 played, and the games are counted off the ledger's `results.jsonl` exactly
 as `home_rankings.tournament_series` counts them for the live mirror's Mode
-line. The page shows three lists of tournaments:
+line. The record holds three lists of tournaments:
 
 - **running**: a series that has games and no end yet.
 - **scheduled**: a definition none of whose games has finished, in the order
   the file lists them. Scheduling a tournament is adding its definition.
 - **finished**: every series that has ended, newest first.
+
+The page draws the scheduled ones as a queue, and the other two in one row
+that scrolls sideways (operator 2026-12-09: "civvis tournaments shoudl scroll
+horizontally through the tournaments. default to the ongoing tournament(s),
+which should be on the right end of the scroll"): the finished ones in the
+order they began, by number, then the running ones, at the right end, where
+the row opens.
 
 and, beside them, the **benchmark** (operator 2026-11-25: "tourney 7 is
 benchmark. please remove from experiments and make the official benchmark
