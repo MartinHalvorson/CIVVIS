@@ -781,6 +781,57 @@ class Scoreboard(unittest.TestCase):
                                 for r in board["rows"] if r["kind"] == "centaur"),
                          [("dev-54-siege", "dev-54-siegetheday", 1), ("dev-?-siege", "dev-?-siegetheday", 1)])
 
+    def test_each_row_carries_its_self_play_figures_for_the_switch(self):
+        """Operator 2026-12-10: "we should expand the first table with an
+        firaxis play or civvis self-play. defaults to firaxis but same table
+        with values for both that swap with the switch". Each column is read
+        at its self-play fit: its own setup's, or for a kind of game no setup
+        is fitted for, the nearest one (`CONTROL`); a level by its stand-in,
+        Prince's the anchor; the players who play no self-play keep dashes."""
+        def fit(holy: float, tables: int, players: int) -> dict:
+            rows = [{"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", "elo": holy, "margin": 30.0,
+                     "games": 400, "wins": 250, "bound": "", "sd": 15.0},
+                    {"kind": "rung", "name": "Prince", "levels": [4], "elo": 1000.0, "margin": 0}]
+            return {"strategies": {"rows": rows, "tables": tables, "players": players, "turns": 250},
+                    "simulator": [{"level": 8, "name": "Deity", "elo": 1900.0, "margin": 40.0},
+                                  {"level": 4, "name": "Prince", "elo": 1000.0, "margin": 0}]}
+        setups = {"continents6": fit(1920.0, 720, 6), "continents6_no_diplo": fit(1837.0, 720, 6),
+                  "pangaea2_no_religion": fit(1160.0, 600, 2)}
+        self.assertEqual([elo_page.self_fit(key, setups) for key in elo_page.SCOREBOARD],
+                         ["continents6", "continents6_no_diplo", "continents6_no_diplo", "pangaea2_no_religion"])
+        self.assertEqual(elo_page.self_fit("continents6_no_diplo_religion", {**setups, "continents6_no_diplo_religion": fit(1600.0, 480, 6)}),
+                         "continents6_no_diplo_religion")
+        self.assertIsNone(elo_page.self_fit("pangaea2_domination", {"continents6": setups["continents6"]}))
+        self.assertIsNone(elo_page.self_fit("continents6", None))
+        games = self.games("holy", 4, 10, 30, table="on")
+        board = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES, setups)
+        self.assertEqual([c["self"] for c in board["columns"]], [
+            {"fit": "continents6", "tables": 720, "players": 6, "turns": 250},
+            {"fit": "continents6_no_diplo", "tables": 720, "players": 6, "turns": 250},
+            {"fit": "continents6_no_diplo", "tables": 720, "players": 6, "turns": 250},
+            {"fit": "pangaea2_no_religion", "tables": 600, "players": 2, "turns": 250}])
+        rows = {(r["kind"], r.get("id", r.get("level")), r["cheat"]): r for r in board["rows"]}
+        holy = rows["agent", "holy", 0]
+        self.assertEqual([holy["self"][key]["elo"] for key in elo_page.SCOREBOARD], [1920.0, 1837.0, 1837.0, 1160.0])
+        self.assertEqual(holy["self"]["continents6"], {"elo": 1920.0, "margin": 30.0, "bound": "", "games": 400, "wins": 250})
+        # The Firaxis play figure stays as the official games give it.
+        self.assertEqual(holy["elo"]["continents6"]["games"], 30)
+        # A level by its stand-in, Prince's the baseline; no rung row is read.
+        self.assertEqual(rows["level", 4, 0]["self"]["continents6"], {"elo": 1000.0, "margin": 0, "bound": "", "games": None, "wins": None,
+                                                                       "stand": "Prince", "baseline": True})
+        self.assertEqual(rows["level", 8, 4]["self"]["continents6"]["stand"], "Deity")
+        self.assertNotIn("baseline", rows["level", 8, 4]["self"]["continents6"])
+        self.assertIsNone(rows["level", 5, 1]["self"]["continents6"])
+        # The players who play no self-play keep their rows, with dashes there.
+        for key in (("person", "dev", 0), ("mod", "rhai", 0), ("agent", "siege", 0)):
+            self.assertEqual(rows[key]["self"], dict.fromkeys(elo_page.SCOREBOARD), key)
+        # No setup published: every column's self-play is empty, the board as before.
+        bare = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
+        self.assertEqual([c["self"] for c in bare["columns"]], [None] * 4)
+        self.assertTrue(all(r["self"] == dict.fromkeys(elo_page.SCOREBOARD) for r in bare["rows"]))
+        # No run ledger: no scoreboard, self-play or not.
+        self.assertIsNone(elo_page.scoreboard(None, self.NAMES, setups))
+
     def test_the_record_carries_it_beside_the_reading_it_is_drawn_from(self):
         source = elo_page.record.__code__.co_names
         self.assertIn("scoreboard", source)

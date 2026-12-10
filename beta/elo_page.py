@@ -1302,7 +1302,20 @@ def shown_person(name: str) -> str:
     return name[:1].upper() + name[1:]
 
 
-def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None) -> dict | None:
+def self_fit(key: str, setups: dict | None) -> str | None:
+    """The self-play fit a scoreboard column is read at: the column's own
+    setup's where it is published, and for a kind of game no setup is fitted
+    for (`CONTROL`: the duel for Domination or Score), the nearest one played;
+    `None` while neither is published."""
+    setups = setups or {}
+    if setups.get(key):
+        return key
+    near = CONTROL.get(key, (None, None))[1]
+    return near if near and setups.get(near) else None
+
+
+def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None,
+               setups: dict | None = None) -> dict | None:
     """Home's scoreboard (operator 2026-12-08: "we should have a noncheating
     elo section on home as teh default and user can check cheating to
     include the cheating as well ... lv 4 prince is 1000 for all elo scales.
@@ -1325,13 +1338,23 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
       they handed their game over to at an Online turn (`dev-54-holyroller`,
       `centaur_name`), where rated: the page lists them under its own check.
 
-    `None` without the reading (no run ledger)."""
+    Each row carries its CIVVIS self-play figures too, under `self`, for the
+    page's switch (operator 2026-12-10: "we should expand the first table
+    with an firaxis play or civvis self-play. defaults to firaxis but same
+    table with values for both that swap with the switch"): in each column
+    the self-play fit it is read at (`self_fit`, from `setups`, the record's
+    published setups), its agents' figures and a level's simulator stand-in,
+    our agent with that level's handicap, Prince's the scale's anchor at
+    1000. Mods, people and centaurs play no self-play, and keep dashes there.
+
+    `None` without the reading of the verification games (no run ledger):
+    Home then shows no leaderboard, rather than self-play alone."""
     if fits is None:
         return None
     rows: dict[tuple, dict] = {}
 
     def row(key: tuple, **shown) -> dict:
-        return rows.setdefault(key, {**shown, "elo": dict.fromkeys(SCOREBOARD)})
+        return rows.setdefault(key, {**shown, "elo": dict.fromkeys(SCOREBOARD), "self": dict.fromkeys(SCOREBOARD)})
 
     def named(agent: str) -> dict[str, str]:
         return (names or {}).get(agent, {"name": agent, "tilt": ""})
@@ -1355,8 +1378,22 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     columns = []
     for key in SCOREBOARD:
         fit = fits.get(key) or {}
+        near = self_fit(key, setups)
+        played = (setups or {}).get(near) or {} if near else {}
+        tables = played.get("strategies") or {}
         columns.append({"key": key, "games": fit.get("games") or 0, "rated": fit.get("rated") or 0,
-                        "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to")})
+                        "days": fit.get("days") or VERIFIED_DAYS, "to": fit.get("to"),
+                        "self": {"fit": near, "tables": tables.get("tables") or 0, "players": tables.get("players"),
+                                 "turns": tables.get("turns")} if near else None})
+        for agent in tables.get("rows") or []:
+            if agent.get("kind") == "agent":
+                row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
+                    note=named(agent["id"])["tilt"], cheat=0)["self"][key] = figure(agent)
+        for stand in played.get("simulator") or []:
+            row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis AI",
+                note=level_name(stand["level"]), cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
+                    "elo": stand["elo"], "margin": stand["margin"], "bound": "", "games": None, "wins": None,
+                    "stand": stand["name"], **({"baseline": True} if stand["level"] == BASELINE_LEVEL else {})}
         for level in fit.get("levels") or []:
             row(("level", level["level"]), kind="level", level=level["level"], name="Firaxis AI",
                 note=level_name(level["level"]), cheat=level["level"] - BASELINE_LEVEL)["elo"][key] = {
@@ -1502,8 +1539,9 @@ def record(source: pathlib.Path) -> dict | None:
     # alone, Lv 4 Prince the baseline at 1000, no simulator figure read.
     out["verified"] = (verified(sorted([*games, *beyond], key=lambda g: g["at"]), names)
                        if games is not None else None)
-    # Home's scoreboard: every player a row, from that one reading.
-    out["scoreboard"] = scoreboard(out["verified"], names)
+    # Home's scoreboard: every player a row, from that one reading and
+    # beside it the self-play fits, for its switch.
+    out["scoreboard"] = scoreboard(out["verified"], names, out["setups"])
     return out
 
 
