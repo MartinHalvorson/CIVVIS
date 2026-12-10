@@ -520,9 +520,10 @@
   .perf-hbars-fill.is-second { background: var(--series-2); }
   .perf-hbars-fill.is-third { background: var(--series-3); }
   .perf-hbars-value { color: #fff; font-weight: 700; text-align: right; white-space: nowrap; }
-  .perf-headless-table td small { display: block; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
+  .perf-headless-table td small { display: block; max-width: 230px; margin-left: auto; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; white-space: normal; }
   .perf-headless-table td b { color: #fff; font-size: 14px; }
   .perf-headless-table td:first-child { white-space: normal; min-width: 150px; max-width: 280px; }
+  .perf-headless-table td:first-child small { margin-left: 0; }
   /* The benchmarks processor by processor. A figure worked out from the
      scores has its sum under it, which wraps to a second line and no
      further, so on a phone the table scrolls sideways as the two above it
