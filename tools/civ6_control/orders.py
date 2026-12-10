@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
 
 
@@ -62,7 +63,7 @@ def request_retire(path: Path, run_tag: str, turn: int, reason: str = "operator"
     try:
         import sqlite3
 
-        with sqlite3.connect(str(path), timeout=5.0) as db:
+        with closing(sqlite3.connect(str(path), timeout=5.0)) as connection, connection as db:
             db.execute(
                 "INSERT OR REPLACE INTO orders"
                 " (run, turn, seq, kind, subject, verb, x, y, frame)"
@@ -92,7 +93,7 @@ def request_restart(path: Path, run_tag: str, mode: int) -> bool:
         import sqlite3
 
         uri = Path(path).absolute().as_uri() + "?mode=rw"
-        with sqlite3.connect(uri, uri=True, timeout=5.0) as db:
+        with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as connection, connection as db:
             db.execute(
                 "INSERT OR REPLACE INTO orders"
                 " (run, turn, seq, kind, subject, verb, x, y, frame)"
@@ -131,7 +132,7 @@ def set_operator_pace(path: Path, run_tag: str, ms: int) -> bool:
         import sqlite3
 
         uri = Path(path).absolute().as_uri() + "?mode=rw"
-        with sqlite3.connect(uri, uri=True, timeout=2.0) as db:
+        with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as connection, connection as db:
             db.execute("DELETE FROM orders WHERE run = ? AND kind = 'pace'", (run_tag,))
             if int(ms) > 0:
                 db.execute(
@@ -167,7 +168,7 @@ def set_mirror_turn(path: Path, run_tag: str, turn: int | None) -> bool:
         uri = Path(path).absolute().as_uri() + "?mode=rw"
         # Short: the caller is the loop that relays boards to the brain, and
         # a busy channel is simply asked again on its next pass.
-        with sqlite3.connect(uri, uri=True, timeout=0.5) as db:
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as connection, connection as db:
             if turn is None:
                 db.execute("DELETE FROM orders WHERE run = ? AND kind = 'mirror'",
                            (run_tag,))
@@ -201,7 +202,7 @@ def set_operator_pause(path: Path, run_tag: str, turn: int | None, paused: bool)
         # `mode=rw`: never create the file. An empty database made here would
         # be the one the game attaches, ahead of the brain's schema.
         uri = Path(path).absolute().as_uri() + "?mode=rw"
-        with sqlite3.connect(uri, uri=True, timeout=2.0) as db:
+        with closing(sqlite3.connect(uri, uri=True, timeout=2.0)) as connection, connection as db:
             if paused:
                 db.execute(
                     "INSERT OR REPLACE INTO orders"
