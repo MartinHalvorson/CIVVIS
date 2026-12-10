@@ -1777,9 +1777,12 @@ path). these should alert on the top section out in the distance."
   3,4,7,8 and 9-12 can each be 3-6. others can be headless. and faster."
   - *One order for the table, the climb and the boxes* (`strangeByScore`).
     The worlds' table opens sorted by Score, the most first, and in that
-    order it is this one (`strangeRanks`); the boxes and which lines of the
+    order it is this one (`strangeSorted`); the boxes and which lines of the
     climb stand out go by it too. Sorted by another column, they all go by
-    that column instead (2026-12-03: "all sort by same"). `strange.order` is
+    that column instead (2026-12-03: "all sort by same"). From 2026-12-10
+    the games that are over are set apart in the table (`strangeRanks`) and
+    give their boxes to the games still being played (`strangeBoxes`):
+    *The worlds' table* and *The boxes by rank*, below. `strange.order` is
     still the order the worlds were made in, which the tree's parentage and
     the deck's branching read. (From 2026-12-03 until the table, this was
     the order of the band's columns and of the tree's lanes.)
@@ -1872,21 +1875,27 @@ path). these should alert on the top section out in the distance."
   three high to five wide, within a share of the window (`strangeGeometry`):
   two boxes are narrower and so shorter, and one box is taller and takes the
   line up with it. It never goes above the cards at the top. It can be
-  dragged, and a double-click gives it back to the page. The era and the
-  turn are written on the line ("Move turn count up to the center line, as
-  that is the current turn"), era first ("ANCIENT ERA · TURN 25 / 250"),
-  left of the tree (2026-11-27: "move in a bit (if there aren't too many
-  lines) to line up with the edge of the center green path with all the
-  historical lines"; 2026-11-29: "lets still have the turn count box to the
-  left. just have age, then turn count ordering"): its right edge is on the
-  edge of the green path the lines run down between the boxes (half a lane
-  out, which is the left box's right edge with two worlds), or just past the
-  outermost lane on that side when the lanes reach further
-  (`strangeTurnPlace`). Where the lanes left of the followed world leave it
-  no room on the window, it is written right of the tree the same way, by
-  its left edge, never under the column on the right. It stood left of the
-  board before 11-27, and went off the window with a dozen worlds; from
-  11-27 to 11-29 it stood right of the tree, the turn before the era.
+  dragged, and a double-click gives it back to the page. The turn is
+  written on the line ("Move turn count up to the center line, as that is
+  the current turn"), in a box that stands still (operator 2026-12-10: "the
+  turn box should not be jumping around so much. we should have this fixed
+  ... box stationary"): its left edge on the left edge of the worlds' table,
+  its foot on the line, placed by the style sheet (`.strange-nowrow`) and
+  moved by nothing the worlds do. It says the games still being played, the
+  turn and the era (the same day: "we should add a N games x Turn 226/250
+  Modern Era format"): `10 GAMES × TURN 226/250 MODERN ERA`. A game that is
+  over is not one of the games counted; it is in the list beside the box
+  (*A world whose game is over*, below). Each part that changes has a slot
+  as wide as the widest thing it can say (`strangeSlot`: every figure
+  repeated for a number, every era by name), so the box is one width for the
+  whole game. Until 2026-12-10 the page placed the box (`strangeTurnPlace`):
+  by its right edge on the tree's green path, a lane further out for each
+  world that stood left of the followed one by score, so it moved whenever
+  the followed world changed places, and to the other side of the tree when
+  the lanes left it no room; and it was as wide as what it said, which
+  changed nearly every turn (156 places in ten seconds of twelve toy worlds
+  under Send it, one after). It read era first, "ANCIENT ERA · TURN 25 /
+  250", from 2026-11-29 ("just have age, then turn count ordering").
   Two boxes have the trunk's
   column between them. The grid leaves a strip clear under the line where
   the worlds stand on it, and one box's plate is cut away there.
@@ -2118,7 +2127,25 @@ path). these should alert on the top section out in the distance."
     four as they are and the rest faint (2026-12-03: "show top 2 most bold,
     then top 3-6, then the rest maybe fainter or lighter?", `strangeTier`);
     the Outcome Tracker's rows and the climb's lines stand out the same
-    way. Worlds keep a row each rather than sharing one, so the table stays
+    way. **Games that are over** are set apart (operator 2026-12-10: "the
+    player hud should use up to the top 4 to show the finished winning
+    strategies. and same on bottom for losing strategies. we should fix the
+    values and gray out the box as is now. but just denoting wining and
+    losing strats in the list better"): up to four games the seat won stand
+    at the head of the table, the soonest won first, and up to four it lost
+    at the foot, the soonest lost last (`STRANGE_ENDED_APART`); the games
+    still being played keep the column's order between them, with any game
+    past those four and any game nobody won. A row of a game that is over is
+    grey whatever its place, on a faint green where the seat won and a faint
+    red where it lost, its numbers the ones it ended on (a world whose game
+    is over says no more), and after its name says how it ended and when, as
+    the list on the line does: `W135`, `L26`, `D250` (`.strange-tag`,
+    `strangeEndedTag`). In a narrow table it is the name that is cut short,
+    not that. How much a row stands out goes by its place among the games
+    still being played (`strangeTiers`), so the first two still playing are
+    the bold ones, in the Outcome Tracker and the climb too, and a game that
+    is over stands as the middle ones do.
+    Worlds keep a row each rather than sharing one, so the table stays
     the same height while worlds part. It replaces the turned band of
     2026-11-26 (a column a world, worlds that were one world sharing a
     column headed `A,C`), and the pointer over a row picks out that world's
@@ -2184,7 +2211,14 @@ path). these should alert on the top section out in the distance."
     out of sight with its plate, drawing nothing, playing on), and a strip
     at the foot of the right third says `N more games running headless` and
     how many futures are being played out beside them. A world that rises into the
-    first four takes a box. The trunk's column between two boxes, and the
+    first four takes a box. From 2026-12-10 (`strangeBoxes`): where there
+    are more worlds than boxes, a game that is over gives its box to one
+    still being played, which is what there is to watch, and the strip
+    counts it apart (`3 more games running headless · 5 over`); and a game
+    that is over, pressed in the list on the line, has the leftmost box for
+    as long as it is pressed (`strangePull`). With four worlds or fewer
+    every world has a box, in the column's order, and none changes places
+    when a game ends. The trunk's column between two boxes, and the
     strip left clear under the line for worlds standing on it, are gone with
     the highway.
   - *Predicted Paths*, 2026-11-26 to 2026-11-27, now End outcome above
@@ -2496,6 +2530,21 @@ on. The viewer's own result card is put away in a world's box, and so is the
 countdown to a new game it would start on a native server
 (`finaleHoldsForTheReader`), which would end the world.
 
+Operator 2026-12-10: "as the simulation happens, when a game is finished we
+should list the games to the right of this box. like W135.L26 and clicking
+should pull up the game in the leftmost box". The games that are over are
+listed on the line, right of the turn's box, in the order they ended
+(`.strange-ended`, `strangeEndedGames`): **W** and the turn for a game the
+seat won, **L** for one another civilization won, **D** for one nobody won,
+each with its world's colour down its left side, and said in full on the
+pointer. One pressed puts its game in the leftmost box (`strangePull`,
+`strangeBoxes`), a world with no box included, and its mark is lit; pressed
+again the box is let go, another pressed takes it, and a world deleted or
+gone back to before its end lets go of it. The list stands clear of the
+line, which is taken hold of to move it, and scrolls sideways where the
+window has not the room for all of it. The worlds' table sets the same games
+apart (*The worlds' table*, above).
+
 ### The turn on the screen
 
 While time runs, the turn written on the line is the one the worlds were last
@@ -2543,9 +2592,11 @@ were done. Now:
   drawn (six times a turn in every world), only what it tells the host is
   sent.
 - **The turn placed without measuring.** Left of the tree the turn on the line
-  is placed by its right edge (`strangeTurnPlace`, `--strange-turn-right`):
+  was placed by its right edge (`strangeTurnPlace`, `--strange-turn-right`):
   its digits are not all as wide, so measured, it laid the page out again
-  twice a turn.
+  twice a turn. From 2026-12-10 it is not placed by the page at all: the
+  style sheet places its box, which is one width (`strangeSlot`), and a turn
+  or an era no longer marks the cards for measuring again (`strange.shape`).
 
 | ten worlds, Send it, 40 s | fps | p95 / p99 frame | frames over 25 ms | turns/s |
 |---|---|---|---|---|
