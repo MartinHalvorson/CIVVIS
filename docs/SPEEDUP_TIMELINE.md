@@ -698,6 +698,12 @@ Each game writes one row per seat with the game's `secs`. The reading is the
 mean over the games. Say in `from` what else the machine was doing: a game on
 a busy host takes longer than the same game alone.
 
+The headless benchmark plays the same twelve self-play games, each as a
+program of its own (`tools/headless_benchmark.py --only latency --setup
+standard --mode sequential`, [`docs/HEADLESS_BENCHMARK.md`](HEADLESS_BENCHMARK.md)).
+Its `mean_game_seconds` is this reading, and a run of it may be written here
+as one.
+
 A game alone on the machine is one more reading, in the stop's `alone`: one
 `gene_screen --jobs 1` game with nothing else running, its turns and its
 seconds. One seed is a thin reading; the mean of several is a better one.

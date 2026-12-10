@@ -508,6 +508,24 @@
   .perf-sum-scroll .rank-table th:first-child,
   .perf-sum-scroll .rank-table td:first-child { position: sticky; left: 0; background: var(--panel); }
   @media (max-width: 719px) { .perf-sum-table td:first-child { min-width: 150px; max-width: 190px; } }
+  /* The headless game: its two record tiles are the measured ones, and under
+     them every game is a bar for each figure. A latency bar is a time, so
+     the short one is the fast one; a throughput bar is a rate. */
+  .perf-headless-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
+  .perf-headless-tiles .perf-tile.is-measured { border-color: var(--series); }
+  .perf-headless-tiles .perf-tile.is-measured .perf-tile-value { color: var(--gold); }
+  .perf-headless-tiles .perf-tile-unit { margin-left: 4px; font-size: 0.5em; }
+  .perf-hbars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 6px 10px; align-items: center; margin: 8px 0 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .perf-hbars-name { color: var(--muted); }
+  .perf-hbars-track { height: 12px; border-radius: 2px; background: var(--panel-raised); }
+  .perf-hbars-fill { display: block; min-width: 2px; height: 100%; border-radius: 2px; background: var(--series); }
+  .perf-hbars-fill.is-second { background: var(--series-2); }
+  .perf-hbars-fill.is-third { background: var(--series-3); }
+  .perf-hbars-value { color: #fff; font-weight: 700; text-align: right; white-space: nowrap; }
+  .perf-headless-table td small { display: block; max-width: 230px; margin-left: auto; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; white-space: normal; }
+  .perf-headless-table td b { color: #fff; font-size: 14px; }
+  .perf-headless-table td:first-child { white-space: normal; min-width: 150px; max-width: 280px; }
+  .perf-headless-table td:first-child small { margin-left: 0; }
   /* The benchmarks processor by processor. A figure worked out from the
      scores has its sum under it, which wraps to a second line and no
      further, so on a phone the table scrolls sideways as the two above it
@@ -1452,6 +1470,64 @@
             <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/SPEEDUP_TIMELINE.md" target="_blank" rel="noreferrer">How each way of playing is measured</a> ·
             <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/GAMES_PER_MINUTE.md" target="_blank" rel="noreferrer">The every-core test</a> ·
             <a href="#perf-line">The same figures as a line, at the top</a>
+          </p>
+        </div>
+      </section>
+
+      <!-- The headless game at its two ends (operator 2026-12-09: "we should
+           visibly benchmark headless game fastest latency and highest
+           throughput"). Headless is the simulator with no screen to draw,
+           the program the self-play tournament plays on. Latency is one
+           game, timed from launching the program to its exit, one seat at a
+           time on one thread and every seat planning at once; throughput is
+           the games a second with a worker on every core. The runs are
+           `tools/headless_benchmark.py`'s, kept in
+           `data/performance/headless_benchmark.json`, and the record is
+           `headless` (`performance_page.headless`): every game's record,
+           and the two records of them all, which are the first two tiles. -->
+      <section class="res-section" id="perf-headless" aria-labelledby="perf-headless-title" hidden>
+        <h2 class="rank-title" id="perf-headless-title">The headless game: fastest latency and highest throughput</h2>
+        <p class="rank-sub">The simulator with no screen to draw. Latency is one game, from launching the program to its ending. Throughput is the games a second with a game on every core.</p>
+        <div class="perf-tiles perf-headless-tiles" id="perf-headless-tiles"></div>
+        <div class="res-kind" id="perf-headless-latency" hidden>
+          <h3 class="res-kind-title">Latency: the fastest game, in seconds</h3>
+          <ul class="perf-keys" id="perf-headless-keys"></ul>
+          <div class="perf-hbars" id="perf-headless-latency-bars"></div>
+        </div>
+        <div class="res-kind" id="perf-headless-throughput" hidden>
+          <h3 class="res-kind-title">Throughput: games a second, every core</h3>
+          <div class="perf-hbars" id="perf-headless-throughput-bars"></div>
+        </div>
+        <details class="res-details">
+          <summary>Every game as a table</summary>
+          <div class="res-scroll">
+            <table class="rank-table perf-headless-table" id="perf-headless-table">
+              <thead>
+                <tr>
+                  <th scope="col">Game</th><th scope="col">One game, a seat at a time</th>
+                  <th scope="col">One game, every seat at once</th><th scope="col">Every core</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
+        <details class="fine">
+          <summary>How it is counted</summary>
+          <div class="rank-note">
+            <p>
+              A latency is the fastest of twelve games, each a program of its own, timed from its launch to its exit; the middle game is in the table.
+              A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
+              Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one.
+            </p>
+            <p id="perf-headless-note"></p>
+          </div>
+        </details>
+        <div class="rank-note">
+          <p>
+            <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/data/performance/headless_benchmark.json" target="_blank" rel="noreferrer">The runs</a> ·
+            <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/HEADLESS_BENCHMARK.md" target="_blank" rel="noreferrer">How the benchmark is run</a> ·
+            <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/GAMES_PER_MINUTE.md" target="_blank" rel="noreferrer">The games-per-minute test</a>
           </p>
         </div>
       </section>
@@ -2627,6 +2703,114 @@
       }
       document.getElementById("perf-earlier-title").hidden = videos.length < 2;
       document.getElementById("perf-video").hidden = false;
+    }
+
+    // ---- The headless game: fastest latency and highest throughput
+    // (operator 2026-12-09: "we should visibly benchmark headless game
+    // fastest latency and highest throughput"). The record's `headless` has
+    // every game's record (`rows`) and the two records of them all
+    // (`latency`, `throughput`). The first two tiles are those two; the
+    // three after them are the standard game, the one every other figure
+    // on this page is of. Under the tiles each game is a bar for each
+    // figure, and the table has the middle game and the day beside them.
+    const bare = data.headless && typeof data.headless === "object" ? data.headless : null;
+    const played = (bare && Array.isArray(bare.rows) ? bare.rows : []).filter((r) => r && r.key && r.name && r.latency && typeof r.latency === "object");
+    if (bare && played.length && (bare.latency || bare.throughput)) {
+      // A game's time: hundredths under ten seconds, where the fast ones are.
+      const lap = (x) => (x < 9.995 ? Number(x).toFixed(2) + " s" : secs(x));
+      const perSecond = (x) => (x < 9.995 ? Number(x).toFixed(2) : x < 99.95 ? Number(x).toFixed(1) : fmt(Math.round(x))) + " games/s";
+      const aDay = (x) => fmt(Number((86400 * x).toPrecision(3))) + " games a day";
+      const WAYS = [["sequential", "A seat at a time, one thread", "a seat at a time", ""], ["simultaneous", "Every seat at once, a thread a seat", "every seat at once", "is-second"]];
+      const ended = (cell) => (cell.victory && NAMES[cell.victory] ? "a " + NAMES[cell.victory] + " win" : "ended") + (cell.turn ? " on turn " + fmt(cell.turn) : "");
+      const tiles = document.getElementById("perf-headless-tiles");
+      // A tile's figure is its number with its unit small beside it, so
+      // that "games/s" fits a tile at the size the number is read at.
+      const tile = (label, figure, under, say, measured) => {
+        const node = el("div", "perf-tile" + (measured ? " is-measured" : ""));
+        const cut = figure.indexOf(" ");
+        const value = el("b", "perf-tile-value", cut < 0 ? figure : figure.slice(0, cut));
+        if (cut >= 0) value.append(el("span", "perf-tile-unit", figure.slice(cut + 1)));
+        node.append(el("span", "perf-tile-label", label), value, el("span", "perf-tile-clock", under), el("span", "perf-tile-say", say));
+        tiles.append(node);
+      };
+      const quick = bare.latency, most = bare.throughput;
+      if (quick && Number(quick.seconds) > 0) {
+        const way = WAYS.find((w) => w[0] === quick.mode);
+        tile("Fastest latency", lap(quick.seconds), text(quick.name) + (way ? ", " + way[2] : ""), "one game, " + ended(quick), true);
+      }
+      if (most && Number(most.games_per_second) > 0) {
+        tile("Highest throughput", perSecond(most.games_per_second), text(most.name) + ", " + fmt(most.workers) + " workers", aDay(most.games_per_second), true);
+      }
+      // The standard game, the one every other figure on this page is of.
+      const standard = played[0];
+      for (const [mode, , short] of WAYS) {
+        const cell = standard.latency[mode];
+        if (cell && Number(cell.seconds) > 0) tile(short.charAt(0).toUpperCase() + short.slice(1), lap(cell.seconds), text(standard.name) + ", " + fmt(cell.threads) + (cell.threads === 1 ? " thread" : " threads"), "middle game " + lap(cell.median));
+      }
+      if (standard.throughput && Number(standard.throughput.games_per_second) > 0) {
+        tile("Every core", perSecond(standard.throughput.games_per_second), text(standard.name) + ", " + fmt(standard.throughput.workers) + " workers", aDay(standard.throughput.games_per_second));
+      }
+      const bar = (into, name, share, cls, value, title) => {
+        const track = el("div", "perf-hbars-track");
+        const fill = el("span", "perf-hbars-fill" + (cls ? " " + cls : ""));
+        fill.style.width = (100 * Math.max(0, Math.min(1, share))).toFixed(2) + "%";
+        track.append(fill);
+        track.title = title;
+        into.append(el("span", "perf-hbars-name", name), track, el("span", "perf-hbars-value", value));
+      };
+      const laps = [];
+      for (const r of played) for (const [mode, , short, cls] of WAYS) {
+        const cell = r.latency[mode];
+        if (cell && Number(cell.seconds) > 0) laps.push({ name: text(r.name) + ", " + short, cell, cls });
+      }
+      if (laps.length) {
+        const keys = document.getElementById("perf-headless-keys");
+        for (const [, name, , cls] of WAYS) {
+          const item = el("li");
+          item.append(el("i", "is-block" + (cls ? " " + cls : "")), name);
+          keys.append(item);
+        }
+        const longest = Math.max(...laps.map((l) => l.cell.seconds));
+        const into = document.getElementById("perf-headless-latency-bars");
+        for (const l of laps) bar(into, l.name, l.cell.seconds / longest, l.cls, lap(l.cell.seconds), "The fastest of " + fmt(l.cell.games) + " games, " + ended(l.cell) + "; the middle game took " + lap(l.cell.median));
+        document.getElementById("perf-headless-latency").hidden = false;
+      }
+      const rates = played.filter((r) => r.throughput && Number(r.throughput.games_per_second) > 0);
+      if (rates.length) {
+        const top = Math.max(...rates.map((r) => r.throughput.games_per_second));
+        const into = document.getElementById("perf-headless-throughput-bars");
+        for (const r of rates) bar(into, text(r.name), r.throughput.games_per_second / top, "is-third", perSecond(r.throughput.games_per_second), fmt(r.throughput.games_per_minute) + " games a minute on " + fmt(r.throughput.workers) + " workers");
+        document.getElementById("perf-headless-throughput").hidden = false;
+      }
+      const table = document.querySelector("#perf-headless-table tbody");
+      const figure = (value, under) => {
+        const td = el("td");
+        if (value == null) { td.textContent = "—"; return td; }
+        td.append(el("b", "", value), el("small", "", under));
+        return td;
+      };
+      const stamp = (cell) => day(cell.taken) + (cell.build ? " · " + text(cell.build) : "");
+      for (const r of played) {
+        const tr = el("tr");
+        const game = el("td");
+        game.append(el("b", "", text(r.name)), el("small", "", text(r.about)));
+        tr.append(game);
+        for (const [mode] of WAYS) {
+          const cell = r.latency[mode];
+          tr.append(cell && Number(cell.seconds) > 0
+            ? figure(lap(cell.seconds), "middle " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell))
+            : figure(null));
+        }
+        const rate = r.throughput;
+        tr.append(rate && Number(rate.games_per_second) > 0
+          ? figure(perSecond(rate.games_per_second), fmt(rate.games_per_minute) + " a minute · " + fmt(rate.workers) + " workers" + (rate.cores != null ? " on " + rate.cores + " cores" : "") + " · " + stamp(rate))
+          : figure(null));
+        table.append(tr);
+      }
+      const box = (quick && quick.machine) || (most && most.machine) || "";
+      document.getElementById("perf-headless-note").textContent = (box ? "Run on one " + box + ". " : "")
+        + "A figure is its game’s record among the runs, with the day and the build it was set on in the table.";
+      document.getElementById("perf-headless").hidden = false;
     }
 
     // ---- The self-play games' times.

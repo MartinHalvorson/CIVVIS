@@ -554,9 +554,9 @@
   .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
   .fair-elo-table thead th.is-ident { background: var(--panel); }
   .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
-  .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: right; }
+  .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: left; }
   .fair-elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
-  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; }
+  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; }
   .fair-elo-table td.is-value { color: #fff; font-weight: 700; text-align: right; }
   .fair-elo-table td.is-value small { display: inline-block; min-width: 2.9em; margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; text-align: left; }
   /* A margin of error that rests on more than 200 games is white, as its
@@ -758,7 +758,7 @@
       <header class="res-side-head">
         <div class="res-side-name">
           <h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
-          <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating 0</p>
+          <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
         </div>
         <p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>
       </header>
@@ -783,7 +783,11 @@
            speed, and the strategy, dev-54-holyroller. The Scale of
            Cheating is a column of its own before the kinds of game, always
            (2026-12-10: "add scale of cheating to the tpo elo chart too. col
-           before the maps"). The switch says which games rate the table
+           before the maps"), written in stars, a star a step and none no
+           star (2026-12-10: "lets use stars to denote cheat level"). Each
+           column says its game in full (2026-12-10: "should say 6P
+           continents ... for middle 2 cols and 2P Pangaea Duel on the right
+           col"). The switch says which games rate the table
            (2026-12-10: "we should expand the first table with an firaxis
            play or civvis self-play. defaults to firaxis but same table with
            values for both that swap with the switch"): Firaxis play, the
@@ -811,11 +815,11 @@
                 <tr>
                   <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
                   <th class="is-ident" scope="col">Player</th>
-                  <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: the steps of the AI bonuses a player is given, 0 for none (Lv 4 Prince) to 4 (Lv 8 Deity)">Scale of Cheating</th>
+                  <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: a star for each step of the AI bonuses a player is given, none at Lv 4 Prince to &#9733;&#9733;&#9733;&#9733; at Lv 8 Deity">Scale of Cheating</th>
                   <th scope="col" data-fair-col="continents6"><button type="button"><b>6P Continents</b><small>All victories · often Diplomatic</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b>6P · No Diplo</b><small>often Religious</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b>6P · No Diplo or Religion</b><small>often Science or Culture</small></button></th>
-                  <th scope="col" data-fair-col="pangaea2_domination"><button type="button"><b>2P Duel</b><small>Domination or Score only</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b>6P Continents · No Diplo</b><small>often Religious</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b>6P Continents · No Diplo or Religion</b><small>often Science or Culture</small></button></th>
+                  <th scope="col" data-fair-col="pangaea2_domination"><button type="button"><b>2P Pangaea Duel</b><small>Domination or Score only</small></button></th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -1173,6 +1177,9 @@
     // A self-play fit a column is read at when it has none of its own.
     const FITS = { ...SAYS, pangaea2_no_religion: "2P Pangaea, Religious victory off" };
     const FIRM = 200;
+    // A place on the Scale of Cheating in stars, a star a step (operator
+    // 2026-12-10: "lets use stars to denote cheat level"). None is no star.
+    const stars = (n) => "★".repeat(Math.max(0, Number(n) || 0));
     const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
@@ -1239,7 +1246,7 @@
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
     const tables = fitted.reduce((sum, f) => sum + (f.tables || 0), 0);
     const MARGIN = "± is the 95% margin of error, white where it rests on more than " + FIRM + " games; a dash is a player not rated there yet. "
-      + "The Scale of Cheating counts the steps of the AI bonuses a player is given: 0 at Prince, 4 at Deity.";
+      + "A star on the Scale of Cheating is a step of the AI bonuses a player is given: none at Prince, " + stars(4) + " at Deity.";
     const sub = () => (state.play === "self"
       ? "From CIVVIS self-play in the simulator alone (" + count(tables) + " tables), no game in Civilization VI. Each Firaxis AI level is the simulator’s "
         + "stand-in for it, our agent with that level’s handicap; Lv 4 Prince’s is 1000 on every scale, and every other figure is measured from it. "
@@ -1270,7 +1277,11 @@
           + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             : ": plays with no bonus") + handed(r);
         row.append(name);
-        row.append(make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : ""), String(r.cheat)));
+        // Its place on the scale in stars, a star a step: none is no star.
+        // The cell says the number to a reader who is read the page.
+        const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : ""), stars(r.cheat));
+        cheat.setAttribute("aria-label", String(r.cheat));
+        row.append(cheat);
         for (const key of columns) {
           const x = rated(r, key);
           const cell = make("td", (x ? "is-value" : "is-none") + (key === state.sort ? " is-sorted" : ""), x ? figure(x) : "–");
@@ -1291,7 +1302,7 @@
       block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
       section.querySelector("[data-fair-title]").textContent = "ELO Leaderboard: " + (state.cheat ? "Civ 6 AI" : "Civ 6 no-cheat AI");
       section.querySelector("[data-fair-scale]").textContent = [state.play === "self" ? "CIVVIS self-play" : "Firaxis play",
-        state.fair && !state.cheat ? "Scale of Cheating 0" : state.cheat && !state.fair ? "Scale of Cheating 1 and up" : state.cheat ? "non-cheating and cheating" : "",
+        state.fair && !state.cheat ? "Scale of Cheating: no stars" : state.cheat && !state.fair ? "Scale of Cheating: " + stars(1) + " and up" : state.cheat ? "non-cheating and cheating" : "",
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
       block.querySelector("[data-fair-sub]").textContent = sub();
     };

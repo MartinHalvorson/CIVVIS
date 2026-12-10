@@ -520,13 +520,21 @@ science or culture)), and 2P domination or score only"). It is one table,
 `elo_page.scoreboard`: a row a player, a column each of the four categories of
 the reading above, and three checks that say which rows are listed. A row's
 place on the Scale of Cheating is the steps of the AI bonuses its player is
-given: 0 for none, 1 at King's to 4 at Deity's. **Non-cheating**, checked when
-the page opens, lists the rows at 0; **Cheating** lists the rows above it.
+given: 0 for none, 1 at King's to 4 at Deity's. The page writes it in stars,
+a star a step and none no star (operator 2026-12-10: "lets use stars to
+denote cheat level"), here and in the table of ELO Rankings and Tournaments
+alike; a cell says its number to a reader who is read the page.
+**Non-cheating**, checked when the page opens, lists the rows at 0;
+**Cheating** lists the rows above it.
 Both checked rank every player together; a column's name ranks by it. The
 third, **Include centaur games**, off when the page opens, lists the centaurs
 (below). The Scale of Cheating is a column of its own before the four,
 always (operator 2026-12-10: "add scale of cheating to the tpo elo chart
-too. col before the maps"). The heading says who is listed (2026-12-10:
+too. col before the maps"). Each column's head says its game in full,
+**6P Continents**, **6P Continents · No Diplo**, **6P Continents · No Diplo
+or Religion** and **2P Pangaea Duel** (2026-12-10: "should say 6P continents
+... for middle 2 cols and 2P Pangaea Duel on the right col"). The heading
+says who is listed (2026-12-10:
 "change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI (and swaps to
 ...Civ 6 AI)"): **ELO Leaderboard: Civ 6 no-cheat AI**, and **ELO
 Leaderboard: Civ 6 AI** once Cheating is checked.
