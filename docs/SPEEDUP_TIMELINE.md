@@ -6,7 +6,8 @@ chart and its tables of sums, under the title the project owner gave it on
 2026-11-27, "Synthetic Data Speed and Scale Up" (from 2026-11-24 until then
 "Civ Game Speedup - Synthetic Data Pipeline"): three figures, and under them
 a line with five ways of playing one game, each standing at its multiplier,
-drawn in four rows: [The rows](#the-rows) and [The three
+drawn in rows (four from 2026-11-27, three with arrows between their stops
+from 2026-12-10): [The rows](#the-rows) and [The three
 figures](#the-three-figures). It stood on the home page, over the videos, until
 later that day ("move the civvis performance timeline thing from home/ to the
 civvis performance section. middle of the page or so"), and went to the top
@@ -81,51 +82,102 @@ firaxis (human player, CIVVIS->Firaxis..., Firaxis self play. the old first
 row is now second row and can be CIVVIS. change name to synthetic data speed
 and scale up".
 
-The line is four rows, top to bottom, all on the one scale of multipliers,
-right to left. The ledger's `lanes` say which entries stand in which row:
+That was four rows, and on 2026-12-10 the project owner rearranged them:
+"in civvis performance, move civvis -> firaxis compute control down a level",
+"hyperscale many oos up a level to hardware scale up", "branching from civ in
+the second row we can have computional irreucablity", "computaionl
+irerducibliity can be directly left of civvis self play. lets make the
+estimate 3x. and a dashed line beacuse it is theoretical.", "parallel games
+m5 max should be on hardware scale up row", "lest move the theoretical
+1000000x line label up to the top firaxis row", and "for civvis row and
+hardware scale up, we should have subrows of today on top and theoretical on
+bottom. the dashed lines should cross from top row left to bottom row".
 
-| Row | What stands in it |
-| --- | --- |
-| Firaxis | Human Player (me), CIVVIS → Firaxis computer control and Firaxis self-play: the real game. |
-| CIVVIS | CIVVIS self-play and Parallel games, M5 Max, all 18 cores: the simulator as it plays today. It starts at Firaxis self-play's place, and the stretch from there to CIVVIS self-play is the gold gap with its figure (see [Why CIVVIS self-play is faster than Firaxis self-play](#why-civvis-self-play-is-faster-than-firaxis-self-play)). |
-| Hardware scale-up | From the M5 Max as it plays today to the M5 Max's theoretical most, then Reasonable Local Hardware Scale-up Theoretical. The 1,000,000x goal's words stand in this row; its place is a broken gold rule down every row. |
-| Additional optimizations | Three spans: CIVVIS self-play as a range, the irreducible game as a guess past it, and hyperscale. |
+The line is three rows, top to bottom, all on the one scale of multipliers,
+right to left, and the CIVVIS and hardware rows are each in two parts: what
+was played today over what is only theoretical. The ledger's `lanes` say
+which entries stand in which row:
 
-A row has its `key`, its `name`, the stops, projected stops and goals it holds
-(`entries`), and, where it carries on from a stop of another row, that stop
-(`after`). On the page its name stands at the left, its stretch of the line is
-solid where it holds a stop that was played and broken where it holds only
-guesses, and a faint broken hand-off joins it to the stop it carries on from.
-The tenfolds are faint rules down every row, and the scale's marks stand once,
-under the last. In the narrow layout each row is its name over its list.
+| Row | Part | What stands in it |
+| --- | --- | --- |
+| Firaxis | | Human Player (me) and Firaxis self-play: the real game. The 1,000,000x goal's words stand in this row; its place is a broken gold rule down every row. |
+| CIVVIS | Today | CIVVIS → Firaxis computer control and CIVVIS self-play: one game on one core, CIVVIS playing. |
+| | Theoretical | Civ 6 Computational Irreducibility, a guess three times past CIVVIS self-play. |
+| Hardware scale-up | Today | Parallel games, M5 Max, all 18 cores: many games at once. |
+| | Theoretical | The M5 Max's theoretical most, Reasonable Local Hardware Scale-up Theoretical, and hyperscale. |
 
-A span has no single figure (`spans` of a row):
+A row has its `key`, its `name`, and the stops, projected stops and goals it
+holds (`entries`). A row in two parts is two lanes of one `name`, each with
+its `part` (`Today`, `Theoretical`); the second is drawn under the first with
+a faint broken rule between them, the row's name over the first part only and
+each part's name under it. On the page a row's name stands at the left and its
+line runs between its entries in pieces (`rails`): solid between two stops
+that were played, broken where either is a guess. A lane may still carry on
+from a stop of another row (`after`), with a faint broken hand-off from that
+stop's place; none does now, as the arrows join the rows. The tenfolds are
+faint rules down every row, and the scale's marks stand once, under the last.
+In the narrow layout each part is its row's and its part's names over its
+list, and there are no arrows.
 
-- **A range** (`range`, the self-play span): from the stop's own reading (the
-  standard game, six players on Continents on one core, 34.5 s) to the fastest
-  game on record, the fewest seconds of the record videos
-  (`data/performance/fastest_game_videos.json`, the "<6s" game, 4P Tennis Ball,
-  Online). Drawn as a pale solid bar.
-- **A guess past a span** (`after` and `times`, the irreducible game): from
-  that span's fast end so many times faster to so many more, here 1x to 10x
-  past the fastest game on record. The project owner asked for a range "1-10x"
-  wide; this page reads it from the fastest game, so the guess starts where
-  the range ends: 600 ms to 6 s. Drawn hatched, with an arrow at its far end.
-- **An open arrow** (`open`, hyperscale): from an entry of the line, the
-  scale-up, to the line's end, worded "Many OOMs" and with no figure.
+### The arrows
 
-The irreducible game is still a projected stop (`irreducible`, ten times
-CIVVIS self-play), because the M5 Max's theoretical most stands on it. No row
-holds it as a point, so the line does not draw it; its span stands for it.
+The project owner, 2026-12-10: "we should have an arrow from firaxis self play
+to civvis self play labeled with the speedup (about 10x from the looks of
+it)", "we should have an arrow from civvis self play to parall egam
+ethourghput too", "solid line from civvis self play in civvis row to paralle
+games m5 max in the hardwware row. dashed line from prallel games to m5 max
+theoretical max", and "dashed line from parallel games to reasonable local
+hardware...".
+
+The ledger's `arrows` each join two entries, the slower first (`from`, `to`),
+and `speedup_timeline.arrows` gives each its places (`start`, `end`), the row
+it ends in (`lane`) and how many times faster the second is (`times`):
+
+| From | To | Drawn |
+| --- | --- | --- |
+| Firaxis self-play | CIVVIS self-play | Solid gold, down from Firaxis self-play into the CIVVIS row and along it, with its figure. It is the gap explained under the line, and its figure is a link there. |
+| CIVVIS self-play | Civ 6 Computational Irreducibility | Broken gold, slanting from today down to theoretical. A guess: its figure, 3x, is in the irreducible game's words. |
+| CIVVIS self-play | Parallel games, M5 Max, all 18 cores | Solid gold, down through CIVVIS's theoretical part into the hardware row and along it, with its figure. |
+| Parallel games | M5 Max, Theoretical Max Civ 6 Throughput | Broken gold, slanting from today down to theoretical. |
+| M5 Max, Theoretical Max Civ 6 Throughput | Reasonable Local Hardware Scale-up Theoretical | Broken gold along the theoretical part. |
+
+An arrow between rows (`out_of` names the row it leaves, `through` the rows
+it crosses) runs straight down from its first point and along the second's
+row, and a guess between rows (`slant`) runs straight from point to point; the
+page places a slanted one once the rows are laid out. The line's own piece
+between two entries an arrow joins is left to the arrow. An arrow with an
+entry the line does not have, or the wrong way round, is not drawn.
+
+Where an arrow between rows runs through one side of a row's line
+(`speedup_timeline.crossings`), the words of an entry that would stand on it
+take the other side (`speedup_timeline.sides`), and where it runs by both
+sides, they end or start at their point and run away from it
+(`speedup_timeline.flushes`, the entry's `flush`): the irreducible game's
+words, which the arrow down from CIVVIS self-play passes on both sides, end at
+its point. Every line of words stands on the panel's own colour, so a rule
+behind it, a tenfold's, the goal's or the one out to words a row further out,
+passes under it.
+
+### The span
+
+A span has no single figure (`spans` of a row). One is left on the line:
+**an open arrow** (`open`, hyperscale) from an entry, the scale-up, to the
+line's end, worded "Many OOMs" and with no figure. Until 2026-12-10 a bottom
+row of additional optimizations also drew CIVVIS self-play as a range
+(`range`, from its own reading to the fastest game on record) and the
+irreducible game as a guess past it (`after` and `times`, 1x to 10x past the
+fastest game); `speedup_timeline.spans` still works both kinds out. The
+range is the figure under the title now (see below).
+
 Each row's words take their sides in turn along that row
 (`speedup_timeline.sides`), and stand a row further out where they would meet
 (`speedup_timeline.rows`): words are given 170px (`ROOM`) of the 880px line,
 which is the panel less the rows' names (`GUTTER`, 120px).
 
 `speedup_timeline.lanes` works the rows out and `speedup_timeline.spans` the
-spans; `speedup_timeline.timeline` returns them as `lanes` and `spans`, and
-every entry with the `lane` it stands in. A ledger with no `lanes` keeps the
-one line.
+spans; `speedup_timeline.timeline` returns them as `lanes`, `spans` and
+`arrows`, and every entry with the `lane` it stands in. A ledger with no
+`lanes` keeps the one line, with no arrows.
 
 ## The three figures
 
@@ -135,7 +187,7 @@ person-played games throughput scaleup: answer".
 
 | Figure | What it is | From |
 | --- | --- | --- |
-| Self-play speed | How many times faster one game on one core is than a game by hand, as the range the bottom row draws: `522x – 3,000x`. | The self-play stop, and its range where there is one. |
+| Self-play speed | How many times faster one game on one core is than a game by hand, as a range out to the fastest game on record: `522x – 3,000x`. | The self-play stop, and the record videos named by the ledger's `head` (`fastest`). |
 | Self-play games throughput | The games a second one machine plays on every core, with a day of games at that rate: `0.41 games/s`, `35,000 games a day`. | The every-core stop. |
 | Person-played games throughput scale-up | How many times as many games one machine plays as a person by hand: the page's one number until then, `7,299x`. | The every-core stop's multiplier. |
 
@@ -263,9 +315,9 @@ faster than firaxis civ 6? please try to explain that gap in the
 chart/timeline".
 
 The two stops stand 9.6 times apart: 331.9 s for a real game with Firaxis's
-AI in every seat, 34.5 s for a simulator game. On the line the stretch
-between them is drawn in gold with that figure on it, and the figure is a
-link to the part under the line, where the two games are bars to one scale.
+AI in every seat, 34.5 s for a simulator game. On the line the gold arrow
+from the one down to the other carries that figure, and the figure is a
+link to the part under the line ([The arrows](#the-arrows)), where the two games are bars to one scale.
 The real game's bar is in three parts. Each accounts for a factor of the gap,
 and the three multiply to it:
 
@@ -409,13 +461,14 @@ multiplies (`over`) is a measured one, or a projected one listed before it.
 
 | Stop | What it is | The sum |
 | --- | --- | --- |
-| Civ 6 Computational Irreducibility (`irreducible`) | One game on one core with nothing left in it that the game does not need. A guess: nobody knows where it is. | `10 × CIVVIS self-play's multiplier` |
+| Civ 6 Computational Irreducibility (`irreducible`) | One game on one core with nothing left in it that the game does not need. A guess: nobody knows where it is. | `3 × CIVVIS self-play's multiplier` (10 until 2026-12-10) |
 | M5 Max, Theoretical Max Civ 6 Throughput (`m5_max`) | The most games one M5 Max could finish: the irreducible game on every core at once. A guess on a guess, and amortized. | `10 × the irreducible game's multiplier` |
 | Reasonable Local Hardware Scale-up Theoretical (`scale_up`) | Hardware of our own, scaled up within reason past the one M5 Max. Theoretical. | `10 × the M5 Max theoretical's multiplier` |
 
 Every figure is the project owner's. The first two are his guesses and stand
-on CIVVIS self-play, so the M5 Max's theoretical most is a hundred times one
-self-play game, whatever the M5 Max measures today. The scale-up is ten times
+on CIVVIS self-play, so the M5 Max's theoretical most is thirty times one
+self-play game (a hundred until 2026-12-10, when the irreducible game went
+from ten times self-play to three), whatever the M5 Max measures today. The scale-up is ten times
 that theoretical most (until 2026-11-26 it was ten times the M5 Max as
 measured, which left it close over the theoretical stop). No machine was
 sized or priced for it.
@@ -424,7 +477,8 @@ A fourth, the distributed RL fleet (`fleet`, "potential distributed RL fleet:
 up to 1000+x", a thousand times the M5 Max's every-core stop and more), stood
 on the line from 2026-11-22 until 2026-11-27, when hyperscale took its place
 as an arrow with no figure on the bottom row ("hyperscale can start where
-hardwaer scale up ends and point left (Many OOMs)").
+hardwaer scale up ends and point left (Many OOMs)"), which went up to the
+hardware row's theoretical part on 2026-12-10.
 What a game takes now, in steps and instructions, and the plan for taking
 steps out of it, is [`docs/PATH_STEPS.md`](PATH_STEPS.md).
 
