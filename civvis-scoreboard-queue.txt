@@ -1,2 +1,4 @@
 # lane kind difficulty — one game per line, dealt in order (see civvis-scoreboard-conductor.zsh)
 # Phase 1: empty cells whose agent's own victory is ON in that category.
+domination c6nd DIFFICULTY_DEITY
+domination c6ndr DIFFICULTY_DEITY
