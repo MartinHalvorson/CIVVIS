@@ -2720,10 +2720,19 @@ def preserve_crash_evidence(run_tag: str, segment_started_at: float) -> None:
 
 
 #: Game turns past the hung turn during which a continuation opens no deal
-#: session with the rival whose turn hung. The peace and alliance asks retry
-#: every five turns, so this skips three of them: long enough to leave the
-#: board that hung, short enough that a war is not left without a peace ask.
-HUNG_RIVAL_QUARANTINE_TURNS = 15
+#: session with the rival whose turn hung: the rest of the game.
+#:
+#: ★★★ A RIVAL THAT HUNG ONCE HANGS AGAIN ON THE NEXT ASK. It was fifteen
+#: turns ("long enough to leave the board that hung, short enough that a war
+#: is not left without a peace ask"). Live 2026-12-10, after #6905 made the
+#: hold fire: 8 of 25 games hung the SAME rival again, and in all 8 the hold
+#: was kept (no ask to that rival inside it) and the repeat came on a turn we
+#: asked that rival again after it expired — t144 hung, held to t159, asked
+#: and hung at t164; T083751Z twice in a row; T110420Z twice. Each repeat is a
+#: reload, and a game is killed after six. The peace ask the hold gives up was
+#: never answered anyway (0 of 636 peace and alliance proposals, see
+#: `CivvisTrade.quarantinedUntil`), nor were 348 of the day's 427 trade asks.
+HUNG_RIVAL_QUARANTINE_TURNS = 1000
 
 #: How much of a frozen run's `events.jsonl` is read back for the stall: the
 #: stall is the last thing the agent wrote, and one late turn is well under
