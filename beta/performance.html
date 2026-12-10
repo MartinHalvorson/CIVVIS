@@ -624,7 +624,9 @@
      list; the lines, bars and rules are drawn only where the line is. */
   .speed-lane { margin: 12px 0 0; }
   .speed-lane-name { margin: 0 0 4px; color: var(--muted); font: 600 11px/1.3 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
-  .speed-grid, .speed-rail, .speed-handoff, .speed-span-bar { display: none; }
+  .speed-grid, .speed-rail, .speed-handoff, .speed-span-bar, .speed-arrow, .speed-drop, .speed-slant { display: none; }
+  .speed-lane-part { margin-left: 6px; font-weight: 500; }
+  .speed-lane-part::before { content: "· "; }
   .speed-line { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
   .speed-stop { padding: 7px 0; border-bottom: 1px solid var(--border); }
   .speed-dot { display: none; }
@@ -757,6 +759,15 @@
     .speed-stop.is-far::before { content: ""; position: absolute; left: -0.5px; width: 1px; background: var(--border-strong); }
     .speed-stop.is-far.is-above::before { bottom: 9px; height: calc(var(--out, 69px) - 11px); }
     .speed-stop.is-far.is-below::before { top: 9px; height: calc(var(--out, 87px) - 11px); }
+    /* Words stand clear of whatever runs behind them: each line of them on
+       the panel's own colour, and a rule out to a stop's words further out
+       under every other stop's words, where it passes them on its way
+       (2026-12-10: the irreducible game's rule crossed CIVVIS self-play's
+       words once the rows were rearranged), as are the tenfolds' and the
+       goal's rules. */
+    .speed-track { isolation: isolate; }
+    .speed-label > * { background: var(--panel); }
+    .speed-stop.is-far::before { z-index: -1; }
     .speed-stop.is-end .speed-label { left: auto; right: -5px; align-items: flex-end; text-align: right; }
     .speed-stop.is-start .speed-label { left: -5px; align-items: flex-start; text-align: left; }
     /* A goal is a ring where the stops are dots: nothing has reached it.
@@ -801,6 +812,50 @@
       background: var(--panel); color: var(--gold); font-size: 11px; font-weight: 700; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums;
     }
     .speed-between:hover b, .speed-between:focus-visible b { background: var(--gold); color: #10161d; }
+    /* An arrow from a slower entry to a faster one, with how many times
+       faster on it (operator 2026-12-10: "we should have an arrow from
+       firaxis self play to civvis self play labeled with the speedup", "we
+       should have an arrow from civvis self play to parall egam ethourghput
+       too"): the record's `arrows`, drawn in gold from the slower one's
+       point (`--from`) to the faster one's (`--to`), its head just short of
+       that point's dot. One that joins two rows (`is-turned`) runs straight
+       down from the slower point, through the rows between, into the
+       faster one's row (`speed-drop`), and along it from there: so it
+       starts at its corner. A guess (`is-guess`) is broken, and its figure
+       is in its stop's words. The one the part under the line explains is
+       the gap's stretch above, a link to that part. */
+    .speed-arrow {
+      display: block; position: absolute; top: var(--over); height: 2px; background: var(--gold); text-decoration: none;
+      right: calc(var(--from) * 100% + 7px); width: calc((var(--to) - var(--from)) * 100% - 25px);
+    }
+    .speed-arrow.is-turned { right: calc(var(--from) * 100% - 1px); width: calc((var(--to) - var(--from)) * 100% - 17px); }
+    .speed-arrow.is-guess { background: repeating-linear-gradient(to left, var(--gold) 0 5px, transparent 5px 9px); }
+    .speed-arrow::before {
+      content: ""; position: absolute; left: -9px; top: 50%; transform: translateY(-50%);
+      border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-right: 9px solid var(--gold);
+    }
+    .speed-arrow b {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0 6px; border: 1px solid var(--gold); border-radius: 8px;
+      background: var(--panel); color: var(--gold); font-size: 11px; font-weight: 700; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .speed-drop { display: block; position: absolute; right: calc(var(--at) * 100%); width: 2px; margin-right: -1px; background: var(--gold); }
+    .speed-drop.is-guess { background: repeating-linear-gradient(to bottom, var(--gold) 0 5px, transparent 5px 9px); }
+    .speed-drop.is-out { top: var(--over); bottom: 0; }
+    .speed-drop.is-in { top: -1px; height: calc(var(--over) + 1px); }
+    .speed-drop.is-through { top: -1px; bottom: 0; }
+    .speed-drop.is-up.is-out { top: -1px; bottom: auto; height: calc(var(--over) + 1px); }
+    .speed-drop.is-up.is-in { top: var(--over); bottom: 0; height: auto; }
+    /* A guess between rows: one broken line from point to point, placed and
+       turned by the script once the rows are laid out, its head at its far
+       end. */
+    .speed-slant {
+      display: block; position: absolute; left: 0; top: 0; width: 0; height: 2px; margin-top: -1px; transform-origin: 0 50%;
+      background: repeating-linear-gradient(to right, var(--gold) 0 5px, transparent 5px 9px); pointer-events: none;
+    }
+    .speed-slant::after {
+      content: ""; position: absolute; right: -9px; top: 50%; transform: translateY(-50%);
+      border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 9px solid var(--gold);
+    }
     /* The line in rows (operator 2026-11-27: "we should split the synthetic
        data pipeline up into a few rows"), top to bottom on the one scale:
        each row its name in the room at the left (`--gutter`, the slot's
@@ -816,6 +871,13 @@
     .speed-lane { --over: 40px; --under: 40px; display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); margin: 0; border-top: 1px solid var(--border); }
     .speed-grid + .speed-lane { border-top: 0; }
     .speed-lane-name { margin: 0; padding: calc(var(--over) - 7px) 12px 0 0; line-height: 1.2; }
+    /* A row's second part (`is-sub`) stands under its first with a faint
+       broken rule between them and the part's name alone at the left. */
+    .speed-lane.is-sub { border-top: 1px dashed color-mix(in srgb, var(--border) 55%, transparent); }
+    .speed-lane.is-sub .speed-lane-row { display: none; }
+    .speed-lane-part { display: block; margin: 3px 0 0; color: var(--faint); font-weight: 500; letter-spacing: 0.04em; text-transform: none; }
+    .speed-lane-part::before { content: none; }
+    .speed-lane.is-sub .speed-lane-part { margin-top: 0; }
     .speed-run { position: relative; height: calc(var(--over) + var(--under)); }
     .speed-rail, .speed-handoff, .speed-span-bar {
       display: block; position: absolute; right: calc(var(--from) * 100%); width: calc((var(--to) - var(--from)) * 100%); top: var(--over); height: 2px;
@@ -1058,7 +1120,11 @@
            Speed and Scale Up", when he had the line drawn in four rows
            (Firaxis, CIVVIS, hardware scale-up, additional optimizations)
            with three figures over it (docs/SPEEDUP_TIMELINE.md, "The
-           rows"). And a stop whose games play many at
+           rows"). On 2026-12-10 he had them rearranged into three, the
+           CIVVIS and hardware rows each today over theoretical, with arrows
+           between their stops that carry how many times faster ("we should
+           have an arrow from firaxis self play to civvis self play labeled
+           with the speedup"; the same note, "The arrows"). And a stop whose games play many at
            once has a second measure in brackets under its figures, which
            says its time is amortized: the record's `amortized`, with its
            games per second (`rate`), which it leads with (`lead`): past
@@ -1190,30 +1256,16 @@
                   <small class="speed-goal"><span data-speed="by"></span> M5 Max theoretical</small>
                 </span>
               </li>
-              <!-- The bottom row's stretches with no single figure (the
-                   record's `timeline.spans`): CIVVIS self-play as a range,
-                   the irreducible game as a guess past it, and hyperscale,
-                   an arrow from where the hardware row ends (operator
-                   2026-11-27). Each is drawn as a bar along its row, its
-                   words at the bar's middle. -->
-              <li class="speed-stop speed-span" data-span="self_play">
-                <span class="speed-dot" aria-hidden="true"></span>
-                <span class="speed-label">
-                  <b class="speed-name">CIVVIS self-play</b>
-                  <small class="speed-what">One simulator game on one core, from the standard game, six players on Continents, to the fastest game on record.</small>
-                  <span class="speed-read"><b data-speed="time"></b> <i data-speed="times"></i></span>
-                  <small class="speed-goal">the standard game to the fastest on record</small>
-                </span>
-              </li>
-              <li class="speed-stop speed-span" data-span="irreducible">
-                <span class="speed-dot" aria-hidden="true"></span>
-                <span class="speed-label">
-                  <b class="speed-name">Civ 6 Computational <span>Irreducibility</span></b>
-                  <small class="speed-what">One game with nothing left in it that the game does not need. A guess: nobody knows where this is.</small>
-                  <span class="speed-read"><b data-speed="time"></b> <i data-speed="times"></i></span>
-                  <small class="speed-goal">a guess, <span data-speed="by"></span> past the fastest game</small>
-                </span>
-              </li>
+              <!-- A row's stretch with no single figure (the record's
+                   `timeline.spans`): hyperscale, an arrow from where the
+                   hardware scale-up ends (operator 2026-11-27). It is drawn
+                   as a bar along its row, its words at the bar's middle. It
+                   stood on a bottom row of additional optimizations with
+                   CIVVIS self-play as a range and the irreducible game as a
+                   guess past it until 2026-12-10, when the operator moved it
+                   up a row ("hyperscale many oos up a level to hardware scale
+                   up") and the irreducible game into the CIVVIS row as a
+                   point, three times CIVVIS self-play. -->
               <li class="speed-stop speed-span" data-span="hyperscale">
                 <span class="speed-dot" aria-hidden="true"></span>
                 <span class="speed-label">
@@ -1245,7 +1297,8 @@
                much faster than firaxis civ 6? please try to explain that gap
                in the chart/timeline"). On the line the stretch between the
                two stops is drawn in gold with how many times faster on it
-               (`speed-between`, which is a link to here). Under the line the
+               (`speed-between`, which is a link to here); since 2026-12-10
+               it is the arrow between them. Under the line the
                two games are drawn as bars to one scale, the real game's in
                the parts its time goes to and the simulator's in its one,
                with three pairs of figures under them. Which two stops, and
@@ -1973,8 +2026,8 @@
         entry.classList.toggle("is-far", !!stop.far);
         // Words centred on a point this near an end of the line would run
         // off it, so they end at the point instead.
-        entry.classList.toggle("is-end", stop.at < 0.08);
-        entry.classList.toggle("is-start", stop.at > 0.92);
+        entry.classList.toggle("is-end", stop.at < 0.08 || stop.flush === "end");
+        entry.classList.toggle("is-start", stop.flush ? stop.flush === "start" : stop.at > 0.92);
         entry.classList.toggle("is-fastest", stop.key === line.fastest);
         // Held over a stop: what it is, how its time was measured, and
         // where its multiplier stood at its first reading.
@@ -1995,7 +2048,8 @@
         entry.style.setProperty("--at", goal.at);
         entry.classList.add(goal.side === "below" ? "is-below" : "is-above");
         entry.classList.toggle("is-far", !!goal.far);
-        entry.classList.toggle("is-start", goal.at > 0.92);
+        entry.classList.toggle("is-end", goal.flush === "end");
+        entry.classList.toggle("is-start", goal.flush ? goal.flush === "start" : goal.at > 0.92);
         entry.title = [entry.querySelector(".speed-what").textContent, shared, goal.cost && "Renting the rest of the way: " + goal.cost + ", an estimate."]
           .filter(Boolean).join(" ");
       }
@@ -2012,7 +2066,8 @@
         entry.style.setProperty("--at", stop.at);
         entry.classList.add(stop.side === "above" ? "is-above" : "is-below");
         entry.classList.toggle("is-far", !!stop.far);
-        entry.classList.toggle("is-start", stop.at > 0.92);
+        entry.classList.toggle("is-end", stop.flush === "end");
+        entry.classList.toggle("is-start", stop.flush ? stop.flush === "start" : stop.at > 0.92);
         // Past where the line ends: it stands at the end, as an arrow.
         entry.classList.toggle("is-past", !!stop.past);
         entry.title = [entry.querySelector(".speed-what").textContent, shared, stop.past && "It is past the end of this line.", stop.from].filter(Boolean).join(" ");
@@ -2030,7 +2085,8 @@
         entry.style.setProperty("--at", span.at);
         entry.classList.add(span.side === "above" ? "is-above" : "is-below");
         entry.classList.toggle("is-far", !!span.far);
-        entry.classList.toggle("is-start", span.at > 0.92);
+        entry.classList.toggle("is-end", span.flush === "end");
+        entry.classList.toggle("is-start", span.flush ? span.flush === "start" : span.at > 0.92);
         entry.title = [entry.querySelector(".speed-what").textContent, span.from].filter(Boolean).join(" ");
       }
       // The line in rows, top to bottom, all on the one scale (operator
@@ -2071,17 +2127,29 @@
         }
         track.append(grid);
         for (const lane of lanes) {
-          const box = el("div", "speed-lane");
+          const box = el("div", "speed-lane" + (lane.sub ? " is-sub" : ""));
           box.dataset.lane = lane.key;
           const run = el("div", "speed-run");
           if (Number.isFinite(lane.start) && Number.isFinite(lane.from) && lane.start < lane.from) run.append(placed(el("span", "speed-handoff"), lane.start, lane.from));
-          if (Number.isFinite(lane.from) && Number.isFinite(lane.to)) run.append(placed(el("span", "speed-rail" + (lane.measured ? "" : " is-guess")), lane.from, lane.to));
+          // The row's line in pieces from one entry to the next, solid
+          // between two that were played and broken where either is a
+          // guess; a piece an arrow joins is the arrow's.
+          for (const rail of Array.isArray(lane.rails) ? lane.rails : []) {
+            if (Number.isFinite(rail.from) && Number.isFinite(rail.to)) run.append(placed(el("span", "speed-rail" + (rail.measured ? "" : " is-guess")), rail.from, rail.to));
+          }
           for (const span of spanned.values()) {
             if (span.lane === lane.key) run.append(placed(el("span", "speed-span-bar is-" + (span.open ? "open" : span.by ? "guess" : "range")), span.start, span.end));
           }
           const own = el("ol", "speed-line");
           run.append(own);
-          box.append(el("p", "speed-lane-name", text(lane.name)), run);
+          // A row in parts (operator 2026-12-10: "subrows of today on top
+          // and theoretical on bottom") has its name once, over its first
+          // part, and each part's name in small under it; the narrow
+          // layout, a heading over each part's list, names both.
+          const name = el("p", "speed-lane-name");
+          name.append(el("span", "speed-lane-row", text(lane.name)));
+          if (lane.part) name.append(el("small", "speed-lane-part", text(lane.part)));
+          box.append(name, run);
           track.append(box);
           runs.set(lane.key, { box, run, list: own });
         }
@@ -2187,10 +2255,65 @@
         counted.textContent = text(between.counted);
         counted.parentElement.hidden = !between.counted;
         document.getElementById("speed-gap").hidden = false;
-        // In rows, the stretch is drawn on the row of the faster stop, which
-        // carries on from the slower one's.
+        // In rows, the stretch is drawn on the row of the faster stop, and
+        // where an arrow joins the two it is that arrow (below).
         const lane = runs.get((named.get(between.fast) || {}).lane);
         if (lane) lane.run.insertBefore(mark, lane.list);
+      }
+      // The arrows between entries of the rows (operator 2026-12-10: "we
+      // should have an arrow from firaxis self play to civvis self play
+      // labeled with the speedup"), each with how many times faster its
+      // second entry is than its first: in the row of the second, and where
+      // the first stands in another row, down from it through the rows
+      // between. The one that joins the two stops of the gap is the gap's
+      // mark, which links to the part under the line. A guess is broken and
+      // has its figure in its stop's words.
+      const called = (key) => {
+        const entry = section.querySelector('[data-stop="' + key + '"] .speed-name, [data-ahead="' + key + '"] .speed-name');
+        return entry ? entry.textContent.replace(/\s+/g, " ").trim() : way(key);
+      };
+      const order = [...runs.keys()];
+      const slants = [];
+      for (const arrow of runs.size && Array.isArray(line.arrows) ? line.arrows : []) {
+        const lane = arrow && runs.get(arrow.lane);
+        const from = arrow && arrow.out_of ? runs.get(arrow.out_of) : null;
+        if (!lane || (arrow.out_of && !from) || !Number.isFinite(arrow.start) || !Number.isFinite(arrow.end)) continue;
+        // A guess between rows is one straight broken line from point to
+        // point (operator 2026-12-10: "the dashed lines should cross from
+        // top row left to bottom row"), over the rows: where its points
+        // stand is known once the rows are laid out (`aim`).
+        if (arrow.slant) {
+          const ends = [arrow.from, arrow.to].map((key) => section.querySelector('[data-stop="' + key + '"] .speed-dot, [data-ahead="' + key + '"] .speed-dot'));
+          if (ends.every(Boolean)) {
+            const piece = el("span", "speed-slant");
+            piece.setAttribute("aria-hidden", "true");
+            track.append(piece);
+            slants.push({ piece, ends });
+          }
+          continue;
+        }
+        const gapped = arrow.gap && between ? document.getElementById("speed-between") : null;
+        const piece = gapped || el("span", "");
+        piece.classList.add("speed-arrow");
+        piece.classList.toggle("is-guess", !!arrow.guess);
+        piece.classList.toggle("is-turned", !!from);
+        placed(piece, arrow.start, arrow.end);
+        if (!gapped) {
+          if (!arrow.guess) piece.append(el("b", "", text(arrow.times)));
+          piece.title = called(arrow.to) + " is " + text(arrow.times) + " " + called(arrow.from) + (arrow.guess ? ": a guess." : ".");
+        }
+        lane.run.insertBefore(piece, lane.list);
+        if (!from) continue;
+        const up = order.indexOf(arrow.out_of) > order.indexOf(arrow.lane);
+        const drop = (row, kind) => {
+          const stub = el("span", "speed-drop is-" + kind + (up ? " is-up" : "") + (arrow.guess ? " is-guess" : ""));
+          stub.setAttribute("aria-hidden", "true");
+          stub.style.setProperty("--at", arrow.start);
+          row.run.insertBefore(stub, row.list);
+        };
+        drop(from, "out");
+        for (const key of Array.isArray(arrow.through) ? arrow.through : []) if (runs.get(key)) drop(runs.get(key), "through");
+        drop(lane, "in");
       }
       // A part's time is written on it where the part is wide enough to
       // hold it, at whatever width the page is; a narrower part has it in
@@ -2273,6 +2396,25 @@
         fitGap();
         if (!wide.matches) return;
         for (const box of laned ? [...runs.values()].map((lane) => lane.box) : [track]) fitIn(box);
+        aim();
+      };
+      // A slanted arrow runs from just past its first point's dot to its
+      // head just short of the second's, measured on the laid-out track.
+      const aim = () => {
+        const frame = track.getBoundingClientRect();
+        for (const { piece, ends } of slants) {
+          const [from, to] = ends.map((dot) => {
+            const box = dot.getBoundingClientRect();
+            return { x: box.left + box.width / 2 - frame.left, y: box.top + box.height / 2 - frame.top, r: box.width / 2 + 2 };
+          });
+          const dx = to.x - from.x, dy = to.y - from.y, long = Math.hypot(dx, dy);
+          if (!long) continue;
+          const ux = dx / long, uy = dy / long;
+          piece.style.left = from.x + ux * from.r + "px";
+          piece.style.top = from.y + uy * from.r + "px";
+          piece.style.width = Math.max(0, long - from.r - to.r - 9) + "px";
+          piece.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
+        }
       };
       const fitIn = (track) => {
         for (const [side, near, least, floor] of [["above", 11, 69, 16], laned ? ["below", 13, 71, 14] : ["below", 29, 87, 30]]) {
