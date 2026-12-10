@@ -3206,13 +3206,14 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         stall = {"kind": "ai_phase_stall", "active_players": [5], "turn": 149}
         self.assertEqual(climb.hung_rival_quarantine(events([session, stall])),
                          (5, 149 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
-        self.assertEqual(climb.HUNG_RIVAL_QUARANTINE_TURNS, 15)
+        # The hold lasts the game: a rival that hung once hangs on the next ask.
+        self.assertGreaterEqual(149 + climb.HUNG_RIVAL_QUARANTINE_TURNS, 1000)
         # The last stall record is the one that froze the run.
         earlier = {"kind": "ai_phase_stall", "active_players": [1], "turn": 120}
         self.assertEqual(
             climb.hung_rival_quarantine(events(
                 [{**session, "target": 1, "turn": 120}, earlier, session, stall])),
-            (5, 164))
+            (5, 149 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
         # No session with that rival on that turn: not this cause, no hold.
         self.assertIsNone(climb.hung_rival_quarantine(events([stall])))
         self.assertIsNone(climb.hung_rival_quarantine(
@@ -3254,7 +3255,7 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         self.assertEqual(
             climb.hung_rival_quarantine(events(
                 [{**offer, "target": 1}, offer, {**offer, "target": 3}, stall])),
-            (2, 212))
+            (2, 197 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
         # An offer never submitted went to nobody; another rival or turn is
         # not this hang.
         self.assertIsNone(climb.hung_rival_quarantine(
