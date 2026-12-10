@@ -534,7 +534,7 @@
   .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
   .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #e5534b 15%, transparent); }
   .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 15%, transparent); }
-  .fair-elo-table tr.is-person, .fair-elo-table tr.is-pair { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
   .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: right; }
   .fair-elo-table .is-ident { position: sticky; left: 0; z-index: 1; min-width: 150px; color: var(--text); font-weight: 600; text-align: left; }
   .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
@@ -860,19 +860,26 @@
            diplo (often religion), no diplo or religion (often science or
            culture)), and 2P domination or score only"). A row a player:
            every CIVVIS AI strategy, the Firaxis AI at each level, the AI
-           mods at each level, Dev, and Dev with a strategy closing the
-           game out; a column each kind of game. The two checks say which
-           rows are listed, by the Scale of Cheating: the players at 0
-           ("Non-cheating", checked when the page opens) and those above it
-           ("Cheating"). The script after the one table's draws it from the
-           same `elo-data` record (`scoreboard`); until it does it stays
-           hidden. -->
+           mods at each level, Dev, and the centaurs, Dev with a strategy
+           closing the game out; a column each kind of game. The first two
+           checks say which rows are listed by the Scale of Cheating: the
+           players at 0 ("Non-cheating", checked when the page opens) and
+           those above it ("Cheating"). The third, "Include centaur games"
+           (operator, 2026-12-09: "on our home/ elo chart, we should have an
+           option to check "include centaur games" and add the centaur games
+           into the elo table"), off when the page opens, lists the
+           centaurs: a game a person began and a strategy finished, named
+           for the person, the turn they handed over at counted at Online
+           speed, and the strategy, dev-54-holyroller. The script after the
+           one table's draws it from the same `elo-data` record
+           (`scoreboard`); until it does it stays hidden. -->
       <div class="fair-elo" hidden>
         <div class="fair-elo-bar">
           <h3 class="fair-elo-title" id="fair-elo-title"><span data-fair-title>Non-cheating scoreboard</span> <small data-fair-scale>Scale of Cheating 0</small></h3>
           <fieldset class="fair-elo-checks">
             <label><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
             <label><input type="checkbox" data-fair-check="cheat"> Cheating</label>
+            <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-holyroller is dev&#8217;s game to turn 54, counted at Online speed, played out from there by HolyRoller"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
           </fieldset>
         </div>
         <p class="fair-elo-sub" data-fair-sub>Official games in Civilization VI against the Firaxis AI. Lv 4 Prince is 1000 on every scale.</p>
@@ -893,7 +900,7 @@
               <tbody></tbody>
             </table>
           </div>
-          <p class="fair-elo-empty" data-fair-empty hidden>Check Non-cheating or Cheating to list players.</p>
+          <p class="fair-elo-empty" data-fair-empty hidden>Check Non-cheating, Cheating or Include centaur games to list players.</p>
         </div>
       </div>
       <div class="res-section" data-elo-verified>
@@ -1605,7 +1612,14 @@
   // scales"). The two checks say which rows are listed: the players given
   // no AI bonus (Non-cheating, the one checked when the page opens) and the
   // players given some (Cheating), so with both checked every player is
-  // ranked together, and with neither none is. A column's name ranks the
+  // ranked together, and with neither none is. The third check lists the
+  // centaurs (operator 2026-12-09: "on our home/ elo chart, we should have
+  // an option to check "include centaur games" and add the centaur games
+  // into the elo table"), off when the page opens: a game a person began
+  // and a strategy closed out, played by a player of its own named for the
+  // person, the Online turn they handed over at and the strategy
+  // (`dev-54-holyroller`). They were placed as a person is, so listing
+  // them moves no other figure. A column's name ranks the
   // table by it; a player with no figure in that column follows those with
   // one, by its best figure elsewhere. A player not rated yet keeps its row
   // ("we want all civvis ai strategies, eventually all tested 0-4 cheat
@@ -1628,13 +1642,19 @@
       continents6_no_diplo_religion: "6P Continents, Diplomatic and Religious victories off",
       pangaea2_domination: "2P Pangaea duel, Domination or Score only" };
     const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
-      pair: "Person opens, CIVVIS AI strategy closes the game out" };
-    const ORDER = ["agent", "pair", "person", "mod", "level"];
+      centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
+    const ORDER = ["agent", "centaur", "person", "mod", "level"];
     const columns = board.columns.map((c) => c.key);
     const days = board.days || 30;
     const rated = (r, key) => (r.elo && r.elo[key]) || null;
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
-    const state = { fair: true, cheat: false, sort: columns.find((key) => board.rows.some((r) => rated(r, key))) || columns[0] };
+    const state = { fair: true, cheat: false, centaur: false, sort: columns.find((key) => board.rows.some((r) => rated(r, key))) || columns[0] };
+    // Whether a row is listed: a centaur by its own check, every other
+    // player by its place on the Scale of Cheating.
+    const listing = (r) => (r.kind === "centaur" ? state.centaur : r.cheat > 0 ? state.cheat : state.fair);
+    // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then HolyRoller".
+    const handed = (r) => r.kind === "centaur"
+      ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const said = (r, key) => {
       const x = rated(r, key);
       const where = SAYS[key] || key;
@@ -1651,7 +1671,7 @@
     };
     const body = block.querySelector("tbody");
     const draw = () => {
-      const listed = board.rows.filter((r) => (r.cheat > 0 ? state.cheat : state.fair));
+      const listed = board.rows.filter(listing);
       listed.sort((a, b) => {
         const x = rated(a, state.sort), y = rated(b, state.sort);
         if (!x !== !y) return x ? -1 : 1;
@@ -1670,7 +1690,7 @@
         if (r.note) name.append(make("small", "", r.note));
         name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
           + (r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
-            : ": plays with no bonus");
+            : ": plays with no bonus") + handed(r);
         row.append(name);
         const cheat = make("td", "is-cheat" + (r.cheat > 0 ? " is-on" : ""), String(r.cheat));
         cheat.hidden = !state.cheat;
@@ -1694,8 +1714,9 @@
       block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
       block.querySelector("[data-fair-title]").textContent = state.fair && !state.cheat ? "Non-cheating scoreboard"
         : state.cheat && !state.fair ? "Cheating scoreboard" : "Scoreboard";
-      block.querySelector("[data-fair-scale]").textContent = state.fair && !state.cheat ? "Scale of Cheating 0"
-        : state.cheat && !state.fair ? "Scale of Cheating 1 and up" : state.cheat ? "non-cheating and cheating" : "";
+      block.querySelector("[data-fair-scale]").textContent = [state.fair && !state.cheat ? "Scale of Cheating 0"
+        : state.cheat && !state.fair ? "Scale of Cheating 1 and up" : state.cheat ? "non-cheating and cheating" : "",
+      state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
     };
     for (const head of block.querySelectorAll("[data-fair-col]")) {
       const column = board.columns.find((c) => c.key === head.dataset.fairCol);
