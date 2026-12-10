@@ -569,8 +569,8 @@
   .fair-elo-empty[hidden] { display: none; }
 
   /* Under it the page is six videos, two by two by two (operator,
-     2026-11-22, four of them; 2026-11-24, six): the fastest game upper
-     left, a single player's view of a game upper right, two Lv 8 victories
+     2026-11-22, four of them; 2026-11-24, six): a single player's view of a game upper
+     left, the fastest game upper right (they changed places 2026-12-10), two Lv 8 victories
      under them, science at the left and culture at the right, and under
      those the AI Debugger and Doctor Strange's Civ 6. They are
      YouTube's and stay there: a tile is the video's picture until the tile
@@ -971,19 +971,22 @@
          under YouTube. The two rankings that stood here are on Charts
          now, under Win Analytics (operator: "move 2 charts on home/ to
          charts/"). -->
+    <!-- Since 2026-12-10 the single player POV is upper left and the
+         fastest game upper right (operator: "swap single player pov video to
+         the left and fastest game to the right"). -->
     <section class="watch" id="watch" aria-label="Videos">
       <div class="watch-grid">
-        <figure class="watch-tile" id="watch-fastest" data-video="iHlUWPIqr5g">
-          <figcaption><b>Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span></b> <span data-watch-title>4P Tennis Ball, Online</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=iHlUWPIqr5g" target="_blank" rel="noreferrer">
-            <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/iHlUWPIqr5g/hq720.webp" loading="lazy">
-            <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
-          </a>
-        </figure>
         <figure class="watch-tile" id="watch-pov" data-video="9c8m87e3rCg" data-start="6">
           <figcaption><b>Single player POV</b> <span data-watch-title>A full Civ 6 match in 14 seconds</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
           <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/9c8m87e3rCg/hq720.webp" loading="lazy">
+            <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+          </a>
+        </figure>
+        <figure class="watch-tile" id="watch-fastest" data-video="iHlUWPIqr5g">
+          <figcaption><b>Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span></b> <span data-watch-title>4P Tennis Ball, Online</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=iHlUWPIqr5g" target="_blank" rel="noreferrer">
+            <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/iHlUWPIqr5g/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
@@ -1083,7 +1086,7 @@
         body.replaceChildren();
         for (const row of Array.isArray(table.levels) ? table.levels : []) {
           const tr = el("tr");
-          const level = el("td", "", "Lv " + row.level);
+          const level = el("td", "", String(row.level));
           if (RUNGS[row.level]) level.append(el("span", "res-wide", " " + RUNGS[row.level]));
           tr.append(level);
           for (const w of Array.isArray(row.windows) ? row.windows : []) {
