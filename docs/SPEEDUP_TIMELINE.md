@@ -135,9 +135,9 @@ it ends in (`lane`) and how many times faster the second is (`times`):
 
 | From | To | Drawn |
 | --- | --- | --- |
-| Firaxis self-play | CIVVIS self-play | Solid gold, down from Firaxis self-play into the CIVVIS row and along it, with its figure (9.6x). It is the gap explained under the line, and its figure is a link there. |
+| Firaxis self-play | CIVVIS self-play | Solid gold, down from Firaxis self-play into the CIVVIS row and along it, with its figure. It is the gap explained under the line, and its figure is a link there. |
 | CIVVIS self-play | Civ 6 Computational Irreducibility | Broken gold, slanting from today down to theoretical. A guess: its figure, 3x, is in the irreducible game's words. |
-| CIVVIS self-play | Parallel games, M5 Max, all 18 cores | Solid gold, down through CIVVIS's theoretical part into the hardware row and along it, with its figure (14x). |
+| CIVVIS self-play | Parallel games, M5 Max, all 18 cores | Solid gold, down through CIVVIS's theoretical part into the hardware row and along it, with its figure. |
 | Parallel games | M5 Max, Theoretical Max Civ 6 Throughput | Broken gold, slanting from today down to theoretical. |
 | M5 Max, Theoretical Max Civ 6 Throughput | Reasonable Local Hardware Scale-up Theoretical | Broken gold along the theoretical part. |
 
