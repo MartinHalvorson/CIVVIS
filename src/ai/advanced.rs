@@ -9496,6 +9496,11 @@ pub struct AdvancedAi {
     /// sheltering in a city or waiting afloat included. See
     /// `advanced/settler_walk_deadline.rs`. Off by default.
     overdue_clock_counts_the_held_turns: bool,
+    /// `one-capped-city-calls-engineering`: the capped-Engineering research
+    /// rule admits one capped city with a legal Aqueduct site, and counts a
+    /// capped city whose Granary is still to build, on a short path. See
+    /// `advanced/engineering_for_capped_fresh_water.rs`. Off by default.
+    one_capped_city_calls_engineering: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See

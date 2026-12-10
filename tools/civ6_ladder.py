@@ -1627,6 +1627,148 @@ def reach_marks(events_path: Path) -> dict | None:
     }
 
 
+#: `raid_marks`: our military as a multiple of a neighbour's at which a turn
+#: at peace with it counts as an edge left unused, and how near a neighbour
+#: is: the tiles between a city of ours and a city of its that we have seen.
+RAID_EDGE = 1.5
+RAID_NEIGHBOUR_TILES = 12
+
+#: `raid_marks`: how near one of our soldiers an unescorted Settler or Builder
+#: stands to count as in reach, and the last turn they are counted on.
+RAID_REACH_TILES = 2
+RAID_SOFT_LAST_TURN = 100
+RAID_CIVILIANS = frozenset({"UNIT_SETTLER", "UNIT_BUILDER"})
+
+#: The host's diplomatic states under which it lets us declare no war.
+RAID_FRIEND_STATES = frozenset({"DIPLO_STATE_DECLARED_FRIEND", "DIPLO_STATE_ALLIED"})
+
+
+def _tiles_apart(a: dict, b: dict) -> int | None:
+    """The tiles between two things a board places by `x` and `y` (the host's
+    offset grid, odd rows shifted right), or None when either has no place."""
+    try:
+        ax, ay, bx, by = int(a["x"]), int(a["y"]), int(b["x"]), int(b["y"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    aq, bq = ax - (ay - (ay & 1)) // 2, bx - (by - (by & 1)) // 2
+    dq, dr = aq - bq, ay - by
+    return max(abs(dq), abs(dr), abs(dq + dr))
+
+
+def _soldier(unit) -> bool:
+    """Whether a board's unit fights: it has a melee or a ranged strength."""
+    return isinstance(unit, dict) and (
+        (_readable_metric(unit.get("combat")) or 0) > 0
+        or (_readable_metric(unit.get("ranged")) or 0) > 0)
+
+
+def _nearest(thing: dict, others: list) -> int | None:
+    """The tiles from `thing` to the nearest of `others` with a place."""
+    apart = [_tiles_apart(thing, other) for other in others if isinstance(other, dict)]
+    return min((tiles for tiles in apart if tiles is not None), default=None)
+
+
+def raid_reading(events) -> dict | None:
+    """What the seat did to its neighbours over one run's `events`, and what
+    it left alone (see `raid_marks`). `None` when no board carried `rivals`."""
+    first = last = None
+    seen_turn = None
+    declared = pillages = war_turns = edge_turns = 0
+    first_declared = None
+    soft: set = set()
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        if event.get("kind") == "order_verified":
+            verb = event.get("verb")
+            if event.get("order_kind") == "war" and isinstance(verb, str) and verb.startswith("DECLARE"):
+                declared += 1
+                if first_declared is None and isinstance(event.get("turn"), int):
+                    first_declared = event["turn"]
+            elif event.get("order_kind") == "unit" and verb == "PILLAGE":
+                pillages += 1
+            continue
+        if (event.get("kind") != "state" or "rivals" not in event
+                or not isinstance(event.get("turn"), int)):
+            continue
+        turn = event["turn"]
+        first = turn if first is None else first
+        last = turn
+        if turn == seen_turn:
+            continue  # the turn's opening board is the reading
+        seen_turn = turn
+        rivals = [rival for rival in event.get("rivals") or [] if isinstance(rival, dict)]
+        if any(rival.get("at_war") is True for rival in rivals):
+            war_turns += 1
+            continue
+        ours = _readable_metric(event.get("military")) or 0
+        cities = [city for city in event.get("cities") or [] if isinstance(city, dict)]
+        soldiers = [unit for unit in event.get("units") or []
+                    if _soldier(unit) and unit.get("embarked") is not True]
+        edge = False
+        for rival in rivals:
+            theirs = _readable_metric(rival.get("military")) or 0
+            known = [city for city in rival.get("cities") or [] if isinstance(city, dict)]
+            near = min((tiles for tiles in (_nearest(city, known) for city in cities)
+                        if tiles is not None), default=None)
+            if (theirs > 0 and ours >= RAID_EDGE * theirs
+                    and rival.get("diplomatic_state") not in RAID_FRIEND_STATES
+                    and near is not None and near <= RAID_NEIGHBOUR_TILES):
+                edge = True
+            if turn > RAID_SOFT_LAST_TURN or not soldiers:
+                continue
+            units = [unit for unit in rival.get("units") or [] if isinstance(unit, dict)]
+            guards = [unit for unit in units if _soldier(unit)]
+            for unit in units:
+                if unit.get("kind") not in RAID_CIVILIANS:
+                    continue
+                reach, guard, city = _nearest(unit, soldiers), _nearest(unit, guards), _nearest(unit, known)
+                if (reach is not None and reach <= RAID_REACH_TILES
+                        and (guard is None or guard > 1) and city != 0):
+                    soft.add((rival.get("player"), unit.get("id")))
+        edge_turns += edge
+    if first is None:
+        return None
+    return {"first": first, "last": last, "declared": declared,
+            "first_declared": first_declared, "pillages": pillages,
+            "war_turns": war_turns, "edge_turns": edge_turns, "soft": len(soft)}
+
+
+def raid_marks(events_path: Path) -> dict | None:
+    """How aggressive the seat was toward the majors it had met, over one run.
+
+    - `declared` and `first_declared`: the wars the seat itself opened (its
+      verified `war` orders), and the turn of the first.
+    - `pillages`: its verified Pillage orders.
+    - `war_turns`: turns that opened at war with a met major.
+    - `edge_turns`: turns that opened at peace with every major while a met
+      major that was neither a declared friend nor an ally, with a city we
+      had seen within `RAID_NEIGHBOUR_TILES` of one of ours, fielded no more
+      than our military over `RAID_EDGE`.
+    - `soft`: the unescorted Settlers and Builders of a major, outside its
+      cities and with no soldier of its beside them, that stood within
+      `RAID_REACH_TILES` of one of our soldiers on a turn that opened at
+      peace, through turn `RAID_SOFT_LAST_TURN`. Each unit is counted once.
+    - `first` and `last`: the turns the run's boards cover.
+
+    ★ THE SEAT HOLDS AN ARMY EDGE AND DOES NOT SPEND IT (operator,
+    2026-12-08: "our civvis strategies should be more aggressive. we should
+    work to actively scout out and disrupt our neighbors to slow their
+    progress"). Over the 90 six-player T11/T12 games of 2026-12-05..09 read
+    board by board: on 5,440 rival-turns, in 78 of the games, we were at
+    peace with a met major within twelve tiles at 1.5 times its military or
+    more; the seat sent 10 declarations in 8 games and 0.5 pillages a game;
+    204 unescorted Settlers and Builders of a major at peace with us stood
+    within two tiles of one of our soldiers before turn 100, in 70 games.
+    The 78 wars with a major began at a median 0.5 times its military, and
+    of the 15 that began at its military or more, 2 lost a city of ours
+    within 30 turns, against 39 of the 63 that began under it.
+
+    `None` when no frame carried `rivals`.
+    """
+    return raid_reading(events_of(events_path))
+
+
 #: The wonders that pay Diplomatic Victory points (Statue of Liberty 4,
 #: Mahabodhi Temple 2, Potala Palace 1), by the live game's name for each and
 #: the name `diplo_wonder_marks` files it under.
@@ -2333,6 +2475,10 @@ SUMMARY_MARKS = (
     # What the seat had found of its rivals, and whether its own cities still
     # held its religion: the two readings a stalled religious lane turns on.
     ("reach_marks", reach_marks),
+    # How aggressive the seat was: the wars it opened, its pillages, the
+    # turns it held an army edge at peace and the unescorted civilians it
+    # let pass (`beta/civs_page.py`'s chart of scouting and raids).
+    ("raid_marks", raid_marks),
     # The wonders that pay Diplomatic Victory points: offered, started, built
     # (`beta/civs_page.py`'s chart of the Statue of Liberty).
     ("diplo_wonder_marks", diplo_wonder_marks),
