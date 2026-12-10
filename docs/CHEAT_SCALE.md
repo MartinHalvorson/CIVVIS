@@ -102,6 +102,7 @@ preview before relying on a Lv 9 or Lv 10 table.
 
 ## On the site
 
-The Elo table's Scale of Cheating column shows a row's level. Lv 9 (5) and
-Lv 10 (6) each keep a row above Mods. Neither is rated yet: no game has been
-played against them.
+The Elo table's Scale of Cheating column shows a row's level in stars, a
+star a step (operator 2026-12-10: "lets use stars to denote cheat level"):
+none at Prince, ★★★★ at Deity. Lv 9 (★★★★★) and Lv 10 (★★★★★★) each keep a
+row above Mods. Neither is rated yet: no game has been played against them.

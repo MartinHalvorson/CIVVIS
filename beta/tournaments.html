@@ -514,7 +514,7 @@
   }
   .elo-table thead th.is-group { color: var(--text); text-align: center; border-bottom: 1px solid var(--border); }
   .elo-table thead th.is-cheat, .elo-table thead th.is-ident { vertical-align: bottom; padding-bottom: 4px; line-height: 1.15; }
-  .elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
+  .elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; text-align: left; }
   /* The player's name stays where it is while the columns pass under it:
      the cell is the card's own colour with its row's ink over that, as the
      row is, and a line marks its edge once anything is under it. */
@@ -534,7 +534,7 @@
   .elo-table td.is-n { width: 1%; color: var(--faint); font-size: 11.5px; }
   .elo-table td.is-ident { max-width: 18em; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
   .elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
-  .elo-table td.is-cheat { color: var(--text); }
+  .elo-table td.is-cheat { color: var(--text); text-align: left; letter-spacing: 0.5px; }
   /* Each figure in a box of its own, as the benchmark's win rates are
      (operator 2026-11-29: "box in the number. like the other boxes, more
      readable"): a tile a figure, a little apart from its neighbours, its
@@ -819,7 +819,7 @@
              two copies to one another. Its script draws the one
              table from the slot; until the slot is filled it stays hidden. -->
         <div class="elo-table" hidden>
-          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale, in Civilization VI under computer control and in CIVVIS self-play. Any column sorts. Scale of Cheating: the bonuses Civilization VI hands its own AI, 0 at Prince to 4 at Deity.</p>
+          <p class="elo-sub">CIVVIS AI strategies, the classic Firaxis AI and people on one Elo scale, in Civilization VI under computer control and in CIVVIS self-play. Any column sorts. Scale of Cheating: a star for each step of AI bonuses, none at Prince to &#9733;&#9733;&#9733;&#9733; at Deity.</p>
           <p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span><span class="elo-kind is-level">Classic Firaxis AI</span><span class="elo-kind is-person">Dev</span></p>
           <div class="elo-scroll">
             <table aria-label="ELO of every player, in Civilization VI under computer control and in CIVVIS self-play"><thead></thead><tbody></tbody></table>
@@ -1364,6 +1364,9 @@
     // are handed nothing, and stand at 0.
     const LEVELS = [[8, "Deity"], [7, "Immortal"], [6, "Emperor"], [5, "King"], [4, "Prince"]];
     const FAIR = 4;
+    // A place on the scale in stars, a star a step (operator 2026-12-10:
+    // "lets use stars to denote cheat level"). None is no star.
+    const stars = (n) => "★".repeat(Math.max(0, Number(n) || 0));
     // The scale past Deity (operator 2026-12-08: "add a lv 5 and lv 6 on the
     // cheat scale (so what a lv 9 ai and a lv 10 ai would cheat at)").
     // Civilization VI has no level over Lv 8, so Lv 9 and Lv 10 are its Deity
@@ -1475,7 +1478,7 @@
       + ". Sort the table by this column";
     const top = el("tr"), groups = el("tr"), names = el("tr");
     for (const [cls, text, title] of [["is-n", "", ""], ["is-ident", "Player", ""],
-      ["is-cheat", "Scale of Cheating", "The bonuses Civilization VI hands its own AI, in its steps over Prince: 0 at Prince, 4 at Deity. 5 and 6 are Lv 9 and Lv 10, one and two steps past Deity. The CIVVIS AI and people play with none."]]) {
+      ["is-cheat", "Scale of Cheating", "A star for each step of the bonuses Civilization VI hands its own AI over Prince: none at Prince, " + stars(4) + " at Deity. " + stars(5) + " and " + stars(6) + " are Lv 9 and Lv 10, one and two steps past Deity. The CIVVIS AI and people play with none."]]) {
       const cell = el("th", cls, text);
       cell.scope = "col";
       cell.rowSpan = 3;
@@ -1533,7 +1536,13 @@
         row.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));
         const name = el("td", "is-ident", r.name);
         if (r.tilt) name.append(el("small", "", r.tilt));
-        row.append(name, el("td", "is-cheat" + (r.cheating == null ? " is-none" : ""), r.cheating == null ? "–" : String(r.cheating)));
+        // Its place on the scale in stars, a star a step (operator
+        // 2026-12-10: "lets use stars to denote cheat level"): none is no
+        // star, and a dash is a player whose place is not known. The cell
+        // says the number to a reader who is read the page.
+        const cheat = el("td", "is-cheat" + (r.cheating == null ? " is-none" : ""), r.cheating == null ? "–" : stars(r.cheating));
+        if (r.cheating != null) cheat.setAttribute("aria-label", String(r.cheating));
+        row.append(name, cheat);
         for (const side of SIDES) cells(row, r, side, sort);
         body.append(row);
       }
@@ -1581,7 +1590,7 @@
         + " The levels were placed by reading each lane at its self-play figure, so what these measure is how the strategies stand to one another in Civilization VI." : "")
       + (standing.length ? " " + standing.join(" and ") + " in Civilization VI " + (standing.length === 1 ? "is" : "are") + " read against the four-player fit until the six-player one is published." : "")
       + (met ? " People: " + count(met) + (met === 1 ? " hot seat game" : " hot seat games") + " against the agents in Civilization VI itself, each agent at its Elo when the game began." : "")
-      + " The Scale of Cheating counts the steps of the bonuses Civilization VI hands its own AI over Prince; the CIVVIS AI and people play with none."
+      + " A star on the Scale of Cheating is a step of the bonuses Civilization VI hands its own AI over Prince; the CIVVIS AI and people play with none."
       + " ± is the 95% margin of error, white where it rests on more than " + FIRM + " games.";
     table.hidden = false;
     const card = table.closest("section");
