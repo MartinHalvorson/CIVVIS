@@ -310,3 +310,24 @@ function drawFlatLaserStations(crew, shown, pixel, lift, halfW, halfH, now) {
     }
   }
 }
+
+// ------------------------------------------------------------- a world alone
+//
+// A rolled world has no Moon, no Mars and no other star's planet to be flown to
+// (`skyHasSolarSystem`, in app_palette.js), so its whole sky is two things: the
+// craft its civilizations keep in orbit about it, and whatever is leaving it
+// now. `drawPlanetSky` hands such a world to this painter and returns, and what
+// it returns past is the neighbourhood, the orbits, the belt, some eighty
+// bodies and their names, none of which is then placed.
+function drawAloneSky(camera, radius, centerX, centerY) {
+  const crews = skyCrews(), now = performance.now();
+  drawSkySatellites(crews.satellite, camera, radius, centerX, centerY, 1, now);
+  drawSkyLaunches(crews, null, camera, radius, centerX, centerY, now);
+}
+// Where a Moon, Mars or exoplanet rocket is bound when the world it leaves
+// stands alone: nowhere on any stage. The project is still built and its rocket
+// still goes, so the mission planner is handed this for a destination and plans
+// what it plans whenever a destination is out of the picture: the climb off the
+// Spaceport and out of the frame or, from a world too small to show its cities,
+// a departure on this bearing, up and to the right.
+const SKY_AWAY = {away:true, x:1e7, y:-1e7, r:1};

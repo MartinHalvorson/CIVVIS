@@ -1,9 +1,13 @@
 # The sky beyond
 
-A Planet world hangs in a solar system, in a neighbourhood of stars. Pulling the
+The real Earth hangs in a solar system, in a neighbourhood of stars. Pulling the
 camera back past the surface leaves the Earth behind and keeps going, and the
 space race — the one victory whose progress happens entirely off the map —
 happens out there in front of you.
+
+**Only the real Earth.** Everything below is the sky of the two maps that are
+the Earth (`earth` and `true_start_earth`). Every other globe is
+[a world alone](#only-under-the-real-earth).
 
 **It stops at twenty light-years.** The sky used to carry on out to the whole
 Milky Way, and that was true and it was not a place: nothing anybody does in
@@ -42,6 +46,49 @@ implementation:
 - **A body's drawn size needs a floor** (`floor` in the tables). At true scale a
   planet is a fraction of a pixel across the moment its own orbit fits on the
   stage, and a solar system of nothing is not a picture of a solar system.
+
+## Only under the real Earth
+
+The catalogue out here is the real Sun's system and the real stars around it,
+at their real distances. It used to stand over every Planet map, so a rolled
+Continents world was called Earth, had the Moon sixty of its radii away and Mars
+beyond it, and zoomed out to twenty light-years of somebody else's sky. That is
+true of one planet, and the maps that are that planet are the only ones that
+get it: the scripts `MapScript::is_fixed_geography` names in `src/setup.rs`,
+which the client lists as `SKY_SOLAR_SYSTEM_SCRIPTS` in
+`web/assets/app_palette.js`. A test holds the two lists to each other.
+
+Every other globe — Continents, Pangaea, the mirror planets, the tetrahedron,
+all of them — is **a world alone**. In the code that is a rung of its own,
+`alone`, which stands between `chart` and `eye`: such a world is a chart until
+somebody proves it round, exactly as the Earth is, and from then on it is on
+this rung for good. The four rungs below are the real Earth's.
+
+- **Nothing else is out there.** No body is listed, placed, tiled or drawn:
+  `visibleSkyBodies()` is empty, `skyKnownWorlds()` is the world itself, and the
+  painter is `drawAloneSky`, which draws what this world's civilizations put
+  above it and returns. Whatever a civilization discovers or launches, a rolled
+  world does not acquire a solar system.
+- **The zoom stops at the world.** The far stop is the world drawn 64 px in
+  radius (`SKY_ALONE_STOP`): a coin on the stage that still has its cities
+  marked on it, with the starfield fully open behind it. It is a size on the
+  screen and not a scale, so a Duel world and a Huge one stop at the same coin.
+- **The way about is not offered.** There is nowhere to go, so the bar of
+  destinations stays down, and so do the Solar System and Voyage shots.
+- **A drag always turns the world, and a zoom never travels.** Under the real
+  sky a coin-sized Earth is a marble the camera flies past; alone, the world is
+  the only subject there is at every zoom, so the pointer on it always means
+  that spot on it.
+- **Its satellites still orbit it, and its rockets still leave it.** A satellite
+  goes up to its civilization's orbit as before. A rocket for the Moon, Mars or
+  the exoplanet lifts off its own Spaceport and climbs out of the frame — the
+  same ascent it flies under the real sky when its destination is off the
+  stage — because the space race is a rule of the game on every map and only the
+  picture of where it goes belongs to the Earth. An expedition in flight is not
+  drawn: it is crossing a gap this sky does not have.
+
+Nothing in the engine changed. The server already reports the map's script in
+the state (`map.script`), and this is the client reading it.
 
 ## Four rungs
 
@@ -420,6 +467,14 @@ sky`. The camera, its stops and what a drag means are unchanged from the
 [globe rules](../web/index.html); what changed is that `skyBodyPos` now reads a
 real arrangement and `planetMinScale` frames the outermost thing the current
 rung knows about rather than a bounding box over three bodies.
+
+A world alone costs the sky nothing to speak of. One run of 150 frames each in
+headless Chrome (GPU off, 1600×1000) over the same Continents planet, the world
+drawn 90 px in radius: the sky's painter took about **0.09 ms** a frame before
+the sky was the real Earth's alone, and about **0.005 ms** after. That is all of
+the saving there was to have — the whole frame is about 5 ms either way, so it
+does not show in a frame time — and the reason to do it is that a rolled world
+has no Moon, not that the Moon was expensive.
 
 Measured on a 1600×1000 stage: the neighbourhood and the system draw in about
 **2.5 ms** each and a tiled world close up in **0.8 ms** — against roughly 55 ms

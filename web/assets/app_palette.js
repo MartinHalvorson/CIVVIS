@@ -463,6 +463,53 @@ const SKY_TARGET_SPECS = [
    note:"The strongest candidate anywhere: a temperate super-Earth that may be an ocean."},
 ];
 
+// ---------------------------------------------------------- whose sky this is
+//
+// Everything above is the real Sun's own system and the real stars round it:
+// that Moon is the Earth's and that Mars is the one sixty million kilometres
+// from it. So it stands over a map that *is* the Earth, and over no other. A
+// rolled world (Continents, Pangaea, a mirror planet, a tetrahedron) is not
+// the third planet of that system and is not handed it. Its sky holds what its
+// own civilizations have put up there and nothing else, which is also every
+// body, orbit, star and tiling in this catalogue that the client then never
+// places, tiles or draws. The map script decides, as the server reports it
+// (`map.script`); `tools/test_web_assets.py` holds this list to the scripts
+// `MapScript::is_fixed_geography` names in `src/setup.rs`.
+const SKY_SOLAR_SYSTEM_SCRIPTS = new Set(["earth", "true_start_earth"]);
+function skyHasSolarSystem(st = state) {
+  return !st || SKY_SOLAR_SYSTEM_SCRIPTS.has(st.map?.script);
+}
+// A world alone: known to be round, with nothing else out there to look at.
+// Three things follow from there being nowhere else to go, and each is asked
+// here rather than argued again where it is used. The way about the sky stays
+// down (`skyNavAvailable`). A pointer on the world always means that spot on it
+// and never *go there*, so a zoom leans in and does not travel (`skyWorldGrab`).
+// And the world is what the camera is looking at however small it is drawn, so
+// a drag turns it at every zoom where on the real Earth, below `SKY_SURFACE`, a
+// drag moves the camera off through the system (`skyFocusBody`).
+function skyAlone(st = state) { return skyRung(st) === "alone"; }
+function skyIsPlace(body, drawn) {
+  return drawn >= SKY_SURFACE || (body.id === "earth" && skyAlone());
+}
+// How far back from a world alone the camera goes, as the radius it is drawn at
+// there. This is the coin: a little over `SKY_MARKERS`, so cities and armies are
+// still marked on it at the stop, and about the floor every globe had before
+// there was a sky to cross. The stars are fully up by here (`skyDepth`), so the
+// far end of the zoom is the whole world, its satellites and the dark.
+const SKY_ALONE_STOP = 64;
+// The radius at which the sky is fully open (`skyDepth`): a marble among
+// others under the real sky, and its own far stop for a world alone.
+function skyOpenRadius() { return skyAlone() ? SKY_ALONE_STOP : 26; }
+// That stop as a shot, in the form every other shot out here takes: centred on
+// home, reaching far enough that the world is drawn `SKY_ALONE_STOP` across the
+// half. On a stage too small for that it still leaves the world a fifth of the
+// frame clear either side.
+function skyAloneFrame() {
+  const inside = skyFramedBox();
+  return {x:0, y:0, reach:Math.max(1.25,
+    Math.min(inside.width, inside.height) / (2 * SKY_ALONE_STOP))};
+}
+
 // ── Colour arithmetic ──────────────────────────────────────────────────────
 // Every pure function of a colour the renderer has: nothing below reads the
 // game, the canvas or the page, which is what lets it stand ahead of app.js.
