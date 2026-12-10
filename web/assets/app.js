@@ -17941,7 +17941,7 @@ function planetFrameCellIndex(cells, project = null) {
 }
 
 // ------------------------------------------------------------- the sky beyond
-// A Planet world hangs in a solar system, in a neighbourhood of stars, and the
+// The real Earth hangs in a solar system, in a neighbourhood of stars, and the
 // space race is the one victory whose progress happens entirely off the map.
 // Pulling the camera back past the surface leaves the Earth behind and keeps
 // going: the Moon, the Sun and the planets, and then the stars the expedition
@@ -17949,6 +17949,7 @@ function planetFrameCellIndex(cells, project = null) {
 // Whatever each civilization has already sent up is standing there on the way —
 // a satellite in orbit, a rover on the Moon, a colony on Mars, and the
 // expedition itself somewhere out in the dark on its way to another star.
+// Only the real Earth: every other globe is a world alone (`skyHasSolarSystem`).
 //
 // **And it stops at twenty light-years.** The sky used to carry on out to the
 // whole Milky Way, a hundred thousand light-years across, in which everything
@@ -17979,28 +17980,24 @@ const LY_KM = 9.4607304725808e12;   // exact, from the defined metre and year
 const AU = AU_KM / EARTH_KM;        // 23,481 Earth radii
 const LIGHT_YEAR = LY_KM / EARTH_KM;// 1.485e9 Earth radii
 
-// How much of all this a civilization is allowed to be looking at, as four
-// rungs rather than the three there were. The rungs are the actual history of
-// finding each thing out, which is also the order a people would find them out
-// again:
+// How much of all this a civilization is allowed to be looking at, as rungs.
+// From `eye` up they are the actual history of finding each thing out, which is
+// also the order a people would find them out again:
 //
-//   chart   nothing. A flat sheet, no sky and no system, as before.
-//   eye     the round world. Everything anybody ever saw without an instrument:
-//           the Sun, the Moon, and the five wandering stars. Mercury, Venus,
-//           Mars, Jupiter and Saturn are naked-eye objects and were known to
-//           every civilization that ever looked up — which is why the sky at
-//           this rung is a real solar system and not two rocks.
-//   glass   the telescope, and the arithmetic behind it. Uranus was found in
-//           1781, Ceres in 1801, Neptune in 1846 by being predicted first, and
-//           the first stellar parallax in 1838 — which is when the distance to
-//           another star stopped being a guess. That is one rung: the outer
-//           system, and a neighbourhood with real distances in it.
+//   chart   nothing. A flat sheet, no sky and no system.
+//   alone   the round world and nothing else. A globe that is not the real
+//           Earth has no solar system to find, and stays on this rung for good.
+//   eye     everything anybody ever saw without an instrument: the Sun, the
+//           Moon, and the five wandering stars. Mercury, Venus, Mars, Jupiter
+//           and Saturn were known to every civilization that ever looked up,
+//           which is why the sky at this rung is a real solar system.
+//   glass   the telescope. Uranus was found in 1781, Ceres in 1801, Neptune in
+//           1846 and the first stellar parallax in 1838: the outer system, and
+//           a neighbourhood with real distances in it.
 //   space   an instrument above the air. No planet at another star had ever
-//           been seen from the ground: the first came in 1992, and it took a
-//           telescope in orbit to make the rest of them ordinary. So the
-//           destination waits for the satellite, which is the gate that was
-//           already there.
-const SKY_RUNG_ORDER = {chart:0, eye:1, glass:2, space:3};
+//           been seen from the ground, so the destination waits for the
+//           satellite, which is the gate that was already there.
+const SKY_RUNG_ORDER = {chart:0, alone:1, eye:2, glass:3, space:4};
 
 // The catalogue itself (`SKY_SYSTEM_SPECS`, `SKY_STAR_SPECS`, `SKY_TARGET_SPECS`:
 // the system, the neighbourhood and the destinations, each in the units it is
@@ -18438,6 +18435,7 @@ function seesExoplanet(st = state) {
 }
 function skyRung(st = state) {
   if (!knowsGlobe(st)) return "chart";
+  if (!skyHasSolarSystem(st)) return "alone";
   if (seesExoplanet(st)) return "space";
   return seesOuterSystem(st) ? "glass" : "eye";
 }
@@ -18450,7 +18448,7 @@ function skyRungAtLeast(rung, st = state) {
 // zoom goes, or answer for what a drag is turning.
 function visibleSkyBodies(st = state) {
   const rung = skyRung(st);
-  if (rung === "chart") return [];
+  if (SKY_RUNG_ORDER[rung] < SKY_RUNG_ORDER.eye) return [];
   const out = SKY_SYSTEM.filter(body =>
     body.id !== "earth" && SKY_RUNG_ORDER[body.rung] <= SKY_RUNG_ORDER[rung]);
   if (SKY_RUNG_ORDER[rung] >= SKY_RUNG_ORDER.glass) out.push(...SKY_STARS);
@@ -19047,7 +19045,7 @@ function skyFocusBody() {
     // invisible ball 5,959 pixels wide and the planet never moved.
     if (body.kind === "star") continue;
     const drawn = Math.max(body.floor || 0, body.size * radius);
-    if (drawn < SKY_SURFACE) continue;
+    if (!skyIsPlace(body, drawn)) continue;
     const [px, py] = skyBodyPos(body);
     const away = Math.hypot(px - SKY_PAN.x, py - SKY_PAN.y) * radius;
     if (away > drawn) continue;   // the stage is not over this world at all
@@ -19212,7 +19210,7 @@ function skyArrivalHit(sx, sy, radius = planetEarthRadius(), pan = SKY_PAN) {
 // an approach to the Earth turns into steering for the coast you are aiming at
 // without a line to cross.
 function skyWorldGrab(drawn) {
-  return Math.max(0, Math.min(1, (.55 - 2 * drawn / skyStageSpan()) / .37));
+  return skyAlone() ? 0 : Math.max(0, Math.min(1, (.55 - 2 * drawn / skyStageSpan()) / .37));
 }
 // The angle from the point facing the viewer to the ground under the pointer, or
 // null if the pointer is not on that world at all — out in the black beside a
@@ -19457,6 +19455,7 @@ function skyReachForStageWidth(width) {
 //   space   the voyage — the Sun and the world the expedition is aimed at,
 //           centred on the middle of the trip, in the same twenty.
 function skyOutermostFrame() {
+  if (skyAlone()) return skyAloneFrame();
   if (seesDestination()) return skyVoyageFrame();
   const [ex, ey] = skyBodyPos(SKY_SUN);
   if (knowsNeighbourhood()) return {x:ex, y:ey, reach:skyStopReach()};
@@ -19594,12 +19593,12 @@ function planetKnownChartFloor(centerX, centerY) {
 // chart's own limit is the stop instead.
 function planetMinScale() {
   const unit = Math.max(1, WW() / (2 * Math.PI));
-  if (planetMainUsesChart() || !visibleSkyBodies().length) {
+  if (planetMainUsesChart()) {
     const [centerX, centerY] = planetStageCenter();
     return Math.max(planetChartFloor(centerX, centerY) / unit,
                     planetKnownChartFloor(centerX, centerY));
   }
-  return Math.min(.08, skySystemFrame().radius / unit);
+  return Math.min(skyAlone() ? 1 : .08, skySystemFrame().radius / unit);
 }
 // The world the camera is heading for, by the same reckoning the buttons aim
 // by: nearest, with a large world counting as nearer than a pebble beside it.
@@ -19884,7 +19883,7 @@ function skyWorldStops() {
 // framed, and `voyage` is not its replacement: the galaxy shot was the far end
 // of a scale, this one is the far end of a journey.
 function skyScaleStops() {
-  if (!knowsGlobe()) return [];
+  if (!skyRungAtLeast("eye")) return [];
   const [sx, sy] = skyBodyPos(SKY_SUN);
   const stops = [];
   const edge = SKY_SYSTEM.find(body =>
@@ -20164,7 +20163,7 @@ function skyNavAvailable() {
   // the camera off the sheet into black.
   if (!planetMap() || !knowsGlobe() || planetMainUsesChart() ||
       !mapOverlayVisible("controls")) return false;
-  return true;
+  return !skyAlone();
 }
 function skyNavShowing() {
   if (!skyNavAvailable()) return false;
@@ -20300,7 +20299,7 @@ if (skyNavLadder) {
 // How much of the picture is space rather than surface: 0 while the globe still
 // fills the stage, 1 once it is a marble among others.
 function skyDepth(radius) {
-  return Math.max(0, Math.min(1, (SKY_SURFACE - radius) / (SKY_SURFACE - 26)));
+  return Math.max(0, Math.min(1, (SKY_SURFACE - radius) / (SKY_SURFACE - skyOpenRadius())));
 }
 // Who has finished what. A project is permanent, so this is the standing state
 // of the sky rather than anything that happened this turn.
@@ -21435,6 +21434,7 @@ function drawSkyExpeditions(crew, exo, radius, centerX, centerY, alpha, now) {
 
 function skyLaunchEnd(launch, player, place, crews,
                       radius, centerX, centerY) {
+  if (place.away) return place;
   const launchCrew = Array.isArray(launch.crew) && launch.crew.length
     ? launch.crew
     : launch.mission === "moon" ? crews.moon
@@ -22128,7 +22128,7 @@ function drawSkyLaunches(crews, placements, camera, radius, centerX, centerY, no
   const stage = {left:0, top:0, right:MAPW, bottom:MAPH};
   const size = Math.max(3, Math.min(7, radius * .065));
   for (const {launch, player, flight} of skyLaunchesToPaint(now)) {
-    const place = flight.body && placements.get(flight.body);
+    const place = flight.body && (placements ? placements.get(flight.body) : SKY_AWAY);
     if (flight.body && !place) continue;
     const length = skyRocketGeometry(flight.rocket, size).length;
     const film = skyGlobeFlight(launch, player, place, crews, camera, radius, centerX, centerY,
@@ -22344,6 +22344,7 @@ function drawSkyCaption(place, crew, alpha, note, above) {
 // across a sheet that has no limb for it to pass behind.
 function drawPlanetSky(camera, radius, centerX, centerY) {
   if (camera.chart) return;
+  if (skyAlone()) return drawAloneSky(camera, radius, centerX, centerY);
   const crews = skyCrews();
   const now = performance.now();
   const span = skyStageSpan();
@@ -22365,8 +22366,6 @@ function drawPlanetSky(camera, radius, centerX, centerY) {
     placements.set(body.id, place);
     if (body.id === "exo") exo = place;
     if (!skyOnCanvas(place)) continue;
-    // Under a pixel a body is noise, so it arrives by fading up rather than by
-    // flickering into existence.
     // A body arrives by fading up rather than by flickering into existence,
     // measured on how much of a pixel there is of it.
     //
