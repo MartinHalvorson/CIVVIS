@@ -12,7 +12,7 @@ CIVVIS's own page in the site list: the entry that
 opens under CIVVIS (operator 2026-11-21: "performance should be a page
 similar to the home/ and other similar pages (musings/research/) etc. we want
 the civvis performance charts there. fastest game video. p1, p10, p50, p90,
-p99 times for games for self-play games."). It carries eight things:
+p99 times for games for self-play games."). It carries nine things:
 
 - **CIVVIS computer control: game speed over time**, at its top (operator
   2026-11-24: "we should be benchmarking our civvis computer control games
@@ -48,6 +48,16 @@ p99 times for games for self-play games."). It carries eight things:
   main reason civvis is so much faster than firaxis civ 6? please try to
   explain that gap in the chart/timeline"): the two games as bars to one
   scale, the record's `timeline.gap`.
+- **the headless game: fastest latency and highest throughput** (operator
+  2026-12-09: "we should visibly benchmark headless game fastest latency and
+  highest throughput"): the simulator with no screen to draw, at its two
+  ends. Latency is one game from launching the program to its ending, one
+  seat at a time on one thread and every seat planning at once; throughput is
+  the games a second with a game on every core. Each is the record of
+  `data/performance/headless_benchmark.json`, the runs of
+  `tools/headless_benchmark.py`, for the standard game and two smaller ones,
+  and the standard game's every-core figure is the games-per-minute record as
+  well. `headless` reads them. `docs/HEADLESS_BENCHMARK.md` is the write-up.
 - **each way of playing over time** (operator 2026-11-24: "in civvis
   performance, we should have charts studying the improvements rates of each
   of these over time"): a small chart for every stop of that line
@@ -123,6 +133,19 @@ SELF_PLAY = pathlib.Path("data/performance/self_play_times.json")
 #: The path through one game, reading by reading, in the source tree
 #: (`tools/path_steps.py --record`).
 PATH = pathlib.Path("data/performance/path_steps.json")
+
+#: The headless benchmark's runs, in the source tree
+#: (`tools/headless_benchmark.py --record`), and the games-per-minute runs
+#: beside them, which are every-core runs of the standard game too.
+HEADLESS = pathlib.Path("data/performance/headless_benchmark.json")
+GAMES_PER_MINUTE = pathlib.Path("data/performance/games_per_minute.json")
+
+#: The game the games-per-minute ledger's runs play, by its key in the
+#: headless benchmark's.
+STANDARD = "standard"
+
+#: The two ways one game takes a turn, in the page's order.
+MODES = ("sequential", "simultaneous")
 
 #: How many kinds of step the page's chart of the newest reading names; the
 #: rest stand together under one bar.
@@ -375,6 +398,108 @@ def path(source: pathlib.Path) -> dict | None:
         return None
 
 
+def _machine(run: dict) -> str:
+    box = run.get("machine") or {}
+    return f"{box['chip']}, {box['cores']} cores" if box.get("chip") and box.get("cores") else ""
+
+
+def _latency(run: dict) -> dict:
+    """A latency run as the page shows it: the fastest game's `seconds`,
+    from the program's launch to its exit, with the `turn` it ended on and
+    its `victory`; the `median` game; the `threads` a game played on, the
+    `games` played and their mean `turns`; what a turn took by the games' own
+    clocks (`ms_per_turn`); and the day, the build and the machine."""
+    quick = run.get("fastest") or {}
+    return {
+        "seconds": float(run["fastest_seconds"]),
+        "median": float(run["median_seconds"]),
+        "turn": quick.get("turn"),
+        "victory": str(quick.get("victory") or ""),
+        "threads": int(run.get("threads") or 1),
+        "games": len(run.get("games") or []),
+        "turns": run.get("mean_turns"),
+        "ms_per_turn": run.get("ms_per_turn"),
+        "taken": str(run.get("taken") or "")[:10],
+        "build": str((run.get("build") or {}).get("commit") or "")[:10],
+        "machine": _machine(run),
+        "quiesced": bool((run.get("conditions") or {}).get("quiesced")),
+    }
+
+
+def _throughput(run: dict) -> dict:
+    """An every-core run as the page shows it: `games_per_second` and
+    `games_per_minute`, the `workers` and the cores of processor time they
+    had (`cores`), the `turns_per_second`, the middle game's seconds on its
+    worker (`median`), and the day, the build and the machine."""
+    return {
+        "games_per_second": round(float(run["games_per_minute"]) / 60, 3),
+        "games_per_minute": float(run["games_per_minute"]),
+        "workers": int(run.get("workers") or 0),
+        "cores": (run.get("conditions") or {}).get("workers_cpu_cores"),
+        "turns_per_second": run.get("turns_per_second"),
+        "turns": run.get("mean_turns"),
+        "median": run.get("median_game_seconds"),
+        "taken": str(run.get("taken") or "")[:10],
+        "build": str((run.get("build") or {}).get("commit") or "")[:10],
+        "machine": _machine(run),
+        "quiesced": bool((run.get("conditions") or {}).get("quiesced")),
+    }
+
+
+def headless(source: pathlib.Path) -> dict | None:
+    """The headless benchmark, for the page (operator 2026-12-09: "we should
+    visibly benchmark headless game fastest latency and highest
+    throughput"): the record of every game the benchmark plays, and the two
+    records of them all. `None` when the revision has no ledger, one that
+    cannot be read, or one with no run.
+
+    `rows` are the ledger's games in its order, each with its `key`, `name`
+    and `about`, its `latency` in each way of taking a turn (`sequential`,
+    `simultaneous`; `None` where none was run) and its every-core
+    `throughput` (`None` likewise). A figure is its game's record among the
+    runs: the latency run whose fastest game took the fewest seconds, the
+    throughput run with the most games a second. The standard game's
+    every-core runs are the games-per-minute ledger's as well as this one's,
+    since that test is this figure on that game.
+
+    `latency` is the fastest game of all, with the `key` and `name` of its
+    game and its `mode`, and `throughput` the most games a second of all,
+    with its game's."""
+    try:
+        book = json.loads((source / HEADLESS).read_text(encoding="utf-8"))
+        runs = [run for run in book["runs"] if isinstance(run, dict)]
+        try:
+            every_core = json.loads((source / GAMES_PER_MINUTE).read_text(encoding="utf-8"))["runs"]
+        except (OSError, ValueError, KeyError, TypeError):
+            every_core = []
+        rows, quickest, most = [], None, None
+        for setup in book["setups"]:
+            key = setup["key"]
+            row: dict = {"key": str(key), "name": str(setup["name"]), "about": str(setup.get("about") or ""),
+                         "latency": {mode: None for mode in MODES}, "throughput": None}
+            for mode in MODES:
+                timed = [run for run in runs if run.get("kind") == "latency" and run.get("setup") == key
+                         and run.get("mode") == mode and float(run["fastest_seconds"]) > 0]
+                if timed:
+                    row["latency"][mode] = _latency(min(timed, key=lambda run: float(run["fastest_seconds"])))
+                    if quickest is None or row["latency"][mode]["seconds"] < quickest["seconds"]:
+                        quickest = {"key": row["key"], "name": row["name"], "mode": mode, **row["latency"][mode]}
+            counted = [run for run in runs if run.get("kind") == "throughput" and run.get("setup") == key]
+            if key == STANDARD:
+                counted += [run for run in every_core if isinstance(run, dict)]
+            counted = [run for run in counted if float(run.get("games_per_minute") or 0) > 0]
+            if counted:
+                row["throughput"] = _throughput(max(counted, key=lambda run: float(run["games_per_minute"])))
+                if most is None or row["throughput"]["games_per_second"] > most["games_per_second"]:
+                    most = {"key": row["key"], "name": row["name"], **row["throughput"]}
+            rows.append(row)
+        if quickest is None and most is None:
+            return None
+        return {"rows": rows, "latency": quickest, "throughput": most}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def performance(source: pathlib.Path) -> dict | None:
     """The record, or `None` when neither the times, nor a video, nor the
     speedup, nor the computer control games can be read."""
@@ -395,6 +520,9 @@ def performance(source: pathlib.Path) -> dict | None:
     # The same readings as a line, under the tables. It is `None` with them.
     out["timeline"] = speedup_timeline.timeline(source)
     out["history"] = speedup_timeline.history(source)
+    out["headless"] = headless(source)
+    if out["headless"] is None:
+        print("performance_page: no headless benchmark runs", file=sys.stderr)
     out["path"] = path(source)
     if out["path"] is None:
         print("performance_page: no path readings", file=sys.stderr)
