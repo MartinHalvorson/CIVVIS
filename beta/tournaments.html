@@ -384,13 +384,14 @@
      third its title line, the number and the short description, with the
      definition's name under it; on the right two thirds the rest, the idea
      it tests, the record, a square per game, the dates, the conditions and
-     the notes. A list too narrow for two columns (a phone, or a list in the
-     right-hand column) stands the two parts one under the other. */
+     the notes. A list too narrow for two columns (a phone, a list in the
+     right-hand column, or one tournament in the row of them) stands the two
+     parts one under the other. */
   .tour-split { display: grid; gap: 8px 0; }
   .tour-ident, .tour-body { min-width: 0; }
   .tour-body { display: grid; gap: 8px; align-content: start; }
-  /* The third is the list's own, gutter and all, as the table's first
-     column is, so the two parts line up from one list to the next. */
+  /* The third is the list's own, gutter and all, so the two parts line up
+     from one list to the next. */
   @container tour (min-width: 640px) {
     .tour-split { grid-template-columns: 33.333% minmax(0, 1fr); }
     .tour-split > .tour-ident { padding-right: 24px; }
@@ -583,13 +584,11 @@
   /* elo-table: end */
 
   /* The counts under the squares, a line each: wins by victory, losses by
-     how they were lost, the record per level when the levels differ, and
-     for a finished tournament its notes. */
+     how they were lost, and the record per level when the levels differ. */
   .tour-counts { display: grid; gap: 2px; margin: 0; font-size: 12.5px; line-height: 1.5; }
   .tour-counts div { display: flex; flex-wrap: wrap; gap: 0 10px; }
   .tour-counts dt { flex: none; min-width: 52px; color: var(--faint); }
   .tour-counts dd { flex: 1 1 10em; min-width: 0; margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-  .tour-counts dd.is-note { color: var(--muted); font-variant-numeric: normal; }
   .tour-counts dd b { color: #fff; font-weight: 700; }
 
   /* A tournament's hyperparameters, the settings every one of its games
@@ -635,36 +634,53 @@
   .tour-queue .tour-title { font-size: 16px; }
   .tour-queue .tour-size { margin: 0; color: #fff; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-  /* The finished tournaments: the table that stood on the home page. A
-     tournament is two rows: its figures, with the cell of its title line
-     and name on their left running down beside both, then its games, its
-     counts and its notes under the figures. The line between two
-     tournaments is drawn over the figures, so the games under them have
-     none. */
-  .tour-scroll { overflow-x: auto; }
-  .rank-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .rank-table th { padding: 4px 10px 4px 0; color: var(--faint); font-size: 11.5px; font-weight: 500; text-align: left; white-space: nowrap; }
-  .rank-table td { padding: 10px 10px 2px 0; border-top: 1px solid var(--border); color: var(--text); vertical-align: top; white-space: nowrap; }
-  .rank-table td.is-record { color: #fff; font-weight: 700; }
-  /* The conditions are a few words and may take two lines, which leaves
-     the dates and the two durations their one line each. */
-  .rank-table td.is-conditions { min-width: 8em; white-space: normal; }
-  .rank-table .is-ident { width: 33.333%; padding-right: 24px; white-space: normal; }
-  .rank-table tr.is-games td { padding: 4px 10px 12px 0; border-top: 0; white-space: normal; }
-  .rank-table tr.is-games .tour-counts { margin-top: 5px; }
-  .rank-table tr.is-games .tour-hyper-box { margin-bottom: 8px; }
-  /* Narrower than the two parts and the figures' one line need, an
-     tournament is its title line and name, then its figures side by side,
-     each under its own label, then its games. */
-  @container tour (max-width: 899px) {
-    .rank-table, .rank-table tbody, .rank-table tr, .rank-table td { display: block; }
-    .rank-table thead { display: none; }
-    .rank-table tr.is-figures { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 10px; border-top: 1px solid var(--border); }
-    .rank-table tr.is-figures td { padding: 0; border-top: 0; }
-    .rank-table td.is-ident { flex: 0 0 100%; width: auto; padding: 0 0 4px; }
-    .rank-table td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 11px; font-weight: 400; }
-    .rank-table tr.is-games td { padding: 8px 0 12px; }
+  /* The tournaments, in one row that scrolls sideways (operator,
+     2026-12-09: "civvis tournaments shoudl scroll horizontally through the
+     tournaments. default to the ongoing tournament(s), which should be on
+     the right end of the scroll"). A tournament is a card as wide as the
+     row, less a sliver in which the edge of the one before it shows, so the
+     row says by itself that it goes on to the left, and the sliver fades
+     out toward the row's edge, so it reads as an edge and not as cut-off
+     words. A row wide enough for two (the page in one column) holds two
+     whole cards and the sliver, so two tournaments being played at once
+     are both in it when it opens. The row is as tall as the tournaments in
+     it at the moment and no taller (the script sets it), so a short one
+     does not stand over the empty room a long one elsewhere in the row
+     would need.
+     Every card comes to rest with its right edge on the row's, so the row
+     is always on a whole tournament and its right end is the last of them.
+     Each card is the `tour` container of what is in it, as a list is. */
+  .tour-reel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .tour-reel-nav { display: flex; flex: none; align-items: center; gap: 8px; margin: 0; color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tour-reel-step {
+    width: 26px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 3px; background: none;
+    color: var(--muted); font: inherit; font-size: 9px; line-height: 1; cursor: pointer;
   }
+  .tour-reel-step:hover:not(:disabled) { border-color: var(--border-strong); color: #fff; }
+  .tour-reel-step:disabled { opacity: 0.35; cursor: default; }
+  .tour-reel-step:focus-visible, .tour-reel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tour-reel {
+    display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 0 0 8px; list-style: none;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+    scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; transition: height 0.2s ease;
+  }
+  @media (prefers-reduced-motion: reduce) { .tour-reel { transition: none; } }
+  .tour-reel.has-before {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 26px);
+    mask-image: linear-gradient(to right, transparent, #000 26px);
+  }
+  .tour-slide {
+    flex: 0 0 min(100% - 28px, 560px); min-width: 0; padding: 8px 12px 6px; border: 1px solid var(--border); border-radius: 4px;
+    scroll-snap-align: end; container: tour / inline-size;
+  }
+  @container tour (min-width: 880px) {
+    .tour-slide { flex-basis: calc((100% - 38px) / 2); }
+  }
+  .tour-slide:only-child { flex-basis: 100%; }
+  .tour-slide.is-running { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); }
+  .tour-slide > .tour-card { padding-top: 4px; border-top: 0; }
+  .tour-state { margin: 0; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .tour-slide.is-running > .tour-state { color: var(--gold); }
 </style>
 </head>
 <body>
@@ -799,8 +815,9 @@
          and the benchmark under it, which is not a tournament (operator,
          2026-11-25: "tourney 7 is benchmark. please remove from experiments
          and make the official benchmark for now"). On the right, the ones
-         scheduled at the top, then the tournaments: the one being played
-         and the ones that have finished (operator, 2026-11-27: "in
+         scheduled at the top, then the tournaments, the ones that have
+         finished and the ones being played, in one row that scrolls
+         sideways (operator, 2026-11-27: "in
          tournaments, move elo rankings to left side at the top. lets put
          the tournament on the rigth. scheudel can stay top right. benchmark
          left."). The script
@@ -846,20 +863,28 @@
           Scheduled in <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/data/tournaments.json" target="_blank" rel="noreferrer">data/tournaments.json</a>.
         </p>
       </section>
-      <section class="tour-section" id="tour-running" hidden aria-labelledby="tour-running-title">
-        <h2 class="rank-title" id="tour-running-title">Running</h2>
-        <p class="rank-sub" data-sub></p>
-        <div data-cards></div>
-      </section>
-      <section class="tour-section" id="tour-finished" hidden aria-labelledby="tour-finished-title">
-        <h2 class="rank-title" id="tour-finished-title">Finished</h2>
-        <p class="rank-sub" data-sub></p>
-        <div class="tour-scroll">
-          <table class="rank-table">
-            <thead><tr><th scope="col" class="is-ident">Tournament</th><th scope="col">Start</th><th scope="col">End</th><th scope="col" title="From the first game starting to the last game ending">Wall time</th><th scope="col" title="The time the games were in play, added up">Run time</th><th scope="col">Games</th><th scope="col">Record</th><th scope="col">Won</th><th scope="col">Conditions</th></tr></thead>
-            <tbody></tbody>
-          </table>
+      <!-- The tournaments, in one row that scrolls sideways (operator,
+           2026-12-09: "civvis tournaments shoudl scroll horizontally through
+           the tournaments. default to the ongoing tournament(s), which
+           should be on the right end of the scroll"). The first one played
+           is at the left end, each later one to its right, and the ones
+           being played are last, at the right end, where the row opens.
+           Until then a tournament being played was a list of its own,
+           Running, over a table of the finished ones, Finished, newest
+           first, and the page was as long as all of them together. The two
+           arrows step a tournament at a time, for a mouse whose wheel only
+           turns one way. -->
+      <section class="tour-section" id="tour-tournaments" hidden aria-labelledby="tour-tournaments-title">
+        <div class="tour-reel-head">
+          <h2 class="rank-title" id="tour-tournaments-title">Tournaments</h2>
+          <p class="tour-reel-nav">
+            <button type="button" class="tour-reel-step" data-step="-1" aria-label="The tournament before" title="The tournament before">&#9664;&#xFE0E;</button>
+            <span class="tour-reel-at" data-at></span>
+            <button type="button" class="tour-reel-step" data-step="1" aria-label="The tournament after" title="The tournament after">&#9654;&#xFE0E;</button>
+          </p>
         </div>
+        <p class="rank-sub" data-sub></p>
+        <ol class="tour-reel" tabindex="0" aria-labelledby="tour-tournaments-title"></ol>
         <p class="rank-note">
           <span data-rank-note></span>
           <a href="https://github.com/MartinHalvorson/CIVVIS/blob/ledger/results.jsonl" target="_blank" rel="noreferrer">Every game</a>
@@ -952,7 +977,7 @@
       });
       return dd;
     };
-    const counts = (t, note) => {
+    const counts = (t) => {
       const dl = el("dl", "tour-counts");
       const line = (label, dd) => { const div = el("div"); div.append(el("dt", "", label), dd); dl.append(div); };
       if (list(t.victories).length) line("Wins", counted(t.victories));
@@ -965,7 +990,6 @@
         });
         line("Levels", dd);
       }
-      if (note) line("Notes", el("dd", "is-note", note));
       return dl;
     };
 
@@ -1090,9 +1114,11 @@
       return ident;
     };
 
-    // A series being played, in full: a running tournament, or the
-    // benchmark.
-    const playing = (t) => {
+    // A series in full: a tournament, being played or over, or the
+    // benchmark. One that is over (`over`) has no games still to play, says
+    // when it ended, and does not list its latest games: its row of squares
+    // is all of them.
+    const series = (t, over) => {
       const card = el("article", "tour-card tour-split");
       const body = el("div", "tour-body");
       const head = el("div", "tour-head");
@@ -1101,17 +1127,17 @@
       if (video(t)) about.append(video(t));
       const figure = el("div", "tour-figure");
       figure.append(el("p", "tour-score", record(t)), el("p", "tour-rate", plural(t.games, "game", "games")
-        + (t.size == null ? " · indefinite" : " of " + t.size) + (t.games ? " · " + rate(t) + " won" : "")));
+        + (t.size == null ? (over ? "" : " · indefinite") : " of " + t.size) + (t.games ? " · " + rate(t) + " won" : "")));
       head.append(about, figure);
       body.append(head);
       const settings = hyper(t);
       if (settings) body.append(settings);
-      body.append(strip(t, true), counts(t));
+      body.append(strip(t, !over), counts(t));
       if (bench(t.benchmark)) body.append(bench(t.benchmark));
       if (standings(t)) body.append(standings(t));
-      body.append(el("p", "tour-meta", [t.conditions, "started " + t.start,
+      body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",
         t.wall ? "wall time " + t.wall : "", t.run ? "run time " + t.run : "", t.note].filter(Boolean).join(" · ")));
-      const results = list(t.results);
+      const results = over ? [] : list(t.results);
       if (results.length) {
         const mixed = list(t.levels).length > 0;
         const latest = el("ol", "tour-latest");
@@ -1127,16 +1153,39 @@
       card.append(identity(t, "div"), body);
       return card;
     };
+    const playing = (t) => series(t, false);
 
-    // Running: the tournament being played.
-    const running = list(data.running);
-    const runningBox = document.getElementById("tour-running");
-    for (const t of running) runningBox.querySelector("[data-cards]").append(playing(t));
-    if (running.length) {
-      runningBox.querySelector("[data-sub]").textContent = "The agents are playing "
-        + (running.length === 1 ? "this tournament" : "these tournaments") + " now"
+    // The tournaments, in one row that scrolls sideways (operator
+    // 2026-12-09: "civvis tournaments shoudl scroll horizontally through
+    // the tournaments. default to the ongoing tournament(s), which should
+    // be on the right end of the scroll"): the ones that have finished in
+    // the order they began, the first at the left end, then the ones being
+    // played, at the right end. The record lists the finished ones newest
+    // first; a tournament's number is its place in the order they began.
+    const byNumber = (a, b) => a.id - b.id;
+    const running = list(data.running).slice().sort(byNumber);
+    const finished = list(data.finished).slice().sort(byNumber);
+    const reelBox = document.getElementById("tour-tournaments");
+    const reel = reelBox.querySelector(".tour-reel");
+    const slides = [];
+    for (const [t, over] of [...finished.map((t) => [t, true]), ...running.map((t) => [t, false])]) {
+      const slide = el("li", "tour-slide" + (over ? "" : " is-running"));
+      slide.append(el("p", "tour-state", over ? "Finished" : "Being played"), series(t, over));
+      slide.setAttribute("aria-label", "Tournament " + t.id + ", " + (over ? "finished" : "being played"));
+      reel.append(slide);
+      slides.push(slide);
+    }
+    if (slides.length) {
+      const totals = data.totals || {};
+      reelBox.querySelector("[data-sub]").textContent = "In the order they were played, the first on the left"
+        + (running.length ? ". The agents are playing " + running.map((t) => "Tournament " + t.id).join(" and ") + " now" : "")
         + (data.through ? ". Last game finished " + data.through : "") + ".";
-      runningBox.hidden = false;
+      reelBox.querySelector("[data-rank-note]").textContent = totals.games
+        ? "Every tournament so far: " + plural(totals.games, "game", "games") + ", "
+          + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)"
+          + (totals.through ? ", through " + totals.through : "") + "."
+        : "";
+      reelBox.hidden = false;
     }
 
     // The benchmark, on the right under Scheduled: not a tournament, and
@@ -1182,57 +1231,6 @@
       ? plural(scheduled.length, "tournament is", "tournaments are") + " waiting, in the order " + (scheduled.length === 1 ? "it" : "they") + " will be played."
       : "Nothing is scheduled. Until something is, the agents play the benchmark.";
 
-    // Finished: the table, newest first. A tournament is its figures, with
-    // its title line and name in the cell on their left that runs down
-    // beside its games too, then its games, counts and notes.
-    const finished = list(data.finished);
-    const finishedBox = document.getElementById("tour-finished");
-    if (finished.length) {
-      const body = finishedBox.querySelector("tbody");
-      const columns = finishedBox.querySelectorAll("thead th").length;
-      // A figure carries its column's name, which a window too narrow for
-      // the table's columns shows above it.
-      const figure = (label, text, cls) => {
-        const td = el("td", cls || "", text);
-        td.dataset.label = label;
-        return td;
-      };
-      for (const t of finished) {
-        const tr = el("tr", "is-figures");
-        const ident = identity(t, "td");
-        ident.classList.add("is-ident");
-        ident.rowSpan = 2;
-        tr.append(ident,
-          figure("Start", t.start || ""),
-          figure("End", t.end || ""),
-          figure("Wall time", t.wall || ""),
-          figure("Run time", t.run || ""),
-          figure("Games", t.size == null ? String(t.games) : t.games + " / " + t.size),
-          figure("Record", record(t), "is-record"),
-          figure("Won", rate(t)),
-          figure("Conditions", t.conditions || "", "is-conditions"));
-        const games = el("tr", "is-games");
-        const cell = el("td");
-        cell.colSpan = columns - 1;
-        const settings = hyper(t);
-        if (settings) cell.append(settings);
-        cell.append(strip(t, false), counts(t, [t.idea, t.note].filter(Boolean).join(" ")));
-        if (standings(t)) cell.append(standings(t));
-        if (video(t)) cell.append(video(t));
-        games.append(cell);
-        body.append(tr, games);
-      }
-      const totals = data.totals || {};
-      finishedBox.querySelector("[data-sub]").textContent = "Newest first. Each tournament’s games are under its figures"
-        + (finished.some(video) ? ", with its result video where there is one." : ".");
-      finishedBox.querySelector("[data-rank-note]").textContent = totals.games
-        ? "Every tournament so far: " + plural(totals.games, "game", "games") + ", "
-          + totals.wins + "–" + totals.losses + " (" + (100 * totals.wins / totals.games).toFixed(1) + "% won)"
-          + (totals.through ? ", through " + totals.through : "") + "."
-        : "";
-      finishedBox.hidden = false;
-    }
-
     document.getElementById("tour-empty").hidden = true;
     document.getElementById("tour-record").hidden = false;
 
@@ -1247,6 +1245,69 @@
       label.parentNode.style.setProperty(first ? "--lead" : "--trail",
         (first ? Math.ceil((wide + 4) / 14) * 14 : Math.ceil(wide + 5)) + "px");
     });
+
+    // Where the row of tournaments stands. It opens at its right end, on
+    // the ones being played, set here before the page is first painted,
+    // and it is kept there while the page settles (a window resized, a
+    // font arriving) until the reader moves it. A tournament's right edge
+    // comes to rest on the row's (`scroll-snap-align: end`), so the one
+    // the row "is on" is the one whose right edge is nearest the row's.
+    if (slides.length) {
+      const right = (node) => node.getBoundingClientRect().right;
+      const on = () => {
+        const edge = right(reel);
+        let best = 0;
+        slides.forEach((slide, i) => { if (Math.abs(right(slide) - edge) < Math.abs(right(slides[best]) - edge)) best = i; });
+        return best;
+      };
+      const [earlier, later] = reelBox.querySelectorAll(".tour-reel-step");
+      const at = reelBox.querySelector("[data-at]");
+      const say = () => {
+        const i = on();
+        at.textContent = (i + 1) + " of " + slides.length;
+        earlier.disabled = i === 0;
+        later.disabled = i === slides.length - 1;
+        reel.classList.toggle("has-before", reel.scrollLeft > 1);
+        // The row's height: the tallest tournament more than half in it.
+        const box = reel.getBoundingClientRect();
+        let tall = 0;
+        for (const slide of slides) {
+          const card = slide.getBoundingClientRect();
+          if (Math.min(card.right, box.right) - Math.max(card.left, box.left) > card.width / 2) tall = Math.max(tall, card.height);
+        }
+        if (tall) reel.style.height = Math.ceil(tall + room) + "px";
+      };
+      // What the row needs over its cards: its own padding and its scroll bar.
+      const room = (() => {
+        const style = getComputedStyle(reel);
+        return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + (reel.offsetHeight - reel.clientHeight);
+      })();
+      let moved = false;
+      const end = () => { reel.scrollLeft = reel.scrollWidth; };
+      const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const go = (i) => {
+        moved = true;
+        const slide = slides[Math.max(0, Math.min(slides.length - 1, i))];
+        reel.scrollTo({ left: reel.scrollLeft + right(slide) - right(reel), behavior: still ? "auto" : "smooth" });
+      };
+      earlier.addEventListener("click", () => go(on() - 1));
+      later.addEventListener("click", () => go(on() + 1));
+      reel.addEventListener("keydown", (event) => {
+        const to = { ArrowLeft: on() - 1, ArrowRight: on() + 1, Home: 0, End: slides.length - 1 }[event.key];
+        if (to == null || event.target !== reel) return;
+        event.preventDefault();
+        go(to);
+      });
+      for (const name of ["wheel", "touchstart", "pointerdown"]) reel.addEventListener(name, () => { moved = true; }, { passive: true });
+      let told = 0;
+      reel.addEventListener("scroll", () => {
+        if (told) return;
+        told = requestAnimationFrame(() => { told = 0; say(); });
+      }, { passive: true });
+      if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!moved) end(); say(); }).observe(reel);
+      end();
+      say();
+    }
   })();
   </script>
   <!-- ELO Rankings' figures: `beta/publish.sh` fills this slot with the
