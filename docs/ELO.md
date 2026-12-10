@@ -379,7 +379,8 @@ everything above) and for games with the Diplomatic victory switched off.
   its published fit, as it does for the stock one.
 
 ELO Rankings shows both, and every other rating, in the one ELO Rankings
-table Home and Tournaments show too (operator 2026-11-28: "merge the home elo
+table Tournaments shows too (and Home until 2026-12-10, when its scoreboard
+became its one table) (operator 2026-11-28: "merge the home elo
 ranking and the elo chart together into the same elo ranking table and replace
 both copies with this new merged results. fill out as completely as
 possible"). It is one table, a row a player (later that day: "it should be
@@ -499,13 +500,18 @@ Each other player gets the usual imaginary pair, one game won and one lost,
 here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
-Prince on 2026-12-07. Home's one table shows only the Civilization VI columns
-of this reading, and its scoreboard is read from it too.
-Tournaments and ELO Rankings keep the whole table.
+Prince on 2026-12-07. Home's scoreboard, below, is read from it.
+Tournaments and ELO Rankings keep the whole table. Home carried a copy of it
+too, limited to this reading's columns, until 2026-12-10 (operator: "drop the
+second elo table from home/").
+
+On every Elo table, a margin of error that rests on more than 200 games is
+white, as its figure is, and one on fewer stays grey (operator 2026-12-10:
+"we should highlight elo margins of error over 200 games in white too").
 
 ### The scoreboard: non-cheating first, cheating on a check
 
-Over the one table Home has a scoreboard (operator 2026-12-08: "we should
+Home's one Elo table is its scoreboard (operator 2026-12-08: "we should
 have a noncheating elo section on home as teh default and user can check
 cheating to include the cheating as well (they can uncheck noncheating if
 they want).. lv 4 prince is 1000 for all elo scales. 4 cols: 6P continenst
@@ -518,7 +524,26 @@ given: 0 for none, 1 at King's to 4 at Deity's. **Non-cheating**, checked when
 the page opens, lists the rows at 0; **Cheating** lists the rows above it.
 Both checked rank every player together; a column's name ranks by it. The
 third, **Include centaur games**, off when the page opens, lists the centaurs
-(below).
+(below). The Scale of Cheating is a column of its own before the four,
+always (operator 2026-12-10: "add scale of cheating to the tpo elo chart
+too. col before the maps"). The heading says who is listed (2026-12-10:
+"change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI (and swaps to
+...Civ 6 AI)"): **ELO Leaderboard: Civ 6 no-cheat AI**, and **ELO
+Leaderboard: Civ 6 AI** once Cheating is checked.
+
+**Firaxis play or CIVVIS self-play.** A switch over the table says which
+games rate it (operator 2026-12-10: "we should expand the first table with
+an firaxis play or civvis self-play. defaults to firaxis but same table with
+values for both that swap with the switch"). **Firaxis play**, pressed when
+the page opens, is the reading above. **CIVVIS self-play** keeps the rows and
+the columns and shows each row's `self` figures: in each column the
+self-play fit it is read at (`elo_page.self_fit`: the setup's own published
+fit, and for a kind of game no setup is fitted for, the nearest one played,
+`CONTROL`'s, so the duel for Domination or Score reads 2P Pangaea with the
+Religious victory off), the strategies' figures there, and a Firaxis level by
+its simulator stand-in, our agent with that level's handicap, Prince's the
+anchor at 1000. Mods, people and centaurs play no self-play and keep dashes
+there.
 
 The rows, each with a figure only where its games in a category lead to
 Prince's, and a dash until then:
