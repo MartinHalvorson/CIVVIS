@@ -187,14 +187,32 @@ probability its seats times `10^(elo / 400)` over the table's sum. Our one
 seat against `k` AIs is the formula above. Who sat in our seat is a player
 of its own (`side`): the lane's agent with no bonus, that agent given AI
 bonuses (`cheat`, a hot seat table's `--agent-cheat-level`), a person, or a
-person with an agent closing their game out; and so is what the AIs played
-(`rival`): Civilization VI's own at its level, or that AI on a mod there.
+centaur (a person with an agent closing their game out, below); and so is
+what the AIs played (`rival`): Civilization VI's own at its level, or that
+AI on a mod there.
 Three readers bring the official games the benchmark does not hold:
 `mod_games` (the conductor's series against the mods, by its tags),
 `table_games` (the tables two of our agents shared with four AIs, T13) and
 `official_games` (the people's games with Firaxis AI at the table). They join
 the benchmark's in `verified`, so the one table's Civilization VI columns and
 the scoreboard are one fit.
+
+**Centaur games** (operator 2026-12-09: "we shall use the term centaur to
+describe games started by a human and finished out by centaur. we should
+also denote the turn the switchover happened, adjusted to online speed. so
+dev-54-holyroller could be a game started by dev and played to turn 54 and
+handed over then to holyroller. on our home/ elo chart, we should have an
+option to check "include centaur games" and add the centaur games into the
+elo table"). A game a person began and an agent closed out is a centaur
+game, and whoever played it is a centaur: the person, the turn they handed
+over at and the agent that took over, `dev-54-holyroller`, a player of its
+own (`side`, `centaur_name`). The turn is the line's `taken_over` `turn` in
+the game's own speed, counted at Online speed (`online_turn`, by Civilization
+VI's cost ratio, the engine's `GameSpeed::cost_percent`): Standard's turn
+108 is Online's 54. The same person handing the same agent the game at
+another turn is another centaur. Home's scoreboard lists the centaurs under
+its third check, "Include centaur games", off when the page opens; they are
+placed as a person is, so listing them moves no other figure.
 """
 
 from __future__ import annotations
@@ -341,8 +359,16 @@ DEV = "dev"
 #: (`tools/people_elo.py`).
 FIRAXIS = "firaxis"
 #: The kinds of player the people's record seats (`side`): a person, and a
-#: person with an agent closing their game out.
-PEOPLE = ("person", "pair")
+#: centaur, a person with an agent closing their game out.
+PEOPLE = ("person", "centaur")
+#: Civilization VI's cost ratio at each game speed (`GameSpeeds.CostMultiplier`,
+#: the engine's `GameSpeed::cost_percent`, which `elo_page_test.py` holds this
+#: to): Standard charges twice what Online does, so the same point of a game
+#: comes at twice the turn. A centaur's handover turn is counted at Online's.
+SPEED_COST_PERCENT = {"GAMESPEED_ONLINE": 50, "GAMESPEED_QUICK": 67, "GAMESPEED_STANDARD": 100,
+                      "GAMESPEED_EPIC": 150, "GAMESPEED_MARATHON": 300}
+#: The speed a line that names none was played at (`game_speed.DEFAULT_SPEED`).
+ONLINE = "GAMESPEED_ONLINE"
 #: `victory` on a line of the people's record for a game the person left
 #: unfinished, read by its `standing` (`tools/people_elo.py`, `standing_row`).
 STANDING = "standing"
@@ -396,6 +422,30 @@ def in_force(points: list[dict], at: datetime.datetime) -> dict:
     """The fit published last before `at`: the first one for a game older than every fit."""
     times = [stamp(p.get("at")) or datetime.datetime.min for p in points]
     return points[max(0, bisect.bisect_right(times, at) - 1)]
+
+
+def online_turn(turn: object, speed: object = None) -> int | None:
+    """`turn` of a game at `speed`, counted at Online speed: the turn at which
+    an Online game reaches the same point, by the cost ratio
+    (`SPEED_COST_PERCENT`), half a turn rounded up. A game that names no speed
+    was played at Online. `None` for no turn, or a speed with no ratio here."""
+    if isinstance(turn, bool):
+        return None
+    try:
+        turn = int(turn)
+    except (TypeError, ValueError):
+        return None
+    percent = SPEED_COST_PERCENT.get(str(speed or ONLINE).strip().upper())
+    if turn < 0 or not percent:
+        return None
+    return max(1, int(turn * SPEED_COST_PERCENT[ONLINE] / percent + 0.5)) if turn else 0
+
+
+def centaur_name(person: str, turn: int | None, agent: str) -> str:
+    """A centaur as it is named (operator 2026-12-09: "dev-54-holyroller"):
+    the person, the Online turn they handed over at (`?` where the line does
+    not say) and the agent that took over, lower case, joined by hyphens."""
+    return f"{person}-{'?' if turn is None else turn}-{agent}".lower()
 
 
 def twin(target: object) -> str:
@@ -720,12 +770,14 @@ def solved(matrix: list[list[float]], vector: list[float]) -> list[float]:
 
 
 def side(game: dict) -> tuple:
-    """Who played our seat in a game: a person (`person`), a person who began
-    it with an agent closing it out (`closer`: `Dev+HolyRoller`), or the
-    agent of its lane (`twin`) with the AI bonuses it was given (`cheat`,
-    the steps over Prince; none unless the game says)."""
+    """Who played our seat in a game: a person (`person`), a centaur (a
+    person who began it and handed it over on Online turn `handover` to an
+    agent that closed it out, `closer`: `dev-54-holyroller`), or the agent of
+    its lane (`twin`) with the AI bonuses it was given (`cheat`, the steps
+    over Prince; none unless the game says)."""
     if game.get("person"):
-        return ("pair", game["person"], game["closer"]) if game.get("closer") else ("person", game["person"])
+        return (("centaur", game["person"], game.get("handover"), game["closer"]) if game.get("closer")
+                else ("person", game["person"]))
     return ("agent", game["twin"], int(game.get("cheat") or 0))
 
 
@@ -826,8 +878,8 @@ def fit_verified(games: list[dict]) -> dict | None:
     alone, Lv 4 Prince held at `BASELINE`: `None` when no game in `games`
     was against Prince. Each game is a table (`table_of`): our agent
     (`twin`) against `rivals` AIs at `level`, won or not, and where the game
-    says so, a person or a person with an agent closing the game out in our
-    seat, an agent given AI bonuses (`cheat`), the AIs on a mod (`mod`), or
+    says so, a person or a centaur (a person with an agent closing the game
+    out) in our seat, an agent given AI bonuses (`cheat`), the AIs on a mod (`mod`), or
     a table of several of ours (`seats`). Every player but Prince has the
     imaginary pair, one game won and one lost against a player at the
     baseline. A player whose games never lead to Prince's is left out: the
@@ -840,8 +892,9 @@ def fit_verified(games: list[dict]) -> dict | None:
     wins being our seats' against it, and an agent's record level by level,
     `[level, games, wins]`; then the agents given AI bonuses (`boosted`,
     each with its `cheat`), the AI on each mod at each level (`mods`), the
-    people (`people`) and the people an agent closed out for (`pairs`), each
-    strongest first; and how many tables the fit read (`tables`)."""
+    people (`people`) and the centaurs (`centaurs`: a person, the Online turn
+    they handed over at and the agent that closed out), each strongest first;
+    and how many tables the fit read (`tables`)."""
     anchor = ("level", BASELINE_LEVEL)
     marked = [(*table_of(g), bool(g.get("stage"))) for g in games]
     people = lambda groups: any(p_[0] in PEOPLE for p_, _ in groups)  # noqa: E731
@@ -935,8 +988,8 @@ def fit_verified(games: list[dict]) -> dict | None:
                               for p_ in of("agent") if p_[2]], "id", "cheat"),
         "mods": strongest([{"id": p_[1], "level": p_[2], **rating(p_)} for p_ in of("mod")], "id", "level"),
         "people": strongest([{"name": p_[1], **rating(p_), "levels": met(p_)} for p_ in of("person")], "name"),
-        "pairs": strongest([{"person": p_[1], "id": p_[2], **rating(p_), "levels": met(p_)} for p_ in of("pair")],
-                           "person", "id"),
+        "centaurs": strongest([{"person": p_[1], "turn": p_[2], "id": p_[3], **rating(p_), "levels": met(p_)}
+                               for p_ in of("centaur")], "person", "turn", "id"),
         "tables": len([only for _, _, only in shown if only != []]),
     }
 
@@ -958,8 +1011,8 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
             out[key] = None
             continue
         fitted = fit_verified(mine) or {"levels": [], "agents": [], "boosted": [], "mods": [], "people": [],
-                                        "pairs": [], "tables": 0}
-        for agent in [*fitted["agents"], *fitted["boosted"], *fitted["pairs"]]:
+                                        "centaurs": [], "tables": 0}
+        for agent in [*fitted["agents"], *fitted["boosted"], *fitted["centaurs"]]:
             shown = (names or {}).get(agent["id"], {"name": agent["id"], "tilt": ""})
             agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
         for mod in fitted["mods"]:
@@ -1083,8 +1136,8 @@ def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
     starting games and having ai close out the game"). A line of the
     people's record (`tools/people_elo.py`) is one when it names the Firaxis
     AI seats at its table (`firaxis`, one or more) at a level rated: the
-    person's seat (theirs with `closer`, the agent that played their game
-    out), each CIVVIS agent at the table with the AI bonuses it was given
+    person's seat (a centaur's with `closer`, the agent that played their
+    game out from the line's `taken_over` `turn`, counted at Online speed), each CIVVIS agent at the table with the AI bonuses it was given
     (`agents`, `agent_cheat_level`), and the AI's seats, each at its own
     level where the line says (`firaxis_levels`), on the game's mod where it
     had one (`rival_mods`). `winner` is `person`, an agent at the table or
@@ -1165,7 +1218,8 @@ def official_games(source: pathlib.Path, text: str | None = None) -> list[dict]:
 
         rivals = [(ai_of(each), levels.count(each)) for each in sorted(set(levels), reverse=True)]
         closer = str(row.get("closer") or "").strip()
-        person = ("pair", name, closer) if closer else ("person", name)
+        taken = row.get("taken_over") if isinstance(row.get("taken_over"), dict) else {}
+        person = ("centaur", name, online_turn(taken.get("turn"), row.get("speed")), closer) if closer else ("person", name)
         met = [str(a) for a in row.get("agents") or [] if a]
         given = row.get("agent_cheat_level") if isinstance(row.get("agent_cheat_level"), list) else []
         sat = [("agent", agent, int(given[i]) if i < len(given) and isinstance(given[i], int) else 0)
@@ -1267,8 +1321,9 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
       effectively prince-deity is cheat lv 0-4");
     - the AI on each mod at each level: the listed mods (`MODS_LISTED`) at
       every level, and any other where it is rated;
-    - `DEV`, and anyone else rated; and each person an agent closed a game
-      out for (`Dev+HolyRoller`), where rated.
+    - `DEV`, and anyone else rated; and each centaur, a person and the agent
+      they handed their game over to at an Online turn (`dev-54-holyroller`,
+      `centaur_name`), where rated: the page lists them under its own check.
 
     `None` without the reading (no run ledger)."""
     if fits is None:
@@ -1317,10 +1372,13 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         for person in fit.get("people") or []:
             row(("person", person["name"]), kind="person", id=person["name"], name=shown_person(person["name"]),
                 note="", cheat=0)["elo"][key] = figure(person)
-        for pair in fit.get("pairs") or []:
-            row(("pair", pair["person"], pair["id"]), kind="pair", id=f"{pair['person']}+{pair['id']}",
-                name=f"{shown_person(pair['person'])}+{named(pair['id'])['name']}", note=named(pair["id"])["tilt"],
-                cheat=0)["elo"][key] = figure(pair)
+        for centaur in fit.get("centaurs") or []:
+            closer = named(centaur["id"])
+            row(("centaur", centaur["person"], centaur.get("turn"), centaur["id"]), kind="centaur",
+                id=centaur_name(centaur["person"], centaur.get("turn"), centaur["id"]),
+                name=centaur_name(centaur["person"], centaur.get("turn"), closer["name"]), note=closer["tilt"],
+                person=shown_person(centaur["person"]), turn=centaur.get("turn"), closer=closer["name"],
+                cheat=0)["elo"][key] = figure(centaur)
     return {"columns": columns, "baseline": BASELINE_LEVEL, "days": VERIFIED_DAYS, "rows": list(rows.values())}
 
 

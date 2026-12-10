@@ -485,7 +485,7 @@ class Scoreboard(unittest.TestCase):
         games = self.games("holy", 4, 2000, 7000)
         fitted = elo_page.fit_verified(games)
         self.assertAlmostEqual(fitted["agents"][0]["elo"], 1000 + 400 * math.log10(2), delta=1.0)
-        self.assertEqual((fitted["tables"], fitted["boosted"], fitted["mods"], fitted["people"], fitted["pairs"]), (7000, [], [], [], []))
+        self.assertEqual((fitted["tables"], fitted["boosted"], fitted["mods"], fitted["people"], fitted["centaurs"]), (7000, [], [], [], []))
 
     def test_who_sat_in_our_seat_and_what_the_ais_played_are_players_of_their_own(self):
         base = self.games("holy", 4, 20, 60) + self.games("holy", 8, 10, 60)
@@ -493,7 +493,7 @@ class Scoreboard(unittest.TestCase):
                 + [{**g, "mod": "rhai"} for g in self.games("holy", 8, 3, 60)]
                 + [{**g, "mod": "rhai"} for g in self.games("holy", 4, 10, 60)]
                 + [{**g, "person": "dev"} for g in self.games("holy", 8, 15, 60)]
-                + [{**g, "person": "dev", "closer": "holy"} for g in self.games("holy", 8, 20, 60)])
+                + [{**g, "person": "dev", "closer": "holy", "handover": 54} for g in self.games("holy", 8, 20, 60)])
         fitted = elo_page.fit_verified(base + more)
         self.assertEqual([a["id"] for a in fitted["agents"]], ["holy"])
         self.assertEqual(fitted["agents"][0]["games"], 240)       # its own, with none of the bonused games
@@ -507,13 +507,14 @@ class Scoreboard(unittest.TestCase):
         # The AI on the mod lost fewer to the same seat than Firaxis' own at Deity: it stands above it.
         self.assertGreater(fitted["mods"][0]["elo"], deity["elo"])
         self.assertEqual([(p["name"], p["games"], p["wins"], p["levels"]) for p in fitted["people"]], [("dev", 60, 15, [[8, 60, 15]])])
-        self.assertEqual([(p["person"], p["id"], p["games"], p["wins"]) for p in fitted["pairs"]], [("dev", "holy", 60, 20)])
-        self.assertGreater(fitted["pairs"][0]["elo"], fitted["people"][0]["elo"])
+        self.assertEqual([(p["person"], p["turn"], p["id"], p["games"], p["wins"]) for p in fitted["centaurs"]],
+                         [("dev", 54, "holy", 60, 20)])
+        self.assertGreater(fitted["centaurs"][0]["elo"], fitted["people"][0]["elo"])
         self.assertEqual(fitted["tables"], 420)
         # Each category names them from the roster and the mods' own names.
         out = elo_page.verified(sorted(base + more, key=lambda g: g["at"]), self.NAMES)["continents6_no_diplo"]
         self.assertEqual((out["games"], out["rated"], out["rivals"]), (420, 420, 5))
-        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["pairs"][0]["name"]), ("HolyRoller", "RHAI v3.2.8", "HolyRoller"))
+        self.assertEqual((out["boosted"][0]["name"], out["mods"][0]["name"], out["centaurs"][0]["name"]), ("HolyRoller", "RHAI v3.2.8", "HolyRoller"))
 
     def test_the_mods_series_is_read_by_its_tags_each_game_against_the_mod_its_summary_names(self):
         rows = [self.row("20261206T030000Z", "DIFFICULTY_DEITY", "rival_victory"),
@@ -575,7 +576,8 @@ class Scoreboard(unittest.TestCase):
         text = "\n".join([
             line("solo"),
             line("lost", at="2026-12-08T02:00:00Z", winner="firaxis", victories_off=["VICTORY_DIPLOMATIC"]),
-            line("closed", at="2026-12-08T03:00:00Z", closer="holy", victories_off=["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"]),
+            line("closed", at="2026-12-08T03:00:00Z", closer="holy", taken_over={"turn": 54},
+                 victories_off=["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"]),
             line("hotseat", at="2026-12-08T04:00:00Z", agents=["holy", "siege"], agent_cheat_level=[0, 2], firaxis=3, winner="siege"),
             line("duel", at="2026-12-08T05:00:00Z", players=2, firaxis=1, map="Pangaea.lua", map_size="MAPSIZE_DUEL",
                  victories_off=duel_off, rival_mods=["rhai"], person="Dev"),
@@ -595,7 +597,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(g["table"], g["seats"], g["winner"]) for g in games], [
             ("on", [(dev, 1), (deity, 5)], dev),
             ("off", [(dev, 1), (deity, 5)], deity),
-            ("religion_off", [(("pair", "dev", "holy"), 1), (deity, 5)], ("pair", "dev", "holy")),
+            ("religion_off", [(("centaur", "dev", 54, "holy"), 1), (deity, 5)], ("centaur", "dev", 54, "holy")),
             ("on", [(dev, 1), (("agent", "holy", 0), 1), (("agent", "siege", 2), 1), (deity, 3)], ("agent", "siege", 2)),
             ("duel", [(dev, 1), (("mod", "rhai", 8), 1)], dev),
             ("on", [(dev, 1), (deity, 3)], dev)])
@@ -630,6 +632,7 @@ class Scoreboard(unittest.TestCase):
             line("person-left-out", [deity, prince]),
             # The game's ending with Firaxis AI at two levels: the one at `winner_difficulty`.
             json.dumps({"tag": "taken", "at": "2026-12-08T03:00:00Z", "person": "dev", "closer": "jack", "agents": ["holy"],
+                        "taken_over": {"tag": "second", "turn": 48},
                         "winner": "firaxis", "winner_difficulty": "DIFFICULTY_PRINCE", "difficulty": "DIFFICULTY_DEITY",
                         "players": 5, "firaxis": 2, "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"],
                         "map": "Pangaea.lua", "speed": "GAMESPEED_ONLINE", "victories_off": []}),
@@ -640,13 +643,13 @@ class Scoreboard(unittest.TestCase):
                         "victories_off": []})])
         games = elo_page.official_games(ROOT, text)
         dev, holy, d8, p4 = ("person", "dev"), ("agent", "holy", 0), ("level", 8), ("level", 4)
-        pair = ("pair", "dev", "jack")
+        centaur = ("centaur", "dev", 48, "jack")
         # The Deity AI's head start is in no standing, ahead of the person or
         # behind (`head_start`); the finished game keeps it.
         self.assertEqual([(g["table"], g["seats"], g["winner"], g.get("stage")) for g in games], [
             ("on", [(dev, 1), (holy, 1), (p4, 1)], dev, None),
             ("on", [(dev, 1), (holy, 1)], dev, None),
-            ("on", [(pair, 1), (holy, 1), (d8, 1), (p4, 1)], p4, None)])
+            ("on", [(centaur, 1), (holy, 1), (d8, 1), (p4, 1)], p4, None)])
         self.assertEqual([elo_page.head_start(p_) for p_ in (d8, ("level", 5), ("mod", "rhai", 8), p4,
                                                               ("mod", "rhai", 4), holy, None)],
                          [True, True, True, False, False, False, False])
@@ -659,13 +662,14 @@ class Scoreboard(unittest.TestCase):
         person = read["people"][0]
         self.assertEqual((person["name"], person["games"], person["wins"], person["bound"]), ("dev", 2, 2, "lower"))
         self.assertGreater(person["elo"], next(a["elo"] for a in read["agents"] if a["id"] == "holy"))
-        # They place the person and the pair on the scale the verification
+        # They place the person and the centaur on the scale the verification
         # games make and move nobody on it: the levels and the agents read as
         # they do without them, their games and wins too.
         alone = elo_page.verified([g for g in games if "seats" not in g], self.NAMES)["continents6"]
         for group in ("levels", "agents"):
             self.assertEqual(read[group], alone[group])
-        self.assertEqual([(p_["person"], p_["id"], p_["games"], p_["wins"]) for p_ in read["pairs"]], [("dev", "jack", 1, 0)])
+        self.assertEqual([(p_["person"], p_["turn"], p_["id"], p_["games"], p_["wins"]) for p_ in read["centaurs"]],
+                         [("dev", 48, "jack", 1, 0)])
         # An agent with no figure from the verification games stays without
         # one: it is left out of the person's table.
         jack = "\n".join([line("with-jack", [prince, {"who": "person"}, {"who": "jack", "cheat": 0}], agents=["jack"])])
@@ -686,7 +690,7 @@ class Scoreboard(unittest.TestCase):
             + [{**g, "mod": "ai-plus"} for g in self.games("holy", 8, 5, 30, table="on")]
             + [{**g, "cheat": 1} for g in self.games("siege", 4, 20, 30, rivals=1, table="duel")]
             + self.games("siege", 4, 10, 30, rivals=1, table="duel")
-            + [{**g, "person": "dev", "closer": "holy"} for g in self.games("holy", 4, 9, 30, table="off")]
+            + [{**g, "person": "dev", "closer": "holy", "handover": 54} for g in self.games("holy", 4, 9, 30, table="off")]
             + [{**g, "person": "martin"} for g in self.games("holy", 4, 9, 30, table="off")],
             key=lambda g: g["at"])
         board = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
@@ -719,12 +723,63 @@ class Scoreboard(unittest.TestCase):
         # A strategy given AI bonuses is a row of its own, beside itself with none.
         self.assertGreater(rows["agent", "siege", 1]["elo"]["pangaea2_domination"]["elo"],
                            rows["agent", "siege", 0]["elo"]["pangaea2_domination"]["elo"])
-        # A person rated has a row; and a person an agent closed out for is named for both.
+        # A person rated has a row; and a centaur, a person an agent closed a
+        # game out for, is named for the person, the Online turn they handed
+        # over at and the agent (operator 2026-12-09: "dev-54-holyroller").
         self.assertEqual((rows["person", "martin", 0]["name"], rows["person", "martin", 0]["elo"]["continents6_no_diplo"]["wins"]), ("Martin", 9))
-        pair = rows["pair", "dev+holy", 0]
-        self.assertEqual((pair["name"], pair["note"], pair["elo"]["continents6_no_diplo"]["games"]), ("Dev+HolyRoller", "Religion", 30))
+        centaur = rows["centaur", "dev-54-holy", 0]
+        self.assertEqual((centaur["name"], centaur["note"], centaur["person"], centaur["turn"], centaur["closer"],
+                          centaur["elo"]["continents6_no_diplo"]["games"]),
+                         ("dev-54-holyroller", "Religion", "Dev", 54, "HolyRoller", 30))
         # No reading (no run ledger), no scoreboard.
         self.assertIsNone(elo_page.scoreboard(None, self.NAMES))
+
+    def test_a_centaur_is_named_for_the_person_the_online_turn_and_the_agent(self):
+        """Operator 2026-12-09: "we shall use the term centaur to describe
+        games started by a human and finished out by centaur. we should also
+        denote the turn the switchover happened, adjusted to online speed. so
+        dev-54-holyroller could be a game started by dev and played to turn
+        54 and handed over then to holyroller"."""
+        self.assertEqual(elo_page.centaur_name("dev", 54, "HolyRoller"), "dev-54-holyroller")
+        self.assertEqual(elo_page.centaur_name("Dev", None, "jack"), "dev-?-jack")
+        # Counted at Online speed by the cost ratio: Standard's 108 is Online's 54.
+        self.assertEqual([elo_page.online_turn(turn, speed) for turn, speed in (
+            (54, "GAMESPEED_ONLINE"), (54, None), (108, "GAMESPEED_STANDARD"), (162, "GAMESPEED_EPIC"),
+            (324, "GAMESPEED_MARATHON"), (100, "GAMESPEED_QUICK"), (109, "GAMESPEED_STANDARD"), (1, "GAMESPEED_MARATHON"),
+            (0, "GAMESPEED_STANDARD"), ("54", "gamespeed_online"))], [54, 54, 54, 54, 54, 75, 55, 1, 0, 54])
+        for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
+            self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
+        # The table is the engine's own (`GameSpeed::cost_percent`).
+        setup = (ROOT / "src/setup.rs").read_text(encoding="utf-8")
+        body = setup[setup.index("pub const fn cost_percent"):]
+        body = body[:body.index("}")]
+        engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}
+        self.assertEqual(engine, elo_page.SPEED_COST_PERCENT)
+        # A line's handover turn is counted at Online speed for its name; a
+        # game at another speed stands in none of the four categories, which
+        # are Online's (`research_page.rate_table`), so the board holds
+        # Online games alone and their turns as played.
+        duel = {"at": "2026-12-08T01:00:00Z", "person": "dev", "agents": [], "winner": "person", "closer": "siege",
+                "difficulty": "DIFFICULTY_PRINCE", "players": 2, "firaxis": 1, "map": "Pangaea.lua",
+                "map_size": "MAPSIZE_DUEL", "victories_off": ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE",
+                                                              "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"]}
+        text = "\n".join(json.dumps({**duel, **more}) for more in (
+            {"tag": "standard", "speed": "GAMESPEED_STANDARD", "taken_over": {"turn": 108}},
+            {"tag": "online", "at": "2026-12-08T02:00:00Z", "speed": "GAMESPEED_ONLINE", "taken_over": {"turn": 54}},
+            {"tag": "unsaid", "at": "2026-12-08T03:00:00Z", "speed": "GAMESPEED_ONLINE"}))
+        self.assertEqual([g["winner"] for g in elo_page.official_games(ROOT, text)],
+                         [("centaur", "dev", 54, "siege"), ("centaur", "dev", None, "siege")])
+        # A centaur is placed as a person is: listing it moves no other figure.
+        games = sorted(elo_page.official_games(ROOT, text) + self.games("siege", 4, 10, 30, rivals=1, table="duel"),
+                       key=lambda g: g["at"])
+        read = elo_page.verified(games, self.NAMES)["pangaea2_domination"]
+        alone = elo_page.verified([g for g in games if "seats" not in g], self.NAMES)["pangaea2_domination"]
+        for group in ("levels", "agents"):
+            self.assertEqual(read[group], alone[group])
+        board = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
+        self.assertEqual(sorted((r["id"], r["name"], r["elo"]["pangaea2_domination"]["games"])
+                                for r in board["rows"] if r["kind"] == "centaur"),
+                         [("dev-54-siege", "dev-54-siegetheday", 1), ("dev-?-siege", "dev-?-siegetheday", 1)])
 
     def test_the_record_carries_it_beside_the_reading_it_is_drawn_from(self):
         source = elo_page.record.__code__.co_names
