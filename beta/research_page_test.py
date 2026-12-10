@@ -1900,22 +1900,25 @@ class Page(unittest.TestCase):
         # (operator: "we want a new ai insights") until it left the list on
         # 2026-12-04 ("move ai inishgt chart into unreviewed gen ai charts.
         # scra the title and notes"); Civ AI Interpretability is again.
+        # Since 2026-12-10 it stands under ELO Rankings (operator: "lets move
+        # civ ai interpreability under elo rankings in the list"), and
+        # Charts/ opens Civ Analytics, the first now.
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
             '      <a class="site-link" href="../../home/">Home</a>\n'
             '      <a class="site-link" href="../../tournaments/" '
             'title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
             '      <div class="site-folder">\n'
-            '        <a class="site-link" href="../civ-ai-interpretability/" '
+            '        <a class="site-link" href="../civ-analytics/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
             '        <div class="site-menu">\n'
-            '          <a class="site-link sub-link" href="../civ-ai-interpretability/" '
-            'title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>\n'
             '          <a class="site-link sub-link" href="../civ-analytics/" '
             'title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>\n'
             '          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
             '          <a class="site-link sub-link" href="../elo-rankings/" '
             'title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>\n'
+            '          <a class="site-link sub-link" href="../civ-ai-interpretability/" '
+            'title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>\n'
             '          <a class="site-link sub-link" href="../civvis-performance/" '
             'title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>\n'
             '          <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" '
@@ -1966,8 +1969,8 @@ class Page(unittest.TestCase):
             self.assertEqual(
                 re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', charts),
                 [(("./" if listed == name else f"../{at}/"), listed) for at, listed in (
-                    ("civ-ai-interpretability", "Civ AI Interpretability"), ("civ-analytics", "Civ Analytics"),
-                    ("win-analytics", "Win Analytics"), ("elo-rankings", "ELO Rankings"),
+                    ("civ-analytics", "Civ Analytics"), ("win-analytics", "Win Analytics"),
+                    ("elo-rankings", "ELO Rankings"), ("civ-ai-interpretability", "Civ AI Interpretability"),
                     ("civvis-performance", "CIVVIS Performance"), ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
                     ("project-chronology", "Project Chronology"))],
             )
@@ -1986,12 +1989,12 @@ class Page(unittest.TestCase):
             # Charts/ third, after Tournaments, since 2026-11-28 (operator:
             # "move tournaments above charts in the ordering").
             (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-ai-interpretability/"[^>]*>Charts/</a>'),
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-analytics/"[^>]*>Charts/</a>'),
             (TOURNAMENTS, r'href="\.\./home/">Home</a>\s*<a class="site-link" href="\./" aria-current="page">Tournaments</a>'
-                          r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-ai-interpretability/"[^>]*>Charts/</a>'),
+                          r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-analytics/"[^>]*>Charts/</a>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>'),
+                     r'<a class="home-link" id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>'),
         ):
             self.assertRegex(page, pattern)
 

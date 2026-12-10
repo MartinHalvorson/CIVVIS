@@ -640,11 +640,11 @@ class TheSiteList(unittest.TestCase):
             [
                 ("site-link", "../../home/", "Home"),
                 ("site-link", "../../tournaments/", "Tournaments"),
-                ("site-link", "../civ-ai-interpretability/", "Charts/"),
-                ("site-link sub-link", "../civ-ai-interpretability/", "Civ AI Interpretability"),
+                ("site-link", "../civ-analytics/", "Charts/"),
                 ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
                 ("site-link sub-link", "../win-analytics/", "Win Analytics"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
+                ("site-link sub-link", "../civ-ai-interpretability/", "Civ AI Interpretability"),
                 ("site-link sub-link", "./", "CIVVIS Performance"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
@@ -690,13 +690,16 @@ class TheSiteList(unittest.TestCase):
             RESEARCH,
         )
         self.assertIn('          <a class="site-link sub-link" href="../civvis-performance/" ', RESEARCH)
+        # Since 2026-12-10 Civ AI Interpretability is the fourth, under ELO
+        # Rankings (operator: "lets move civ ai interpreability under elo
+        # rankings in the list").
         for page in (LANDING, TOURNAMENTS):
             menu = page[page.index('<div class="site-menu">'):]
             menu = menu[:menu.index("</div>")]
             self.assertEqual(
                 re.findall(r'<a class="site-link sub-link" href="\.\./charts/([^"]+)/"[^>]*>([^<]+)</a>', menu),
-                [("civ-ai-interpretability", "Civ AI Interpretability"), ("civ-analytics", "Civ Analytics"),
-                 ("win-analytics", "Win Analytics"), ("elo-rankings", "ELO Rankings"), ("civvis-performance", "CIVVIS Performance"),
+                [("civ-analytics", "Civ Analytics"), ("win-analytics", "Win Analytics"), ("elo-rankings", "ELO Rankings"),
+                 ("civ-ai-interpretability", "Civ AI Interpretability"), ("civvis-performance", "CIVVIS Performance"),
                  ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"), ("project-chronology", "Project Chronology")],
             )
         self.assertNotIn("Performance</a>", VIEWER)

@@ -314,10 +314,12 @@ class ThePublish(unittest.TestCase):
         self.assertEqual(loop[1].split()[0], "insights_page.py")
         self.assertEqual(PAGE.count('<script type="application/json" id="insights-data">null</script>'), 1)
 
-    def test_ai_insights_is_in_no_site_list_and_charts_opens_civ_ai_interpretability(self):
-        # Charts/ opens its first page, Civ AI Interpretability once more, in
-        # the viewer as on every page (`site_list_row_test`).
-        self.assertIn('id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>', VIEWER)
+    def test_ai_insights_is_in_no_site_list_and_charts_opens_its_first_page(self):
+        # Charts/ opens its first page, in the viewer as on every page
+        # (`site_list_row_test`): Civ AI Interpretability once AI Insights
+        # left, and Civ Analytics since 2026-12-10, when Civ AI
+        # Interpretability went under ELO Rankings.
+        self.assertIn('id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>', VIEWER)
         for page in sorted(BETA.glob("*.html")):
             with self.subTest(page=page.name):
                 text = page.read_text(encoding="utf-8")

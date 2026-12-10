@@ -390,18 +390,20 @@ class TheSiteList(unittest.TestCase):
         # 2026-12-04 AI Insights left the list, its one chart gone to
         # Unreviewed Gen AI Charts ("move ai inishgt chart into unreviewed gen
         # ai charts. scra the title and notes"), and Charts/ opens this page
-        # again, from this page too.
+        # again, from this page too. Since 2026-12-10 the page stands under ELO
+        # Rankings (operator: "lets move civ ai interpreability under elo
+        # rankings in the list"), and Charts/ opens Civ Analytics, the first now.
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(
             re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
             [
                 ("site-link", "../../home/", "Home"),
                 ("site-link", "../../tournaments/", "Tournaments"),
-                ("site-link", "./", "Charts/"),
-                ("site-link sub-link", "./", "Civ AI Interpretability"),
+                ("site-link", "../civ-analytics/", "Charts/"),
                 ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
                 ("site-link sub-link", "../win-analytics/", "Win Analytics"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
+                ("site-link sub-link", "./", "Civ AI Interpretability"),
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
@@ -439,7 +441,8 @@ class TheSiteList(unittest.TestCase):
         # the user can pick the right chart", then "move ai interpretablity to
         # the top of the charts/"; second under AI Insights from later that
         # day to 2026-12-04); the viewer lists none.
-        listed = ('        <div class="site-menu">\n'
+        # Since 2026-12-10 it is the fourth, under ELO Rankings.
+        listed = ('ELO Rankings</a>\n'
                   '          <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn '
                   'step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>\n')
         for page in (RESEARCH, PERFORMANCE):
