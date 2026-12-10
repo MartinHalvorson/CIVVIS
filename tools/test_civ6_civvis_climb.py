@@ -3230,6 +3230,40 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         self.assertIsNone(climb.hung_rival_quarantine(events([session])))
         self.assertIsNone(climb.hung_rival_quarantine(Path(tempfile.mkdtemp())))
 
+    def test_a_submitted_trade_offer_names_the_hung_rival_too(self):
+        """Live civvis-t11-20261210T065830Z-cont3: no `deal_session` rows (the
+        deal-session modes are off), a Great Work sale to player 2 submitted
+        at t197, then `ai_phase_stall` with `active_players: [2]`. 27 of 27
+        stalls on 2026-12-10 looked like this and none was quarantined."""
+        import tempfile
+
+        def events(rows):
+            run = Path(tempfile.mkdtemp())
+            (run / "events.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in rows))
+            return run
+
+        offer = {"kind": "deal_offer", "reason": "asked", "submitted": True,
+                 "target": 2, "turn": 197, "verb": "GREATWORK_LISZT_1=1"}
+        stall = {"kind": "ai_phase_stall", "active_players": [2], "core_busy": False,
+                 "deal_state": [{"incoming": 3, "outgoing": 1, "pending": False, "with": 2}],
+                 "turn": 197}
+        self.assertEqual(climb.hung_rival_quarantine(events([offer, stall])),
+                         (2, 197 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
+        # Offers to others that turn do not move the hold off the hung rival.
+        self.assertEqual(
+            climb.hung_rival_quarantine(events(
+                [{**offer, "target": 1}, offer, {**offer, "target": 3}, stall])),
+            (2, 212))
+        # An offer never submitted went to nobody; another rival or turn is
+        # not this hang.
+        self.assertIsNone(climb.hung_rival_quarantine(
+            events([{**offer, "submitted": False}, stall])))
+        self.assertIsNone(climb.hung_rival_quarantine(
+            events([{**offer, "target": 3}, stall])))
+        self.assertIsNone(climb.hung_rival_quarantine(
+            events([{**offer, "turn": 196}, stall])))
+
     def test_deal_sessions_mode_reads_flag_then_env_then_policy_file(self):
         import tempfile
         warnings = []
