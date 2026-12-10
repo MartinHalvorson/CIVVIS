@@ -152,13 +152,13 @@ def elo_record(ledger: bool = True) -> dict:
                        {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1540, 150, 50, 11), "levels": [[8, 40, 4], [5, 10, 7]]}],
             # The players beyond the benchmark's own, on Home's scoreboard
             # alone: a strategy given two steps of the AI bonuses, the AI on
-            # a mod at Prince and at Deity, Dev, and Dev with HolyRoller
-            # closing the game out.
+            # a mod at Prince and at Deity, Dev, and a centaur: Dev to turn
+            # 54, HolyRoller closing the game out.
             "boosted": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", "cheat": 2, **rated(1900, 260, 6, 5), "levels": [[8, 6, 5]]}],
             "mods": [{"id": "real-strategy", "name": "Real Strategy v2.3.1", "level": 8, **rated(1460, 300, 8, 1)},
                      {"id": "rhai", "name": "RHAI v3.2.8", "level": 4, **rated(1080, 240, 9, 6)}],
             "people": [{"name": "dev", **rated(1330, 280, 4, 2), "levels": [[8, 4, 2]]}],
-            "pairs": [{"person": "dev", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
+            "centaurs": [{"person": "dev", "turn": 54, "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(1650, 290, 3, 2, bound="lower"), "levels": [[8, 3, 2]]}]},
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
             "levels": [{"level": 8, "name": "Deity", **rated(1470, 165, 90, 25)}, prince],
             "agents": [{"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1590, 160, 60, 20), "levels": [[8, 50, 15], [4, 10, 5]]},
@@ -764,9 +764,11 @@ class Drawn(unittest.TestCase):
         self.assertEqual(re.findall(r"<button type=\"button\"><b>([^<]+)</b><small>([^<]+)</small>", section),
                          [("6P Continents", "All victories · often Diplomatic"), ("6P · No Diplo", "often Religious"),
                           ("6P · No Diplo or Religion", "often Science or Culture"), ("2P Duel", "Domination or Score only")])
-        # Non-cheating is the check the page opens with; Cheating is not.
-        self.assertEqual(re.findall(r'<label><input type="checkbox" data-fair-check="(\w+)"( checked)?> ([\w-]+)</label>', section),
-                         [("fair", " checked", "Non-cheating"), ("cheat", "", "Cheating")])
+        # Non-cheating is the check the page opens with; Cheating is not, nor
+        # is the third (operator 2026-12-09: "on our home/ elo chart, we
+        # should have an option to check "include centaur games"").
+        self.assertEqual(re.findall(r'<label(?: title="[^"]*")?><input type="checkbox" data-fair-check="(\w+)"( checked)?> ([\w -]+)</label>', section),
+                         [("fair", " checked", "Non-cheating"), ("cheat", "", "Cheating"), ("centaur", "", "Include centaur games")])
         script = cut(home, "  // The scoreboard (`.fair-elo`, Home's own)", "  })();")
         self.assertNotIn("innerHTML", script)
         self.assertLess(home.index(SCRIPT), home.index(script))
@@ -777,18 +779,17 @@ class Drawn(unittest.TestCase):
         # opens: the players given no bonus alone, ranked by the first
         # column, each with its figure in all four; the strategies not rated
         # yet, Dev and the listed mods at Prince keep their rows; no Cheat Lv
-        # column, since every row's is 0.
+        # column, since every row's is 0; no centaur until its check is.
         self.drawn("home")
         read = self.dev.evaluate(self.FAIR_READ)
         dash = self.DASH
         self.assertEqual((read["hidden"], read["title"], read["scale"]), (False, "Non-cheating scoreboard", "Scale of Cheating 0"))
         self.assertEqual((read["checks"], read["cheat"], read["sorted"], read["empty"]),
-                         ([["fair", True], ["cheat", False]], False, ["continents6"], False))
+                         ([["fair", True], ["cheat", False], ["centaur", False]], False, ["continents6"], False))
         self.assertEqual(read["rows"], [
             ["is-agent", "1", "MoonshotMaven Science", "1590 ±160", "1540 ±150", dash, dash],
             ["is-agent", "2", "HolyRoller Religion", "1570 ±170", "1710 ±175", dash, dash],
             ["is-level", "3", "Firaxis AI Lv 4 Prince", "1000 base", "1000 base", dash, "1000 base"],
-            ["is-pair", "", "Dev+HolyRoller Religion", dash, "1650+ ±290", dash, dash],
             ["is-person", "", "Dev", dash, "1330 ±280", dash, dash],
             ["is-agent", "", "SiegeTheDay Domination", dash, dash, dash, "1290 ±175"],
             ["is-mod", "", "RHAI v3.2.8 Lv 4 Prince", dash, "1080 ±240", dash, dash],
@@ -799,11 +800,30 @@ class Drawn(unittest.TestCase):
                                                "won 20 of 60 official games in the last 30 days")
         self.assertEqual(read["titles"][2][4], "Firaxis AI, Lv 4 Prince · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "Our seats won 10 of 10 official games against it in the last 30 days")
-        self.assertIn("never beaten there, so at least this", read["titles"][3][4])
         self.assertIn("no official game leads to Lv 4 Prince yet", read["titles"][0][5])
         self.assertIn("From official games in Civilization VI against the Firaxis AI alone, single player and hot seat (270 in the "
                       "last 30 days), no self-play. Lv 4 Prince is 1000 on every scale", read["sub"])
         self.assertFalse(read["wide"])
+        # Include centaur games checked: the centaur joins, named for Dev,
+        # the Online turn of the handover and HolyRoller, and nobody else's
+        # figure moves (they were placed as a person is).
+        self.dev.evaluate("document.querySelector('[data-fair-check=centaur]').click()")
+        centaurs = self.dev.evaluate(self.FAIR_READ)
+        self.assertEqual((centaurs["title"], centaurs["scale"], centaurs["checks"]),
+                         ("Non-cheating scoreboard", "Scale of Cheating 0 · centaur games included",
+                          [["fair", True], ["cheat", False], ["centaur", True]]))
+        self.assertEqual(centaurs["rows"], [*read["rows"][:3], ["is-centaur", "", "dev-54-holyroller Religion", dash, "1650+ ±290", dash, dash],
+                                            *read["rows"][3:]])
+        self.assertIn("Centaur: a person opens, a CIVVIS AI strategy closes the game out", centaurs["titles"][3][1])
+        self.assertIn("Dev to turn 54 (counted at Online speed), then HolyRoller", centaurs["titles"][3][1])
+        self.assertIn("never beaten there, so at least this", centaurs["titles"][3][4])
+        # The centaurs alone, with the scale's two unchecked.
+        self.dev.evaluate("document.querySelector('[data-fair-check=fair]').click()")
+        alone = self.dev.evaluate(self.FAIR_READ)
+        self.assertEqual(([row[0] for row in alone["rows"]], alone["scale"], alone["empty"]),
+                         (["is-centaur"], "centaur games included", False))
+        self.dev.evaluate("""document.querySelector('[data-fair-check=fair]').click();
+          document.querySelector('[data-fair-check=centaur]').click()""")
         # Cheating checked as well: every player ranked together, with the
         # Cheat Lv column. The levels over Prince, the strategy given AI
         # bonuses, and the mods at the levels over Prince join.
@@ -814,7 +834,7 @@ class Drawn(unittest.TestCase):
             ["is-agent", "1", "MoonshotMaven Science", "0", "1590 ±160"], ["is-agent", "2", "HolyRoller Religion", "0", "1570 ±170"],
             ["is-level", "3", "Firaxis AI Lv 8 Deity", "4", "1470 ±165"], ["is-level", "4", "Firaxis AI Lv 4 Prince", "0", "1000 base"],
             ["is-agent", "", "HolyRoller Religion", "2", dash]])
-        self.assertEqual(len(both["rows"]), 9 + 4 + 1 + 4 + 4)
+        self.assertEqual(len(both["rows"]), 8 + 4 + 1 + 4 + 4)
         self.assertIn("Scale of Cheating 2: plays with 2 steps of the AI bonuses Civilization VI hands its own AI over Prince",
                       both["titles"][4][1])
         # Non-cheating unchecked: the cheating alone, ranked by the column
