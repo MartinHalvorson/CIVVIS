@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The site list is one row across the top of every page, and its folders,
-Charts/ and Minigames/, drop their pages down.
+Charts/ and Thought exercises/, drop their pages down.
 
 Operator, 2026-11-24: "try putting the vertical menu from home... civ across
 the top instad. charts/ can drop down folder style and the user can pick the
@@ -16,7 +16,7 @@ is ringed in white, and on a page of Charts/ so is the folder.
 
 Operator, 2026-11-28: "move our minigames into a new folder: minigames/ that
 can sit below civ 6 in the list. the order in the minigames should be edge
-..., doc...., moneyball...". So the row ends in a second folder, Minigames/,
+..., doc...., moneyball...". So the row ends in a second folder, Thought exercises/,
 after Civ 6: the three games played on the simulator, which until then stood
 in the row between Charts/ and CIVVIS, drop down from it in that order, and
 its own link opens the first of them. They keep the addresses they had. A
@@ -61,7 +61,7 @@ CHARTS = [
     ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
     ("project-chronology", "Project Chronology"),
 ]
-#: Minigames/'s games, in the order its list gives them, by address
+#: Thought exercises/'s games, in the order its list gives them, by address
 #: (operator, 2026-11-28: "the order in the minigames should be edge ...,
 #: doc...., moneyball...").
 GAMES = [
@@ -115,7 +115,7 @@ class Row(unittest.TestCase):
             here = address(page)
             nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
             with self.subTest(page=source):
-                # Two folders: Charts/, and Minigames/ at the end of the row.
+                # Two folders: Charts/, and Thought exercises/ at the end of the row.
                 self.assertEqual(nav.count('<div class="site-folder">'), 1)
                 self.assertEqual(nav.count('<div class="site-folder'), 2)
                 folder = nav[nav.index('<div class="site-folder">'):]
@@ -140,7 +140,7 @@ class Row(unittest.TestCase):
                 # Nothing but the two folders' pages is set in as a sub-link.
                 self.assertEqual(nav.count("sub-link"), len(CHARTS) + len(GAMES))
 
-    def test_minigames_ends_the_row_and_drops_the_three_games_down(self):
+    def test_thought_exercises_ends_the_row_and_drops_the_three_games_down(self):
         for source, page in headed().items():
             here = address(page)
             # Every game is the viewer at the lane's own level: one up from
@@ -158,7 +158,7 @@ class Row(unittest.TestCase):
                 # box of their own, the link on two lines under Civ 6: the
                 # row centres what is in it, so the box lifted Civ 6 above
                 # the other names and hung the link under them, and on a
-                # phone it ran Minigames/ off the screen.
+                # phone it ran Thought exercises/ off the screen.
                 self.assertNotIn("civ6-links", page)
                 steam, beta = LINK.findall(before)[-2:]
                 self.assertEqual(steam[3], "Civ 6")
@@ -177,13 +177,13 @@ class Row(unittest.TestCase):
                 self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
                                        r'\s*text-transform: none; letter-spacing: normal;')
                 self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
-                self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
+                self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Thought exercises/</a>\s*<div class="site-menu">'
                                          r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){%d}\s*</div>\s*</div>\s*$' % len(GAMES))
                 top, *listed = LINK.findall(folder)
-                self.assertEqual((top[0], top[3]), ("site-link", "Minigames/"))
+                self.assertEqual((top[0], top[3]), ("site-link", "Thought exercises/"))
                 self.assertEqual([(cls, href, name) for cls, href, _, name in listed],
                                  [("site-link sub-link", up + slug, name) for slug, name in GAMES])
-                # Minigames/ itself opens the folder's first game, as
+                # Thought exercises/ itself opens the folder's first game, as
                 # Charts/ opens its first page.
                 self.assertEqual(top[1], listed[0][1])
                 # No game is ever the page on screen here.

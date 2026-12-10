@@ -34,10 +34,10 @@ The simulator's own pages are the exception, at the short addresses the
 operator gave them (below, `SIMULATOR`), and they kept those when the three
 games among them went into a folder of the list on 2026-11-28 (operator:
 "move our minigames into a new folder: minigames/ that can sit below civ 6
-in the list"): Minigames/ is a folder of the list, not of the site, and its
+in the list"): Thought exercises/ is a folder of the list, not of the site, and its
 own link opens its first game where that game always was.
 
-    Minigames/
+    Thought exercises/
       CIVVIS: Edge of Tomorrow   /edge-of-tomorrow
       Doctor Strange's CIVVIS    /doctor-strange
       CIVVIS: Moneyball          /moneyball
@@ -222,7 +222,7 @@ class Addresses(unittest.TestCase):
                 elif name.endswith("/"):
                     # The folder opens the first page listed under it:
                     # a page of the site (Charts/), or one of the
-                    # simulator's own (Minigames/).
+                    # simulator's own (Thought exercises/).
                     under = [link[3] for link in links[index + 1:] if "sub-link" in link[0]]
                     opens = (by_name.get(under[0]) or SIMULATOR[under[0]]) if under else sorted(firsts[slug(name)])[0]
                     if under:
@@ -254,26 +254,26 @@ class Addresses(unittest.TestCase):
         # Civ AI Interpretability, Charts/'s first page again since AI
         # Insights left the list on 2026-12-04 (operator: "move ai inishgt
         # chart into unreviewed gen ai charts. scra the title and notes"), and
-        # Edge of Tomorrow, the first of Minigames/ (operator, 2026-11-28:
+        # Edge of Tomorrow, the first of Thought exercises/ (operator, 2026-11-28:
         # "the order in the minigames should be edge ..., doc....,
         # moneyball...").
-        self.assertEqual(opens, {"Charts/": {"charts/civ-ai-interpretability"}, "Minigames/": {"edge-of-tomorrow"}})
+        self.assertEqual(opens, {"Charts/": {"charts/civ-ai-interpretability"}, "Thought exercises/": {"edge-of-tomorrow"}})
         self.assertIn('href="/charts/civ-ai-interpretability" target="_top">Charts/</a>', VIEWER)
-        self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>')
+        self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>')
 
-    def test_the_games_under_minigames_keep_their_addresses(self):
+    def test_the_games_under_thought_exercises_keep_their_addresses(self):
         # A page listed under Charts/ sits in charts/. The games under
-        # Minigames/ are the viewer at the addresses the operator gave them,
+        # Thought exercises/ are the viewer at the addresses the operator gave them,
         # which the router serves; no page of the site sits in a minigames/.
         for source in SOURCES:
             links = site_list(read(source))
             if not links:
                 continue
             names = [name for _, _, _, name in links]
-            self.assertEqual(names[names.index("Minigames/") + 1:],
+            self.assertEqual(names[names.index("Thought exercises/") + 1:],
                              ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)", "CIVVIS: Three Fronts",
                               "CIVVIS: At World's End"], source)
-            for classes, href, current, name in links[names.index("Minigames/") + 1:]:
+            for classes, href, current, name in links[names.index("Thought exercises/") + 1:]:
                 self.assertEqual(classes, "site-link sub-link", source)
                 self.assertFalse(current, source)
                 self.assertEqual(lands(ADDRESS[source], href), SIMULATOR[name], f"{source}: {name} -> {href}")
