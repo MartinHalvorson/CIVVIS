@@ -114,6 +114,12 @@ clock); a probe cannot be recorded.
 A record run is: `--quiesce`, mains power, a clean build of a commit on
 `main`, the default worker count and the standard game.
 
+The headless benchmark (`tools/headless_benchmark.py`,
+[`docs/HEADLESS_BENCHMARK.md`](HEADLESS_BENCHMARK.md)) plays this test on the
+standard game and on two smaller ones, through this tool's own `play`. Its
+standard-game run, when it meets the terms above, is appended to this ledger
+as well: it is a record run by another door.
+
 ## The record
 
 **24 games per minute on an M5 Max** (MacBook Pro, 18 cores, 128 GB, mains
