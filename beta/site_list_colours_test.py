@@ -38,7 +38,7 @@ says where it goes, and says the same thing on every page:
     CIVVIS: Moneyball                            a ballpark's greens, ringed
                                                  in the base lines' chalk
     Civ 6                                        the blue of Steam's buttons
-    Minigames/                                   the simulator's black: the
+    Thought exercises/                                   the simulator's black: the
                                                  folder of the three games,
                                                  each in its own colours in
                                                  the list it drops down
@@ -56,7 +56,7 @@ the three are the simulator at addresses of their own since 2026-11-26, and
 were `?mode=play`, `?mode=strange` and `?mode=tomorrow` until then), and a
 link to Steam's shop is Civ 6. So this reads every page `publish.sh`
 publishes and holds each list to it: the six rules are there, and they catch
-those links and no other. The one link the markup does mark is Minigames/'s
+those links and no other. The one link the markup does mark is Thought exercises/'s
 own: it opens the folder's first game, as Charts/ opens its first page, so by
 its address alone it would wear that game's colours; the folder is classed
 (`game-folder`) and a later rule of the same weight gives its link the
@@ -168,7 +168,7 @@ STEAM = (
     '  .site-link[href^="https://store.steampowered.com/"]:hover,\n'
     '  .site-link[href^="https://store.steampowered.com/"]:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #73cfff); color: #fff; }\n'
 )
-#: Minigames/, the folder that ends the list (operator, 2026-11-28: "move our
+#: Thought exercises/, the folder that ends the list (operator, 2026-11-28: "move our
 #: minigames into a new folder: minigames/ that can sit below civ 6 in the
 #: list"). Its own link opens its first game and would wear that game's
 #: colours by its address, so a rule after the games', of the same weight,
@@ -317,9 +317,9 @@ class Pages(unittest.TestCase):
             with self.subTest(page=source):
                 self.assertEqual({name for name, kind in worn.items() if kind == "gold"}, {"CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "black"}, {"AI Debugger"})
-                # Minigames/ is the one folder so marked, and wears its own rule.
-                self.assertEqual(folders, {"Minigames/"})
-                self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Minigames/"})
+                # Thought exercises/ is the one folder so marked, and wears its own rule.
+                self.assertEqual(folders, {"Thought exercises/"})
+                self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Thought exercises/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "tomorrow"}, {"CIVVIS: Edge of Tomorrow"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball (concept)"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "fronts"}, {"CIVVIS: Three Fronts"})
@@ -333,7 +333,7 @@ class Pages(unittest.TestCase):
                 # ("move our minigames into a new folder: minigames/ that
                 # can sit below civ 6 in the list").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", beta_label, "Minigames/"])
+                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", beta_label, "Thought exercises/"])
                 # And in the folder, the games in the order asked for ("the
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
@@ -344,7 +344,7 @@ class Pages(unittest.TestCase):
                 self.assertEqual({name for name, kind in worn.items() if kind == "steam"}, {"Civ 6"})
                 # The list ends at the folder and its three games: Wizard
                 # Chess, which stood last, below Civ 6, is set aside.
-                self.assertEqual(list(worn)[-6:], ["Minigames/", "CIVVIS: Edge of Tomorrow",
+                self.assertEqual(list(worn)[-6:], ["Thought exercises/", "CIVVIS: Edge of Tomorrow",
                                                    "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
                                                    "CIVVIS: Three Fronts", "CIVVIS: At World's End"])
                 self.assertNotIn("Wizard Chess", worn)
@@ -355,7 +355,7 @@ class Pages(unittest.TestCase):
                 # 2026-11-25 and is off the site since 2026-11-26.
                 self.assertNotIn("Chaos Monkey", worn)
                 # Whatever else is blue is a page of Charts/, set in under
-                # it, and whatever is set in under Minigames/ is a game in
+                # it, and whatever is set in under Thought exercises/ is a game in
                 # its own colours: none of them is blue.
                 under = set(listed_under(source, '<div class="site-folder">'))
                 self.assertGreaterEqual(len(under), 6)
@@ -388,7 +388,7 @@ class Simulator(unittest.TestCase):
             # Two lines (operator, 2026-12-04: "battle civvis AI on top
             # please. (swords) in Civ 6 swords on bottom please").
             ("civ6betalink", 'Battle CIVVIS AI\n<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span>'),
-            ("gameslink", "Minigames/"),
+            ("gameslink", "Thought exercises/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
             ("moneyballlink", "CIVVIS: Moneyball (concept)"),
@@ -453,7 +453,7 @@ class Simulator(unittest.TestCase):
         self.assertIn("grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n", VIEWER)
 
     def test_wizard_chess_is_set_aside(self):
-        # The list is the names above and ends at Minigames/ and its three
+        # The list is the names above and ends at Thought exercises/ and its three
         # games; nothing in the simulator names Wizard Chess or the link it
         # had.
         nav = VIEWER[VIEWER.index('<nav class="head-links" id="headlinks"'):]
@@ -464,7 +464,7 @@ class Simulator(unittest.TestCase):
              "gameslink", "tomorrowlink", "strangelink", "moneyballlink", "frontslink", "worldsendlink"])
         self.assertNotRegex(VIEWER, SET_ASIDE)
 
-    def test_minigames_is_a_folder_that_drops_the_three_games_down(self):
+    def test_thought_exercises_is_a_folder_that_drops_the_three_games_down(self):
         # Operator 2026-11-28: "move our minigames into a new folder:
         # minigames/ that can sit below civ 6 in the list. the order in the
         # minigames should be edge ..., doc...., moneyball...". The folder
@@ -473,7 +473,7 @@ class Simulator(unittest.TestCase):
         self.assertIn(
             '        <div class="home-folder" id="gamesfolder">\n'
             '          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" '
-            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>\n'
+            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
             '          <div class="home-menu">\n'
             '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
             '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
@@ -516,7 +516,7 @@ class Simulator(unittest.TestCase):
         self.assertIn('event.preventDefault();\n          folder.classList.add("is-open");', script)
         self.assertIn('if (!folder.contains(event.target)) folder.classList.remove("is-open");', script)
 
-    def test_minigames_keeps_the_black_and_is_ringed_with_its_game(self):
+    def test_thought_exercises_keeps_the_black_and_is_ringed_with_its_game(self):
         # Like AI Debugger, the folder wears the list's own rule, the
         # simulator's panel inside its line: no rule recolours it.
         rules = [chunk.rpartition("{") for chunk in VIEWER.split("}")]
