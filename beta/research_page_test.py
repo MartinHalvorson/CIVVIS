@@ -1665,6 +1665,12 @@ class Page(unittest.TestCase):
         self.assertIn('for (const name of ["on", "off", "religion_off", "duel"]) {', PAGE)
         self.assertEqual([name for name, _ in research_page.RATE_TABLES], ["on", "off", "religion_off", "duel"])
         self.assertIn('const body = document.querySelector("#res-rates-" + name + " tbody");', PAGE)
+        # A row is named by its level's number and rung, "8 Deity", with no
+        # "Lv" before it (operator 2026-12-10: "drop Lv from ecah row label
+        # in the firaxis civ 6 ai benchmarks"), here and on Home's copy.
+        for page in (PAGE, (pathlib.Path(__file__).parent / "landing.html").read_text()):
+            self.assertIn('const level = el("td", "", String(row.level));', page)
+            self.assertNotIn('"Lv " + row.level', page)
         self.assertIn('const td = el("td", rated ? "is-rate" : games ? "is-few" : "is-zero", rated ? pct(wins / games) : "—");', PAGE)
         self.assertIn('td.append(" ", el("small", "", "(" + fmt(games) + ")"));', PAGE)
         self.assertIn("const render = () => { notes(); drawRates(); draw(); };", PAGE)
