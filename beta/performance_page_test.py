@@ -657,7 +657,7 @@ class TheSiteList(unittest.TestCase):
                 # minigames/ that can sit below civ 6 in the list. the order
                 # in the minigames should be edge ..., doc...., moneyball...")
                 # and opens the first of them.
-                ("site-link", "../../edge-of-tomorrow", "Minigames/"),
+                ("site-link", "../../edge-of-tomorrow", "Thought exercises/"),
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball (concept)"),

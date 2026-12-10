@@ -448,7 +448,7 @@ class HomeRankings(unittest.TestCase):
         # Operator 2026-12-04: "cut edge of tomorrow and doc strange civvis
         # from home/". Videos 7 and 8, CIVVIS: Edge of Tomorrow
         # (kcDyO_tOpmQ) and Doctor Strange's CIVVIS (11wYuujdddk), are gone;
-        # the two games stay in the site list, under Minigames/.
+        # the two games stay in the site list, under Thought exercises/.
         #
         # Eight stood there from 2026-11-26: "swap video 5 on home for
         # https://youtu.be/U0iwoVTK5q8. vid 5 (ai debugger) can be vid 6. 7 is
@@ -548,7 +548,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn('go.className = "watch-go";', LANDING)
         self.assertIn('(tool ? "&controls=0" : "")', LANDING)
         self.assertIn(".watch-go { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }", LANDING)
-        # The two games are in the list Minigames/ drops down since
+        # The two games are in the list Thought exercises/ drops down since
         # 2026-11-28, at the addresses they had, with their videos cut.
         for href, name, where in (
             ("../", "CIVVIS", "site-link"),

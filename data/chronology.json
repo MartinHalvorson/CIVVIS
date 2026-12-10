@@ -379,7 +379,7 @@
       "date": "2026-11-28",
       "category": "features",
       "title": "CIVVIS: Moneyball",
-      "detail": "A minigame of numbers only: pick a player strategy by its stats, ten turns at a time.",
+      "detail": "A thought exercise of numbers only: pick a player strategy by its stats, ten turns at a time.",
       "sources": [{"kind": "pr", "ref": 5991}]
     },
     {
