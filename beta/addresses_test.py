@@ -257,8 +257,11 @@ class Addresses(unittest.TestCase):
         # Edge of Tomorrow, the first of Thought exercises/ (operator, 2026-11-28:
         # "the order in the minigames should be edge ..., doc....,
         # moneyball...").
-        self.assertEqual(opens, {"Charts/": {"charts/civ-ai-interpretability"}, "Thought exercises/": {"edge-of-tomorrow"}})
-        self.assertIn('href="/charts/civ-ai-interpretability" target="_top">Charts/</a>', VIEWER)
+        # Since 2026-12-10 Civ AI Interpretability stands under ELO Rankings
+        # (operator: "lets move civ ai interpreability under elo rankings in the
+        # list"), and Charts/ opens Civ Analytics, the first now.
+        self.assertEqual(opens, {"Charts/": {"charts/civ-analytics"}, "Thought exercises/": {"edge-of-tomorrow"}})
+        self.assertIn('href="/charts/civ-analytics" target="_top">Charts/</a>', VIEWER)
         self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>')
 
     def test_the_games_under_thought_exercises_keep_their_addresses(self):

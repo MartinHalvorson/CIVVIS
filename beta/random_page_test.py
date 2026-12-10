@@ -71,13 +71,14 @@ class ThePage(unittest.TestCase):
         self.assertEqual(names[-2:], [("./", "Unreviewed Gen AI Charts"), ("../project-chronology/", "Project Chronology")])
         self.assertEqual(
             [name for _, name in names],
-            ["Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
+            ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
              "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
-        # Civ AI Interpretability since AI Insights left the list (2026-12-04).
-        self.assertIn('<a class="site-link" href="../civ-ai-interpretability/" ', nav)
+        # Civ Analytics since Civ AI Interpretability went under ELO Rankings
+        # (2026-12-10).
+        self.assertIn('<a class="site-link" href="../civ-analytics/" ', nav)
 
     def test_it_opens_on_one_line(self):
         intro = re.search(r'<p class="intro">\s*(.*?)\s*</p>', PAGE, re.S)[1]

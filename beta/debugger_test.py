@@ -3881,7 +3881,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                  " row.getBoundingClientRect().bottom <= title.getBoundingClientRect().top, seen(row).borderBottomStyle,"
                  " [...row.children].map(held => seen(held).color),"
                  " seen(row.children[2]).backgroundImage.startsWith('linear-gradient')]; })()")
-    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/civ-ai-interpretability/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
+    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/civ-analytics/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
                    ["rgb(168, 216, 245)", "rgb(168, 216, 245)", "rgb(23, 19, 12)"], True], top
     # The title a size up again (operator 2026-11-26: "title can be a bit
     # bigger"; 2026-11-27: "Make the title line a bit bigger. and more

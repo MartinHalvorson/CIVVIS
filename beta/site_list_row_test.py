@@ -52,11 +52,14 @@ SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta
 #: end for now", the last). AI Insights left the list on 2026-12-04, when its
 #: one chart moved to Unreviewed Gen AI Charts (operator: "move ai inishgt
 #: chart into unreviewed gen ai charts. scra the title and notes").
+#: Civ AI Interpretability stands under ELO Rankings since 2026-12-10
+#: (operator: "lets move civ ai interpreability under elo rankings in the
+#: list"); Charts/ itself still opens it.
 CHARTS = [
-    ("civ-ai-interpretability", "Civ AI Interpretability"),
     ("civ-analytics", "Civ Analytics"),
     ("win-analytics", "Win Analytics"),
     ("elo-rankings", "ELO Rankings"),
+    ("civ-ai-interpretability", "Civ AI Interpretability"),
     ("civvis-performance", "CIVVIS Performance"),
     ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
     ("project-chronology", "Project Chronology"),

@@ -8677,7 +8677,7 @@ function strangeMount() {
   hud.innerHTML = `
     <div class="strange-title strange-card">
       <nav class="strange-top" aria-label="Pages">
-        <a href="home" target="_top">Home</a><a href="charts/civ-ai-interpretability/" target="_top">Charts/</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
+        <a href="home" target="_top">Home</a><a href="charts/civ-analytics/" target="_top">Charts/</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
       <b title="One world, many timelines. Forward in time is up: the line across the window is the open turn, what was played runs down from it and each world's future is played out ahead">Doctor Strange's CIVVIS</b>
       <div class="strange-news" role="group" aria-label="New game">
