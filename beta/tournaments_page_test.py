@@ -742,7 +742,7 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="../home/">Home</a>\n'
             '      <a class="site-link" href="./" aria-current="page">Tournaments</a>\n'
             '      <div class="site-folder">\n'
-            '        <a class="site-link" href="../charts/civ-ai-interpretability/" '
+            '        <a class="site-link" href="../charts/civ-analytics/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
             '        <div class="site-menu">\n',
             PAGE,
@@ -806,7 +806,7 @@ class TournamentsPage(unittest.TestCase):
         # day, and the other two after it).
         for page, pattern in (
             (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-ai-interpretability/"[^>]*>Charts/</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-analytics/"[^>]*>Charts/</a>'
                       r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
@@ -820,7 +820,7 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>\s*'
+                     r'<a class="home-link" id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
                      r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'

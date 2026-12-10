@@ -13,8 +13,8 @@ apart from the asset paths a subdirectory forces.
 ```
 civvis.ai                             the STABLE lane — the promoted build, moved by a person
 civvis.ai/home                        its landing page
-civvis.ai/charts/civ-ai-interpretability  Civ AI Interpretability, the page Charts/ opens: one turn step by step, the plan through a game, every gene by what it is worth
-civvis.ai/charts/civ-analytics        Civ Analytics: a game's decisions in the order it asks them, each with CIVVIS's win rate by what it did: early build orders, 2nd and 3rd cities and cities at turn 50, religion, invasion, science at turn 100, victory aimed for; then the winningest civs
+civvis.ai/charts/civ-ai-interpretability  Civ AI Interpretability, listed under ELO Rankings: one turn step by step, the plan through a game, every gene by what it is worth
+civvis.ai/charts/civ-analytics        Civ Analytics, the page Charts/ opens: a game's decisions in the order it asks them, each with CIVVIS's win rate by what it did: early build orders, 2nd and 3rd cities and cities at turn 50, religion, invasion, science at turn 100, victory aimed for; then the winningest civs
 civvis.ai/charts/win-analytics        Win Analytics: who wins, how and when
 civvis.ai/charts/elo-rankings         ELO Rankings: the agents and the Firaxis AI at Lv 4-8 on one Elo scale, now and over time
 civvis.ai/charts/civvis-performance   CIVVIS Performance: the fastest game on video and how long a self-play game takes
