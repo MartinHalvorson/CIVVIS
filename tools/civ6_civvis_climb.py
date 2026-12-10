@@ -2750,6 +2750,17 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
     active, when the run held a deal session with that player on the stalled
     turn. Anything else (no stall record, several active players, no session
     that turn) returns None and the reload is what it always was.
+
+    ★★★ A SUBMITTED `deal_offer` IS THAT SESSION TOO. `deal_session` rows are
+    written only by the opt-in deal-session modes, and the live ladder runs
+    with them off, so on 2026-12-10 this rule saw none: 27 `ai_phase_stall`
+    records across eight games, every one with a submitted `deal_offer` from
+    our seat to the hung rival on the stalled turn (a Great Work sale, an
+    EQUALIZE Open Borders buy), and not one quarantine. 15 of the 27 were the
+    reload hanging again on the same rival and turn —
+    `civvis-t11-20261210T062025Z` four times at t129 until it was killed,
+    `T065830Z` four times at t197 on the same Liszt sale to player 2. The
+    quarantine blocks exactly those asks (`CivvisTrade.ask`).
     """
     events = run_dir / "events.jsonl"
     try:
@@ -2762,7 +2773,8 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
     stall = None
     sessions: set[tuple[int, int]] = set()
     for line in tail:
-        if '"ai_phase_stall"' not in line and '"deal_session"' not in line:
+        if ('"ai_phase_stall"' not in line and '"deal_session"' not in line
+                and '"deal_offer"' not in line):
             continue
         try:
             row = json.loads(line)
@@ -2772,7 +2784,8 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
             continue
         if row.get("kind") == "ai_phase_stall":
             stall = row
-        elif row.get("kind") == "deal_session":
+        elif row.get("kind") == "deal_session" or (
+                row.get("kind") == "deal_offer" and row.get("submitted") is True):
             turn, target = row.get("turn"), row.get("target")
             if isinstance(turn, int) and isinstance(target, int):
                 sessions.add((turn, target))
