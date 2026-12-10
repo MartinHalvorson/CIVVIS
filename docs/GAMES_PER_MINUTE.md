@@ -122,17 +122,38 @@ as well: it is a record run by another door.
 
 ## The record
 
-**24 games per minute on an M5 Max** (MacBook Pro, 18 cores, 128 GB, mains
-power), build `d301d68d0c`, main of 2026-11-24. One run that day,
-`--quiesce --minutes 3`, 18 workers. Before it the record was 18, from two
-runs on 2026-11-22 on build `a57ffc68c6`, the build the self-play tournament
-was playing then.
+**31 games per minute on an M5 Max** (MacBook Pro, 18 cores, 128 GB, mains
+power), build `0d32f97250`, main of 2026-12-10. One run that day, played by
+the headless benchmark through this tool's `play`
+(`tools/headless_benchmark.py --only throughput --setup standard --quiesce
+--record`): three measured minutes, 18 workers. Before it the record was 24,
+from one run on 2026-11-24 on build `d301d68d0c` (`--quiesce --minutes 3`),
+and before that 18, from two runs on 2026-11-22 on build `a57ffc68c6`, the
+build the self-play tournament was playing then.
 
 | Taken (UTC) | Build | Games per minute | Measured minutes | Best minute | First minute | Turns a second | Cores the workers had |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | 11-22 05:32 | `a57ffc68c6` | 18.33 | 17, 18, 20 | 20 | 8 | 59.5 | about 14.7 (sampled) |
 | 11-22 05:37 | `a57ffc68c6` | 18.00 | 17, 18, 19 | 19 | 6 | 58.3 | 14.18 |
 | 11-24 15:58 | `d301d68d0c` | 24.33 | 26, 25, 22 | 26 | 19 | 80.9 | 15.3 |
+| 12-10 05:49 | `0d32f97250` | 31.00 | 32, 28, 33 | 33 | 19 | 108.9 | 16.16 |
+
+What the run of 2026-12-10 says:
+
+- **The record moved as far as the simulator did.** One game on one core
+  went from 34.5 s to 26.8 s between the two builds, 1.29 times faster
+  (`docs/HEADLESS_BENCHMARK.md`, the twelve games of the one-core reading).
+  The record went from 24.33 to 31.00, 1.27 times. Eighteen cores times one
+  core's 26.8 s would be 40.3 games a minute, so the run reaches 77 % of
+  that, as the run of 2026-11-24 reached 78 % of its own.
+- **A worker finishes a game in about 34 s** (the median on its worker; the
+  games averaged 210.8 turns), and the cold first minute finished 19.
+- **The workers had 16.2 of the 18 cores.** The held Civilization VI window
+  and the rest took about 1.0.
+- It is one run, and its minutes were 32, 28 and 33, so another run could
+  move the headline by a game or two a minute.
+- The live game was held at turn 144 for a little over four minutes and
+  played on afterwards.
 
 What the run of 2026-11-24 says:
 

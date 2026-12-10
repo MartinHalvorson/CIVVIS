@@ -158,4 +158,65 @@ A new record is a new run. Nothing is edited.
 
 ## The record
 
-RECORD
+The first runs, 2026-12-10, on an M5 Max (MacBook Pro, 18 cores, 128 GB,
+mains power), build `0d32f97250`, main of that day.
+
+**Fastest latency: 0.74 s.** One 2P Pangaea duel with both seats planning at
+once, won by religion on turn 78.
+
+**Highest throughput: 2.3 games a second.** 2P Pangaea duels on 18 workers,
+138 a minute.
+
+Latency, the fastest of twelve games and the middle one:
+
+| Game | A seat at a time, one thread | Every seat at once |
+| --- | --- | --- |
+| 6P Continents | 14.20 s, middle 28.11 s | 4.63 s, middle 8.84 s, six threads |
+| 4P Tennis Ball | 5.17 s, middle 14.20 s | 4.27 s, middle 7.47 s, four threads |
+| 2P Pangaea duel | 2.52 s, middle 5.30 s | 0.74 s, middle 3.06 s, two threads |
+
+Throughput, 18 workers:
+
+| Game | Games a second | Games a minute | Turns a second | Middle game on its worker | Cores the workers had |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6P Continents | 0.517 | 31 (32, 28, 33) | 108.9 | 33.9 s | 16.16 |
+| 4P Tennis Ball | 0.75 | 45 | 145.0 | 23.1 s | 14.3 |
+| 2P Pangaea duel | 2.3 | 138 | 417.3 | 6.5 s | 16.07 |
+
+What they say:
+
+- **The fastest game is a lucky one.** The 0.74 s duel ended on turn 78. The
+  middle duel of the same twelve took 3.06 s, and the slowest 5.99 s. Read
+  the middle game as what a game costs and the fastest as how low it goes.
+- **Planning at once is about three times faster for the standard game.**
+  The middle game goes from 28.11 s to 8.84 s on six threads, and a turn
+  from 124 ms to 47 ms. A game uses 28.3 s of processor time across its six
+  threads, against 26.7 s on one thread: the speed comes from spreading the
+  work, not from doing less of it.
+- **The two ends pull apart.** Six threads finish a standard game in a
+  middle 8.84 s, so three such games at once on eighteen cores would be about
+  0.34 games a second. One game a core gives 0.517. The machine finishes half
+  as many games again when no game is in a hurry, and each of them takes
+  nearly four times as long (33.9 s on its worker).
+- **A smaller game is faster by less than its size.** The duel's map is a
+  third of the standard one and it has a third of the players, and its middle
+  game takes a fifth of the time. The four-player game takes half.
+- **Launching the program costs about 0.12 s.** That is the time between a
+  game's own clock and the stopwatch. It is nothing to the standard game and
+  a sixth of the fastest duel.
+- **The standard game's every-core run is the games-per-minute record**, 31
+  where it was 24.33 (`docs/GAMES_PER_MINUTE.md`). Its sequential latency
+  run is the speed timeline's new one-core reading, 26.8 s a game by the
+  games' own clocks, where it was 34.5 s.
+
+How quiet the machine was:
+
+- The every-core runs and both duel latency runs were taken with
+  `--quiesce`, the live Civilization VI game held. Each hold lasted two to
+  four minutes and the game played on afterwards.
+- The standard and four-player latency runs were taken beside the live game
+  and other sessions' work, which had 3.4 to 6.7 of the 18 cores between
+  them. A quiet machine should beat them.
+- The four-player every-core run had the least room: its workers got 14.3
+  cores, where the other two got 16.1. It is one measured minute and is the
+  figure most likely to rise on a second run.

@@ -208,6 +208,75 @@
      ]
     ]
    }
+  },
+  {
+   "first_minute": 19,
+   "minutes": [
+    32,
+    28,
+    33
+   ],
+   "games_per_minute": 31.0,
+   "best_minute": 33,
+   "games": 93,
+   "turns_per_second": 108.9,
+   "mean_turns": 210.8,
+   "median_game_seconds": 33.9,
+   "games_per_minute_per_worker": 1.722,
+   "taken": "2026-12-10T05:49:42Z",
+   "workers": 18,
+   "machine": {
+    "chip": "Apple M5 Max",
+    "cores": 18,
+    "core_levels": [
+     6,
+     12
+    ],
+    "memory_gb": 128,
+    "os": "Darwin 25.6.0",
+    "power": "mains"
+   },
+   "build": {
+    "commit": "0d32f97250f10b4da06128ab8a257631261808d3",
+    "dirty": false,
+    "binary_sha256": "d356aa9bc2c5b0fd3841de95b8f148e0dfa1414fd89f1239f20ede9f9399735c"
+   },
+   "game_args": [],
+   "seed_base": 20261122000000,
+   "conditions": {
+    "quiesced": true,
+    "load_before": 8.3,
+    "workers_cpu_cores": 16.16,
+    "cpu_speed_limit": null,
+    "others_cpu_cores": 1.0,
+    "top_others": [
+     [
+      "Civ6_Exe_Child",
+      0.5
+     ],
+     [
+      "WindowServer",
+      0.1
+     ],
+     [
+      "civvis",
+      0.1
+     ],
+     [
+      "Google Chrome",
+      0.0
+     ]
+    ]
+   },
+   "setup": {
+    "players": 6,
+    "width": 74,
+    "height": 46,
+    "map": "continents",
+    "speed": "online",
+    "turns": 250,
+    "city_states": 9
+   }
   }
  ]
 }
