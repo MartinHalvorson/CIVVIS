@@ -37,7 +37,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
+     ["civ-victories", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table"]),
     ("elo", "elo-data", "elo_page", "elo.html", "elo-rankings", "ELO Rankings",
@@ -71,13 +71,14 @@ class ThePage(unittest.TestCase):
         self.assertEqual(names[-2:], [("./", "Unreviewed Gen AI Charts"), ("../project-chronology/", "Project Chronology")])
         self.assertEqual(
             [name for _, name in names],
-            ["Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
+            ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
              "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
-        # Civ AI Interpretability since AI Insights left the list (2026-12-04).
-        self.assertIn('<a class="site-link" href="../civ-ai-interpretability/" ', nav)
+        # Civ Analytics since Civ AI Interpretability went under ELO Rankings
+        # (2026-12-10).
+        self.assertIn('<a class="site-link" href="../civ-analytics/" ', nav)
 
     def test_it_opens_on_one_line(self):
         intro = re.search(r'<p class="intro">\s*(.*?)\s*</p>', PAGE, re.S)[1]
@@ -484,6 +485,50 @@ class TheArmy(unittest.TestCase):
         render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
         self.assertIn("army();", render)
         self.assertIn('id="civ-army-figures"', group("civs"))
+
+
+class TheRaids(unittest.TestCase):
+    """Scouting and raids, week by week (2026-12-09): how much of our rivals
+    we had found (`civ6_ladder.reach_marks`) and the wars we opened, our
+    pillages, the army edge left unused and the unescorted civilians that
+    passed our soldiers (`civ6_ladder.raid_marks`), off Civ Analytics' rows.
+    Every field it reads is one `civs_page` writes."""
+
+    SCRIPT = PAGE[PAGE.index("// ---- Scouting and raids:"):PAGE.index("// ---- Where the games go")]
+
+    def test_it_reads_only_fields_the_rows_carry(self):
+        import civs_page
+
+        read = re.findall(r'"(\w+)"\]?\.map\(F\)|"(\w+)"(?=[,\]])', self.SCRIPT[:self.SCRIPT.index("const SEEN_BANDS")])
+        names = [a or b for a, b in read]
+        self.assertEqual(names, ["met50", "seen100", "public100", "raid_wars", "raid_pillages", "edge_turns", "soft_seen"])
+        for field in names + ["won", "level", "diplo", "day"]:
+            self.assertIn(field, civs_page.FIELDS)
+        # They trail the row, so a row written before them reads no game.
+        self.assertEqual(civs_page.FIELDS[-7:], names)
+
+    def test_cities_seen_is_a_share_of_what_the_met_rivals_hold(self):
+        script = self.SCRIPT[self.SCRIPT.index("const citiesSeen = (rs) =>"):self.SCRIPT.index("const raids = () =>")]
+        # A game whose total could not be read (-1) or that had met no one
+        # (0) is left out, and a count past the total is held to it.
+        self.assertIn("rs.filter((r) => r[SEEN100] >= 0 && r[PUBLIC100] > 0)", script)
+        self.assertIn("Math.min(r[SEEN100], r[PUBLIC100])", script)
+        self.assertIn('[["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–74%", 50, 75], ["75% or more", 75, Infinity]]', self.SCRIPT)
+
+    def test_a_raid_reading_counts_only_the_games_that_hold_it(self):
+        # -1 is a game from before the reading: not a game that struck no one.
+        self.assertIn("field < 0 ? [] : rs.filter((r) => r[field] >= 0)", self.SCRIPT)
+        self.assertIn("read.filter((r) => r[field] > 0).length / read.length", self.SCRIPT)
+        for name in ("Rivals we had met by turn 50", "Their cities we had seen by turn 100",
+                     "Won, by their cities we had seen at turn 100", "Games in which we struck a rival",
+                     "Turns an army edge over a neighbour went unused",
+                     "Unescorted Settlers and Builders that passed our soldiers"):
+            self.assertIn('"' + name + '"', self.SCRIPT)
+
+    def test_it_is_drawn_with_the_others(self):
+        render = PAGE[PAGE.index("const render = () => {"):PAGE.index("for (const [id, key] of BOXES) {\n      document")]
+        self.assertIn("raids();", render)
+        self.assertIn('id="civ-raids-figures"', group("civs"))
 
 
 class TheVolume(unittest.TestCase):

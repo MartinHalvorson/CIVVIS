@@ -290,7 +290,8 @@ function engineState(error = null) {
   const marks = engineLine(), kept = engine.marks, seat = engineSeat();
   // How a game goes against the seat is the test's to say: `engine.raids`,
   // the turns Greece declares war on it; `engine.falls`, the turn it has
-  // fallen by; and `engine.over`, the turn the game is over by and who won.
+  // fallen by; and `engine.over`, the turn the game is over by and who won
+  // (a `winner` of null is a game nobody won).
   const fell = typeof engine.falls === "number" && engine.turn >= engine.falls;
   const over = engine.over && engine.turn >= engine.over.turn ? engine.over : null;
   return {error, turn: engine.turn, seed: engine.seed, current: engine.current, units: [], cities: [],
@@ -298,7 +299,7 @@ function engineState(error = null) {
     ...(engine.limit ? {turn_limit: engine.limit} : {}), seat,
     wars: (engine.raids || []).filter(turn => turn <= engine.turn)
       .map(turn => ({highlights: [{turn, kind: "declared", actor: 1, subject: 0, city: null}]})),
-    ...(over ? {finished: true, winner: over.winner, winners: [over.winner], victory_type: "science", victory_turn: over.turn} : {}),
+    ...(over ? {finished: true, winner: over.winner, winners: over.winner === null ? [] : [over.winner], victory_type: "science", victory_turn: over.turn} : {}),
     players: [{id: 0, civ: "rome", ...(fell ? {alive: false} : {}),
       score: seat.score, cities: seat.cities, population: seat.population, military: 1,
       gold_per_turn: seat.gold_per_turn, yields: seat.yields,
@@ -881,6 +882,16 @@ class Bar:
 
 
 LANE = '[data-dbg-lane=""]'
+
+# Doctor Strange's box on the line of the open turn: where it stands, what
+# each part of it says (a slot's unseen widest sayings are not what it says),
+# and the games that are over listed beside it, None while that is put away.
+TURN_BOX = """(() => { const hud = document.getElementById('strange-hud'), box = hud.querySelector('.strange-turn'), at = box.getBoundingClientRect();
+  const said = name => hud.querySelector(name).textContent, list = hud.querySelector('[data-strange-ended]');
+  return {at: [Math.round(at.left), Math.round(at.right), Math.round(at.top), Math.round(at.bottom)],
+    says: [said('[data-strange="games"]'), said('[data-strange-games-word]'), said('.strange-times'), box.querySelector(':scope > span:not([class]):not([data-strange])').textContent,
+      said('[data-strange="turn"]'), said('[data-strange="limit"]'), said('[data-strange="era"]')],
+    ended: list.hidden ? null : [...list.children].map(chip => [chip.textContent, chip.dataset.strange, chip.dataset.how, chip.getAttribute('aria-pressed')])}; })()"""
 
 # A game under the debugger opens on its one timeline. Every check but the
 # one of the opening view asks for it by name, so that what a game opens on
@@ -3845,7 +3856,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                     "say": ["One world so far. Play, and each player strategy takes it its own way", False],
                     "follow-a": ["Following", True], "follow-b": ["Follow", False],
                     "close-a": ["✕", False], "close-b": ["✕", False],
-                    "turn": ["1", False], "limit": ["", False], "era": ["Ancient era", False]}, said
+                    "games": ["2", False], "turn": ["1", False], "limit": ["", False], "era": ["Ancient era", False]}, said
     # The timeline followed is picked before Create Branch (operator
     # 2026-11-25: "the option to branch in the simulator should be preceded
     # by a selection of the base timeline"; 2026-11-26: "change base timeline
@@ -3881,7 +3892,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                  " row.getBoundingClientRect().bottom <= title.getBoundingClientRect().top, seen(row).borderBottomStyle,"
                  " [...row.children].map(held => seen(held).color),"
                  " seen(row.children[2]).backgroundImage.startsWith('linear-gradient')]; })()")
-    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/civ-ai-interpretability/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
+    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/civ-analytics/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
                    ["rgb(168, 216, 245)", "rgb(168, 216, 245)", "rgb(23, 19, 12)"], True], top
     # The title a size up again (operator 2026-11-26: "title can be a bit
     # bigger"; 2026-11-27: "Make the title line a bit bigger. and more
@@ -3905,17 +3916,18 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     inks = ("strange.order.map(letter => [strange.tint[letter], getComputedStyle(debugSplit.panes[letter].frame).borderLeftColor,"
             " getComputedStyle(document.querySelector(`#strange-hud [data-strange-world=\"${letter}\"]`)).borderTopColor])")
     assert bar.ev(inks) == [["#ff8f6b", "rgb(255, 143, 107)", "rgb(255, 143, 107)"], ["#6fd3e0", "rgb(111, 211, 224)", "rgb(111, 211, 224)"]]
-    # The turn is written on the line, its era first and then the turn, left
-    # of the middle by half a lane, over A's box (operator
-    # 2026-11-27: "move in a bit (if there aren't too many lines) to line up
-    # with the edge of the center green path with all the historical lines";
-    # 2026-11-29: "lets still have the turn count box to the left. just have
-    # age, then turn count ordering").
-    assert bar.ev("(() => { const chip = document.querySelector('#strange-hud .strange-turn'), turn = chip.getBoundingClientRect(), g = strangeGeometry();"
-                  " const a = debugSplit.panes.a.frame.getBoundingClientRect();"
-                  " return [Math.round(turn.bottom) === g.cy, Math.round(turn.right) === Math.round(g.cx - g.lane / 2), turn.right <= a.right,"
-                  " chip.textContent]; })()") == \
-        [True, True, True, "Ancient eraTURN1"]
+    # The turn is written on the line, in a box that stands still (operator
+    # 2026-12-10: "the turn box should not be jumping around so much. we
+    # should have this fixed ... box stationary"): its left edge on the left
+    # edge of the worlds' table, its foot on the line. It says the games
+    # still being played, the turn and the era (the same day: "we should add
+    # a N games x Turn 226/250 Modern Era format"); the list of the games
+    # that are over, beside it, is put away while none is.
+    assert bar.ev(TURN_BOX) == {"at": bar.ev(TURN_BOX)["at"], "says": ["2", "GAMES", "×", "TURN", "1", "", "Ancient era"], "ended": None}, bar.ev(TURN_BOX)
+    assert bar.ev("(() => { const turn = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect(), g = strangeGeometry();"
+                  " const table = document.querySelector('#strange-hud .strange-versus').getBoundingClientRect();"
+                  " return [Math.round(turn.bottom) === g.cy, Math.round(turn.left) === Math.round(table.left), turn.right <= innerWidth - 12]; })()") == \
+        [True, True, True]
     # One world so far, and one line on the tree. A turn played by two player strategies forks it there.
     assert bar.ev("[strangeTree().splits === Infinity, strange.order.join(''), strange.follow]") == [True, "ab", "a"]
     bar.click('#strange-hud [data-strange="on1"]')
@@ -4788,16 +4800,15 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
               Math.round(at.bottom) === innerHeight, g.headless]}; })()""")
         assert boxed == {"shown": [0, True, True, True, True, True, True], "headless": [[True, "hidden", "none", True, True]] * 8,
                          "note": [False, True, True, True, 8]}, boxed
-        # With a dozen lanes, eleven of them right of A, the one followed,
-        # the turn still stands left of the tree, on the edge of the green
-        # path there, on the window and clear of every lane and of the
-        # column on the right.
+        # With a dozen worlds the turn's box stands where it stood with two,
+        # on the table's left edge, on the window and clear of Send it, and
+        # says a dozen games.
         clear = bar.ev("""(() => { const turn = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect(), g = strangeGeometry();
-          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeByScore().indexOf(strange.follow);
-          const lanes = strangeByScore().map((_, at) => g.cx + g.near * (at - mine));
-          return [Math.round(turn.right) === Math.round(g.cx - g.lane / 2), turn.left >= 12, lanes.every(x => x + 12 <= turn.left || x - 12 >= turn.right),
-            column.bottom <= g.cy - 50 || turn.right <= column.left - 9]; })()""")
-        assert clear == [True, True, True, True], clear
+          const table = document.querySelector('#strange-hud .strange-versus').getBoundingClientRect();
+          const send = document.querySelector('#strange-hud .strange-send').getBoundingClientRect();
+          return [Math.round(turn.left) === Math.round(table.left), Math.round(turn.bottom) === g.cy, turn.right <= innerWidth - 12, send.right < turn.left,
+            document.querySelector('#strange-hud [data-strange="games"]').textContent]; })()""")
+        assert clear == [True, True, True, True, "12"], clear
         bar.until("strange.order.slice(1, 11).every(letter => debugSplit.panes[letter].frame.contentWindow.eval('engine.seat') === debugSplit.panes[letter].strategy)",
                   "each new world is seated with its own strategy")
         copies = bar.ev("strange.order.slice(1, 11).map(letter => debugSplit.panes[letter].frame.contentWindow.eval("
@@ -5322,6 +5333,193 @@ def check_doctor_strange_leaders_and_closing(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("strange.run === null && strangeIdle()", "Pause stops A", seconds=30)
     assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+
+
+def check_doctor_strange_turn_box_and_games_over(bar: Bar, address: str) -> None:
+    """Doctor Strange's CIVVIS: the turn's box stands still and says the games, the games that are over are listed beside it and pressed take the leftmost box, and the table sets them apart.
+
+    Operator, 2026-12-10: "in doc strange civvis, the turn box should not be
+    jumping around so much. we should have this fixed. also, we should add a
+    N games x Turn 226/250 Modern Era format. box stationaruy", "as the
+    simulation happens, when a game is finished we should list the games to
+    the right of this box. like W135.L26 and clicking should pull up the game
+    in the leftmost box", and "the player hud should use up to the top 4 to
+    show the finished winning strategies. and same on bottom for losing
+    strategies. we should fix the values and gray out the box as is now. but
+    just denoting wining and losing strats in the list better".
+
+    The page is opened at its own address, where it sends it by itself:
+    twelve worlds, and time runs. The roster is made thirteen long, as for
+    Send it.
+    """
+    more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 14)]
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    said_turn = "+document.querySelector('#strange-hud [data-strange=\"turn\"]').textContent"
+    pane = lambda letter, code: f"debugSplit.panes.{letter}.frame.contentWindow.eval({json.dumps(code)})"
+    rows = """[...document.querySelectorAll('#strange-hud .strange-world-row')].map(row => { const tag = row.querySelector('.strange-tag');
+      return [row.dataset.rowWorld, row.classList.contains('strange-done'), row.dataset.ended || null, tag ? tag.textContent : null, row.dataset.tier]; })"""
+    boxed = """strangeBoxes().slice(0, STRANGE_BOXES_MOST).map(letter => { const held = debugSplit.panes[letter], at = held.frame.getBoundingClientRect();
+      return [letter, Math.round(at.left), getComputedStyle(held.frame).visibility, held.headless === true]; })"""
+    bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+    try:
+        bar.dev.call("Page.navigate", {"url": f"{address}doctor-strange"})
+        bar.until(f"{ready} && location.pathname === '/doctor-strange' && state === null", "Doctor Strange's own address")
+        bar.ev("engine.scores = {1: 0}, render(engineState()), true")
+        bar.until("debugSplit && strange.order.length === 12 && strange.send === null && strange.run !== null",
+                  "it sends it by itself: twelve worlds, and time runs", seconds=90)
+        # The box is watched from here on, every few milliseconds: wherever
+        # it stands is kept.
+        bar.ev("window.strangeBoxSeen = new Set(); window.strangeBoxWatch = setInterval(() => {"
+               " const at = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect();"
+               " strangeBoxSeen.add([at.left, at.right, at.top, at.bottom].map(Math.round).join()); }, 4), true")
+        # Time runs through turns of one, two and three figures, and each
+        # world in turn is the one followed: the worlds stand in the order of
+        # their scores, and the box moved a lane for each world left of the
+        # followed one until 2026-12-10.
+        for letter, turn in (("a", 12), ("l", 40), ("f", 70), ("a", 104)):
+            bar.ev(f"strange.follow = '{letter}', strangeDraw(), true")
+            bar.until(f"{said_turn} >= {turn} && strange.run !== null", f"time runs on to turn {turn}", seconds=60)
+        stood = bar.ev("[...strangeBoxSeen]")
+        assert len(stood) == 1, f"the turn's box moved while time ran: {stood}"
+        box = bar.ev(TURN_BOX)
+        assert box["says"][:4] == ["12", "GAMES", "×", "TURN"] and int(box["says"][4]) >= 104 and box["says"][6] == "Ancient era" and box["ended"] is None, box
+        table = bar.ev("(() => { const table = document.querySelector('#strange-hud .strange-versus').getBoundingClientRect(), g = strangeGeometry();"
+                       " return [Math.round(table.left), g.cy]; })()")
+        assert [box["at"][0], box["at"][3]] == table and box["at"][1] <= bar.ev("innerWidth") - 12, (box, table)
+        # It is one width whatever it says: every number of games, every turn
+        # of as many figures as the game's last turn has, and every era by
+        # name. Each is written into it here, read, and put back in one go.
+        wide = bar.ev("""(() => { const hud = document.getElementById('strange-hud'), box = hud.querySelector('.strange-turn');
+          const seen = new Set(), look = () => seen.add(Math.round(box.getBoundingClientRect().width * 4) / 4);
+          const tried = (name, texts) => { const held = hud.querySelector(name), was = held.textContent;
+            for (const text of texts) { held.textContent = text; look(); }
+            held.textContent = was; };
+          tried('[data-strange="games"]', ['0', '1', '4', '8', '10', '12']);
+          tried('[data-strange-games-word]', ['GAME', 'GAMES']);
+          tried('[data-strange="turn"]', ['1', '8', '11', '48', '100', '111', '248', '888', '999']);
+          tried('[data-strange="era"]', ERA_NAMES.map(name => `${titleCase(name)} era`));
+          return [...seen]; })()""")
+        assert len(wide) == 1, f"the turn's box is not one width: {wide}"
+        # A game with a last turn says it against the turn, "226/250", and
+        # the turn's slot has room for as many figures as that turn has.
+        limit = bar.ev("(() => { const was = state.turn_limit; state.turn_limit = 1250; strangeDraw();"
+                       " const hud = document.getElementById('strange-hud'), slot = hud.querySelector('.strange-turn-count');"
+                       " const said = [hud.querySelector('[data-strange=\"limit\"]').textContent, slot.dataset.digits, slot.querySelectorAll('i').length, slot.querySelector('i').textContent];"
+                       " state.turn_limit = was; strangeDraw(); return [...said, hud.querySelector('[data-strange=\"limit\"]').textContent, slot.dataset.digits]; })()")
+        assert limit == ["/1250", "4", 10, "0000", "", "3"], limit
+        # Where there are more worlds than boxes, a game that is over gives
+        # its box to one still being played: said here of the world with the
+        # first box, as though its game were over, and unsaid at once. Among
+        # four worlds or fewer every world has a box and none changes places.
+        gave = bar.ev("""(() => { const all = strangeOpen(), rank = [...strange.rank], first = strangeBoxes(all)[0], held = debugSplit.panes[first];
+          held.over = {turn: 1, how: 'lost'};
+          const order = strangeSorted(all), many = strangeBoxes(all), four = [first, ...all.filter(letter => letter !== first).slice(0, 3)];
+          const few = strangeBoxes(four).join('') === strangeSorted(four).join('');
+          held.over = null; strange.rank = rank;
+          return [order.indexOf(first) < STRANGE_BOXES_MOST, many.join('') === [...order.filter(letter => letter !== first), first].join(''), few]; })()""")
+        assert gave == [True, True, True], gave
+        # Games end, some way ahead of the turn the worlds stand on (each
+        # holds some of its future already): five the seat wins, five it
+        # loses and one nobody wins, each on a turn of its own. World 1 plays
+        # on.
+        now = bar.ev("Math.max(...strangeOpen().map(letter => debugSplit.panes[letter].turn))")
+        ends = {"g": (20, 0), "d": (21, 1), "e": (22, None), "c": (23, 0), "h": (24, 0), "i": (25, 0), "k": (26, 1), "j": (27, 0),
+                "b": (28, 1), "f": (29, 1), "l": (30, 1)}
+        for letter, (after, winner) in ends.items():
+            bar.ev(pane(letter, f"engine.over = {{turn: {now + after}, winner: {json.dumps(winner)}}}, true"))
+        bar.until("strangeOpen().filter(letter => debugSplit.panes[letter].over).length === 11 && "
+                  f"debugSplit.panes.a.turn >= {now + 34} && strange.run !== null", "eleven games are over, and time runs on for the twelfth", seconds=90)
+        how = lambda winner: "over" if winner is None else "won" if winner == 0 else "lost"
+        mark = lambda letter: f"{ {'won': 'W', 'lost': 'L', 'over': 'D'}[how(ends[letter][1])] }{now + ends[letter][0]}"
+        assert bar.ev("Object.fromEntries(strangeOpen().filter(letter => debugSplit.panes[letter].over).map(letter => [letter, debugSplit.panes[letter].over]))") == \
+            {letter: {"turn": now + after, "how": how(winner)} for letter, (after, winner) in ends.items()}
+        # The box says the one game still being played, and has not moved.
+        # Beside it the games that are over, in the order they ended: W and
+        # the turn for one won, L for one lost, D for one nobody won.
+        box = bar.ev(TURN_BOX)
+        assert box["says"][:4] == ["1", "GAME", "×", "TURN"], box
+        assert box["ended"] == [[mark(letter), f"pull-{letter}", how(ends[letter][1]), "false"] for letter in ends], box["ended"]
+        assert len(bar.ev("[...strangeBoxSeen]")) == 1, f"the turn's box moved as games ended: {bar.ev('[...strangeBoxSeen]')}"
+        chips = bar.ev("""(() => { const box = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect(), g = strangeGeometry();
+          const list = document.querySelector('#strange-hud [data-strange-ended]'), chips = [...list.children].map(chip => chip.getBoundingClientRect());
+          const ink = how => getComputedStyle(list.querySelector(`[data-how="${how}"]`)).color;
+          return [chips[0].left >= box.right, chips.every((chip, at) => at === 0 || chip.left >= chips[at - 1].right),
+            chips.every(chip => chip.top >= box.top && chip.bottom <= g.cy - 5), list.getBoundingClientRect().right <= innerWidth - 12,
+            ink('won'), ink('lost'), ink('over')]; })()""")
+        assert chips == [True, True, True, True, "rgb(143, 224, 122)", "rgb(255, 138, 128)", "rgb(201, 210, 205)"], chips
+        # The table: the four games won soonest at its head, the soonest
+        # first, and the four lost soonest at its foot, the soonest last;
+        # between them, in the table's own order, the game still playing, the
+        # one nobody won, and the fifth won and the fifth lost. A game that
+        # is over is grey and says how it ended after its name; the game
+        # still playing is the bold one, though five rows down.
+        table = bar.ev(rows)
+        order = [row[0] for row in table]
+        assert order[:4] == ["g", "c", "h", "i"] and order[-4:] == ["f", "b", "k", "d"], order
+        assert order[4:8] == bar.ev("strangeSorted().filter(letter => 'aejl'.includes(letter))") and sorted(order[4:8]) == ["a", "e", "j", "l"], order
+        for letter, done, ended, tag, tier in table:
+            if letter == "a":
+                assert [done, ended, tag, tier] == [False, None, None, "1"], table
+            else:
+                assert [done, ended, tag, tier] == [True, how(ends[letter][1]), mark(letter), "2"], (letter, table)
+        look = bar.ev("""(() => { const row = letter => document.querySelector(`#strange-hud .strange-world-row[data-row-world="${letter}"]`);
+          const seen = (held, what) => getComputedStyle(held)[what];
+          return [seen(row('g').querySelector('[data-cell="score"]'), 'color'), seen(row('g').querySelector('[data-cell="score"]'), 'fontWeight'),
+            seen(row('a').querySelector('[data-cell="score"]'), 'fontWeight'),
+            seen(row('g').querySelector('.strange-tag'), 'backgroundColor'), seen(row('d').querySelector('.strange-tag'), 'backgroundColor'),
+            seen(row('e').querySelector('.strange-tag'), 'backgroundColor'),
+            seen(row('g').querySelector('[data-cell="score"]'), 'backgroundColor') !== seen(row('d').querySelector('[data-cell="score"]'), 'backgroundColor')]; })()""")
+        assert look == ["rgb(139, 154, 148)", "400", "700", "rgb(143, 224, 122)", "rgb(255, 138, 128)", "rgb(201, 210, 205)", True], look
+        # Its numbers are the ones it ended on: time runs on, and its row
+        # says what it said.
+        cells = "[...document.querySelector('#strange-hud .strange-world-row[data-row-world=\"g\"]').querySelectorAll('[data-cell]')].map(held => held.textContent).join('|')"
+        was, went, stopped = bar.ev(cells), bar.ev("debugSplit.panes.a.turn"), bar.ev("debugSplit.panes.g.turn")
+        bar.until(f"debugSplit.panes.a.turn >= {went + 5} && strange.run !== null", "time runs on for the game still playing", seconds=30)
+        assert bar.ev(cells) == was and bar.ev("debugSplit.panes.g.turn") == stopped, (was, bar.ev(cells), stopped)
+        # The boxes: the game still playing has the first, and the rest go to
+        # games that are over, in the table's own order. The note under them
+        # counts no game running without a box, and the eight that are over.
+        first = bar.ev(boxed)
+        assert first[0] == ["a", 0, "visible", False] and [held[0] for held in first[1:]] == bar.ev("strangeSorted().filter(letter => letter !== 'a').slice(0, 3)"), first
+        note = bar.ev("document.querySelector('#strange-hud [data-strange-headless]').textContent")
+        assert note.startswith("0 more games running headless · 8 over"), note
+        # A game that is over, pressed in the list, has the leftmost box: K,
+        # which had none. Its mark in the list is pressed, and the game still
+        # playing has the next box.
+        assert "k" not in [held[0] for held in first], first
+        bar.click('#strange-hud [data-strange="pull-k"]')
+        bar.until("strange.pulled === 'k' && debugSplit.panes.k.headless !== true && getComputedStyle(debugSplit.panes.k.frame).visibility === 'visible'",
+                  "the game pressed is given a box")
+        pulled = bar.ev(boxed)
+        assert pulled[0] == ["k", 0, "visible", False] and pulled[1][0] == "a" and pulled[1][1] > 0, pulled
+        # Its own page stands where its game stopped, and shows it.
+        assert bar.ev(pane("k", "state.turn")) == bar.ev("debugSplit.panes.k.turn") and bar.ev(pane("k", "!!document.getElementById('strange-result')"))
+        assert [chip[3] for chip in bar.ev(TURN_BOX)["ended"]] == ["true" if letter == "k" else "false" for letter in ends]
+        # Another pressed takes the box from it; pressed again, the box is
+        # let go and the game still playing has it back.
+        bar.click('#strange-hud [data-strange="pull-g"]')
+        bar.until("strange.pulled === 'g' && getComputedStyle(debugSplit.panes.g.frame).visibility === 'visible'", "another game pressed takes the box")
+        assert bar.ev(boxed)[0] == ["g", 0, "visible", False]
+        bar.click('#strange-hud [data-strange="pull-g"]')
+        assert bar.ev("strange.pulled") is None and bar.ev(boxed)[0] == ["a", 0, "visible", False], bar.ev(boxed)
+        assert all(chip[3] == "false" for chip in bar.ev(TURN_BOX)["ended"])
+        # A world deleted while its game has the box lets go of it, and its
+        # mark goes from the list.
+        bar.click('#strange-hud [data-strange="pull-d"]')
+        bar.until("strange.pulled === 'd'", "a game pressed has the box")
+        bar.until("!document.querySelector('#strange-hud [data-strange=\"numbers\"] [data-strange=\"close-d\"]').disabled", "its row's ✕ can be pressed")
+        bar.click('#strange-hud [data-strange="numbers"] [data-strange="close-d"]')
+        bar.until("!strange.order.includes('d')", "the world is deleted")
+        gone = bar.ev(TURN_BOX)
+        assert bar.ev("strange.pulled") is None and [chip[1] for chip in gone["ended"]] == [f"pull-{letter}" for letter in ends if letter != "d"], gone
+        # Through all of it the box stood where it stood.
+        stood = bar.ev("clearInterval(strangeBoxWatch), [...strangeBoxSeen]")
+        assert len(stood) == 1, f"the turn's box moved: {stood}"
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the world still playing", seconds=30)
+        assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+    finally:
+        bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
 
 
 def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
@@ -6249,6 +6447,12 @@ def main() -> int:
               "it stopped, the deck says so, the rest play on, Play asks it again, and time stops by itself only "
               "when no world can play on.")
         check_doctor_strange_leaders_and_closing(bar, f"http://127.0.0.1:{port}/")
+        check_doctor_strange_turn_box_and_games_over(bar, f"http://127.0.0.1:{port}/")
+        print("Doctor Strange's CIVVIS writes the turn in a box that stands still and is one width, with the games "
+              "still being played before it and the era after; lists the games that are over beside it in the order "
+              "they ended, W, L or D and the turn, and puts one that is pressed in the leftmost box; and sets up to "
+              "four games won at the head of the worlds' table and up to four lost at its foot, each grey, with its "
+              "numbers as it ended and how it ended after its name.")
         print("Doctor Strange's CIVVIS lights the most of each of the worlds' numbers in gold on a wash of gold, "
               "every world that has it unless they all do, and each row of the numbers begins with an ✕ that "
               "deletes its world, while time runs as well; the last world stays.")

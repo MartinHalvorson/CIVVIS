@@ -185,7 +185,7 @@
   /* The way to play the agents in Civilization VI itself is a name in the
      row like the others, after Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
-     lifted Civ 6 out of the row and ran Minigames/ off a phone. It keeps
+     lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
      2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
      (swords emoji). Change the color on the button to whatever you think
@@ -314,8 +314,10 @@
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
      seven pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page, Civ AI Interpretability, first
-     again since 2026-12-04, when the one chart on AI Insights, the page
+     opens the folder's first page: Civ Analytics since 2026-12-10, when
+     Civ AI Interpretability went under ELO Rankings (operator: "lets move
+     civ ai interpreability under elo rankings in the list"), and Civ AI
+     Interpretability before that, since 2026-12-04, when the one chart on AI Insights, the page
      over it until then, moved to Unreviewed Gen AI Charts and AI Insights
      left the list (operator: "move ai inishgt chart into unreviewed gen
      ai charts. scra the title and notes"). On
@@ -334,7 +336,7 @@
   .site-folder:hover > .site-menu,
   .site-folder:focus-within > .site-menu,
   .site-folder.is-open > .site-menu { display: grid; }
-  /* Minigames/ is a folder too, the last name in the list (operator,
+  /* Thought exercises/ is a folder too, the last name in the list (operator,
      2026-11-28: "move our minigames into a new folder: minigames/ that can
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."): the three games played on the simulator
@@ -867,12 +869,12 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
       <div class="site-folder">
-        <a class="site-link" href="../civ-ai-interpretability/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <a class="site-link" href="../civ-analytics/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
-          <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="../civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
@@ -883,7 +885,7 @@
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
-        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
+        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
@@ -894,11 +896,11 @@
       </div>
     </nav>
     <script data-site-folder>
-    // A folder (Charts/, Minigames/) on a touch screen, where nothing points
+    // A folder (Charts/, Thought exercises/) on a touch screen, where nothing points
     // at it: the first tap drops its list down and a second opens the
     // folder's first page, as /charts/ does. A tap anywhere else, the other
     // folder included, folds the list away. A list that would drop past the
-    // right edge of the page (Minigames/ ends the row, and on a phone either
+    // right edge of the page (Thought exercises/ ends the row, and on a phone either
     // folder can stand near the edge) is moved left until it is on the page,
     // and no further left than the page's own edge.
     (() => {
@@ -1226,6 +1228,24 @@
               A figure over fewer than ten games is faint; Days does not apply.
             </p>
             <div class="civ-gap-wide" id="civ-army-figures"></div>
+          </details>
+        </section>
+        <section class="res-section" id="civ-raids" aria-labelledby="civ-raids-title">
+          <h3 class="rank-title" id="civ-raids-title">Scouting and raids, week by week</h3>
+          <p class="rank-sub" id="civ-raids-sub">Every game, by the week it began: how much of our rivals we had found, the wars we opened, the tiles we pillaged, and the army edge and unescorted civilians we let pass.</p>
+          <div class="civ-gap-grid" id="civ-raids-grid"></div>
+          <p class="civ-none" id="civ-raids-none" hidden></p>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Rivals met is the median count at turn 50. Cities seen is, at turn 100, the cities we had seen of the rivals we had met over the cities the game&#8217;s rankings give those rivals, summed over the week&#8217;s games; a rival we had not met counts on neither side.
+              A war we opened is a declaration our seat sent; a pillage is one it carried out. Both are read from December 9 on, as are the next two.
+              An unused edge is a turn that opened at peace with every rival while one of them, neither a declared friend nor an ally and with a city we had seen within twelve tiles of one of ours, fielded two-thirds of our military strength or less. The weekly figure is the median per game.
+              A civilian that passed is a rival&#8217;s Settler or Builder outside its cities, with no soldier of its own beside it, that stood within two tiles of one of our soldiers while we were at peace, through turn 100; each is counted once, and the weekly figure is the mean per game.
+              Why: in 90 six-player games from December 5 to 9 we held such an edge in 78, opened a war in 8, pillaged in 17, and 204 such civilians passed; the games we won had seen 43% of those cities at turn 100 and the games we lost 33%. Of the 15 wars with a rival that began at its military strength or more, 2 lost us a city within 30 turns; of the 63 that began under it, 39 did.
+              A figure over fewer than ten games is faint; Days does not apply.
+            </p>
+            <div class="civ-gap-wide" id="civ-raids-figures"></div>
           </details>
         </section>
         <section class="res-section" id="civ-volume" aria-labelledby="civ-volume-title">
@@ -3029,6 +3049,129 @@
       );
     };
 
+    // ---- Scouting and raids: how much of our rivals we had found
+    // (`civ6_ladder.reach_marks`) and how aggressive the seat was toward
+    // them (`civ6_ladder.raid_marks`, from 2026-12-09): the wars it opened,
+    // its pillages, the turns an army edge went unused at peace and the
+    // unescorted civilians that passed its soldiers. Every lane, at the
+    // level and under the Diplomatic pick.
+    const [MET50, SEEN100, PUBLIC100] = ["met50", "seen100", "public100"].map(F);
+    const [RAID_WARS, RAID_PILLAGES, EDGE_TURNS, SOFT_SEEN] = ["raid_wars", "raid_pillages", "edge_turns", "soft_seen"].map(F);
+    const SEEN_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–74%", 50, 75], ["75% or more", 75, Infinity]];
+    // Of `rs`, the games that read their rivals' cities at turn 100, and the
+    // share of those cities we had seen, over the games together.
+    const citiesSeen = (rs) => {
+      const read = SEEN100 < 0 || PUBLIC100 < 0 ? [] : rs.filter((r) => r[SEEN100] >= 0 && r[PUBLIC100] > 0);
+      const all = read.reduce((a, r) => a + r[PUBLIC100], 0);
+      return read.length ? [100 * read.reduce((a, r) => a + Math.min(r[SEEN100], r[PUBLIC100]), 0) / all, read.length] : null;
+    };
+    const raids = () => {
+      const grid = document.getElementById("civ-raids-grid");
+      const none = document.getElementById("civ-raids-none");
+      const figures = document.getElementById("civ-raids-figures");
+      const lv = Number(pick.games);
+      let rows = pick.games === "self" || !GAMES || MET50 < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv);
+      if (pick.diplo !== "any") rows = rows.filter((r) => r[DIPLO] === (pick.diplo === "on" ? 1 : 0));
+      const first = GAMES ? isoDay(GAMES.first) : 0;
+      const byWeek = new Map();
+      for (const r of rows) {
+        const d = first + r[DAY];
+        const monday = d - ((d + 3) % 7);
+        if (!byWeek.has(monday)) byWeek.set(monday, []);
+        byWeek.get(monday).push(r);
+      }
+      const middle = (xs) => (xs.length ? [median(xs), xs.length] : null);
+      // A field the record lacks reads as no game.
+      const reads = (rs, field) => (field < 0 ? [] : rs.filter((r) => r[field] >= 0));
+      const some = (rs, field) => {
+        const read = reads(rs, field);
+        return read.length ? [100 * read.filter((r) => r[field] > 0).length / read.length, read.length] : null;
+      };
+      const weeks = [...byWeek.keys()].sort((a, b) => a - b).map((monday) => {
+        const rs = byWeek.get(monday);
+        const passed = reads(rs, SOFT_SEEN).map((r) => r[SOFT_SEEN]);
+        return {
+          monday,
+          label: day(new Date(monday * 864e5).toISOString().slice(0, 10)),
+          games: rs.length,
+          met: middle(reads(rs, MET50).map((r) => r[MET50])),
+          seen: citiesSeen(rs),
+          wars: some(rs, RAID_WARS),
+          pillaged: some(rs, RAID_PILLAGES),
+          edge: middle(reads(rs, EDGE_TURNS).map((r) => r[EDGE_TURNS])),
+          passed: passed.length ? [mean(passed), passed.length] : null,
+        };
+      }).filter((w) => w.met || w.seen || w.wars || w.edge || w.passed);
+      if (!weeks.length) {
+        grid.hidden = true;
+        grid.replaceChildren();
+        figures.replaceChildren();
+        none.hidden = false;
+        none.textContent = pick.games === "self" ? "A self-play seat records none of these marks." : "No game holds these readings for this pick.";
+        return;
+      }
+      grid.hidden = false;
+      none.hidden = true;
+      const share = (v) => Math.round(v) + "%";
+      const count = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+      const wonShare = (rs) => (rs.length ? [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length] : null);
+      const read = SEEN100 < 0 || PUBLIC100 < 0 ? [] : rows.filter((r) => r[SEEN100] >= 0 && r[PUBLIC100] > 0);
+      const seenOf = (r) => 100 * Math.min(r[SEEN100], r[PUBLIC100]) / r[PUBLIC100];
+      const banded = (lo, hi) => read.filter((r) => seenOf(r) >= lo && seenOf(r) < hi);
+      const bands = SEEN_BANDS.map(([label, lo, hi]) => ({ label, share: wonShare(banded(lo, hi)) }));
+      const edgeTop = ceiling(Math.max(0, ...weeks.filter((w) => w.edge).map((w) => w.edge[0])), 20, 20);
+      const passedTop = ceiling(Math.max(0, ...weeks.filter((w) => w.passed).map((w) => w.passed[0])), 2, 2);
+      grid.replaceChildren(
+        ...(weeks.some((w) => w.met) ? [panel("Rivals we had met by turn 50", weeks, [["The median count", CIVVIS_INK, "met"]],
+          5, [0, 5], (v) => count(v) + " met")] : []),
+        ...(weeks.some((w) => w.seen) ? [
+          panel("Their cities we had seen by turn 100", weeks, [["Of the cities of the rivals we had met", CIVVIS_INK, "seen"]],
+            100, [0, 50, 100], (v) => share(v) + " seen", "%"),
+          bars("Won, by their cities we had seen at turn 100", "Share of the games won, every week", bands, CIVVIS_INK,
+            (v) => share(v) + " won", (b) => b.label.toLowerCase() + " of the met rivals' cities seen at turn 100"),
+        ] : []),
+        // Drawn once a week holds the reading (recorded from December 9, 2026).
+        ...(weeks.some((w) => w.wars || w.pillaged) ? [panel("Games in which we struck a rival", weeks,
+          [["We opened a war", CIVVIS_INK, "wars"], ["We pillaged a tile", RIVAL_INK, "pillaged"]],
+          100, [0, 50, 100], (v) => share(v) + " of the games", "%")] : []),
+        ...(weeks.some((w) => w.edge) ? [panel("Turns an army edge over a neighbour went unused", weeks,
+          [["The median a game, at peace", CIVVIS_INK, "edge"]], edgeTop, [0, edgeTop / 2, edgeTop], (v) => count(v) + " turns")] : []),
+        ...(weeks.some((w) => w.passed) ? [panel("Unescorted Settlers and Builders that passed our soldiers", weeks,
+          [["The mean a game, by turn 100", CIVVIS_INK, "passed"]], passedTop, [0, passedTop / 2, passedTop], (v) => count(v) + " a game")] : []),
+      );
+      // The figures: newest week first, then the bands.
+      const table = (heads, lines) => {
+        const t = el("table", "civ-gap-table");
+        const head = el("tr");
+        for (const h of heads) {
+          const th = el("th", "", h);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        for (const line of lines) {
+          const tr = el("tr");
+          for (const text of line) tr.append(el("td", "", text));
+          tbody.append(tr);
+        }
+        t.append(thead, tbody);
+        return t;
+      };
+      const cell = (fig, show) => (fig ? show(fig[0]) : "–");
+      figures.replaceChildren(
+        table(["Week of", "Games", "Rivals met by t50", "Their cities seen at t100", "Opened a war", "Pillaged", "Unused edge, turns", "Civilians passed"],
+          [...weeks].reverse().map((w) => [w.label, fmt(w.games), cell(w.met, count), cell(w.seen, share), cell(w.wars, share),
+            cell(w.pillaged, share), cell(w.edge, count), cell(w.passed, (v) => v.toFixed(1))])),
+        table(["Their cities seen at t100", "Games", "Won"],
+          SEEN_BANDS.map(([label, lo, hi]) => {
+            const rs = banded(lo, hi);
+            return [label, fmt(rs.length), rs.length ? share(wonShare(rs)[0]) : "–"];
+          })),
+      );
+    };
+
     // ---- Where the games go: each week's games at the level, under the
     // Diplomatic pick, by the victory the seat aimed for (`victory`), a panel
     // a seat on one scale, so a seat dealt too few games to read shows.
@@ -3618,6 +3761,7 @@
       makeup();
       research();
       army();
+      raids();
       volume();
       ends();
       cities();

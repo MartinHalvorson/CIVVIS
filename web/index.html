@@ -448,7 +448,7 @@
   .tagline .tagline-note small { font-size: 70%; }
   /* The site's pages from the top down: Home, Tournaments, Charts, CIVVIS
      and AI Debugger, under them the game all five are built on, and last
-     the folder of the minigames played on the simulator. The block below is how they stand
+     the folder of the thought exercises played on the simulator. The block below is how they stand
      when there is no room beside the lockup, or no way to ask whether they
      are showing (`:has`): two by two under the tagline. `display: grid`
      outranks the user agent's `[hidden]`, which is why the block has to say
@@ -470,8 +470,8 @@
      Charts' (operator, 2026-11-22: "Move performance from under civvis to
      charts ... This keeps AI Debugger as a clean tool. CIVVIS as a clean
      tool"), so this page, which is CIVVIS, AI Debugger and the three
-     minigames, lists the seven top-level names, and its one branch, the
-     games under Minigames/, stays folded until it is pointed at (the
+     thought exercises, lists the seven top-level names, and its one branch, the
+     games under Thought exercises/, stays folded until it is pointed at (the
      folder's rules, below). */
   /* Tournaments stands before Charts/ and CIVVIS just above AI Debugger
      since 2026-11-28 (operator: "move tournaments above charts in the
@@ -487,7 +487,7 @@
      Doctor Strange's CIVVIS, the one name longer than half a row. The three
      games (Moneyball, Doctor Strange's and Edge of Tomorrow) had a row
      each between Charts/ and CIVVIS until 2026-11-28. They are in a folder
-     now, Minigames/, the last name in the list, with a row of its own
+     now, Thought exercises/, the last name in the list, with a row of its own
      (operator: "move our minigames into a new folder: minigames/ that can
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."). */
@@ -657,7 +657,7 @@
   /* CIVVIS: Three Fronts is a simulation being watched, so it is its own
      link that is lit there, not CIVVIS's. */
   html.seat-known.fronts #frontslink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(240, 120, 70, 0.45); }
-  /* Minigames/ is a folder, the last name in the list (operator,
+  /* Thought exercises/ is a folder, the last name in the list (operator,
      2026-11-28: "move our minigames into a new folder: minigames/ that can
      sit below civ 6 in the list"). It drops the three games down, each in
      the colours it has above, and opens the first of them itself, as
@@ -731,9 +731,9 @@
       align-content: stretch; align-self: stretch; justify-self: stretch; margin-top: 0;
     }
     /* Seven to the column from 2026-11-28, when the three games went into
-       Minigames/ (nine before), and one line per name except for Battle
+       Thought exercises/ (nine before), and one line per name except for Battle
        CIVVIS AI. AI DEBUGGER fits without its CIVVIS, and the games' longer names are in
-       the list Minigames/ drops down, which is as wide as the longest of
+       the list Thought exercises/ drops down, which is as wide as the longest of
        them. The column keeps the 100px it was given for those names
        (operator, 2026-11-26: "make the vertical rows of buttons (home...
        civ 6) a bit wider. wide enough that all button text fits on 2
@@ -7114,7 +7114,7 @@
            beta/_worker.js), and were `?mode=strange`, `?mode=play` and
            `?mode=tomorrow` until then, which still work. Since 2026-11-28
            the three games (those two and CIVVIS: Moneyball) are in a
-           folder, Minigames/, the last name in the list (operator: "move
+           folder, Thought exercises/, the last name in the list (operator: "move
            our minigames into a new folder: minigames/ that can sit below
            civ 6 in the list. the order in the minigames should be edge
            ..., doc...., moneyball..."): it drops them down in that order
@@ -7135,14 +7135,14 @@
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
         <a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>
-        <a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>
+        <a class="home-link" id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
         <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
         <div class="home-folder" id="gamesfolder">
-          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
+          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
           <div class="home-menu">
             <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
             <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
@@ -7162,7 +7162,7 @@
         if (window.CIVVIS_PUBLISHED_SITE) document.getElementById("headlinks").hidden = false;
       </script>
       <script data-home-folder>
-      // Minigames/ on a touch screen, where nothing points at it: the first
+      // Thought exercises/ on a touch screen, where nothing points at it: the first
       // tap drops its list down and a second opens the folder's first game,
       // as the folders of the pages' lists do. A tap anywhere else folds the
       // list away, and so does Escape.

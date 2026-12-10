@@ -267,7 +267,7 @@ class TournamentsPage(unittest.TestCase):
         # Scheduled, it has no size to show.
         waiting = tournaments_page.record([], [spec], ["Rome"])
         self.assertEqual([(t["name"], t["size"]) for t in waiting["scheduled"]], [("Bench", None)])
-        for piece in ('t.size == null ? " · indefinite" : " of " + t.size',
+        for piece in ('t.size == null ? (over ? "" : " · indefinite") : " of " + t.size',
                       't.size == null ? "Indefinite" : plural(t.size, "game", "games")',
                       'if (bench(t.benchmark)) body.append(bench(t.benchmark));',
                       'el("p", "tour-latest-title", "Win rate by level")'):
@@ -456,9 +456,10 @@ class TournamentsPage(unittest.TestCase):
         plain = {key: value for key, value in spec.items() if key != "by_player"}
         quiet = tournaments_page.record(rows, [plain], ["Rome"], seating=lambda tags: self.fail("read"))
         self.assertNotIn("players", quiet["running"][0])
-        # The page draws it under the strip, in the running and the finished lists.
+        # The page draws it under the strip, for a tournament being played
+        # and for one that has finished: the one card draws both.
         for piece in ('const standings = (t) => {', 'el("p", "tour-latest-title", "Wins by player")',
-                      'if (standings(t)) body.append(standings(t));', 'if (standings(t)) cell.append(standings(t));'):
+                      'if (standings(t)) body.append(standings(t));'):
             self.assertIn(piece, PAGE)
         # The committed T13 counts by player.
         defined = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))
@@ -640,15 +641,15 @@ class TournamentsPage(unittest.TestCase):
         # the top. lets put the tournament on the rigth. scheudel can stay
         # top right. benchmark left.") it is the first thing in the left
         # column, over the benchmark, and the right column is Scheduled over
-        # the tournaments running and finished.
+        # the tournaments, finished and being played, in their one row.
         record = PAGE[PAGE.index('<div class="tour-record" id="tour-record" hidden>'):PAGE.index('<p class="tour-legend">')]
         main = record[record.index('<div class="tour-main">'):record.index('<div class="tour-side">')]
         side = record[record.index('<div class="tour-side">'):]
         self.assertEqual([main.index(f'id="tour-{name}"') for name in ("elo", "benchmark")], sorted(main.index(f'id="tour-{name}"') for name in ("elo", "benchmark")))
         self.assertLess(main.index('<section'), main.index('id="tour-elo"') + 1)
-        order = [side.index(f'id="tour-{name}"') for name in ("scheduled", "running", "finished")]
+        order = [side.index(f'id="tour-{name}"') for name in ("scheduled", "tournaments")]
         self.assertEqual(order, sorted(order))
-        for name in ("running", "finished", "scheduled"):
+        for name in ("tournaments", "scheduled"):
             self.assertNotIn(f'id="tour-{name}"', main)
         self.assertIn('>ELO Rankings</a></h2>', record)
         # Since 2026-11-28 the table is the one Home and ELO Rankings show
@@ -741,7 +742,7 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="../home/">Home</a>\n'
             '      <a class="site-link" href="./" aria-current="page">Tournaments</a>\n'
             '      <div class="site-folder">\n'
-            '        <a class="site-link" href="../charts/civ-ai-interpretability/" '
+            '        <a class="site-link" href="../charts/civ-analytics/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
             '        <div class="site-menu">\n',
             PAGE,
@@ -764,7 +765,7 @@ class TournamentsPage(unittest.TestCase):
             'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
             '      <div class="site-folder game-folder">\n'
             '        <a class="site-link" href="../edge-of-tomorrow" '
-            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>\n'
+            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
             '        <div class="site-menu">\n'
             '          <a class="site-link sub-link" href="../edge-of-tomorrow" '
             'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
@@ -805,12 +806,12 @@ class TournamentsPage(unittest.TestCase):
         # day, and the other two after it).
         for page, pattern in (
             (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-ai-interpretability/"[^>]*>Charts/</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-analytics/"[^>]*>Charts/</a>'
                       r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
                       r'\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>'
-                      r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Minigames/</a>'
+                      r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>'
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball \(concept\)</a>'
@@ -819,14 +820,14 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>\s*'
+                     r'<a class="home-link" id="chartslink" href="/charts/civ-analytics" target="_top">Charts/</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
                      r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
                      r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
                      r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
                      r'<div class="home-folder" id="gamesfolder">\s*'
-                     r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>\s*'
+                     r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>\s*'
                      r'<div class="home-menu">\s*'
                      r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
@@ -870,13 +871,12 @@ class TournamentsPage(unittest.TestCase):
             self.assertIn("Tournament 1's video is not a YouTube link", said.getvalue())
         self.videos = ["not", "a", "map"]
         self.assertEqual(self.record()["finished"][0]["video"], "")
-        # The page links it with the tournament's games, in a tab of its
-        # own, and checks the address again before it does.
+        # The page links it under the idea the tournament tests, in a tab of
+        # its own, and checks the address again before it does.
         for piece in (
             'const link = el("a", "tour-video", "Result video");',
             r'if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(t.video || "")) return null;',
             'link.target = "_blank";',
-            "if (video(t)) cell.append(video(t));",
             "if (video(t)) about.append(video(t));",
         ):
             self.assertIn(piece, PAGE)
@@ -936,7 +936,7 @@ class TournamentsPage(unittest.TestCase):
             self.assertIn(piece, PAGE)
         # One title line for all three lists, written by one function.
         self.assertEqual(PAGE.count("titled(t, "), 1)
-        self.assertEqual(PAGE.count("identity(t, "), 3)   # running, scheduled and finished
+        self.assertEqual(PAGE.count("identity(t, "), 2)   # a series in full, finished or being played, and one scheduled
         # Bigger than the lines it replaced: the 13px number in the table
         # and the 11.5px number over a 17px name in the two lists.
         for gone in ("tour-number", 'el("b", "", "Tournament " + t.id)', "td.is-name b"):
@@ -1044,7 +1044,7 @@ class TournamentsPage(unittest.TestCase):
             "Hyperparameters are the settings every game of a tournament was played under.",
         ):
             self.assertIn(piece, PAGE)
-        self.assertEqual(PAGE.count("const settings = hyper(t);"), 3)   # a series being played, scheduled and finished
+        self.assertEqual(PAGE.count("const settings = hyper(t);"), 2)   # a series in full, played or being played, and one scheduled
 
     def test_a_tournament_is_its_name_on_the_left_third_and_the_rest_on_the_right(self):
         # Operator 2026-11-22: "lets have The tournaments structure to be
@@ -1052,17 +1052,17 @@ class TournamentsPage(unittest.TestCase):
         # everything else moved to the right two thirds."
         for piece in (
             # The left third: the title line (number and description) and
-            # the definition's name, the same in all three lists.
+            # the definition's name, the same wherever a tournament is drawn.
             '    const identity = (t, tag) => {\n'
             '      const ident = el(tag, "tour-ident");\n'
             '      ident.append(titled(t, "h3"), el("p", "tour-name", t.name));\n'
             '      return ident;\n'
             '    };',
-            # Running and Scheduled: two parts side by side once the list
-            # is wide enough, the third measured as the table's is, so the
-            # parts line up from one list to the next. The list is the
-            # container, so Scheduled in its own column stands them one
-            # under the other.
+            # Two parts side by side once the list they are in is wide
+            # enough. The list is the container, so Scheduled in its own
+            # column stands them one under the other, and so does a
+            # tournament in the row of them, which is the container of its
+            # own card.
             "container: tour / inline-size;",
             "  @container tour (min-width: 640px) {\n"
             "    .tour-split { grid-template-columns: 33.333% minmax(0, 1fr); }\n"
@@ -1072,26 +1072,23 @@ class TournamentsPage(unittest.TestCase):
             "card.append(identity(t, \"div\"), body);",
             'const item = el("li", "tour-split");',
             "item.append(identity(t, \"div\"), body);",
-            # Finished: the left third is the cell that runs down beside a
-            # tournament's figures and its games, and everything else, the
-            # notes too, is to its right.
-            '<th scope="col" class="is-ident">Tournament</th>',
-            "  .rank-table .is-ident { width: 33.333%; padding-right: 24px; white-space: normal; }",
-            "const ident = identity(t, \"td\");",
-            "ident.rowSpan = 2;",
-            "cell.colSpan = columns - 1;",
-            'if (settings) cell.append(settings);\n'
-            '        cell.append(strip(t, false), counts(t, [t.idea, t.note].filter(Boolean).join(" ")));',
-            'if (note) line("Notes", el("dd", "is-note", note));',
-            "body.append(tr, games);",
-            # Too narrow for that, each figure stands under its own label.
-            "  @container tour (max-width: 899px) {",
-            "    .rank-table td[data-label]::before { content: attr(data-label); display: block;",
-            "td.dataset.label = label;",
+            "    scroll-snap-align: end; container: tour / inline-size;",
         ):
             self.assertIn(piece, PAGE)
-        # The title row across the table and the Notes column are gone.
-        for gone in ('el("tr", "is-title")', "tr.is-title", '<th scope="col">Notes</th>', '"is-note", [t.idea'):
+        # A finished tournament is the same card as one being played, with
+        # no games still to play and the day it ended: the table it was a
+        # pair of rows in until 2026-12-09 is gone, and with it the Notes
+        # line the table's notes had moved to.
+        for piece in (
+            "    const series = (t, over) => {",
+            "body.append(strip(t, !over), counts(t));",
+            'body.append(el("p", "tour-meta", [t.conditions, "started " + t.start, over && t.end ? "ended " + t.end : "",',
+            "const results = over ? [] : list(t.results);",
+            "    const playing = (t) => series(t, false);",
+        ):
+            self.assertIn(piece, PAGE)
+        for gone in ('el("tr", "is-title")', "tr.is-title", '<th scope="col">Notes</th>', '"is-note"', "rank-table",
+                     "ident.rowSpan", "cell.colSpan", "dataset.label", 'id="tour-finished"', 'id="tour-running"', "Newest first"):
             self.assertNotIn(gone, PAGE)
 
     def test_a_row_of_games_says_where_it_starts_and_ends(self):
@@ -1115,22 +1112,18 @@ class TournamentsPage(unittest.TestCase):
             '(first ? Math.ceil((wide + 4) / 14) * 14 : Math.ceil(wide + 5)) + "px");',
         ):
             self.assertIn(piece, PAGE)
-        # Both lists that draw a row of games draw it through `strip`.
-        self.assertEqual(PAGE.count("strip(t, "), 2)
+        # Everything that draws a row of games draws it through `strip`, in
+        # the one card: with the games still to play, or without.
+        self.assertEqual(PAGE.count("strip(t, "), 1)
+        self.assertIn("body.append(strip(t, !over), counts(t));", PAGE)
 
-    def test_the_page_draws_three_lists_and_trusts_nothing_as_markup(self):
+    def test_the_page_draws_what_waits_and_one_row_of_tournaments_and_trusts_nothing_as_markup(self):
         for piece in (
-            '<section class="tour-section" id="tour-running" hidden aria-labelledby="tour-running-title">',
             '<section class="tour-section" id="tour-scheduled" aria-labelledby="tour-scheduled-title">',
-            '<section class="tour-section" id="tour-finished" hidden aria-labelledby="tour-finished-title">',
-            # The table that stood on the home page, with the win rate added
-            # and, after the two dates, the two durations.
-            '<th scope="col" class="is-ident">Tournament</th><th scope="col">Start</th><th scope="col">End</th>'
-            '<th scope="col" title="From the first game starting to the last game ending">Wall time</th>'
-            '<th scope="col" title="The time the games were in play, added up">Run time</th>'
-            '<th scope="col">Games</th>'
-            '<th scope="col">Record</th><th scope="col">Won</th><th scope="col">Conditions</th></tr>',
-            'figure("Wall time", t.wall || ""),\n          figure("Run time", t.run || ""),',
+            # The tournaments, finished and being played, in one row.
+            '<section class="tour-section" id="tour-tournaments" hidden aria-labelledby="tour-tournaments-title">',
+            '<ol class="tour-reel" tabindex="0" aria-labelledby="tour-tournaments-title"></ol>',
+            # A tournament's two dates and, after them, its two durations.
             't.wall ? "wall time " + t.wall : "", t.run ? "run time " + t.run : ""',
             # What the bare dates and the two durations mean, said once.
             "Dates are UTC, on the 24-hour clock.",
@@ -1145,9 +1138,17 @@ class TournamentsPage(unittest.TestCase):
             "    .tour-record { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }\n"
             "    .tour-record > :not(.tour-main):not(.tour-side) { grid-column: 1 / -1; }\n"
             "  }",
-            "const running = list(data.running);",
+            # The row is in the order the tournaments began, by number,
+            # the ones being played after the finished ones.
+            "const running = list(data.running).slice().sort(byNumber);",
             "const scheduled = list(data.scheduled);",
-            "const finished = list(data.finished);",
+            "const finished = list(data.finished).slice().sort(byNumber);",
+            "for (const [t, over] of [...finished.map((t) => [t, true]), ...running.map((t) => [t, false])]) {",
+            # It opens at its right end, before the page is first painted,
+            # and stays there until the reader moves it.
+            "const end = () => { reel.scrollLeft = reel.scrollWidth; };",
+            'if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!moved) end(); say(); }).observe(reel);',
+            "overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;",
             # Scheduling is adding a definition, and the page says where.
             'href="https://github.com/MartinHalvorson/CIVVIS/blob/main/data/tournaments.json"',
             'href="https://github.com/MartinHalvorson/CIVVIS/blob/ledger/results.jsonl"',
@@ -1177,7 +1178,7 @@ ROWS = """(() => [...document.querySelectorAll(".tour-strip")].map((row) => {
       square: [...row.children].indexOf(square), open: square.classList.contains("is-open") };
   };
   return {
-    title: row.closest(".tour-card, tbody") ? (row.closest(".tour-card") || row.closest("tr").previousElementSibling).querySelector(".tour-name").textContent : "",
+    title: row.closest(".tour-card") ? row.closest(".tour-card").querySelector(".tour-name").textContent : "",
     width: box.width,
     squares: squares.map((at) => ({ left: at.left - box.left, right: at.right - box.left, top: at.top, bottom: at.bottom })),
     lines: new Set(squares.map((at) => Math.round(at.top))).size,
@@ -1187,8 +1188,30 @@ ROWS = """(() => [...document.querySelectorAll(".tour-strip")].map((row) => {
 }))()"""
 
 
+#: Read off the page as it is drawn: the row of tournaments, where it has
+#: been scrolled to, and each tournament in it, measured from the row's own
+#: left edge.
+REEL = """(() => { const section = document.getElementById("tour-tournaments"), reel = section.querySelector(".tour-reel");
+  const box = reel.getBoundingClientRect(), root = document.documentElement;
+  return {
+    hidden: section.hidden, sub: section.querySelector("[data-sub]").textContent, at: section.querySelector("[data-at]").textContent,
+    steps: [...section.querySelectorAll(".tour-reel-step")].map((step) => step.disabled),
+    left: reel.scrollLeft, span: reel.scrollWidth - reel.clientWidth, width: box.width, height: box.height,
+    more: reel.classList.contains("has-before"),
+    slides: [...reel.children].map((slide) => { const at = slide.getBoundingClientRect(); return {
+      title: slide.querySelector(".tour-title").textContent, state: slide.querySelector(".tour-state").textContent,
+      running: slide.classList.contains("is-running"), left: at.left - box.left, right: at.right - box.left, height: at.height,
+      squares: slide.querySelectorAll(".tour-game").length, open: slide.querySelectorAll(".tour-game.is-open").length,
+      latest: slide.querySelectorAll(".tour-latest li").length, meta: slide.querySelector(".tour-meta").textContent }; }),
+    page: [root.scrollWidth, root.clientWidth],
+    old: ["tour-running", "tour-finished"].filter((id) => document.getElementById(id)),
+    under: box.top >= document.getElementById("tour-scheduled").getBoundingClientRect().bottom,
+  }; })()"""
+
+
 class Drawn(unittest.TestCase):
-    """The row of game squares, drawn in a browser from a filled page."""
+    """The row of game squares, and the row of tournaments, drawn in a
+    browser from a filled page."""
 
     @classmethod
     def setUpClass(cls):
@@ -1226,6 +1249,27 @@ class Drawn(unittest.TestCase):
         page = cls.stage / "index.html"
         page.write_text(elo_page.fill(tournaments_page.fill(PAGE, record), elo_record()), encoding="utf-8")
         cls.address = page.as_uri()
+        # The row of tournaments, on a page of its own: five that have
+        # finished, which the record lists newest first, the third of them a
+        # long one, and two being played at once.
+        many = copy.deepcopy(record)
+        done, live = record["finished"][0], record["running"][0]
+
+        def numbered(base: dict, number: int, games: int | None = None) -> dict:
+            view = copy.deepcopy(base)
+            view.update(id=number, name=f"Idea {number}", description=f"the idea numbered {number}")
+            if games:
+                results = [copy.deepcopy(view["results"][i % len(view["results"])]) for i in range(games)]
+                wins = sum(1 for game in results if game["won"])
+                view.update(results=results, games=games, wins=wins, losses=games - wins, size=games)
+            return view
+
+        many["finished"] = [numbered(done, number, 150 if number == 3 else None) for number in (5, 4, 3, 2, 1)]
+        many["running"] = [numbered(live, 6), numbered(live, 7)]
+        cls.many = many
+        row = cls.stage / "row.html"
+        row.write_text(elo_page.fill(tournaments_page.fill(PAGE, many), elo_record()), encoding="utf-8")
+        cls.row_address = row.as_uri()
         chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
         if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
             return
@@ -1262,16 +1306,16 @@ class Drawn(unittest.TestCase):
         shutil.rmtree(cls.stage, ignore_errors=True)
         shutil.rmtree(cls.profile, ignore_errors=True)
 
-    def rows(self, width: int) -> dict:
+    def rows(self, width: int, address: str | None = None) -> dict:
         """The page opened in a window `width` wide: its rows, by the name
         of the tournament each is of."""
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
-        self.dev.call("Emulation.setDeviceMetricsOverride",
-                      {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
-        drawn = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.tour-end')" % json.dumps(self.address)
+        address = address or self.address
+        self.sized(width)
+        drawn = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.tour-end')" % json.dumps(address)
         for attempt in range(1, 5):
-            self.dev.call("Page.navigate", {"url": self.address})
+            self.dev.call("Page.navigate", {"url": address})
             deadline = time.time() + 15
             while time.time() < deadline:
                 try:
@@ -1282,6 +1326,158 @@ class Drawn(unittest.TestCase):
                 time.sleep(0.1)
             print(f"attempt {attempt}: the page had not drawn its rows after 15s; opening it again.")
         self.fail(f"the page never drew its rows ({self.dev.console[-5:]})")
+
+    def sized(self, width: int) -> None:
+        self.dev.call("Emulation.setDeviceMetricsOverride",
+                      {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+
+    def row(self, width: int, still: bool = False) -> dict:
+        """The page with seven tournaments opened in a window `width` wide:
+        its row of them. `still` asks the page for no motion, as a reader's
+        settings can, so a step is taken at once."""
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setEmulatedMedia",
+                      {"features": [{"name": "prefers-reduced-motion", "value": "reduce" if still else "no-preference"}]})
+        self.addCleanup(lambda: self.dev.call("Emulation.setEmulatedMedia", {"features": []}))
+        self.rows(width, self.row_address)
+        return self.dev.evaluate(REEL)
+
+    def on(self, place: str) -> dict:
+        """The row, once it says it is on `place` ("6 of 7") and has come to rest."""
+        deadline, seen, last = time.time() + 8, None, None
+        while time.time() < deadline:
+            seen = self.dev.evaluate(REEL)
+            if seen["at"] == place and last is not None and seen["left"] == last:
+                return seen
+            last = seen["left"]
+            time.sleep(0.15)
+        self.fail(f"the row never came to rest on {place}: it says {seen and seen['at']}, {seen and seen['left']} along")
+
+    def press(self, key: str, code: int) -> None:
+        for kind in ("keyDown", "keyUp"):
+            self.dev.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key, "windowsVirtualKeyCode": code})
+
+    def test_the_tournaments_are_one_row_that_opens_on_the_ones_being_played(self):
+        # Operator 2026-12-09: "civvis tournaments shoudl scroll horizontally
+        # through the tournaments. default to the ongoing tournament(s),
+        # which should be on the right end of the scroll".
+        for width in (1500, 1000, 390):
+            drawn = self.row(width)
+            where = f"at {width}px"
+            self.assertFalse(drawn["hidden"], where)
+            # One row where Running stood over Finished, under Scheduled.
+            self.assertEqual(drawn["old"], [], where)
+            self.assertTrue(drawn["under"], where)
+            # The record lists the finished ones newest first; the row is
+            # in the order they began, and the ones being played are last.
+            self.assertEqual([slide["title"] for slide in drawn["slides"]],
+                             [f"Tournament {number}: the idea numbered {number}" for number in range(1, 8)], where)
+            self.assertEqual([slide["state"] for slide in drawn["slides"]], ["Finished"] * 5 + ["Being played"] * 2, where)
+            self.assertEqual([slide["running"] for slide in drawn["slides"]], [False] * 5 + [True] * 2, where)
+            # It opens at its right end, the last tournament being played
+            # whole in it with its right edge on the row's.
+            last = drawn["slides"][-1]
+            self.assertGreater(drawn["span"], 0, where)
+            self.assertLess(abs(drawn["left"] - drawn["span"]), 1.5, where)
+            self.assertLess(abs(last["right"] - drawn["width"]), 1.5, where)
+            self.assertGreaterEqual(last["left"], 0, where)
+            self.assertEqual((drawn["at"], drawn["steps"], drawn["more"]), ("7 of 7", [False, True], True), where)
+            self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. "
+                             "The agents are playing Tournament 6 and Tournament 7 now. Last game finished 2026-11-21 10:55.", where)
+            # The row scrolls; the page does not scroll sideways for it.
+            self.assertLessEqual(drawn["page"][0], drawn["page"][1], where)
+            self.assertEqual(self.dev.console, [], where)
+        # A row wide enough for two (the page in one column) holds both of
+        # the tournaments being played; in the right-hand column of a wide
+        # window and on a phone it holds the last, and the other is a step
+        # to the left.
+        whole = {width: [slide["title"][:12] for slide in self.row(width)["slides"]
+                         if slide["left"] >= -0.5 and slide["right"] <= self.dev.evaluate(REEL)["width"] + 0.5]
+                 for width in (1500, 1000, 390)}
+        self.assertEqual(whole, {1500: ["Tournament 7"], 1000: ["Tournament 6", "Tournament 7"], 390: ["Tournament 7"]})
+
+    def test_a_finished_tournament_is_the_card_one_being_played_is(self):
+        drawn = self.row(1500)
+        over, live = drawn["slides"][0], drawn["slides"][-1]
+        # Every game it played and none still to play; the day it ended;
+        # and no list of its latest games, which its row of squares is.
+        self.assertEqual((over["squares"], over["open"], over["latest"]), (2, 0, 0))
+        self.assertEqual(over["meta"], "Lv 8 6P Continents Online · started 2026-11-21 10:00 · ended 2026-11-21 10:15"
+                         " · wall time 15m · run time 10m · Kept.")
+        # One being played: the games still to play, outlined, and its latest.
+        self.assertEqual((live["squares"], live["open"], live["latest"]), (5, 2, 3))
+        self.assertNotIn("ended", live["meta"])
+        self.assertEqual(drawn["slides"][2]["squares"], 150)
+
+    def test_the_arrows_and_the_keys_step_a_tournament_at_a_time(self):
+        self.row(1500, still=True)
+        step = "document.querySelectorAll('#tour-tournaments .tour-reel-step')[%d].click()"
+        # The arrow to the left: the tournament before, whole in the row.
+        self.dev.evaluate(step % 0)
+        drawn = self.on("6 of 7")
+        self.assertLess(abs(drawn["slides"][5]["right"] - drawn["width"]), 1.5)
+        self.assertEqual(drawn["steps"], [False, False])
+        self.dev.evaluate(step % 1)
+        self.assertEqual(self.on("7 of 7")["steps"], [False, True])
+        # With the row in hand, the keys: Home is the first tournament, at
+        # the left end, where there is nothing before it to show an edge of.
+        self.dev.evaluate("document.querySelector('.tour-reel').focus()")
+        self.press("Home", 36)
+        drawn = self.on("1 of 7")
+        self.assertEqual((drawn["left"], drawn["steps"], drawn["more"]), (0, [True, False], False))
+        self.press("ArrowRight", 39)
+        drawn = self.on("2 of 7")
+        self.assertLess(abs(drawn["slides"][1]["right"] - drawn["width"]), 1.5)
+        self.press("ArrowLeft", 37)
+        self.on("1 of 7")
+        self.press("End", 35)
+        drawn = self.on("7 of 7")
+        self.assertLess(abs(drawn["left"] - drawn["span"]), 1.5)
+        self.assertEqual(self.dev.console, [])
+
+    def test_a_step_glides_unless_the_reader_asked_for_no_motion(self):
+        # Without that setting a step is a glide, and it still comes to
+        # rest on a whole tournament.
+        self.row(1500)
+        self.dev.evaluate("document.querySelectorAll('#tour-tournaments .tour-reel-step')[0].click()")
+        drawn = self.on("6 of 7")
+        self.assertLess(abs(drawn["slides"][5]["right"] - drawn["width"]), 1.5)
+
+    def test_the_row_is_as_tall_as_the_tournament_in_it(self):
+        # A long tournament elsewhere in the row does not leave a short one
+        # standing over empty room: the row is as tall as what is in it.
+        drawn = self.row(1500, still=True)
+        heights = [slide["height"] for slide in drawn["slides"]]
+        room = drawn["height"] - heights[6]
+        self.assertTrue(0 <= room < 40, (drawn["height"], heights))
+        # The third, 150 games, is the tallest of the finished ones, and one
+        # being played, with its latest games listed, is taller than a
+        # finished one of as many games.
+        self.assertGreater(heights[2], heights[0] + 20)
+        self.assertGreater(heights[6], heights[0] + 20)
+        step = "document.querySelectorAll('#tour-tournaments .tour-reel-step')[0].click()"
+        for place, number in (("6 of 7", 6), ("5 of 7", 5), ("4 of 7", 4), ("3 of 7", 3)):
+            self.dev.evaluate(step)
+            drawn = self.on(place)
+            self.assertLess(abs(drawn["height"] - (heights[number - 1] + room)), 1.5, place)
+        self.assertEqual(self.dev.console, [])
+
+    def test_the_row_stays_on_the_ones_being_played_until_the_reader_moves_it(self):
+        # While the page settles (here, the window changing size) the row
+        # is kept at its right end; once the reader has moved it, it is
+        # left where the reader put it.
+        self.row(1500, still=True)
+        self.sized(1250)
+        drawn = self.on("7 of 7")
+        self.assertGreater(drawn["span"], 0)
+        self.assertLess(abs(drawn["left"] - drawn["span"]), 1.5)
+        self.dev.evaluate("document.querySelectorAll('#tour-tournaments .tour-reel-step')[0].click()")
+        self.on("6 of 7")
+        self.sized(1500)
+        drawn = self.on("6 of 7")
+        self.assertLess(abs(drawn["slides"][5]["right"] - drawn["width"]), 1.5)
+        self.assertEqual(self.dev.console, [])
 
     def test_elo_rankings_ranks_everyone_together_across_the_page_a_column_a_setup(self):
         # The first thing in the left column, level with Scheduled at the
@@ -1295,7 +1491,7 @@ class Drawn(unittest.TestCase):
             names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
             widths: [...card.querySelectorAll('tbody tr')].map(row => row.children.length),
             top: [Math.abs(elo.top - box('tour-scheduled').top) <= 1, elo.left === record.left && elo.right < box('tour-scheduled').left,
-              elo.bottom <= box('tour-benchmark').top || box('tour-benchmark').height === 0, box('tour-scheduled').bottom <= box('tour-running').top || box('tour-running').height === 0]}; })()""")
+              elo.bottom <= box('tour-benchmark').top || box('tour-benchmark').height === 0, box('tour-scheduled').bottom <= box('tour-tournaments').top || box('tour-tournaments').height === 0]}; })()""")
         self.assertFalse(drawn["hidden"])
         self.assertEqual(drawn["top"], [True, True, True, True])
         # This page's record has no six-player Diplo off fit: the levels and

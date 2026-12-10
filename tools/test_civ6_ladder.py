@@ -3784,6 +3784,115 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
             self.assertEqual(
                 civ6_ladder.progress_marks(events)["reach_marks"]["last"]["turn"], 100)
 
+    @staticmethod
+    def _neighbour(player=1, military=40, state="DIPLO_STATE_UNFRIENDLY", at_war=False,
+                   cities=((14, 10),), units=()):
+        return {"player": player, "military": military, "diplomatic_state": state,
+                "at_war": at_war, "cities": [{"x": x, "y": y} for x, y in cities],
+                "units": [dict(unit) for unit in units]}
+
+    def _raid_board(self, turn, rivals, military=90, frame=0, units=None):
+        soldiers = [{"kind": "UNIT_WARRIOR", "combat": 20, "x": 10, "y": 10}]
+        return self._board(turn, frame=frame, military=military, rivals=rivals,
+                           cities=[{"name": "Rome", "x": 8, "y": 10}],
+                           units=soldiers if units is None else units)
+
+    def test_raids_count_our_declarations_pillages_and_war_turns(self):
+        def order(turn, kind, verb):
+            return {"kind": "order_verified", "turn": turn, "order_kind": kind, "verb": verb}
+
+        war = self._neighbour(at_war=True)
+        reading = civ6_ladder.raid_reading([
+            self._raid_board(30, [self._neighbour(military=200)]),
+            order(40, "war", "DECLARE"),
+            # Friendship and peace are not wars, and a move is not a pillage.
+            order(40, "friendship", "DECLARE_FRIEND"), order(41, "peace", "MAKE_PEACE"),
+            order(41, "unit", "MOVE_TO"),
+            self._raid_board(41, [war]), self._raid_board(41, [war], frame=1),
+            order(42, "unit", "PILLAGE"), order(43, "unit", "PILLAGE"),
+            self._raid_board(42, [war]),
+            order(90, "war", "DECLARE_GOLDEN_AGE_WAR"),
+            self._raid_board(91, [self._neighbour(military=200)]),
+        ])
+        self.assertEqual(reading, {
+            "first": 30, "last": 91, "declared": 2, "first_declared": 40,
+            "pillages": 2, "war_turns": 2, "edge_turns": 0, "soft": 0})
+
+    def test_an_edge_turn_is_a_near_neighbour_at_peace_that_is_no_friend(self):
+        def turns(*rivals, military=90):
+            return civ6_ladder.raid_reading(
+                [self._raid_board(50, list(rivals), military=military)])["edge_turns"]
+
+        # 90 against 60 is 1.5 times, six tiles between the cities.
+        self.assertEqual(turns(self._neighbour(military=60)), 1)
+        self.assertEqual(turns(self._neighbour(military=61)), 0)
+        # A power the host could not read is not an edge.
+        self.assertEqual(turns(self._neighbour(military=-1)), 0)
+        for friend in sorted(civ6_ladder.RAID_FRIEND_STATES):
+            self.assertEqual(turns(self._neighbour(military=10, state=friend)), 0)
+        # Its only city we have seen is 13 tiles off; and one we have not seen.
+        self.assertEqual(turns(self._neighbour(military=10, cities=((21, 10),))), 0)
+        self.assertEqual(turns(self._neighbour(military=10, cities=((20, 10),))), 1)
+        self.assertEqual(turns(self._neighbour(military=10, cities=())), 0)
+        # A turn at war with any major is a war turn, not an edge turn.
+        fought = civ6_ladder.raid_reading([self._raid_board(50, [
+            self._neighbour(military=10), self._neighbour(player=2, at_war=True)])])
+        self.assertEqual((fought["edge_turns"], fought["war_turns"]), (0, 1))
+        # Two weak neighbours on one turn are one edge turn.
+        self.assertEqual(turns(self._neighbour(military=10), self._neighbour(player=2, military=10)), 1)
+
+    def test_soft_civilians_stand_unescorted_in_reach_at_peace_and_count_once(self):
+        def settler(uid, x, y, kind="UNIT_SETTLER"):
+            return {"id": uid, "kind": kind, "combat": 0, "x": x, "y": y}
+
+        guard = {"id": 90, "kind": "UNIT_WARRIOR", "combat": 20, "x": 12, "y": 12}
+
+        def soft(theirs, turn=60, at_war=False, **board):
+            rival = self._neighbour(military=200, at_war=at_war, units=theirs)
+            return civ6_ladder.raid_reading([self._raid_board(turn, [rival], **board)])["soft"]
+
+        self.assertEqual(soft([settler(1, 12, 10)]), 1)
+        self.assertEqual(soft([settler(1, 12, 10, kind="UNIT_BUILDER")]), 1)
+        self.assertEqual(soft([settler(1, 13, 10)]), 0, "three tiles is out of reach")
+        self.assertEqual(soft([settler(1, 12, 11), guard]), 0, "a soldier beside it escorts it")
+        self.assertEqual(soft([settler(1, 14, 10)]), 0)
+        self.assertEqual(soft([settler(1, 12, 10, kind="UNIT_TRADER")]), 0)
+        self.assertEqual(soft([settler(1, 12, 10)], at_war=True), 0)
+        self.assertEqual(soft([settler(1, 12, 10)], turn=101), 0)
+        # Only a soldier of ours reaches it: a Builder does not, nor one afloat.
+        self.assertEqual(soft([settler(1, 12, 10)], units=[
+            {"kind": "UNIT_BUILDER", "combat": 0, "x": 11, "y": 10},
+            {"kind": "UNIT_WARRIOR", "combat": 20, "embarked": True, "x": 11, "y": 10}]), 0)
+        # In its own city it is not in the open.
+        in_city = self._neighbour(military=200, cities=((12, 10),), units=[settler(1, 12, 10)])
+        self.assertEqual(civ6_ladder.raid_reading([self._raid_board(60, [in_city])])["soft"], 0)
+        # One Settler seen on three turns, and a second one, are two.
+        walked = [self._raid_board(turn, [self._neighbour(military=200, units=units)])
+                  for turn, units in ((60, [settler(1, 12, 10)]), (61, [settler(1, 11, 10)]),
+                                      (62, [settler(1, 11, 11), settler(2, 12, 10)]))]
+        self.assertEqual(civ6_ladder.raid_reading(walked)["soft"], 2)
+
+    def test_tiles_apart_reads_the_hosts_offset_rows(self):
+        apart = civ6_ladder._tiles_apart
+        self.assertEqual(apart({"x": 10, "y": 10}, {"x": 12, "y": 10}), 2)
+        # An even row's upper neighbours are x-1 and x; an odd row's x and x+1.
+        self.assertEqual(apart({"x": 10, "y": 10}, {"x": 9, "y": 11}), 1)
+        self.assertEqual(apart({"x": 10, "y": 10}, {"x": 11, "y": 11}), 2)
+        self.assertEqual(apart({"x": 10, "y": 11}, {"x": 11, "y": 12}), 1)
+        self.assertEqual(apart({"x": 10, "y": 11}, {"x": 9, "y": 12}), 2)
+        self.assertIsNone(apart({"x": 10}, {"x": 9, "y": 12}))
+
+    def test_raids_are_silent_without_the_export_and_ride_the_summary(self):
+        self.assertIsNone(civ6_ladder.raid_reading([
+            {"kind": "state", "turn": 50},
+            {"kind": "order_verified", "turn": 50, "order_kind": "unit", "verb": "PILLAGE"}]))
+        self.assertIn(("raid_marks", civ6_ladder.raid_marks), civ6_ladder.SUMMARY_MARKS)
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [self._board(100)])
+            self.assertEqual(civ6_ladder.progress_marks(events)["raid_marks"], {
+                "first": 100, "last": 100, "declared": 0, "first_declared": None,
+                "pillages": 0, "war_turns": 0, "edge_turns": 0, "soft": 0})
+
     def test_diplo_wonders_date_the_offer_the_start_and_the_build(self):
         statue, mahabodhi = "BUILDING_STATUE_LIBERTY", "BUILDING_MAHABODHI_TEMPLE"
 

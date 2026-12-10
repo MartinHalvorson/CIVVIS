@@ -5,7 +5,8 @@ page rates them from.
 
     people_elo.py record <run_dir>                   # a finished hotseat game
     people_elo.py record <run_dir> --winner person   # one that ended by concession
-    people_elo.py record <run_dir> --name dev        # a single player run CIVVIS closed out for dev
+    people_elo.py record <run_dir> --name dev --handover-turn 54
+                                                     # a single player run CIVVIS closed out for dev
     people_elo.py record <run_dir> --name dev --standing
                                                      # a game dev left unfinished, by its standing
     people_elo.py record <run_dir> --name dev        # a hot seat table an agent took dev's game over at
@@ -76,7 +77,9 @@ what that fit reads beyond the fields above:
     "victories_off": the victory types switched off (its category),
     "agent_cheat_level": the AI bonuses each of `agents` was given, in order,
     "rival_mods": the AI mods the Firaxis seats played, when any,
-    "closer": the agent that played the person's game out (`Dev+HolyRoller`),
+    "closer": the agent that played the person's game out: a centaur game,
+    "taken_over": where the closer took over: `turn`, the game's own turn at
+        its own speed (and `tag`, the person's run, where a harness saw it),
     "winner": `person`, an agent at the table, or `firaxis`,
     "firaxis_levels": each Firaxis AI seat's level, where the table said,
     "winner_difficulty": the level of the Firaxis seat that won (or led),
@@ -84,14 +87,26 @@ what that fit reads beyond the fields above:
     "standing": a game left unfinished, its players by score (`seat`, `who`,
         `difficulty` or `cheat`, `score`, the `turn` it was seen)
 
+**Centaur games** (operator 2026-12-09: "we shall use the term centaur to
+describe games started by a human and finished out by centaur. we should
+also denote the turn the switchover happened, adjusted to online speed. so
+dev-54-holyroller could be a game started by dev and played to turn 54 and
+handed over then to holyroller"). A line with a `closer` is a centaur game,
+and it says the turn the closer took over at (`taken_over` `turn`): the
+three ways in that record one (below) take it from the person's run or from
+`--handover-turn`, and refuse a centaur game without it. The line keeps the
+game's own turn; the page counts it at Online speed for the centaur's name
+(`beta/elo_page.py`, `online_turn`, `centaur_name`).
+
 Five ways in:
 
 - a hot seat table with Firaxis AI seats (`civ6_hotseat.py --name dev
   --firaxis-seats N`) is recorded as any hot seat game is, with those fields;
 - `record <run_dir> --name dev` on a single player run (`civ6_play.py`, which
   has no person of its own: `--load-save` or `--attach-running` on the game
-  the person began) is the game CIVVIS closed out for them: the run's lane is
-  the `closer`, its five rivals the Firaxis seats;
+  the person began) is the game CIVVIS closed out for them, a centaur game:
+  the run's lane is the `closer`, its five rivals the Firaxis seats, and
+  `--handover-turn` the turn the run took the game over at;
 - `record <run_dir> --standing` is a game the person left unfinished
   (operator 2026-12-08: "dev elo should be based on the partial games we
   have that are fully commanded by the human dev"): nobody won it, so it is
@@ -106,14 +121,16 @@ Five ways in:
   the person's game, an agent now in their seat, is that agent closing the
   game out for them (operator: "dev+civvis is that total game effort of the
   dev starting out and having an ai play out the rest of the game for me"):
-  the `closer`, the pair winning when the game is won from the person's
-  seat. It is a line of its own beside the person's standing for the part
-  they played;
+  a centaur game, the `closer` taking over at the turn the person's run
+  ended, the centaur winning when the game is won from the person's seat.
+  It is a line of its own beside the person's standing for the part they
+  played;
 - `add` is a game the person played in Civilization VI by themselves, which
   no harness saw: its level, its kind (one of the four the benchmark plays:
   `all`, `no-diplo`, `no-diplo-religion`, 6P Continents Small Online; `duel`,
   the 2P Pangaea duel for Domination and Score) and who won, with `--closer`
-  for one an agent finished. The line says it was entered by hand (`source`).
+  and `--handover-turn` for a centaur game, one an agent finished. The line
+  says it was entered by hand (`source`).
 
 What is not recorded: a `--auto-human` test stub's game, an unattended table
 (no person at it: refused here even under a `--name`), and a game whose person
@@ -334,17 +351,31 @@ def lane_agent(target) -> str:
     return LANE_AGENTS.get(str(target or "").lower(), FLAGSHIP)
 
 
-def closed_row(summary: dict, *, name: str | None, winner: str | None = None, closer: str | None = None) -> dict:
-    """The line of a game a person began and CIVVIS closed out for them
-    (`Dev+HolyRoller`), from the single player run that played it out
-    (`civ6_play.py`'s summary: `--load-save` or `--attach-running` on the
-    person's game). The run has no person of its own, so `name` says whose
-    game it was; `closer` is the run's lane's agent unless given. The game is
-    the person's side's when the run won it, and a Firaxis AI's when a rival
-    did or our seat was eliminated; `winner` (`person` or `firaxis`) says for
-    a run that ended any other way."""
+def handover_turn(turn) -> int:
+    """A centaur game's handover turn as a line keeps it: a whole turn, the
+    game's own, at its own speed."""
+    if turn is None:
+        raise NotRecorded("a centaur game says the turn the agent took over at: --handover-turn N, the game's "
+                          "own turn (the page counts it at Online speed)")
+    if isinstance(turn, bool) or not isinstance(turn, int) or turn < 0:
+        raise NotRecorded(f"--handover-turn {turn!r}: a turn of the game, 0 or more")
+    return turn
+
+
+def closed_row(summary: dict, *, name: str | None, winner: str | None = None, closer: str | None = None,
+               handover: int | None = None) -> dict:
+    """The line of a game a person began and CIVVIS closed out for them, a
+    centaur game (`dev-54-holyroller`), from the single player run that
+    played it out (`civ6_play.py`'s summary: `--load-save` or
+    `--attach-running` on the person's game). The run has no person of its
+    own, so `name` says whose game it was, and `handover` the turn the run
+    took it over at (the game's own); `closer` is the run's lane's agent
+    unless given. The game is the person's side's when the run won it, and a
+    Firaxis AI's when a rival did or our seat was eliminated; `winner`
+    (`person` or `firaxis`) says for a run that ended any other way."""
     if not name:
         raise NotRecorded("a single player run names no person: say whose game CIVVIS closed out with --name")
+    handover = handover_turn(handover)
     seat = summary.get("seat") if isinstance(summary.get("seat"), dict) else {}
     outcome = summary.get("outcome") if isinstance(summary.get("outcome"), dict) else {}
     players = seat.get("players")
@@ -376,7 +407,7 @@ def closed_row(summary: dict, *, name: str | None, winner: str | None = None, cl
         "players": players, "firaxis": players - 1, "map": seat.get("map"), "map_size": seat.get("size"),
         "speed": seat.get("speed") or summary.get("speed"), "difficulty": summary.get("difficulty"),
         "victories_off": off, "diplomatic": "VICTORY_DIPLOMATIC" not in off if isinstance(off, list) else None,
-        "agent_cheat_level": [],
+        "agent_cheat_level": [], "taken_over": {"turn": handover},
     }
     if summary.get("rival_mods"):
         row["rival_mods"] = list(summary["rival_mods"])
@@ -535,17 +566,19 @@ def standing_row(summary: dict, run_dir: Path, *, name: str | None = None) -> di
 
 
 def taken_row(summary: dict, earlier: list[dict], *, name: str | None = None, winner: str | None = None,
-              victory: str | None = None) -> dict:
+              victory: str | None = None, handover: int | None = None) -> dict:
     """The line of a game a person began and an agent took over and played
     out at the same table (operator 2026-12-08: "dev+civvis is that total
     game effort of the dev starting out and having an ai play out the rest
-    of the game for me"): an unattended hot seat table (`--civvis-seats`)
-    resumed from the person's game, whose seat an agent now plays: the
-    `closer` (`Dev+JackOfAllTrades`). `earlier` is the summaries of the runs
-    it resumed, nearest first; the nearest with a person at it is the game
-    the person began. The pair won when the game was won from the person's
-    seat; another seat of ours, or a Firaxis AI, otherwise. The Firaxis AI's
-    levels are the person's table's, which a resumed save keeps."""
+    of the game for me"), a centaur game: an unattended hot seat table
+    (`--civvis-seats`) resumed from the person's game, whose seat an agent
+    now plays: the `closer` (`dev-48-jackofalltrades`). `earlier` is the
+    summaries of the runs it resumed, nearest first; the nearest with a
+    person at it is the game the person began, and the turn it ended at is
+    the handover (`handover` where given). The centaur won when the game was
+    won from the person's seat; another seat of ours, or a Firaxis AI,
+    otherwise. The Firaxis AI's levels are the person's table's, which a
+    resumed save keeps."""
     began = next((s for s in earlier if s.get("person_seat") is not None), None)
     if began is None:
         raise NotRecorded("nobody sat at this table and it resumed no person's game: an unattended table "
@@ -561,6 +594,7 @@ def taken_row(summary: dict, earlier: list[dict], *, name: str | None = None, wi
     closer = agents[seats.index(you)]
     if closer not in CLOSERS:
         raise NotRecorded(f"the person's seat was played by {closer}: not an agent a seat can play")
+    handover = handover_turn(began.get("turn") if handover is None else handover)
     others = [seat for seat in seats if seat != you]
     players = int(summary.get("players") or began.get("players") or 0)
     theirs = [seat for seat in range(players) if seat not in seats]
@@ -572,7 +606,7 @@ def taken_row(summary: dict, earlier: list[dict], *, name: str | None = None, wi
     level = None
     if winner is not None:
         if winner not in (PERSON, FIRAXIS) and winner not in [agents[seats.index(seat)] for seat in others]:
-            raise NotRecorded(f"--winner {winner}: `person` (the pair), `{FIRAXIS}`, or an agent at the table")
+            raise NotRecorded(f"--winner {winner}: `person` (the centaur), `{FIRAXIS}`, or an agent at the table")
         victory, turn = victory or CONCESSION, (result or {}).get("turn") or summary.get("turn")
         if winner == FIRAXIS and len(set(levels)) > 1:
             raise NotRecorded("Firaxis AI seats played at more than one level here: the game's own ending "
@@ -621,7 +655,7 @@ def taken_row(summary: dict, earlier: list[dict], *, name: str | None = None, wi
         "firaxis_levels": levels,
         "victories_off": list(off) if isinstance(off, list) else None,
         "agent_cheat_level": [int(given.get(str(seat)) or 0) for seat in others],
-        "taken_over": {"tag": began.get("tag"), "turn": began.get("turn")},
+        "taken_over": {"tag": began.get("tag"), "turn": handover},
     }
     if summary.get("rival_mods"):
         row["rival_mods"] = list(summary["rival_mods"])
@@ -630,11 +664,13 @@ def taken_row(summary: dict, earlier: list[dict], *, name: str | None = None, wi
 
 def added_row(*, name: str, difficulty: str, kind: str, won: bool, closer: str | None = None,
               mods: list[str] | None = None, at: str | None = None, turn: int | None = None,
-              victory: str | None = None, leader: str | None = None, tag: str | None = None) -> dict:
+              victory: str | None = None, leader: str | None = None, tag: str | None = None,
+              handover: int | None = None) -> dict:
     """The line of a game a person played in Civilization VI by themselves
     (`add`): single player against the Firaxis AI at one of the four tables
     the benchmark plays, with nothing of ours watching. `closer` is the agent
-    that played it out for them, where one did."""
+    that played it out for them, where one did (a centaur game), from turn
+    `handover`."""
     if kind not in KINDS:
         raise NotRecorded(f"--kind {kind}: one of {', '.join(KINDS)}")
     if difficulty not in DIFFICULTIES:
@@ -642,6 +678,10 @@ def added_row(*, name: str, difficulty: str, kind: str, won: bool, closer: str |
                           "hands the person bonuses, and no scale here rates that)")
     if closer is not None and closer not in CLOSERS:
         raise NotRecorded(f"--closer {closer}: not an agent a seat can play ({', '.join(CLOSERS)})")
+    if closer is None and handover is not None:
+        raise NotRecorded("--handover-turn is a centaur game's: name the agent that took over with --closer")
+    if closer is not None:
+        handover = handover_turn(handover)
     if not at:
         raise NotRecorded("the game needs the moment it began (--at 2026-12-08T01:00:00Z)")
     table = KINDS[kind]
@@ -656,6 +696,7 @@ def added_row(*, name: str, difficulty: str, kind: str, won: bool, closer: str |
     }
     if closer:
         row["closer"] = closer
+        row["taken_over"] = {"turn": handover}
     if mods:
         row["rival_mods"] = list(mods)
     return row
@@ -717,8 +758,8 @@ def same_game(rows: dict[str, dict], row: dict) -> str | None:
     or the person with the same agent closing it out. A resumed game
     (`civ6_hotseat.py --resume`) is a new run with a new tag and keeps its
     first run's start. A game the person began and an agent took over is a
-    line of each: the person's own part (`standing`) and the pair's whole
-    game (`Dev+JackOfAllTrades`)."""
+    line of each: the person's own part (`standing`) and the centaur's whole
+    game (`dev-48-jackofalltrades`)."""
     if not row.get("at") or not row.get("person"):
         return None
     for tag, held in rows.items():
@@ -773,10 +814,21 @@ def publish(row: dict, *, branch: str = LEDGER_BRANCH, repo: Path | None = None,
                        f"{last_error.strip()}")
 
 
+def centaur(row: dict) -> str:
+    """A centaur game's player as the page names it, `dev-48-jack`: the
+    person, the handover turn counted at Online speed, the closer."""
+    sys.path.insert(0, str(HERE.parent / "beta"))
+    import elo_page  # noqa: PLC0415 - the page's own naming, read where it lives
+
+    taken = row.get("taken_over") if isinstance(row.get("taken_over"), dict) else {}
+    return elo_page.centaur_name(str(row.get("person")), elo_page.online_turn(taken.get("turn"), row.get("speed")),
+                                 str(row.get("closer")))
+
+
 def said(row: dict) -> str:
     """One game as a sentence."""
     if row.get("firaxis"):
-        who = str(row.get("person")) + (f"+{row['closer']}" if row.get("closer") else "")
+        who = centaur(row) if row.get("closer") else str(row.get("person"))
         shown = lambda level: str(level or "").removeprefix("DIFFICULTY_").title()  # noqa: E731
         levels = row.get("firaxis_levels") if isinstance(row.get("firaxis_levels"), list) else []
         level = ", ".join(shown(each) for each in levels) if len(set(levels)) > 1 else shown(row.get("difficulty"))
@@ -838,6 +890,9 @@ def main(argv: list[str] | None = None) -> int:
                                                   "for a single player run CIVVIS closed out for them")
     rec.add_argument("--closer", default=None, choices=CLOSERS,
                      help="the agent that closed a single player run out (default: its lane's)")
+    rec.add_argument("--handover-turn", type=int, default=None, metavar="N",
+                     help="the turn the agent took the person's game over at, the game's own (a single player "
+                          "run CIVVIS closed out needs it; a hot seat table takes the person's run's last turn)")
     rec.add_argument("--standing", action="store_true",
                      help="a game the person left unfinished: read it by the players' scores when they stopped")
     rec.add_argument("--dry-run", action="store_true", help="print the line; push nothing")
@@ -849,7 +904,10 @@ def main(argv: list[str] | None = None) -> int:
     ending.add_argument("--won", action="store_true", help="the person (or the agent closing out for them) won")
     ending.add_argument("--lost", action="store_true", help="a Firaxis AI won, or the person was eliminated")
     add.add_argument("--closer", default=None, choices=CLOSERS,
-                     help="the agent that played the game out for the person (Dev+HolyRoller: holy)")
+                     help="the agent that played the game out for the person, a centaur game "
+                          "(dev-54-holyroller: holy)")
+    add.add_argument("--handover-turn", type=int, default=None, metavar="N",
+                     help="the turn the --closer took over at (dev-54-holyroller: 54)")
     add.add_argument("--mods", default="", metavar="NAME[,...]", help="the AI mods the Firaxis seats played")
     add.add_argument("--at", default=None, metavar="UTC", help="when it began (default now), 2026-12-08T01:00:00Z")
     add.add_argument("--turn", type=int, default=None)
@@ -871,12 +929,13 @@ def main(argv: list[str] | None = None) -> int:
                 row = added_row(name=args.name, difficulty=args.difficulty, kind=args.kind, won=args.won,
                                 closer=args.closer, mods=[m for m in args.mods.split(",") if m.strip()],
                                 at=args.at or now, turn=args.turn, victory=args.victory, leader=args.leader,
-                                tag=args.tag)
+                                tag=args.tag, handover=args.handover_turn)
             else:
                 summary = json.loads((args.run_dir / "summary.json").read_text(encoding="utf-8"))
                 if "civvis_seats" not in summary and isinstance(summary.get("seat"), dict):
                     # A single player run: the game CIVVIS closed out for the person.
-                    row = closed_row(summary, name=args.name, winner=args.winner, closer=args.closer)
+                    row = closed_row(summary, name=args.name, winner=args.winner, closer=args.closer,
+                                     handover=args.handover_turn)
                 elif args.standing:
                     row = standing_row(summary, args.run_dir, name=args.name)
                 elif summary.get("civvis_seats") and summary.get("person_seat") is None:
@@ -887,7 +946,8 @@ def main(argv: list[str] | None = None) -> int:
                             earlier.append(json.loads((run / "summary.json").read_text(encoding="utf-8")))
                         except (OSError, ValueError):
                             continue
-                    row = taken_row(summary, earlier, name=args.name, winner=args.winner, victory=args.victory)
+                    row = taken_row(summary, earlier, name=args.name, winner=args.winner, victory=args.victory,
+                                    handover=args.handover_turn)
                 else:
                     row = game_row(summary, winner=args.winner, victory=args.victory, name=args.name)
         except (OSError, ValueError) as error:

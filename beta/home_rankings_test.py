@@ -117,7 +117,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(margins["jack"], 78)
         self.assertEqual(margins["holy"], 50.0)
         self.assertEqual((ranking["runs"], ranking["latest_run"]), (2, "2026-11-23"))
-        self.assertIn('" ± is the 95% margin of error."', ELO)
+        self.assertIn('" ± is the 95% margin of error, white where it rests on more than " + FIRM + " games."', ELO)
 
     def test_the_agents_are_ranked_by_published_elo_under_their_handles(self):
         published = json.loads((ROOT / "data" / "strategy_elo.json").read_text(encoding="utf-8"))
@@ -448,7 +448,7 @@ class HomeRankings(unittest.TestCase):
         # Operator 2026-12-04: "cut edge of tomorrow and doc strange civvis
         # from home/". Videos 7 and 8, CIVVIS: Edge of Tomorrow
         # (kcDyO_tOpmQ) and Doctor Strange's CIVVIS (11wYuujdddk), are gone;
-        # the two games stay in the site list, under Minigames/.
+        # the two games stay in the site list, under Thought exercises/.
         #
         # Eight stood there from 2026-11-26: "swap video 5 on home for
         # https://youtu.be/U0iwoVTK5q8. vid 5 (ai debugger) can be vid 6. 7 is
@@ -473,6 +473,8 @@ class HomeRankings(unittest.TestCase):
         # positions of the bottom 2 videos to the Maya Culture win is lower
         # right", "Make the video Titles above the video and bigger or more
         # readable", "have the home upper right video start at 6 seconds in".
+        # Since 2026-12-10 the top two have changed places: "swap single
+        # player pov video to the left and fastest game to the right".
         tiles = re.findall(
             r'<figure class="watch-tile" id="(watch-[a-z]+)" data-video="([\w-]{11})"( data-start="\d+")?(?: data-tool="[^"]+")?>\s*'
             r"<figcaption><b>([^<]+(?:<span data-watch-time>[^<]+</span>)?)</b> (?:<span data-watch-title>([^<]+)</span> )?<a [^>]+>(?:<svg [^>]+><path [^>]+/></svg>)?[^<]+</a></figcaption>\s*"
@@ -494,8 +496,8 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(
             [(ident, video, label, title) for ident, video, _, label, title, _, _, _ in tiles],
             [
-                ("watch-fastest", "iHlUWPIqr5g", "Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span>", "4P Tennis Ball, Online"),
                 ("watch-pov", "9c8m87e3rCg", "Single player POV", "A full Civ 6 match in 14 seconds"),
+                ("watch-fastest", "iHlUWPIqr5g", "Fastest recorded CIVVIS self-play game:&#160;<span data-watch-time>&lt;6s</span>", "4P Tennis Ball, Online"),
                 ("watch-science", "rVDor7Xb4Mg", "Lv 8 Deity Win - France, Science", ""),
                 ("watch-culture", "6PCd4R08UPM", "Lv 8 Deity Win - Maya, Culture", ""),
                 ("watch-civvis", "U0iwoVTK5q8", "CIVVIS.ai", ""),
@@ -516,8 +518,8 @@ class HomeRankings(unittest.TestCase):
         youtube = "https://www.youtube.com/watch?v="
         new_tab = ' target="_blank" rel="noreferrer"'
         self.assertEqual([(ident, poster, tab) for ident, _, _, _, _, poster, tab, _ in tiles], [
-            ("watch-fastest", youtube + "iHlUWPIqr5g", new_tab),
             ("watch-pov", youtube + "9c8m87e3rCg&amp;t=6s", new_tab),
+            ("watch-fastest", youtube + "iHlUWPIqr5g", new_tab),
             ("watch-science", youtube + "rVDor7Xb4Mg", new_tab),
             ("watch-culture", youtube + "6PCd4R08UPM", new_tab),
             ("watch-civvis", "../", ""),
@@ -530,8 +532,8 @@ class HomeRankings(unittest.TestCase):
         # a tool's video to itself on YouTube, with YouTube's mark.
         more = re.findall(r'<figure class="watch-tile" id="(watch-[a-z]+)".*?<figcaption>.*?<a href="([^"]+)"[^>]*>(<svg [^>]+><path [^>]+/></svg>)?([^<]+)</a></figcaption>', LANDING, re.S)
         self.assertEqual([(ident, href, text, bool(mark)) for ident, href, mark, text in more], [
-            ("watch-fastest", "../charts/civvis-performance/", "CIVVIS Performance", False),
             ("watch-pov", "../charts/civvis-performance/", "CIVVIS Performance", False),
+            ("watch-fastest", "../charts/civvis-performance/", "CIVVIS Performance", False),
             ("watch-science", "https://www.youtube.com/playlist?list=PLWcKlP8e8iy4", "Lv 8 Deity Wins", False),
             ("watch-culture", "https://www.youtube.com/playlist?list=PLWcKlP8e8iy4", "Lv 8 Deity Wins", False),
             ("watch-civvis", youtube + "U0iwoVTK5q8", "YouTube", True),
@@ -548,7 +550,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn('go.className = "watch-go";', LANDING)
         self.assertIn('(tool ? "&controls=0" : "")', LANDING)
         self.assertIn(".watch-go { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }", LANDING)
-        # The two games are in the list Minigames/ drops down since
+        # The two games are in the list Thought exercises/ drops down since
         # 2026-11-28, at the addresses they had, with their videos cut.
         for href, name, where in (
             ("../", "CIVVIS", "site-link"),
@@ -562,7 +564,7 @@ class HomeRankings(unittest.TestCase):
         # YouTube; the other five start at their start.
         self.assertEqual(
             [(start, poster.endswith("&amp;t=6s")) for _, _, start, _, _, poster, _, _ in tiles],
-            [("", False), (' data-start="6"', True)] + [("", False)] * 4,
+            [(' data-start="6"', True)] + [("", False)] * 5,
         )
         # A tile with no second line is named by its title alone.
         self.assertIn('const second = tile.querySelector("[data-watch-title]");', LANDING)
@@ -623,7 +625,8 @@ class HomeRankings(unittest.TestCase):
         self.assertNotIn("innerHTML", LANDING)
 
     def test_the_fastest_game_follows_the_record_list(self):
-        # The upper left tile is whichever record leads
+        # The fastest game's tile (upper right since 2026-12-10) is whichever
+        # record leads
         # data/performance/fastest_game_videos.json, the list the Performance
         # page shows: publishing writes it into the page's own slot, so a new
         # record reaches the home page from its one line in that file.

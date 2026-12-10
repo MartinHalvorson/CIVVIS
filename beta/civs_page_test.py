@@ -525,7 +525,9 @@ class TheRecord(unittest.TestCase):
                                          "dvp150", "rival_dvp150", "favor150", "screen", "arm",
                                          "space_offered", "space_ours", "space_share",
                                          "techs100", "rival_techs100", "techs150", "rival_techs150",
-                                         "boosted100", "inspired100"])
+                                         "boosted100", "inspired100",
+                                         "met50", "seen100", "public100",
+                                         "raid_wars", "raid_pillages", "edge_turns", "soft_seen"])
         self.assertEqual(out["first"], "2026-11-20")
         self.assertEqual(out["names"], ["Divine Spark", "Tithe", "Work Ethic"])
         self.assertEqual(out["targets"], ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"])
@@ -543,11 +545,14 @@ class TheRecord(unittest.TestCase):
         research = [-1] * 6  # technologies at 100 and 150, then boosted and inspired
         # "a" founded its religion on turn 22; "b" and "c" none. "b" dropped
         # one Settler for a soldier or Walls, by the snapshot of the openings.
-        # The space race's Great People trail the row, unread (-1) here.
+        # The space race's Great People trail the row, unread (-1) here,
+        # then the research race, and after them what we had found of our
+        # rivals and the raids we ran (unread here too).
         people = [-1, -1, -1]
-        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people, *research],
-                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people, *research],
-                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research]])
+        scouting = [-1] * 7
+        self.assertEqual(out["rows"], [[8, 1, 1, 0, 12, 25, 1, 2, 3, 22, 41, 3, 6, 5, 81, 1, *unread, -1, *race, 1, 1, *people, *research, *scouting],
+                                       [6, 2, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, -1, -1, -1, 0, *unread, -1, *race, 0, -1, *people, *research, *scouting],
+                                       [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, 0, 1, -1, -1, -1, 0, *unread, 1, *race, 0, -1, *people, *research, *scouting]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
@@ -633,7 +638,14 @@ class TheRecord(unittest.TestCase):
                              # By turn 100 it had boosted 9 technologies and
                              # inspired 5 civics.
                              "boosts": {"at_t100": {"techs_boosted": 9, "civics_inspired": 5, "techs_researched": 27},
-                                        "techs_boosted": 20}}),
+                                        "techs_boosted": 20},
+                             # It had met two rivals by turn 50; it opened one war,
+                             # pillaged twice, held an edge for ten turns at peace
+                             # and let three unescorted civilians pass.
+                             "reach_marks": {"at": {"50": {"rivals_met": 2, "rival_cities_seen": 3,
+                                                           "rival_cities_public": 9}}},
+                             "raid_marks": {"first": 1, "last": 99, "declared": 1, "first_declared": 61,
+                                            "pillages": 2, "war_turns": 12, "edge_turns": 10, "soft": 3}}),
                 # Its turn 100 counts 3 of 7 cities housing-capped and all 7
                 # short of Amenities, 5 of them with a Campus, 40 citizens.
                 first + "-cont1": ([], {"economy_marks": {"50": board(1, 9, 0, 1), "100": board(
@@ -661,6 +673,13 @@ class TheRecord(unittest.TestCase):
                     "tech_marks": {"100": {"techs": 30, "rival_techs": 40}, "150": {"techs": 44, "rival_techs": 63}},
                     # Nor does the reload's count of boosts.
                     "boosts": {"at_t100": {"techs_boosted": 12, "civics_inspired": 7}},
+                    # The reload's turn 50 does not outrank the first run's; its
+                    # turn 100 had seen 12 of the 30 cities of the rivals met.
+                    # Its raid counts add to the first run's.
+                    "reach_marks": {"at": {"50": {"rivals_met": 5}, "100": {
+                        "rivals_met": 4, "rival_cities_seen": 12, "rival_cities_public": 30}}},
+                    "raid_marks": {"first": 100, "last": 196, "declared": 0, "first_declared": None,
+                                   "pillages": 3, "war_turns": 0, "edge_turns": 5, "soft": 1},
                     "outcome": {"kind": "victory", "victory_type": "VICTORY_TECHNOLOGY", "won": False, "turn": 196}}),
                 # No marks on record, an unknown target, and a best rival
                 # with no science and no army.
@@ -669,6 +688,10 @@ class TheRecord(unittest.TestCase):
                 # A T12 game: its rivals played Deity ++; its continuation
                 # does not repeat the list.
                 fourth: ([], {"economy_marks": {"50": board(4, 6, 10.0, 20.0)}, "victory_target": "science",
+                              # A met rival's city count could not be read at turn
+                              # 100, and the run read no raid.
+                              "reach_marks": {"at": {"100": {"rivals_met": 3, "rival_cities_seen": 4,
+                                                             "rival_cities_public": None}}},
                               "rival_mods": ["deity-plus-plus"]}),
                 fourth + "-cont1": ([], {"victory_target": "science"}),
                 # Launched on turn 188; its continuation opened after the
@@ -699,7 +722,9 @@ class TheRecord(unittest.TestCase):
                                       "screen": "religion-seat-claims-the-mahabodhi", "arm": 0,
                                       "space_offered": 3, "space_ours": 1, "space_share": 42,
                                       "techs100": 27, "rival_techs100": 41, "techs150": 44, "rival_techs150": 63,
-                                      "boosted100": 9, "inspired100": 5})
+                                      "boosted100": 9, "inspired100": 5,
+                                      "met50": 2, "seen100": 12, "public100": 30,
+                                      "raid_wars": 1, "raid_pillages": 5, "edge_turns": 15, "soft_seen": 4})
         # A summary from before 2026-12-07 holds no growth counts and no
         # wonder reading; its Statue reads 0 (never) only once it has one.
         self.assertEqual(out[second], {"cities50": -1, "rival_cities50": -1, "science100": -1, "victory": 0,
@@ -716,7 +741,13 @@ class TheRecord(unittest.TestCase):
                                        "screen": "", "arm": -1,
                                        "space_offered": -1, "space_ours": -1, "space_share": -1,
                                        "techs100": -1, "rival_techs100": -1, "techs150": -1, "rival_techs150": -1,
-                                       "boosted100": -1, "inspired100": -1})
+                                       "boosted100": -1, "inspired100": -1,
+                                       "met50": -1, "seen100": -1, "public100": -1,
+                                       "raid_wars": -1, "raid_pillages": -1, "edge_turns": -1, "soft_seen": -1})
+        # A total a met rival's unread count leaves partial is unread, and
+        # a game whose runs read no raid has no raid counts.
+        self.assertEqual([out[fourth][field] for field in ("met50", "seen100", "public100", "raid_wars", "soft_seen")],
+                         [-1, 4, -1, -1, -1])
         # A game with no summary at all is not in the answer.
         self.assertNotIn(third, out)
         # The Exoplanet launch is the earliest any run saw all four stages.
