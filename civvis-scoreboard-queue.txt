@@ -1,7 +1,5 @@
 # lane kind difficulty — one game per line, dealt in order (see civvis-scoreboard-conductor.zsh)
 # Phase 1: empty cells whose agent's own victory is ON in that category.
-domination c6 DIFFICULTY_EMPEROR
-culture c6nd DIFFICULTY_EMPEROR
 domination c6nd DIFFICULTY_EMPEROR
 civvis c6 DIFFICULTY_EMPEROR
 domination c6ndr DIFFICULTY_EMPEROR
