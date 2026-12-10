@@ -651,7 +651,7 @@ no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
 Five of them are games, and since 2026-11-28 the site list keeps those in a
-folder of its own, Minigames/, the last name in the list, after Civ 6
+folder of its own, Thought exercises/, the last name in the list, after Civ 6
 (operator: "move our minigames into a new folder: minigames/ that can sit
 below civ 6 in the list. the order in the minigames should be edge ...,
 doc...., moneyball..."). It drops CIVVIS: Edge of Tomorrow, Doctor Strange's
@@ -662,7 +662,7 @@ keeps the address it has above.
 
 `/doctor-strange` is Doctor Strange's CIVVIS, listed just above AI Debugger from
 2026-11-23 (operator: "lest move dr strange civ 6 above ai debugger") and
-under Minigames/ since 2026-11-28: the
+under Thought exercises/ since 2026-11-28: the
 played game of `mode=play` with its two timelines drawn as a
 tree up the middle of the window and the two worlds under it
 (`docs/SIM_DEBUGGER.md`). It opens on four civilizations on a flat Pangaea
@@ -672,14 +672,14 @@ tree up the middle of the window and the two worlds under it
 CIVVIS: Moneyball. This is a minigame where a user only looks at the stats
 and tries to play the best game"), listed right below Charts/ on
 2026-11-28 ("please place moneyball right below charts") and under
-Minigames/ since later that day: the seat is played by the player strategy the person picks off a
+Thought exercises/ since later that day: the seat is played by the player strategy the person picks off a
 board of their futures, a stretch of turns at a time, on Doctor Strange's
 four-civilization Pangaea (`docs/SIM_DEBUGGER.md`, "CIVVIS: Moneyball").
 
 `/three-fronts` is CIVVIS: Three Fronts, since 2026-12-02 (operator: "civ
 mode where we watch one civ in 4p tetrahedron or whatever. game
 commentary on the 3 separate battles, and any news between the others of a
-battle"), under Minigames/: a watched game of four,
+battle"), under Thought exercises/: a watched game of four,
 followed from one civilization, with a card for each of its three rivals,
 the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) and the wire for
 every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
@@ -687,12 +687,12 @@ every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
 `/at-worlds-end` is CIVVIS: At World's End, since 2026-12-03 (operator:
 "add a minigame - CIVVIS: At World's End that plays a 4P game on a Mobius
 strip. small continents / islands type map where players sail around"),
-the last game under Minigames/: a game of four played from the first seat
+the last game under Thought exercises/: a game of four played from the first seat
 on the Möbius Strip world, where off the east side of the map is its west
 side, upside down, with a log of who has been seen going over the edge
 (`docs/SIM_DEBUGGER.md`, "CIVVIS: At World's End").
 
-`/edge-of-tomorrow` is Edge of Tomorrow, the first game under Minigames/
+`/edge-of-tomorrow` is Edge of Tomorrow, the first game under Thought exercises/
 since 2026-11-28, listed just above AI Debugger from
 2026-11-26 (operator: "lets move civvis: edge of tomorrow above civvis ai
 debugger in the ordering") and between AI Debugger and Civ 6

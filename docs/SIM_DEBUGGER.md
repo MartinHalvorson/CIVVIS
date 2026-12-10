@@ -1698,7 +1698,7 @@ for this demo. the ai debugger we will make to scale to any number of
 screens."
 
 `/doctor-strange` (once `?mode=strange`) is the split screen above, shown another way. It is listed
-under Minigames/ in the site list, and it is the same played game: one
+under Thought exercises/ in the site list, and it is the same played game: one
 engine, a world for each timeline, a Civ AI in each seat. `beta/shim.js`
 seats the visitor for `mode=strange` as it does for `mode=play`, and the last
 section of `web/assets/app_debugger.js` draws the rest over the split the
@@ -2753,7 +2753,7 @@ Tomorrow. This should be civ 6 with a jump back (like the concept from the
 movie)".
 
 `/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed first under
-Minigames/ in the site list. The seat is in the person's own hands, on the
+Thought exercises/ in the site list. The seat is in the person's own hands, on the
 Civilization VI screen, and the page adds one thing: a jump back. The world
 goes back to the turn the person woke on, exactly as it stood, and they play
 it again knowing what they saw. Each time round is a loop, and the loops are
