@@ -5560,6 +5560,13 @@ pub const GENES: &[Gene] = &[
     // Limitanei (and Praetorium when governed) and draws an idle soldier
     // from 10 tiles. See `ai/retainers_garrison.rs`.
     Gene { tag: "bleeding-city-garrisons-for-limitanei", field: "bleeding_city_garrisons_for_limitanei", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_garrisons_for_limitanei, disable: AdvancedAi::disable_bleeding_city_garrisons_for_limitanei },
+    // T11 12-10/11 Lv 8 duels (air-surge-aerodrome-thrash-holds-the-duel-war):
+    // the surge switched its fastest city to the Aerodrome 18-71 times and
+    // each pass's later claims took the head back, so the field went unpaid
+    // for 9-26 turns and the Bomber thrashed the same way. The surge's
+    // airfield or Bomber goes back to its city's head after the claims while
+    // the package still wants it. See `advanced/air_surge_holds_its_queue.rs`.
+    Gene { tag: "air-surge-holds-its-queue", field: "air_surge_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_holds_its_queue, disable: AdvancedAi::disable_air_surge_holds_its_queue },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.

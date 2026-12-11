@@ -4413,6 +4413,11 @@ pub struct AdvancedAi {
     /// The package as of the last lifecycle pass, so production, diplomacy
     /// and the journal all read one census rather than three.
     air_surge_status: AirSurgeStatus,
+    /// `air-surge-holds-its-queue`: the city centre and the airfield or
+    /// Bomber the surge last put at a head. See
+    /// `advanced/air_surge_holds_its_queue.rs`. Stays `None` while the gene
+    /// is off.
+    air_surge_held_head: Option<(Pos, Item)>,
     /// One scoring batch's `air_surge_status`, derived on first use and
     /// cleared when the batch's `AirSurgeStatusFrame` drops. `None` outside
     /// a batch, where every call derives fresh exactly as before; `Some(None)`
@@ -5776,6 +5781,11 @@ pub struct AdvancedAi {
     /// Limitanei first, and Praetorium when that city is governed, and an
     /// idle soldier garrisons it (`ai/retainers_garrison.rs`). Off by default.
     bleeding_city_garrisons_for_limitanei: bool,
+    /// `air-surge-holds-its-queue`: the airfield or Bomber the air surge put
+    /// at a city's head goes back to the head after the ordinary claims
+    /// while the package still wants it. See
+    /// `advanced/air_surge_holds_its_queue.rs`. Off by default.
+    air_surge_holds_its_queue: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -12371,6 +12381,8 @@ mod air_resource_builders;
 mod air_resource_colony;
 mod air_resource_settlement;
 mod air_surge;
+/// `air-surge-holds-its-queue`: see `advanced/air_surge_holds_its_queue.rs`.
+mod air_surge_holds_its_queue;
 mod native_air_assault;
 mod native_capital_elite_raiders;
 mod native_production_contract;
@@ -29764,6 +29776,11 @@ impl AdvancedAi {
         // Satellite until it lands, bridging the pad hold and
         // `launch-commits-the-endgame`.
         self.claim_satellite_holds_the_pad(g, pid, &plan);
+        // `air-surge-holds-its-queue`: the surge's airfield or Bomber back at
+        // the head of its city, after every ordinary claim and before the
+        // defence handoffs below. Exact no-op while the gene is off. See
+        // `advanced/air_surge_holds_its_queue.rs`.
+        self.claim_air_surge_holds_its_queue(g, pid, &plan);
         // `score-seat-sprints-to-the-tally`: inside the tally window every
         // queue takes what scores most a Production and finishes in time,
         // after every ordinary writer and the pad holds, before the defence

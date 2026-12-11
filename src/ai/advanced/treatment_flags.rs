@@ -182,6 +182,10 @@ impl AdvancedAi {
         /// outside the Culture lane, Mary Leakey; see
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
+        /// Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield
+        /// or Bomber goes back to its city's head after the ordinary claims.
+        /// See `advanced/air_surge_holds_its_queue.rs`.
+        air_surge_holds_its_queue => enable_air_surge_holds_its_queue, disable_air_surge_holds_its_queue;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
