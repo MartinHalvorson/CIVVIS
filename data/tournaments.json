@@ -128,7 +128,8 @@
     "finishes\" and \"Open-ended\". An AI mod is on for every Firaxis AI in a game (it rewrites the AI database they all read), so",
     "the operator chose \"4 AI seats on the test's AI\": T13 (`civvis-t13-`) is hot seat tables of two CIVVIS agents, HolyRoller and",
     "a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades), and four Firaxis AI all playing the test, which changes every game:",
-    "Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 or AI+ (2019-03-15) (the AI mods that give the AI no bonus, each named",
+    "Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (the AI mods that give the AI no bonus, and RHAI's",
+    "newest, whose script buys Settlers at a discount, run beside V3 by the operator's choice of 2026-12-10; each named",
     "with the version its pin in tools/civ6_control/rival_mods.py holds, `RivalMod.label`). Every",
     "seat at Prince. Played and recorded by the host's T13 conductor, tools/civ6_t13.py, after T12. A definition marked `by_player`",
     "counts its wins by player: each game's run summary on the ledger names who sat at the table and who won (`by_player`), and",
@@ -147,7 +148,7 @@
     "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
     "7": "100 Lv 8 Deity games, no Diplo allowed",
     "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
-    "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy v2.3.1, RHAI v3.2.8 or AI+ (2019-03-15), wins by player"
+    "9": "Top Non-Cheating AI Mods (T13): Prince, 2 CIVVIS agents + 4 AI on Firaxis, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (Settler discount), wins by player"
   },
   "hyperparameters": {
     "1": {
@@ -276,7 +277,7 @@
       "Players": "6: 2 CIVVIS agents + 4 Firaxis AI, the four all on the game's test",
       "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
       "Civ": "Random each seat, every game",
-      "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 or AI+ (2019-03-15) in turn",
+      "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (Settler discount) in turn",
       "Map": "Continents, Small, 9 city-states, a new map each game",
       "Game speed": "Online",
       "Turn limit": "250",
@@ -629,8 +630,8 @@
     {
       "name": "Top Non-Cheating AI Mods",
       "description": "Top Non-Cheating AI Mods (T13)",
-      "idea": "Civilization VI's most used AI mods that give the AI no bonus, against two of our agents and Firaxis' own AI (operator 2026-12-06: \"a tournament testing the top noncheating mods ... Everyone playing on Prince ... lets track the total wins by player\"). Each table seats HolyRoller and a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades) as CIVVIS, and four Firaxis AI that all play the test, since a mod is on for every AI in a game: Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 and AI+ (2019-03-15) in turn. Wins are counted by player, and by seat: a player as strong as the rest wins a sixth of its seats.",
-      "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 AI on the test (Firaxis, Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
+      "idea": "Civilization VI's most used AI mods that give the AI no bonus, against two of our agents and Firaxis' own AI (operator 2026-12-06: \"a tournament testing the top noncheating mods ... Everyone playing on Prince ... lets track the total wins by player\"). Each table seats HolyRoller and a #2 in turn (TouristTrap, SiegeTheDay, JackOfAllTrades) as CIVVIS, and four Firaxis AI that all play the test, since a mod is on for every AI in a game: Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) and, since 2026-12-10, RHAI's newest, v5.222 Beta, in turn. RHAI v5.222 Beta is the one exception to no bonus: its script buys Settlers at 65% of the game's gold price (50% for the first two). The operator chose to test it beside V3 knowing that (\"please make sure the most recent versions of each mod are the ones being tested\"). Wins are counted by player, and by seat: a player as strong as the rest wins a sixth of its seats.",
+      "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 AI on the test (Firaxis, Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15, RHAI v5.222 Beta with its Settler discount); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
       "start": "civvis-t13-",
       "prefix": "civvis-t13-",
       "indefinite": true,
@@ -646,7 +647,7 @@
         "Players": "6: 2 CIVVIS agents + 4 Firaxis AI, the four all on the game's test",
         "Victory types": "Every victory type 1 game in 4; Diplomatic off 2 in 4; Diplomatic and Religious off 1 in 4",
         "Civ": "Random each seat, every game",
-        "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8 or AI+ (2019-03-15) in turn",
+        "Strategy": "HolyRoller at every table, with TouristTrap, SiegeTheDay or JackOfAllTrades in turn; the four AI seats play Firaxis' own AI, Real Strategy v2.3.1, RHAI v3.2.8, AI+ (2019-03-15) or RHAI v5.222 Beta (Settler discount) in turn",
         "Map": "Continents, Small, 9 city-states, a new map each game",
         "Game speed": "Online",
         "Turn limit": "250",

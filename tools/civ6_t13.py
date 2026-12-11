@@ -21,15 +21,21 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
 - seats 2-5: Civ VI's own AI, all four playing the deal's test: Firaxis'
-  own AI (`stock`), or Real Strategy v2.3.1, RHAI v3.2.8 or AI+ of 2019-03-15
-  (`--rival-mods`; the versions are the pins in `rival_mods`). Every one
-  of them gives the AI no bonus; the difficulty mods, Dootoon's AI 2024 and AI
-  Booster (bonuses by their Workshop pages) are left out;
+  own AI (`stock`), or Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15
+  or RHAI v5.222 Beta (`--rival-mods`; the versions are the pins in
+  `rival_mods`). The first four give the AI no bonus. The difficulty mods,
+  Dootoon's AI 2024 and AI Booster (bonuses by their Workshop pages) are left
+  out. RHAI v5.222 Beta is the one exception, and it is marked. Operator
+  2026-12-10: "please make sure the most recent versions of each mod are the
+  ones being tested. rhai i know has one from the last few weeks". Told that
+  V5 buys Settlers by script at 65% of the game's gold price (50% for the
+  first two), the operator chose to run it beside V3 ("Run both"). Its label
+  says "Settler discount" wherever a table names it;
 - every seat at Prince, where the game hands nobody anything; 6P Continents,
   Small, Online speed, the speed's 250 turns, random leaders.
 
-The deal goes round a cycle of 48: the test changes every game (Firaxis AI,
-Real Strategy, RHAI, AI+), the victory switches every four (every victory,
+The deal goes round a cycle of 60: the test changes every game (Firaxis AI,
+Real Strategy, RHAI v3, AI+, RHAI v5), the victory switches every five (every victory,
 Diplomatic off, Diplomatic and Religious off, Diplomatic off: 1/4, 1/2,
 1/4), and the #2 every game. Every (test, switches, #2) is in it once, and
 the next deal is the first in the cycle with the fewest finished tables, so
@@ -56,7 +62,9 @@ Run it on the live host once T12 is done ("After T12 finishes"), with the
 single-player lanes idle: a table needs the game (`gamelock`) and waits for it
 (the hot seat harness answers 6 while another run holds Civ VI), and the
 mods must be fetched on the host (`tools/civ6_control/rival_mods.py status`
-says which are; `fetch NAME` gets one). A file `~/civvis-civ6-runs/t13/STOP`
+says which are; `fetch NAME` gets one). `play` fetches a deal's missing mod
+itself before its table, so a test added here reaches the host without a
+hand-run fetch. A file `~/civvis-civ6-runs/t13/STOP`
 ends `play` after the table being played.
 """
 
@@ -101,7 +109,13 @@ TESTS = (
     # Each mod's name carries the version the table plays (`RivalMod.label`),
     # so the wins by player say which RHAI they beat.
     *(Test(name, rival_mods.REGISTRY[name].label, (name,)) for name in ("real-strategy", "rhai", "ai-plus")),
+    # RHAI V5 hands its AI a Settler discount (see the docstring), so its name
+    # says so: the only test here whose AI gets something the game does not
+    # give it.
+    Test("rhai-5", rival_mods.REGISTRY["rhai-5"].label + " (Settler discount)", ("rhai-5",)),
 )
+#: The tests whose AI gets a bonus. The operator chose them knowing that.
+DISCOUNTED = ("rhai-5",)
 #: The victories switched off, a quarter each: every victory, Diplomatic off
 #: twice, Diplomatic and Religious off.
 VICTORY_MIX = ((), ("VICTORY_DIPLOMATIC",), ("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"),
@@ -125,6 +139,8 @@ BUSY = 6
 REFUSED = 2
 #: How long to wait for the game before asking again.
 RETRY_S = 60.0
+#: How many fetches of a deal's missing mod fail in a row before `play` stops.
+FETCH_TRIES = 3
 
 
 @dataclass(frozen=True)
@@ -384,16 +400,52 @@ def play_one(deal: Deal, root: Path, runner=subprocess.call, hotseat_runs: Path 
     return code, summary
 
 
+def fetch_missing(deal: Deal, problem=None, fetcher=None) -> str | None:
+    """Fetch any of the deal's mods this host does not hold at its pin
+    (`rival_mods.problem`, then `rival_mods.fetch`). The hot seat harness
+    refuses a table whose mod is not fetched, and a refusal stops `play`, so a
+    test added to TESTS would otherwise stop T13 at its first deal. Returns why
+    a mod is still missing, or None when the table can start."""
+    problem = problem or rival_mods.problem
+    fetcher = fetcher or rival_mods.fetch
+    for name in deal.test.mods:
+        if problem(name) is None:
+            continue
+        say(f"{rival_mods.REGISTRY[name].label} is not fetched on this host: fetching it")
+        try:
+            fetcher(name)
+        except Exception as error:  # noqa: BLE001 - Steam's answer, said and retried
+            return f"{name}: {error}"
+        still = problem(name)
+        if still:
+            return still
+    return None
+
+
 def play(games: int | None, root: Path | None = None, runner=subprocess.call,
-         sleep=time.sleep, publisher=publish, hotseat_runs: Path | None = None) -> int:
+         sleep=time.sleep, publisher=publish, hotseat_runs: Path | None = None,
+         ready=fetch_missing) -> int:
     root = RUNS if root is None else root
     root.mkdir(parents=True, exist_ok=True)
     played = 0
+    failed_fetches = 0
     while games is None or played < games:
         if (root / STOP_FILE).exists():
             say(f"{root / STOP_FILE} is there: stopping")
             return 0
         deal = next_deal(records(root))
+        why = ready(deal)
+        if why:
+            failed_fetches += 1
+            if failed_fetches >= FETCH_TRIES:
+                say(f"cannot fetch the mod for {deal.test.label} ({why}); stopping. Fetch it with "
+                    f"`python3 tools/civ6_control/rival_mods.py fetch NAME`, then play again")
+                return REFUSED
+            say(f"cannot fetch the mod for {deal.test.label} yet ({why}); "
+                f"asking again in {RETRY_S:.0f} s")
+            sleep(RETRY_S)
+            continue
+        failed_fetches = 0
         code, summary = play_one(deal, root, runner, hotseat_runs)
         if code == BUSY:
             say(f"Civ VI is held by another run; asking again in {RETRY_S:.0f} s")
