@@ -461,4 +461,44 @@ mod tests {
         let (reused, _) = audited.session.game.rival_yields_reused();
         assert!(reused > 0, "an audit of nothing proves nothing");
     }
+
+    /// The board's keeping under Fog-honest AI, which every site world opens
+    /// with. A seat plans on a view of its own then, but every view it builds
+    /// reads each met rival's cities off the board to correct its model
+    /// (`Game::player_decision_view`), up to three views a turn, so what the
+    /// board kept answers a turn's second and third view. It did not until
+    /// the plan between two views reported a write only when it made one
+    /// (`ai::player::take_turn`): a 150-turn game derived 53,315 yields on
+    /// the board and reused none. The same game, the board reuses, and every
+    /// reused value is what the board gives.
+    #[test]
+    fn a_fog_honest_seat_reads_its_rivals_from_what_the_board_kept() {
+        let derived = run_with(
+            17,
+            YIELD_TURNS,
+            Options {
+                keeps_rival_yields: false,
+                ..Options::default()
+            },
+        );
+        assert_eq!(derived.session.game.rival_yields_reused(), (0, 0));
+        let kept = run_with(17, YIELD_TURNS, Options::default());
+        assert_eq!(kept.checkpoints, derived.checkpoints);
+        let (reused, _) = kept.session.game.rival_yields_reused();
+        assert!(
+            reused > 0,
+            "a seat's later views must reuse what the board kept"
+        );
+        let audited = run_with(
+            19,
+            YIELD_TURNS,
+            Options {
+                documents: false,
+                audits_rival_yields: true,
+                ..Options::default()
+            },
+        );
+        let (reused, _) = audited.session.game.rival_yields_reused();
+        assert!(reused > 0, "an audit of nothing proves nothing");
+    }
 }
