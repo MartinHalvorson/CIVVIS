@@ -562,8 +562,9 @@
   .sp-ends .is-score { background: var(--v-score); }
   .sp-table tr.sp-more td { padding: 6px 10px 10px; background: var(--bg); white-space: normal; }
   .sp-table tr.sp-more[hidden] { display: none; }
-  /* The genes take the width the table has and never widen it. */
-  .sp-genes { display: grid; gap: 6px; width: 0; min-width: 100%; margin: 0; }
+  /* The genes take the width the table has and never widen it: their own
+     width is no part of the cell's. */
+  .sp-genes { display: grid; gap: 6px; margin: 0; contain: inline-size; }
   .sp-genes dt { color: var(--faint); font-size: 11px; }
   .sp-genes dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
   .sp-gene { padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 11.5px; }
@@ -1023,7 +1024,7 @@
          slot still reads `null` keeps the section hidden. -->
     <section class="tour-section self-play" id="self-play" hidden aria-labelledby="self-play-title">
       <h2 class="rank-title" id="self-play-title">Self-play tournaments</h2>
-      <p class="rank-sub">CIVVIS against itself in the simulator, not against <cite>Civilization VI</cite>&#8217;s own AI. Every seat is a CIVVIS AI agent with a genome of its own, and the games decide which genes are on by default.</p>
+      <p class="rank-sub">CIVVIS against itself in the simulator, not against <cite>Civilization VI</cite>&#8217;s own AI. Every seat is a CIVVIS AI agent with its own genome, and the games decide which genes are on by default.</p>
       <dl class="sp-tiles" data-tiles></dl>
       <div class="sp-head">
         <h3>The default genome over time</h3>
@@ -1831,7 +1832,11 @@
     let data = null;
     try { data = JSON.parse(document.getElementById("self-play-data").textContent); } catch (_) { return; }
     const list = (value) => (Array.isArray(value) ? value : []);
-    if (!data || !list(data.tournaments).length) return;
+    const { tournaments, milestones, now: shipped } = data || {};
+    // Every tournament, in the order played. With none there is no section.
+    const all = list(tournaments);
+    if (!all.length) return;
+    const totals = data.totals || {};
     const box = document.getElementById("self-play");
     if (!box) return;
     const el = (tag, cls, text) => {
@@ -1848,11 +1853,9 @@
       return node;
     };
     const num = (n) => Number(n || 0).toLocaleString("en-US");
-    const totals = data.totals || {};
-    const all = list(data.tournaments);
     // The chain the default genome is followed along: the standard screens.
     const chain = all.filter((t) => t.genome);
-    const now = data.now && typeof data.now.on === "number" ? data.now : null;
+    const now = shipped && typeof shipped.on === "number" ? shipped : null;
     const moved = (g) => list(g.turned_on).length + list(g.turned_off).length + list(g.upgraded).length;
 
     // The headline figures.
@@ -1988,7 +1991,7 @@
 
     // How the format changed.
     const marks = box.querySelector("[data-marks]");
-    for (const mark of list(data.milestones)) {
+    for (const mark of list(milestones)) {
       const li = el("li");
       const day = el("time", "", mark.date);
       day.dateTime = mark.date;

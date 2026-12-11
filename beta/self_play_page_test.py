@@ -247,7 +247,7 @@ class Slot(unittest.TestCase):
         # Its script is over the mark the first paint waits for.
         self.assertLess(PAGE.index('id="self-play-data"'), PAGE.index('<span id="slots-read" hidden></span>'))
         script = PAGE[PAGE.index('id="self-play-data"'):PAGE.index('<span id="slots-read" hidden></span>')]
-        self.assertIn("if (!data || !list(data.tournaments).length) return;", script)
+        self.assertIn("if (!all.length) return;", script)
         self.assertIn("box.hidden = false;", script)
         for unsafe in ("innerHTML", "insertAdjacentHTML", "document.write"):
             self.assertNotIn(unsafe, PAGE)
