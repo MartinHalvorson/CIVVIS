@@ -118,6 +118,11 @@ impl AdvancedAi {
                     // major's soldier near one of our cities makes one too.
                     // See `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
                     || self.unfriendly_soldiers_at_the_door(g, pid, &ours, other.id)
+                    // `outgrown-army-holds-the-claims-2`: a neighbour
+                    // outgrowing our army whose cities we cannot see within
+                    // ten tiles. See
+                    // `advanced/outgrown_army_holds_the_claims_2.rs`.
+                    || self.outgrown_hidden_deterrence_neighbour(g, pid, &ours, other.id)
             })
             .map(|other| (other.id, g.military_power(other.id)))
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
@@ -529,10 +534,20 @@ impl AdvancedAi {
         // `unfriendly-soldiers-make-a-neighbour`: why this gene armed the
         // claim. `None` with the gene off.
         let door = self.unfriendly_door_reason(g, pid, rival);
+        // `outgrown-army-holds-the-claims-2`: why that version armed the
+        // claim. `None` with it off.
+        let hidden = self.outgrown_hidden_deterrence_reason(g, pid, rival);
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+            if let Some(reason) = hidden {
+                think!(self.journal(), Military, Decision,
+                "{} trains a deterrent against {}, out of sight", g.cities[&cid].name, g.players[rival].civ;
+                "outgrown-army-holds-the-claims-2: {} for {ours:.0} power against their \
+                 {theirs:.0}; {reason}",
+                unit.replace('_', " "));
+            }
             if let Some(reason) = door {
                 think!(self.journal(), Military, Decision,
                 "{} answers {}'s soldiers at our door", g.cities[&cid].name, g.players[rival].civ;
