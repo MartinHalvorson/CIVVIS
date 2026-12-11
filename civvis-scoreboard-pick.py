@@ -2,7 +2,7 @@
 """Phase 2 of the scoreboard conductor (operator goal 2026-12-09): pick the
 next game's cell from the live Home non-cheating scoreboard.
 
-Prints one queue line, `lane kind DIFFICULTY_DEITY`: the playable cell
+Prints one queue line, `lane kind DIFFICULTY_<level>` (see LEVEL): the playable cell
 (the six live-seatable agents x the four columns) with the widest margin,
 an empty cell (no figure on the site, no finished game here since the site
 was built) counting as the widest. Games finished on this host after the
@@ -23,6 +23,23 @@ KIND = {"continents6": "c6", "continents6_no_diplo": "c6nd",
 OWN_OFF = {("diplomatic", "c6nd"), ("diplomatic", "c6ndr"), ("diplomatic", "duel"),
            ("religious", "c6ndr"), ("religious", "duel"), ("science", "duel"),
            ("culture", "duel")}
+# The Firaxis level each game is dealt at (operator goal: play each game to
+# drop the uncertainty). 21 Lv 8 losses moved TouristTrap's 6P cell only from
+# ±480 to ±424 (12-11): an all-loss cell is an upper bound and more losses
+# hardly narrow it. A game says most against a level rated near the cell, so
+# deal the level whose rating in that column is nearest the cell's estimate
+# (a bounded one included: its figure sits at the bound), and Lv 6 for a cell
+# with no figure. Lv 8 wins are still recorded whenever Lv 8 is dealt.
+LEVEL = {"4": "DIFFICULTY_PRINCE", "5": "DIFFICULTY_KING", "6": "DIFFICULTY_EMPEROR",
+         "7": "DIFFICULTY_IMMORTAL", "8": "DIFFICULTY_DEITY"}
+
+
+def level_for(d, cell, col):
+    if not cell:
+        return LEVEL["6"]
+    rated = [(abs(((r.get("elo") or {}).get(col) or {}).get("elo", 1e9) - cell["elo"]), str(r["level"]))
+             for r in d["rows"] if r.get("kind") == "level" and str(r.get("level")) in LEVEL]
+    return LEVEL[min(rated)[1]] if rated else LEVEL["6"]
 
 
 def home():
@@ -93,10 +110,10 @@ def main():
             # ones, the agent's own victory switched on first.
             rank = (1 if empty else 0, 0 if (lane, kind) in OWN_OFF else 1, eff)
             if best is None or rank > best[0]:
-                best = (rank, lane, kind, n, k, margin)
-    _, lane, kind, n, k, margin = best
-    print(f"{lane} {kind} DIFFICULTY_DEITY")
-    print(f"picked {lane} {kind}: site n={n} margin={margin} local_new={k}", file=sys.stderr)
+                best = (rank, lane, kind, n, k, margin, level_for(d, e, col))
+    _, lane, kind, n, k, margin, level = best
+    print(f"{lane} {kind} {level}")
+    print(f"picked {lane} {kind} at {level}: site n={n} margin={margin} local_new={k}", file=sys.stderr)
 
 
 if __name__ == "__main__":
