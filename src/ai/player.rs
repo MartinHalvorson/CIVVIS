@@ -219,9 +219,23 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         let (finishing, ordinary_begin) = plan_frame(ai, &mut view, pid, &mapped);
         ai.view_yields.count(&view);
         // Governor preferences are player decisions, not predicted resources.
-        game.players[pid].citizen_food_bias = view.players[pid].citizen_food_bias;
-        game.players[pid].city_directives = view.players[pid].city_directives.clone();
-        game.board_written();
+        //
+        // Written, and reported, only when the plan changed them. Reporting
+        // drops every city yield the board has kept (`Game::board_written`),
+        // the rivals' as well as the seat's own, and the next frame's view
+        // reads every met rival's cities off the board to correct its model
+        // (`Game::player_decision_view`). Reported unconditionally, nothing
+        // the board kept ever outlived a frame: a 150-turn site game derived
+        // 53,315 city yields on the board and answered none from what it
+        // kept. A plan that leaves both as they were has written nothing.
+        let seat = &view.players[pid];
+        if game.players[pid].citizen_food_bias.to_bits() != seat.citizen_food_bias.to_bits()
+            || game.players[pid].city_directives != seat.city_directives
+        {
+            game.players[pid].citizen_food_bias = seat.citizen_food_bias;
+            game.players[pid].city_directives = seat.city_directives.clone();
+            game.board_written();
+        }
         let mut executed_movement = Vec::new();
         let refusals_before = refusal_count(game, pid);
         // `districts-price-the-improvement`: like the live bridge, which sends
