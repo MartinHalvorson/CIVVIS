@@ -6177,9 +6177,14 @@ def check_moneyball(bar: Bar, address: str) -> None:
       const rows = [...table.querySelectorAll('tbody tr[data-row]')].map(tr => [tr.dataset.row,
         [...tr.querySelectorAll('td')].map(td => [td.firstChild ? td.firstChild.textContent : '', td.classList.contains('is-top')])]);
       const ends = [...table.querySelectorAll('tbody tr.mb-ends td')].map(td => td.textContent);
-      const picks = [...table.querySelectorAll('tfoot .mb-pick')].map(button => [button.dataset.mbPick, button.disabled]);
+      const picks = [...table.querySelectorAll('thead th .mb-pick')].map(button => [button.dataset.mbPick, button.disabled]);
+      // Where the Pick buttons stand: how many the table holds outside its
+      // head, and whether each is above the first row of figures.
+      const first = table.querySelector('tbody tr'), top = first ? first.getBoundingClientRect().top : null;
+      const below = table.querySelectorAll('.mb-pick').length - picks.length;
+      const above = [...table.querySelectorAll('thead th .mb-pick')].map(button => top !== null && button.getBoundingClientRect().bottom <= top);
       return {shown: !document.getElementById('moneyball').hidden, turn: state.turn, dealt: dealt && dealt.turn, turns: dealt && dealt.turns,
-        names: dealt ? dealt.columns.map(column => [column.letter, column.name]) : [], heads, rows, ends, picks,
+        names: dealt ? dealt.columns.map(column => [column.letter, column.name]) : [], heads, rows, ends, picks, below, above,
         estimate: document.getElementById('mb-estimate').textContent, said: document.getElementById('mb-said').textContent,
         history: [...document.querySelectorAll('#mb-picks li')].map(li => li.textContent),
         debug: getComputedStyle(document.getElementById('debugbar') || document.body).display};
@@ -6200,6 +6205,12 @@ def check_moneyball(bar: Bar, address: str) -> None:
     assert seen["heads"] == ["Stat", "Now"] + sorted([letters["stock"], same]), seen
     assert "are the same world on turn" in bar.ev("document.querySelector('#mb-table thead th.mb-same').title")
     assert len(seen["picks"]) == 2 and len(seen["ends"]) == 3, seen
+    # Each column's Pick stands at its head, above the figures, and nowhere
+    # else (operator, 2026-12-10: "in civ moneyball move the buttons to
+    # select to the top").
+    assert [letter for letter, _ in seen["picks"]] == [head[0] for head in seen["heads"][2:]], seen
+    assert seen["below"] == 0 and seen["above"] == [True, True], seen
+    assert bar.ev("document.querySelector('#mb-table tfoot') === null")
     assert (seen["dealt"], seen["turns"]) == (seen["turn"], 10), seen
     # The rows shown at first, in their order.
     assert [row for row, _ in seen["rows"]] == ["score", "cities", "population", "military", "food", "amenities", "housing",
@@ -6483,7 +6494,7 @@ def main() -> int:
               "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "
               "with the turn it took it, and the wire for every war the others fight among themselves.")
         print("CIVVIS: Moneyball is a board over the map: a column for each of the top six player strategies, named by "
-              "a letter in an order drawn afresh, each played ten turns on a copy of the world and on to the end of the "
+              "a letter in an order drawn afresh with its Pick at its head, each played ten turns on a copy of the world and on to the end of the "
               "game, a row for each stat with the best lit, a row's name sorting the columns by it, where each game ends "
               "and how many picks that leaves; a pick plays its strategy on the world and the board is dealt again, and "
               "the turns a pick and the stats shown are the person's to choose.")
