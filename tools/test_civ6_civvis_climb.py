@@ -3282,6 +3282,66 @@ class BatchRefreshSecondsTests(unittest.TestCase):
             self.assertEqual(climb.deal_sessions_mode(None, {}, policy, warnings.append), "off")
         self.assertEqual(len(warnings), 1)
 
+    def test_the_played_tree_names_a_switch_the_host_policy_leaves_unsaid(self):
+        # A host whose policy file names none of the ladder's switches plays
+        # the tree's (`deploy/live-policy.txt`); what the host does name, off
+        # included, still decides, and the environment decides over both.
+        with tempfile.TemporaryDirectory() as tmp:
+            host, tree, missing = Path(tmp) / "policy", Path(tmp) / "tree", Path(tmp) / "absent"
+            tree.write_text("# the ladder's\nCIVVIS_DEAL_SESSIONS=all\nCIVVIS_WC_JOIN_CAST=1  # votes\n")
+            self.assertEqual(climb.deal_sessions_mode(None, {}, missing, tree=tree), "all")
+            self.assertIs(climb.wc_join_cast_mode(None, {}, missing), False)
+            self.assertIs(climb.policy_switch("CIVVIS_WC_JOIN_CAST", None, {}, missing, tree), True)
+            self.assertIs(climb.policy_switch("CIVVIS_DV_JOIN_CAST", None, {}, missing, tree), False)
+            host.write_text("CIVVIS_SEAT_LEADER=random\n")
+            self.assertEqual(climb.deal_sessions_mode(None, {}, host, tree=tree), "all")
+            self.assertIs(climb.policy_switch("CIVVIS_WC_JOIN_CAST", None, {}, host, tree), True)
+            host.write_text("CIVVIS_DEAL_SESSIONS=off\nCIVVIS_WC_JOIN_CAST=0\n")
+            self.assertEqual(climb.deal_sessions_mode(None, {}, host, tree=tree), "off")
+            self.assertIs(climb.policy_switch("CIVVIS_WC_JOIN_CAST", None, {}, host, tree), False)
+            self.assertEqual(
+                climb.deal_sessions_mode(None, {"CIVVIS_DEAL_SESSIONS": "peace"}, host, tree=tree),
+                "peace")
+            self.assertIs(
+                climb.policy_switch("CIVVIS_WC_JOIN_CAST", None, {"CIVVIS_WC_JOIN_CAST": "1"},
+                                    host, tree), True)
+            self.assertIs(climb.policy_switch("CIVVIS_WC_JOIN_CAST", False, {}, missing, tree), False)
+            # A caller that names its own policy file reads that file alone.
+            self.assertEqual(climb.deal_sessions_mode(None, {}, missing), "off")
+            self.assertEqual(climb.policy_value("CIVVIS_DEAL_SESSIONS", {}, missing), "")
+            self.assertEqual(climb.policy_value("CIVVIS_DEAL_SESSIONS", {}, missing, missing), "")
+
+    def test_the_tree_policy_file_names_only_switches_the_climb_reads(self):
+        # A key nothing reads would sit in `deploy/live-policy.txt` as a
+        # setting the ladder appears to play. The keys are discovered from the
+        # climb's own source, not listed here.
+        source = Path(climb.__file__).read_text(encoding="utf-8")
+        switches = set(re.findall(r'policy_switch\("(CIVVIS_[A-Z0-9_]+)"', source))
+        self.assertGreaterEqual(len(switches), 10, "the climb's switch keys were not found")
+        self.assertTrue(climb.TREE_POLICY_FILE.is_file(), climb.TREE_POLICY_FILE)
+        named = {}
+        for number, line in enumerate(climb.TREE_POLICY_FILE.read_text(encoding="utf-8").splitlines(), 1):
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            key, sep, value = line.partition("=")
+            self.assertTrue(sep and value, f"line {number} is not KEY=VALUE: {line!r}")
+            self.assertNotIn(key, named, f"{key} is named twice")
+            named[key] = value
+        self.assertTrue(named, "the tree policy file names no switch")
+        for key, value in named.items():
+            if key == "CIVVIS_DEAL_SESSIONS":
+                self.assertIn(value, climb.DEAL_SESSION_FLAGS)
+                self.assertEqual(
+                    climb.deal_sessions_mode(None, {}, Path("/nonexistent/policy"),
+                                             tree=climb.TREE_POLICY_FILE), value)
+                continue
+            self.assertIn(key, switches, f"{key} is not a key the climb reads")
+            self.assertIn(value.lower(), climb.DEAL_ASK_ON_TICK_ON + ("0", "false", "no", "off"))
+            self.assertIs(
+                climb.policy_switch(key, None, {}, Path("/nonexistent/policy"), climb.TREE_POLICY_FILE),
+                value.lower() in climb.DEAL_ASK_ON_TICK_ON)
+
     def test_the_deferred_deal_question_is_opt_in_and_reaches_the_play_command(self):
         import tempfile
         base = climb.play_command(self._play_args(), "t",

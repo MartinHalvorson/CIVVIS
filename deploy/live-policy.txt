@@ -1,0 +1,28 @@
+# The live ladder's switches, the same on every host that plays this tree.
+# tools/civ6_civvis_climb.py reads this at every game (`policy_value`), after its
+# environment and after the host's own ~/.civvis-verification-policy, so a host
+# turns one off there: KEY=0, or CIVVIS_DEAL_SESSIONS=off. KEY=VALUE lines, `#`
+# comments. Only the keys the climb reads itself act here (CIVVIS_DEAL_SESSIONS
+# and its `policy_switch` keys); tools/test_civ6_civvis_climb.py refuses any other.
+#
+# These are what the fleet's live hosts have played in every game since
+# 2026-12-06, read off the `loaded` and `deal_session` events of their runs on
+# the ledger (civvis-t11-20261211T031848Z, civvis-t11-20261211T030051Z). Until
+# 2026-12-11 they lived only in each host's policy file: a host set up from the
+# repository opened no deal session, closed no deal, made no peace and cast no
+# Diplomatic-victory vote, and won 0 of 28 Lv 8 six-player games.
+
+# Trades and peace go through an interactive MAKE_DEAL session, the only offer a
+# rival evaluates; peace and alliance questions go out on the next tick.
+CIVVIS_DEAL_SESSIONS=all
+CIVVIS_DEAL_ASK_ON_TICK=1
+CIVVIS_LUXURY_QUOTE_PROPOSALS=1
+
+# The World Congress and Diplomatic Victory ballots: 31 of the fleet's 40 Lv 8
+# wins of 2026-12-05..11 were Diplomatic.
+CIVVIS_DV_JOIN_WINNER=1
+CIVVIS_DV_JOIN_CAST=1
+CIVVIS_DV_CLAIM_CAST=1
+CIVVIS_WC_JOIN_CAST=1
+CIVVIS_WC_CARRY_TIE=1
+CIVVIS_WC_MILITARY_EDGE=1
