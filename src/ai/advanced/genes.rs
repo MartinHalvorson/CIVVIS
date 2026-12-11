@@ -6733,6 +6733,16 @@ pub const GENES: &[Gene] = &[
     // at 3x our power whose cities we cannot see within ten tiles. Opt-in;
     // see `advanced/outgrown_army_holds_the_claims_2.rs`.
     Gene { tag: "outgrown-army-holds-the-claims-2", field: "outgrown_army_holds_the_claims_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims_2, disable: AdvancedAi::disable_outgrown_army_holds_the_claims_2 },
+    // `launcher-war-raids-without-a-capture`: live Deity
+    // civvis-t11-20261211T192702Z lost to England's Science Victory at t174
+    // one Diplomatic point short. At t153 `launcher-war-serves-every-lane`
+    // named the war on England (two projects landed, a pad standing, 1057
+    // power against 745) and `declaration-needs-a-capture` held it: "reads 0%
+    // within 10 turns, walls 400, a corps of 14 of the 14 within reach". The
+    // pad stood 7 tiles from our border. A war on a decisive racer whose pad
+    // our soldiers reach is fought for the pad, so the capture gate waives it.
+    // Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
+    Gene { tag: "launcher-war-raids-without-a-capture", field: "launcher_war_raids_without_a_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_launcher_war_raids_without_a_capture, disable: AdvancedAi::disable_launcher_war_raids_without_a_capture },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
