@@ -7388,6 +7388,15 @@ pub struct AdvancedAi {
     /// Castles up to eight turns out with no siege gun in sight. See
     /// `advanced/duel_war_learns_the_castle.rs`.
     duel_war_learns_the_castle: bool,
+    /// `declared-capture-is-the-objective`: the city that let our own
+    /// declaration through `declaration-needs-a-capture` is the campaign's
+    /// first objective through the gate's window. See
+    /// `advanced/declaration_needs_a_capture/declared_objective.rs`. Off by
+    /// default.
+    declared_capture_is_the_objective: bool,
+    /// `declared-capture-is-the-objective`: the held city. `None` with the
+    /// gene off.
+    declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -29010,6 +29019,9 @@ impl AdvancedAi {
                 self.plan = Some(current);
             }
         }
+        // `declared-capture-is-the-objective`: a held declared capture stays
+        // the first objective. No-op with the gene off.
+        self.declared_capture_holds_the_plan(g, pid);
         let plan = self.plan.clone().unwrap();
         // `air-surge-2`: the wing adopts the land campaign's city while it is
         // still being built. See `AdvancedAi::air_surge_adopt_campaign`.
@@ -29312,6 +29324,14 @@ impl AdvancedAi {
         );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
         self.advanced_diplomacy(g, pid, &plan);
+        // `declared-capture-is-the-objective`: a declaration diplomacy just
+        // made on the gate's city makes it the first objective before this
+        // turn's board and units read the plan. No-op with the gene off.
+        let plan = if self.declared_capture_holds_the_plan(g, pid) {
+            self.plan.clone().unwrap_or(plan)
+        } else {
+            plan
+        };
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);
