@@ -1,4 +1,3 @@
 # lane kind difficulty — one game per line, dealt in order (see civvis-scoreboard-conductor.zsh)
 # Phase 1: empty cells whose agent's own victory is ON in that category.
 # 2026-12-11 regression check (session civvis-4e): the benchmark cell that carried the wins, on the fleet gene list
-science c6 DIFFICULTY_DEITY
