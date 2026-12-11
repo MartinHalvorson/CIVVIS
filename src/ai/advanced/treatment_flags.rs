@@ -2723,6 +2723,10 @@ impl AdvancedAi {
         no_peace_with_a_launcher => enable_no_peace_with_a_launcher, disable_no_peace_with_a_launcher;
         /// Enable `launcher-war-ignores-the-edge`.
         launcher_war_ignores_the_edge => enable_launcher_war_ignores_the_edge, disable_launcher_war_ignores_the_edge;
+        /// `launcher-war-raids-without-a-capture`: a declaration on a decisive
+        /// space racer whose pad our soldiers reach skips the capture gate.
+        /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
+        launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
         /// Opt-in gene `defeated-majors-leave-the-board`; see
         /// [`Self::retire_defeated_majors`].
         defeated_majors_leave_the_board => enable_defeated_majors_leave_the_board, disable_defeated_majors_leave_the_board;
