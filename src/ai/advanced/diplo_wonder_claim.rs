@@ -214,19 +214,26 @@ pub(super) fn diplomatic_points(g: &Game, item: &Item) -> f64 {
 impl AdvancedAi {
     /// Whether the gene acts for this seat this turn.
     pub(super) fn diplo_wonder_claim_on(&self, g: &Game) -> bool {
+        // `diplo-seat-statue-harbor-2`: the Statue claim for every racing
+        // lane in a game with Diplomatic Victory on, from its turn. False
+        // with it off.
+        let every_lane = self.every_lane_reaches_for_the_statue(g);
         self.diplo_seat_wonder_claim
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Diplomacy) => !self.lane_lost,
                 // A lost Science race is when this seat most needs the points.
-                Some(VictoryTarget::Science) => self.science_seat_builds_the_statue,
+                Some(VictoryTarget::Science) => self.science_seat_builds_the_statue || every_lane,
                 // `culture-and-religion-build-the-statue`: the same claim for
                 // a Culture or Religious seat racing the Congress.
-                Some(VictoryTarget::Culture) => self.culture_and_religion_build_the_statue,
+                Some(VictoryTarget::Culture) => {
+                    self.culture_and_religion_build_the_statue || every_lane
+                }
                 // `religion-seat-claims-the-mahabodhi`: the Mahabodhi Temple
                 // for the Religious seat, with or without the Statue.
                 Some(VictoryTarget::Religion) => {
                     self.culture_and_religion_build_the_statue
                         || self.religion_seat_claims_the_mahabodhi
+                        || every_lane
                 }
                 _ => false,
             }
