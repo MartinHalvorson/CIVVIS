@@ -2651,6 +2651,47 @@ religious+science×1` — every lane open 6 / closed 4, and the analysis read
 `standard`. Ten games price nothing; the split is a reading for a batch of
 thousands.
 
+### ⭐ An explicit cycle: `--victory-mask cycle:MASK,MASK,...` (2026-12-11)
+
+`rotate:N` can only close every N-subset at equal shares, so it closes
+Science, the lane the live seat races, as often as Diplomatic. `cycle:` names
+the masks instead. The game on `seed` plays entry `seed % count`. Each entry is
+the lanes it closes, joined with `+`, and `none` closes nothing. A repeated
+entry weights its mask. The intended use mirrors Home's three 6P Elo columns,
+which are the live Lv 8 testing kinds:
+
+```
+gene_screen --victory-mask cycle:none,diplomatic,diplomatic+religious ...
+```
+
+That is a third of the games with every lane open, a third with no
+Diplomatic, and a third with no Diplomatic or Religious. Why, read from the
+continuous batch of 2026-12-11 (20,340 seats, all lanes open in every game):
+
+- A Diplomatic victory ended 28.5% of the games, and a Diplomatic-lane seat
+  won 32.5% against 16.7% by symmetry. The live 6P testing kinds turn
+  Diplomatic off in two of three columns, and the 12-08 improve arm plays only
+  the no-Diplomatic, no-Religious kind. So more than a quarter of the screen's
+  selection pressure went to a race those games never hold.
+- Genes that act only with Diplomatic off (`army-edge-raids-the-neighbour`,
+  the closing-ballot and statue-road reads, and others) never fired:
+  `raid_wars` was 0 on every row. The screen could not price them at all.
+
+A seat whose drawn target is closed in its game plays as an unassigned seat
+(`active_victory_target` filters by the game's conditions), as it would live.
+A cycle must have at least two entries, every lane must be open in at least
+one entry, and no entry may leave only score open. So every lane stays live
+across the batch, and a cycling batch keeps **the standard shape**, exactly
+as a rotation does. `victory_mask` is provenance, not a field leg
+(`DEPLOYMENT_FIELD` in `tools/genes.py`), so a cycling batch pools with the
+ledger and raises no `field_drift`. The header records the cycle's id with
+each mask's lanes sorted (`cycle:none,diplomatic,diplomatic+religious`).
+`victory_mask_games` pre-registers the games per mask, and every row carries
+its own `victories_off`, so `--analyze`'s *Victory masks* section reads a
+cycling batch the same way it reads a rotation. The continuous batch decides
+the mask per batch, never mid-batch, because a batch's segments must share a
+header.
+
 ### Who wins, by the lane a seat was dealt: `endings.by_target` (2026-12-11)
 
 Every `--analyze --json` report records, under `endings`, each dealt

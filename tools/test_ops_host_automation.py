@@ -738,6 +738,27 @@ class TheSwitchIsTheTrackedOne(unittest.TestCase):
             self.assertIn("== civvis game lanes ==", done.stdout)
             self.assertNotIn("live batch", done.stdout)
 
+    def test_status_says_whether_the_mirror_is_shown_in_chrome(self):
+        """Read as `follow.browser_management_enabled` reads it: only `managed`."""
+        with TemporaryDirectory() as raw:
+            home, env, calls = self._switch_host(raw)
+            intent = home / ".civvis-mirror-browser-intent"
+            for written, shown in ((None, "manual"), ("manual\n", "manual"),
+                                   ("true\n", "manual"), ("managed\n", "managed")):
+                with self.subTest(written=written):
+                    if written is not None:
+                        intent.write_text(written)
+                    done = subprocess.run(["zsh", str(SWITCH), "status"], env=env,
+                                          stdin=subprocess.DEVNULL, capture_output=True,
+                                          text=True, timeout=60)
+                    line = [text for text in done.stdout.splitlines()
+                            if text.startswith("mirror:")]
+                    self.assertEqual(len(line), 1, done.stdout + done.stderr)
+                    self.assertIn(f"mirror:    {shown}", line[0])
+                    if shown == "manual":
+                        self.assertIn("printf 'managed\\n' > ~/.civvis-mirror-browser-intent",
+                                      line[0])
+
     def test_terminal_control_opens_one_window_and_nothing_recovers_it(self):
         """The 2026-11-12 fault: the keeper reopened a loop the operator had closed."""
         with TemporaryDirectory() as raw:

@@ -17,6 +17,13 @@ Return to manual browser control without stopping the game or HTTP mirror:
 printf 'manual\n' > ~/.civvis-mirror-browser-intent
 ```
 
+`civvis-games status` prints the current setting on its `mirror:` line.
+
+A window the follower opens is placed in the half of the screen the game is not
+in, at the game's height; Chrome's own default put it under the game, where a
+background application's window cannot be seen. After that the window is the
+operator's to move, and a replaced tab keeps its window where it was.
+
 The follower reads this setting on each browser action, including the final
 AppleScript dispatch. No restart is needed to change intent. Only `managed`
 enables automation; a missing, invalid or unreadable file means manual control.

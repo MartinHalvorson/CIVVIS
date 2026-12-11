@@ -8,6 +8,8 @@ import io
 import sqlite3
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -306,6 +308,33 @@ class IdlePollTest(unittest.TestCase):
         self.assertEqual(wait(0.5, 60.0), 0.5, "never shorter than the asked interval")
 
     def test_the_loop_backs_off_on_a_quiet_journal_and_returns_on_a_line(self):
+        self.assert_the_backoff(self.sleeps_of_a_quiet_journal())
+
+    def test_another_threads_sleeps_are_not_the_loops(self):
+        done = threading.Event()
+
+        def waiter() -> None:
+            # What `subprocess.Popen._wait` does while a child runs.
+            while not done.is_set():
+                time.sleep(0.001)
+
+        other = threading.Thread(target=waiter, daemon=True)
+        other.start()
+        try:
+            slept = self.sleeps_of_a_quiet_journal()
+        finally:
+            done.set()
+            other.join(timeout=5)
+        self.assertNotIn(0.001, slept)
+        self.assert_the_backoff(slept)
+
+    def assert_the_backoff(self, slept: list[float]) -> None:
+        self.assertEqual(slept[:100], [0.01] * 100, "a second at the asked rate first")
+        self.assertEqual(slept[-3], 0.25, "then four reads a second, no fewer")
+        self.assertEqual(max(slept), 0.25)
+        self.assertEqual(slept[-2:], [0.01, 0.01], "a new line puts the rate back")
+
+    def sleeps_of_a_quiet_journal(self) -> list[float]:
         quiet = [[] for _ in range(120)]
         pending = [[json.dumps(LOADED) + "\n"]] + quiet + [[json.dumps(LOADED) + "\n"], []]
         clock = [0.0]
@@ -316,7 +345,20 @@ class IdlePollTest(unittest.TestCase):
                 raise _JournalRead
             return pending.pop(0), offset + 1
 
+        # ⚠ `civ6_brain.time` IS the stdlib module, so this patch replaces
+        # `time.sleep` for every thread in the interpreter, not for the loop
+        # alone. A thread another test left waiting on a child process sleeps
+        # too (`subprocess.Popen._wait` starts at 0.001 s), and its nap landed
+        # at the head of `slept` on CI on 2026-12-11: `[0.001, 0.01, ...]`, one
+        # reading too many, a red gate on a change that touched none of this.
+        # Only the loop under test is counted; any other thread really sleeps.
+        loop_thread = threading.get_ident()
+        really_sleep = time.sleep
+
         def nap(seconds: float) -> None:
+            if threading.get_ident() != loop_thread:
+                really_sleep(seconds)
+                return
             slept.append(seconds)
             clock[0] += seconds
 
@@ -336,10 +378,7 @@ class IdlePollTest(unittest.TestCase):
                     civ6_brain.main()
                 except _JournalRead:
                     pass
-        self.assertEqual(slept[:100], [0.01] * 100, "a second at the asked rate first")
-        self.assertEqual(slept[-3], 0.25, "then four reads a second, no fewer")
-        self.assertEqual(max(slept), 0.25)
-        self.assertEqual(slept[-2:], [0.01, 0.01], "a new line puts the rate back")
+        return slept
 
 
 class FakeProc:
