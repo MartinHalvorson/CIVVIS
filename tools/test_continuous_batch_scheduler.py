@@ -1037,10 +1037,17 @@ class ProfileGuidedBuild(unittest.TestCase):
                 calls.append((list(command), kwargs.get("env")))
                 return SimpleNamespace(stdout="")
 
+            import io
+            from contextlib import redirect_stdout
+            said = io.StringIO()
             with mock.patch.object(scheduler, "run_checked", side_effect=run), \
-                    mock.patch.object(scheduler, "llvm_profdata", return_value=None):
+                    mock.patch.object(scheduler, "llvm_profdata", return_value=None), \
+                    redirect_stdout(said):
                 built = scheduler.build_gene_screen(Path(raw), 2)
             self.assertEqual((built, calls), ("plain", [([*self.BUILD, "--jobs", "2"], None)]))
+            # A plain build is a slower batch; the log says so and how to fix it.
+            self.assertIn("without a profile", said.getvalue())
+            self.assertIn("rustup component add llvm-tools", said.getvalue())
 
 
 class ValidatedRows(unittest.TestCase):
@@ -1710,6 +1717,7 @@ class OperatorCommands(unittest.TestCase):
             report = json.loads(buffer.getvalue())
             self.assertEqual(report["schema"], "continuous_batch_status/v1")
             self.assertEqual(report["phase"], "running")
+            self.assertIn("source_build", report)
             self.assertTrue(report["scheduler_running"])
             self.assertEqual(report["remaining_games"], 100)
             self.assertIsNone(report["games_per_hour"])
