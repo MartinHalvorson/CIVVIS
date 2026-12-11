@@ -501,11 +501,15 @@ impl AdvancedAi {
         // number, so the strategy below leaves its expansion half when it
         // did before. See `advanced/no_city_limit.rs`.
         self.note_no_city_limit_target(g, pid, desired_cities, &cities);
-        let military_civ = matches!(
-            g.players[pid].civ.as_str(),
-            "Sumeria" | "Aztec" | "Nubia" | "Scythia" | "Byzantium"
-        );
-        let basil_tagma_timing = g.byzantium_uses_basil_kit(pid)
+        // `byzantium-plays-its-lane`: with the gene on Byzantium is not a
+        // military civ, and its Tagma timing never reads. See
+        // `advanced/byzantium_plays_its_lane.rs`.
+        let military_civ = match g.players[pid].civ.as_str() {
+            "Sumeria" | "Aztec" | "Nubia" | "Scythia" => true,
+            "Byzantium" => !self.byzantium_plays_its_lane,
+            _ => false,
+        };
+        let basil_tagma_timing = self.basil_kit(g, pid)
             && (g.players[pid].religion.is_some()
                 || g.players[pid]
                     .civics

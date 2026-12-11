@@ -489,7 +489,8 @@ impl AdvancedAi {
         {
             desired.insert(0, "limitanei");
         }
-        if g.has_ability(pid, "taxis") && objective == GrandStrategy::Conquest {
+        // `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
+        if self.taxis_kit(g, pid) && objective == GrandStrategy::Conquest {
             desired.splice(0..0, ["chivalry", "maneuver", "raid", "conscription"]);
         }
 

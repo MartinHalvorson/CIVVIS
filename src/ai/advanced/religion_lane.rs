@@ -172,7 +172,9 @@ impl AdvancedAi {
         self.religion_race_is_closed
             && g.religions_founded() >= g.max_religions()
             && g.players[pid].religion.is_none()
-            && !g.has_ability(pid, "taxis")
+            // `byzantium-plays-its-lane`: see
+            // `advanced/byzantium_plays_its_lane.rs`.
+            && !self.taxis_kit(g, pid)
     }
 
     pub(super) fn prophet_race_open_for(&self, g: &Game, pid: usize) -> bool {
@@ -214,7 +216,7 @@ impl AdvancedAi {
         let player = &g.players[pid];
         if !self.skip_the_prophet_race_2
             || target == Some(VictoryTarget::Religion)
-            || g.has_ability(pid, "taxis")
+            || self.taxis_kit(g, pid)
             || player.religion.is_some()
             || player.prophet_pending
             || !self.prophet_race_open_for(g, pid)

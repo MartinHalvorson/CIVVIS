@@ -88,6 +88,9 @@ impl AdvancedAi {
         /// before the declaration. See
         /// `advanced/border_cities_wall_against_the_stronger.rs`.
         border_cities_wall_against_the_stronger => enable_border_cities_wall_against_the_stronger, disable_border_cities_wall_against_the_stronger;
+        /// Opt-in gene `byzantium-plays-its-lane`; see
+        /// `advanced/byzantium_plays_its_lane.rs`.
+        byzantium_plays_its_lane => enable_byzantium_plays_its_lane, disable_byzantium_plays_its_lane;
         /// Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile
         /// bomber reaches, and the original capital at war with a major, keeps
         /// one ground anti-air unit in range. See
@@ -1023,6 +1026,10 @@ impl AdvancedAi {
         /// Settler closes the pipeline; see
         /// `advanced/settler_brake_counts_the_wanderer.rs`.
         settler_brake_counts_the_wanderer => enable_settler_brake_counts_the_wanderer, disable_settler_brake_counts_the_wanderer;
+        /// Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and
+        /// a stranded Settler closes the pipeline at once; see
+        /// `advanced/settler_brake_counts_the_wanderer_2.rs`.
+        settler_brake_counts_the_wanderer_2 => enable_settler_brake_counts_the_wanderer_2, disable_settler_brake_counts_the_wanderer_2;
         /// Opt-in gene `science-core-ends-expansion`: an assigned Science
         /// lane leaves the Expansion half at its core of cities; see
         /// `advanced/science_core_ends_expansion.rs`.

@@ -43,7 +43,9 @@ impl AdvancedAi {
     /// Our Settlers first stepped [`WANDERER_TURNS`] or more turns ago that
     /// have not founded. 0 with the gene off.
     pub(super) fn wandering_settlers(&self, g: &Game, pid: usize) -> usize {
-        if !self.settler_brake_counts_the_wanderer {
+        // `settler-brake-counts-the-wanderer-2` keeps this whole brake. See
+        // `advanced/settler_brake_counts_the_wanderer_2.rs`.
+        if !self.wanderer_brake_on() {
             return 0;
         }
         g.player_unit_ids(pid)
@@ -65,7 +67,7 @@ impl AdvancedAi {
     /// is left; a lost city only lowers the count it compares against. Nothing
     /// with the gene off.
     pub(super) fn note_settlers_out(&mut self, g: &Game, pid: usize) {
-        if !self.settler_brake_counts_the_wanderer {
+        if !self.wanderer_brake_on() {
             return;
         }
         let cities = g.player_city_ids(pid).len();
@@ -100,12 +102,15 @@ impl AdvancedAi {
         pid: usize,
         city_count: usize,
     ) -> bool {
-        self.settler_brake_counts_the_wanderer
+        self.wanderer_brake_on()
             && city_count >= BasicAi::SETTLER_BACKLOG_MIN_CITIES
             && (self.wandering_settlers(g, pid) > 0
                 || self
                     .settlers_out_since
-                    .is_some_and(|(since, _)| g.turn.saturating_sub(since) >= WANDERER_TURNS))
+                    .is_some_and(|(since, _)| g.turn.saturating_sub(since) >= WANDERER_TURNS)
+                // `settler-brake-counts-the-wanderer-2`: a Settler the
+                // exhaustion search just found stranded. 0 with it off.
+                || self.stranded_settlers_out(g, pid) > 0)
     }
 }
 
