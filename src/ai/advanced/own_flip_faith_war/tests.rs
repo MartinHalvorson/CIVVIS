@@ -536,6 +536,90 @@ fn a_city_on_the_faith_keeps_the_faith_war() {
     assert!(!ai.faith_war_keeps_the_war(&g, 0, 1), "falling: released");
 }
 
+/// `faith-war-yields-at-our-walls` (civvis-t11-20261211T060828Z): the kept
+/// war lapses once the founder's land soldier stands within two tiles of a
+/// city of ours hit within two turns, or once it holds a city we founded,
+/// and the release is journalled once a turn. Off, both keep it as today. A
+/// city not hit, or a soldier three tiles out, does not release it.
+#[test]
+fn the_army_at_our_walls_releases_the_faith_war() {
+    let assault = |gene: bool, hit: bool, at: (i32, i32)| {
+        let (mut g, mut ai, _) = kept_war(true, true);
+        if gene {
+            ai.enable_faith_war_yields_at_our_walls();
+        }
+        let turn = g.turn;
+        let city = g
+            .player_city_ids(0)
+            .into_iter()
+            .find(|cid| g.cities[cid].pos == (7, 8))
+            .unwrap();
+        let city = g.cities.get_mut(&city).unwrap();
+        city.hp = 190;
+        city.last_attacked = if hit { turn } else { 0 };
+        g.spawn_test_unit("swordsman", 1, at);
+        assert!(!AdvancedAi::our_cities_falling(&g, 0), "not falling");
+        (g, ai)
+    };
+    let (g, ai) = assault(false, true, (9, 8));
+    assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "off: kept as today");
+
+    let (g, mut ai) = assault(true, true, (9, 8));
+    ai.base.journal = crate::reasoning::Journal::recording();
+    assert_eq!(
+        ai.faith_war_at_our_walls(&g, 0, 1).map(|(_, how)| how),
+        Some("under assault")
+    );
+    assert!(!ai.faith_war_keeps_the_war(&g, 0, 1), "on: released");
+    assert!(!ai.faith_war_keeps_the_war(&g, 0, 1), "still released");
+    let civ = g.players[1].civ.clone();
+    let lines = ai
+        .journal()
+        .since(0)
+        .thoughts
+        .iter()
+        .filter(|thought| {
+            thought.headline == format!("The faith war with {civ} no longer holds the peace")
+                && thought
+                    .detail
+                    .starts_with("faith-war-yields-at-our-walls: ")
+        })
+        .count();
+    assert_eq!(lines, 1, "journalled once a turn");
+
+    let (g, ai) = assault(true, false, (9, 8));
+    assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "a city not hit");
+    let (g, ai) = assault(true, true, (10, 8));
+    assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "three tiles out");
+
+    // A city we founded in the founder's hands releases it with no assault.
+    let taken = |gene: bool| {
+        let (mut g, mut ai, _) = kept_war(true, true);
+        if gene {
+            ai.enable_faith_war_yields_at_our_walls();
+        }
+        let lost = g.found_city_for(1, (23, 8), None);
+        g.cities.get_mut(&lost).unwrap().original_owner = 0;
+        (g, ai)
+    };
+    let (g, ai) = taken(false);
+    assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "off: kept");
+    let (g, ai) = taken(true);
+    assert_eq!(
+        ai.faith_war_at_our_walls(&g, 0, 1).map(|(_, how)| how),
+        Some("taken")
+    );
+    assert!(!ai.faith_war_keeps_the_war(&g, 0, 1), "on: released");
+}
+
+/// `faith-war-yields-at-our-walls` ships off.
+#[test]
+fn the_walls_gene_is_opt_in() {
+    opt_in_off_in_both_controllers("faith-war-yields-at-our-walls", |ai| {
+        ai.faith_war_yields_at_our_walls
+    });
+}
+
 /// The founder's own peace offer is refused while a city of ours follows
 /// its faith under the gene, and taken off.
 #[test]

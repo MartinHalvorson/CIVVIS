@@ -188,6 +188,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `amenity-stages-match-the-shortage` | off (unmeasured) | Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches. | 1 \| 1 |
 | `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
 | `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
+| `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
 | `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
 | `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |
 | `outgrown-army-holds-the-claims-2` | off (unmeasured) | `outgrown-army-holds-the-claims-2`: version 2 of `outgrown-army-holds-the-claims`; see `advanced/outgrown_army_holds_the_claims_2.rs`. | 1 \| 2 |

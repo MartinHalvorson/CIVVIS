@@ -8343,6 +8343,14 @@ pub struct AdvancedAi {
     /// city (the first Spaceport until one stands, then the running launch).
     /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
     first_pad_calls_the_builders: bool,
+    /// `faith-war-yields-at-our-walls`: a faith war is no longer kept on a
+    /// converting city, the small-world or the own-flip reading once the
+    /// rival's army has reached our cities. See
+    /// `advanced/faith_war_yields_at_our_walls.rs`. Opt-in.
+    faith_war_yields_at_our_walls: bool,
+    /// `faith-war-yields-at-our-walls`: the turn and the rivals whose release
+    /// was journalled that turn.
+    faith_war_yield_memo: RefCell<(u32, BTreeSet<usize>)>,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -12589,6 +12597,7 @@ mod faith_strike;
 mod faith_war_at_match_point;
 /// `faith-war-before-the-flip`: see `advanced/faith_war_before_the_flip.rs`.
 mod faith_war_before_the_flip;
+mod faith_war_yields_at_our_walls;
 /// `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
 mod faith_war_is_no_front;
 /// `faithless-seat-holds-its-faith-strikes`: see
