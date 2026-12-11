@@ -1637,6 +1637,119 @@ class PrebuiltSource(unittest.TestCase):
                 scheduler.boundary_eta_seconds(batch, complete=500), delta=5)
 
 
+class RecentPace(unittest.TestCase):
+    """The daemon reports its recent pace, not only the segment's average."""
+
+    def meter(self):
+        clock = {"now": 1_000_000.0}
+        meter = scheduler.PaceMeter(clock=lambda: clock["now"])
+        return meter, clock
+
+    def test_the_pace_is_the_last_half_hour_not_the_segment(self):
+        meter, clock = self.meter()
+        games = 0
+        # Held back for an hour (no games), then 30 games a minute for 40 minutes.
+        for minute in range(0, 100):
+            if minute >= 60:
+                games += 30
+            meter.note("b", games)
+            if minute == 62:
+                # Not yet: three minutes of play is not a pace.
+                self.assertLess(meter.games_per_hour("b") or 0, 1_000)
+            clock["now"] += 60
+        self.assertAlmostEqual(meter.games_per_hour("b"), 1_800.0, delta=1.0)
+        self.assertIsNone(meter.games_per_hour("other batch"))
+        meter.note("next", 0)
+        self.assertIsNone(meter.games_per_hour("b"))
+        self.assertIsNone(meter.games_per_hour("next"))
+        # A new batch's pace is its own: none of its predecessor's samples count.
+        clock["now"] += 600
+        meter.note("next", 100)
+        self.assertAlmostEqual(meter.games_per_hour("next"), 600.0, delta=1.0)
+
+    def test_too_short_or_idle_is_no_pace(self):
+        meter, clock = self.meter()
+        meter.note("b", 10)
+        clock["now"] += scheduler.PACE_MIN_SPAN_SECONDS - 1
+        meter.note("b", 20)
+        self.assertIsNone(meter.games_per_hour("b"))
+        clock["now"] += 600
+        meter.note("b", 10)
+        self.assertIsNone(meter.games_per_hour("b"))
+
+    def test_the_checkpoint_writes_the_recent_pace_and_status_reads_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(1_000, 3_333)
+            ident = state["current"]["id"]
+            meter, clock = self.meter()
+            reports = iter([0, 900])
+
+            def status_report(_root, _state):
+                games = next(reports)
+                return {"batch": ident, "phase": "running", "complete_games": games,
+                        "complete_seats": games * 6, "goal_completed_games": 3_333,
+                        "remaining_games": 3_333 - games, "games_per_hour": 225.0,
+                        "eta_at": "2026-12-11T16:52:18Z"}
+
+            with mock.patch.object(scheduler, "_PACE", meter), \
+                    mock.patch.object(scheduler, "status_report", side_effect=status_report):
+                scheduler.checkpoint_progress(root, root / "scheduler-state.json", state)
+                clock["now"] += 1_800
+                scheduler.checkpoint_progress(root, root / "scheduler-state.json", state)
+            written = json.loads((root / "status.json").read_text())
+            self.assertEqual(written["recent_games_per_hour"], 1_800.0)
+            eta = scheduler.parse_utc_timestamp(written["recent_eta_at"], name="eta")
+            self.assertAlmostEqual((eta - dt.datetime.now(dt.timezone.utc)).total_seconds(),
+                                   2_433 * 2.0, delta=10)
+            self.assertEqual(scheduler.read_recent_pace(root, ident)["recent_games_per_hour"],
+                             1_800.0)
+            self.assertEqual(scheduler.read_recent_pace(root, "another batch"), {})
+            written["updated_at"] = "2026-01-01T00:00:00Z"
+            scheduler.atomic_json(root / "status.json", written)
+            self.assertEqual(scheduler.read_recent_pace(root, ident), {})
+
+    def test_status_prints_the_recent_pace_while_the_daemon_runs(self):
+        import io
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = PrebuiltSource.playing(0, 1_000, 60)
+            batch = state["current"]
+            complete_rows(root / batch["rows"], seed_first=batch["reservations"][0]["seed_first"],
+                          target_games=1_000, complete_games=100)
+            scheduler.atomic_json(root / "status.json", {
+                "batch": batch["id"], "updated_at": scheduler.utc_now(),
+                "recent_games_per_hour": 1_800.0, "recent_eta_at": "2026-12-11T03:30:00Z"})
+            for running, expected in ((True, "1,800.0 games/hour over the last 30 min; "
+                                              "boundary ETA 2026-12-11T03:30:00Z; segment average"),
+                                      (False, "rate: 100.0 games/hour")):
+                with self.subTest(running=running), \
+                        mock.patch.object(scheduler, "scheduler_is_running", return_value=running):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        scheduler.print_status(root, state)
+                    self.assertIn(expected, output.getvalue())
+
+    def test_the_prebuild_starts_on_the_recent_pace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # The segment's average (100 games in an hour) puts the boundary
+            # nine hours out; the last half hour's 1,800 an hour, thirty minutes.
+            state = PrebuiltSource.playing(100, 1_000, 60)
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=None,
+                                           spawn=lambda command, log: spawned.append(command))
+            self.assertIsNone(builder.poll(root, state))
+            meter, clock = self.meter()
+            meter.note(state["current"]["id"], 0)
+            clock["now"] += 600
+            meter.note(state["current"]["id"], 300)
+            with mock.patch.object(scheduler, "_PACE", meter):
+                self.assertIsNotNone(builder.poll(root, state))
+            self.assertEqual(len(spawned), 1)
+
+
 class ValidatedRows(unittest.TestCase):
     def test_scheduler_counts_one_game_from_six_seat_rows(self):
         with tempfile.TemporaryDirectory() as temporary:
