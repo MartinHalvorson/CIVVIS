@@ -731,56 +731,60 @@ impl Game {
                     Some(s) => s,
                     None => return false,
                 };
-                let congress_district = spec
-                    .district
-                    .map(|district| self.district_family(district))
-                    .unwrap_or(crate::name!("city_center"));
-                if self.congress_effect_active(
-                    "urban_development_treaty",
-                    "B",
-                    congress_district.as_str(),
-                ) {
-                    return false;
-                }
-                if self.congress_effect_active("global_energy_treaty", "B", building) {
-                    return false;
-                }
-                let society_for = |candidate: &crate::rules::BuildingSpec| {
-                    [
-                        ("requires_hermetic_order", "hermetic_order"),
-                        ("requires_owls_of_minerva", "owls_of_minerva"),
-                        ("requires_voidsingers", "voidsingers"),
-                    ]
-                    .into_iter()
-                    .find_map(|(effect, society)| {
-                        (candidate.effects.get(effect).copied().unwrap_or(0.0) > 0.0)
-                            .then_some(society)
-                    })
-                };
-                let society_building = society_for(spec).is_some_and(|society| {
-                    self.players[pid].secret_society.as_deref() == Some(society)
-                });
-                if city.buildings.contains(building)
+                // Most catalogue entries cannot be built in this city. Check the
+                // cheap prerequisites before querying Congress, special effects or
+                // scanning the catalogue for a unique replacement.
+                if spec.purchase_only
+                    || city.buildings.contains(building)
                     || !self.unlocked(pid, &spec.tech, &spec.civic)
-                    || (!spec.buildable && !society_building)
-                    || spec.purchase_only
+                    || spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
                 {
                     return false;
                 }
-                if spec
-                    .unique_to
-                    .as_deref()
-                    .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
-                    || self.rules.buildings.values().any(|candidate| {
-                        candidate.replaces == Some(*building)
-                            && (candidate
-                                .unique_to
-                                .as_deref()
-                                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
-                                || society_for(candidate).is_some_and(|society| {
-                                    self.players[pid].secret_society.as_deref() == Some(society)
-                                }))
+                let district_family = spec
+                    .district
+                    .map(|district| self.district_family(district))
+                    .unwrap_or(crate::name!("city_center"));
+                if district_family != crate::name!("city_center")
+                    && !city.districts.iter().any(|(built, position)| {
+                        (Some(*built) == spec.district
+                            || self.district_family(built) == district_family)
+                            && self.district_is_active(city, built, *position)
+                            && !self.unit_ids_at(*position).iter().any(|unit| {
+                                self.units[unit].owner != pid
+                                    && self.is_at_war(pid, self.units[unit].owner)
+                            })
                     })
+                {
+                    return false;
+                }
+                if self.congress_effect_active(
+                    "urban_development_treaty",
+                    "B",
+                    district_family.as_str(),
+                ) || self.congress_effect_active("global_energy_treaty", "B", building)
+                {
+                    return false;
+                }
+                let society_requirements = [
+                    (crate::name!("requires_hermetic_order"), "hermetic_order"),
+                    (crate::name!("requires_owls_of_minerva"), "owls_of_minerva"),
+                    (crate::name!("requires_voidsingers"), "voidsingers"),
+                ];
+                let society = self.players[pid].secret_society.as_deref();
+                let mut buildable = spec.buildable;
+                for (effect, required) in society_requirements {
+                    if spec.effects.get_name(effect).unwrap_or(0.0) > 0.0 {
+                        if Some(required) != society {
+                            return false;
+                        }
+                        buildable = true;
+                    }
+                }
+                if !buildable
                     || !spec
                         .requires
                         .iter()
@@ -797,24 +801,7 @@ impl Game {
                 {
                     return false;
                 }
-                for (effect, society) in [
-                    ("requires_hermetic_order", "hermetic_order"),
-                    ("requires_owls_of_minerva", "owls_of_minerva"),
-                    ("requires_voidsingers", "voidsingers"),
-                ] {
-                    if spec.effects.get(effect).copied().unwrap_or(0.0) > 0.0
-                        && self.players[pid].secret_society.as_deref() != Some(society)
-                    {
-                        return false;
-                    }
-                }
-                if spec.outer_defense > 0
-                    && (!spec
-                        .requires
-                        .iter()
-                        .all(|required| self.city_has_building_family(city, *required))
-                        || city.wall_hp < self.city_max_wall_hp(city))
-                {
+                if spec.outer_defense > 0 && city.wall_hp < self.city_max_wall_hp(city) {
                     return false;
                 }
                 if spec
@@ -868,18 +855,23 @@ impl Game {
                         return false;
                     }
                 }
-                match &spec.district {
-                    None => true,
-                    Some(d) if self.district_family(*d) == "city_center" => true,
-                    Some(d) => city.districts.iter().any(|(built, position)| {
-                        self.district_is_family(built, d)
-                            && self.district_is_active(city, built, *position)
-                            && !self.unit_ids_at(*position).iter().any(|unit| {
-                                self.units[unit].owner != pid
-                                    && self.is_at_war(pid, self.units[unit].owner)
-                            })
-                    }),
-                }
+                !self.rules.buildings.values().any(|candidate| {
+                    candidate.replaces == Some(*building)
+                        && (candidate
+                            .unique_to
+                            .as_deref()
+                            .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                            || society.is_some_and(|active| {
+                                // Replacement eligibility uses the first required
+                                // society if a mod names more than one.
+                                society_requirements
+                                    .into_iter()
+                                    .find(|(effect, _)| {
+                                        candidate.effects.get_name(*effect).unwrap_or(0.0) > 0.0
+                                    })
+                                    .is_some_and(|(_, required)| required == active)
+                            }))
+                })
             }
             Item::District { district, pos } => {
                 let spec = match self.rules.districts.get(district) {
