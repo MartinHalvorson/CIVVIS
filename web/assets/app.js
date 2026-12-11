@@ -1145,10 +1145,16 @@ function setOverlayVisibility(name, visible) {
   if (checkbox) checkbox.checked = visible;
   try { localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
   catch (_) {}
-  if (name === "minimap") syncBuildMarkerPosition();
+  if (name === "minimap") {
+    // A hidden canvas may have been sized at the invisible fallback.
+    miniCssSize = null;
+    syncBuildMarkerPosition();
+  }
   // An overlay that has just left the map hands its edge back to the world.
   refitMapAreaToChrome();
   reframeCurrentMapFocus(priorFocus);
+  // A stationary or paused world may get no paint from either refit.
+  if (name === "minimap" && visible && !miniCssSize) drawMini();
 }
 const OVERLAY_LABELS = {
   players:"Player standings", victory:"Victory tracker",
@@ -27606,7 +27612,7 @@ function drawMiniNaturalWonderPerimeters(tiles, layout) {
   mx2.restore();
 }
 function drawMini() {
-  if (!state) return;
+  if (!state || !mapOverlayVisible("minimap")) return;
   if (drawPlanetMini() || mobiusDrawMini()) return;
   const tiles = state.map.tiles;
   const {width:miniWidth, height:miniHeight} = syncMiniCanvas();
