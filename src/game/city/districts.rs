@@ -155,11 +155,7 @@ impl Game {
             .count()
     }
 
-    pub fn city_has_district_or_foundation_family(
-        &self,
-        city: &City,
-        family: impl AsName,
-    ) -> bool {
+    pub fn city_has_district_or_foundation_family(&self, city: &City, family: impl AsName) -> bool {
         let family = family.as_name();
         self.city_has_district_family(city, family)
             || self.city_foundation_count(city, Some(family)) > 0
