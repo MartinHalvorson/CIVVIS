@@ -5,14 +5,29 @@
 //! `src/ai/advanced/stranded_scientist_passes_the_claim.rs`; the control mod
 //! re-checks the offer and `CanRejectPerson` before it passes.
 
+//!
+//! Version 2 (`stranded-scientist-passes-the-claim-2`) also reads the
+//! Engineer class (von Braun and Korolev with the technology victory off), so
+//! the bridge runs once per class with that class's host type.
+
 use super::Order;
 
-const SCIENTIST: &str = "GREAT_PERSON_CLASS_SCIENTIST";
+/// The classes the gene reads (mirror spelling, host class type): v1 reads
+/// only Scientists, v2 adds Engineers.
+pub(super) const CLASSES: [(&str, &str); 2] = [
+    ("scientist", "GREAT_PERSON_CLASS_SCIENTIST"),
+    ("engineer", "GREAT_PERSON_CLASS_ENGINEER"),
+];
 
-/// Apply the AI's pass decision (`individual`, whether the claim is due) to
-/// this frame's orders. Returns `(dropped, passed)`: the recruit or
-/// patronage orders removed for the class, and whether a pass was added.
-pub(super) fn apply(decision: Option<(String, bool)>, orders: &mut Vec<Order>) -> (usize, bool) {
+/// Apply the AI's pass decision for host class `class` (`individual`,
+/// whether the claim is due) to this frame's orders. Returns
+/// `(dropped, passed)`: the recruit or patronage orders removed for the
+/// class, and whether a pass was added.
+pub(super) fn apply(
+    class: &str,
+    decision: Option<(String, bool)>,
+    orders: &mut Vec<Order>,
+) -> (usize, bool) {
     let Some((individual, due)) = decision else {
         return (0, false);
     };
@@ -21,7 +36,7 @@ pub(super) fn apply(decision: Option<(String, bool)>, orders: &mut Vec<Order>) -
         !(matches!(
             order.kind,
             "gp_recruit" | "gp_patronize" | "gp_patronize_faith"
-        ) && order.verb.as_deref() == Some(SCIENTIST))
+        ) && order.verb.as_deref() == Some(class))
     });
     let dropped = before - orders.len();
     if due {

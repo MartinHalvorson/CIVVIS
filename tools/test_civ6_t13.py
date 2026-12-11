@@ -50,28 +50,42 @@ class DealTest(unittest.TestCase):
         keys = Counter((d.test.name, d.victories_off, d.second) for d in deals)
         # VICTORY_MIX names Diplomatic off twice: half the games.
         self.assertEqual(set(keys.values()) | {1}, {1, 2})
-        self.assertEqual(sum(keys.values()), 48)
+        self.assertEqual(sum(keys.values()), 60)
 
     def test_the_mix_is_a_quarter_a_half_and_a_quarter(self) -> None:
         mix = Counter(d.victories_off for d in t13.cycle())
-        self.assertEqual(mix[()], 12)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 24)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 12)
+        self.assertEqual(mix[()], 15)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 30)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 15)
 
     def test_the_test_rotates_every_game_and_each_test_meets_every_second(self) -> None:
         deals = t13.cycle()
-        self.assertEqual([d.test.name for d in deals[:4]], ["stock", "real-strategy", "rhai", "ai-plus"])
+        self.assertEqual([d.test.name for d in deals[:5]], ["stock", "real-strategy", "rhai", "ai-plus", "rhai-5"])
         self.assertEqual(len({d.second for d in deals[:3]}), 3, "the #2 rotates game by game")
         pairs = Counter((d.test.name, d.second) for d in deals)
         self.assertEqual(set(pairs.values()), {4})
 
-    def test_every_test_gives_the_ai_no_bonus(self) -> None:
-        # Operator: "No strategy should be utlizing cheating".
+    def test_every_test_gives_the_ai_no_bonus_but_the_marked_one(self) -> None:
+        # Operator: "No strategy should be utlizing cheating". On 2026-12-10,
+        # told that RHAI V5 buys Settlers at a discount, the operator chose
+        # "Run both": V5 beside V3, its name saying so.
         for test in t13.TESTS:
             for name in test.mods:
                 self.assertEqual(rival_mods.REGISTRY[name].kind, "ai", name)
         self.assertNotIn("dootoon-ai-2024", [m for t in t13.TESTS for m in t.mods])
         self.assertNotIn("ai-booster", [m for t in t13.TESTS for m in t.mods])
+        self.assertEqual(t13.DISCOUNTED, ("rhai-5",))
+        for test in t13.TESTS:
+            with self.subTest(test.name):
+                self.assertEqual("Settler discount" in test.label, test.name in t13.DISCOUNTED)
+
+    def test_rhai_is_tested_at_v3_and_at_its_newest_v5(self) -> None:
+        # Operator 2026-12-10: "please make sure the most recent versions of
+        # each mod are the ones being tested. rhai i know has one from the last
+        # few weeks".
+        mods = {m for t in t13.TESTS for m in t.mods}
+        self.assertTrue({"rhai", "rhai-5"} <= mods)
+        self.assertEqual(rival_mods.REGISTRY["rhai-5"].workshop_id, 3840533557)
 
     def test_the_agents_are_the_harness_agents(self) -> None:
         for agent in (t13.FIRST, *t13.SECONDS):
@@ -161,7 +175,8 @@ class RecordTest(unittest.TestCase):
         # with the correct version we are testing".
         self.assertEqual({test.name: test.label for test in t13.TESTS},
                          {"stock": "Firaxis AI", "real-strategy": "Real Strategy v2.3.1",
-                          "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)"})
+                          "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)",
+                          "rhai-5": "RHAI v5.222 Beta (Settler discount)"})
 
     def test_a_firaxis_ai_win_is_the_tests(self) -> None:
         result = {"kind": "victory", "team": 4, "victory": 0, "turn": 230, "ours": False,
@@ -223,7 +238,7 @@ class PlayTest(unittest.TestCase):
 
             code = t13.play(2, root=root, runner=runner, sleep=lambda s: None,
                             publisher=lambda tag, root: published.append(tag) or "published",
-                            hotseat_runs=hot)
+                            hotseat_runs=hot, ready=lambda deal: None)
             self.assertEqual(code, 0)
             self.assertEqual(len(commands), 2)
             self.assertEqual(len(published), 2)
@@ -235,9 +250,35 @@ class PlayTest(unittest.TestCase):
             answers, waits = [t13.BUSY, t13.REFUSED], []
             code = t13.play(None, root=Path(tmp), runner=lambda cmd: answers.pop(0),
                             sleep=waits.append, publisher=lambda tag, root: "published",
-                            hotseat_runs=Path(tmp))
+                            hotseat_runs=Path(tmp), ready=lambda deal: None)
             self.assertEqual(code, t13.REFUSED)
             self.assertEqual(waits, [t13.RETRY_S])
+
+    def test_a_missing_mod_is_fetched_before_its_table(self) -> None:
+        held, fetched = set(), []
+        problem = lambda name: None if name in held else f"{name} is not fetched"
+        def fetcher(name):
+            fetched.append(name)
+            held.add(name)
+        deal = t13.Deal(next(t for t in t13.TESTS if t.name == "rhai-5"), (), "siege")
+        self.assertIsNone(t13.fetch_missing(deal, problem, fetcher))
+        self.assertEqual(fetched, ["rhai-5"])
+        self.assertIsNone(t13.fetch_missing(deal, problem, fetcher))
+        self.assertEqual(fetched, ["rhai-5"], "a fetched mod is not fetched again")
+        self.assertIsNone(t13.fetch_missing(t13.Deal(t13.TESTS[0], (), "siege"), problem,
+                                            lambda name: self.fail("stock has no mod")))
+
+    def test_a_mod_steam_will_not_hand_over_is_asked_for_again_then_stops_play(self) -> None:
+        def fetcher(name):
+            raise RuntimeError("a Civilization VI game is running")
+        deal = t13.Deal(t13.TESTS[1], (), "siege")
+        self.assertIn("game is running", t13.fetch_missing(deal, lambda name: "missing", fetcher))
+        with tempfile.TemporaryDirectory() as tmp:
+            waits = []
+            code = t13.play(None, root=Path(tmp), runner=lambda cmd: self.fail("played"),
+                            sleep=waits.append, ready=lambda deal: "not fetched")
+            self.assertEqual(code, t13.REFUSED)
+            self.assertEqual(waits, [t13.RETRY_S] * (t13.FETCH_TRIES - 1))
 
     def test_the_stop_file_ends_play(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

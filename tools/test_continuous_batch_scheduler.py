@@ -1468,6 +1468,27 @@ class PublicationOverlap(unittest.TestCase):
             self.assertEqual(len(spawned), 1)
             self.assertEqual(spawned[0][2:6], ["run", "--stop-after-publish", "--jobs", "1"])
 
+    def test_the_handed_off_publication_runs_through_the_daemons_entry_point(self):
+        """A wrapper that patches this module patches its children too."""
+        scheduler_file = str(Path(scheduler.__file__).resolve())
+        self.assertEqual(str(scheduler.CHILD_ENTRYPOINT), scheduler_file)
+        for entry in (None, Path("/hosts/own/floor_publish.py")):
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = self.complete_state(root)
+                spawned = []
+                queue = scheduler.PublicationQueue(
+                    repo=root, machine="m", agent="a", publish=True,
+                    spawn=lambda command, log: spawned.append(command))
+                from contextlib import nullcontext
+                patched = (mock.patch.object(scheduler, "CHILD_ENTRYPOINT", entry)
+                           if entry is not None else nullcontext())
+                with patched, mock.patch.object(scheduler, "freeze_analysis"), \
+                        mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                    self.assertEqual(self.tick(root, state, publications=queue), "handed_off")
+                self.assertEqual(spawned[0][:2], [sys.executable, str(entry) if entry else scheduler_file])
+                self.assertEqual(spawned[0][2:6], ["run", "--stop-after-publish", "--jobs", "1"])
+
     def test_the_handed_off_run_analyses_publishes_and_stops(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1808,8 +1829,20 @@ class PrebuiltSource(unittest.TestCase):
             near = self.playing(950, 1_000, 60)
             self.assertIsNotNone(builder.poll(root, near))
             self.assertEqual(spawned[0][2:3] + spawned[0][-2:], ["prebuild", "--jobs", "14"])
+            self.assertEqual(spawned[0][:2], [sys.executable, str(Path(scheduler.__file__).resolve())])
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
+
+    def test_a_wrappers_prebuild_runs_through_the_wrapper(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=14,
+                                           spawn=lambda command, log: spawned.append(command))
+            wrapper = Path("/hosts/own/floor_publish.py")
+            with mock.patch.object(scheduler, "CHILD_ENTRYPOINT", wrapper):
+                self.assertIsNotNone(builder.poll(root, self.playing(950, 1_000, 60)))
+            self.assertEqual(spawned[0][:3], [sys.executable, str(wrapper), "prebuild"])
             # A fresh prebuilt source, or one still building, starts nothing new.
             other = self.playing(990, 1_000, 60)
             self.prebuilt(root)
@@ -1878,7 +1911,7 @@ class RecentPace(unittest.TestCase):
     def test_the_checkpoint_writes_the_recent_pace_and_status_reads_it(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            state = scheduler.new_state(1_000, 3_333)
+            state = PrebuiltSource.playing(0, 3_333, 0)
             ident = state["current"]["id"]
             meter, clock = self.meter()
             reports = iter([0, 900])
@@ -1940,12 +1973,57 @@ class RecentPace(unittest.TestCase):
                                            spawn=lambda command, log: spawned.append(command))
             self.assertIsNone(builder.poll(root, state))
             meter, clock = self.meter()
-            meter.note(state["current"]["id"], 0)
+            key = scheduler.pace_key(state["current"])
+            meter.note(key, 0)
             clock["now"] += 600
-            meter.note(state["current"]["id"], 300)
+            meter.note(key, 300)
             with mock.patch.object(scheduler, "_PACE", meter):
                 self.assertIsNotNone(builder.poll(root, state))
             self.assertEqual(len(spawned), 1)
+
+    def checkpoint(self, root: Path, state: dict, meter, games: int) -> dict:
+        report = {"batch": state["current"]["id"], "phase": "running",
+                  "complete_games": games, "complete_seats": games * 6,
+                  "goal_completed_games": 3_333, "remaining_games": 3_333 - games,
+                  "games_per_hour": None, "eta_at": None}
+        with mock.patch.object(scheduler, "_PACE", meter), \
+                mock.patch.object(scheduler, "status_report", return_value=report):
+            scheduler.checkpoint_progress(root, root / "scheduler-state.json", state)
+        return json.loads((root / "status.json").read_text())
+
+    def test_the_build_before_the_first_segment_is_not_pace(self):
+        """Fifteen minutes of pinned build, then 2,072 games an hour: the pace is 2,072."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(1_000, 3_333)
+            meter, clock = self.meter()
+            # The boundary: the daemon checkpoints every tick, but nothing plays.
+            for _ in range(90):
+                written = self.checkpoint(root, state, meter, 0)
+                self.assertNotIn("recent_games_per_hour", written)
+                clock["now"] += 10
+            reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+            reservation.update({"launch_state": "running", "pid": 1,
+                                "started_at": scheduler.utc_now(), "complete_games_at_start": 0})
+            for tick in range(0, 17 * 6 + 1):
+                written = self.checkpoint(root, state, meter, int(tick * 10 * 2_072 / 3_600))
+                clock["now"] += 10
+            self.assertAlmostEqual(written["recent_games_per_hour"], 2_072, delta=5)
+
+    def test_a_new_segment_in_the_same_batch_starts_its_own_window(self):
+        state = PrebuiltSource.playing(0, 3_333, 0)
+        batch = state["current"]
+        first = scheduler.pace_key(batch)
+        self.assertIsNotNone(first)
+        live = batch["reservations"][0]
+        live.update({"launch_state": "finished", "returncode": "unobserved_after_scheduler_restart"})
+        self.assertIsNone(scheduler.pace_key(batch))
+        again = scheduler.reserve_segment(state, scheduler.empty_status())
+        self.assertIsNone(scheduler.pace_key(batch))  # reserved, not yet launched
+        again.update({"launch_state": "running", "pid": 2, "started_at": scheduler.utc_now()})
+        self.assertNotIn(scheduler.pace_key(batch), (None, first))
+        batch["phase"] = "frozen"
+        self.assertIsNone(scheduler.pace_key(batch))
 
 
 class ValidatedRows(unittest.TestCase):

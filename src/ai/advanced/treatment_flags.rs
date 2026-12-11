@@ -633,6 +633,10 @@ impl AdvancedAi {
         /// a major's army stands at a city whose Defend row is short; see
         /// `advanced/home_war_calls_off_the_camp.rs`.
         home_war_calls_off_the_camp => enable_home_war_calls_off_the_camp, disable_home_war_calls_off_the_camp;
+        /// Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization
+        /// Domination seat whose offensive reads hopeless past mid-game plays
+        /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
+        hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -1108,6 +1112,9 @@ impl AdvancedAi {
         /// Opt-in gene `science-lane-outlasts-the-futile-counter`; see
         /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
         science_lane_outlasts_the_futile_counter => enable_science_lane_outlasts_the_futile_counter, disable_science_lane_outlasts_the_futile_counter;
+        /// Opt-in gene `stranded-scientist-passes-the-claim-2`; see
+        /// `advanced/stranded_scientist_passes_the_claim.rs`.
+        stranded_scientist_passes_the_claim_2 => enable_stranded_scientist_passes_the_claim_2, disable_stranded_scientist_passes_the_claim_2;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

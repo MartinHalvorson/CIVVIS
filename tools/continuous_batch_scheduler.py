@@ -87,6 +87,16 @@ from continuous_screen_status import IncrementalSummary, LedgerError, summarize,
 
 
 ROOT = Path(__file__).resolve().parent.parent
+# The script a child of the daemon runs: a handed-off publication's
+# ``run --stop-after-publish``/``publish`` and the ``prebuild``. This file,
+# unless a wrapper that imports this module and patches it (a host's own
+# publication step, say) sets its own path here, so that its children are
+# patched the same way. Without it they ran this file unpatched: on
+# mbp-m4-max-128-1 (2026-12-11) a wrapper that publishes under an evidence
+# floor could not use --overlap-publication, whose children would have
+# published under the stock rule, so every boundary there idled through the
+# analysis, the publication's CI and the next pinned build.
+CHILD_ENTRYPOINT = Path(__file__).resolve()
 SCHEMA = "continuous_batch_scheduler/v1"
 CONTINUOUS_BATCH_TIMING_SCHEMA = "continuous_batch_timing/v1"
 CONTINUOUS_BATCH_DEADLINE_SCHEMA = "continuous_batch_deadline/v1"
@@ -1152,6 +1162,26 @@ class PaceMeter:
 _PACE = PaceMeter()
 
 
+def pace_key(batch: dict[str, Any]) -> str | None:
+    """The live segment a recent pace is measured over; None while none plays.
+
+    A batch's first segment starts only after its boundary work (analysis,
+    publication, the pinned build) and a restarted daemon's segment after a
+    gap: nothing plays in either, and a window keyed on the batch alone counted
+    that time as pace. Measured 2026-12-11 on mbp-m4-max-128-1: a batch whose
+    pinned build took 15 min read 816/h ten minutes into its segment and
+    1,121/h at 32 min, with a boundary ETA of 10:14Z, while it was playing
+    2,072/h (ETA about 09:07Z). A governor holding the live segment back still
+    counts: that is a pace the batch really has.
+    """
+    if batch.get("phase") != "running":
+        return None
+    live = active_reservation(batch)
+    if live is None or live.get("launch_state") != "running":
+        return None
+    return f"{batch['id']}@{live.get('seed_first')}"
+
+
 class ProgressLog:
     """One human-readable progress line per interval for the service log."""
 
@@ -1822,7 +1852,8 @@ class Prebuilder:
         batch = state["current"]
         if self.started_for == batch["id"]:
             return None
-        recent = _PACE.games_per_hour(batch["id"])
+        key = pace_key(batch)
+        recent = _PACE.games_per_hour(key) if key is not None else None
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
         if eta is None or eta > self.lead_seconds:
@@ -1838,7 +1869,7 @@ class Prebuilder:
                 fresh = False
             if fresh:
                 return None
-        command = [sys.executable, str(Path(__file__).resolve()), "prebuild",
+        command = [sys.executable, str(CHILD_ENTRYPOINT), "prebuild",
                    "--state-dir", str(state_root), "--repo", str(self.repo),
                    *(["--jobs", str(self.build_jobs)] if self.build_jobs is not None else [])]
         self.spawn(command, state_root / "logs" / "prebuild.log")
@@ -2111,8 +2142,11 @@ def checkpoint_progress(state_root: Path, state_pathname: Path, state: dict[str,
         return
     report["updated_at"] = utc_now()
     batch = state["current"]
-    _PACE.note(batch["id"], int(report["complete_games"]))
-    recent = _PACE.games_per_hour(batch["id"])
+    key = pace_key(batch)
+    recent = None
+    if key is not None:
+        _PACE.note(key, int(report["complete_games"]))
+        recent = _PACE.games_per_hour(key)
     if recent is not None:
         report["recent_games_per_hour"] = round(recent, 1)
         eta = dt.datetime.now(dt.timezone.utc) + dt.timedelta(
@@ -3230,7 +3264,7 @@ class PublicationQueue:
         # freezes it and publishes it, and never starts a game: its batch is
         # already at its boundary.
         command = [
-            sys.executable, str(Path(__file__).resolve()),
+            sys.executable, str(CHILD_ENTRYPOINT),
             *(["run", "--stop-after-publish", "--jobs", "1"] if batch["phase"] == "running"
               else ["publish"]),
             "--state-dir", str(child_root), "--repo", str(self.repo),
