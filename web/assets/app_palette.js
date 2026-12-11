@@ -139,6 +139,31 @@ function isVolcano(feature) {
   return !!(RULES && RULES.features && RULES.features[feature]
             && RULES.features[feature].volcano);
 }
+// Route state belongs to tiles, not to cities. This is also the condition the
+// game uses for a road movement discount: each side of the step must carry a
+// route before the edge is connected.
+function hasRoad(tile) {
+  return !!tile && tile.road > 0;
+}
+
+// The ground painters distinguish water from land. Terrain colours and
+// upright marks (forests, resources, etc.) have their own GPU updates. The
+// only features the lines layer sees are ice, soil and the volcano a soil
+// patch faces. Road tiers likewise share the same stroke.
+function planetGpuMapGroundFeature(feature) {
+  if (feature === "ice" || feature === "volcanic_soil") return feature;
+  return isVolcano(feature) ? "volcano" : "";
+}
+
+function planetGpuMapTerrainChanged(tile, old) {
+  return isWater(tile) !== isWater(old) ||
+    (tile.feature !== old.feature &&
+     planetGpuMapGroundFeature(tile.feature) !== planetGpuMapGroundFeature(old.feature)) ||
+    String(tile.river_edges ?? "") !== String(old.river_edges ?? "") ||
+    String(tile.cliff_edges ?? "") !== String(old.cliff_edges ?? "") ||
+    tile.fallout_until !== old.fallout_until;
+}
+
 // A footprint continues only through the same named Natural Wonder. This is
 // deliberately stricter than "another wonder": two different landmarks that
 // happen to touch still keep the line that distinguishes them, while every
