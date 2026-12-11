@@ -1917,6 +1917,60 @@ class ProtectedInstallTest(unittest.TestCase):
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
+    def test_a_finder_that_never_answers_is_named_not_quoted(self) -> None:
+        """Live 2026-12-11: sixty silent seconds reached the ladder as a script."""
+        silent = install.subprocess.TimeoutExpired(
+            cmd=["osascript", "-e", "tell application \"Finder\"\n    delete\nend tell"],
+            timeout=60)
+        for call in (
+            lambda: install._finder_replace(Path("/tmp/staged"), Path("/game/DLC/CivvisControl")),
+            lambda: install._finder_delete(Path("/game/DLC/CivvisControl")),
+            lambda: install._finder_put_file(Path("/tmp/config.json"),
+                                             Path("/game/DLC/CivvisControl/config.json")),
+        ):
+            with patch.object(install.subprocess, "run", side_effect=silent):
+                with self.assertRaises(PermissionError) as raised:
+                    call()
+            said = str(raised.exception)
+            self.assertIn("did not answer", said)
+            self.assertIn("consent prompt", said)
+            self.assertNotIn("tell application", said)
+            self.assertNotIn("\n", said)
+
+    def test_a_blocked_install_says_why_inside_what_the_ladder_keeps(self) -> None:
+        import civ6_civvis_climb as climb
+        scratch = Path(tempfile.mkdtemp(prefix="civvis-install-test-"))
+        # As deep as the real one, whose 150 characters used to come first.
+        target = (scratch / "Library/Application Support/Steam/steamapps/common"
+                  / "Sid Meier's Civilization VI/Civ6.app/Contents/Assets/DLC/CivvisControl")
+        target.parent.mkdir(parents=True)
+
+        def refused(folder: Path, config: dict) -> None:
+            if folder == target:
+                raise PermissionError(1, "Operation not permitted", str(folder))
+            folder.mkdir(parents=True, exist_ok=True)
+
+        silent = install.subprocess.TimeoutExpired(cmd=["osascript", "-e", "tell\nend tell"],
+                                                   timeout=60)
+        try:
+            with patch.object(install, "install_dir", return_value=target), \
+                 patch.object(install, "_write_mod", side_effect=refused), \
+                 patch.object(install.subprocess, "run", side_effect=silent), \
+                 patch.object(install, "_drop_mod_index"):
+                with self.assertRaises(PermissionError) as raised:
+                    install.install({"RunTag": "live-test"})
+            said = f"PermissionError: {raised.exception}"
+            self.assertNotIn("\n", said)
+            log = scratch / "play.log"
+            log.write_text(said + "\n")
+            kept = climb.tail_of(log)
+            self.assertIn("Finder did not answer within 60 s", kept)
+            self.assertIn("consent prompt", kept)
+            self.assertIn(install.BUNDLE_WRITE_HELP, said)
+            self.assertTrue(said.endswith(f"Target: {target}"))
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
     def test_finder_takes_over_a_folder_it_had_not_noticed(self) -> None:
         with patch.object(install.subprocess, "run") as run:
             run.return_value.returncode = 0
