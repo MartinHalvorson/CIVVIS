@@ -5464,6 +5464,17 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // `army-edge-raids-the-neighbour` (operator 2026-12-08: "our civvis
+    // strategies should be more aggressive ... actively scout out and disrupt
+    // our neighbors to slow their progress"). In the 90 six-player T11/T12
+    // games of 2026-12-05..09 we held 1.5 times a neighbour's military at
+    // peace on 5,440 rival-turns (78 games) and sent 10 declarations; 204
+    // unescorted Settlers and Builders stood within two tiles of our soldiers;
+    // wars that began at 1.5 times or more lost no city in 30 turns (0 of 8).
+    // The live raid (`opportunistic-war-2`) is shut on a Science seat, by the
+    // capture forecast and by the score lead; with the edge it is not. See
+    // `advanced/army_edge_raids_the_neighbour.rs`.
+    Gene { tag: "army-edge-raids-the-neighbour", field: "army_edge_raids_the_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_army_edge_raids_the_neighbour, disable: AdvancedAi::disable_army_edge_raids_the_neighbour },
     // A city a hostile bomber reaches, and the original capital through a war
     // with a major, keeps one ground anti-air unit (Anti-Air Gun, Mobile SAM)
     // in range: claimed, chosen by the siege switch, kept by the governor and
