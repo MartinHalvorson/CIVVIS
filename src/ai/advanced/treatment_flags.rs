@@ -1201,6 +1201,9 @@ impl AdvancedAi {
         /// Opt-in gene `wounded-walks-home-to-heal`; see
         /// `advanced/wounded_walks_home_to_heal.rs`.
         wounded_walks_home_to_heal => enable_wounded_walks_home_to_heal, disable_wounded_walks_home_to_heal;
+        /// Opt-in gene `war-learns-the-castle`; see
+        /// `advanced/war_learns_the_castle.rs`.
+        war_learns_the_castle => enable_war_learns_the_castle, disable_war_learns_the_castle;
     }
 
     toggles! {

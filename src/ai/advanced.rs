@@ -12037,6 +12037,11 @@ pub struct AdvancedAi {
     /// faster heal beats waiting. See
     /// `advanced/wounded_walks_home_to_heal.rs`. Off by default.
     wounded_walks_home_to_heal: bool,
+    /// `war-learns-the-castle`: at war with a major fielding at least our
+    /// power, research the next wall tier for the capital or a front city
+    /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
+    /// Opt-in.
+    war_learns_the_castle: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12501,6 +12506,8 @@ mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
+/// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
+mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;
