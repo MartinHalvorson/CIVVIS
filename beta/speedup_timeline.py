@@ -371,6 +371,15 @@ EDGE = 0.08
 WORDS = 150 / (1000 - GUTTER)
 NUDGE = 5 / (1000 - GUTTER)
 
+#: How far short of their point words that stand clear of it end or start
+#: (`clear-end`, `clear-start`; see `flushes`): past the largest dot and an
+#: arrow straight through its point, 9px (the page's `is-clear`).
+CLEAR = 9 / (1000 - GUTTER)
+
+#: The ways words can stand at their point, in the order they are tried
+#: (see `flushes`): ending at it, starting at it, and the same clear of it.
+WAYS = ("end", "start", "clear-end", "clear-start")
+
 
 def middle(place: float, room: float = ROOM, flush: str | None = None) -> float:
     """Where along the line a stop's words are centred, for a stop at this
@@ -378,6 +387,10 @@ def middle(place: float, room: float = ROOM, flush: str | None = None) -> float:
     line, where they run inward from the point. Words that `flush` end at
     their point run left from it (to the larger places), and words that
     start at it run right; see `flushes`."""
+    if flush == "clear-end":
+        return place + CLEAR + room / 2
+    if flush == "clear-start":
+        return place - CLEAR - room / 2
     if flush == "end" or (flush is None and place < EDGE):
         return place + room / 2
     if flush == "start" or (flush is None and place > 1 - EDGE):
@@ -388,7 +401,11 @@ def middle(place: float, room: float = ROOM, flush: str | None = None) -> float:
 def reach(place: float, flush: str | None = None) -> tuple[float, float]:
     """The stretch of the line a stop's words cover, as places (`lo`, `hi`),
     for a stop at this place whose words are centred, or `flush` at their
-    point (see `middle`)."""
+    point (see `middle`), or clear of it."""
+    if flush == "clear-end":
+        return place + CLEAR, place + CLEAR + WORDS
+    if flush == "clear-start":
+        return place - CLEAR - WORDS, place - CLEAR
     if flush == "end" or (flush is None and place < EDGE):
         return place - NUDGE, place + WORDS
     if flush == "start" or (flush is None and place > 1 - EDGE):
@@ -407,9 +424,12 @@ def flushes(places: list[float], chosen: list[str], blocked: dict | None = None)
     `crossings`), so that its words meet it on whichever side they stand
     (`sides` leaves them on the side they would have taken), the words end
     at the stop's point and run away from the arrow (`end`, to the larger
-    places, tried first), or start at it (`start`), where that clears it:
-    for stops at these places whose words are on these sides. `None` for
-    words that stand centred on their point, as all others do."""
+    places, tried first), or start at it (`start`), where that clears it;
+    and where an arrow runs straight through the point itself, so that
+    neither does, they end or start just short of it (`clear-end`,
+    `clear-start`; see `CLEAR`): for stops at these places whose words are
+    on these sides. `None` for words that stand centred on their point, as
+    all others do, and for words no way clears."""
     blocked = blocked or {}
     out: list[str | None] = []
     for place, side in zip(places, chosen):
@@ -417,8 +437,32 @@ def flushes(places: list[float], chosen: list[str], blocked: dict | None = None)
         if not meets(reach(place), marks):
             out.append(None)
             continue
-        out.append(next((way for way in ("end", "start") if not meets(reach(place, way), marks)), None))
+        out.append(next((way for way in WAYS if not meets(reach(place, way), marks)), None))
     return out
+
+
+def settles(places: list[float], chosen: list[str], blocked: dict | None = None) -> tuple[list[str], list[str | None]]:
+    """The side and the way (see `flushes`) each stop's words stand, for
+    stops at these places whose words `sides` put on these sides: there,
+    where any way clears the arrows, and otherwise on the other side,
+    centred or in the first way that clears them there (2026-12-10: with
+    theoretical over experimental, an arrow slants up from CIVVIS self-play
+    over its line and another goes straight down from its point under it,
+    and only its words standing under the line, clear of the point, meet
+    neither). Words no way clears on either side stay where `sides` put
+    them, centred."""
+    blocked = blocked or {}
+    ways = flushes(places, chosen, blocked)
+    sided = list(chosen)
+    for index, (place, side, way) in enumerate(zip(places, chosen, ways)):
+        if way or not meets(reach(place), blocked.get(side, ())):
+            continue
+        other = "above" if side == "below" else "below"
+        marks = blocked.get(other, ())
+        moved = next((way for way in (None, *WAYS) if not meets(reach(place, way), marks)), "none")
+        if moved != "none":
+            sided[index], ways[index] = other, moved
+    return sided, ways
 
 
 def rows(places: list[float], chosen: list[str], room: float = ROOM, flush: list[str | None] | None = None) -> list[bool]:
@@ -528,9 +572,10 @@ def lanes(ledger: dict, stops: list[dict], ahead: list[dict], goals: list[dict])
 
     A row can be in parts (operator 2026-12-10: "for civvis row and hardware
     scale up, we should have subrows of today on top and theoretical on
-    bottom"): a lane with a `part` names it, and one whose `name` is the
-    lane above's is the next part of that row (`sub`), drawn under it with
-    no name of its own."""
+    bottom", and later that day "lets put theoretical on top in the subrows
+    and experimental on bottom"): a lane with a `part` names it, and one
+    whose `name` is the lane above's is the next part of that row (`sub`),
+    drawn under it with no name of its own."""
     kind = {**{row["key"]: ("stop", row) for row in stops}, **{row["key"]: ("ahead", row) for row in ahead},
             **{row["key"]: ("goal", row) for row in goals}}
     joined = {frozenset((arrow["from"], arrow["to"])) for arrow in ledger.get("arrows") or []}
@@ -1121,11 +1166,9 @@ def timeline(source: pathlib.Path) -> dict | None:
     crossed = crossings(pointed, rowed)
     for lane, group in groups.items():
         places = [row["at"] for row in group]
-        for row, side in zip(group, sides(places, crossed.get(lane))):
+        chosen, flush = settles(places, sides(places, crossed.get(lane)), crossed.get(lane))
+        for row, side, way in zip(group, chosen, flush):
             row["side"] = side
-        chosen = [row["side"] for row in group]
-        flush = flushes(places, chosen, crossed.get(lane))
-        for row, way in zip(group, flush):
             if way:
                 row["flush"] = way
         for row, far in zip(group, rows(places, chosen, flush=flush)):

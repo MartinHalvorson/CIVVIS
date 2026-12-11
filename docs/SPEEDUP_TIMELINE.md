@@ -91,26 +91,31 @@ estimate 3x. and a dashed line beacuse it is theoretical.", "parallel games
 m5 max should be on hardware scale up row", "lest move the theoretical
 1000000x line label up to the top firaxis row", and "for civvis row and
 hardware scale up, we should have subrows of today on top and theoretical on
-bottom. the dashed lines should cross from top row left to bottom row".
+bottom. the dashed lines should cross from top row left to bottom row". Later
+the same day he turned the parts over and had the rows drawn closer: "lets
+put theoretical on top in the subrows and experimental on bottom. more compact
+verically please. maybe pull 30% of the spacing".
 
 The line is three rows, top to bottom, all on the one scale of multipliers,
 right to left, and the CIVVIS and hardware rows are each in two parts: what
-was played today over what is only theoretical. The ledger's `lanes` say
-which entries stand in which row:
+is only theoretical over what was played, experimental, the word the
+processor table under the line has for a run. The ledger's `lanes` say which
+entries stand in which row:
 
 | Row | Part | What stands in it |
 | --- | --- | --- |
 | Firaxis | | Human Player (me) and Firaxis self-play: the real game. The 1,000,000x goal's words stand in this row; its place is a broken gold rule down every row. |
-| CIVVIS | Today | CIVVIS → Firaxis computer control and CIVVIS self-play: one game on one core, CIVVIS playing. |
-| | Theoretical | Civ 6 Computational Irreducibility, a guess three times past CIVVIS self-play. |
-| Hardware scale-up | Today | Parallel games, M5 Max, all 18 cores: many games at once. |
-| | Theoretical | The M5 Max's theoretical most, Reasonable Local Hardware Scale-up Theoretical, and hyperscale. |
+| CIVVIS | Theoretical | Civ 6 Computational Irreducibility, a guess three times past CIVVIS self-play. |
+| | Experimental | CIVVIS → Firaxis computer control and CIVVIS self-play: one game on one core, CIVVIS playing. |
+| Hardware scale-up | Theoretical | The M5 Max's theoretical most, Reasonable Local Hardware Scale-up Theoretical, and hyperscale. |
+| | Experimental | Parallel games, M5 Max, all 18 cores: many games at once. |
 
 A row has its `key`, its `name`, and the stops, projected stops and goals it
 holds (`entries`). A row in two parts is two lanes of one `name`, each with
-its `part` (`Today`, `Theoretical`); the second is drawn under the first with
-a faint broken rule between them, the row's name over the first part only and
-each part's name under it. On the page a row's name stands at the left and its
+its `part` (`Theoretical`, `Experimental`); the second is drawn under the
+first with a faint broken rule between them, the row's name over the first
+part only and each part's name level with its own line. On the page a row's
+name stands at the left and its
 line runs between its entries in pieces (`rails`): solid between two stops
 that were played, broken where either is a guess. A lane may still carry on
 from a stop of another row (`after`), with a faint broken hand-off from that
@@ -136,9 +141,9 @@ it ends in (`lane`) and how many times faster the second is (`times`):
 | From | To | Drawn |
 | --- | --- | --- |
 | Firaxis self-play | CIVVIS self-play | Solid gold, down from Firaxis self-play into the CIVVIS row and along it, with its figure. It is the gap explained under the line, and its figure is a link there. |
-| CIVVIS self-play | Civ 6 Computational Irreducibility | Broken gold, slanting from today down to theoretical. A guess: its figure, 3x, is in the irreducible game's words. |
-| CIVVIS self-play | Parallel games, M5 Max, all 18 cores | Solid gold, down through CIVVIS's theoretical part into the hardware row and along it, with its figure. |
-| Parallel games | M5 Max, Theoretical Max Civ 6 Throughput | Broken gold, slanting from today down to theoretical. |
+| CIVVIS self-play | Civ 6 Computational Irreducibility | Broken gold, slanting from experimental up to theoretical. A guess: its figure, 3x, is in the irreducible game's words. |
+| CIVVIS self-play | Parallel games, M5 Max, all 18 cores | Solid gold, down through the hardware row's theoretical part into its experimental part and along it, with its figure. |
+| Parallel games | M5 Max, Theoretical Max Civ 6 Throughput | Broken gold, slanting from experimental up to theoretical. |
 | M5 Max, Theoretical Max Civ 6 Throughput | Reasonable Local Hardware Scale-up Theoretical | Broken gold along the theoretical part. |
 
 An arrow between rows (`out_of` names the row it leaves, `through` the rows
@@ -147,6 +152,19 @@ row, and a guess between rows (`slant`) runs straight from point to point; the
 page places a slanted one once the rows are laid out. The line's own piece
 between two entries an arrow joins is left to the arrow. An arrow with an
 entry the line does not have, or the wrong way round, is not drawn.
+
+An entry's words keep off the side of its line an arrow between rows runs
+through (`speedup_timeline.crossings`, `sides`). Where an arrow runs through
+both sides near it, they end or start at its point, away from the arrow
+(`flush`), and where an arrow runs straight through the point itself, just
+short of it (`clear-end`, `clear-start`). Where nothing on their side clears
+them they take the other side (`settles`): CIVVIS self-play's words, with
+the slant up to the irreducible game over its line and the arrow down to the
+M5 Max under it, stand under the line and end just short of its point. In
+rows the words stand closer to their point and their lines closer together,
+and each row's room over and under its line is no more than its words take,
+which made the rows about 28% shorter on 2026-12-10 (875px to 630px at
+1440px wide).
 
 Where an arrow between rows runs through one side of a row's line
 (`speedup_timeline.crossings`), the words of an entry that would stand on it
