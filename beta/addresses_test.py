@@ -90,7 +90,7 @@ SIMULATOR = {
     "AI Debugger": "debugger",
     "CIVVIS: Edge of Tomorrow": "edge-of-tomorrow",
     # Operator 2026-11-27: "add CIVVIS: Moneyball".
-    "CIVVIS: Moneyball (concept)": "moneyball",
+    "CIVVIS: Moneyball": "moneyball",
     # Operator 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron
     # or whatever".
     "CIVVIS: Three Fronts": "three-fronts",
@@ -274,7 +274,7 @@ class Addresses(unittest.TestCase):
                 continue
             names = [name for _, _, _, name in links]
             self.assertEqual(names[names.index("Thought exercises/") + 1:],
-                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)", "CIVVIS: Three Fronts",
+                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball", "CIVVIS: Three Fronts",
                               "CIVVIS: At World's End"], source)
             for classes, href, current, name in links[names.index("Thought exercises/") + 1:]:
                 self.assertEqual(classes, "site-link sub-link", source)
