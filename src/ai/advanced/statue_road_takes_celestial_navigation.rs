@@ -63,12 +63,16 @@ impl AdvancedAi {
     /// is on, and the seat is a Diplomacy seat or its own target's Statue
     /// gene is on. No turn gate here; see [`Self::statue_road_research_value`].
     fn statue_road_seat(&self, g: &Game) -> bool {
-        self.diplo_seat_statue_harbor
+        // `diplo-seat-statue-harbor-2` makes every racing lane a Statue seat
+        // (the research value already asks for Diplomatic Victory). No turn
+        // gate here either.
+        let every_lane = self.diplo_seat_statue_harbor_2;
+        self.statue_harbor_on()
             && match self.active_victory_target(g) {
                 Some(VictoryTarget::Diplomacy) => true,
-                Some(VictoryTarget::Science) => self.science_seat_builds_the_statue,
+                Some(VictoryTarget::Science) => self.science_seat_builds_the_statue || every_lane,
                 Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
-                    self.culture_and_religion_build_the_statue
+                    self.culture_and_religion_build_the_statue || every_lane
                 }
                 _ => false,
             }

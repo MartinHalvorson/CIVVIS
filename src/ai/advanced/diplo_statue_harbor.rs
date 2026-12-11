@@ -76,13 +76,18 @@ impl AdvancedAi {
     /// or under `science-seat-builds-the-statue` a Science seat from
     /// [`SCIENCE_STATUE_HARBOR_TURN`].
     pub(super) fn statue_harbor_seat(&self, g: &Game) -> bool {
+        // `diplo-seat-statue-harbor-2`: every racing lane in a game with
+        // Diplomatic Victory on, from its own turn. False with it off.
+        let every_lane = self.every_lane_reaches_for_the_statue(g);
         match self.active_victory_target(g) {
             Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Science) => {
-                self.science_seat_builds_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN
+                (self.science_seat_builds_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
+                    || every_lane
             }
             Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
-                self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN
+                (self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
+                    || every_lane
             }
             _ => false,
         }
@@ -120,7 +125,8 @@ impl AdvancedAi {
         let diplomacy = self.diplo_seat_statue_civic_first
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
-        let racer = self.racer_seat_statue_civic_first
+        // `diplo-seat-statue-harbor-2` carries this branch with it.
+        let racer = (self.racer_seat_statue_civic_first || self.diplo_seat_statue_harbor_2)
             && self.active_victory_target(g) != Some(VictoryTarget::Diplomacy)
             && self.statue_harbor_seat(g);
         if !(diplomacy || racer) {
@@ -187,7 +193,7 @@ impl AdvancedAi {
 
     /// `cid`'s first Harbor on a site that leaves the Statue room, buildable
     /// within `STATUE_HARBOR_MAX_TURNS`, with its build turns.
-    fn statue_harbor_site(g: &Game, pid: usize, cid: u32) -> Option<(Item, f64)> {
+    pub(super) fn statue_harbor_site(g: &Game, pid: usize, cid: u32) -> Option<(Item, f64)> {
         let city = g.cities.get(&cid)?;
         if g.city_has_district_family(city, crate::name!("harbor")) {
             return None;
@@ -220,10 +226,7 @@ impl AdvancedAi {
     ) -> Option<(u32, Item, f64)> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.diplo_seat_statue_harbor
-            || !self.statue_harbor_seat(g)
-            || !Self::statue_still_open(g)
-        {
+        if !self.statue_harbor_on() || !self.statue_harbor_seat(g) || !Self::statue_still_open(g) {
             return None;
         }
         let ours = g.player_city_ids(pid);
@@ -265,10 +268,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.diplo_seat_statue_harbor
-            || !self.statue_harbor_seat(g)
-            || !Self::statue_still_open(g)
-        {
+        if !self.statue_harbor_on() || !self.statue_harbor_seat(g) || !Self::statue_still_open(g) {
             return false;
         }
         matches!(item, Item::District { district, .. } if g.district_family(*district) == "harbor")

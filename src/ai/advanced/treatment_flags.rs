@@ -3094,6 +3094,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-statue-harbor`; see
         /// [`Self::diplo_seat_statue_harbor`].
         diplo_seat_statue_harbor => enable_diplo_seat_statue_harbor, disable_diplo_seat_statue_harbor;
+        /// Opt-in gene `diplo-seat-statue-harbor-2`; see
+        /// [`Self::diplo_seat_statue_harbor_2`].
+        diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
         /// Opt-in gene `hidden-border-yields-to-our-pressure`; see
         /// [`Self::hidden_border_yields_to_our_pressure`].
         hidden_border_yields_to_our_pressure => enable_hidden_border_yields_to_our_pressure, disable_hidden_border_yields_to_our_pressure;

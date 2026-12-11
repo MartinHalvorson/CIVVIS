@@ -8320,6 +8320,15 @@
           "denial-spies-fill-every-slot-3": null
         }
       },
+      "diplo-seat-statue-harbor": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "diplo-seat-statue-harbor": null,
+          "diplo-seat-statue-harbor-2": null
+        }
+      },
       "diplomatic-contender-kept": {
         "rule_on": [],
         "head": null,
