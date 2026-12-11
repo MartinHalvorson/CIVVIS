@@ -1074,7 +1074,9 @@ class ValidatedRows(unittest.TestCase):
             row_path = root / batch["rows"]
             complete_rows(row_path, seed_first=reservation["seed_first"],
                           target_games=3, complete_games=1)
-            with mock.patch.object(scheduler, "summarize", wraps=scheduler.summarize) as reader:
+            read = scheduler.IncrementalSummary.summarize
+            with mock.patch.object(scheduler.IncrementalSummary, "summarize", autospec=True,
+                                   side_effect=read) as reader:
                 first = scheduler.refresh_status(root, state)
                 first["complete_games"] = 99  # a caller's edit must not reach the cache
                 self.assertEqual(scheduler.refresh_status(root, state)["complete_games"], 1)
@@ -1083,6 +1085,23 @@ class ValidatedRows(unittest.TestCase):
                               target_games=3, complete_games=2)
                 self.assertEqual(scheduler.refresh_status(root, state)["complete_games"], 2)
                 self.assertEqual(reader.call_count, 2)
+
+    def test_a_growing_ledger_is_read_where_it_grew_and_counts_as_a_whole_read(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(650, 4)
+            batch = state["current"]
+            reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+            row_path = root / batch["rows"]
+            for games in range(1, 5):
+                complete_rows(row_path, seed_first=reservation["seed_first"],
+                              target_games=4, complete_games=games)
+                status = scheduler.refresh_status(root, state)
+                self.assertEqual(status, scheduler.summarize(row_path))
+                self.assertEqual(status["complete_games"], games)
+            # One reader served every poll, and it stands at the end of the file.
+            reader = scheduler._READERS[scheduler.rows_path(root, batch)]
+            self.assertEqual(reader._offset, row_path.stat().st_size)
 
     def test_a_ledger_caught_mid_write_is_read_again_next_poll(self):
         with tempfile.TemporaryDirectory() as temporary:

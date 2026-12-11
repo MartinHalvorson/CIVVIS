@@ -17,7 +17,9 @@ plausible but false number.  ``--analysis`` additionally makes the frozen
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -76,50 +78,87 @@ def _segment(record: dict[str, Any], line: int) -> Segment:
     return Segment(players, seed_first, seed_last, target_games, target_seats)
 
 
+# The keys `summarize` reads from a seat row. A reader keeps these and drops
+# the rest: a standard-screen seat row is about 14.6 KB of census the count
+# never reads (2026-12-10), so keeping whole rows held 4.1 GB to count a
+# 10,000-game batch.
+_COUNTED_KEYS = ("seed", "arm", "game", "seat", "winner", "win")
+
+
+class _Lines:
+    """What reading a ledger's lines, in order, has found so far.
+
+    Both readers below take every line through :meth:`take`, so the
+    whole-file reader and the incremental one cannot disagree about a line.
+    """
+
+    def __init__(self) -> None:
+        self.segments: dict[tuple[int, int], Segment] = {}
+        self.rows: list[tuple[int, dict[str, Any]]] = []
+        self.records = 0
+        self.line_number = 0
+
+    def copy(self) -> "_Lines":
+        other = _Lines()
+        other.segments = dict(self.segments)
+        other.rows = list(self.rows)
+        other.records = self.records
+        other.line_number = self.line_number
+        return other
+
+    def take(self, text: str) -> None:
+        """Read one physical line, as a text-mode file iterates it."""
+        self.line_number += 1
+        line_number = self.line_number
+        if not text.strip():
+            return
+        self.records += 1
+        try:
+            record = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise LedgerError(f"line {line_number}: invalid JSON: {error.msg}") from error
+        if not isinstance(record, dict):
+            raise LedgerError(f"line {line_number}: JSON record must be an object")
+        kind = record.get("kind")
+        if kind == "header":
+            segment = _segment(record, line_number)
+            key = (segment.seed_first, segment.seed_last)
+            previous = self.segments.get(key)
+            if previous is not None and previous != segment:
+                raise LedgerError(
+                    f"line {line_number}: duplicate seed window {key[0]}..{key[1]} "
+                    "has a different declared shape")
+            self.segments[key] = segment
+        elif kind == "game":
+            self.rows.append(
+                (line_number, {key: record[key] for key in _COUNTED_KEYS if key in record}))
+        else:
+            raise LedgerError(
+                f"line {line_number}: expected kind 'header' or 'game', got {kind!r}")
+
+    def ordered(self) -> list[Segment]:
+        if not self.segments:
+            raise LedgerError("no continuous-screen header records found")
+        ordered = sorted(self.segments.values(), key=lambda segment: segment.seed_first)
+        for prior, current in zip(ordered, ordered[1:]):
+            if current.seed_first <= prior.seed_last:
+                raise LedgerError(
+                    f"overlapping seed windows {prior.seed_first}..{prior.seed_last} and "
+                    f"{current.seed_first}..{current.seed_last}")
+        return ordered
+
+
 def _read(path: Path) -> tuple[list[Segment], list[tuple[int, dict[str, Any]]], int]:
     """Read the current file, retaining physical record count separately."""
-    segments: dict[tuple[int, int], Segment] = {}
-    rows: list[tuple[int, dict[str, Any]]] = []
-    records = 0
+    lines = _Lines()
     try:
         source = path.open(encoding="utf-8")
     except OSError as error:
         raise LedgerError(f"cannot open {path}: {error}") from error
     with source:
-        for line_number, text in enumerate(source, 1):
-            if not text.strip():
-                continue
-            records += 1
-            try:
-                record = json.loads(text)
-            except json.JSONDecodeError as error:
-                raise LedgerError(f"line {line_number}: invalid JSON: {error.msg}") from error
-            if not isinstance(record, dict):
-                raise LedgerError(f"line {line_number}: JSON record must be an object")
-            kind = record.get("kind")
-            if kind == "header":
-                segment = _segment(record, line_number)
-                key = (segment.seed_first, segment.seed_last)
-                previous = segments.get(key)
-                if previous is not None and previous != segment:
-                    raise LedgerError(
-                        f"line {line_number}: duplicate seed window {key[0]}..{key[1]} "
-                        "has a different declared shape")
-                segments[key] = segment
-            elif kind == "game":
-                rows.append((line_number, record))
-            else:
-                raise LedgerError(
-                    f"line {line_number}: expected kind 'header' or 'game', got {kind!r}")
-    if not segments:
-        raise LedgerError("no continuous-screen header records found")
-    ordered = sorted(segments.values(), key=lambda segment: segment.seed_first)
-    for prior, current in zip(ordered, ordered[1:]):
-        if current.seed_first <= prior.seed_last:
-            raise LedgerError(
-                f"overlapping seed windows {prior.seed_first}..{prior.seed_last} and "
-                f"{current.seed_first}..{current.seed_last}")
-    return ordered, rows, records
+        for text in source:
+            lines.take(text)
+    return lines.ordered(), lines.rows, lines.records
 
 
 def _segment_for(seed: int, segments: list[Segment], line: int) -> Segment:
@@ -131,7 +170,92 @@ def _segment_for(seed: int, segments: list[Segment], line: int) -> Segment:
 
 def summarize(path: Path) -> dict[str, Any]:
     """Return a validated status; do not return a number for malformed data."""
-    segments, rows, records = _read(path)
+    return _summarize(*_read(path))
+
+
+class IncrementalSummary:
+    """``summarize`` of one append-only ledger, reading each byte once.
+
+    The scheduler asks for a running batch's status every ten seconds, and
+    ``summarize`` read the whole file each time: at 10,000 standard games
+    (874 MB) one read took 15.7 s of CPU and 4.1 GB, so a batch's daemon spent
+    most of a core re-reading rows by its end and adopted a cut request up to
+    that late. This keeps what the lines already read found and reads only
+    the bytes appended since. Its answer, or its refusal, is the one
+    ``summarize`` gives for the same bytes: every line goes through the same
+    :class:`_Lines`, and the checks on whole games run over all of them each
+    time. A line still being written is read for this answer and read again
+    next time; a refused line is never kept. A file that was replaced,
+    shortened, or rewritten under the bytes already read is read again from
+    its start.
+    """
+
+    # Bytes just before the read position that must be unchanged for what
+    # was read from them to stand.
+    TAIL_CHECK_BYTES = 4096
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self._reset(None)
+
+    def _reset(self, identity: tuple[int, int] | None) -> None:
+        self._identity = identity
+        self._offset = 0
+        self._tail = b""
+        self._lines = _Lines()
+
+    def summarize(self) -> dict[str, Any]:
+        try:
+            source = self.path.open("rb")
+        except OSError as error:
+            raise LedgerError(f"cannot open {self.path}: {error}") from error
+        with source:
+            stat = os.fstat(source.fileno())
+            identity = (stat.st_dev, stat.st_ino)
+            if identity != self._identity or stat.st_size < self._offset:
+                self._reset(identity)
+            elif self._tail:
+                source.seek(self._offset - len(self._tail))
+                if source.read(len(self._tail)) != self._tail:
+                    self._reset(identity)
+            source.seek(self._offset)
+            lines = self._lines.copy()
+            offset = self._offset
+            writing = b""
+            # One line at a time: a cold read of a whole batch must not hold
+            # the file, only what each line leaves in `lines`.
+            for raw in source:
+                if not raw.endswith(b"\n"):
+                    writing = raw
+                    break
+                _take_bytes(lines, raw)
+                offset += len(raw)
+            # Every whole line read without objection: keep them.
+            start = max(0, offset - self.TAIL_CHECK_BYTES)
+            source.seek(start)
+            self._tail = source.read(offset - start)
+        self._lines = lines
+        self._offset = offset
+        if writing:
+            # A line still being written is read for this answer only.
+            lines = lines.copy()
+            _take_bytes(lines, writing)
+        return _summarize(lines.ordered(), lines.rows, lines.records)
+
+
+def _take_bytes(lines: _Lines, raw: bytes) -> None:
+    """Take a ``\\n``-ended byte line as a text-mode file would read it."""
+    text = raw.decode("utf-8")
+    if "\r" in text:
+        # Text mode also ends a line at a lone carriage return.
+        for piece in io.StringIO(text, newline=None):
+            lines.take(piece)
+    else:
+        lines.take(text)
+
+
+def _summarize(segments: list[Segment], rows: list[tuple[int, dict[str, Any]]],
+               records: int) -> dict[str, Any]:
     games: dict[tuple[int, int], list[tuple[int, dict[str, Any]]]] = defaultdict(list)
     for line, row in rows:
         seed = _integer(row.get("seed"), name="game seed", line=line)
