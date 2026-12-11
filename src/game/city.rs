@@ -2166,6 +2166,14 @@ impl Game {
         // taken once per city rather than once per lookup, and nests harmlessly
         // inside a caller that already holds one.
         let _amenity_memo = self.query_memo();
+        let base = self.city_yields_before_palace(cid, weights);
+        self.city_yields_from_palace(cid, base, apply_observation)
+    }
+
+    /// The running total through worked tiles, specialists, districts,
+    /// buildings, works and population. This can itself depend on policies.
+    /// A policy review records those reads before continuing the sum.
+    pub(crate) fn city_yields_before_palace(&self, cid: u32, weights: Option<Yields>) -> Yields {
         let city = &self.cities[&cid];
         let mut ys = Yields::default();
         let mut center = self.workable_tile_yields(city.pos);
@@ -2294,6 +2302,17 @@ impl Game {
         }
         ys.science += 0.5 * city.pop as f64;
         ys.culture += 0.3 * city.pop as f64;
+        ys
+    }
+
+    /// Continue the same non-arena city calculation in its original order.
+    pub(crate) fn city_yields_from_palace(
+        &self,
+        cid: u32,
+        mut ys: Yields,
+        apply_observation: bool,
+    ) -> Yields {
+        let city = &self.cities[&cid];
         if self.city_has_palace(city) {
             ys.add(self.rules.buildings["palace"].yields);
             ys.gold += self.policy_effect(city.owner, crate::name!("capital_gold"));

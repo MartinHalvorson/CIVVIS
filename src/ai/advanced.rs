@@ -11377,6 +11377,10 @@ pub struct AdvancedAi {
     /// without founding closes the pipeline. See
     /// `advanced/settler_brake_counts_the_wanderer.rs`. Off by default.
     settler_brake_counts_the_wanderer: bool,
+    /// `settler-brake-counts-the-wanderer-2`: version one, and a Settler just
+    /// found stranded closes the pipeline at once. See
+    /// `advanced/settler_brake_counts_the_wanderer_2.rs`. Off by default.
+    settler_brake_counts_the_wanderer_2: bool,
     /// The empire clock of `settler-brake-counts-the-wanderer`: the turn since
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
@@ -13519,6 +13523,9 @@ mod settler_admission_journal;
 /// `settler-brake-counts-the-wanderer`: see
 /// `advanced/settler_brake_counts_the_wanderer.rs`.
 mod settler_brake_counts_the_wanderer;
+/// `settler-brake-counts-the-wanderer-2`: see
+/// `advanced/settler_brake_counts_the_wanderer_2.rs`.
+mod settler_brake_counts_the_wanderer_2;
 mod settler_departure;
 mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see

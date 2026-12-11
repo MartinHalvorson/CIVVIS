@@ -34,6 +34,60 @@ fn empire() -> Game {
     game
 }
 
+#[test]
+fn a_garrison_a_flat_yield_and_a_queue_bonus_reach_different_stages() {
+    let mut game = empire();
+    let cid = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|id| {
+            game.unit_ids_at(game.cities[id].pos).iter().any(|u| {
+                game.units[u].owner == 0 && game.rules.units[game.units[u].kind].class == "military"
+            })
+        })
+        .unwrap();
+    game.cities.get_mut(&cid).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("settler"),
+    }];
+    let weights = Weights {
+        pol_growth: 1.0,
+        ..Weights::default()
+    };
+    let cards = ["retainers", "urban_planning", "colonization"].map(Name::new);
+    for incumbent in [false, true] {
+        game.players[0].policies.clear();
+        if incumbent {
+            game.players[0].policies.extend(cards);
+        }
+        game.board_written();
+        let city = CityReading::new(&game, 0, &weights, cid);
+        let (_, early) = city.base.as_ref().unwrap();
+        assert!(!early.card_is_inert(&game.rules, cards[0]));
+        assert!(early.card_is_inert(&game.rules, cards[1]));
+        assert!(!city.yield_reads.card_is_inert(&game.rules, cards[1]));
+        assert!(early.card_is_inert(&game.rules, cards[2]));
+        assert!(city.yield_reads.card_is_inert(&game.rules, cards[2]));
+        assert!(!city.price_reads.card_is_inert(&game.rules, cards[2]));
+        for card in cards {
+            let mut changed = game.clone();
+            if incumbent {
+                changed.players[0].policies.remove(&card);
+            } else {
+                changed.players[0].policies.insert(card);
+            }
+            let actual = city.with_card(&changed, 0, &weights, card);
+            let expected = city_reading(&changed, 0, &weights, cid);
+            assert_eq!(
+                actual.0.to_bits(),
+                expected.0.to_bits(),
+                "{}",
+                card.as_str()
+            );
+            assert_eq!(actual.1.map(f64::to_bits), expected.1.map(f64::to_bits));
+        }
+    }
+}
+
 /// Every card scored by parts reads exactly as scored by whole sweeps, in
 /// every combination of the two empire-wide terms, and the unchanged
 /// reading is the same number.

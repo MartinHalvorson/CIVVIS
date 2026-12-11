@@ -8938,6 +8938,15 @@
           "settler-backlog-brake-2": null
         }
       },
+      "settler-brake-counts-the-wanderer": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "settler-brake-counts-the-wanderer": null,
+          "settler-brake-counts-the-wanderer-2": null
+        }
+      },
       "settler-guard-holds": {
         "rule_on": [
           "settler-guard-holds"
