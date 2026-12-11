@@ -138,6 +138,16 @@ DEADLINE_REQUESTED_VIA_CUT = "cut_request"
 PUBLISHING_DIRECTORY = "publishing"
 PUBLICATION_POLL_SECONDS = 60.0
 PUBLICATION_RETRY_SECONDS = 1800.0
+# How long a publication's ``civvis_collab.py ship`` waits for its required
+# checks. ship's own default, 20 min, is sized for an ordinary PR's gate; a
+# publication regenerates genes.rs, so its cargo-test is the whole suite.
+# Measured 2026-12-11 over the last twelve publication PRs (#5708..#6924):
+# cargo-test ran 19-28 min of CI time (median 22.5), past 20 min in ten of
+# twelve, before any queueing. ship arms auto-merge only once the checks
+# pass, so a timed-out ship left a green PR unmerged and ended the daemon
+# (exit 2): dead until someone restarted it on a host without launchd, and
+# PUBLICATION_RETRY_SECONDS late under --overlap-publication.
+PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
 # ``--overlap-publication`` also builds the next batch's source before the
 # boundary, since its successor is pinned before the merge anyway: one
 # background ``prebuild`` a batch, started once the live segment's own pace
@@ -2998,7 +3008,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
             atomic_json(state_pathname, state)
             return
         try:
-            run_checked([sys.executable, "tools/civvis_collab.py", "ship"], cwd=worktree,
+            run_checked(publication_ship_command(), cwd=worktree,
                         description="ship publication PR")
         except SchedulerError:
             # The PR may have merged in the narrow interval after the lookup.
@@ -3012,6 +3022,12 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         publication["merged_at"] = utc_now()
         batch["phase"] = "published"
         atomic_json(state_pathname, state)
+
+
+def publication_ship_command() -> list[str]:
+    """ship, waiting as long as a publication's full cargo-test takes."""
+    return [sys.executable, "tools/civvis_collab.py", "ship",
+            "--timeout-seconds", f"{PUBLICATION_SHIP_TIMEOUT_SECONDS:g}"]
 
 
 def rotate(state_pathname: Path, state: dict[str, Any]) -> None:
