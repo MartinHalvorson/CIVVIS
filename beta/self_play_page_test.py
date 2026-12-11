@@ -130,6 +130,37 @@ class Line(unittest.TestCase):
         self.assertLessEqual(self_play_page.SCREEN_AT_LEAST, 64)
 
 
+class Lanes(unittest.TestCase):
+    """Who wins, by the lane a seat was dealt (`endings.by_target`, 2026-12-11)."""
+
+    CENSUS = {"science": {"seats": 200, "wins": 40}, "civvis": {"seats": 100, "wins": 22},
+              "culture": {"seats": 50, "wins": 7}, "nonsense": {"seats": 5, "wins": 5},
+              "score": {"seats": 0, "wins": 0}}
+
+    def test_the_lanes_are_read_in_order_and_an_empty_or_unknown_lane_left_out(self):
+        self.assertEqual(self_play_page.lanes(self.CENSUS),
+                         [["science", 200, 0.2], ["culture", 50, 0.14], ["civvis", 100, 0.22]])
+        self.assertEqual(self_play_page.lanes(None), [])
+
+    def test_a_report_carries_its_lanes_and_each_masks_and_the_record_the_newest(self):
+        tags, prior = pool({"g00"})
+        old = screen(tags, prior, games=10)
+        new = screen(tags, prior, games=20, endings={
+            "by_kind": {"science": {"games": 20}}, "by_target": self.CENSUS,
+            "by_mask_target": {"none": {"science": {"seats": 100, "wins": 30}},
+                               "diplomatic": {"science": {"seats": 100, "wins": 10}}}})
+        row = self_play_page.tournament("2026-12-12-standard-continuous-120-total-seats.json", new)
+        self.assertEqual(row["lanes"][0], ["science", 200, 0.2])
+        self.assertEqual(row["lane_masks"], {"diplomatic": [["science", 100, 0.1]], "none": [["science", 100, 0.3]]})
+        self.assertEqual(self_play_page.tournament("2026-12-10-x.json", old)["lanes"], [])
+        record = self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old),
+                                        ("2026-12-12-standard-continuous-120-total-seats.json", new)], LEDGER)
+        self.assertEqual(record["lanes"]["file"], "2026-12-12-standard-continuous-120-total-seats.json")
+        self.assertEqual(record["lanes"]["games"], 20)
+        self.assertEqual(record["lanes"]["masks"]["none"], [["science", 100, 0.3]])
+        self.assertIsNone(self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old)], LEDGER)["lanes"])
+
+
 class Record(unittest.TestCase):
     def found(self) -> list[tuple[str, dict]]:
         """Three screens, named so their file names sort against the order
