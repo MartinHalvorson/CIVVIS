@@ -264,6 +264,33 @@ class TheWrapperAppliesThePolicyAndNothingElse(unittest.TestCase):
             self.assertNotIn("CIVVIS_STRATEGY", host.launched())
             self.assertIn("ignoring unknown policy key 'CIVVIS_STRATEGY'", host.logged())
 
+    def test_a_key_the_game_tree_reads_itself_is_not_called_unknown(self):
+        """Live 2026-12-11: nine "ignoring unknown policy key" lines a launch,
+        for keys the climb was dealing every game from. The keys are read out of
+        the tree's own modules here, as the launcher reads them out of the tree."""
+        import civ6_civvis_climb as climb
+        import civ6_play
+        keys = sorted({*climb.SEAT_KEYS,
+                       *(value for name, value in vars(civ6_play).items()
+                         if name.endswith("_POLICY_KEY") and isinstance(value, str))})
+        self.assertIn("CIVVIS_SEAT_RIVAL_MODS", keys)
+        self.assertIn("CIVVIS_VICTORIES_OFF", keys)
+        with TemporaryDirectory() as raw:
+            host = _Host(raw)
+            (host.tree / "tools").symlink_to(TOOLS, target_is_directory=True)
+            host.write_policy(*(f"{key}=1" for key in keys), "CIVVIS_STRATEGY=g40-37")
+            done = zsh(WRAPPER, env=host.env())
+            self.assertEqual(done.returncode, 0, done.stderr)
+            said = host.logged()
+            left = [line for line in said.splitlines() if "leaves to the game tree" in line]
+            self.assertEqual(len(left), 1, said)
+            for key in keys:
+                self.assertNotIn(f"unknown policy key '{key}'", said)
+                self.assertIn(key, left[0])
+                self.assertNotIn(key, host.launched(), "left to the tree, not exported")
+            self.assertIn("ignoring unknown policy key 'CIVVIS_STRATEGY'", said)
+            self.assertNotIn("CIVVIS_STRATEGY", left[0])
+
     def test_the_pin_must_name_head_or_a_buildable_tree(self):
         for pin in ("/some/other/tree\n", None):
             with self.subTest(pin=pin), TemporaryDirectory() as raw:
@@ -692,6 +719,45 @@ class TheSwitchIsTheTrackedOne(unittest.TestCase):
             return len(log.read_text().splitlines()) if log.exists() else 0
 
         return home, env, calls
+
+    def test_status_on_a_seat_with_no_game_yet_does_not_read_the_terminal(self):
+        """Live 2026-12-11: no climb log, so a grep with no file sat on stdin."""
+        with TemporaryDirectory() as raw:
+            home, env, calls = self._switch_host(raw)
+            self.assertFalse((home / "civvis-climb-logs").exists())
+            terminal, typist = os.pipe()  # open, and nobody types
+            try:
+                done = subprocess.run(["zsh", str(SWITCH), "status"], env=env,
+                                      stdin=terminal, capture_output=True,
+                                      text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                self.fail("civvis-games status waited on its standard input")
+            finally:
+                os.close(terminal)
+                os.close(typist)
+            self.assertIn("== civvis game lanes ==", done.stdout)
+            self.assertNotIn("live batch", done.stdout)
+
+    def test_status_says_whether_the_mirror_is_shown_in_chrome(self):
+        """Read as `follow.browser_management_enabled` reads it: only `managed`."""
+        with TemporaryDirectory() as raw:
+            home, env, calls = self._switch_host(raw)
+            intent = home / ".civvis-mirror-browser-intent"
+            for written, shown in ((None, "manual"), ("manual\n", "manual"),
+                                   ("true\n", "manual"), ("managed\n", "managed")):
+                with self.subTest(written=written):
+                    if written is not None:
+                        intent.write_text(written)
+                    done = subprocess.run(["zsh", str(SWITCH), "status"], env=env,
+                                          stdin=subprocess.DEVNULL, capture_output=True,
+                                          text=True, timeout=60)
+                    line = [text for text in done.stdout.splitlines()
+                            if text.startswith("mirror:")]
+                    self.assertEqual(len(line), 1, done.stdout + done.stderr)
+                    self.assertIn(f"mirror:    {shown}", line[0])
+                    if shown == "manual":
+                        self.assertIn("printf 'managed\\n' > ~/.civvis-mirror-browser-intent",
+                                      line[0])
 
     def test_terminal_control_opens_one_window_and_nothing_recovers_it(self):
         """The 2026-11-12 fault: the keeper reopened a loop the operator had closed."""
