@@ -6718,6 +6718,11 @@ pub const GENES: &[Gene] = &[
     // still to build does not stop the research. Opt-in; see
     // `advanced/engineering_for_capped_fresh_water.rs`.
     Gene { tag: "one-capped-city-calls-engineering", field: "one_capped_city_calls_engineering", kind: Kind::OptIn, enable: AdvancedAi::enable_one_capped_city_calls_engineering, disable: AdvancedAi::disable_one_capped_city_calls_engineering },
+    // `outgrown-army-holds-the-claims-2` (tourney 2026-12-11, mistake
+    // early-cities-lost-to-rush): version 1's alarm also reaches a neighbour
+    // at 3x our power whose cities we cannot see within ten tiles. Opt-in;
+    // see `advanced/outgrown_army_holds_the_claims_2.rs`.
+    Gene { tag: "outgrown-army-holds-the-claims-2", field: "outgrown_army_holds_the_claims_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims_2, disable: AdvancedAi::disable_outgrown_army_holds_the_claims_2 },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

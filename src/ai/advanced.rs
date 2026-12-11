@@ -3537,6 +3537,10 @@ pub struct AdvancedAi {
     /// `near-rival-deterrence-holds-late-2`: the last turn each rival's army
     /// read as outgrowing ours.
     deterrence_buildup_latch: BTreeMap<usize, u32>,
+    /// `outgrown-army-holds-the-claims-2`: the last turn each met major at
+    /// peace had a land soldier in sight near one of our cities. See
+    /// `outgrown_army_holds_the_claims_2::remember_outgrown_door_sightings`.
+    outgrown_door_sightings: BTreeMap<usize, u32>,
     /// `second-front-keeps-its-war`: the last turn the plan named each rival
     /// its second front. See `one_war::second_front_recently_named`.
     second_front_named: BTreeMap<usize, u32>,
@@ -9542,6 +9546,13 @@ pub struct AdvancedAi {
     /// capped city whose Granary is still to build, on a short path. See
     /// `advanced/engineering_for_capped_fresh_water.rs`. Off by default.
     one_capped_city_calls_engineering: bool,
+    /// `outgrown-army-holds-the-claims-2`: version 2 of
+    /// `outgrown-army-holds-the-claims`; its alarm and the deterrent also
+    /// reach a neighbour at 3x our power or more whose cities we cannot see
+    /// within ten tiles (a known city within 14, or its soldier seen within 6
+    /// of ours). See `advanced/outgrown_army_holds_the_claims_2.rs`. Off by
+    /// default.
+    outgrown_army_holds_the_claims_2: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -12928,6 +12939,10 @@ mod outclassed_siege;
 /// holds the economy's claims for the deterrent. One opt-in gene; see
 /// `advanced/outgrown_army_holds_the_claims.rs`.
 mod outgrown_army_holds_the_claims;
+/// `outgrown-army-holds-the-claims-2`: version 2 of that gene, whose alarm
+/// also reaches a neighbour we cannot see within ten tiles. See
+/// `advanced/outgrown_army_holds_the_claims_2.rs`.
+mod outgrown_army_holds_the_claims_2;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -14619,6 +14634,9 @@ impl AdvancedAi {
         // door, from the same frame. No-op with the gene off.
         self.remember_threatened_capital(g, pid);
         self.remember_frontier_watch_sightings(g, pid);
+        // `outgrown-army-holds-the-claims-2`: a neighbour's soldiers near our
+        // cities, from the same frame. No-op with the gene off.
+        self.remember_outgrown_door_sightings(g, pid);
         // `walls-for-the-war-front`: the enemy's soldiers near our unwalled
         // cities, from the same frame. No-op with the gene off.
         self.remember_war_front_sightings(g, pid);
