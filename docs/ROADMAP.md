@@ -138,6 +138,32 @@ measured ranking in CI; it moved with the rest of that section unchanged.
     for an 8 GB laptop, every cache capped or evicted) before new pages are
     added. Wizard Chess and new chart pages wait.
 
+## Future work
+
+Not ranked against the objectives above. The item below shows on the site as
+a disabled control marked Later, and `beta/llm_players_test.py` fails if the
+control or this entry goes without the other.
+
+- [ ] **TODO: LLMs as human players.** A large language model can take a
+  human seat, not only a CIVVIS AI seat (operator, 2026-12-10). It plays the
+  way a person does. It sees only what a person in that seat would see (the
+  fog-honest view), and it sends only the moves a person in that seat could
+  make. On civvis.ai this is the
+  disabled "LLMs as human players" checkbox (`#llmplayers`) on the New game
+  panel. In the Civilization VI hot seat it is an LLM in a person's seat.
+  Credit: DeepMind's work on LLMs as game players, as the operator recalls
+  it; confirm which work before this is cited anywhere else. Related work on
+  Civilization-style games: Digital Player / CivAgent on Unciv
+  (arXiv 2502.20807), Vox Deorum on Civilization V (arXiv 2512.18564) and
+  CivBench (arXiv 2604.07733). Steps:
+  1. A text view of the seat's own observation, plus a short list of the
+     legal moves. An LLM reads text, not the map's pixels.
+  2. A driver that keeps the model's API key in the visitor's browser and
+     never sends it to CIVVIS. It asks the model for one move at a time and
+     sends back only legal moves.
+  3. Turn the checkbox on and give each LLM seat a name, so its games land in
+     the record under that name.
+
 ## History
 
 The two sections this roadmap opened with from 2026-08-17 to 2026-11-27,
