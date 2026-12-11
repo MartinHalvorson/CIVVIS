@@ -34,6 +34,7 @@
 //! improvement still pillages it), so one screen of both genes says whether
 //! the tiles are worth the wars they open.
 
+use super::army_edge_raids_the_neighbour::RAID_EDGE_MIN_VALUE;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, ActionFamilies, Game};
 use crate::think;
@@ -358,7 +359,10 @@ impl AdvancedAi {
 
     /// The best raid on the table this turn, if any clears the bar.
     pub(crate) fn raid_opportunity(&self, g: &Game, pid: usize) -> Option<RaidOpportunity> {
-        if self.active_victory_target(g) == Some(VictoryTarget::Science)
+        // `army-edge-raids-the-neighbour`: a Science seat raids only a
+        // neighbour it holds the edge over, read per target below.
+        let science_seat = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        if (science_seat && !self.army_edge_raids_the_neighbour)
             || !(self.opportunistic_war || self.opportunistic_war_2)
             || self.raid_war.is_some()
             || g.turn < g.standard_duration(RAID_MIN_TURN)
@@ -390,16 +394,28 @@ impl AdvancedAi {
             if !self.raid_target_admissible(g, pid, target) {
                 continue;
             }
+            // `army-edge-raids-the-neighbour`: with the edge the raid asks a
+            // smaller prize, no capture forecast and no score lead. `false`
+            // with the gene off. See
+            // `advanced/army_edge_raids_the_neighbour.rs`.
+            let edge = self.raid_edge_over(g, pid, target);
+            if science_seat && !edge {
+                continue;
+            }
+            let bar = if edge {
+                RAID_EDGE_MIN_VALUE
+            } else {
+                RAID_WAR_MIN_VALUE
+            };
             let mut prizes = self.raid_prizes_against(g, pid, target, &strikers);
             if self.opportunistic_war_2 {
                 // Distance is only a cheap candidate filter. Check the route on
                 // the board AFTER the declaration, where the target's closed
                 // borders permit entry and its civilians can be captured.
-                if prizes.iter().map(|prize| prize.value()).sum::<f64>() + 1e-9 < RAID_WAR_MIN_VALUE
-                {
+                if prizes.iter().map(|prize| prize.value()).sum::<f64>() + 1e-9 < bar {
                     continue;
                 }
-                let Some(opening) = self.raid_opening(g, pid, target) else {
+                let Some(opening) = self.raid_opening_for(g, pid, target) else {
                     continue;
                 };
                 let mut raid_board = g.speculative_clone();
@@ -416,12 +432,17 @@ impl AdvancedAi {
                     })
                 });
             }
-            if !Self::raid_prizes_can_challenge_score_leader(g.score(pid), g.score(target), &prizes)
+            if !edge
+                && !Self::raid_prizes_can_challenge_score_leader(
+                    g.score(pid),
+                    g.score(target),
+                    &prizes,
+                )
             {
                 continue;
             }
             let value: f64 = prizes.iter().map(|prize| prize.value()).sum();
-            if value + 1e-9 < RAID_WAR_MIN_VALUE {
+            if value + 1e-9 < bar {
                 continue;
             }
             if best.as_ref().is_none_or(|current| value > current.value) {
@@ -455,6 +476,17 @@ impl AdvancedAi {
         legal
             .into_iter()
             .find(|action| matches!(action, Action::DeclareWar { player } if *player == target))
+    }
+
+    /// The opening this turn's raid on `target` uses: the edge raid's
+    /// (`army-edge-raids-the-neighbour`, no capture forecast) while the edge
+    /// holds, else [`Self::raid_opening`].
+    fn raid_opening_for(&self, g: &Game, pid: usize, target: usize) -> Option<Action> {
+        if self.raid_edge_over(g, pid, target) {
+            self.edge_raid_opening(g, pid, target)
+        } else {
+            self.raid_opening(g, pid, target)
+        }
     }
 
     /// Whether the only major war this empire is in is its own raid.
@@ -503,9 +535,10 @@ impl AdvancedAi {
         let Some(opportunity) = self.raid_opportunity(g, pid) else {
             return false;
         };
-        let Some(action) = self.raid_opening(g, pid, opportunity.target) else {
+        let Some(action) = self.raid_opening_for(g, pid, opportunity.target) else {
             return false;
         };
+        let edge = self.raid_edge_over(g, pid, opportunity.target);
         let settlers = opportunity.count(true, false);
         let builders = opportunity.count(false, true);
         let pillage_tiles = opportunity.count(false, false);
@@ -521,11 +554,21 @@ impl AdvancedAi {
                 }
                 _ => " by surprise".to_string(),
             };
+            let edge_note = if edge {
+                format!(
+                    "; army-edge-raids-the-neighbour: {:.1} times their steady {:.0}, so the raid \
+                     asks no capture and a prize of {RAID_EDGE_MIN_VALUE:.0}",
+                    my_power / self.steady_rival_power(g, opportunity.target).max(1.0),
+                    self.steady_rival_power(g, opportunity.target)
+                )
+            } else {
+                String::new()
+            };
             think!(self.journal(), Military, Strategy,
                    "Declaring war on {}{casus}", g.players[opportunity.target].civ;
                    "an opportunity worth {:.0}: {settlers} unescorted Settler{}, {builders} Builder{}, \
                     {pillage_tiles} tile{} to pillage, all within {RAID_STRIKE_TURNS} turns of our soldiers; \
-                    {my_power:.0} power against their {their_power:.0}",
+                    {my_power:.0} power against their {their_power:.0}{edge_note}",
                    opportunity.value,
                    if settlers == 1 { "" } else { "s" },
                    if builders == 1 { "" } else { "s" },
@@ -545,6 +588,12 @@ impl AdvancedAi {
             ("raid_prize:pillage", pillage_tiles),
         ] {
             *g.players[pid].counters.entry(key.to_string()).or_insert(0) += count as i64;
+        }
+        if edge {
+            *g.players[pid]
+                .counters
+                .entry("edge_raid_wars".to_string())
+                .or_insert(0) += 1;
         }
         self.raid_war = Some(RaidWar {
             target: opportunity.target,

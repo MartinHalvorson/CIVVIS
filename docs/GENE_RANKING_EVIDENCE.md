@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `amenity-stages-match-the-shortage` | off (unmeasured) | Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches. | 1 \| 1 |
+| `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
 | `bleeding-city-garrisons-for-limitanei` | off (unmeasured) | Opt-in gene `bleeding-city-garrisons-for-limitanei`; see `AdvancedAi::bleeding_city_garrisons_for_limitanei`. | 1 \| 1 |
 | `bombed-city-raises-its-anti-air` | off (unmeasured) | Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range. | 1 \| 1 |
 | `border-cities-wall-against-the-stronger` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled city within nine tiles of a stronger major's city starts its Walls before the declaration. | 1 \| 1 |

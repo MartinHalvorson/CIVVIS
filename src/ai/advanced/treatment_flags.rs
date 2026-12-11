@@ -80,6 +80,9 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `army-edge-raids-the-neighbour`; see
+        /// `advanced/army_edge_raids_the_neighbour.rs`.
+        army_edge_raids_the_neighbour => enable_army_edge_raids_the_neighbour, disable_army_edge_raids_the_neighbour;
         /// Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled
         /// city within nine tiles of a stronger major's city starts its Walls
         /// before the declaration. See
