@@ -1993,7 +1993,8 @@ class PrebuiltSource(unittest.TestCase):
                     with self.assertRaises(scheduler.SchedulerError):
                         scheduler.tick(root, path, state, repo=root, jobs=3, machine="m",
                                        agent="a", publish=True, overlap=overlap)
-                self.assertEqual(ensure.call_args.kwargs, {"build_jobs": 3, "prebuilt": overlap})
+                self.assertEqual(ensure.call_args.kwargs,
+                                 {"build_jobs": 3, "prebuilt": overlap, "speculative": False})
 
     def test_the_prebuild_starts_once_a_batch_when_its_boundary_is_near(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -3106,9 +3107,11 @@ class AutomationRecovery(unittest.TestCase):
             # source's build and services handed-off publications.
             prebuilder = mock.Mock(spec=scheduler.Prebuilder)
             publications = mock.Mock(spec=scheduler.PublicationQueue)
-            with mock.patch.object(scheduler.subprocess, "Popen", return_value=child):
+            with mock.patch.object(scheduler.subprocess, "Popen", return_value=child) as popen:
                 scheduler.run_segment(root, root / "state.json", state, batch, reservation, jobs=1,
                                       prebuilder=prebuilder, publications=publications)
+            # The launcher's word on the commit, which an adopted build needs.
+            self.assertEqual(popen.call_args.kwargs["env"]["CIVVIS_COMMIT"], "a")
             self.assertEqual(calls, 2)
             prebuilder.poll.assert_called_with(root, state)
             publications.poll.assert_called()
@@ -3295,6 +3298,346 @@ class AutomationRecovery(unittest.TestCase):
             scheduler.checkpoint_progress(root, path, state)
             self.assertEqual(json.loads((root / "status.json").read_text())["complete_games"], 2)
             self.assertIsNone(json.loads((root / "progress-error.json").read_text())["error"])
+
+
+def git(directory: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(directory), *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def commit_files(repo: Path, message: str, files: dict) -> str:
+    for name, text in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+SOURCE = {
+    "Cargo.toml": "[package]\nname = \"x\"\n",
+    ".gitignore": "target/\n",
+    "README.md": "readme\n",
+    "docs/guide.md": "guide\n",
+    "docs/unused.md": "unused\n",
+    "tools/vocab.json": "{}\n",
+    "tools/other.py": "print()\n",
+    "src/main.rs": (
+        'const GUIDE: &str = include_str!("../docs/guide.md");\n'
+        "const VOCAB: &str = include_str!(\n"
+        '    concat!(env!("CARGO_MANIFEST_DIR"), "/tools/vocab.json"));\n'
+    ),
+}
+
+
+class SerialSpeculativeBuild(unittest.TestCase):
+    """A serial boundary builds its publication's head while that waits on CI."""
+
+    def repo(self, root: Path) -> tuple[Path, str]:
+        repo = root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        return repo, commit_files(repo, "base", SOURCE)
+
+    def test_the_build_inputs_are_the_source_and_every_file_it_compiles_in(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo, base = self.repo(Path(temporary))
+            self.assertEqual(scheduler.compiled_in_files(repo, base),
+                             {"docs/guide.md", "tools/vocab.json"})
+            # Documents and tools nothing compiles in leave the build alone.
+            quiet = commit_files(repo, "docs", {"README.md": "x\n", "docs/unused.md": "x\n",
+                                                "tools/other.py": "x\n"})
+            self.assertTrue(scheduler.same_build_inputs(repo, base, quiet))
+            self.assertTrue(scheduler.same_build_inputs(repo, quiet, quiet))
+            for name in ("docs/guide.md", "tools/vocab.json", "src/main.rs", "src/new.rs",
+                         "Cargo.toml", "Cargo.lock", "build.rs", "data/rules.json",
+                         "rust-toolchain.toml", ".cargo/config.toml"):
+                with self.subTest(changed=name):
+                    git(repo, "checkout", "-q", quiet)
+                    changed = commit_files(repo, name, {name: "changed\n"})
+                    self.assertFalse(scheduler.same_build_inputs(repo, quiet, changed))
+            # An include this cannot resolve makes every change a different build.
+            git(repo, "checkout", "-q", quiet)
+            odd = commit_files(repo, "odd", {"src/odd.rs": "const X: &str = include_str!(path!());\n"})
+            self.assertIsNone(scheduler.compiled_in_files(repo, odd))
+            later = commit_files(repo, "readme", {"README.md": "y\n"})
+            self.assertFalse(scheduler.same_build_inputs(repo, odd, later))
+
+    def test_a_prebuild_lock_names_its_pid_and_the_commit_it_builds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / scheduler.PREBUILD_LOCK_NAME
+            lock.write_text("4242\n")
+            self.assertEqual(scheduler.prebuild_lock_holder(lock), (4242, None))
+            lock.write_text("4242\n" + "f" * 40 + "\n")
+            self.assertEqual(scheduler.prebuild_lock_holder(lock), (4242, "f" * 40))
+            for text in ("", "not-a-pid\n"):
+                lock.write_text(text)
+                self.assertIsNone(scheduler.prebuild_lock_holder(lock))
+            self.assertIsNone(scheduler.prebuild_lock_holder(Path(temporary) / "missing"))
+
+    def test_a_serial_prebuild_builds_the_commit_it_is_given_in_the_foreground(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            head = "f" * 40
+            built = {"commit": head, "worktree": "/w", "binary": "/w/b",
+                     "binary_sha256": "e" * 64, "build": "pgo"}
+            with mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare, \
+                    mock.patch.object(scheduler, "enter_background") as background, \
+                    mock.patch.object(scheduler.os, "nice") as nice:
+                self.assertEqual(scheduler.main(["prebuild", "--state-dir", str(root), "--repo",
+                                                 str(root), "--jobs", "5", "--commit", head,
+                                                 "--foreground"]), 0)
+            self.assertEqual(prepare.call_args.kwargs, {"build_jobs": 5, "commit": head})
+            background.assert_not_called()
+            nice.assert_not_called()
+            self.assertEqual((root / scheduler.PREBUILD_LOCK_NAME).read_text().split(),
+                             [str(os.getpid()), head])
+            record = json.loads((root / scheduler.PREBUILT_SOURCE_NAME).read_text())
+            self.assertEqual(record["commit"], head)
+
+    def test_prepare_source_pins_a_given_commit_without_fetching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            repo, base = self.repo(root)
+            with mock.patch.object(scheduler, "build_gene_screen", return_value="plain") as build, \
+                    mock.patch.object(scheduler, "sha256", return_value="e" * 64):
+                worktree = root / "state" / "sources" / base
+                worktree.parent.mkdir(parents=True)
+                git(repo, "worktree", "add", "-q", "--detach", str(worktree), base)
+                (worktree / "target" / "release").mkdir(parents=True)
+                (worktree / "target" / "release" / "gene_screen").write_bytes(b"binary")
+                source = scheduler.prepare_source(root / "state", repo, commit=base[:12])
+            self.assertEqual(source["commit"], base)
+            self.assertEqual(Path(source["worktree"]), worktree)
+            build.assert_called_once()
+
+    def test_starting_the_speculative_build_spawns_the_publication_head(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spawned = []
+            head = "a" * 40
+            with mock.patch.object(scheduler, "git_output", return_value=head):
+                self.assertTrue(scheduler.start_speculative_prebuild(
+                    root, root / "repo", root / "publication", build_jobs=6,
+                    spawn=lambda command, log, cwd: spawned.append((command, log, cwd))))
+            command, log, cwd = spawned[0]
+            self.assertEqual(command[:3], [sys.executable, str(scheduler.CHILD_ENTRYPOINT), "prebuild"])
+            self.assertEqual(command[3:], ["--state-dir", str(root), "--repo", str(root / "repo"),
+                                           "--commit", head, "--foreground", "--jobs", "6"])
+            self.assertEqual((log, cwd), (root / "logs" / "prebuild.log", root / "repo"))
+            with mock.patch.object(scheduler, "lock_is_held", return_value=True):
+                self.assertFalse(scheduler.start_speculative_prebuild(
+                    root, root, root, spawn=lambda *a: self.fail("started a second prebuild")))
+
+    def test_a_publication_starts_its_head_building_before_it_ships(self):
+        for speculate in (False, True):
+            with self.subTest(speculate=speculate), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = scheduler.new_state(2_000, 1)
+                worktree = root / "publication-worktree"
+                worktree.mkdir()
+                state["current"].update({
+                    "phase": "publishing", "complete_games": 1, "complete_seats": 6, "wins": 1,
+                    "publication": {"stage": "pushed", "worktree": str(worktree), "pr_number": 123,
+                                    "report": "docs/gene_screens/example.json"}})
+                order = []
+
+                def run(command, **_kwargs):
+                    if command[:3] == ["gh", "pr", "view"]:
+                        return SimpleNamespace(stdout=json.dumps(
+                            {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                    order.append("ship")
+                    return SimpleNamespace(stdout="")
+
+                with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                        mock.patch.object(scheduler, "validate_analysis"), \
+                        mock.patch.object(scheduler, "run_checked", side_effect=run), \
+                        mock.patch.object(scheduler, "start_speculative_prebuild",
+                                          side_effect=lambda *a, **k: order.append("prebuild")) as start:
+                    kwargs = {"speculate": True, "build_jobs": 4} if speculate else {}
+                    scheduler.publish_batch(root, root / "scheduler-state.json", state, repo=root,
+                                            machine="m", agent="a", **kwargs)
+                self.assertEqual(order, ["prebuild", "ship"] if speculate else ["ship"])
+                if speculate:
+                    self.assertEqual(start.call_args.args, (root, root, worktree))
+                    self.assertEqual(start.call_args.kwargs, {"build_jobs": 4})
+
+    def test_a_serial_tick_builds_speculatively_and_adopts_onto_main(self):
+        for overlap, speculate, expected in ((False, True, True), (True, True, False),
+                                             (False, False, False)):
+            with self.subTest(overlap=overlap, speculate=speculate), \
+                    tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = scheduler.new_state(100, 1)
+                path = root / "scheduler-state.json"
+                scheduler.atomic_json(path, state)
+                with mock.patch.object(scheduler, "ensure_source",
+                                       side_effect=scheduler.SchedulerError("stop here")) as ensure:
+                    with self.assertRaises(scheduler.SchedulerError):
+                        scheduler.tick(root, path, state, repo=root, jobs=3, machine="m",
+                                       agent="a", publish=True, overlap=overlap,
+                                       speculate=speculate)
+                self.assertEqual(ensure.call_args.kwargs["speculative"], expected)
+                state["current"]["phase"] = "frozen"
+                with mock.patch.object(scheduler, "refresh_status",
+                                       return_value=scheduler.empty_status()), \
+                        mock.patch.object(scheduler, "hand_off_publication"), \
+                        mock.patch.object(scheduler, "poll_publications"), \
+                        mock.patch.object(scheduler, "publish_batch") as publish:
+                    scheduler.tick(root, path, state, repo=root, jobs=3, machine="m", agent="a",
+                                   publish=True, overlap=overlap, speculate=speculate)
+                if overlap:
+                    publish.assert_not_called()
+                else:
+                    self.assertEqual(publish.call_args.kwargs.get("speculate", False), expected)
+                    if expected:
+                        self.assertEqual(publish.call_args.kwargs["build_jobs"], 3)
+
+    def test_only_a_plain_serial_run_builds_speculatively(self):
+        import contextlib
+        import io
+        for extra, expected in (([], True), (["--no-speculative-build"], False),
+                                (["--overlap-publication"], False)):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as temporary, \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(scheduler, "tick", return_value="awaiting_publication") as tick, \
+                    mock.patch.object(scheduler, "checkpoint_progress"), \
+                    mock.patch.object(scheduler, "PublicationQueue"), \
+                    mock.patch.object(scheduler, "Prebuilder"):
+                root = Path(temporary)
+                (root / ".git").mkdir()
+                scheduler.main(["run", "--state-dir", str(root), "--repo", str(root),
+                                "--goal-games", "10", "--seed-floor", "1500", "--jobs", "1",
+                                "--machine", "m", *extra])
+                self.assertEqual(tick.call_args.kwargs["speculate"], expected)
+
+    # -- adoption onto main, against a real origin ----------------------------------
+
+    def served(self, root: Path) -> tuple[Path, str]:
+        """A clone of a bare origin, its base commit pushed as main."""
+        origin = root / "origin.git"
+        git(root, "init", "-q", "--bare", "-b", "main", str(origin))
+        repo, base = self.repo(root)
+        git(repo, "remote", "add", "origin", str(origin))
+        git(repo, "push", "-q", "origin", "main")
+        return repo, base
+
+    def advance_main(self, repo: Path, files: dict) -> str:
+        head = commit_files(repo, "main moves", files)
+        git(repo, "push", "-q", "origin", "main")
+        return head
+
+    def speculative(self, root: Path, repo: Path, commit: str) -> tuple[Path, Path]:
+        """What a finished speculative prebuild of ``commit`` leaves behind."""
+        state_root = root / "state"
+        worktree = state_root / "sources" / commit
+        git(repo, "worktree", "add", "-q", "--detach", str(worktree), commit)
+        binary = worktree / "target" / "release" / "gene_screen"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"built from the publication head")
+        scheduler.atomic_json(state_root / scheduler.PREBUILT_SOURCE_NAME, {
+            "schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
+            "commit": commit, "worktree": str(worktree), "binary": str(binary),
+            "binary_sha256": scheduler.sha256(binary), "build": "pgo"})
+        return state_root, worktree
+
+    def test_a_build_of_the_publication_head_is_adopted_for_a_main_that_built_the_same(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            repo, base = self.served(root)
+            head = commit_files(repo, "publication", {"src/genes.rs": "// genome\n"})
+            git(repo, "push", "-q", "origin", "main")
+            state_root, worktree = self.speculative(root, repo, head)
+            # Another PR lands while the publication waits: documents only.
+            main = self.advance_main(repo, {"README.md": "another PR\n"})
+            source = scheduler.adopt_prebuilt_source(state_root, onto_main_of=repo)
+            self.assertEqual(source["commit"], main)
+            self.assertEqual(git(worktree, "rev-parse", "HEAD"), main)
+            self.assertEqual(git(worktree, "status", "--porcelain"), "")
+            self.assertFalse((state_root / scheduler.PREBUILT_SOURCE_NAME).exists())
+
+    def test_a_main_that_changed_a_build_input_builds_its_own(self):
+        import contextlib
+        import io
+        for files in ({"src/other.rs": "// another PR\n"}, {"docs/guide.md": "compiled in\n"}):
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as temporary, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                root = Path(temporary)
+                repo, base = self.served(root)
+                state_root, worktree = self.speculative(root, repo, base)
+                self.advance_main(repo, files)
+                self.assertIsNone(scheduler.adopt_prebuilt_source(state_root, onto_main_of=repo))
+                self.assertEqual(git(worktree, "rev-parse", "HEAD"), base)
+                self.assertFalse((state_root / scheduler.PREBUILT_SOURCE_NAME).exists())
+                built = {"commit": "d" * 40, "worktree": "/w", "binary": "/w/b",
+                         "binary_sha256": "e" * 64, "build": "plain"}
+                with mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare:
+                    scheduler.ensure_source(state_root, scheduler.new_state(1, 1), repo,
+                                            speculative=True)
+                prepare.assert_called_once()
+
+    def test_a_running_build_for_a_changed_main_is_stopped_not_waited_for(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            repo, base = self.served(root)
+            self.advance_main(repo, {"src/other.rs": "// another PR\n"})
+            state_root = root / "state"
+            state_root.mkdir()
+            (state_root / scheduler.PREBUILD_LOCK_NAME).write_text(f"4242\n{base}\n")
+            with mock.patch.object(scheduler, "lock_is_held", return_value=True), \
+                    mock.patch.object(scheduler, "stop_prebuild", return_value=True) as stop, \
+                    mock.patch.object(scheduler.time, "sleep",
+                                      side_effect=AssertionError("waited on a useless build")):
+                self.assertIsNone(scheduler.adopt_prebuilt_source(state_root, onto_main_of=repo))
+            stop.assert_called_once()
+
+    def test_a_running_build_for_an_unchanged_main_is_waited_for_and_adopted(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            repo, base = self.served(root)
+            main = self.advance_main(repo, {"tools/other.py": "# another PR\n"})
+            state_root = root / "state"
+            state_root.mkdir()
+            (state_root / scheduler.PREBUILD_LOCK_NAME).write_text(f"4242\n{base}\n")
+            polls = {"n": 0}
+
+            def held(_path):
+                polls["n"] += 1
+                if polls["n"] == 3:
+                    self.speculative(root, repo, base)
+                return polls["n"] < 3
+
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=held), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background", return_value=0), \
+                    mock.patch.object(scheduler, "stop_prebuild",
+                                      side_effect=AssertionError("stopped a good build")), \
+                    mock.patch.object(scheduler.time, "sleep"):
+                source = scheduler.adopt_prebuilt_source(state_root, onto_main_of=repo)
+            self.assertEqual(source["commit"], main)
+
+    def test_stopping_a_prebuild_ends_only_a_prebuild_group(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / scheduler.PREBUILD_LOCK_NAME
+            lock.write_text("4242\n" + "f" * 40 + "\n")
+            for command_line, expected in (("python3 x.py prebuild --commit f\n", True),
+                                           ("/usr/bin/some-editor\n", False)):
+                with self.subTest(command_line=command_line), \
+                        mock.patch.object(scheduler.subprocess, "run",
+                                          return_value=subprocess.CompletedProcess([], 0,
+                                                                                    command_line, "")), \
+                        mock.patch.object(scheduler.os, "killpg") as killpg:
+                    self.assertEqual(scheduler.stop_prebuild(lock), expected)
+                    if expected:
+                        killpg.assert_called_once_with(4242, scheduler.signal.SIGTERM)
+                    else:
+                        killpg.assert_not_called()
 
 
 if __name__ == "__main__":
