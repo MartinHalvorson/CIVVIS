@@ -2,7 +2,14 @@
 # Portugal t117-163 kept buying Heavy Chariots in a late Deity war. Use the
 # own-technology floor, not the Online world-era clock. Its native wartime
 # bank holds one reachable modern defender instead of a discretionary building.
-parity-upgrades-before-it-buys-3
+# Not armed since 2026-12-11: deploy/live-force-on.txt arms version one of this
+# family for every lane, as every fleet host's own list has, and a launch drops
+# a lane tag whose family the run already plays ("the run already plays ...").
+# No fleet Culture game played version three (129 Lv 8 six-player games since
+# 11-27, all on version one); the 22 that did, on 12-10, came from one host on
+# the repository's then 290-tag list. To arm it beside version one, name the
+# pair in lane_force.ADDITIVE_LANE_PAIRS (version three carries version one).
+# parity-upgrades-before-it-buys-3
 
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn
