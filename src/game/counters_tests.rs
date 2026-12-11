@@ -64,6 +64,24 @@ fn a_fork_shares_the_agents_notes_until_it_writes_one() {
 }
 
 #[test]
+fn a_board_adopts_the_notes_its_view_wrote_and_keeps_its_own_tallies() {
+    let board = mixed();
+    let mut view = board.clone();
+    let mut adopted = board.clone();
+    // A plan that wrote no note leaves nothing to adopt.
+    assert!(!adopted.adopt_notes(&view));
+    *view.entry("raid_wars".into()).or_insert(0) += 1;
+    *view.entry("goody_huts_claimed".into()).or_insert(0) += 5;
+    assert!(adopted.adopt_notes(&view));
+    assert_eq!(adopted["raid_wars"], 2);
+    assert_eq!(adopted["commit:made"], 3);
+    // The world's tallies are the board's: a view's guess at them is not.
+    assert_eq!(adopted["goody_huts_claimed"], 2);
+    assert!(Arc::ptr_eq(&adopted.notes, &view.notes));
+    assert!(!adopted.adopt_notes(&view));
+}
+
+#[test]
 fn rule_tallies_are_not_mistaken_for_notes() {
     for key in [
         "kills",
