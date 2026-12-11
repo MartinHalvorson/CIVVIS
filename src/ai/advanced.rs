@@ -10283,6 +10283,11 @@ pub struct AdvancedAi {
     /// takes the Mahabodhi Temple (two Apostles, two Diplomatic Victory
     /// points). See `advanced/diplo_wonder_claim.rs`. Opt-in.
     religion_seat_claims_the_mahabodhi: bool,
+    /// Opt-in gene `raid-war-keeps-its-siege`: a raid past its course does
+    /// not sue for peace while a siege of ours stands on one of the target's
+    /// cities and our military is still ahead of the target's. See
+    /// `advanced/raid_war_keeps_its_siege.rs`.
+    raid_war_keeps_its_siege: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12323,6 +12328,8 @@ mod free_shot;
 mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
+/// `raid-war-keeps-its-siege`: see `advanced/raid_war_keeps_its_siege.rs`.
+mod raid_war_keeps_its_siege;
 /// A siege staging for ten turns with nothing taken off an outmatching
 /// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
 /// `advanced/futile_siege.rs`.
