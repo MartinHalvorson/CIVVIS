@@ -3,2582 +3,2582 @@
  "not_a_total": "summed_cost_pct adds marginal costs each measured with the rest of the genome enabled. They do not compose \u2014 two genes that walk the same list cost less together than apart \u2014 so this is an indicator that TRACKS the bill, not the bill. Compare it with itself over time; never quote it as what the genome costs.",
  "deployed_genes": 286,
  "priced": 286,
- "resolved_beyond_one_se": 96,
- "summed_cost_pct": 9.651,
- "summed_positive_cost_pct": 41.92,
+ "resolved_beyond_one_se": 70,
+ "summed_cost_pct": 6.498,
+ "summed_positive_cost_pct": 31.056,
  "genes": [
   {
-   "tag": "conquest-opening-stays-near",
-   "compute_cost_pct": 1.429,
-   "compute_cost_se_pct": 0.499,
-   "win_diff_pp": -0.307879,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "early-route-feeds-production",
-   "compute_cost_pct": 1.326,
-   "compute_cost_se_pct": 0.499,
-   "win_diff_pp": 0.374567,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "battle-planner-3",
-   "compute_cost_pct": 1.274,
-   "compute_cost_se_pct": 0.423,
-   "win_diff_pp": 0.234152,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
    "tag": "naval-recon",
-   "compute_cost_pct": 1.193,
-   "compute_cost_se_pct": 0.446,
-   "win_diff_pp": 0.566862,
+   "compute_cost_pct": 1.324,
+   "compute_cost_se_pct": 0.644,
+   "win_diff_pp": 1.14591,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "urban-planning-fills-the-slot",
-   "compute_cost_pct": 1.193,
-   "compute_cost_se_pct": 0.496,
-   "win_diff_pp": 0.21934,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "satellite-holds-the-pad",
-   "compute_cost_pct": 1.149,
-   "compute_cost_se_pct": 0.518,
-   "win_diff_pp": 0.453567,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "skip-the-prophet-race-2",
-   "compute_cost_pct": 1.11,
-   "compute_cost_se_pct": 0.495,
-   "win_diff_pp": -0.399157,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "district-buildings-first-2",
-   "compute_cost_pct": 1.106,
-   "compute_cost_se_pct": 0.475,
-   "win_diff_pp": 0.014881,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "spreader-steps-out-of-the-apostle",
-   "compute_cost_pct": 1.101,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": -0.3726,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "capital-monument-after-the-second-city",
-   "compute_cost_pct": 1.069,
-   "compute_cost_se_pct": 0.465,
-   "win_diff_pp": 0.196033,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-keeps-the-guard",
-   "compute_cost_pct": 1.016,
-   "compute_cost_se_pct": 0.484,
-   "win_diff_pp": 0.747812,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-rally-holds",
-   "compute_cost_pct": 1.012,
-   "compute_cost_se_pct": 0.48,
-   "win_diff_pp": 0.113794,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "match-point-interception-ignores-power",
-   "compute_cost_pct": 1.006,
-   "compute_cost_se_pct": 0.485,
-   "win_diff_pp": -0.086683,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "deck-follows-the-queue",
-   "compute_cost_pct": 1.005,
-   "compute_cost_se_pct": 0.466,
-   "win_diff_pp": 0.563053,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": 1.16
   },
   {
    "tag": "congress-seat-charts-the-rivals",
-   "compute_cost_pct": 0.975,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": 0.11873,
+   "compute_cost_pct": 1.308,
+   "compute_cost_se_pct": 0.516,
+   "win_diff_pp": -0.139762,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "commercial-hub-in-the-strategic-queue",
-   "compute_cost_pct": 0.933,
-   "compute_cost_se_pct": 0.503,
-   "win_diff_pp": -0.067803,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-spends-the-bank",
-   "compute_cost_pct": 0.909,
-   "compute_cost_se_pct": 0.46,
-   "win_diff_pp": 1.065128,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": 0.85
-  },
-  {
-   "tag": "luxury-swap-asks",
-   "compute_cost_pct": 0.907,
-   "compute_cost_se_pct": 0.6,
-   "win_diff_pp": 0.430974,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "research-tier-premium",
-   "compute_cost_pct": 0.841,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": -0.168005,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-chain-alarm",
-   "compute_cost_pct": 0.829,
-   "compute_cost_se_pct": 0.467,
-   "win_diff_pp": -0.588933,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "city-campaign-2",
-   "compute_cost_pct": 0.808,
-   "compute_cost_se_pct": 0.583,
-   "win_diff_pp": -0.267959,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-drive-answers-the-launch",
-   "compute_cost_pct": 0.785,
-   "compute_cost_se_pct": 0.469,
-   "win_diff_pp": 0.241652,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "staging-gun-reads-the-shared-danger",
-   "compute_cost_pct": 0.767,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": 0.068193,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-founds-under-raiders",
-   "compute_cost_pct": 0.765,
-   "compute_cost_se_pct": 0.511,
-   "win_diff_pp": 0.346446,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-tourism-payback",
-   "compute_cost_pct": 0.747,
-   "compute_cost_se_pct": 0.503,
-   "win_diff_pp": 0.222774,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "counterfaith-leaves-two-holdouts",
-   "compute_cost_pct": 0.738,
-   "compute_cost_se_pct": 0.505,
-   "win_diff_pp": 0.169743,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religious-defence-scales",
-   "compute_cost_pct": 0.722,
-   "compute_cost_se_pct": 0.497,
-   "win_diff_pp": -0.178537,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "shared-danger",
-   "compute_cost_pct": 0.692,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": -0.093202,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "faith-strike-fears-the-tech-lead",
-   "compute_cost_pct": 0.689,
-   "compute_cost_se_pct": 0.504,
-   "win_diff_pp": 0.301187,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-denial-spy-reads-the-leader",
-   "compute_cost_pct": 0.678,
-   "compute_cost_se_pct": 0.471,
-   "win_diff_pp": -0.014957,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "capture-holds-the-ring",
-   "compute_cost_pct": 0.667,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": -0.005011,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-holds-a-breach",
-   "compute_cost_pct": 0.653,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": -0.450944,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "chokepoint-claim",
-   "compute_cost_pct": 0.649,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": -0.079831,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-race-is-closed",
-   "compute_cost_pct": 0.633,
-   "compute_cost_se_pct": 0.502,
-   "win_diff_pp": -0.584383,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "strategic-wonders",
-   "compute_cost_pct": 0.625,
-   "compute_cost_se_pct": 0.495,
-   "win_diff_pp": 0.117207,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "trader-fills-the-idle-route",
-   "compute_cost_pct": 0.621,
-   "compute_cost_se_pct": 0.484,
-   "win_diff_pp": 0.498077,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "granary-claims-the-bound-queue",
-   "compute_cost_pct": 0.619,
-   "compute_cost_se_pct": 0.529,
-   "win_diff_pp": 0.549512,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "opportunistic-war",
-   "compute_cost_pct": 0.595,
-   "compute_cost_se_pct": 0.439,
-   "win_diff_pp": 0.167363,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "upkeep-reserve",
-   "compute_cost_pct": 0.595,
-   "compute_cost_se_pct": 0.488,
-   "win_diff_pp": 0.237547,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "peacetime-classical-republic",
-   "compute_cost_pct": 0.59,
-   "compute_cost_se_pct": 0.504,
-   "win_diff_pp": -0.236373,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "faith-counter-waits-for-match-point",
-   "compute_cost_pct": 0.57,
-   "compute_cost_se_pct": 0.505,
-   "win_diff_pp": 0.194938,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "faith-war-before-the-flip-2",
-   "compute_cost_pct": 0.568,
-   "compute_cost_se_pct": 0.424,
-   "win_diff_pp": -0.056809,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "maintenance-aware-deck",
-   "compute_cost_pct": 0.559,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": 0.264869,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-guard-holds",
-   "compute_cost_pct": 0.553,
-   "compute_cost_se_pct": 0.435,
-   "win_diff_pp": 0.423123,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "trade-route-network",
-   "compute_cost_pct": 0.551,
-   "compute_cost_se_pct": 0.472,
-   "win_diff_pp": 0.17207,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-banks-for-the-bands",
-   "compute_cost_pct": 0.544,
-   "compute_cost_se_pct": 0.494,
-   "win_diff_pp": 0.036805,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "threatened-war-holds-the-claims",
-   "compute_cost_pct": 0.541,
-   "compute_cost_se_pct": 0.486,
-   "win_diff_pp": -0.148058,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "the-last-two-capitals-come-first",
-   "compute_cost_pct": 0.531,
-   "compute_cost_se_pct": 0.487,
-   "win_diff_pp": 0.295747,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "march-uses-its-moves",
-   "compute_cost_pct": 0.528,
-   "compute_cost_se_pct": 0.494,
-   "win_diff_pp": 0.236101,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "scout-first-opening",
-   "compute_cost_pct": 0.508,
-   "compute_cost_se_pct": 0.481,
-   "win_diff_pp": 0.573781,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "boost-planner",
-   "compute_cost_pct": 0.499,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": 0.0,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "friendship-ends-at-the-race",
-   "compute_cost_pct": 0.493,
-   "compute_cost_se_pct": 0.501,
-   "win_diff_pp": 0.44484,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "modernize-before-spending",
-   "compute_cost_pct": 0.492,
-   "compute_cost_se_pct": 0.487,
-   "win_diff_pp": 0.018329,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "engine-faith-price",
-   "compute_cost_pct": 0.474,
-   "compute_cost_se_pct": 0.521,
-   "win_diff_pp": 0.757387,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "diplomatic-contender-eliminated",
-   "compute_cost_pct": 0.473,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": 0.558355,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "endgame-army-takes-the-queue",
-   "compute_cost_pct": 0.469,
-   "compute_cost_se_pct": 0.485,
-   "win_diff_pp": -0.069686,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "hostile-memory-3",
-   "compute_cost_pct": 0.455,
-   "compute_cost_se_pct": 0.408,
-   "win_diff_pp": -0.022691,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-charts-the-rivals",
-   "compute_cost_pct": 0.449,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": -0.214195,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "peace-waits-for-unseen-prey",
-   "compute_cost_pct": 0.447,
-   "compute_cost_se_pct": 0.461,
-   "win_diff_pp": -0.102102,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "camp-party",
-   "compute_cost_pct": 0.443,
-   "compute_cost_se_pct": 0.462,
-   "win_diff_pp": 0.373404,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-pass-keeps-half-the-army",
-   "compute_cost_pct": 0.442,
-   "compute_cost_se_pct": 0.47,
-   "win_diff_pp": 0.228833,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "industrial-zone-claims-the-producer-queue",
-   "compute_cost_pct": 0.413,
-   "compute_cost_se_pct": 0.513,
-   "win_diff_pp": 0.024951,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "free-shot-is-taken",
-   "compute_cost_pct": 0.412,
-   "compute_cost_se_pct": 0.487,
-   "win_diff_pp": 0.04792,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "merchant-confederation-earns-its-slot-2",
-   "compute_cost_pct": 0.411,
-   "compute_cost_se_pct": 0.415,
-   "win_diff_pp": 0.427334,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-universities-pass-the-claims",
-   "compute_cost_pct": 0.393,
-   "compute_cost_se_pct": 0.468,
-   "win_diff_pp": -0.252172,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "war-kills-the-bands",
-   "compute_cost_pct": 0.387,
-   "compute_cost_se_pct": 0.426,
-   "win_diff_pp": 0.297945,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "stage-reads-the-muster-breakers",
-   "compute_cost_pct": 0.383,
-   "compute_cost_se_pct": 0.48,
-   "win_diff_pp": -0.297439,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "wide-map-capacity",
-   "compute_cost_pct": 0.383,
-   "compute_cost_se_pct": 0.469,
-   "win_diff_pp": 1.714723,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "tribute-buys-the-friendship-2",
-   "compute_cost_pct": 0.381,
-   "compute_cost_se_pct": 0.434,
-   "win_diff_pp": -0.066195,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "idle-faith-patronage",
-   "compute_cost_pct": 0.379,
-   "compute_cost_se_pct": 0.502,
-   "win_diff_pp": 0.166382,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "guns-post-for-a-near-breach",
-   "compute_cost_pct": 0.378,
-   "compute_cost_se_pct": 0.454,
-   "win_diff_pp": 0.448464,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-faith-reservation",
-   "compute_cost_pct": 0.376,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": -0.37606,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "faith-strike-wipes-the-spreaders",
-   "compute_cost_pct": 0.376,
-   "compute_cost_se_pct": 0.493,
-   "win_diff_pp": -0.059625,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "breaker-supply-scales-2",
-   "compute_cost_pct": 0.374,
-   "compute_cost_se_pct": 0.417,
-   "win_diff_pp": -0.417557,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "gold-buys-the-idle-trader",
-   "compute_cost_pct": 0.367,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": 0.220662,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "theology-fights-count-the-host-edge",
-   "compute_cost_pct": 0.367,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": 0.305048,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-lane-spreads-from-founding",
-   "compute_cost_pct": 0.362,
-   "compute_cost_se_pct": 0.462,
-   "win_diff_pp": -0.089864,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "defensible-sites",
-   "compute_cost_pct": 0.36,
-   "compute_cost_se_pct": 0.475,
-   "win_diff_pp": 0.03319,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "lane-delegates-production-2",
-   "compute_cost_pct": 0.353,
-   "compute_cost_se_pct": 0.445,
-   "win_diff_pp": 5.510862,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "standing-still-is-a-risk",
-   "compute_cost_pct": 0.353,
-   "compute_cost_se_pct": 0.517,
-   "win_diff_pp": 0.061247,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "stall-rebases-on-new-walls",
-   "compute_cost_pct": 0.351,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": 0.219734,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "elimination-yields-to-a-launch-2",
-   "compute_cost_pct": 0.338,
-   "compute_cost_se_pct": 0.433,
-   "win_diff_pp": -0.236996,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "field-reads-the-tile-it-leaves",
-   "compute_cost_pct": 0.338,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": 0.160886,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "front-weighted-floor-2",
-   "compute_cost_pct": 0.335,
-   "compute_cost_se_pct": 0.444,
-   "win_diff_pp": -0.192269,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "eureka-chasing-builder-2",
-   "compute_cost_pct": 0.334,
-   "compute_cost_se_pct": 0.436,
-   "win_diff_pp": -0.297893,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "astrology-before-the-second-city",
-   "compute_cost_pct": 0.33,
-   "compute_cost_se_pct": 0.507,
-   "win_diff_pp": 0.133951,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "barbarian-research-prices-the-field",
-   "compute_cost_pct": 0.312,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": -0.225747,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-members-use-their-moves",
-   "compute_cost_pct": 0.31,
-   "compute_cost_se_pct": 0.461,
-   "win_diff_pp": 0.28717,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-reads-the-engine-clock",
-   "compute_cost_pct": 0.3,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": -0.30797,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "civic-awaits-its-inspiration",
-   "compute_cost_pct": 0.297,
-   "compute_cost_se_pct": 0.508,
-   "win_diff_pp": 0.001663,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-counts-posted-shooters",
-   "compute_cost_pct": 0.296,
-   "compute_cost_se_pct": 0.488,
-   "win_diff_pp": 0.110431,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "city-under-fire-ranks-first",
-   "compute_cost_pct": 0.295,
-   "compute_cost_se_pct": 0.484,
-   "win_diff_pp": -0.329414,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-finish-at-the-observed-bar",
-   "compute_cost_pct": 0.284,
-   "compute_cost_se_pct": 0.509,
-   "win_diff_pp": -0.001649,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "apostle-promotion-by-role",
-   "compute_cost_pct": 0.281,
-   "compute_cost_se_pct": 0.49,
-   "win_diff_pp": 0.400961,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "bounded-recovery",
-   "compute_cost_pct": 0.28,
-   "compute_cost_se_pct": 0.454,
-   "win_diff_pp": 0.122405,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "early-project-restraint-2",
-   "compute_cost_pct": 0.278,
-   "compute_cost_se_pct": 0.424,
-   "win_diff_pp": -0.118493,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "strike-opening",
-   "compute_cost_pct": 0.276,
-   "compute_cost_se_pct": 0.476,
-   "win_diff_pp": -0.156181,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "declaration-needs-a-capture",
-   "compute_cost_pct": 0.274,
-   "compute_cost_se_pct": 0.505,
-   "win_diff_pp": 0.031617,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "wonder-ring-recon-2",
-   "compute_cost_pct": 0.269,
-   "compute_cost_se_pct": 0.428,
-   "win_diff_pp": -0.143683,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "second-front-kept-when-winning",
-   "compute_cost_pct": 0.268,
-   "compute_cost_se_pct": 0.429,
-   "win_diff_pp": 0.129831,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-lane-forecast",
-   "compute_cost_pct": 0.264,
-   "compute_cost_se_pct": 0.443,
-   "win_diff_pp": -0.227297,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "barbarian-scouts-are-scouts",
-   "compute_cost_pct": 0.259,
-   "compute_cost_se_pct": 0.476,
-   "win_diff_pp": 0.03697,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-seat-theater-first-2",
-   "compute_cost_pct": 0.259,
-   "compute_cost_se_pct": 0.463,
-   "win_diff_pp": 0.540171,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-guns-take-a-reachable-post",
-   "compute_cost_pct": 0.258,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": 0.144998,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "campaign-weighs-the-tourism-leader",
-   "compute_cost_pct": 0.257,
-   "compute_cost_se_pct": 0.467,
-   "win_diff_pp": 0.222576,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "exchange-is-the-engines",
-   "compute_cost_pct": 0.249,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": 0.493588,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "capital-campus-before-the-plaza",
-   "compute_cost_pct": 0.239,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": -0.088408,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "bands-wait-at-the-door",
-   "compute_cost_pct": 0.238,
-   "compute_cost_se_pct": 0.495,
-   "win_diff_pp": 0.537661,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "builders-work-through-raiders",
-   "compute_cost_pct": 0.237,
-   "compute_cost_se_pct": 0.48,
-   "win_diff_pp": 2.176287,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "defeated-majors-leave-the-board",
-   "compute_cost_pct": 0.236,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": -0.310716,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "amenity-project-preemption",
-   "compute_cost_pct": 0.229,
-   "compute_cost_se_pct": 0.427,
-   "win_diff_pp": 0.034021,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "first-campus-before-the-settler",
-   "compute_cost_pct": 0.228,
-   "compute_cost_se_pct": 0.47,
-   "win_diff_pp": 0.021639,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "solvent-or-hold",
-   "compute_cost_pct": 0.223,
-   "compute_cost_se_pct": 0.49,
-   "win_diff_pp": 0.164726,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "builder-workforce-recovery",
-   "compute_cost_pct": 0.22,
-   "compute_cost_se_pct": 0.418,
-   "win_diff_pp": -0.487231,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "breach-assault-closes-in",
-   "compute_cost_pct": 0.203,
-   "compute_cost_se_pct": 0.502,
-   "win_diff_pp": -0.121635,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "upkeep-waits-for-the-income",
-   "compute_cost_pct": 0.203,
-   "compute_cost_se_pct": 0.488,
-   "win_diff_pp": 0.486648,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "route-block-is-a-wait",
-   "compute_cost_pct": 0.202,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": -0.081941,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "board-ignores-the-faith-war",
-   "compute_cost_pct": 0.192,
-   "compute_cost_se_pct": 0.488,
-   "win_diff_pp": 0.213889,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "peace-asks-a-city",
-   "compute_cost_pct": 0.177,
-   "compute_cost_se_pct": 0.469,
-   "win_diff_pp": -0.305318,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "deterrence-spares-the-faith-defence",
-   "compute_cost_pct": 0.176,
-   "compute_cost_se_pct": 0.498,
-   "win_diff_pp": 0.212154,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "the-worked-backlog-gets-its-builder-first",
-   "compute_cost_pct": 0.17,
-   "compute_cost_se_pct": 0.502,
-   "win_diff_pp": 0.125605,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "watched-capital-keeps-its-defender-gold",
-   "compute_cost_pct": 0.164,
-   "compute_cost_se_pct": 0.497,
-   "win_diff_pp": -0.271494,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "objective-board",
-   "compute_cost_pct": 0.159,
-   "compute_cost_se_pct": 0.5,
-   "win_diff_pp": -0.256947,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "never-an-empty-queue-3",
-   "compute_cost_pct": 0.156,
-   "compute_cost_se_pct": 0.413,
-   "win_diff_pp": -0.250951,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-chain-crosses-window",
-   "compute_cost_pct": 0.151,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": 0.134938,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "nearly-built-keeps-its-queue",
-   "compute_cost_pct": 0.146,
-   "compute_cost_se_pct": 0.47,
-   "win_diff_pp": -0.081948,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-keeps-every-border-open",
-   "compute_cost_pct": 0.137,
-   "compute_cost_se_pct": 0.421,
-   "win_diff_pp": 0.268721,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "growth-to-settle",
-   "compute_cost_pct": 0.135,
-   "compute_cost_se_pct": 0.496,
-   "win_diff_pp": 0.006663,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "trade-building-before-bankruptcy",
-   "compute_cost_pct": 0.122,
-   "compute_cost_se_pct": 0.401,
-   "win_diff_pp": -0.217521,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-seeks-the-unseen-rival",
-   "compute_cost_pct": 0.121,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": 0.136731,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "denial-target-leads-the-fronts",
-   "compute_cost_pct": 0.109,
-   "compute_cost_se_pct": 0.465,
-   "win_diff_pp": 0.171553,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "connect-the-luxury",
-   "compute_cost_pct": 0.107,
-   "compute_cost_se_pct": 0.417,
-   "win_diff_pp": -0.079996,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "opening-force-keeps-its-members",
-   "compute_cost_pct": 0.107,
-   "compute_cost_se_pct": 0.48,
-   "win_diff_pp": 0.416726,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-cuts-the-upkeep",
-   "compute_cost_pct": 0.105,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": 0.042844,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-budget-counts-the-ram",
-   "compute_cost_pct": 0.101,
-   "compute_cost_se_pct": 0.497,
-   "win_diff_pp": -0.196468,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "elective-war-in-reach",
-   "compute_cost_pct": 0.1,
-   "compute_cost_se_pct": 0.458,
-   "win_diff_pp": 0.256731,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "domination-lane-hands-over",
-   "compute_cost_pct": 0.091,
-   "compute_cost_se_pct": 0.494,
-   "win_diff_pp": -0.86683,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-reveals-the-capitals",
-   "compute_cost_pct": 0.082,
-   "compute_cost_se_pct": 0.484,
-   "win_diff_pp": -0.203448,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "recorded-tactical-step",
-   "compute_cost_pct": 0.076,
-   "compute_cost_se_pct": 0.51,
-   "win_diff_pp": -0.471272,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "builder-prices-travel-in-turns",
-   "compute_cost_pct": 0.069,
-   "compute_cost_se_pct": 0.476,
-   "win_diff_pp": 0.561747,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "compute_cost_pct": 1.246,
+   "compute_cost_se_pct": 0.504,
+   "win_diff_pp": -0.164233,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "great-person-housing",
-   "compute_cost_pct": 0.067,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": 0.893247,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "beeline-orders-by-value",
-   "compute_cost_pct": 0.062,
-   "compute_cost_se_pct": 0.502,
-   "win_diff_pp": 0.562508,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "envoy-building-dividends",
-   "compute_cost_pct": 0.059,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": 0.585384,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "retainers-garrison-the-short-cities",
-   "compute_cost_pct": 0.055,
-   "compute_cost_se_pct": 0.5,
-   "win_diff_pp": 0.050427,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "backlog-builder-takes-the-queue",
-   "compute_cost_pct": 0.033,
-   "compute_cost_se_pct": 0.501,
-   "win_diff_pp": 0.240577,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "order-retry",
-   "compute_cost_pct": 0.032,
-   "compute_cost_se_pct": 0.476,
-   "win_diff_pp": -0.510949,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-is-progress-2",
-   "compute_cost_pct": 0.031,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": -0.359742,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-moves-under-the-wing",
-   "compute_cost_pct": 0.029,
-   "compute_cost_se_pct": 0.482,
-   "win_diff_pp": -0.266276,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-target-hysteresis",
-   "compute_cost_pct": 0.028,
-   "compute_cost_se_pct": 0.421,
-   "win_diff_pp": -0.261055,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "trade-district-before-the-library",
-   "compute_cost_pct": 0.026,
-   "compute_cost_se_pct": 0.5,
-   "win_diff_pp": 0.646843,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "policy-deck-hysteresis",
-   "compute_cost_pct": 0.025,
-   "compute_cost_se_pct": 0.402,
-   "win_diff_pp": -0.19193,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "campus-before-harbor",
-   "compute_cost_pct": 0.017,
-   "compute_cost_se_pct": 0.426,
-   "win_diff_pp": 0.068085,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "industrial-chain-debt",
-   "compute_cost_pct": 0.013,
-   "compute_cost_se_pct": 0.5,
-   "win_diff_pp": -0.143605,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-denial-trains-spies",
-   "compute_cost_pct": 0.01,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": -0.298225,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "war-target-prices-the-walls",
-   "compute_cost_pct": 0.009,
-   "compute_cost_se_pct": 0.496,
-   "win_diff_pp": -0.717075,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "own-flip-faith-war-asks-no-power",
-   "compute_cost_pct": 0.005,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": -0.324375,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-leader-is-the-target",
-   "compute_cost_pct": 0.005,
-   "compute_cost_se_pct": 0.459,
-   "win_diff_pp": -0.704036,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "overdue-settler-founds-what-it-reaches",
-   "compute_cost_pct": 0.004,
-   "compute_cost_se_pct": 0.47,
-   "win_diff_pp": -0.02467,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "missionary-evades-raiders",
-   "compute_cost_pct": 0.003,
-   "compute_cost_se_pct": 0.465,
-   "win_diff_pp": 0.213372,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "air-surge-2",
-   "compute_cost_pct": 0.002,
-   "compute_cost_se_pct": 0.466,
-   "win_diff_pp": 0.105188,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "housing-cap-builds-the-aqueduct",
-   "compute_cost_pct": -0.003,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": -0.24496,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-and-religion-race-the-congress",
-   "compute_cost_pct": -0.004,
-   "compute_cost_se_pct": 0.481,
-   "win_diff_pp": 0.26919,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "housing-research-2",
-   "compute_cost_pct": -0.004,
-   "compute_cost_se_pct": 0.461,
-   "win_diff_pp": -0.604468,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religious-veto-defence",
-   "compute_cost_pct": -0.006,
-   "compute_cost_se_pct": 0.469,
-   "win_diff_pp": 0.495367,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "score-seat-founds-early",
-   "compute_cost_pct": -0.009,
-   "compute_cost_se_pct": 0.493,
-   "win_diff_pp": 1.595675,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-threat-denial",
-   "compute_cost_pct": -0.015,
-   "compute_cost_se_pct": 0.464,
-   "win_diff_pp": -0.452964,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "colonization-earns-its-slot-2",
-   "compute_cost_pct": -0.017,
-   "compute_cost_se_pct": 0.405,
-   "win_diff_pp": -0.51805,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "border-parity",
-   "compute_cost_pct": -0.021,
-   "compute_cost_se_pct": 0.426,
-   "win_diff_pp": -0.406615,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-victory-drive-2",
-   "compute_cost_pct": -0.025,
-   "compute_cost_se_pct": 0.461,
-   "win_diff_pp": 1.129258,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "first-capital-before-the-camp",
-   "compute_cost_pct": -0.035,
-   "compute_cost_se_pct": 0.505,
-   "win_diff_pp": 0.063194,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "builders-cover-the-worked-backlog",
-   "compute_cost_pct": -0.038,
-   "compute_cost_se_pct": 0.466,
-   "win_diff_pp": 0.57846,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religious-threat-spares-the-front",
-   "compute_cost_pct": -0.046,
-   "compute_cost_se_pct": 0.485,
-   "win_diff_pp": 0.183589,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "lane-votes-its-favor",
-   "compute_cost_pct": -0.052,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": 0.391407,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "liang-follows-builders",
-   "compute_cost_pct": -0.057,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": 0.281601,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-denial-every-pad",
-   "compute_cost_pct": -0.058,
-   "compute_cost_se_pct": 0.474,
-   "win_diff_pp": 0.164927,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "improvement-upgrades-count",
-   "compute_cost_pct": -0.063,
+   "compute_cost_pct": 1.202,
    "compute_cost_se_pct": 0.498,
-   "win_diff_pp": 0.229799,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "win_diff_pp": 0.816572,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "buildings-before-projects",
-   "compute_cost_pct": -0.064,
-   "compute_cost_se_pct": 0.481,
-   "win_diff_pp": 0.886918,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-road-builds-its-eurekas",
-   "compute_cost_pct": -0.068,
-   "compute_cost_se_pct": 0.475,
-   "win_diff_pp": -0.043647,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "boost-first-research",
-   "compute_cost_pct": -0.074,
-   "compute_cost_se_pct": 0.423,
-   "win_diff_pp": 0.5083,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "opening-scout-comes-back",
-   "compute_cost_pct": -0.08,
-   "compute_cost_se_pct": 0.493,
-   "win_diff_pp": -0.097016,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-suppression-hits-the-pads",
-   "compute_cost_pct": -0.092,
-   "compute_cost_se_pct": 0.498,
-   "win_diff_pp": -0.2827,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "capital-taken-moves-on",
-   "compute_cost_pct": -0.098,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": -0.219997,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "falling-city-outranks-the-heal",
-   "compute_cost_pct": -0.098,
-   "compute_cost_se_pct": 0.509,
-   "win_diff_pp": 0.207905,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-drive-answers-from-the-pad-2",
-   "compute_cost_pct": -0.101,
-   "compute_cost_se_pct": 0.418,
-   "win_diff_pp": 0.662693,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "staging-gun-trusts-its-escort-2",
-   "compute_cost_pct": -0.129,
-   "compute_cost_se_pct": 0.43,
-   "win_diff_pp": -0.369392,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "deterrence-trusts-a-friend",
-   "compute_cost_pct": -0.137,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": 0.254935,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-keeps-pingala-home",
-   "compute_cost_pct": -0.141,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": 0.157885,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "tier-gap-reads-the-fielded-line",
-   "compute_cost_pct": -0.141,
-   "compute_cost_se_pct": 0.461,
-   "win_diff_pp": 0.552277,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "solvency-first-trade-slot",
-   "compute_cost_pct": -0.143,
-   "compute_cost_se_pct": 0.462,
-   "win_diff_pp": 0.111974,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "chop-spares-the-worked-tile",
-   "compute_cost_pct": -0.146,
-   "compute_cost_se_pct": 0.496,
-   "win_diff_pp": 0.045006,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "stranded-settler-leaves-the-corridor",
-   "compute_cost_pct": -0.149,
-   "compute_cost_se_pct": 0.468,
-   "win_diff_pp": 0.898927,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "builders-before-the-lent-floor",
-   "compute_cost_pct": -0.154,
-   "compute_cost_se_pct": 0.502,
-   "win_diff_pp": 0.167764,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "gold-buys-the-opening-builder",
-   "compute_cost_pct": -0.166,
-   "compute_cost_se_pct": 0.504,
-   "win_diff_pp": -0.437034,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "bankruptcy-exits-the-drain-2",
-   "compute_cost_pct": -0.173,
-   "compute_cost_se_pct": 0.42,
-   "win_diff_pp": 0.398411,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-campus-before-repeat-settler",
-   "compute_cost_pct": -0.179,
-   "compute_cost_se_pct": 0.475,
-   "win_diff_pp": -0.241824,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-never-idles",
-   "compute_cost_pct": -0.18,
-   "compute_cost_se_pct": 0.461,
-   "win_diff_pp": 1.872127,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "opening-escort-stays-with-the-settler",
-   "compute_cost_pct": -0.182,
-   "compute_cost_se_pct": 0.471,
-   "win_diff_pp": -0.283188,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "wall-sortie-skips-the-encampment",
-   "compute_cost_pct": -0.189,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": 0.369346,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "risk-is-priced",
-   "compute_cost_pct": -0.192,
-   "compute_cost_se_pct": 0.486,
-   "win_diff_pp": -0.550623,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "rout-spares-the-counter",
-   "compute_cost_pct": -0.196,
-   "compute_cost_se_pct": 0.491,
-   "win_diff_pp": 0.89349,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "industry-in-the-district-list",
-   "compute_cost_pct": -0.204,
-   "compute_cost_se_pct": 0.491,
-   "win_diff_pp": 0.91241,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "gun-resource-buys-the-tile",
-   "compute_cost_pct": -0.207,
-   "compute_cost_se_pct": 0.49,
-   "win_diff_pp": -0.46041,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "threatened-city-reserve",
-   "compute_cost_pct": -0.23,
-   "compute_cost_se_pct": 0.418,
-   "win_diff_pp": 0.160097,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "threatened-city-buys-its-defender",
-   "compute_cost_pct": -0.235,
-   "compute_cost_se_pct": 0.423,
-   "win_diff_pp": -0.181551,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "launch-pad-keeps-its-rung",
-   "compute_cost_pct": -0.237,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": 0.667194,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "stage-musters-out-of-reach",
-   "compute_cost_pct": -0.237,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": -0.238201,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "breaker-before-the-war",
-   "compute_cost_pct": -0.248,
-   "compute_cost_se_pct": 0.482,
-   "win_diff_pp": -0.716177,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "treasury-at-work-2-2",
-   "compute_cost_pct": -0.259,
-   "compute_cost_se_pct": 0.421,
-   "win_diff_pp": 0.085853,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "diplo-seat-wonder-claim",
-   "compute_cost_pct": -0.265,
-   "compute_cost_se_pct": 0.476,
-   "win_diff_pp": 0.876714,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "first-luxury-first",
-   "compute_cost_pct": -0.274,
-   "compute_cost_se_pct": 0.425,
-   "win_diff_pp": 0.445475,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "eureka-chasing-production",
-   "compute_cost_pct": -0.277,
-   "compute_cost_se_pct": 0.486,
-   "win_diff_pp": 0.095726,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "melee-storms-an-open-city",
-   "compute_cost_pct": -0.281,
-   "compute_cost_se_pct": 0.485,
-   "win_diff_pp": 0.265814,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "magnus-follows-settlers",
-   "compute_cost_pct": -0.282,
-   "compute_cost_se_pct": 0.483,
-   "win_diff_pp": 0.024884,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "early-settler-floor",
-   "compute_cost_pct": -0.29,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": 0.229171,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "nusantara-settles-the-shore",
-   "compute_cost_pct": -0.301,
-   "compute_cost_se_pct": 0.482,
-   "win_diff_pp": 0.235458,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "unit-objective-memory",
-   "compute_cost_pct": -0.314,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": 0.247379,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "every-shooter-at-the-walls",
-   "compute_cost_pct": -0.321,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": -0.189307,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-writing-before-the-luxury",
-   "compute_cost_pct": -0.332,
-   "compute_cost_se_pct": 0.482,
-   "win_diff_pp": 0.09049,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "strike-reach",
-   "compute_cost_pct": -0.34,
-   "compute_cost_se_pct": 0.454,
-   "win_diff_pp": -0.041274,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "housing-bound-city-builds-its-granary",
-   "compute_cost_pct": -0.342,
-   "compute_cost_se_pct": 0.463,
-   "win_diff_pp": -0.00136,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "invest-keeps-its-cavalry",
-   "compute_cost_pct": -0.348,
-   "compute_cost_se_pct": 0.504,
-   "win_diff_pp": -0.621678,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "score-seat-holds-its-faith-strikes",
-   "compute_cost_pct": -0.363,
-   "compute_cost_se_pct": 0.494,
-   "win_diff_pp": -0.211866,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "golden-dedication-serves-the-conquest",
-   "compute_cost_pct": -0.371,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": 0.024973,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-builds-holy-sites",
-   "compute_cost_pct": -0.371,
-   "compute_cost_se_pct": 0.471,
-   "win_diff_pp": 0.64337,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "band-plays-at-level-three",
-   "compute_cost_pct": -0.372,
-   "compute_cost_se_pct": 0.455,
-   "win_diff_pp": -0.457721,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "industrial-zone-in-the-producers",
-   "compute_cost_pct": -0.379,
-   "compute_cost_se_pct": 0.481,
-   "win_diff_pp": 0.472491,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "unwalled-city-spares-the-train",
-   "compute_cost_pct": -0.379,
-   "compute_cost_se_pct": 0.466,
-   "win_diff_pp": -0.298344,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "paused-district-finishes",
-   "compute_cost_pct": -0.381,
-   "compute_cost_se_pct": 0.479,
-   "win_diff_pp": 0.357221,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-seat-writes-first",
-   "compute_cost_pct": -0.382,
-   "compute_cost_se_pct": 0.49,
-   "win_diff_pp": 0.469031,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "reyna-follows-revenue",
-   "compute_cost_pct": -0.39,
-   "compute_cost_se_pct": 0.466,
-   "win_diff_pp": 0.41394,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "tier-gap-priced-once",
-   "compute_cost_pct": -0.402,
-   "compute_cost_se_pct": 0.491,
-   "win_diff_pp": -0.17989,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "lane-release-when-hopeless",
-   "compute_cost_pct": -0.413,
-   "compute_cost_se_pct": 0.471,
-   "win_diff_pp": -0.18581,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "religion-seat-races-the-prophet",
-   "compute_cost_pct": -0.417,
-   "compute_cost_se_pct": 0.499,
-   "win_diff_pp": -0.233981,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "artifact-before-more-museums",
-   "compute_cost_pct": -0.424,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": -0.150543,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-pump-leans-on-production",
-   "compute_cost_pct": -0.425,
-   "compute_cost_se_pct": 0.509,
-   "win_diff_pp": 0.127537,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "threatened-capital-trains-its-shooters",
-   "compute_cost_pct": -0.443,
-   "compute_cost_se_pct": 0.481,
-   "win_diff_pp": 0.173297,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "own-column-is-not-a-refusal",
-   "compute_cost_pct": -0.444,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": 0.164775,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "saved-envoys-work-the-takeover",
-   "compute_cost_pct": -0.45,
-   "compute_cost_se_pct": 0.455,
-   "win_diff_pp": 0.325325,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "campaign-pillage",
-   "compute_cost_pct": -0.457,
-   "compute_cost_se_pct": 0.495,
-   "win_diff_pp": -0.037159,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "tag": "battle-planner-3",
+   "compute_cost_pct": 1.176,
+   "compute_cost_se_pct": 0.451,
+   "win_diff_pp": 0.604275,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "reinforce-before-stall",
-   "compute_cost_pct": -0.463,
+   "compute_cost_pct": 1.043,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": 0.458159,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "civic-awaits-its-inspiration",
+   "compute_cost_pct": 1.012,
+   "compute_cost_se_pct": 0.52,
+   "win_diff_pp": 0.419112,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "research-tier-premium",
+   "compute_cost_pct": 0.996,
+   "compute_cost_se_pct": 0.5,
+   "win_diff_pp": -0.142114,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-charts-the-rivals",
+   "compute_cost_pct": 0.974,
    "compute_cost_se_pct": 0.499,
-   "win_diff_pp": 0.275204,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "stacked-soldiers-step-apart",
-   "compute_cost_pct": -0.463,
-   "compute_cost_se_pct": 0.494,
-   "win_diff_pp": -0.110431,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "lane-culture-spending",
-   "compute_cost_pct": -0.465,
-   "compute_cost_se_pct": 0.492,
-   "win_diff_pp": -0.098366,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "escort-cap-holds",
-   "compute_cost_pct": -0.468,
-   "compute_cost_se_pct": 0.515,
-   "win_diff_pp": 0.287995,
-   "resolved": false,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "government-ladder-2",
-   "compute_cost_pct": -0.469,
-   "compute_cost_se_pct": 0.409,
-   "win_diff_pp": 0.41717,
+   "win_diff_pp": -0.271077,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "liberation-funds-the-congress",
-   "compute_cost_pct": -0.482,
-   "compute_cost_se_pct": 0.48,
-   "win_diff_pp": -0.128248,
+   "tag": "maintenance-aware-deck",
+   "compute_cost_pct": 0.941,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": 0.29008,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "trader-braves-the-far-raid",
-   "compute_cost_pct": -0.483,
-   "compute_cost_se_pct": 0.47,
-   "win_diff_pp": 0.264334,
+   "tag": "own-flip-faith-war-asks-no-power",
+   "compute_cost_pct": 0.935,
+   "compute_cost_se_pct": 0.511,
+   "win_diff_pp": 0.285142,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "gold-buys-the-production-tile",
-   "compute_cost_pct": -0.497,
-   "compute_cost_se_pct": 0.49,
-   "win_diff_pp": 1.745317,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "trade-quotes-pay-the-lump",
-   "compute_cost_pct": -0.498,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": -0.688958,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-marches-alone-when-clear",
-   "compute_cost_pct": -0.502,
-   "compute_cost_se_pct": 0.493,
-   "win_diff_pp": 0.163754,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "settler-target-floor",
-   "compute_cost_pct": -0.514,
-   "compute_cost_se_pct": 0.482,
-   "win_diff_pp": -0.2331,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "nuclear-goal-needs-a-launcher",
-   "compute_cost_pct": -0.533,
-   "compute_cost_se_pct": 0.462,
-   "win_diff_pp": 0.591453,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-trade-district-follows-the-theater",
-   "compute_cost_pct": -0.536,
-   "compute_cost_se_pct": 0.47,
-   "win_diff_pp": -0.120434,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "science-heads-keep-their-queue",
-   "compute_cost_pct": -0.552,
-   "compute_cost_se_pct": 0.485,
-   "win_diff_pp": -0.449491,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "breaker-keeps-its-queue",
-   "compute_cost_pct": -0.562,
-   "compute_cost_se_pct": 0.488,
-   "win_diff_pp": 0.010048,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "industrial-zone-claims-the-factory",
-   "compute_cost_pct": -0.565,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": 0.630447,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "theology-fights-only-to-win",
-   "compute_cost_pct": -0.571,
-   "compute_cost_se_pct": 0.462,
-   "win_diff_pp": 0.413201,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "unseen-capital-is-unseen",
-   "compute_cost_pct": -0.599,
-   "compute_cost_se_pct": 0.465,
-   "win_diff_pp": -0.224492,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "friendship-keeps-the-peace",
-   "compute_cost_pct": -0.6,
-   "compute_cost_se_pct": 0.49,
-   "win_diff_pp": 0.10658,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "boost-planner-builds",
-   "compute_cost_pct": -0.605,
-   "compute_cost_se_pct": 0.473,
-   "win_diff_pp": -0.225275,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "tribute-warms-the-neighbour",
-   "compute_cost_pct": -0.621,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": -0.364507,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "power-the-laboratory-2",
-   "compute_cost_pct": -0.629,
-   "compute_cost_se_pct": 0.453,
-   "win_diff_pp": -0.653929,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "space-denial-spies-from-rocketry",
-   "compute_cost_pct": -0.637,
-   "compute_cost_se_pct": 0.478,
-   "win_diff_pp": 0.351434,
+   "compute_cost_pct": 0.914,
+   "compute_cost_se_pct": 0.504,
+   "win_diff_pp": 0.440947,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "purchases-keep-the-upkeep-reserve",
-   "compute_cost_pct": -0.639,
-   "compute_cost_se_pct": 0.46,
-   "win_diff_pp": 0.46454,
+   "tag": "capture-holds-the-ring",
+   "compute_cost_pct": 0.897,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": -0.052699,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "outclassed-siege-stands-down",
-   "compute_cost_pct": -0.657,
-   "compute_cost_se_pct": 0.464,
-   "win_diff_pp": -0.224091,
+   "tag": "threatened-city-buys-its-defender",
+   "compute_cost_pct": 0.868,
+   "compute_cost_se_pct": 0.438,
+   "win_diff_pp": -0.377038,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "price-the-suzerainty",
-   "compute_cost_pct": -0.696,
-   "compute_cost_se_pct": 0.489,
-   "win_diff_pp": 0.085346,
+   "tag": "trade-route-network",
+   "compute_cost_pct": 0.862,
+   "compute_cost_se_pct": 0.505,
+   "win_diff_pp": 0.634963,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "first-granary-reserve-3",
-   "compute_cost_pct": -0.699,
-   "compute_cost_se_pct": 0.398,
-   "win_diff_pp": -0.03457,
+   "tag": "science-campus-before-repeat-settler",
+   "compute_cost_pct": 0.819,
+   "compute_cost_se_pct": 0.533,
+   "win_diff_pp": -0.108618,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "befriend-the-strongest",
-   "compute_cost_pct": -0.707,
-   "compute_cost_se_pct": 0.466,
-   "win_diff_pp": 0.076905,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "barbarian-settler-capture",
-   "compute_cost_pct": -0.718,
-   "compute_cost_se_pct": 0.491,
-   "win_diff_pp": 0.241245,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "first-builder-reserve",
-   "compute_cost_pct": -0.746,
-   "compute_cost_se_pct": 0.606,
-   "win_diff_pp": 0.353622,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "buy-what-cards-cannot-boost",
-   "compute_cost_pct": -0.767,
-   "compute_cost_se_pct": 0.475,
-   "win_diff_pp": 0.414716,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "culture-gold-buys-the-shrines",
-   "compute_cost_pct": -0.789,
-   "compute_cost_se_pct": 0.482,
-   "win_diff_pp": -0.136926,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "capture-go-or-stand-down-2",
-   "compute_cost_pct": -0.799,
-   "compute_cost_se_pct": 0.42,
-   "win_diff_pp": -0.210607,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "stranded-settler-discount",
-   "compute_cost_pct": -0.805,
-   "compute_cost_se_pct": 0.468,
-   "win_diff_pp": 0.250601,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "domination-siege-research-2",
-   "compute_cost_pct": -0.826,
-   "compute_cost_se_pct": 0.426,
-   "win_diff_pp": -0.258501,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "score-seat-keeps-friends",
-   "compute_cost_pct": -0.827,
-   "compute_cost_se_pct": 0.486,
-   "win_diff_pp": 0.500585,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "detour-keeps-the-site-worth",
-   "compute_cost_pct": -0.839,
-   "compute_cost_se_pct": 0.484,
-   "win_diff_pp": -0.046746,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "canal-city",
-   "compute_cost_pct": -0.85,
-   "compute_cost_se_pct": 0.471,
-   "win_diff_pp": 0.488205,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
-   "cost_per_point": null
-  },
-  {
-   "tag": "siege-keeps-a-shooter",
-   "compute_cost_pct": -0.969,
+   "tag": "builders-cover-the-worked-backlog",
+   "compute_cost_pct": 0.818,
    "compute_cost_se_pct": 0.492,
-   "win_diff_pp": -0.018283,
+   "win_diff_pp": 0.643287,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "culture-floor",
-   "compute_cost_pct": -1.004,
-   "compute_cost_se_pct": 0.453,
-   "win_diff_pp": -0.150863,
+   "tag": "score-seat-holds-its-faith-strikes",
+   "compute_cost_pct": 0.812,
+   "compute_cost_se_pct": 0.523,
+   "win_diff_pp": -0.578987,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "campus-building-claims-the-queue",
-   "compute_cost_pct": -1.018,
+   "tag": "watched-capital-keeps-its-defender-gold",
+   "compute_cost_pct": 0.811,
+   "compute_cost_se_pct": 0.508,
+   "win_diff_pp": -0.471825,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "peacetime-classical-republic",
+   "compute_cost_pct": 0.805,
+   "compute_cost_se_pct": 0.496,
+   "win_diff_pp": 0.011104,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "exchange-is-the-engines",
+   "compute_cost_pct": 0.767,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.538066,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "defensible-sites",
+   "compute_cost_pct": 0.743,
+   "compute_cost_se_pct": 0.489,
+   "win_diff_pp": -0.262365,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "reyna-follows-revenue",
+   "compute_cost_pct": 0.736,
+   "compute_cost_se_pct": 0.525,
+   "win_diff_pp": 0.13374,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "bankruptcy-exits-the-drain-2",
+   "compute_cost_pct": 0.726,
+   "compute_cost_se_pct": 0.671,
+   "win_diff_pp": 0.34812,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "liang-follows-builders",
+   "compute_cost_pct": 0.726,
+   "compute_cost_se_pct": 0.489,
+   "win_diff_pp": 0.4031,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "threatened-war-holds-the-claims",
+   "compute_cost_pct": 0.702,
+   "compute_cost_se_pct": 0.545,
+   "win_diff_pp": -0.036829,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "industrial-zone-claims-the-producer-queue",
+   "compute_cost_pct": 0.689,
+   "compute_cost_se_pct": 0.533,
+   "win_diff_pp": 0.157374,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-reveals-the-capitals",
+   "compute_cost_pct": 0.67,
+   "compute_cost_se_pct": 0.541,
+   "win_diff_pp": -0.442629,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "connect-the-luxury",
+   "compute_cost_pct": 0.622,
+   "compute_cost_se_pct": 0.464,
+   "win_diff_pp": -0.07937,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-drive-answers-from-the-pad-2",
+   "compute_cost_pct": 0.616,
+   "compute_cost_se_pct": 0.669,
+   "win_diff_pp": 0.6384,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "first-campus-before-the-settler",
+   "compute_cost_pct": 0.615,
+   "compute_cost_se_pct": 0.509,
+   "win_diff_pp": 0.417043,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "field-reads-the-tile-it-leaves",
+   "compute_cost_pct": 0.608,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.047628,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "risk-is-priced",
+   "compute_cost_pct": 0.598,
+   "compute_cost_se_pct": 0.522,
+   "win_diff_pp": -0.599372,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "faith-strike-fears-the-tech-lead",
+   "compute_cost_pct": 0.591,
    "compute_cost_se_pct": 0.485,
-   "win_diff_pp": 0.627919,
+   "win_diff_pp": 0.637707,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "strike-opening",
+   "compute_cost_pct": 0.562,
+   "compute_cost_se_pct": 0.521,
+   "win_diff_pp": 0.216304,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-target-floor",
+   "compute_cost_pct": 0.534,
+   "compute_cost_se_pct": 0.521,
+   "win_diff_pp": -0.046069,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religious-threat-spares-the-front",
+   "compute_cost_pct": 0.509,
+   "compute_cost_se_pct": 0.526,
+   "win_diff_pp": 0.279734,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "hostile-memory-3",
+   "compute_cost_pct": 0.504,
+   "compute_cost_se_pct": 0.451,
+   "win_diff_pp": -0.179844,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "trade-district-before-the-library",
+   "compute_cost_pct": 0.492,
+   "compute_cost_se_pct": 0.519,
+   "win_diff_pp": 0.920278,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "siege-budget-projects-the-seal",
-   "compute_cost_pct": -1.123,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": -0.768801,
+   "compute_cost_pct": 0.479,
+   "compute_cost_se_pct": 0.511,
+   "win_diff_pp": -0.63893,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "purchases-keep-the-upkeep-reserve",
+   "compute_cost_pct": 0.467,
+   "compute_cost_se_pct": 0.515,
+   "win_diff_pp": 0.478463,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "theology-fights-count-the-host-edge",
+   "compute_cost_pct": 0.464,
+   "compute_cost_se_pct": 0.516,
+   "win_diff_pp": 0.081656,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "amenity-project-preemption",
+   "compute_cost_pct": 0.46,
+   "compute_cost_se_pct": 0.45,
+   "win_diff_pp": 0.124296,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-trade-district-follows-the-theater",
+   "compute_cost_pct": 0.452,
+   "compute_cost_se_pct": 0.524,
+   "win_diff_pp": -0.615034,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-never-idles",
+   "compute_cost_pct": 0.45,
+   "compute_cost_se_pct": 0.488,
+   "win_diff_pp": 1.632953,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "faith-war-before-the-flip-2",
+   "compute_cost_pct": 0.447,
+   "compute_cost_se_pct": 0.453,
+   "win_diff_pp": -0.047187,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "eureka-chasing-builder-2",
+   "compute_cost_pct": 0.44,
+   "compute_cost_se_pct": 0.436,
+   "win_diff_pp": -0.091796,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "escort-cap-holds",
+   "compute_cost_pct": 0.428,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": 0.521079,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "order-retry",
+   "compute_cost_pct": 0.421,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": -0.454463,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "every-shooter-at-the-walls",
+   "compute_cost_pct": 0.417,
+   "compute_cost_se_pct": 0.495,
+   "win_diff_pp": -0.050608,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "breaker-supply-scales-2",
+   "compute_cost_pct": 0.403,
+   "compute_cost_se_pct": 0.451,
+   "win_diff_pp": -0.042281,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "industrial-chain-debt",
+   "compute_cost_pct": 0.396,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": -0.584459,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stranded-settler-discount",
+   "compute_cost_pct": 0.386,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.365841,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "peace-asks-a-city",
+   "compute_cost_pct": 0.385,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": 0.110637,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "capital-prey-opens-a-front",
-   "compute_cost_pct": -1.128,
-   "compute_cost_se_pct": 0.437,
-   "win_diff_pp": -0.126124,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "compute_cost_pct": 0.377,
+   "compute_cost_se_pct": 0.451,
+   "win_diff_pp": 0.286309,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "rapid-city-expansion-2",
-   "compute_cost_pct": -1.167,
-   "compute_cost_se_pct": 0.455,
-   "win_diff_pp": 1.015444,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "tag": "retainers-garrison-the-short-cities",
+   "compute_cost_pct": 0.376,
+   "compute_cost_se_pct": 0.508,
+   "win_diff_pp": 0.015888,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "stalled-conquest-takes-science",
-   "compute_cost_pct": -1.261,
-   "compute_cost_se_pct": 0.48,
-   "win_diff_pp": 1.375859,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "tag": "religion-seat-races-the-prophet",
+   "compute_cost_pct": 0.375,
+   "compute_cost_se_pct": 0.484,
+   "win_diff_pp": -0.40662,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
-   "tag": "settler-detour-stays-near",
-   "compute_cost_pct": -1.267,
-   "compute_cost_se_pct": 0.477,
-   "win_diff_pp": 0.685921,
-   "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "tag": "opening-escort-stays-with-the-settler",
+   "compute_cost_pct": 0.362,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": -0.191385,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "tribute-buys-the-friendship-2",
+   "compute_cost_pct": 0.359,
+   "compute_cost_se_pct": 0.651,
+   "win_diff_pp": 0.074963,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "early-project-restraint-2",
+   "compute_cost_pct": 0.356,
+   "compute_cost_se_pct": 0.435,
+   "win_diff_pp": -0.282642,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-is-progress-2",
+   "compute_cost_pct": 0.338,
+   "compute_cost_se_pct": 0.487,
+   "win_diff_pp": -0.276009,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "deck-follows-the-queue",
+   "compute_cost_pct": 0.337,
+   "compute_cost_se_pct": 0.488,
+   "win_diff_pp": 1.073305,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "commercial-hub-in-the-strategic-queue",
+   "compute_cost_pct": 0.327,
+   "compute_cost_se_pct": 0.497,
+   "win_diff_pp": -0.123658,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "apostle-promotion-by-role",
+   "compute_cost_pct": 0.318,
+   "compute_cost_se_pct": 0.511,
+   "win_diff_pp": 0.207712,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "second-front-kept-when-winning",
+   "compute_cost_pct": 0.312,
+   "compute_cost_se_pct": 0.435,
+   "win_diff_pp": 0.173729,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "first-granary-reserve-3",
+   "compute_cost_pct": 0.311,
+   "compute_cost_se_pct": 0.807,
+   "win_diff_pp": -0.357034,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "melee-storms-an-open-city",
+   "compute_cost_pct": 0.306,
+   "compute_cost_se_pct": 0.509,
+   "win_diff_pp": 0.436163,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-threat-denial",
+   "compute_cost_pct": 0.302,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": -0.289101,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "builder-workforce-recovery",
+   "compute_cost_pct": 0.294,
+   "compute_cost_se_pct": 0.431,
+   "win_diff_pp": -0.29154,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "opening-scout-comes-back",
+   "compute_cost_pct": 0.294,
+   "compute_cost_se_pct": 0.507,
+   "win_diff_pp": -0.041534,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "missionary-evades-raiders",
+   "compute_cost_pct": 0.293,
+   "compute_cost_se_pct": 0.515,
+   "win_diff_pp": 0.164862,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "war-kills-the-bands",
+   "compute_cost_pct": 0.291,
+   "compute_cost_se_pct": 0.453,
+   "win_diff_pp": 0.230885,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   },
   {
    "tag": "culture-theater-buildings-pass-the-claims",
-   "compute_cost_pct": -1.513,
+   "compute_cost_pct": 0.289,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.262416,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "builders-before-the-lent-floor",
+   "compute_cost_pct": 0.288,
+   "compute_cost_se_pct": 0.506,
+   "win_diff_pp": 0.084695,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "trade-building-before-bankruptcy",
+   "compute_cost_pct": 0.278,
+   "compute_cost_se_pct": 0.662,
+   "win_diff_pp": -0.117819,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "early-settler-floor",
+   "compute_cost_pct": 0.271,
+   "compute_cost_se_pct": 0.501,
+   "win_diff_pp": 0.355021,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-road-builds-its-eurekas",
+   "compute_cost_pct": 0.271,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.116232,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "breaker-before-the-war",
+   "compute_cost_pct": 0.268,
+   "compute_cost_se_pct": 0.495,
+   "win_diff_pp": -0.47078,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "launch-pad-keeps-its-rung",
+   "compute_cost_pct": 0.267,
+   "compute_cost_se_pct": 0.551,
+   "win_diff_pp": 0.35559,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "beeline-orders-by-value",
+   "compute_cost_pct": 0.265,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.811676,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "urban-planning-fills-the-slot",
+   "compute_cost_pct": 0.257,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": -0.469569,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "opportunistic-war",
+   "compute_cost_pct": 0.247,
+   "compute_cost_se_pct": 0.625,
+   "win_diff_pp": 0.212485,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-victory-drive-2",
+   "compute_cost_pct": 0.246,
+   "compute_cost_se_pct": 0.494,
+   "win_diff_pp": 0.589044,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "opening-force-keeps-its-members",
+   "compute_cost_pct": 0.24,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": 0.433602,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-universities-pass-the-claims",
+   "compute_cost_pct": 0.24,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": -0.434061,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "wide-map-capacity",
+   "compute_cost_pct": 0.24,
+   "compute_cost_se_pct": 0.517,
+   "win_diff_pp": 1.618481,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "idle-faith-patronage",
+   "compute_cost_pct": 0.233,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.454745,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "saved-envoys-work-the-takeover",
+   "compute_cost_pct": 0.229,
+   "compute_cost_se_pct": 0.533,
+   "win_diff_pp": 0.649891,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-heads-keep-their-queue",
+   "compute_cost_pct": 0.227,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": -0.296197,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "gold-buys-the-production-tile",
+   "compute_cost_pct": 0.226,
+   "compute_cost_se_pct": 0.516,
+   "win_diff_pp": 1.586379,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "housing-bound-city-builds-its-granary",
+   "compute_cost_pct": 0.224,
+   "compute_cost_se_pct": 0.486,
+   "win_diff_pp": -0.080751,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "boost-planner",
+   "compute_cost_pct": 0.218,
+   "compute_cost_se_pct": 0.508,
+   "win_diff_pp": 0.157599,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "trade-quotes-pay-the-lump",
+   "compute_cost_pct": 0.213,
+   "compute_cost_se_pct": 0.496,
+   "win_diff_pp": -0.567505,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "chokepoint-claim",
+   "compute_cost_pct": 0.209,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": -0.129614,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "buildings-before-projects",
+   "compute_cost_pct": 0.208,
+   "compute_cost_se_pct": 0.504,
+   "win_diff_pp": 1.009123,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "the-worked-backlog-gets-its-builder-first",
+   "compute_cost_pct": 0.205,
+   "compute_cost_se_pct": 0.52,
+   "win_diff_pp": 0.144193,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "detour-keeps-the-site-worth",
+   "compute_cost_pct": 0.198,
+   "compute_cost_se_pct": 0.494,
+   "win_diff_pp": -0.187329,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-chain-crosses-window",
+   "compute_cost_pct": 0.198,
+   "compute_cost_se_pct": 0.495,
+   "win_diff_pp": 0.417419,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "merchant-confederation-earns-its-slot-2",
+   "compute_cost_pct": 0.174,
+   "compute_cost_se_pct": 0.459,
+   "win_diff_pp": 0.639989,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "modernize-before-spending",
+   "compute_cost_pct": 0.174,
+   "compute_cost_se_pct": 0.517,
+   "win_diff_pp": -0.319465,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "shared-danger",
+   "compute_cost_pct": 0.174,
+   "compute_cost_se_pct": 0.531,
+   "win_diff_pp": -0.325823,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "threatened-capital-trains-its-shooters",
+   "compute_cost_pct": 0.168,
+   "compute_cost_se_pct": 0.528,
+   "win_diff_pp": 0.044627,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-guns-take-a-reachable-post",
+   "compute_cost_pct": 0.163,
+   "compute_cost_se_pct": 0.5,
+   "win_diff_pp": 0.433724,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "chop-spares-the-worked-tile",
+   "compute_cost_pct": 0.159,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.095501,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "industrial-zone-claims-the-factory",
+   "compute_cost_pct": 0.158,
+   "compute_cost_se_pct": 0.52,
+   "win_diff_pp": 0.131094,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-guard-holds",
+   "compute_cost_pct": 0.157,
+   "compute_cost_se_pct": 0.446,
+   "win_diff_pp": 0.330079,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "barbarian-research-prices-the-field",
+   "compute_cost_pct": 0.156,
+   "compute_cost_se_pct": 0.507,
+   "win_diff_pp": 0.003221,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "domination-siege-research-2",
+   "compute_cost_pct": 0.156,
+   "compute_cost_se_pct": 0.647,
+   "win_diff_pp": 0.052072,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "falling-city-outranks-the-heal",
+   "compute_cost_pct": 0.153,
+   "compute_cost_se_pct": 0.524,
+   "win_diff_pp": 0.363319,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "capital-taken-moves-on",
+   "compute_cost_pct": 0.151,
+   "compute_cost_se_pct": 0.485,
+   "win_diff_pp": -0.38053,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stacked-soldiers-step-apart",
+   "compute_cost_pct": 0.14,
+   "compute_cost_se_pct": 0.487,
+   "win_diff_pp": -0.302258,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-denial-spy-reads-the-leader",
+   "compute_cost_pct": 0.138,
+   "compute_cost_se_pct": 0.511,
+   "win_diff_pp": -0.057665,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-drive-answers-the-launch",
+   "compute_cost_pct": 0.138,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": 0.514252,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "builders-work-through-raiders",
+   "compute_cost_pct": 0.133,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 2.424452,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-cuts-the-upkeep",
+   "compute_cost_pct": 0.13,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": -0.273482,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "counterfaith-leaves-two-holdouts",
+   "compute_cost_pct": 0.129,
+   "compute_cost_se_pct": 0.52,
+   "win_diff_pp": 0.309377,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "route-block-is-a-wait",
+   "compute_cost_pct": 0.129,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": -0.39265,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "magnus-follows-settlers",
+   "compute_cost_pct": 0.127,
+   "compute_cost_se_pct": 0.497,
+   "win_diff_pp": 0.293305,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "trader-fills-the-idle-route",
+   "compute_cost_pct": 0.124,
+   "compute_cost_se_pct": 0.49,
+   "win_diff_pp": 0.927468,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "industry-in-the-district-list",
+   "compute_cost_pct": 0.118,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.72425,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "elimination-yields-to-a-launch-2",
+   "compute_cost_pct": 0.116,
+   "compute_cost_se_pct": 0.676,
+   "win_diff_pp": 0.1145,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-rally-holds",
+   "compute_cost_pct": 0.116,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.285123,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "boost-first-research",
+   "compute_cost_pct": 0.1,
+   "compute_cost_se_pct": 0.429,
+   "win_diff_pp": 0.572433,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "bands-wait-at-the-door",
+   "compute_cost_pct": 0.098,
+   "compute_cost_se_pct": 0.494,
+   "win_diff_pp": -0.078492,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "tier-gap-reads-the-fielded-line",
+   "compute_cost_pct": 0.089,
+   "compute_cost_se_pct": 0.49,
+   "win_diff_pp": 0.580758,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-banks-for-the-bands",
+   "compute_cost_pct": 0.086,
+   "compute_cost_se_pct": 0.519,
+   "win_diff_pp": 0.292072,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "band-plays-at-level-three",
+   "compute_cost_pct": 0.085,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": -0.3001,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "gold-buys-the-idle-trader",
+   "compute_cost_pct": 0.071,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.184252,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-moves-under-the-wing",
+   "compute_cost_pct": 0.064,
+   "compute_cost_se_pct": 0.475,
+   "win_diff_pp": -0.180172,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "solvency-first-trade-slot",
+   "compute_cost_pct": 0.061,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": -0.096812,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "buy-what-cards-cannot-boost",
+   "compute_cost_pct": 0.051,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.171902,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-finish-at-the-observed-bar",
+   "compute_cost_pct": 0.05,
+   "compute_cost_se_pct": 0.512,
+   "win_diff_pp": -0.514093,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "housing-research-2",
+   "compute_cost_pct": 0.048,
+   "compute_cost_se_pct": 0.705,
+   "win_diff_pp": -1.471415,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stage-musters-out-of-reach",
+   "compute_cost_pct": 0.044,
+   "compute_cost_se_pct": 0.488,
+   "win_diff_pp": -0.327688,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-seat-writes-first",
+   "compute_cost_pct": 0.041,
+   "compute_cost_se_pct": 0.485,
+   "win_diff_pp": 0.384273,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-denial-trains-spies",
+   "compute_cost_pct": 0.036,
+   "compute_cost_se_pct": 0.528,
+   "win_diff_pp": -0.094066,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-keeps-the-guard",
+   "compute_cost_pct": 0.035,
+   "compute_cost_se_pct": 0.477,
+   "win_diff_pp": 0.241843,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "theology-fights-only-to-win",
+   "compute_cost_pct": 0.03,
+   "compute_cost_se_pct": 0.485,
+   "win_diff_pp": 0.640869,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "improvement-upgrades-count",
+   "compute_cost_pct": 0.023,
+   "compute_cost_se_pct": 0.509,
+   "win_diff_pp": 0.419347,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-seat-theater-first-2",
+   "compute_cost_pct": 0.02,
+   "compute_cost_se_pct": 0.448,
+   "win_diff_pp": 0.269893,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "the-last-two-capitals-come-first",
+   "compute_cost_pct": 0.019,
+   "compute_cost_se_pct": 0.504,
+   "win_diff_pp": 0.44006,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "nuclear-goal-needs-a-launcher",
+   "compute_cost_pct": 0.012,
+   "compute_cost_se_pct": 0.548,
+   "win_diff_pp": 0.804512,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-members-use-their-moves",
+   "compute_cost_pct": 0.002,
+   "compute_cost_se_pct": 0.541,
+   "win_diff_pp": -0.161342,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "denial-target-leads-the-fronts",
+   "compute_cost_pct": -0.0,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": 0.383653,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "friendship-keeps-the-peace",
+   "compute_cost_pct": 0.0,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.473643,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "upkeep-reserve",
+   "compute_cost_pct": -0.001,
+   "compute_cost_se_pct": 0.501,
+   "win_diff_pp": -0.239853,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "capture-go-or-stand-down-2",
+   "compute_cost_pct": -0.002,
+   "compute_cost_se_pct": 0.443,
+   "win_diff_pp": -0.498412,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "canal-city",
+   "compute_cost_pct": -0.021,
+   "compute_cost_se_pct": 0.519,
+   "win_diff_pp": 0.674521,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-counts-posted-shooters",
+   "compute_cost_pct": -0.027,
+   "compute_cost_se_pct": 0.527,
+   "win_diff_pp": 0.472582,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "recorded-tactical-step",
+   "compute_cost_pct": -0.03,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": -0.289436,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "trader-braves-the-far-raid",
+   "compute_cost_pct": -0.03,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.447166,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "faith-strike-wipes-the-spreaders",
+   "compute_cost_pct": -0.031,
+   "compute_cost_se_pct": 0.533,
+   "win_diff_pp": -0.066908,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-gold-buys-the-shrines",
+   "compute_cost_pct": -0.032,
+   "compute_cost_se_pct": 0.512,
+   "win_diff_pp": 0.017645,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "barbarian-scouts-are-scouts",
+   "compute_cost_pct": -0.035,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": 0.125013,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-seeks-the-unseen-rival",
+   "compute_cost_pct": -0.04,
+   "compute_cost_se_pct": 0.512,
+   "win_diff_pp": 0.294361,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "treasury-at-work-2-2",
+   "compute_cost_pct": -0.042,
+   "compute_cost_se_pct": 0.45,
+   "win_diff_pp": -0.163248,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "upkeep-waits-for-the-income",
+   "compute_cost_pct": -0.045,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.287999,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-faith-reservation",
+   "compute_cost_pct": -0.05,
+   "compute_cost_se_pct": 0.504,
+   "win_diff_pp": -0.160204,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "tribute-warms-the-neighbour",
+   "compute_cost_pct": -0.05,
+   "compute_cost_se_pct": 0.486,
+   "win_diff_pp": -0.137135,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "faith-counter-waits-for-match-point",
+   "compute_cost_pct": -0.053,
+   "compute_cost_se_pct": 0.496,
+   "win_diff_pp": 0.424078,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-chain-alarm",
+   "compute_cost_pct": -0.069,
+   "compute_cost_se_pct": 0.53,
+   "win_diff_pp": -0.242938,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "air-surge-2",
+   "compute_cost_pct": -0.071,
+   "compute_cost_se_pct": 0.489,
+   "win_diff_pp": 0.340856,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "board-ignores-the-faith-war",
+   "compute_cost_pct": -0.081,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": 0.6806,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "campus-before-harbor",
+   "compute_cost_pct": -0.082,
+   "compute_cost_se_pct": 0.441,
+   "win_diff_pp": 0.270532,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "first-luxury-first",
+   "compute_cost_pct": -0.09,
+   "compute_cost_se_pct": 0.448,
+   "win_diff_pp": 0.275528,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-marches-alone-when-clear",
+   "compute_cost_pct": -0.092,
+   "compute_cost_se_pct": 0.497,
+   "win_diff_pp": 0.20454,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "deterrence-trusts-a-friend",
+   "compute_cost_pct": -0.093,
+   "compute_cost_se_pct": 0.525,
+   "win_diff_pp": 0.900046,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-keeps-pingala-home",
+   "compute_cost_pct": -0.097,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": 0.112375,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-lane-forecast",
+   "compute_cost_pct": -0.105,
+   "compute_cost_se_pct": 0.442,
+   "win_diff_pp": -0.389128,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "threatened-city-reserve",
+   "compute_cost_pct": -0.106,
+   "compute_cost_se_pct": 0.466,
+   "win_diff_pp": -0.066396,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-lane-spreads-from-founding",
+   "compute_cost_pct": -0.108,
+   "compute_cost_se_pct": 0.509,
+   "win_diff_pp": -0.188916,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stage-reads-the-muster-breakers",
+   "compute_cost_pct": -0.112,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": -0.329998,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "wonder-ring-recon-2",
+   "compute_cost_pct": -0.112,
+   "compute_cost_se_pct": 0.457,
+   "win_diff_pp": -0.080937,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "nearly-built-keeps-its-queue",
+   "compute_cost_pct": -0.113,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": 0.264259,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-holds-a-breach",
+   "compute_cost_pct": -0.115,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": -0.112875,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "early-route-feeds-production",
+   "compute_cost_pct": -0.117,
+   "compute_cost_se_pct": 0.501,
+   "win_diff_pp": 0.151766,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-tourism-payback",
+   "compute_cost_pct": -0.123,
+   "compute_cost_se_pct": 0.511,
+   "win_diff_pp": 0.733714,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-budget-counts-the-ram",
+   "compute_cost_pct": -0.127,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.36427,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "domination-lane-hands-over",
+   "compute_cost_pct": -0.13,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": -0.451631,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "lane-release-when-hopeless",
+   "compute_cost_pct": -0.135,
+   "compute_cost_se_pct": 0.496,
+   "win_diff_pp": -0.439934,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "unit-objective-memory",
+   "compute_cost_pct": -0.14,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": 0.475319,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "free-shot-is-taken",
+   "compute_cost_pct": -0.141,
+   "compute_cost_se_pct": 0.51,
+   "win_diff_pp": 0.041262,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-spends-the-bank",
+   "compute_cost_pct": -0.141,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 1.330956,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "growth-to-settle",
+   "compute_cost_pct": -0.142,
+   "compute_cost_se_pct": 0.501,
+   "win_diff_pp": -0.060874,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "lane-delegates-production-2",
+   "compute_cost_pct": -0.144,
+   "compute_cost_se_pct": 0.441,
+   "win_diff_pp": 5.509597,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "diplo-seat-wonder-claim",
+   "compute_cost_pct": -0.153,
+   "compute_cost_se_pct": 0.538,
+   "win_diff_pp": 0.913734,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "lane-votes-its-favor",
+   "compute_cost_pct": -0.157,
+   "compute_cost_se_pct": 0.505,
+   "win_diff_pp": 0.719143,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "bounded-recovery",
+   "compute_cost_pct": -0.163,
    "compute_cost_se_pct": 0.481,
-   "win_diff_pp": 0.191637,
+   "win_diff_pp": 0.291982,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "liberation-funds-the-congress",
+   "compute_cost_pct": -0.167,
+   "compute_cost_se_pct": 0.497,
+   "win_diff_pp": -0.46984,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "march-uses-its-moves",
+   "compute_cost_pct": -0.172,
+   "compute_cost_se_pct": 0.545,
+   "win_diff_pp": -0.043105,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-founds-under-raiders",
+   "compute_cost_pct": -0.179,
+   "compute_cost_se_pct": 0.521,
+   "win_diff_pp": 0.373424,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "scout-first-opening",
+   "compute_cost_pct": -0.186,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.637688,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "never-an-empty-queue-3",
+   "compute_cost_pct": -0.187,
+   "compute_cost_se_pct": 0.831,
+   "win_diff_pp": 0.651604,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-pass-keeps-half-the-army",
+   "compute_cost_pct": -0.197,
+   "compute_cost_se_pct": 0.519,
+   "win_diff_pp": 0.064984,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "siege-keeps-a-shooter",
+   "compute_cost_pct": -0.199,
+   "compute_cost_se_pct": 0.528,
+   "win_diff_pp": 0.027021,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "peace-waits-for-unseen-prey",
+   "compute_cost_pct": -0.201,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": -0.084549,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "score-seat-founds-early",
+   "compute_cost_pct": -0.201,
+   "compute_cost_se_pct": 0.512,
+   "win_diff_pp": 1.417489,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-and-religion-race-the-congress",
+   "compute_cost_pct": -0.203,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.218237,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "deterrence-spares-the-faith-defence",
+   "compute_cost_pct": -0.208,
+   "compute_cost_se_pct": 0.516,
+   "win_diff_pp": -0.089927,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "granary-claims-the-bound-queue",
+   "compute_cost_pct": -0.208,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.46471,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "war-target-prices-the-walls",
+   "compute_cost_pct": -0.225,
+   "compute_cost_se_pct": 0.523,
+   "win_diff_pp": -0.531386,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "price-the-suzerainty",
+   "compute_cost_pct": -0.23,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.044712,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "housing-cap-builds-the-aqueduct",
+   "compute_cost_pct": -0.233,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": -0.226516,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "luxury-swap-asks",
+   "compute_cost_pct": -0.24,
+   "compute_cost_se_pct": 0.708,
+   "win_diff_pp": 0.388454,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "own-column-is-not-a-refusal",
+   "compute_cost_pct": -0.249,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.355437,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stall-rebases-on-new-walls",
+   "compute_cost_pct": -0.25,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.345873,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "strike-reach",
+   "compute_cost_pct": -0.251,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": -0.385515,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "breaker-keeps-its-queue",
+   "compute_cost_pct": -0.253,
+   "compute_cost_se_pct": 0.516,
+   "win_diff_pp": -0.145476,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "front-weighted-floor-2",
+   "compute_cost_pct": -0.257,
+   "compute_cost_se_pct": 0.662,
+   "win_diff_pp": -0.121299,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-seat-builds-holy-sites",
+   "compute_cost_pct": -0.257,
+   "compute_cost_se_pct": 0.494,
+   "win_diff_pp": 0.364051,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-denial-every-pad",
+   "compute_cost_pct": -0.261,
+   "compute_cost_se_pct": 0.524,
+   "win_diff_pp": 0.102121,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "unseen-capital-is-unseen",
+   "compute_cost_pct": -0.261,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": -0.18217,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "defeated-majors-leave-the-board",
+   "compute_cost_pct": -0.265,
+   "compute_cost_se_pct": 0.518,
+   "win_diff_pp": -0.747233,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "district-buildings-first-2",
+   "compute_cost_pct": -0.274,
+   "compute_cost_se_pct": 0.45,
+   "win_diff_pp": 0.306416,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "campus-building-claims-the-queue",
+   "compute_cost_pct": -0.302,
+   "compute_cost_se_pct": 0.527,
+   "win_diff_pp": 0.427141,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-leader-is-the-target",
+   "compute_cost_pct": -0.308,
+   "compute_cost_se_pct": 0.526,
+   "win_diff_pp": -0.382479,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "campaign-pillage",
+   "compute_cost_pct": -0.312,
+   "compute_cost_se_pct": 0.515,
+   "win_diff_pp": -0.041797,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "capital-campus-before-the-plaza",
+   "compute_cost_pct": -0.315,
+   "compute_cost_se_pct": 0.517,
+   "win_diff_pp": -0.251934,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "objective-board",
+   "compute_cost_pct": -0.315,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.007998,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "campaign-weighs-the-tourism-leader",
+   "compute_cost_pct": -0.322,
+   "compute_cost_se_pct": 0.495,
+   "win_diff_pp": 0.069527,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "astrology-before-the-second-city",
+   "compute_cost_pct": -0.328,
+   "compute_cost_se_pct": 0.521,
+   "win_diff_pp": 0.092976,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "satellite-holds-the-pad",
+   "compute_cost_pct": -0.329,
+   "compute_cost_se_pct": 0.506,
+   "win_diff_pp": 0.724664,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "camp-party",
+   "compute_cost_pct": -0.333,
+   "compute_cost_se_pct": 0.523,
+   "win_diff_pp": 0.174537,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-keeps-every-border-open",
+   "compute_cost_pct": -0.333,
+   "compute_cost_se_pct": 0.429,
+   "win_diff_pp": 0.531541,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "artifact-before-more-museums",
+   "compute_cost_pct": -0.334,
+   "compute_cost_se_pct": 0.501,
+   "win_diff_pp": -0.072196,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "declaration-needs-a-capture",
+   "compute_cost_pct": -0.336,
+   "compute_cost_se_pct": 0.532,
+   "win_diff_pp": -0.382661,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "spreader-steps-out-of-the-apostle",
+   "compute_cost_pct": -0.346,
+   "compute_cost_se_pct": 0.529,
+   "win_diff_pp": -0.001586,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "invest-keeps-its-cavalry",
+   "compute_cost_pct": -0.353,
+   "compute_cost_se_pct": 0.515,
+   "win_diff_pp": -0.229993,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "wall-sortie-skips-the-encampment",
+   "compute_cost_pct": -0.375,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.421937,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "endgame-army-takes-the-queue",
+   "compute_cost_pct": -0.381,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": -0.129464,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "golden-dedication-serves-the-conquest",
+   "compute_cost_pct": -0.381,
+   "compute_cost_se_pct": 0.513,
+   "win_diff_pp": 0.150616,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "first-capital-before-the-camp",
+   "compute_cost_pct": -0.387,
+   "compute_cost_se_pct": 0.499,
+   "win_diff_pp": 0.111588,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "match-point-interception-ignores-power",
+   "compute_cost_pct": -0.39,
+   "compute_cost_se_pct": 0.485,
+   "win_diff_pp": -0.261135,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "colonization-earns-its-slot-2",
+   "compute_cost_pct": -0.402,
+   "compute_cost_se_pct": 0.47,
+   "win_diff_pp": -0.391003,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "outclassed-siege-stands-down",
+   "compute_cost_pct": -0.413,
+   "compute_cost_se_pct": 0.506,
+   "win_diff_pp": -0.227082,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-target-hysteresis",
+   "compute_cost_pct": -0.413,
+   "compute_cost_se_pct": 0.444,
+   "win_diff_pp": -0.368549,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-reads-the-engine-clock",
+   "compute_cost_pct": -0.415,
+   "compute_cost_se_pct": 0.53,
+   "win_diff_pp": -0.204309,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "nusantara-settles-the-shore",
+   "compute_cost_pct": -0.419,
+   "compute_cost_se_pct": 0.512,
+   "win_diff_pp": -0.151203,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "guns-post-for-a-near-breach",
+   "compute_cost_pct": -0.421,
+   "compute_cost_se_pct": 0.535,
+   "win_diff_pp": 0.416911,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "city-campaign-2",
+   "compute_cost_pct": -0.43,
+   "compute_cost_se_pct": 0.624,
+   "win_diff_pp": -0.588625,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "conquest-opening-stays-near",
+   "compute_cost_pct": -0.436,
+   "compute_cost_se_pct": 0.474,
+   "win_diff_pp": -0.411913,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "rapid-city-expansion-2",
+   "compute_cost_pct": -0.437,
+   "compute_cost_se_pct": 0.507,
+   "win_diff_pp": 1.177061,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "skip-the-prophet-race-2",
+   "compute_cost_pct": -0.446,
+   "compute_cost_se_pct": 0.5,
+   "win_diff_pp": -0.204656,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "lane-culture-spending",
+   "compute_cost_pct": -0.447,
+   "compute_cost_se_pct": 0.525,
+   "win_diff_pp": -0.242329,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "score-seat-keeps-friends",
+   "compute_cost_pct": -0.459,
+   "compute_cost_se_pct": 0.494,
+   "win_diff_pp": 0.278997,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "staging-gun-reads-the-shared-danger",
+   "compute_cost_pct": -0.462,
+   "compute_cost_se_pct": 0.511,
+   "win_diff_pp": 0.122565,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "barbarian-settler-capture",
+   "compute_cost_pct": -0.477,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.314537,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "tier-gap-priced-once",
+   "compute_cost_pct": -0.479,
+   "compute_cost_se_pct": 0.537,
+   "win_diff_pp": -0.138814,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religion-race-is-closed",
+   "compute_cost_pct": -0.481,
+   "compute_cost_se_pct": 0.521,
+   "win_diff_pp": -0.490769,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "policy-deck-hysteresis",
+   "compute_cost_pct": -0.485,
+   "compute_cost_se_pct": 0.647,
+   "win_diff_pp": -0.199723,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "capital-monument-after-the-second-city",
+   "compute_cost_pct": -0.486,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.158878,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-detour-stays-near",
+   "compute_cost_pct": -0.507,
+   "compute_cost_se_pct": 0.487,
+   "win_diff_pp": 0.801754,
    "resolved": true,
-   "source": "2026-12-11-standard-continuous-11124-total-seats-20261211T151740Z-20f8.json",
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "industrial-zone-in-the-producers",
+   "compute_cost_pct": -0.515,
+   "compute_cost_se_pct": 0.522,
+   "win_diff_pp": 0.552198,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "standing-still-is-a-risk",
+   "compute_cost_pct": -0.525,
+   "compute_cost_se_pct": 0.529,
+   "win_diff_pp": 0.364826,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "eureka-chasing-production",
+   "compute_cost_pct": -0.552,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": 0.207553,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "border-parity",
+   "compute_cost_pct": -0.553,
+   "compute_cost_se_pct": 0.446,
+   "win_diff_pp": -0.444666,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "overdue-settler-founds-what-it-reaches",
+   "compute_cost_pct": -0.559,
+   "compute_cost_se_pct": 0.52,
+   "win_diff_pp": 0.18089,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "engine-faith-price",
+   "compute_cost_pct": -0.569,
+   "compute_cost_se_pct": 0.524,
+   "win_diff_pp": 0.394142,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "settler-pump-leans-on-production",
+   "compute_cost_pct": -0.571,
+   "compute_cost_se_pct": 0.504,
+   "win_diff_pp": -0.038049,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "first-builder-reserve",
+   "compute_cost_pct": -0.579,
+   "compute_cost_se_pct": 0.667,
+   "win_diff_pp": 0.62761,
+   "resolved": false,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "backlog-builder-takes-the-queue",
+   "compute_cost_pct": -0.597,
+   "compute_cost_se_pct": 0.503,
+   "win_diff_pp": 0.334253,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "boost-planner-builds",
+   "compute_cost_pct": -0.604,
+   "compute_cost_se_pct": 0.518,
+   "win_diff_pp": -0.522652,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "staging-gun-trusts-its-escort-2",
+   "compute_cost_pct": -0.618,
+   "compute_cost_se_pct": 0.455,
+   "win_diff_pp": -0.254665,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-writing-before-the-luxury",
+   "compute_cost_pct": -0.62,
+   "compute_cost_se_pct": 0.498,
+   "win_diff_pp": 0.143746,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stranded-settler-leaves-the-corridor",
+   "compute_cost_pct": -0.622,
+   "compute_cost_se_pct": 0.494,
+   "win_diff_pp": 0.721958,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "power-the-laboratory-2",
+   "compute_cost_pct": -0.634,
+   "compute_cost_se_pct": 0.479,
+   "win_diff_pp": -0.377161,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "envoy-building-dividends",
+   "compute_cost_pct": -0.652,
+   "compute_cost_se_pct": 0.501,
+   "win_diff_pp": 0.290741,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "diplomatic-contender-eliminated",
+   "compute_cost_pct": -0.708,
+   "compute_cost_se_pct": 0.506,
+   "win_diff_pp": 0.485447,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "strategic-wonders",
+   "compute_cost_pct": -0.725,
+   "compute_cost_se_pct": 0.487,
+   "win_diff_pp": 0.247204,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "science-suppression-hits-the-pads",
+   "compute_cost_pct": -0.729,
+   "compute_cost_se_pct": 0.506,
+   "win_diff_pp": 0.043031,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "government-ladder-2",
+   "compute_cost_pct": -0.743,
+   "compute_cost_se_pct": 0.428,
+   "win_diff_pp": 0.474401,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "friendship-ends-at-the-race",
+   "compute_cost_pct": -0.744,
+   "compute_cost_se_pct": 0.496,
+   "win_diff_pp": -0.028658,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "rout-spares-the-counter",
+   "compute_cost_pct": -0.791,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": 0.663025,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "gun-resource-buys-the-tile",
+   "compute_cost_pct": -0.81,
+   "compute_cost_se_pct": 0.508,
+   "win_diff_pp": -0.165233,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "builder-prices-travel-in-turns",
+   "compute_cost_pct": -0.818,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.712887,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "breach-assault-closes-in",
+   "compute_cost_pct": -0.83,
+   "compute_cost_se_pct": 0.496,
+   "win_diff_pp": 0.003202,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "solvent-or-hold",
+   "compute_cost_pct": -0.872,
+   "compute_cost_se_pct": 0.502,
+   "win_diff_pp": 0.502459,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "elective-war-in-reach",
+   "compute_cost_pct": -0.877,
+   "compute_cost_se_pct": 0.49,
+   "win_diff_pp": -0.067023,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religious-veto-defence",
+   "compute_cost_pct": -0.886,
+   "compute_cost_se_pct": 0.489,
+   "win_diff_pp": 0.402071,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "unwalled-city-spares-the-train",
+   "compute_cost_pct": -0.939,
+   "compute_cost_se_pct": 0.485,
+   "win_diff_pp": -0.303872,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "culture-floor",
+   "compute_cost_pct": -0.944,
+   "compute_cost_se_pct": 0.514,
+   "win_diff_pp": 0.0,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "religious-defence-scales",
+   "compute_cost_pct": -0.95,
+   "compute_cost_se_pct": 0.488,
+   "win_diff_pp": 0.307092,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "gold-buys-the-opening-builder",
+   "compute_cost_pct": -1.018,
+   "compute_cost_se_pct": 0.551,
+   "win_diff_pp": -0.080245,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "befriend-the-strongest",
+   "compute_cost_pct": -1.114,
+   "compute_cost_se_pct": 0.529,
+   "win_diff_pp": 0.444322,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "stalled-conquest-takes-science",
+   "compute_cost_pct": -1.129,
+   "compute_cost_se_pct": 0.467,
+   "win_diff_pp": 1.037707,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
+   "cost_per_point": null
+  },
+  {
+   "tag": "paused-district-finishes",
+   "compute_cost_pct": -1.273,
+   "compute_cost_se_pct": 0.493,
+   "win_diff_pp": 0.191275,
+   "resolved": true,
+   "source": "2026-12-11-standard-continuous-12270-total-seats-20261208T103038Z-56be.json",
    "cost_per_point": null
   }
  ]
