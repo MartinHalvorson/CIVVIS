@@ -6432,7 +6432,70 @@ fn ending_census(rows: &[Row]) -> serde_json::Value {
             "religious": share(|row| lost_to(row, "religious")),
             "science": share(|row| lost_to(row, "science")),
         },
+        "by_target": target_census(&played),
+        "by_mask_target": mask_target_census(&played),
     })
+}
+
+/// ⭐ WHO WINS, BY THE LANE A SEAT WAS DEALT (2026-12-11). Each measured seat
+/// draws its target from `--target-mix` (`player::target_for`), and
+/// `civvis` is the unassigned seat that picks its own. Over 125,000 seats of
+/// the 12-08..12-11 batches the Diplomatic lane won 33.4% and the Culture
+/// lane 14.2%, against 16.7% by symmetry. The Domination lane won 10.9%, all
+/// by Science. That is what this records, per report, so the Tournaments
+/// page can show which lane the genome serves and which it fails. Rows with
+/// no target (older files, rival chairs) are left out. Per target: seats,
+/// wins, the win share, and the victories its wins came by.
+fn target_census(played: &[&Row]) -> serde_json::Value {
+    let mut by: BTreeMap<&str, (usize, usize, BTreeMap<&str, usize>)> = BTreeMap::new();
+    for row in played.iter().filter(|row| !row.player_target.is_empty()) {
+        let entry = by
+            .entry(row.player_target.as_str())
+            .or_insert((0, 0, BTreeMap::new()));
+        entry.0 += 1;
+        if row.win {
+            entry.1 += 1;
+            *entry.2.entry(row.victory.as_str()).or_default() += 1;
+        }
+    }
+    if by.is_empty() {
+        return serde_json::Value::Null;
+    }
+    by.into_iter()
+        .map(|(target, (seats, wins, won_by))| {
+            (
+                target.to_string(),
+                serde_json::json!({
+                    "seats": seats,
+                    "wins": wins,
+                    "win": wins as f64 / seats as f64,
+                    "won_by": won_by,
+                }),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// [`target_census`] within each victory mask (`victories_off`, keyed as
+/// [`mask_key`]), so a lane's record with its own lane closed or another one
+/// closed can be read apart. `null` for a batch no mask touched.
+fn mask_target_census(played: &[&Row]) -> serde_json::Value {
+    if played.iter().all(|row| row.victories_off.is_empty()) {
+        return serde_json::Value::Null;
+    }
+    let mut by_mask: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
+    for row in played {
+        by_mask
+            .entry(mask_key(&row.victories_off))
+            .or_default()
+            .push(row);
+    }
+    by_mask
+        .into_iter()
+        .map(|(mask, rows)| (mask, target_census(&rows)))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// ⭐ THE DENIAL TABLE: per gene, the change in how often this seat LOST the
@@ -9046,6 +9109,51 @@ mod tests {
             build: Build::default(),
             batch: Batch::default(),
         }
+    }
+
+    /// ⭐ The endings census records each dealt lane's seats, wins and the
+    /// victories they won by, and splits them per victory mask once a mask
+    /// closed a lane; rows with no target are left out.
+    #[test]
+    fn the_endings_census_records_who_wins_by_dealt_lane_and_mask() {
+        let mut rows = Vec::new();
+        for game in 0..4usize {
+            let closed: Vec<String> = if game % 2 == 1 {
+                vec!["diplomatic".to_string()]
+            } else {
+                Vec::new()
+            };
+            for (seat, target) in ["science", "culture", "civvis", ""].into_iter().enumerate() {
+                let win = (game < 2 && seat == 0) || (game >= 2 && seat == 2);
+                let mut row = test_row(game, seat, "1", win);
+                row.player_target = target.to_string();
+                row.winner = Some(if game < 2 { 0 } else { 2 });
+                row.victory = if game < 2 { "science" } else { "culture" }.to_string();
+                row.victories_off = closed.clone();
+                rows.push(row);
+            }
+        }
+        let census = ending_census(&rows);
+        let science = &census["by_target"]["science"];
+        assert_eq!(science["seats"], 4);
+        assert_eq!(science["wins"], 2);
+        assert_eq!(science["win"], 0.5);
+        assert_eq!(science["won_by"]["science"], 2);
+        assert_eq!(census["by_target"]["civvis"]["won_by"]["culture"], 2);
+        assert_eq!(census["by_target"]["culture"]["wins"], 0);
+        assert!(
+            census["by_target"].get("").is_none(),
+            "a row with no target is not a lane"
+        );
+        assert_eq!(census["by_mask_target"]["none"]["science"]["seats"], 2);
+        assert_eq!(census["by_mask_target"]["diplomatic"]["civvis"]["wins"], 1);
+        for row in &mut rows {
+            row.victories_off.clear();
+        }
+        assert!(
+            ending_census(&rows)["by_mask_target"].is_null(),
+            "an unmasked batch has no per-mask split"
+        );
     }
 
     fn test_row(game: usize, seat: usize, genome: &str, win: bool) -> Row {
