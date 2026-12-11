@@ -31,10 +31,11 @@ Use ``run --stop-after-publish`` for a bounded tournament that publishes its
 own result and exits after the merge, including after a service restart.
 
 ``run --overlap-publication`` is the one opt-in exception to waiting for the
-merge. At the boundary the frozen batch moves, with its rows and analysis, into
-a state directory of its own (``publishing/<batch>/``). The scheduler's own
-``publish`` command publishes it there in the background, one publication at
-a time and in order, and the next batch starts at once on ``origin/main`` as it
+merge. At the boundary the complete batch moves, with its rows, into a state
+directory of its own (``publishing/<batch>/``), before its analysis. The
+scheduler's own ``run --stop-after-publish`` analyses and publishes it there in
+the background (``publish``, for a batch a deadline already froze), one at a
+time and in order, and the next batch starts at once on ``origin/main`` as it
 stands before that merge. Its games therefore play the deployment genome of one
 update earlier. Nothing is silent: ``status`` lists every batch handed off and
 its stage, and a publication that stops short of its merge is retried (it is
@@ -2752,28 +2753,67 @@ def publication_state_dir(state_root: Path, ident: str) -> Path:
     return state_path(state_root, f"{PUBLISHING_DIRECTORY}/{ident}")
 
 
-def hand_off_publication(state_root: Path, state_pathname: Path, state: dict[str, Any]) -> Path:
-    """Give a frozen batch a state directory of its own and start its successor now.
+def check_ready_to_hand_off(batch: dict[str, Any]) -> None:
+    """A batch is handed off complete and unanalysed, or frozen and unpublished.
 
-    The handed-off directory is an ordinary scheduler state whose current
-    batch is this frozen one, so the existing ``publish`` command publishes it
-    unchanged and is its only writer. Every step can be repeated: a crash
-    after the child state is written, or after the batch directory moved,
-    finishes the same hand-off on the next tick.
+    A complete batch is handed off before its analysis, which then runs in the
+    handed-off directory beside the next batch's games. A batch with a
+    deadline is analysed in place first: its cut and successor goal belong to
+    the daemon that holds the deadline.
     """
-    batch = state["current"]
-    if batch["phase"] != "frozen":
-        raise SchedulerError(f"only a frozen batch is handed off, not {batch['phase']!r}")
+    phase = batch["phase"]
+    if phase == "running":
+        if batch.get("deadline") is not None:
+            raise SchedulerError("a batch with a deadline is analysed in place before its hand-off")
+        if active_reservation(batch) is not None:
+            raise SchedulerError("a batch with a live segment cannot be handed off")
+        if batch.get("complete_games") != batch["goal_completed_games"]:
+            raise SchedulerError("only a batch at exactly its completed-game boundary is handed off")
+        return
+    if phase != "frozen":
+        raise SchedulerError(f"only a complete or frozen batch is handed off, not {phase!r}")
     if (batch.get("publication") or {}).get("stage", "not_started") != "not_started":
         raise SchedulerError("this batch's publication already started here; publish it in place")
+
+
+def hand_off_in_progress(state_root: Path, batch: dict[str, Any]) -> bool:
+    """True when a hand-off of this batch wrote its new state and was interrupted."""
+    return (publication_state_dir(state_root, batch["id"]) / "scheduler-state.json").exists()
+
+
+def hand_off_publication(state_root: Path, state_pathname: Path, state: dict[str, Any]) -> Path:
+    """Give a finished batch a state directory of its own and start its successor now.
+
+    The handed-off directory is an ordinary scheduler state whose current
+    batch is this one, so the scheduler's own ``run --stop-after-publish``
+    (a complete batch: analysis, then publication) or ``publish`` (a frozen
+    one) finishes it unchanged and is its only writer. Every step can be
+    repeated: a crash after the new state is written, or after the batch
+    directory moved, finishes the same hand-off on the next tick. Its counts
+    then come from the handed-off copy, because the rows may already have
+    moved out from under this state.
+    """
+    batch = state["current"]
     child_root = publication_state_dir(state_root, batch["id"])
     child_file = child_root / "scheduler-state.json"
-    if not child_file.exists():
+    if child_file.exists():
+        handed = read_state(child_root)["current"]
+        if handed["id"] != batch["id"]:
+            raise SchedulerError(f"{child_root} holds batch {handed['id']}, not {batch['id']}")
+    else:
+        # Counted now, from the rows still in place: the copy carries them.
+        refresh_status(state_root, state)
+        check_ready_to_hand_off(batch)
+        handed = copy.deepcopy(batch)
+        # The boundary, captured before analysis as ``freeze_analysis`` does,
+        # so the batch's rate never includes its reporting work.
+        if handed.get("completed_at") is None:
+            handed["completed_at"] = utc_now()
         child = {
             "schema": SCHEMA,
             "goal_completed_games": state["goal_completed_games"],
             "next_seed": state["next_seed"],
-            "current": copy.deepcopy(batch),
+            "current": handed,
             "history": [],
         }
         validate_state(child)
@@ -2788,16 +2828,16 @@ def hand_off_publication(state_root: Path, state_pathname: Path, state: dict[str
     if not moved_to.is_dir():
         raise SchedulerError(f"handed-off batch directory is missing: {moved_to}")
     relative = relative_to_state_root(state_root, child_root)
-    close_into_history(state, batch, publication={"stage": "handed_off", "state_dir": relative})
+    close_into_history(state, handed, publication={"stage": "handed_off", "state_dir": relative})
     state.setdefault("publications", []).append({
-        "batch": batch["id"],
+        "batch": handed["id"],
         "state_dir": relative,
         "handed_off_at": utc_now(),
         "attempts": 0,
         "last_attempt_at": None,
     })
     atomic_json(state_pathname, state)
-    print(f"{utc_now()} handed_off batch={batch['id']} state_dir={relative}; "
+    print(f"{utc_now()} handed_off batch={handed['id']} ({handed['phase']}) state_dir={relative}; "
           f"the next batch starts now", flush=True)
     return child_root
 
@@ -2865,7 +2905,7 @@ class PublicationQueue:
             return line
         if not self.publish or scheduler_is_running(child_root):
             return None
-        if batch["phase"] not in {"frozen", "publishing"}:
+        if batch["phase"] not in {"running", "frozen", "publishing"}:
             # ``blocked`` waits for an operator, as it does in place; status shows it.
             return None
         last = head.get("last_attempt_at")
@@ -2876,8 +2916,13 @@ class PublicationQueue:
                 return None
         if not self.machine or not self.agent:
             raise SchedulerError("publishing needs --machine and --publisher-agent")
+        # A complete batch is analysed first; ``run --stop-after-publish``
+        # freezes it and publishes it, and never starts a game: its batch is
+        # already at its boundary.
         command = [
-            sys.executable, str(Path(__file__).resolve()), "publish",
+            sys.executable, str(Path(__file__).resolve()),
+            *(["run", "--stop-after-publish", "--jobs", "1"] if batch["phase"] == "running"
+              else ["publish"]),
             "--state-dir", str(child_root), "--repo", str(self.repo),
             "--goal-games", str(child["goal_completed_games"]),
             "--machine", self.machine, "--publisher-agent", self.agent,
@@ -2887,7 +2932,8 @@ class PublicationQueue:
         head["last_attempt_at"] = utc_now()
         atomic_json(state_pathname, state)
         line = (f"{utc_now()} publication_started batch={head['batch']} "
-                f"attempt={head['attempts']} stage={batch['publication'].get('stage', 'not_started')}")
+                f"attempt={head['attempts']} phase={batch['phase']} "
+                f"stage={batch['publication'].get('stage', 'not_started')}")
         print(line, flush=True)
         return line
 
@@ -2915,6 +2961,11 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
+    if hand_off_in_progress(state_root, batch):
+        # Before anything re-counts this batch: its rows may have moved.
+        hand_off_publication(state_root, state_pathname, state)
+        poll_publications(state_root, state_pathname, state, publications, force=True)
+        return "handed_off"
     if batch["phase"] == "running":
         adopt_cut_request(state_root, state_pathname, state)
     deadline = batch_deadline(batch)
@@ -2968,6 +3019,10 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
     phase = batch["phase"]
     if phase == "running":
         if status["complete_games"] == batch["goal_completed_games"]:
+            if overlap and batch.get("deadline") is None:
+                hand_off_publication(state_root, state_pathname, state)
+                poll_publications(state_root, state_pathname, state, publications, force=True)
+                return "handed_off"
             freeze_analysis(state_root, state, state_pathname=state_pathname)
             atomic_json(state_pathname, state)
             return "frozen"
@@ -3149,8 +3204,9 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
                  else "waiting for the batch ahead of it" if position
                  else "not started yet" if not item["attempts"]
                  else f"not running ({item['attempts']} attempts, last {item['last_attempt_at']})")
+        stage = "awaiting analysis" if item["phase"] == "running" else item["stage"]
         print(f"  handed off: {item['batch']} ({item['complete_games']:,} games) "
-              f"{item['stage']}{pr}, {where} [{item['state_dir']}]")
+              f"{stage}{pr}, {where} [{item['state_dir']}]")
     if report["cut_request_pending"]:
         print("  cut request: pending, not yet adopted")
     if report["deadline_at"] is not None:
