@@ -8708,6 +8708,17 @@ pub struct AdvancedAi {
     /// or offensive bodies for a target whose walls nothing it can field
     /// will breach. See `advanced/hopeless_army_yields_the_queue.rs`. Opt-in.
     hopeless_army_yields_the_queue: bool,
+    /// `hopeless-duel-plays-for-score`: a two-civilization Domination seat
+    /// whose offensive has read hopeless for a sustained run past mid-game
+    /// plays the Score lane until the walls open. See
+    /// `advanced/hopeless_duel_plays_for_score.rs`. Opt-in.
+    hopeless_duel_plays_for_score: bool,
+    /// `hopeless-duel-plays-for-score`: the first and last turns of the
+    /// current run of hopeless readings.
+    hopeless_duel_reads: Option<(u32, u32)>,
+    /// `hopeless-duel-plays-for-score`: the city whose walls made the switch
+    /// to Score, watched for the release.
+    hopeless_duel_watch: Option<u32>,
     /// `gun-resource-buys-the-tile`: while a land siege gun the Domination
     /// seat can build waits on a Niter or Oil it draws none of, the purchase
     /// pass buys the deposit a city can buy, or the tile beside one in a
@@ -13388,6 +13399,9 @@ mod holy_city_guard;
 /// `hopeless-army-yields-the-queue`: no soldiers for walls nothing breaches.
 /// See `advanced/hopeless_army_yields_the_queue.rs`.
 mod hopeless_army_yields_the_queue;
+/// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
+/// See `advanced/hopeless_duel_plays_for_score.rs`.
+mod hopeless_duel_plays_for_score;
 /// `industrial-zone-claims-the-factory`: once Industrialization is known, the
 /// Factory that reaches the most new cities (then the Coal Power Plant that
 /// powers the most Factories) claims its city's queue. See
@@ -28849,6 +28863,10 @@ impl AdvancedAi {
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
+        // `hopeless-duel-plays-for-score`: a duel whose offensive has read
+        // hopeless past mid-game plays Score until the walls open. See
+        // `advanced/hopeless_duel_plays_for_score.rs`.
+        self.play_a_hopeless_duel_for_score(g, pid);
         let active_victory_target = self.active_victory_target(g);
         let specialization_active = self.phase_specialization_active(g);
         // See `lane_delegates_production`: this turn an assigned lane's

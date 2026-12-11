@@ -216,6 +216,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `first-ship-sails-from-open-water` | off (unmeasured) | Opt-in gene `first-ship-sails-from-open-water`; see `advanced/first_ship_sails_from_open_water.rs`. | 1 \| 1 |
 | `heritage-tourism-takes-the-held-art` | off (unmeasured) | Opt-in gene `heritage-tourism-takes-the-held-art`; see `advanced/heritage_tourism_takes_the_held_art.rs`. | 1 \| 1 |
 | `home-war-calls-off-the-camp` | off (unmeasured) | Opt-in gene `home-war-calls-off-the-camp`: no ClearCamp row while a major's army stands at a city whose Defend row is short; see `advanced/home_war_calls_off_the_camp.rs`. | 1 \| 1 |
+| `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
 | `idle-sea-scout-within-reach` | off (unmeasured) | Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`. | 1 \| 1 |
 | `losing-war-skips-expansion` | off (unmeasured) | `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`. | 1 \| 1 |
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |

@@ -630,6 +630,10 @@ impl AdvancedAi {
         /// a major's army stands at a city whose Defend row is short; see
         /// `advanced/home_war_calls_off_the_camp.rs`.
         home_war_calls_off_the_camp => enable_home_war_calls_off_the_camp, disable_home_war_calls_off_the_camp;
+        /// Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization
+        /// Domination seat whose offensive reads hopeless past mid-game plays
+        /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
+        hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
