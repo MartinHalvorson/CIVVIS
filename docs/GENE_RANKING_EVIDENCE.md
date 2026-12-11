@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `air-surge-holds-its-queue` | off (unmeasured) | Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield or Bomber goes back to its city's head after the ordinary claims. | 1 \| 1 |
 | `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
 | `bleeding-city-garrisons-for-limitanei` | off (unmeasured) | Opt-in gene `bleeding-city-garrisons-for-limitanei`; see `AdvancedAi::bleeding_city_garrisons_for_limitanei`. | 1 \| 1 |
 | `bombed-city-raises-its-anti-air` | off (unmeasured) | Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range. | 1 \| 1 |
@@ -222,6 +223,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `outgrown-army-holds-the-claims` | off (unmeasured) | Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army holds the economy's claims for the deterrent; see `advanced/outgrown_army_holds_the_claims.rs`. | 1 \| 1 |
 | `overdue-clock-counts-the-held-turns` | off (unmeasured) | Opt-in gene `overdue-clock-counts-the-held-turns`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
 | `overdue-settler-founds-what-it-reaches` | off (unmeasured) | Opt-in gene `overdue-settler-founds-what-it-reaches`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
+| `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |
 | `plaza-keeps-the-campus-slot` | off (unmeasured) | Opt-in gene `plaza-keeps-the-campus-slot`: the Science Plaza leaves a city's first Campus its slot and its tier buildings wait for the Campus; see `advanced/plaza_keeps_the_campus_slot.rs`. | 1 \| 1 |
 | `plaza-waits-for-the-backlog-builder` | off (unmeasured) | Opt-in gene `plaza-waits-for-the-backlog-builder`; see `advanced/plaza_waits_for_the_backlog_builder.rs`. | 1 \| 1 |
 | `praetorium-holds-until-loyal` | off (unmeasured) | Opt-in gene `praetorium-holds-until-loyal`; see `advanced/praetorium_holds_until_loyal.rs`. | 1 \| 1 |

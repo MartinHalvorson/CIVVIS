@@ -5571,6 +5571,13 @@ pub const GENES: &[Gene] = &[
     // Limitanei (and Praetorium when governed) and draws an idle soldier
     // from 10 tiles. See `ai/retainers_garrison.rs`.
     Gene { tag: "bleeding-city-garrisons-for-limitanei", field: "bleeding_city_garrisons_for_limitanei", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_garrisons_for_limitanei, disable: AdvancedAi::disable_bleeding_city_garrisons_for_limitanei },
+    // T11 12-10/11 Lv 8 duels (air-surge-aerodrome-thrash-holds-the-duel-war):
+    // the surge switched its fastest city to the Aerodrome 18-71 times and
+    // each pass's later claims took the head back, so the field went unpaid
+    // for 9-26 turns and the Bomber thrashed the same way. The surge's
+    // airfield or Bomber goes back to its city's head after the claims while
+    // the package still wants it. See `advanced/air_surge_holds_its_queue.rs`.
+    Gene { tag: "air-surge-holds-its-queue", field: "air_surge_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_holds_its_queue, disable: AdvancedAi::disable_air_surge_holds_its_queue },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
@@ -7024,6 +7031,15 @@ pub const GENES: &[Gene] = &[
     // its breaker; the rival rebuilt to 2,321 against 1,655 in the peace and
     // conquered us at t222. See `advanced/raid_war_keeps_its_siege.rs`.
     Gene { tag: "raid-war-keeps-its-siege", field: "raid_war_keeps_its_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_raid_war_keeps_its_siege, disable: AdvancedAi::disable_raid_war_keeps_its_siege },
+    // `peacetime-deterrence-ceiling-3`: live T11 Deity 2026-12-10/11, every
+    // early war on us came from the strongest met major while our peace army
+    // target read satisfied: Gaul 122 -> 294 military t35-55 against our flat
+    // ~100, declared t57 and took two cities; the next game's why.log said
+    // "4 military for 2 cities against a target of 1.0 each" beside a met
+    // rival at 489 to our 117. The peacetime term of the army target follows
+    // that rival up to 3x instead of 1.5x. Opt-in; see
+    // `advanced/peacetime_deterrence_ceiling_3.rs`.
+    Gene { tag: "peacetime-deterrence-ceiling-3", field: "peacetime_deterrence_ceiling_3", kind: Kind::OptIn, enable: AdvancedAi::enable_peacetime_deterrence_ceiling_3, disable: AdvancedAi::disable_peacetime_deterrence_ceiling_3 },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

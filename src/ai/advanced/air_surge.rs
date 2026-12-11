@@ -2402,7 +2402,7 @@ impl AdvancedAi {
     }
 
     /// The airfield or Bomber this package item is, if it is one.
-    fn air_surge_slow_sensitive(g: &Game, pid: usize, item: &Item) -> bool {
+    pub(super) fn air_surge_slow_sensitive(g: &Game, pid: usize, item: &Item) -> bool {
         match item {
             Item::District { district, .. } => Self::air_surge_field(g, pid)
                 .is_some_and(|field| g.district_family(*district) == field),
@@ -2640,6 +2640,7 @@ impl AdvancedAi {
         {
             return false;
         }
+        self.air_surge_record_held_head(g, city, &item);
         if self.journal().wants(crate::reasoning::Level::Decision) {
             think!(self.journal(), Military, Decision,
                    "{} switches to {} for the air surge", g.cities[&city].name, Self::plain_item(&item);
@@ -2913,6 +2914,9 @@ impl AdvancedAi {
         .is_err()
         {
             return false;
+        }
+        if Self::air_surge_slow_sensitive(g, pid, &item) {
+            self.air_surge_record_held_head(g, city, &item);
         }
         if self.journal().wants(crate::reasoning::Level::Decision) {
             let city_name = g.cities[&city].name.clone();

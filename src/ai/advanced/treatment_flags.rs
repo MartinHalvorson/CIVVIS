@@ -185,6 +185,10 @@ impl AdvancedAi {
         /// outside the Culture lane, Mary Leakey; see
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
+        /// Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield
+        /// or Bomber goes back to its city's head after the ordinary claims.
+        /// See `advanced/air_surge_holds_its_queue.rs`.
+        air_surge_holds_its_queue => enable_air_surge_holds_its_queue, disable_air_surge_holds_its_queue;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
@@ -1308,6 +1312,9 @@ impl AdvancedAi {
         /// deterrence exists before any declaration. Native tournament games leave
         /// this disabled so their recorded ladders stay comparable.
         peacetime_deterrence => enable_peacetime_deterrence, disable_peacetime_deterrence;
+        /// `peacetime-deterrence-ceiling-3`: the peacetime deterrence term
+        /// follows the strongest met major up to 3x instead of 1.5x. Opt-in.
+        peacetime_deterrence_ceiling_3 => enable_peacetime_deterrence_ceiling_3, disable_peacetime_deterrence_ceiling_3;
         /// Credit the envoy scorer with the resources, bonuses and points a
         /// suzerainty pays, amortised over envoys still needed. See
         /// [`super::SUZERAIN_PRIZE`]. Off on the anchor, so a comparison against it
