@@ -2651,6 +2651,31 @@ religious+science×1` — every lane open 6 / closed 4, and the analysis read
 `standard`. Ten games price nothing; the split is a reading for a batch of
 thousands.
 
+### Who wins, by the lane a seat was dealt: `endings.by_target` (2026-12-11)
+
+Every `--analyze --json` report records, under `endings`, each dealt
+lane's seats, wins, win share and the victories those wins came by
+(`by_target`). The lane is the one `--target-mix` dealt the seat, and
+`civvis` is the unassigned seat that picks its own. Once a victory mask
+closed a lane in some game, the report also records the same figures within
+each mask (`by_mask_target`). The Tournaments page shows the newest report's
+table ("Who wins, by the lane a seat was dealt", `beta/self_play_page.py`).
+
+Over the 125,000 seats of the 12-08 to 12-11 batches, against 16.7% by
+symmetry, the lanes won:
+
+| Lane | Win share | Note |
+|---|---:|---|
+| Diplomatic | 33.4% | |
+| Unassigned | 22.1% | 652 of its wins Diplomatic |
+| Science | 19.7% | |
+| Culture | 14.2% | |
+| Domination | 10.9% | every win by Science |
+| Religious | 10.6% | |
+| Score | 6.0% | |
+
+So a gene's pooled verdict mostly reflects the lanes that already win.
+
 ## ⭐ The majors' rung: `--difficulty` and `--difficulty-rotate` (2026-08-25)
 
 The difficulty is the AI handicap every major seat plays with — the yield,
