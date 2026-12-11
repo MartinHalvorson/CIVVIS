@@ -88,6 +88,9 @@ impl AdvancedAi {
         /// before the declaration. See
         /// `advanced/border_cities_wall_against_the_stronger.rs`.
         border_cities_wall_against_the_stronger => enable_border_cities_wall_against_the_stronger, disable_border_cities_wall_against_the_stronger;
+        /// Opt-in gene `byzantium-plays-its-lane`; see
+        /// `advanced/byzantium_plays_its_lane.rs`.
+        byzantium_plays_its_lane => enable_byzantium_plays_its_lane, disable_byzantium_plays_its_lane;
         /// Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile
         /// bomber reaches, and the original capital at war with a major, keeps
         /// one ground anti-air unit in range. See
@@ -474,6 +477,9 @@ impl AdvancedAi {
         /// Opt-in gene `declared-capture-is-the-objective`; see
         /// `advanced/declaration_needs_a_capture/declared_objective.rs`.
         declared_capture_is_the_objective => enable_declared_capture_is_the_objective, disable_declared_capture_is_the_objective;
+        /// Opt-in gene `diplo-seat-statue-harbor-2`; see
+        /// [`Self::diplo_seat_statue_harbor_2`].
+        diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -1126,6 +1132,9 @@ impl AdvancedAi {
         /// Opt-in gene `stranded-scientist-passes-the-claim-2`; see
         /// `advanced/stranded_scientist_passes_the_claim.rs`.
         stranded_scientist_passes_the_claim_2 => enable_stranded_scientist_passes_the_claim_2, disable_stranded_scientist_passes_the_claim_2;
+        /// Opt-in gene `statue-civic-beside-the-harbor`; see
+        /// `advanced/diplo_statue_harbor.rs`.
+        statue_civic_beside_the_harbor => enable_statue_civic_beside_the_harbor, disable_statue_civic_beside_the_harbor;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

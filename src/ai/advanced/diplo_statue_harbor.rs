@@ -49,6 +49,28 @@
 //! in the same order, so only what follows Mercantilism moves. Grep the
 //! journal for `toward civil engineering`. Off, nothing changes.
 //!
+//! **`statue-civic-beside-the-harbor`** (2026-12-11, live Deity, 6-player,
+//! Diplomatic victory on). The civic goal above waits for the Harbor to stand
+//! or be queued, so Harbor, civic and wonder run one after another. On the
+//! day's nine played-out Deity/Emperor seats, all five wins completed the
+//! Statue (t157-174), each time the last step to twenty points. None of the
+//! four losses did, and each lost a rival's Science victory 1-3 points
+//! short. Their Congress points before the Statue matched the wins' (14-17 by
+//! t152 against 15-17). `civvis-t11-20261211T050856Z`, `053931Z` and
+//! `060828Z` never adopted Civil Engineering: their first Harbor came at t165,
+//! t169 or never. In the wins a Harbor had stood since t74-108 by accident,
+//! Civil Engineering followed at t129-146, and the Statue was buildable the
+//! turn it landed.
+//!
+//! Under the gene a Diplomatic seat names Civil Engineering as soon as a city
+//! of ours *can* build the Statue's Harbor within [`STATUE_HARBOR_MAX_TURNS`]
+//! (`statue_harbor_site`), not only once one stands or is queued, so the
+//! civic runs beside the Harbor instead of after it. Every other condition of
+//! the goal is unchanged: a Diplomacy seat, the lane not lost, a tier-two
+//! government civic, the Statue still open. The gene does not build the
+//! Harbor itself (`diplo-seat-statue-harbor` does). Off, the goal is exactly
+//! the one above.
+//!
 //! **`science-seat-builds-the-statue`** (2026-11-06): a seat aiming at Science
 //! does the same from [`SCIENCE_STATUE_HARBOR_TURN`]. Deity 11-05, 51 games: the
 //! Statue was on the buildable list in 20, mostly for want of a Harbor by the
@@ -76,13 +98,18 @@ impl AdvancedAi {
     /// or under `science-seat-builds-the-statue` a Science seat from
     /// [`SCIENCE_STATUE_HARBOR_TURN`].
     pub(super) fn statue_harbor_seat(&self, g: &Game) -> bool {
+        // `diplo-seat-statue-harbor-2`: every racing lane in a game with
+        // Diplomatic Victory on, from its own turn. False with it off.
+        let every_lane = self.every_lane_reaches_for_the_statue(g);
         match self.active_victory_target(g) {
             Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Science) => {
-                self.science_seat_builds_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN
+                (self.science_seat_builds_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
+                    || every_lane
             }
             Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
-                self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN
+                (self.culture_and_religion_build_the_statue && g.turn >= SCIENCE_STATUE_HARBOR_TURN)
+                    || every_lane
             }
             _ => false,
         }
@@ -107,6 +134,11 @@ impl AdvancedAi {
     /// another target, on a lost lane, and once the civic is adopted. See
     /// the module.
     ///
+    /// `statue-civic-beside-the-harbor`: on a Diplomatic seat, a city of ours
+    /// that can build the Statue's Harbor in time (`statue_harbor_site`)
+    /// stands in for one that holds or queues it, so the civic runs beside
+    /// the Harbor. See the module.
+    ///
     /// `racer-seat-statue-civic-first` (operator tournament 2026-11-19): the
     /// same goal for any other seat that reaches for the Statue
     /// (`statue_harbor_seat`: a Science seat under
@@ -117,10 +149,11 @@ impl AdvancedAi {
     /// points and lost at t183) or never; the day's Science-seat Statue wins
     /// claimed it by t134-143.
     pub(super) fn diplo_statue_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        let diplomacy = self.diplo_seat_statue_civic_first
+        let diplomacy = (self.diplo_seat_statue_civic_first || self.statue_civic_beside_the_harbor)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy);
-        let racer = self.racer_seat_statue_civic_first
+        // `diplo-seat-statue-harbor-2` carries this branch with it.
+        let racer = (self.racer_seat_statue_civic_first || self.diplo_seat_statue_harbor_2)
             && self.active_victory_target(g) != Some(VictoryTarget::Diplomacy)
             && self.statue_harbor_seat(g);
         if !(diplomacy || racer) {
@@ -136,11 +169,20 @@ impl AdvancedAi {
         if !tier_two || !Self::statue_still_open(g) {
             return None;
         }
-        g.player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .any(|city| Self::has_statue_harbor(g, city))
-            .then_some("civil_engineering")
+        let ours = g.player_city_ids(pid);
+        let harbor = ours
+            .iter()
+            .filter_map(|cid| g.cities.get(cid))
+            .any(|city| Self::has_statue_harbor(g, city));
+        // `statue-civic-beside-the-harbor`: a Diplomatic seat does not wait
+        // for the Harbor to be queued; one buildable in time is enough.
+        let harbor = harbor
+            || (diplomacy
+                && self.statue_civic_beside_the_harbor
+                && ours
+                    .iter()
+                    .any(|cid| Self::statue_harbor_site(g, pid, *cid).is_some()));
+        harbor.then_some("civil_engineering")
     }
 
     /// Whether a Harbor at `harbor` leaves the Statue of Liberty a site: a free
@@ -187,7 +229,7 @@ impl AdvancedAi {
 
     /// `cid`'s first Harbor on a site that leaves the Statue room, buildable
     /// within `STATUE_HARBOR_MAX_TURNS`, with its build turns.
-    fn statue_harbor_site(g: &Game, pid: usize, cid: u32) -> Option<(Item, f64)> {
+    pub(super) fn statue_harbor_site(g: &Game, pid: usize, cid: u32) -> Option<(Item, f64)> {
         let city = g.cities.get(&cid)?;
         if g.city_has_district_family(city, crate::name!("harbor")) {
             return None;
@@ -220,10 +262,7 @@ impl AdvancedAi {
     ) -> Option<(u32, Item, f64)> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.diplo_seat_statue_harbor
-            || !self.statue_harbor_seat(g)
-            || !Self::statue_still_open(g)
-        {
+        if !self.statue_harbor_on() || !self.statue_harbor_seat(g) || !Self::statue_still_open(g) {
             return None;
         }
         let ours = g.player_city_ids(pid);
@@ -265,10 +304,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.diplo_seat_statue_harbor
-            || !self.statue_harbor_seat(g)
-            || !Self::statue_still_open(g)
-        {
+        if !self.statue_harbor_on() || !self.statue_harbor_seat(g) || !Self::statue_still_open(g) {
             return false;
         }
         matches!(item, Item::District { district, .. } if g.district_family(*district) == "harbor")

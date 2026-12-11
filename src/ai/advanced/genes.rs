@@ -5564,6 +5564,12 @@ pub const GENES: &[Gene] = &[
     // our power or more starts Walls before the war (two at a time at peace).
     // See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
+    // Self-play 2026-12-08..11: Byzantium won 5.6% of 1,453 seats, the worst
+    // of fifty civs by half (16.7% even), on every lane. Ten AI branches read
+    // Taxis or Basil's kit ahead of the lane: forced religion, Astrology,
+    // Divine Right, a Hippodrome and 2 Tagmata a city, Conquest at 1.1x. On,
+    // none of them reads. See `advanced/byzantium_plays_its_lane.rs`.
+    Gene { tag: "byzantium-plays-its-lane", field: "byzantium_plays_its_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_byzantium_plays_its_lane, disable: AdvancedAi::disable_byzantium_plays_its_lane },
     // T11 12-06 (6 of 40 games, cities-lost-to-loyalty-flips): every city
     // lost to Loyalty bled -1 to -13 a turn for 6-20 turns, most under a
     // Governor, with Limitanei available but never slotted and no soldier
@@ -6153,6 +6159,14 @@ pub const GENES: &[Gene] = &[
     // walls the corps cannot open or a reading under the bar. Opt-in; see
     // `advanced/declaration_needs_a_capture/declared_objective.rs`.
     Gene { tag: "declared-capture-is-the-objective", field: "declared_capture_is_the_objective", kind: Kind::OptIn, enable: AdvancedAi::enable_declared_capture_is_the_objective, disable: AdvancedAi::disable_declared_capture_is_the_objective },
+    // Version two keeps version one. In a game with Diplomatic Victory on, a
+    // Science, Culture or Religious seat also takes the Statue's road from
+    // turn 135 standard: the Harbor, Civil Engineering, the Statue claim.
+    // Live Deity, 7 days to 2026-12-11: the Statue landed on the winning
+    // turn in 17 of 35 wins, and 7 of 19 losses to a rival's Science
+    // victory never reached Civil Engineering for want of a Harbor. See
+    // `advanced/diplo_seat_statue_harbor_2.rs`.
+    Gene { tag: "diplo-seat-statue-harbor-2", field: "diplo_seat_statue_harbor_2", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor_2, disable: AdvancedAi::disable_diplo_seat_statue_harbor_2 },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -7515,6 +7529,13 @@ pub const GENES: &[Gene] = &[
     // off (idle to the end). v2 passes on them too. See
     // `advanced/stranded_scientist_passes_the_claim.rs`.
     Gene { tag: "stranded-scientist-passes-the-claim-2", field: "stranded_scientist_passes_the_claim_2", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim_2, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim_2 },
+    // `statue-civic-beside-the-harbor`: live Deity 2026-12-11, Diplomatic
+    // victory on: all five wins completed the Statue of Liberty, none of the
+    // four losses (1-3 points short) did, and three of them never adopted
+    // Civil Engineering because its goal waited for a Harbor that came at
+    // t165+ or never. The civic now runs beside the Harbor. See
+    // `advanced/diplo_statue_harbor.rs`.
+    Gene { tag: "statue-civic-beside-the-harbor", field: "statue_civic_beside_the_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_beside_the_harbor, disable: AdvancedAi::disable_statue_civic_beside_the_harbor },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

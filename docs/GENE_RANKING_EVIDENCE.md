@@ -187,7 +187,9 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `air-surge-holds-its-queue` | off (unmeasured) | Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield or Bomber goes back to its city's head after the ordinary claims. | 1 \| 1 |
 | `amenity-stages-match-the-shortage` | off (unmeasured) | Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches. | 1 \| 1 |
 | `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
+| `byzantium-plays-its-lane` | off (unmeasured) | Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`. | 1 \| 1 |
 | `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
+| `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
 | `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
 | `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |
@@ -195,6 +197,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |
 | `raid-war-keeps-its-siege` | off (unmeasured) | Opt-in gene `raid-war-keeps-its-siege`; see `advanced/raid_war_keeps_its_siege.rs`. | 1 \| 1 |
 | `settler-brake-counts-the-wanderer-2` | off (unmeasured) | Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and a stranded Settler closes the pipeline at once; see `advanced/settler_brake_counts_the_wanderer_2.rs`. | 1 \| 2 |
+| `statue-civic-beside-the-harbor` | off (unmeasured) | Opt-in gene `statue-civic-beside-the-harbor`; see `advanced/diplo_statue_harbor.rs`. | 1 \| 1 |
 | `stranded-scientist-passes-the-claim-2` | off (unmeasured) | Opt-in gene `stranded-scientist-passes-the-claim-2`; see `advanced/stranded_scientist_passes_the_claim.rs`. | 1 \| 2 |
 | `wounded-walks-home-to-heal` | off (unmeasured) | Opt-in gene `wounded-walks-home-to-heal`; see `advanced/wounded_walks_home_to_heal.rs`. | 1 \| 1 |
 

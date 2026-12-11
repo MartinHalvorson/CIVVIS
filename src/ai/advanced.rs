@@ -42,6 +42,8 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
+mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
@@ -5258,6 +5260,10 @@ pub struct AdvancedAi {
     /// major declares. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Off by default.
     border_cities_wall_against_the_stronger: bool,
+    /// Opt-in gene `byzantium-plays-its-lane`: no AI decision reads Taxis or
+    /// Basil's kit, so Byzantium takes its lane like any civ. See
+    /// `advanced/byzantium_plays_its_lane.rs`. Off by default.
+    byzantium_plays_its_lane: bool,
     /// `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
     /// and our original capital through a war with a major, keeps one ground
     /// anti-air unit in range. See
@@ -5937,6 +5943,12 @@ pub struct AdvancedAi {
     /// builds the Harbor the Statue of Liberty needs. See
     /// `advanced/diplo_statue_harbor.rs`. Off by default.
     diplo_seat_statue_harbor: bool,
+    /// `diplo-seat-statue-harbor-2`: version one, and in a game with
+    /// Diplomatic Victory on a Science, Culture or Religious seat takes the
+    /// Statue of Liberty's road (Harbor, Civil Engineering, the Statue claim)
+    /// from turn 135 standard. See `advanced/diplo_seat_statue_harbor_2.rs`.
+    /// Off by default.
+    diplo_seat_statue_harbor_2: bool,
     /// `culture-routes-reach-every-rival`: a Culture seat's Trader opens a
     /// route to a rival without one of ours before any other route. See
     /// `advanced/culture_routes.rs`. Off by default.
@@ -11505,6 +11517,11 @@ pub struct AdvancedAi {
     /// counter its army lacks the edge to declare. See
     /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
     science_lane_outlasts_the_futile_counter: bool,
+    /// `statue-civic-beside-the-harbor`: a Diplomatic seat's Civil
+    /// Engineering goal does not wait for the Statue's Harbor to be queued;
+    /// a city that can build it in time is enough. See
+    /// `advanced/diplo_statue_harbor.rs`. Opt-in.
+    statue_civic_beside_the_harbor: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12761,6 +12778,8 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `diplo-seat-statue-harbor-2`: see `advanced/diplo_seat_statue_harbor_2.rs`.
+mod diplo_seat_statue_harbor_2;
 /// `duel-capital-calls-the-garrisons`: see the module.
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
@@ -15589,7 +15608,9 @@ impl AdvancedAi {
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
             || self.early_rush_victim(g, pid).is_some()
-            || (g.byzantium_uses_basil_kit(pid)
+            // `byzantium-plays-its-lane`: no kit, no hold. See
+            // `advanced/byzantium_plays_its_lane.rs`.
+            || (self.basil_kit(g, pid)
                 && (g.players[pid].religion.is_some()
                     || g.players[pid]
                         .civics
@@ -24112,6 +24133,11 @@ impl AdvancedAi {
         if !in_reach_of_war {
             preview.claim_religion_seat_faith_hint(&mut board, pid, &plan, city);
         }
+        // `diplo-seat-statue-harbor-2`: so must the Statue's Harbor. Exact
+        // no-op with the gene off. See `advanced/diplo_seat_statue_harbor_2.rs`.
+        if !claims_and_writers && !in_reach_of_war && self.base.book_pos >= 4 {
+            preview.claim_statue_harbor_for_the_hint(&mut board, pid, &plan);
+        }
         // `edge-unit-rushes-from-the-capital`: the hint for a rush queue is
         // the next edge unit, in the opening book too. Exact no-op off the
         // rush.
@@ -24285,14 +24311,16 @@ impl AdvancedAi {
     /// completion, finish the empire-wide batch when Divine Right unlocks the
     /// Tagma, then exploit Chivalry to build a decisive second wave.
     fn byzantium_tagma_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !g.has_ability(pid, "taxis") {
+        // `byzantium-plays-its-lane`: with the gene on the lane's own
+        // governors keep every queue. See `advanced/byzantium_plays_its_lane.rs`.
+        if !self.taxis_kit(g, pid) {
             return;
         }
         if g.players[pid].religion.is_none() {
             self.religious_production(g, pid);
             return;
         }
-        if !g.byzantium_uses_basil_kit(pid) {
+        if !self.basil_kit(g, pid) {
             return;
         }
         let divine_right = g.players[pid]
@@ -28920,7 +28948,9 @@ impl AdvancedAi {
         // everyone else's religion, so its faith economy is unconditional.
         let religion_race_closed = self.religion_race_closed_for(g, pid);
         let skip_prophet_race = self.skip_prophet_race_2_for(g, pid, active_victory_target);
-        self.base.pursue_religion = (g.has_ability(pid, "taxis")
+        // `byzantium-plays-its-lane`: Taxis forces the race only with the
+        // gene off. See `advanced/byzantium_plays_its_lane.rs`.
+        self.base.pursue_religion = (self.taxis_kit(g, pid)
             || active_victory_target == Some(VictoryTarget::Religion)
             || (active_victory_target.is_none() && !skip_prophet_race))
             && !religion_race_closed;
@@ -28936,7 +28966,7 @@ impl AdvancedAi {
         self.base.exclude_fossil_power =
             self.diplomatic_lane_refuses_fossil_power("coal_power_plant");
         self.base.skip_prophet_race = (skip_prophet_race || religion_race_closed)
-            && !g.has_ability(pid, "taxis")
+            && !self.taxis_kit(g, pid)
             && active_victory_target != Some(VictoryTarget::Religion);
         // `enter-the-prophet-race-2`: the entry fee AND the prize, together,
         // while a slot is still open for this seat — and the prize again once
