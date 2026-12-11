@@ -3629,6 +3629,10 @@ def result_row(entry: dict) -> dict:
         "leader": seat.get("leader"),
         "difficulty": entry.get("difficulty"),
         "players": seat.get("players"),
+        # A continuation whose summary carries its opening's table
+        # (`civ6_play.seat_with_opening_roster`): what the reload counted.
+        **({"alive_players": seat["alive_players"]}
+           if type(seat.get("alive_players")) is int else {}),
         "map": seat.get("map"),
         "target": entry.get("victory_target"),
         "outcome": outcome,

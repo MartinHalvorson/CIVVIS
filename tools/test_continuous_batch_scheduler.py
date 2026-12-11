@@ -2224,7 +2224,7 @@ class PublicationRecovery(unittest.TestCase):
             def run(command, **_kwargs):
                 if command[:3] == ["gh", "pr", "view"]:
                     return SimpleNamespace(stdout=json.dumps(next(views)))
-                self.assertEqual(command, [sys.executable, "tools/civvis_collab.py", "ship"])
+                self.assertEqual(command, scheduler.publication_ship_command())
                 raise scheduler.SchedulerError("ship publication PR failed: PR is already merged")
 
             with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
@@ -2237,6 +2237,44 @@ class PublicationRecovery(unittest.TestCase):
             self.assertEqual(batch["phase"], "published")
             self.assertEqual(batch["publication"]["stage"], "merged")
             self.assertEqual(batch["publication"]["merge_commit"], "b" * 40)
+
+
+class PublicationShipTimeout(unittest.TestCase):
+    """A publication's ship outlasts its cargo-test, which outlasts ship's default."""
+
+    def test_ship_parses_the_timeout_and_it_outlasts_the_slowest_measured_gate(self):
+        import civvis_collab
+        command = scheduler.publication_ship_command()
+        self.assertEqual(command[:3], [sys.executable, "tools/civvis_collab.py", "ship"])
+        args = civvis_collab.build_parser().parse_args(command[2:])
+        default = civvis_collab.build_parser().parse_args(["ship"]).timeout_seconds
+        # The slowest cargo-test of the twelve publications measured: 28 min,
+        # plus ship's own merge of main and type check before the push.
+        self.assertGreaterEqual(args.timeout_seconds, 2 * 28 * 60)
+        self.assertGreater(args.timeout_seconds, default)
+
+    def test_publish_batch_ships_with_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+            shipped = []
+
+            def run(command, **_kwargs):
+                if command[:3] == ["gh", "pr", "view"]:
+                    return SimpleNamespace(stdout=json.dumps(
+                        {"state": "OPEN", "mergedAt": None, "mergeCommit": None}))
+                shipped.append(command)
+                return SimpleNamespace(stdout="")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis"), \
+                    mock.patch.object(scheduler, "run_checked", side_effect=run):
+                scheduler.publish_batch(
+                    root, root / "scheduler-state.json", state, repo=root,
+                    machine="test-machine", agent="continuous-batch")
+
+            self.assertEqual(shipped, [scheduler.publication_ship_command()])
+            self.assertEqual(batch["phase"], "published")
 
 
 class PublicationMetadata(unittest.TestCase):
