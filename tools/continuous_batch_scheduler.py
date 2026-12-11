@@ -165,7 +165,19 @@ PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
 # than the games. Measured why on 2026-12-10: fetching and building the
 # pinned binary (instrumented build, three serial training games, guided
 # build) kept every game worker waiting about 20-25 minutes a boundary.
+#
+# "Lower priority" is darwin-background on macOS, not a nice value. A niced
+# build still takes the performance cores from the games: on
+# mbp-m4-max-128-1 (2026-12-11, 14 workers) builds at nice 19 held the
+# tourney at 1,470 games an hour against its 2,050 for half an hour, about
+# 290 games. The same PGO build in darwin-background beside the same 14
+# workers cost nothing measurable (2,072 an hour) and took longer: 45
+# minutes in all against 16 at an idle boundary (instrumented build 20.5
+# against 8, training games 6 against 1.7, guided build 19 against 6.3),
+# inside the lead. A boundary that finds it still building lifts it back out of
+# the background, since nothing is left for it to yield to.
 PREBUILD_LEAD_SECONDS = 3600.0
+# Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
 PREBUILD_LOCK_NAME = "prebuild.lock"
 PREBUILT_SOURCE_NAME = "next-source.json"
@@ -1724,6 +1736,49 @@ def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
     return {key: str(pinned[key]) for key in required}
 
 
+def enter_background() -> bool:
+    """Put this process, and every process it starts from now on, in darwin-background.
+
+    macOS only; False where it is not available or did not take.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        result = subprocess.run(["/usr/sbin/taskpolicy", "-b", "-p", str(os.getpid())],
+                                check=False, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def lift_prebuild_from_background(lock_path: Path) -> int:
+    """Lift every process of the running prebuild out of darwin-background.
+
+    The prebuild writes its pid into its lock; it leads its own process group
+    (``Prebuilder`` starts it in a new session), so the group is every cargo
+    and rustc it started. A lifted process's later children start lifted;
+    the ones already running are lifted one by one, so this is called on
+    every poll of the wait. Returns how many processes it lifted.
+    """
+    if sys.platform != "darwin":
+        return 0
+    try:
+        leader = int(lock_path.read_text(encoding="utf-8").strip())
+        listed = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(leader)],
+                                capture_output=True, text=True, check=False, timeout=5).stdout
+        # A pid the lock names may have been reused since; lift only a prebuild.
+        if "prebuild" not in listed:
+            return 0
+        members = subprocess.run(["/usr/bin/pgrep", "-g", str(leader)], capture_output=True,
+                                 text=True, check=False, timeout=5).stdout.split()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0
+    for member in members:
+        lift_from_background(int(member))
+    return len(members)
+
+
 def lock_is_held(lock_path: Path) -> bool:
     """True when another process holds this exclusive ``flock``."""
     if not lock_path.exists():
@@ -1754,7 +1809,12 @@ def adopt_prebuilt_source(state_root: Path, *,
     if lock_is_held(lock_path):
         print(f"{utc_now()} waiting for the running prebuild of the next source", flush=True)
         give_up_at = time.monotonic() + wait_seconds
+        lifted = False
         while lock_is_held(lock_path):
+            # The games are over: nothing is left for it to yield to.
+            if lift_prebuild_from_background(lock_path) and not lifted:
+                lifted = True
+                print(f"{utc_now()} lifted the prebuild out of the background", flush=True)
             if time.monotonic() >= give_up_at:
                 print(f"{utc_now()} the prebuild ran past {wait_seconds / 60:g} minutes; "
                       "building the source here", flush=True)
@@ -1804,10 +1864,15 @@ def run_prebuild(state_root: Path, repo: Path, *, build_jobs: int | None = None)
         except BlockingIOError:
             print(f"{utc_now()} a prebuild already holds {state_root / PREBUILD_LOCK_NAME}", flush=True)
             return 0
-        try:
-            os.nice(PREBUILD_NICENESS)
-        except OSError:
-            pass
+        lock.seek(0)
+        lock.truncate()
+        lock.write(f"{os.getpid()}\n")
+        lock.flush()
+        if not enter_background():
+            try:
+                os.nice(PREBUILD_NICENESS)
+            except OSError:
+                pass
         print(f"{utc_now()} prebuild: fetching and building the next source", flush=True)
         source = prepare_source(state_root, repo, build_jobs=build_jobs)
         atomic_json(state_root / PREBUILT_SOURCE_NAME, {
