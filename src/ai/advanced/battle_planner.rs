@@ -837,6 +837,15 @@ impl DangerField {
     /// that unit's own tile opens: the hostile must already strike `left`, its
     /// flood (which reads through units) must hold `tile`, and `tile` must lie
     /// within its range of `left`.
+    ///
+    /// The hostile must also still stand on the probe. A kill preview
+    /// ([`Self::at_stand`]) walks our unit on the probe with a real `MoveTo`
+    /// and puts back only that unit, so a hostile the move took off the probe
+    /// stays off it; `blow_pairs_at_hp` already skips such a hostile's blow,
+    /// and its range is not read here. Live: game 1,647 of the m4max 10k
+    /// batch `20261211T091304Z-0ffc` (seed 20261216001647), turn 123, Byzantium,
+    /// where reading the missing archer's range panicked and the panic stopped
+    /// the whole 14-game segment.
     fn steps_into_the_tile_left(&self, enemy: u32, reach: &[Pos], left: Pos, tile: Pos) -> bool {
         self.reads_the_tile_it_leaves
             && left != tile
@@ -845,6 +854,7 @@ impl DangerField {
                 .floods
                 .get(&enemy)
                 .is_some_and(|flood| flood.binary_search(&tile).is_ok())
+            && self.probe.units.contains_key(&enemy)
             && self.probe.wdist(left, tile) <= self.probe.unit_attack_range(enemy).max(1)
     }
 
