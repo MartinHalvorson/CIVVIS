@@ -790,6 +790,11 @@
     .speed-stop.is-far::before { z-index: -1; }
     .speed-stop.is-end .speed-label { left: auto; right: -5px; align-items: flex-end; text-align: right; }
     .speed-stop.is-start .speed-label { left: -5px; align-items: flex-start; text-align: left; }
+    /* Words an arrow runs straight through the point of stand just short of
+       it (`is-clear`, the slot's `clear-end` and `clear-start`), past the
+       largest dot. */
+    .speed-stop.is-end.is-clear .speed-label { right: 9px; }
+    .speed-stop.is-start.is-clear .speed-label { left: 9px; }
     /* A goal is a ring where the stops are dots: nothing has reached it.
        The largest is the line's left end, or stands short of it where the
        slot has the line run on past it. */
@@ -890,7 +895,13 @@
     .speed.is-laned .speed-scale { margin-left: var(--gutter); }
     .speed-lane { --over: 40px; --under: 40px; display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); margin: 0; border-top: 1px solid var(--border); }
     .speed-grid + .speed-lane { border-top: 0; }
-    .speed-lane-name { margin: 0; padding: calc(var(--over) - 7px) 12px 0 0; line-height: 1.2; }
+    /* A row's name ends level with its line: the name alone, or over it
+       the row's and level with the line the part's, so each part's name
+       stands by its own line (2026-12-10, theoretical over experimental). */
+    .speed-lane-name {
+      display: flex; flex-direction: column; justify-content: flex-end; align-self: start; box-sizing: border-box;
+      min-height: calc(var(--over) + 8px); margin: 0; padding: 0 12px 0 0; line-height: 1.2;
+    }
     /* A row's second part (`is-sub`) stands under its first with a faint
        broken rule between them and the part's name alone at the left. */
     .speed-lane.is-sub { border-top: 1px dashed color-mix(in srgb, var(--border) 55%, transparent); }
@@ -923,7 +934,15 @@
     .speed-goal-rule { border-left: 1px dashed color-mix(in srgb, var(--gold) 55%, transparent); }
     .speed-track.is-laned .speed-axis { position: relative; top: auto; left: auto; right: auto; height: 24px; margin-left: var(--gutter); background: none; }
     .speed-track.is-laned .speed-axis::after { display: none; }
-    .speed-track.is-laned .speed-stop.is-below .speed-label { top: 13px; }
+    /* In rows the words are set closer (operator 2026-12-10: "more compact
+       verically please. maybe pull 30% of the spacing"): their lines nearer
+       together and nearer their point, clear of the largest dot, and each
+       row's room over and under its line no more than they take (`fit`,
+       which measures them from these same distances). */
+    .speed-track.is-laned .speed-label { line-height: 1.08; }
+    .speed-track.is-laned .speed-aside { margin-top: 1px; line-height: 1.08; }
+    .speed-track.is-laned .speed-stop.is-above .speed-label { bottom: 9px; }
+    .speed-track.is-laned .speed-stop.is-below .speed-label { top: 11px; }
     .speed-track.is-laned .speed-stop.is-far.is-below .speed-label { top: var(--out, 71px); }
     .speed-track.is-laned .speed-stop.is-far.is-below::before { top: 9px; height: calc(var(--out, 71px) - 11px); }
   }
@@ -1141,7 +1160,10 @@
            (Firaxis, CIVVIS, hardware scale-up, additional optimizations)
            with three figures over it (docs/SPEEDUP_TIMELINE.md, "The
            rows"). On 2026-12-10 he had them rearranged into three, the
-           CIVVIS and hardware rows each today over theoretical, with arrows
+           CIVVIS and hardware rows each theoretical over experimental (at
+           first today over theoretical, turned over the same day: "lets
+           put theoretical on top in the subrows and experimental on
+           bottom"), with arrows
            between their stops that carry how many times faster ("we should
            have an arrow from firaxis self play to civvis self play labeled
            with the speedup"; the same note, "The arrows"). And a stop whose games play many at
@@ -2083,6 +2105,18 @@
         amortized = amortized || !!row.amortized;
         return row.amortized ? AMORTIZED : "";
       };
+      // Which way an entry's words stand at its point, as the record has it
+      // (`flush`): centred, ending at it (`end`) or starting at it (`start`),
+      // or the same just short of it, clear of an arrow straight through the
+      // point (`clear-end`, `clear-start`). A stop's words this near an end
+      // of the line (`edge`) would run off it when centred, so they end at
+      // the point instead; a row's past the other end start at it.
+      const flushed = (entry, row, edge) => {
+        const flush = String(row.flush || ""), way = flush.replace(/^clear-/, "");
+        entry.classList.toggle("is-end", (edge && row.at < 0.08) || way === "end");
+        entry.classList.toggle("is-start", flush ? way === "start" : row.at > 0.92);
+        entry.classList.toggle("is-clear", flush.startsWith("clear-"));
+      };
       const named = new Map(line.stops.map((stop) => [stop.key, stop]));
       let shown = 0;
       for (const entry of section.querySelectorAll("[data-stop]")) {
@@ -2102,10 +2136,7 @@
         entry.style.setProperty("--at", stop.at);
         entry.classList.add(stop.side === "above" ? "is-above" : "is-below");
         entry.classList.toggle("is-far", !!stop.far);
-        // Words centred on a point this near an end of the line would run
-        // off it, so they end at the point instead.
-        entry.classList.toggle("is-end", stop.at < 0.08 || stop.flush === "end");
-        entry.classList.toggle("is-start", stop.flush ? stop.flush === "start" : stop.at > 0.92);
+        flushed(entry, stop, true);
         entry.classList.toggle("is-fastest", stop.key === line.fastest);
         // Held over a stop: what it is, how its time was measured, and
         // where its multiplier stood at its first reading.
@@ -2126,8 +2157,7 @@
         entry.style.setProperty("--at", goal.at);
         entry.classList.add(goal.side === "below" ? "is-below" : "is-above");
         entry.classList.toggle("is-far", !!goal.far);
-        entry.classList.toggle("is-end", goal.flush === "end");
-        entry.classList.toggle("is-start", goal.flush ? goal.flush === "start" : goal.at > 0.92);
+        flushed(entry, goal);
         entry.title = [entry.querySelector(".speed-what").textContent, shared, goal.cost && "Renting the rest of the way: " + goal.cost + ", an estimate."]
           .filter(Boolean).join(" ");
       }
@@ -2144,8 +2174,7 @@
         entry.style.setProperty("--at", stop.at);
         entry.classList.add(stop.side === "above" ? "is-above" : "is-below");
         entry.classList.toggle("is-far", !!stop.far);
-        entry.classList.toggle("is-end", stop.flush === "end");
-        entry.classList.toggle("is-start", stop.flush ? stop.flush === "start" : stop.at > 0.92);
+        flushed(entry, stop);
         // Past where the line ends: it stands at the end, as an arrow.
         entry.classList.toggle("is-past", !!stop.past);
         entry.title = [entry.querySelector(".speed-what").textContent, shared, stop.past && "It is past the end of this line.", stop.from].filter(Boolean).join(" ");
@@ -2163,8 +2192,7 @@
         entry.style.setProperty("--at", span.at);
         entry.classList.add(span.side === "above" ? "is-above" : "is-below");
         entry.classList.toggle("is-far", !!span.far);
-        entry.classList.toggle("is-end", span.flush === "end");
-        entry.classList.toggle("is-start", span.flush ? span.flush === "start" : span.at > 0.92);
+        flushed(entry, span);
         entry.title = [entry.querySelector(".speed-what").textContent, span.from].filter(Boolean).join(" ");
       }
       // The line in rows, top to bottom, all on the one scale (operator
@@ -2220,10 +2248,11 @@
           }
           const own = el("ol", "speed-line");
           run.append(own);
-          // A row in parts (operator 2026-12-10: "subrows of today on top
-          // and theoretical on bottom") has its name once, over its first
-          // part, and each part's name in small under it; the narrow
-          // layout, a heading over each part's list, names both.
+          // A row in parts (operator 2026-12-10: "lets put theoretical on
+          // top in the subrows and experimental on bottom") has its name
+          // once, over its first part, and each part's name in small level
+          // with its line; the narrow layout, a heading over each part's
+          // list, names both.
           const name = el("p", "speed-lane-name");
           name.append(el("span", "speed-lane-row", text(lane.name)));
           if (lane.part) name.append(el("small", "speed-lane-part", text(lane.part)));
@@ -2495,7 +2524,8 @@
         }
       };
       const fitIn = (track) => {
-        for (const [side, near, least, floor] of [["above", 11, 69, 16], laned ? ["below", 13, 71, 14] : ["below", 29, 87, 30]]) {
+        const room = laned ? 2 : 6;
+        for (const [side, near, least, floor] of laned ? [["above", 9, 69, 10], ["below", 11, 71, 10]] : [["above", 11, 69, 16], ["below", 29, 87, 30]]) {
           const span = (entry) => {
             const label = entry.querySelector(".speed-label");
             const lines = [...label.children].filter((line) => !line.hidden && !line.classList.contains("speed-what")).map((line) => line.getBoundingClientRect());
@@ -2510,7 +2540,7 @@
             own.entry.style.setProperty("--out", out + "px");
             reach = Math.max(reach, out + own.tall);
           }
-          track.style.setProperty(side === "above" ? "--over" : "--under", Math.ceil(reach + 6) + "px");
+          track.style.setProperty(side === "above" ? "--over" : "--under", Math.ceil(reach + room) + "px");
         }
       };
       wide.addEventListener("change", fit);
