@@ -17,21 +17,28 @@ if str(TOOLS) not in sys.path:
 
 import continuous_batch_scheduler as scheduler
 
-# Fixtures record segments started minutes to hours ago, and a CI runner may
-# have booted since: read against the real boot, such a segment is dead
-# (recorded_process_is_alive). Every test therefore runs with the boot time
-# unknown, which asks the kernel as before; RecordedProcessAcrossReboots sets
-# one where it is the point, and reads this host's through REAL_HOST_BOOT_TIME.
+# Fixtures record segments started minutes to hours ago under made-up pids:
+# a CI runner may have booted since, and on any host a made-up pid may name a
+# real process that started at any time. Read against the real host either
+# would decide recorded_process_is_alive. Every test therefore runs with the
+# boot time and every process's start time unknown, which leaves the kernel's
+# answer (process_is_alive) to decide, as before; RecordedProcessAcrossReboots
+# and RecordedProcessAfterAWrap set them where they are the point, and read
+# this host's through REAL_HOST_BOOT_TIME and REAL_PROCESS_START_TIME.
 REAL_HOST_BOOT_TIME = scheduler.host_boot_time
-_UNKNOWN_BOOT = mock.patch.object(scheduler, "host_boot_time", return_value=None)
+REAL_PROCESS_START_TIME = scheduler.process_start_time
+_UNKNOWN_HOST = (mock.patch.object(scheduler, "host_boot_time", return_value=None),
+                 mock.patch.object(scheduler, "process_start_time", return_value=None))
 
 
 def setUpModule():
-    _UNKNOWN_BOOT.start()
+    for patcher in _UNKNOWN_HOST:
+        patcher.start()
 
 
 def tearDownModule():
-    _UNKNOWN_BOOT.stop()
+    for patcher in _UNKNOWN_HOST:
+        patcher.stop()
 
 
 def complete_rows(path: Path, *, seed_first: int, target_games: int, complete_games: int) -> None:
@@ -1064,6 +1071,86 @@ class ProfileGuidedBuild(unittest.TestCase):
             # A plain build is a slower batch; the log says so and how to fix it.
             self.assertIn("without a profile", said.getvalue())
             self.assertIn("rustup component add llvm-tools", said.getvalue())
+
+
+class RecordedProcessAfterAWrap(unittest.TestCase):
+    """A live pid is ours only if that process started when the segment did."""
+
+    STARTED = "2026-12-11T07:30:39Z"
+
+    @staticmethod
+    def at(text: str) -> dt.datetime:
+        return scheduler.parse_utc_timestamp(text, name="test time")
+
+    def alive(self, begun: dt.datetime | None, *, kernel: bool = True) -> bool:
+        reservation = {"launch_state": "running", "pid": 1741, "process_group": 1741,
+                       "started_at": self.STARTED}
+        with mock.patch.object(scheduler, "process_is_alive", return_value=kernel), \
+                mock.patch.object(scheduler, "process_start_time", return_value=begun):
+            return scheduler.recorded_process_is_alive(reservation)
+
+    def test_a_process_that_started_after_the_segment_is_a_stranger(self):
+        # The pid space wrapped while the daemon was down: 1741 is a build now.
+        self.assertFalse(self.alive(self.at("2026-12-11T08:16:28Z")))
+        self.assertFalse(self.alive(self.at(self.STARTED) + dt.timedelta(
+            seconds=scheduler.PROCESS_START_TOLERANCE_SECONDS + 1)))
+
+    def test_our_process_started_just_before_its_truncated_record(self):
+        # Forked at .43 s, recorded as the whole second: still ours.
+        self.assertTrue(self.alive(self.at(self.STARTED) + dt.timedelta(seconds=0.43)))
+        self.assertTrue(self.alive(self.at("2026-12-11T07:30:38Z")))
+
+    def test_without_a_start_time_or_a_process_the_kernel_decides(self):
+        self.assertTrue(self.alive(None))
+        self.assertFalse(self.alive(None, kernel=False))
+        self.assertFalse(self.alive(self.at(self.STARTED), kernel=False))
+
+    def test_linux_start_is_field_22_after_the_last_parenthesis(self):
+        boot = self.at("2026-12-11T04:57:35Z")
+        tail = " ".join(["S"] + ["0"] * 18 + ["1500", "999", "7"])
+        for comm in ("gene_screen", "gene (screen) x", ") )"):
+            with self.subTest(comm=comm):
+                self.assertEqual(
+                    scheduler.start_time_from_proc_pid_stat(
+                        f"4242 ({comm}) {tail}", boot=boot, ticks_per_second=100),
+                    boot + dt.timedelta(seconds=15))
+        self.assertIsNone(scheduler.start_time_from_proc_pid_stat(
+            "4242 (x) S 1 2", boot=boot, ticks_per_second=100))
+
+    @unittest.skipUnless(sys.platform == "darwin", "sysctl(KERN_PROC_PID) is macOS's")
+    def test_macos_reads_a_real_childs_start(self):
+        import subprocess
+        before = dt.datetime.now(dt.timezone.utc)
+        child = subprocess.Popen(["/bin/sleep", "30"])
+        try:
+            after = dt.datetime.now(dt.timezone.utc)
+            begun = REAL_PROCESS_START_TIME(child.pid)
+            self.assertIsNotNone(begun)
+            self.assertLessEqual(before - dt.timedelta(seconds=1), begun)
+            self.assertLessEqual(begun, after + dt.timedelta(seconds=1))
+        finally:
+            child.kill()
+            child.wait()
+
+    def test_a_restarted_daemon_retires_a_wrapped_pid_instead_of_governing_it(self):
+        state = scheduler.new_state(1_300, 10)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        reservation.update({"launch_state": "running", "pid": 1741, "process_group": 1741,
+                            "started_at": self.STARTED})
+        governor = mock.Mock()
+        with mock.patch.object(scheduler, "process_is_alive", return_value=True), \
+                mock.patch.object(scheduler, "process_start_time",
+                                  return_value=self.at("2026-12-11T08:16:28Z")), \
+                mock.patch.object(scheduler, "atomic_json"), \
+                mock.patch.object(scheduler, "refresh_status",
+                                  side_effect=RuntimeError("counted the rows")):
+            with self.assertRaisesRegex(RuntimeError, "counted the rows"):
+                scheduler.tick(
+                    Path("/state"), Path("/state/scheduler-state.json"), state,
+                    repo=Path("/repo"), jobs=1, machine="machine", agent="agent", publish=True,
+                    governor=governor)
+        governor.govern.assert_not_called()
+        self.assertEqual(reservation["launch_state"], "finished")
 
 
 class StrandedSegment(unittest.TestCase):

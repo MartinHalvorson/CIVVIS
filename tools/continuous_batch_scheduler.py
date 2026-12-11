@@ -1970,32 +1970,96 @@ def host_boot_time() -> dt.datetime | None:
     return None
 
 
-def recorded_process_is_alive(reservation: dict[str, Any]) -> bool:
-    """Whether the process a reservation recorded can still be running.
+# How long after a segment's recorded start its process may have started
+# (the record is written after the fork, truncated to the second) and still be
+# the same process. A stranger takes a pid only after our process died, which
+# a whole wrap of the pid space never fits inside.
+PROCESS_START_TOLERANCE_SECONDS = 60.0
+# sizeof(struct kinfo_proc) on 64-bit macOS; p_starttime is its first field.
+_KINFO_PROC_SIZE = 648
 
-    A pid is only a number the kernel hands out again, and after a reboot it
-    hands the low ones out from the start. A segment started before the host's
-    last boot is dead whatever now answers to its pid; taking that stranger for
-    our game would leave a restarted daemon waiting on it for ever, with its
-    governor stopping and continuing the stranger's process group (and a due
-    deadline terminating it). Observed 2026-12-11 on mbp-m4-max-128-1: the host
-    rebooted under a finished 3,333-game batch, and pids were back past 5,000
-    within the hour, where the 10,000-game batch's segment had been pid 5131.
+
+def darwin_process_start_time(pid: int) -> dt.datetime | None:
+    """A live process's start time through ``sysctl(KERN_PROC_PID)``."""
+    libc = ctypes.CDLL("/usr/lib/libSystem.dylib", use_errno=True)
+    mib = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
+    buffer = (ctypes.c_ubyte * _KINFO_PROC_SIZE)()
+    size = ctypes.c_size_t(_KINFO_PROC_SIZE)
+    if libc.sysctl(mib, 4, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0 \
+            or size.value < ctypes.sizeof(_Timeval):
+        return None
+    started = _Timeval.from_buffer(buffer)
+    if started.tv_sec <= 0:
+        return None
+    return dt.datetime.fromtimestamp(started.tv_sec + started.tv_usec / 1e6, tz=dt.timezone.utc)
+
+
+def start_time_from_proc_pid_stat(text: str, *, boot: dt.datetime,
+                                  ticks_per_second: int) -> dt.datetime | None:
+    """Linux ``/proc/<pid>/stat``: field 22 is the start in clock ticks since boot.
+
+    The command name (field 2) is parenthesised and may hold spaces or
+    parentheses itself, so the fields are counted after its last ``)``.
+    """
+    fields = text[text.rfind(")") + 1:].split()
+    # fields[0] is field 3 (state), so field 22 is fields[19].
+    if len(fields) < 20 or not fields[19].isdigit() or ticks_per_second <= 0:
+        return None
+    return boot + dt.timedelta(seconds=int(fields[19]) / ticks_per_second)
+
+
+def process_start_time(pid: int) -> dt.datetime | None:
+    """When the process now holding ``pid`` started; None when unknown."""
+    try:
+        if sys.platform == "darwin":
+            return darwin_process_start_time(pid)
+        if sys.platform.startswith("linux"):
+            boot = host_boot_time()
+            if boot is None:
+                return None
+            return start_time_from_proc_pid_stat(
+                Path(f"/proc/{pid}/stat").read_text(encoding="utf-8"),
+                boot=boot, ticks_per_second=os.sysconf("SC_CLK_TCK"))
+    except (OSError, ValueError, OverflowError):
+        return None
+    return None
+
+
+def recorded_process_is_alive(reservation: dict[str, Any]) -> bool:
+    """Whether the process a reservation recorded is still that process.
+
+    A pid is only a number the kernel hands out again. Taking a stranger that
+    holds it for our game leaves a restarted daemon waiting on it for ever,
+    its governor stopping and continuing the stranger's process group (and a
+    due deadline terminating it). So the process must have started when the
+    segment did. Observed 2026-12-11 on mbp-m4-max-128-1: the host rebooted
+    under a finished 3,333-game batch and pids were past 5,000 within the
+    hour, where the 10,000-game batch's segment had been pid 5131; and without
+    a reboot the pid space wrapped (99,998 -> 1,741) in under four hours of
+    builds and test suites. A segment started before the host's last boot is
+    dead outright; when neither time can be read, the kernel's answer stands.
     """
     pid = positive_int(reservation.get("pid"), name="live reservation pid")
     started = reservation.get("started_at")
+    started_at = None
     if isinstance(started, str) and started:
+        try:
+            started_at = parse_utc_timestamp(started, name="live segment start")
+        except SchedulerError:
+            started_at = None
+    if started_at is not None:
         boot = host_boot_time()
-        if boot is not None:
-            try:
-                started_at = parse_utc_timestamp(started, name="live segment start")
-            except SchedulerError:
-                started_at = None
-            # started_at is truncated to the second: within the boot's own
-            # second it is not provably older, so ask the kernel.
-            if started_at is not None and started_at < boot.replace(microsecond=0):
-                return False
-    return process_is_alive(pid)
+        # started_at is truncated to the second: within the boot's own
+        # second it is not provably older, so ask the kernel.
+        if boot is not None and started_at < boot.replace(microsecond=0):
+            return False
+    if not process_is_alive(pid):
+        return False
+    if started_at is None:
+        return True
+    begun = process_start_time(pid)
+    return begun is None or begun <= started_at + dt.timedelta(
+        seconds=PROCESS_START_TOLERANCE_SECONDS)
 
 
 def terminate_recorded_process(reservation: dict[str, Any]) -> str:
