@@ -46,6 +46,52 @@ const pageScriptsRan = document.readyState === "loading"
 const S = 36, SQ3 = Math.sqrt(3);
 // Mountain ground is deliberately much darker than workable land: its broad,
 // grey-brown mass reads as a near-impassable wall before the peak symbol does.
+// adoptTiles shares unchanged tile objects between snapshots. Compare the
+// actual arrays we are drawing: the patch on the wire can be relative to
+// an intermediate snapshot the viewer received but never drew.
+function sameTilePosition(a, b) {
+  return a.pos[0] === b.pos[0] && a.pos[1] === b.pos[1];
+}
+
+function nextTileIndex(index, before, tiles) {
+  if (before && before.length === tiles.length && index.size === tiles.length) {
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i], old = before[i];
+      if (tile === old) continue;
+      // A different roster of known tiles may have the same length.
+      if (!sameTilePosition(tile, old)) return fullTileIndex(tiles);
+      index.set(key(tile.pos), tile);
+    }
+    return index;
+  }
+  return fullTileIndex(tiles);
+}
+
+function fullTileIndex(tiles) {
+  const index = new Map();
+  for (const tile of tiles) index.set(key(tile.pos), tile);
+  return index;
+}
+
+function territoryChanges(before, tiles, now) {
+  const seized = [];
+  let byPosition = null;
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    let old = before[i];
+    if (tile === old) continue;
+    if (!old || !sameTilePosition(tile, old)) {
+      byPosition ||= fullTileIndex(before);
+      old = byPosition.get(key(tile.pos));
+      if (!old) continue; // Newly surveyed, not seized.
+    }
+    if (old.owner === tile.owner) continue;
+    const owner = tile.owner ?? old.owner;
+    if (owner != null) seized.push({pos:tile.pos, owner, t0:now});
+  }
+  return seized;
+}
+
 // Volcanoes keep the same terrain language, but sink another step toward fresh
 // basalt so the lava can carry the only hot light in the tile.
 const MOUNTAIN_TILE_COLOR = "#49453e";
