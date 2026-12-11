@@ -185,6 +185,11 @@ impl AdvancedAi {
         /// outside the Culture lane, Mary Leakey; see
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
+        /// Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment
+        /// Complex stage underway per three short cities, and a district for a
+        /// short city no standing complex reaches. See
+        /// `AdvancedAi::amenity_stages_match_the_shortage`.
+        amenity_stages_match_the_shortage => enable_amenity_stages_match_the_shortage, disable_amenity_stages_match_the_shortage;
         /// Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield
         /// or Bomber goes back to its city's head after the ordinary claims.
         /// See `advanced/air_surge_holds_its_queue.rs`.

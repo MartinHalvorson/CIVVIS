@@ -224,3 +224,54 @@ fn uncertain_slow_or_unsafe_replacements_do_not_delay_the_repair() {
     headless.host_buildable = Default::default();
     assert_eq!(read(&headless, &plan), None);
 }
+
+/// `amenity-stages-match-the-shortage`: T11 20261211T000413Z held 13 of 13
+/// cities short while one city at a time built the empire's only stage. Four
+/// short cities keep two stages underway, and the far city outside the host's
+/// Zoo reach opens its own district; the two inside it are left to the Zoo.
+#[test]
+fn a_wide_shortage_keeps_a_stage_per_three_short_cities() {
+    let (mut game, cities, plan, zoo) = fixture();
+    let [host, in_range, other, far] = cities;
+    observe(&mut game, cities, [-2, -2, -2, -2]);
+    assert!(AdvancedAi::widespread_amenity_crisis(&game, 0));
+    let host_complex = game.cities[&host]
+        .districts
+        .iter()
+        .find(|(district, _)| game.district_family(**district) == "entertainment_complex")
+        .map(|(_, pos)| *pos)
+        .unwrap();
+    assert!(game.wdist(host_complex, game.cities[&in_range].pos) <= 6);
+    assert!(game.wdist(host_complex, game.cities[&other].pos) <= 6);
+    assert!(game.wdist(host_complex, game.cities[&far].pos) > 6);
+    let opens_complex = |game: &Game, city: u32| {
+        matches!(game.cities[&city].queue.as_slice(), [Item::District { district, .. }]
+            if game.district_family(*district) == "entertainment_complex")
+    };
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_bridge_universe();
+    let mut off = game.clone();
+    for _ in 0..3 {
+        ai.reserve_idle_entertainment_path_for_widespread_crisis(&mut off, 0, &plan);
+    }
+    assert_eq!(
+        off.cities[&host].queue.as_slice(),
+        std::slice::from_ref(&zoo)
+    );
+    for city in [in_range, other, far] {
+        assert!(
+            off.cities[&city].queue.is_empty(),
+            "off: one stage for the empire"
+        );
+    }
+
+    ai.enable_amenity_stages_match_the_shortage();
+    for _ in 0..3 {
+        ai.reserve_idle_entertainment_path_for_widespread_crisis(&mut game, 0, &plan);
+    }
+    assert_eq!(game.cities[&host].queue.as_slice(), &[zoo]);
+    assert!(opens_complex(&game, far), "{:?}", game.cities[&far].queue);
+    assert!(game.cities[&in_range].queue.is_empty());
+    assert!(game.cities[&other].queue.is_empty());
+}
