@@ -3,8 +3,6 @@
 # 2026-12-11 regression check (session civvis-4e): the benchmark cell that carried the wins, on the fleet gene list
 # 2026-12-11 17:45Z civvis-3c: fill cells (RHAI L5/L6, anchors science/domination) interleaved with
 # 3 x science c6 Deity (no mod) for civvis-61: confirm the current build on the Lv 8 Diplo-on row.
-science c6 DIFFICULTY_DEITY
-science c6nd DIFFICULTY_KING rhai
 domination duel DIFFICULTY_KING rhai
 science c6 DIFFICULTY_DEITY
 science c6 DIFFICULTY_EMPEROR rhai
