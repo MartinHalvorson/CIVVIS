@@ -190,6 +190,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
 | `duel-war-learns-the-castle` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle`; see `advanced/duel_war_learns_the_castle.rs`. | 1 \| 1 |
 | `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
+| `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |
 | `one-capped-city-calls-engineering` | off (unmeasured) | Opt-in gene `one-capped-city-calls-engineering`; see `advanced/engineering_for_capped_fresh_water.rs`. | 1 \| 1 |
 | `outgrown-army-holds-the-claims-2` | off (unmeasured) | `outgrown-army-holds-the-claims-2`: version 2 of `outgrown-army-holds-the-claims`; see `advanced/outgrown_army_holds_the_claims_2.rs`. | 1 \| 2 |
 | `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |

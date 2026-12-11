@@ -239,7 +239,10 @@ mod tests {
         );
         let ai = seat(true, true);
         assert_eq!(ai.pad_raid_in_reach(&g, 0, 1), Some((PAD, 2)));
-        assert!(!ai.declaration_lacks_a_capture(&g, 0, 1), "on: the pad is the objective");
+        assert!(
+            !ai.declaration_lacks_a_capture(&g, 0, 1),
+            "on: the pad is the objective"
+        );
         assert!(
             !seat(false, true).declaration_lacks_a_capture(&g, 0, 1),
             "the capture gate off holds nothing"
@@ -251,7 +254,11 @@ mod tests {
         let mut early = racer(&["launch_earth_satellite"]);
         raiders(&mut early, 4);
         let ai = seat(true, true);
-        assert_eq!(ai.pad_raid_in_reach(&early, 0, 1), None, "one project is no race");
+        assert_eq!(
+            ai.pad_raid_in_reach(&early, 0, 1),
+            None,
+            "one project is no race"
+        );
         assert!(ai.declaration_lacks_a_capture(&early, 0, 1));
 
         let mut launched = racer(&[
@@ -261,7 +268,11 @@ mod tests {
             "exoplanet_expedition",
         ]);
         raiders(&mut launched, 4);
-        assert_eq!(ai.pad_raid_in_reach(&launched, 0, 1), None, "no raid stops a launch");
+        assert_eq!(
+            ai.pad_raid_in_reach(&launched, 0, 1),
+            None,
+            "no raid stops a launch"
+        );
         assert!(ai.declaration_lacks_a_capture(&launched, 0, 1));
     }
 
@@ -276,16 +287,28 @@ mod tests {
 
         let mut alone = racer(&MOON);
         alone.spawn_test_unit("swordsman", 0, (PAD.0 - 4, 8));
-        assert_eq!(ai.pad_raid_in_reach(&alone, 0, 1), None, "one body is short");
+        assert_eq!(
+            ai.pad_raid_in_reach(&alone, 0, 1),
+            None,
+            "one body is short"
+        );
 
         let mut unseen = racer(&MOON);
         raiders(&mut unseen, 4);
         unseen.players[0].explored.remove(&PAD);
-        assert_eq!(ai.pad_raid_in_reach(&unseen, 0, 1), None, "a pad never seen");
+        assert_eq!(
+            ai.pad_raid_in_reach(&unseen, 0, 1),
+            None,
+            "a pad never seen"
+        );
 
         let mut pillaged = racer(&MOON);
         raiders(&mut pillaged, 4);
         pillaged.map.tiles.get_mut(&PAD).unwrap().pillaged = true;
-        assert_eq!(ai.pad_raid_in_reach(&pillaged, 0, 1), None, "the pad already down");
+        assert_eq!(
+            ai.pad_raid_in_reach(&pillaged, 0, 1),
+            None,
+            "the pad already down"
+        );
     }
 }
