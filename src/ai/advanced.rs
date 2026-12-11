@@ -12328,8 +12328,6 @@ mod free_shot;
 mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
-/// `raid-war-keeps-its-siege`: see `advanced/raid_war_keeps_its_siege.rs`.
-mod raid_war_keeps_its_siege;
 /// A siege staging for ten turns with nothing taken off an outmatching
 /// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
 /// `advanced/futile_siege.rs`.
@@ -12348,6 +12346,8 @@ mod live_gp_commitment;
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
 /// and closed by peace. See `advanced/opportunistic_war.rs`.
 mod opportunistic_war;
+/// `raid-war-keeps-its-siege`: see `advanced/raid_war_keeps_its_siege.rs`.
+mod raid_war_keeps_its_siege;
 /// `raided-city-builds-its-walls`: see `advanced/raided_city_builds_its_walls.rs`.
 mod raided_city_builds_its_walls;
 /// `religion-core-ends-expansion`: see `advanced/religion_core_ends_expansion.rs`.
