@@ -42,6 +42,8 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
+mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
@@ -5258,6 +5260,10 @@ pub struct AdvancedAi {
     /// major declares. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Off by default.
     border_cities_wall_against_the_stronger: bool,
+    /// Opt-in gene `byzantium-plays-its-lane`: no AI decision reads Taxis or
+    /// Basil's kit, so Byzantium takes its lane like any civ. See
+    /// `advanced/byzantium_plays_its_lane.rs`. Off by default.
+    byzantium_plays_its_lane: bool,
     /// `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
     /// and our original capital through a war with a major, keeps one ground
     /// anti-air unit in range. See
@@ -15587,7 +15593,9 @@ impl AdvancedAi {
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
             || self.early_rush_victim(g, pid).is_some()
-            || (g.byzantium_uses_basil_kit(pid)
+            // `byzantium-plays-its-lane`: no kit, no hold. See
+            // `advanced/byzantium_plays_its_lane.rs`.
+            || (self.basil_kit(g, pid)
                 && (g.players[pid].religion.is_some()
                     || g.players[pid]
                         .civics
@@ -24288,14 +24296,16 @@ impl AdvancedAi {
     /// completion, finish the empire-wide batch when Divine Right unlocks the
     /// Tagma, then exploit Chivalry to build a decisive second wave.
     fn byzantium_tagma_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !g.has_ability(pid, "taxis") {
+        // `byzantium-plays-its-lane`: with the gene on the lane's own
+        // governors keep every queue. See `advanced/byzantium_plays_its_lane.rs`.
+        if !self.taxis_kit(g, pid) {
             return;
         }
         if g.players[pid].religion.is_none() {
             self.religious_production(g, pid);
             return;
         }
-        if !g.byzantium_uses_basil_kit(pid) {
+        if !self.basil_kit(g, pid) {
             return;
         }
         let divine_right = g.players[pid]
@@ -28923,7 +28933,9 @@ impl AdvancedAi {
         // everyone else's religion, so its faith economy is unconditional.
         let religion_race_closed = self.religion_race_closed_for(g, pid);
         let skip_prophet_race = self.skip_prophet_race_2_for(g, pid, active_victory_target);
-        self.base.pursue_religion = (g.has_ability(pid, "taxis")
+        // `byzantium-plays-its-lane`: Taxis forces the race only with the
+        // gene off. See `advanced/byzantium_plays_its_lane.rs`.
+        self.base.pursue_religion = (self.taxis_kit(g, pid)
             || active_victory_target == Some(VictoryTarget::Religion)
             || (active_victory_target.is_none() && !skip_prophet_race))
             && !religion_race_closed;
@@ -28939,7 +28951,7 @@ impl AdvancedAi {
         self.base.exclude_fossil_power =
             self.diplomatic_lane_refuses_fossil_power("coal_power_plant");
         self.base.skip_prophet_race = (skip_prophet_race || religion_race_closed)
-            && !g.has_ability(pid, "taxis")
+            && !self.taxis_kit(g, pid)
             && active_victory_target != Some(VictoryTarget::Religion);
         // `enter-the-prophet-race-2`: the entry fee AND the prize, together,
         // while a slot is still open for this seat — and the prize again once
