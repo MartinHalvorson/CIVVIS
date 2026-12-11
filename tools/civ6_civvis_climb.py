@@ -3043,6 +3043,58 @@ VERIFICATION_POLICY_FILE = Path(
     or Path.home() / ".civvis-verification-policy"
 )
 
+#: The played tree's own ladder switches (`deploy/live-policy.txt`): the same
+#: KEY=VALUE lines as the host policy file, for the keys this script reads
+#: itself (`CIVVIS_DEAL_SESSIONS` and every `policy_switch` key), read after
+#: the host's file. Until 2026-12-11 the fleet's live seat carried these in
+#: each host's own policy file and nowhere else, as it once carried its gene
+#: list (`deploy/live-force-on.txt`): a host set up from the repository played
+#: every game with no deal session and none of the Diplomatic-victory or World
+#: Congress vote switches. On Lv 8 six-player games of 2026-12-05..11 that
+#: seat won 0 of 28 and was eliminated in 10 of them, against 40 of 203 and 23
+#: eliminations on the hosts that carried them (31 of those 40 wins were
+#: Diplomatic). The host's file still decides: `KEY=0` there (`off` for
+#: `CIVVIS_DEAL_SESSIONS`) turns one off on that host.
+TREE_POLICY_FILE = HERE.parent / "deploy" / "live-policy.txt"
+
+
+def _policy_file_value(path: Path, key: str) -> str:
+    """`key`'s value in a KEY=VALUE policy file (`#` comments; the last line
+    naming it wins); "" when the file is absent or does not name it."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    value = ""
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith(key + "="):
+            value = line.split("=", 1)[1].strip().strip("\"'")
+    return value
+
+
+def policy_value(key: str, environ=None, path: Path | None = None,
+                 tree: Path | None = None) -> str:
+    """`key`'s value for this game: the environment, then the host's policy
+    file, then the played tree's (`TREE_POLICY_FILE`); "" when none names it.
+
+    All three are re-read at every game. A caller that names its own policy
+    file (`path`) is answered from the environment and that file alone unless
+    it names a tree file too, so a reading of one file is not coloured by
+    whatever the checkout's `deploy/` holds.
+    """
+    environ = os.environ if environ is None else environ
+    if path is None and tree is None:
+        tree = TREE_POLICY_FILE
+    path = VERIFICATION_POLICY_FILE if path is None else path
+    value = (environ.get(key) or "").strip()
+    if not value:
+        value = _policy_file_value(path, key)
+    if not value and tree is not None:
+        value = _policy_file_value(tree, key)
+    return value
+
+
 #: `civ6_play.py`'s deal-session flags by mode. `off` forwards nothing, so
 #: the default command line is unchanged.
 DEAL_SESSION_FLAGS = {
@@ -3054,12 +3106,13 @@ DEAL_SESSION_FLAGS = {
 
 
 def deal_sessions_mode(requested: str | None, environ=None, path: Path | None = None,
-                       warn=None) -> str:
+                       warn=None, tree: Path | None = None) -> str:
     """How a game sends its deals: `all`, `peace` or `off`.
 
     An explicit `--deal-sessions` / `--peace-deal-sessions` /
     `--no-deal-sessions` wins; then `CIVVIS_DEAL_SESSIONS` in the environment;
-    then the same key in the verification policy file; else `off`. Direct
+    then the same key in the verification policy file; then in the played
+    tree's `deploy/live-policy.txt` (`policy_value`); else `off`. Direct
     `SendWorkingDeal` offers are never evaluated by the rival (78 of 78 offers
     in live King games 2026-10-03 failed `no_deal_response`), and only an
     interactive `MAKE_DEAL` session gets an answer (`CivvisTrade.ask`). The
@@ -3068,19 +3121,8 @@ def deal_sessions_mode(requested: str | None, environ=None, path: Path | None = 
     """
     if requested is not None:
         return requested
-    environ = os.environ if environ is None else environ
-    path = VERIFICATION_POLICY_FILE if path is None else path
     warn = warn or (lambda message: print(message, file=sys.stderr))
-    value = (environ.get("CIVVIS_DEAL_SESSIONS") or "").strip()
-    if not value:
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            text = ""
-        for line in text.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if line.startswith("CIVVIS_DEAL_SESSIONS="):
-                value = line.split("=", 1)[1].strip().strip("\"'")
+    value = policy_value("CIVVIS_DEAL_SESSIONS", environ, path, tree)
     if not value:
         return "off"
     if value not in DEAL_SESSION_FLAGS:
@@ -3095,25 +3137,14 @@ DEAL_ASK_ON_TICK_ON = ("1", "true", "yes", "on")
 
 
 def policy_switch(key: str, requested: bool | None, environ=None,
-                  path: Path | None = None) -> bool:
+                  path: Path | None = None, tree: Path | None = None) -> bool:
     """An opt-in boolean switch: an explicit flag wins; then `key` in the
     environment; then the same key in the verification policy file, re-read
-    at every game like `CIVVIS_DEAL_SESSIONS`; else off."""
+    at every game like `CIVVIS_DEAL_SESSIONS`; then in the played tree's
+    `deploy/live-policy.txt` (`policy_value`); else off."""
     if requested is not None:
         return bool(requested)
-    environ = os.environ if environ is None else environ
-    path = VERIFICATION_POLICY_FILE if path is None else path
-    value = (environ.get(key) or "").strip()
-    if not value:
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            text = ""
-        for line in text.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if line.startswith(key + "="):
-                value = line.split("=", 1)[1].strip().strip("\"'")
-    return value.lower() in DEAL_ASK_ON_TICK_ON
+    return policy_value(key, environ, path, tree).lower() in DEAL_ASK_ON_TICK_ON
 
 
 def deal_ask_on_tick_mode(requested: bool | None, environ=None,

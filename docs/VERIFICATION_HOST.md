@@ -109,6 +109,20 @@ is another file (`~/.civvis-play-pin`, read per cycle); `civvis-games status`
 reports the repo list, flags a local override that differs from it, and shows
 the pin beside the revision the next batch will build.
 
+The ladder's deal and vote switches travel with the tree the same way. The
+climb reads `CIVVIS_DEAL_SESSIONS` and its on/off switches
+(`CIVVIS_DEAL_ASK_ON_TICK`, `CIVVIS_DV_JOIN_CAST`, `CIVVIS_WC_JOIN_CAST`, …;
+`policy_switch` in `tools/civ6_civvis_climb.py`) at every game from its
+environment, then `~/.civvis-verification-policy`, then
+`deploy/live-policy.txt` in the tree being played. So a host whose policy file
+names none of them plays the fleet's; to turn one off on a host, name it there
+(`CIVVIS_WC_JOIN_CAST=0`, `CIVVIS_DEAL_SESSIONS=off`). Before 2026-12-11 they
+were in each host's policy file only, and a host set up from this page opened
+no deal session and cast no Diplomatic-victory vote (0 wins in 28 Lv 8
+six-player games, 10 eliminations). What a game played is in its run: the
+`loaded` event's `dv_*` / `wc_*` fields, the summary's `mod_arms` and
+`deals.sessions_opened`.
+
 ## Day to day
 
 ```
