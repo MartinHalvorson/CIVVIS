@@ -71,7 +71,7 @@ impl AdvancedAi {
             .values()
             .filter(|unit| unit.owner == rival && !g.is_embarked(unit))
             .filter(|unit| {
-                g.rules.units.get(&unit.kind).is_some_and(|spec| {
+                g.rules.units.get(unit.kind).is_some_and(|spec| {
                     spec.class == "military"
                         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 })
