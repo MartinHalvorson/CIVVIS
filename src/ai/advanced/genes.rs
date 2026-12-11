@@ -5564,6 +5564,12 @@ pub const GENES: &[Gene] = &[
     // our power or more starts Walls before the war (two at a time at peace).
     // See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
+    // Self-play 2026-12-08..11: Byzantium won 5.6% of 1,453 seats, the worst
+    // of fifty civs by half (16.7% even), on every lane. Ten AI branches read
+    // Taxis or Basil's kit ahead of the lane: forced religion, Astrology,
+    // Divine Right, a Hippodrome and 2 Tagmata a city, Conquest at 1.1x. On,
+    // none of them reads. See `advanced/byzantium_plays_its_lane.rs`.
+    Gene { tag: "byzantium-plays-its-lane", field: "byzantium_plays_its_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_byzantium_plays_its_lane, disable: AdvancedAi::disable_byzantium_plays_its_lane },
     // T11 12-06 (6 of 40 games, cities-lost-to-loyalty-flips): every city
     // lost to Loyalty bled -1 to -13 a turn for 6-20 turns, most under a
     // Governor, with Limitanei available but never slotted and no soldier
@@ -7317,6 +7323,16 @@ pub const GENES: &[Gene] = &[
     // 15 turns without founding closes the pipeline from three cities. Opt-in;
     // see `advanced/settler_brake_counts_the_wanderer.rs`.
     Gene { tag: "settler-brake-counts-the-wanderer", field: "settler_brake_counts_the_wanderer", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_brake_counts_the_wanderer, disable: AdvancedAi::disable_settler_brake_counts_the_wanderer },
+    // Live Immortal Sejong `civvis-t12-20261211T183425Z` (2026-12-11): a
+    // Settler stranded from t113 ("no legal site is reachable") and two more
+    // started at t123 while version one's empire clock read 10 of its 15
+    // turns; all three stood out to the end (85, 71, 71 turns). The production
+    // side's practical-site search crosses every coast; the Settler's own
+    // search refuses doomed and rival-sphere sites. Version two: everything
+    // version one closes, and a Settler stamped stranded in the last seven
+    // turns closes the pipeline at once from three cities. Opt-in; see
+    // `advanced/settler_brake_counts_the_wanderer_2.rs`.
+    Gene { tag: "settler-brake-counts-the-wanderer-2", field: "settler_brake_counts_the_wanderer_2", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_brake_counts_the_wanderer_2, disable: AdvancedAi::disable_settler_brake_counts_the_wanderer_2 },
     // An assigned Science lane read Expansion from t1 to t84-t88 in 11 of 40
     // reviewed tourney games (2026-11-24), science 8-15 against the rival's
     // 22-82 at t50, while the Expansion half held 4 cities anyway. At 4
