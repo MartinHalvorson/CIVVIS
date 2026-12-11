@@ -8160,6 +8160,15 @@
           "opportunistic-war-2": null
         }
       },
+      "outgrown-army-holds-the-claims": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "outgrown-army-holds-the-claims": null,
+          "outgrown-army-holds-the-claims-2": null
+        }
+      },
       "parity-upgrades-before-it-buys": {
         "rule_on": [],
         "head": null,
