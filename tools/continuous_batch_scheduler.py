@@ -87,6 +87,16 @@ from continuous_screen_status import IncrementalSummary, LedgerError, summarize,
 
 
 ROOT = Path(__file__).resolve().parent.parent
+# The script a child of the daemon runs: a handed-off publication's
+# ``run --stop-after-publish``/``publish`` and the ``prebuild``. This file,
+# unless a wrapper that imports this module and patches it (a host's own
+# publication step, say) sets its own path here, so that its children are
+# patched the same way. Without it they ran this file unpatched: on
+# mbp-m4-max-128-1 (2026-12-11) a wrapper that publishes under an evidence
+# floor could not use --overlap-publication, whose children would have
+# published under the stock rule, so every boundary there idled through the
+# analysis, the publication's CI and the next pinned build.
+CHILD_ENTRYPOINT = Path(__file__).resolve()
 SCHEMA = "continuous_batch_scheduler/v1"
 CONTINUOUS_BATCH_TIMING_SCHEMA = "continuous_batch_timing/v1"
 CONTINUOUS_BATCH_DEADLINE_SCHEMA = "continuous_batch_deadline/v1"
@@ -1859,7 +1869,7 @@ class Prebuilder:
                 fresh = False
             if fresh:
                 return None
-        command = [sys.executable, str(Path(__file__).resolve()), "prebuild",
+        command = [sys.executable, str(CHILD_ENTRYPOINT), "prebuild",
                    "--state-dir", str(state_root), "--repo", str(self.repo),
                    *(["--jobs", str(self.build_jobs)] if self.build_jobs is not None else [])]
         self.spawn(command, state_root / "logs" / "prebuild.log")
@@ -3254,7 +3264,7 @@ class PublicationQueue:
         # freezes it and publishes it, and never starts a game: its batch is
         # already at its boundary.
         command = [
-            sys.executable, str(Path(__file__).resolve()),
+            sys.executable, str(CHILD_ENTRYPOINT),
             *(["run", "--stop-after-publish", "--jobs", "1"] if batch["phase"] == "running"
               else ["publish"]),
             "--state-dir", str(child_root), "--repo", str(self.repo),

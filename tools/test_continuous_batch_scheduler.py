@@ -1468,6 +1468,27 @@ class PublicationOverlap(unittest.TestCase):
             self.assertEqual(len(spawned), 1)
             self.assertEqual(spawned[0][2:6], ["run", "--stop-after-publish", "--jobs", "1"])
 
+    def test_the_handed_off_publication_runs_through_the_daemons_entry_point(self):
+        """A wrapper that patches this module patches its children too."""
+        scheduler_file = str(Path(scheduler.__file__).resolve())
+        self.assertEqual(str(scheduler.CHILD_ENTRYPOINT), scheduler_file)
+        for entry in (None, Path("/hosts/own/floor_publish.py")):
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = self.complete_state(root)
+                spawned = []
+                queue = scheduler.PublicationQueue(
+                    repo=root, machine="m", agent="a", publish=True,
+                    spawn=lambda command, log: spawned.append(command))
+                from contextlib import nullcontext
+                patched = (mock.patch.object(scheduler, "CHILD_ENTRYPOINT", entry)
+                           if entry is not None else nullcontext())
+                with patched, mock.patch.object(scheduler, "freeze_analysis"), \
+                        mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                    self.assertEqual(self.tick(root, state, publications=queue), "handed_off")
+                self.assertEqual(spawned[0][:2], [sys.executable, str(entry) if entry else scheduler_file])
+                self.assertEqual(spawned[0][2:6], ["run", "--stop-after-publish", "--jobs", "1"])
+
     def test_the_handed_off_run_analyses_publishes_and_stops(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1808,8 +1829,20 @@ class PrebuiltSource(unittest.TestCase):
             near = self.playing(950, 1_000, 60)
             self.assertIsNotNone(builder.poll(root, near))
             self.assertEqual(spawned[0][2:3] + spawned[0][-2:], ["prebuild", "--jobs", "14"])
+            self.assertEqual(spawned[0][:2], [sys.executable, str(Path(scheduler.__file__).resolve())])
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
+
+    def test_a_wrappers_prebuild_runs_through_the_wrapper(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=14,
+                                           spawn=lambda command, log: spawned.append(command))
+            wrapper = Path("/hosts/own/floor_publish.py")
+            with mock.patch.object(scheduler, "CHILD_ENTRYPOINT", wrapper):
+                self.assertIsNotNone(builder.poll(root, self.playing(950, 1_000, 60)))
+            self.assertEqual(spawned[0][:3], [sys.executable, str(wrapper), "prebuild"])
             # A fresh prebuilt source, or one still building, starts nothing new.
             other = self.playing(990, 1_000, 60)
             self.prebuilt(root)
