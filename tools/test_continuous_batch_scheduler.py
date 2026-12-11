@@ -1708,6 +1708,20 @@ class PublicationOverlap(unittest.TestCase):
                 freeze.assert_called_once()
                 run.assert_not_called()
 
+    def test_a_shortened_deadline_snapshot_cannot_launch_games(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = self.complete_state(
+                root, deadline_at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=10))
+            scheduler.seal_deadline_cutoff(root, path, state, analyze=False)
+            complete_rows(scheduler.rows_path(root, state["current"]), seed_first=4_000,
+                          target_games=2, complete_games=1)
+            with mock.patch.object(scheduler, "ensure_source") as source:
+                with self.assertRaisesRegex(scheduler.SchedulerError, "no longer matches"):
+                    self.tick(root, state)
+            source.assert_not_called()
+
     def test_a_crash_after_the_move_keeps_the_batch_counts(self):
         for label, make, overlap in (("frozen", self.frozen_state, True),
                                      ("complete", self.complete_state, True),

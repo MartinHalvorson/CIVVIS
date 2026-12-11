@@ -3721,6 +3721,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
     if phase == "running":
         if status["complete_games"] == batch["goal_completed_games"]:
             return finish_completed()
+        if (batch.get("deadline") or {}).get("cutoff_at") is not None:
+            raise SchedulerError("previous deadline cutoff no longer matches its frozen boundary")
         source = ensure_source(state_root, state, repo, build_jobs=jobs, prebuilt=overlap,
                                speculative=speculate and not overlap)
         del source
