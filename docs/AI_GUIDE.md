@@ -257,12 +257,18 @@ read as a null.
 
 ```bash
 cargo run --features developer-tools --profile ci --bin victory_eval -- \
-  --denial-pair science:religion --games 1 --start-seed 940011 \
+  --denial-pair science:religion --games 8 --start-seed 940000 \
   --players 2 --width 24 --height 16 --turns 200 --speed online
 ```
 
 That smoke is intentionally small and verifies exposure (the enabled arm
-selects a response while the withheld control cannot). A deployment-size read
+selects a response on at least one of the eight worlds, while the withheld
+control never does). It plays eight seeds rather than one because each
+deployment change moves some worlds off the branch: one fixed seed went
+stale three times, the last time holding a batch publication red for days.
+The test that keeps this command honest (`victory_eval`'s
+`documented_denial_pair_smoke_exposes_only_the_enabled_defender`) applies
+the same rule to the same seeds. A deployment-size read
 uses a disjoint seed range and treats the output as a paired measurement, not
 as a one-map verdict:
 
