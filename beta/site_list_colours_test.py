@@ -321,7 +321,7 @@ class Pages(unittest.TestCase):
                 self.assertEqual(folders, {"Thought exercises/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Thought exercises/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "tomorrow"}, {"CIVVIS: Edge of Tomorrow"})
-                self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball (concept)"})
+                self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "fronts"}, {"CIVVIS: Three Fronts"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "worldsend"}, {"CIVVIS: At World's End"})
                 # The list in the operator's order: Tournaments before
@@ -338,14 +338,14 @@ class Pages(unittest.TestCase):
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
                 self.assertEqual(listed_under(source, '<div class="site-folder game-folder">'),
-                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
+                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball",
                                   "CIVVIS: Three Fronts", "CIVVIS: At World's End"])
                 self.assertEqual({name for name, kind in worn.items() if kind == "strange"}, {"Doctor Strange's CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "steam"}, {"Civ 6"})
                 # The list ends at the folder and its three games: Wizard
                 # Chess, which stood last, below Civ 6, is set aside.
                 self.assertEqual(list(worn)[-6:], ["Thought exercises/", "CIVVIS: Edge of Tomorrow",
-                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
+                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball",
                                                    "CIVVIS: Three Fronts", "CIVVIS: At World's End"])
                 self.assertNotIn("Wizard Chess", worn)
                 self.assertEqual({name for name, kind in worn.items() if kind == "battle"}, {beta_label})
@@ -361,7 +361,7 @@ class Pages(unittest.TestCase):
                 self.assertGreaterEqual(len(under), 6)
                 self.assertEqual(blue - {"Home", "Charts/", "Tournaments"}, under)
                 self.assertEqual(under_names(source) - under,
-                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
+                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball",
                               "CIVVIS: Three Fronts", "CIVVIS: At World's End"})
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
@@ -391,7 +391,7 @@ class Simulator(unittest.TestCase):
             ("gameslink", "Thought exercises/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
-            ("moneyballlink", "CIVVIS: Moneyball (concept)"),
+            ("moneyballlink", "CIVVIS: Moneyball"),
             ("frontslink", "CIVVIS: Three Fronts"),
             ("worldsendlink", "CIVVIS: At World's End"),
         ):
@@ -477,7 +477,7 @@ class Simulator(unittest.TestCase):
             '          <div class="home-menu">\n'
             '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
             '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
-            '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball (concept)</a>\n'
+            '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>\n'
             '            <a class="home-link" id="frontslink" href="three-fronts" target="_top">CIVVIS: Three Fronts</a>\n'
             '            <a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">CIVVIS: At World\'s End</a>\n'
             '          </div>\n'
