@@ -156,6 +156,16 @@ PREBUILT_MAX_AGE_SECONDS = 6 * 3600.0
 # rather than building the same commit twice side by side.
 PREBUILD_WAIT_SECONDS = 3600.0
 PREBUILD_WAIT_POLL_SECONDS = 10.0
+# The rate and ETA a running daemon reports are its pace over the last
+# ``PACE_WINDOW_SECONDS``, once it has watched at least ``PACE_MIN_SPAN_SECONDS``
+# of play. The segment's average (still reported) answers a different question:
+# on 2026-12-11 a 3,333-game segment held back by its governor for an hour, while
+# another run's games finished, averaged 225 games/hour and named a boundary
+# twelve hours late; it was playing at about 1,800 games/hour by then.
+PACE_WINDOW_SECONDS = 1800.0
+PACE_MIN_SPAN_SECONDS = 300.0
+# ``status`` shows the daemon's recent pace only from a ``status.json`` this new.
+PACE_REPORT_MAX_AGE_SECONDS = 120.0
 # Sharing the machine. The governor re-plans once per window and applies its
 # duty inside short periods, so a sampler of any cadence sees the average.
 DEFAULT_WORKER_PERCENT = 85
@@ -1103,6 +1113,35 @@ class CpuGovernor:
                 self.last = reading
 
 
+class PaceMeter:
+    """A running daemon's recent games-per-hour, from its own 10-second checkpoints."""
+
+    def __init__(self, clock: Any = time.time) -> None:
+        self.clock = clock
+        self.batch: str | None = None
+        self.samples: collections.deque[tuple[float, int]] = collections.deque()
+
+    def note(self, batch: str, games: int) -> None:
+        now = self.clock()
+        if batch != self.batch:
+            self.batch, self.samples = batch, collections.deque()
+        self.samples.append((now, games))
+        while len(self.samples) > 2 and now - self.samples[1][0] >= PACE_WINDOW_SECONDS:
+            self.samples.popleft()
+
+    def games_per_hour(self, batch: str) -> float | None:
+        if batch != self.batch or len(self.samples) < 2:
+            return None
+        (first_at, first_games), (last_at, last_games) = self.samples[0], self.samples[-1]
+        span = last_at - first_at
+        if span < PACE_MIN_SPAN_SECONDS or last_games <= first_games:
+            return None
+        return (last_games - first_games) * 3600.0 / span
+
+
+_PACE = PaceMeter()
+
+
 class ProgressLog:
     """One human-readable progress line per interval for the service log."""
 
@@ -1127,7 +1166,9 @@ class ProgressLog:
             f"games={games:,}/{goal:,} seats={seats:,}/{goal * STANDARD_PLAYERS:,}",
             f"all_batches games={earlier_games + games:,} seats={earlier_seats + seats:,}",
         ]
-        if report.get("games_per_hour") is not None:
+        if report.get("recent_games_per_hour") is not None:
+            parts.append(f"rate={report['recent_games_per_hour']:,}/h eta={report['recent_eta_at']}")
+        elif report.get("games_per_hour") is not None:
             parts.append(f"rate={report['games_per_hour']:,}/h eta={report['eta_at']}")
         if governor:
             parts.append(
@@ -1771,7 +1812,9 @@ class Prebuilder:
         batch = state["current"]
         if self.started_for == batch["id"]:
             return None
-        eta = boundary_eta_seconds(batch)
+        recent = _PACE.games_per_hour(batch["id"])
+        eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
+               * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
         if eta is None or eta > self.lead_seconds:
             return None
         if lock_is_held(state_root / PREBUILD_LOCK_NAME):
@@ -1993,6 +2036,14 @@ def checkpoint_progress(state_root: Path, state_pathname: Path, state: dict[str,
             "observed_at": utc_now(), "error": str(error)})
         return
     report["updated_at"] = utc_now()
+    batch = state["current"]
+    _PACE.note(batch["id"], int(report["complete_games"]))
+    recent = _PACE.games_per_hour(batch["id"])
+    if recent is not None:
+        report["recent_games_per_hour"] = round(recent, 1)
+        eta = dt.datetime.now(dt.timezone.utc) + dt.timedelta(
+            seconds=int(report["remaining_games"]) * 3600.0 / recent)
+        report["recent_eta_at"] = utc_timestamp(eta.replace(microsecond=0))
     snapshot = governor.snapshot() if governor is not None else None
     if snapshot:
         report["governor"] = snapshot
@@ -3344,11 +3395,28 @@ def read_governor_snapshot(state_root: Path) -> dict[str, Any] | None:
     return governor if isinstance(governor, dict) else None
 
 
+def read_recent_pace(state_root: Path, batch: str) -> dict[str, Any]:
+    """The recent pace a running daemon last wrote for this batch, if it is fresh."""
+    try:
+        value = json.loads((state_root / "status.json").read_text(encoding="utf-8"))
+        if not isinstance(value, dict) or value.get("batch") != batch \
+                or value.get("recent_games_per_hour") is None:
+            return {}
+        written = parse_utc_timestamp(value.get("updated_at"), name="status time")
+    except (OSError, json.JSONDecodeError, SchedulerError):
+        return {}
+    if (dt.datetime.now(dt.timezone.utc) - written).total_seconds() > PACE_REPORT_MAX_AGE_SECONDS:
+        return {}
+    return {key: value.get(key) for key in ("recent_games_per_hour", "recent_eta_at")}
+
+
 def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = False) -> None:
     report = status_report(state_root, state)
     governor = read_governor_snapshot(state_root) if report["scheduler_running"] else None
     if governor:
         report["governor"] = governor
+    if report["scheduler_running"]:
+        report.update(read_recent_pace(state_root, report["batch"]))
     report["all_batches_games"] = report["complete_games"] + sum(
         int(item.get("complete_games") or 0) for item in state["history"])
     report["all_batches_seats"] = report["complete_seats"] + sum(
@@ -3364,7 +3432,12 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
               f"{report['all_batches_seats']:,} seats")
     print(f"  boundary: {report['goal_completed_games']:,} validated completed games "
           f"({report['remaining_games']:,} remaining)")
-    if report["games_per_hour"] is not None:
+    if report.get("recent_games_per_hour") is not None:
+        average = (f"; segment average {report['games_per_hour']:,}/hour"
+                   if report["games_per_hour"] is not None else "")
+        print(f"  rate: {report['recent_games_per_hour']:,} games/hour over the last "
+              f"{PACE_WINDOW_SECONDS / 60:g} min; boundary ETA {report['recent_eta_at']}{average}")
+    elif report["games_per_hour"] is not None:
         print(f"  rate: {report['games_per_hour']:,} games/hour; boundary ETA {report['eta_at']}")
     print(f"  reserved segments: {report['reserved_segments']}; next seed: {report['next_seed']:,}")
     built = {"pgo": " (profile-guided build)",
