@@ -164,6 +164,9 @@ const WARTIME_ARMY_CEILING: f64 = 2.0;
 /// [`WARTIME_ARMY_CEILING`]'s doubling. 1.5 asks a six-city empire at peace to
 /// hold 9 land units rather than 6 while it is outweighed, and stops there.
 const PEACETIME_DETERRENCE_CEILING: f64 = 1.5;
+/// [`PEACETIME_DETERRENCE_CEILING`] under the opt-in gene
+/// `peacetime-deterrence-ceiling-3`. See `advanced/peacetime_deterrence_ceiling_3.rs`.
+const PEACETIME_DETERRENCE_CEILING_3: f64 = 3.0;
 /// Radius `threatened_city` scores hostiles in. A group already inside it is
 /// part of the defence rather than a column marching to it.
 const THREAT_RELIEF_RADIUS: i32 = 6;
@@ -2260,6 +2263,12 @@ pub struct AdvancedAi {
     /// the collapse this answers: both army targets were blind until the war
     /// started, and the leader declared at nearly two to one.
     pub peacetime_deterrence: bool,
+    /// Opt-in gene `peacetime-deterrence-ceiling-3`: the peacetime term of
+    /// [`AdvancedAi::enemy_weighted_army_target`] follows the strongest met
+    /// major up to [`PEACETIME_DETERRENCE_CEILING_3`] instead of
+    /// [`PEACETIME_DETERRENCE_CEILING`]. See
+    /// `advanced/peacetime_deterrence_ceiling_3.rs`.
+    peacetime_deterrence_ceiling_3: bool,
     /// Price a fogged objective city from this controller's last sighting of
     /// it, instead of scoring it as absent.
     ///
@@ -13113,6 +13122,9 @@ mod near_done_work_finishes;
 /// out-guns us in the opening. One opt-in gene; see
 /// `advanced/near_rival_deterrence.rs`.
 mod near_rival_deterrence;
+/// `peacetime-deterrence-ceiling-3`: the peace army target follows a
+/// stronger met neighbour up to three times, not one and a half.
+mod peacetime_deterrence_ceiling_3;
 /// `near-rival-deterrence-holds-late`: the deterrent, Gold upgrades and the
 /// next tier of Walls past the opening window. One opt-in gene; see
 /// `advanced/near_rival_deterrence_holds_late.rs`.
@@ -24105,7 +24117,7 @@ impl AdvancedAi {
             1.0
         };
         let deterrence = if self.peacetime_deterrence {
-            strongest_ratio(false, PEACETIME_DETERRENCE_CEILING)
+            strongest_ratio(false, self.peacetime_deterrence_ceiling())
         } else {
             1.0
         };
