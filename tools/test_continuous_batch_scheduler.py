@@ -3640,5 +3640,98 @@ class SerialSpeculativeBuild(unittest.TestCase):
                         killpg.assert_not_called()
 
 
+
+class SerialPublicationTestThreads(unittest.TestCase):
+    """A serial daemon's publication tests on every core; one beside games, on one."""
+
+    def validate(self, **kwargs) -> dict:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(1000, 1)
+            with mock.patch.object(scheduler, "publication_validation_fingerprint", return_value="f"), \
+                    mock.patch.object(scheduler, "run_checked"), \
+                    mock.patch.object(scheduler, "run_rust_tests", return_value=[]) as rust:
+                scheduler.validate_publication(root, root / "state.json", state, root,
+                                               "report.json", **kwargs)
+            return rust.call_args.kwargs["env"]
+
+    def test_the_rust_tests_use_every_core_only_when_the_games_are_stopped(self):
+        self.assertEqual(self.validate(), {"RUST_TEST_THREADS": "1"})
+        self.assertEqual(self.validate(games_stopped=False), {"RUST_TEST_THREADS": "1"})
+        self.assertEqual(self.validate(games_stopped=True), {})
+        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, {"RUST_TEST_THREADS": "1"})
+
+    def test_a_publication_passes_on_whether_its_games_are_stopped(self):
+        for kwargs, expected in (({}, False), ({"games_stopped": False}, False),
+                                 ({"games_stopped": True}, True)):
+            with self.subTest(kwargs=kwargs), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state, batch, _worktree = PublicationRecovery.pushed_publication(None, root)
+                batch["publication"]["stage"] = "claimed"
+
+                def run(command, **_kwargs):
+                    if command[:3] == ["gh", "pr", "view"]:
+                        return SimpleNamespace(stdout=json.dumps({"state": "OPEN"}))
+                    if command[:2] == ["git", "status"]:
+                        return SimpleNamespace(stdout=" M docs/gene_ledger.json\n"
+                                                      "?? docs/gene_screens/example.json")
+                    return SimpleNamespace(stdout="")
+
+                reached = scheduler.SchedulerError("validation reached")
+                with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                        mock.patch.object(scheduler, "validate_analysis"), \
+                        mock.patch.object(scheduler, "write_reporting_artifact"), \
+                        mock.patch.object(scheduler.subprocess, "run",
+                                          return_value=SimpleNamespace(returncode=0)), \
+                        mock.patch.object(scheduler, "run_checked", side_effect=run), \
+                        mock.patch.object(scheduler, "validate_publication",
+                                          side_effect=reached) as validate:
+                    with self.assertRaisesRegex(scheduler.SchedulerError, "validation reached"):
+                        scheduler.publish_batch(root, root / "scheduler-state.json", state,
+                                                repo=root, machine="m", agent="a", **kwargs)
+                self.assertEqual(validate.call_args.kwargs.get("games_stopped"), expected)
+
+    def test_a_serial_tick_tells_its_publication_the_games_are_stopped(self):
+        for overlap, games_stopped, expected in ((False, True, True), (False, False, False),
+                                                 (True, True, None)):
+            with self.subTest(overlap=overlap, games_stopped=games_stopped), \
+                    tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = scheduler.new_state(100, 1)
+                path = root / "scheduler-state.json"
+                state["current"]["phase"] = "frozen"
+                scheduler.atomic_json(path, state)
+                with mock.patch.object(scheduler, "refresh_status",
+                                       return_value=scheduler.empty_status()), \
+                        mock.patch.object(scheduler, "hand_off_publication"), \
+                        mock.patch.object(scheduler, "poll_publications"), \
+                        mock.patch.object(scheduler, "publish_batch") as publish:
+                    scheduler.tick(root, path, state, repo=root, jobs=3, machine="m", agent="a",
+                                   publish=True, overlap=overlap, games_stopped=games_stopped)
+                if expected is None:
+                    publish.assert_not_called()
+                else:
+                    self.assertEqual(publish.call_args.kwargs.get("games_stopped", False), expected)
+                    self.assertNotIn("speculate", publish.call_args.kwargs)
+
+    def test_only_a_daemon_publishing_its_own_stopped_batch_says_so(self):
+        import contextlib
+        import io
+        for extra, expected in (([], True), (["--no-speculative-build"], True),
+                                (["--overlap-publication"], False),
+                                (["--stop-after-publish"], False)):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as temporary, \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(scheduler, "tick", return_value="awaiting_publication") as tick, \
+                    mock.patch.object(scheduler, "checkpoint_progress"), \
+                    mock.patch.object(scheduler, "PublicationQueue"), \
+                    mock.patch.object(scheduler, "Prebuilder"):
+                root = Path(temporary)
+                (root / ".git").mkdir()
+                scheduler.main(["run", "--state-dir", str(root), "--repo", str(root),
+                                "--goal-games", "10", "--seed-floor", "1500", "--jobs", "1",
+                                "--machine", "m", *extra])
+                self.assertEqual(tick.call_args.kwargs["games_stopped"], expected)
+
 if __name__ == "__main__":
     unittest.main()
