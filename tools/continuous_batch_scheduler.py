@@ -1893,11 +1893,75 @@ def process_is_alive(pid: int) -> bool:
     return True
 
 
+def boot_time_from_proc_stat(text: str) -> dt.datetime | None:
+    """Linux ``/proc/stat``: the ``btime <epoch seconds>`` line."""
+    match = re.search(r"^btime\s+(\d+)\s*$", text, re.MULTILINE)
+    if match is None:
+        return None
+    return dt.datetime.fromtimestamp(int(match.group(1)), tz=dt.timezone.utc)
+
+
+class _Timeval(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_int32)]
+
+
+def darwin_boot_time() -> dt.datetime | None:
+    """macOS ``kern.boottime`` through ``sysctlbyname``: no child process, so
+    the daemon's own status checkpoint can ask it."""
+    libc = ctypes.CDLL("/usr/lib/libSystem.dylib", use_errno=True)
+    value = _Timeval()
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if libc.sysctlbyname(b"kern.boottime", ctypes.byref(value), ctypes.byref(size), None,
+                         ctypes.c_size_t(0)) != 0 or value.tv_sec <= 0:
+        return None
+    return dt.datetime.fromtimestamp(value.tv_sec, tz=dt.timezone.utc)
+
+
+def host_boot_time() -> dt.datetime | None:
+    """When this host last booted, to the second; None when it cannot be read."""
+    try:
+        if sys.platform == "darwin":
+            return darwin_boot_time()
+        if sys.platform.startswith("linux"):
+            return boot_time_from_proc_stat(Path("/proc/stat").read_text(encoding="utf-8"))
+    except (OSError, ValueError, OverflowError):
+        return None
+    return None
+
+
+def recorded_process_is_alive(reservation: dict[str, Any]) -> bool:
+    """Whether the process a reservation recorded can still be running.
+
+    A pid is only a number the kernel hands out again, and after a reboot it
+    hands the low ones out from the start. A segment started before the host's
+    last boot is dead whatever now answers to its pid; taking that stranger for
+    our game would leave a restarted daemon waiting on it for ever, with its
+    governor stopping and continuing the stranger's process group (and a due
+    deadline terminating it). Observed 2026-12-11 on mbp-m4-max-128-1: the host
+    rebooted under a finished 3,333-game batch, and pids were back past 5,000
+    within the hour, where the 10,000-game batch's segment had been pid 5131.
+    """
+    pid = positive_int(reservation.get("pid"), name="live reservation pid")
+    started = reservation.get("started_at")
+    if isinstance(started, str) and started:
+        boot = host_boot_time()
+        if boot is not None:
+            try:
+                started_at = parse_utc_timestamp(started, name="live segment start")
+            except SchedulerError:
+                started_at = None
+            # started_at is truncated to the second: within the boot's own
+            # second it is not provably older, so ask the kernel.
+            if started_at is not None and started_at < boot.replace(microsecond=0):
+                return False
+    return process_is_alive(pid)
+
+
 def terminate_recorded_process(reservation: dict[str, Any]) -> str:
     """Stop a child left behind by an interrupted scheduler process."""
     pid = positive_int(reservation.get("pid"), name="live reservation pid")
     group = positive_int(reservation.get("process_group", pid), name="live reservation process group")
-    if process_is_alive(pid):
+    if recorded_process_is_alive(reservation):
         try:
             if os.name == "posix":
                 os.killpg(group, signal.SIGCONT)
@@ -3226,7 +3290,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             raise SchedulerError("live reservation has no recognized launch state")
         else:
             pid = positive_int(live.get("pid"), name="live reservation pid")
-            if process_is_alive(pid):
+            if recorded_process_is_alive(live):
                 if deadline is not None and now >= deadline:
                     stopped_at = terminate_recorded_process(live)
                     live["returncode"] = "deadline_after_scheduler_restart"
@@ -3325,10 +3389,12 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
     goal = int(batch["goal_completed_games"])
     complete = int(status["complete_games"])
     live = active_reservation(batch) if batch["phase"] == "running" else None
+    running = scheduler_is_running(state_root)
+    stranded = stranded_segment(live, scheduler_running=running)
     rate_per_hour: float | None = None
     eta_at: str | None = None
     eta_seconds = boundary_eta_seconds(batch, complete=complete)
-    if eta_seconds is not None and live is not None:
+    if eta_seconds is not None and live is not None and stranded is None:
         started = parse_utc_timestamp(live.get("started_at"), name="live segment start")
         elapsed = (dt.datetime.now(dt.timezone.utc) - started).total_seconds()
         played = complete - int(live["complete_games_at_start"])
@@ -3351,7 +3417,8 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
         "publication_pr": batch["publication"].get("pr_number"),
         "source_commit": (batch.get("source") or {}).get("commit"),
         "source_build": (batch.get("source") or {}).get("build"),
-        "scheduler_running": scheduler_is_running(state_root),
+        "scheduler_running": running,
+        "stranded_segment": stranded,
         "cut_request_pending": cut_request_path(state_root).exists(),
         "deadline_at": deadline.get("deadline_at") if deadline else None,
         "deadline_cutoff_at": deadline.get("cutoff_at") if deadline else None,
@@ -3360,6 +3427,30 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
         "eta_at": eta_at,
         "publications": publication_queue_report(state_root, state),
     }
+
+
+def stranded_segment(live: dict[str, Any] | None, *,
+                     scheduler_running: bool) -> dict[str, Any] | None:
+    """A segment recorded as playing whose games stopped, with no daemon to see it.
+
+    The daemon itself recovers such a segment the next time it starts: it
+    retires the dead process's unused seeds and reserves the remaining games
+    afresh. Until someone starts it, nothing plays, nothing is published, and
+    the games already played count for nothing; ``status`` must say so rather
+    than show the dead segment's pace and an ETA it will never meet. Observed
+    2026-12-11 on mbp-m4-max-128-1: a 10,000-game batch's process ended at
+    3,894 games with its daemon already stopped, and ``status`` still printed
+    1,737 games/hour and a boundary ETA.
+    """
+    if scheduler_running or live is None:
+        return None
+    # A reservation not yet launched has no pid; a finished one is not live.
+    pid = live.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0 \
+            or recorded_process_is_alive(live):
+        return None
+    return {"pid": pid, "started_at": live.get("started_at"),
+            "seed_first": live.get("seed_first"), "seed_last": live.get("seed_last")}
 
 
 def publication_queue_report(state_root: Path, state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -3447,6 +3538,18 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
     pr = f" (PR #{report['publication_pr']})" if report["publication_pr"] else ""
     print(f"  publication: {report['publication']}{pr}")
     print(f"  scheduler: {'running (lock held)' if report['scheduler_running'] else 'not running'}")
+    stranded = report.get("stranded_segment")
+    if stranded:
+        if report["remaining_games"] <= 0:
+            way_out = ("The boundary is already met: start the service again and it analyses "
+                       "and publishes them.")
+        else:
+            way_out = ("Start the service again to resume the batch; to publish the games "
+                       "played so far instead, write a `cut` first, and the service freezes "
+                       "them when it starts.")
+        print(f"  ⚠ stranded: the segment started {stranded['started_at']} (pid {stranded['pid']}) "
+              f"is no longer playing and no scheduler holds this state, so its "
+              f"{report['complete_games']:,} games wait. {way_out}")
     governor = read_governor_snapshot(state_root) if report["scheduler_running"] else None
     if governor:
         share = (f"{governor.get('workers_running')} of {governor.get('workers')} workers running"

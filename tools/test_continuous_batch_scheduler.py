@@ -1050,6 +1050,195 @@ class ProfileGuidedBuild(unittest.TestCase):
             self.assertIn("rustup component add llvm-tools", said.getvalue())
 
 
+class StrandedSegment(unittest.TestCase):
+    """status names a segment whose games stopped with no scheduler to resume it."""
+
+    @staticmethod
+    def playing(root: Path) -> dict:
+        state = scheduler.new_state(6_000, 10)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        started = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+        reservation.update({"launch_state": "running", "pid": 424_242,
+                            "started_at": scheduler.utc_timestamp(started),
+                            "complete_games_at_start": 0})
+        batch = state["current"]
+        complete_rows(root / batch["rows"], seed_first=reservation["seed_first"],
+                      target_games=10, complete_games=4)
+        return state
+
+    def setUp(self):
+        # The segments here started an hour ago; a CI runner may have booted
+        # since. The host's boot is RecordedProcessAcrossReboots' business.
+        patcher = mock.patch.object(scheduler, "host_boot_time", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def report(self, root: Path, state: dict, *, alive: bool, daemon: bool) -> dict:
+        with mock.patch.object(scheduler, "process_is_alive", return_value=alive), \
+                mock.patch.object(scheduler, "scheduler_is_running", return_value=daemon):
+            return scheduler.status_report(root, state)
+
+    def test_a_dead_segment_without_a_daemon_is_stranded_and_has_no_eta(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.playing(root)
+            report = self.report(root, state, alive=False, daemon=False)
+            self.assertEqual(report["stranded_segment"]["pid"], 424_242)
+            self.assertIsNone(report["eta_at"])
+            self.assertIsNone(report["games_per_hour"])
+
+    def test_a_live_segment_or_a_running_daemon_is_not_stranded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.playing(root)
+            for alive, daemon in ((True, False), (False, True), (True, True)):
+                with self.subTest(alive=alive, daemon=daemon):
+                    report = self.report(root, state, alive=alive, daemon=daemon)
+                    self.assertIsNone(report["stranded_segment"])
+                    self.assertIsNotNone(report["eta_at"])
+            # A finished segment is not a playing one, whatever its pid does.
+            reservation = state["current"]["reservations"][0]
+            reservation.update({"launch_state": "finished", "returncode": 0})
+            self.assertIsNone(self.report(root, state, alive=False,
+                                          daemon=False)["stranded_segment"])
+
+    def test_status_text_names_the_way_out(self):
+        import io
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.playing(root)
+            output = io.StringIO()
+            with mock.patch.object(scheduler, "process_is_alive", return_value=False), \
+                    mock.patch.object(scheduler, "scheduler_is_running", return_value=False), \
+                    redirect_stdout(output):
+                scheduler.print_status(root, state)
+            text = output.getvalue()
+            self.assertIn("⚠ stranded:", text)
+            self.assertIn("pid 424242", text)
+            self.assertIn("4 games wait", text)
+            self.assertIn("write a `cut` first", text)
+            self.assertNotIn("boundary ETA", text)
+
+    def test_status_text_at_a_met_boundary_says_to_publish_not_cut(self):
+        import io
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(6_000, 10)
+            reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+            reservation.update({"launch_state": "running", "pid": 424_242,
+                                "started_at": scheduler.utc_now(),
+                                "complete_games_at_start": 0})
+            complete_rows(root / state["current"]["rows"], seed_first=reservation["seed_first"],
+                          target_games=10, complete_games=10)
+            output = io.StringIO()
+            with mock.patch.object(scheduler, "process_is_alive", return_value=False), \
+                    mock.patch.object(scheduler, "scheduler_is_running", return_value=False), \
+                    redirect_stdout(output):
+                scheduler.print_status(root, state)
+            text = output.getvalue()
+            self.assertIn("10 games wait. The boundary is already met", text)
+            self.assertNotIn("write a `cut` first", text)
+
+
+class RecordedProcessAcrossReboots(unittest.TestCase):
+    """A pid recorded before the host's last boot names a stranger, never our game."""
+
+    BOOT = dt.datetime(2026, 12, 11, 4, 57, 35, 290_657, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def reservation(started_at: str | None) -> dict:
+        reservation = {"launch_state": "running", "pid": 5131, "process_group": 5131}
+        if started_at is not None:
+            reservation["started_at"] = started_at
+        return reservation
+
+    def test_linux_boot_time_is_the_btime_line(self):
+        self.assertEqual(
+            scheduler.boot_time_from_proc_stat("cpu  1 2 3\nintr 9\nbtime 1796965055\nprocesses 7\n"),
+            dt.datetime(2026, 12, 11, 4, 57, 35, tzinfo=dt.timezone.utc))
+        self.assertIsNone(scheduler.boot_time_from_proc_stat("cpu 1 2 3\n"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "kern.boottime is macOS's")
+    def test_macos_boot_time_matches_sysctl(self):
+        import re
+        import subprocess
+        said = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.boottime"],
+                              capture_output=True, text=True, check=True).stdout
+        seconds = int(re.search(r"\bsec = (\d+)", said).group(1))
+        self.assertEqual(scheduler.darwin_boot_time(),
+                         dt.datetime.fromtimestamp(seconds, tz=dt.timezone.utc))
+
+    def test_a_segment_started_before_the_last_boot_is_dead_whatever_has_its_pid(self):
+        with mock.patch.object(scheduler, "host_boot_time", return_value=self.BOOT), \
+                mock.patch.object(scheduler, "process_is_alive", return_value=True) as alive:
+            self.assertFalse(scheduler.recorded_process_is_alive(
+                self.reservation("2026-12-11T01:03:18Z")))
+            alive.assert_not_called()
+
+    def test_a_segment_started_since_the_boot_asks_the_kernel(self):
+        for started in ("2026-12-11T05:57:13Z", "2026-12-11T04:57:35Z", None, "not a time"):
+            for kernel in (True, False):
+                with self.subTest(started=started, kernel=kernel), \
+                        mock.patch.object(scheduler, "host_boot_time", return_value=self.BOOT), \
+                        mock.patch.object(scheduler, "process_is_alive", return_value=kernel):
+                    self.assertIs(scheduler.recorded_process_is_alive(self.reservation(started)),
+                                  kernel)
+
+    def test_an_unreadable_boot_time_asks_the_kernel(self):
+        with mock.patch.object(scheduler, "host_boot_time", return_value=None), \
+                mock.patch.object(scheduler, "process_is_alive", return_value=True):
+            self.assertTrue(scheduler.recorded_process_is_alive(
+                self.reservation("2026-12-11T01:03:18Z")))
+
+    def test_this_host_reads_a_boot_time_in_the_past(self):
+        boot = scheduler.host_boot_time()
+        if sys.platform == "darwin" or sys.platform.startswith("linux"):
+            self.assertIsNotNone(boot)
+            self.assertLess(boot, dt.datetime.now(dt.timezone.utc))
+
+    def test_a_restarted_daemon_retires_a_pre_boot_segment_instead_of_governing_a_stranger(self):
+        state = scheduler.new_state(1_300, 10)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        reservation.update(self.reservation("2026-12-11T01:03:18Z"))
+        governor = mock.Mock()
+        with mock.patch.object(scheduler, "host_boot_time", return_value=self.BOOT), \
+                mock.patch.object(scheduler, "process_is_alive", return_value=True), \
+                mock.patch.object(scheduler, "atomic_json"), \
+                mock.patch.object(scheduler, "refresh_status",
+                                  side_effect=RuntimeError("counted the rows")):
+            with self.assertRaisesRegex(RuntimeError, "counted the rows"):
+                scheduler.tick(
+                    Path("/state"), Path("/state/scheduler-state.json"), state,
+                    repo=Path("/repo"), jobs=1, machine="machine", agent="agent", publish=True,
+                    governor=governor)
+        governor.govern.assert_not_called()
+        self.assertEqual(reservation["launch_state"], "finished")
+        self.assertEqual(reservation["returncode"], "unobserved_after_scheduler_restart")
+
+    def test_terminating_a_pre_boot_segment_signals_nothing(self):
+        with mock.patch.object(scheduler, "host_boot_time", return_value=self.BOOT), \
+                mock.patch.object(scheduler, "process_is_alive", return_value=True), \
+                mock.patch.object(scheduler.os, "killpg") as killpg, \
+                mock.patch.object(scheduler.os, "kill") as kill:
+            scheduler.terminate_recorded_process(self.reservation("2026-12-11T01:03:18Z"))
+        killpg.assert_not_called()
+        kill.assert_not_called()
+
+    def test_status_calls_a_pre_boot_segment_stranded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = StrandedSegment.playing(root)
+            live = state["current"]["reservations"][0]
+            live["started_at"] = "2026-12-11T01:03:18Z"
+            with mock.patch.object(scheduler, "host_boot_time", return_value=self.BOOT), \
+                    mock.patch.object(scheduler, "process_is_alive", return_value=True), \
+                    mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                report = scheduler.status_report(root, state)
+            self.assertEqual(report["stranded_segment"]["pid"], 424_242)
+
+
 class PublicationOverlap(unittest.TestCase):
     """--overlap-publication: the next batch plays while the last one publishes."""
 
