@@ -7821,7 +7821,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "near-done-work-finishes",
     "nearly-built-keeps-its-queue",
     "never-an-empty-queue-3",
-    "no-city-limit",
     "nuclear-goal-needs-a-launcher",
     "nusantara-settles-the-shore",
     "objective-board",
