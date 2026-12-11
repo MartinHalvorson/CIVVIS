@@ -3760,20 +3760,38 @@ fn invert(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
 /// Returns `(coefficient, se)` per column, or `None` when the design cannot
 /// support it (fewer rows than columns plus ten, fewer than two clusters, or a
 /// singular matrix — a gene that never varied, for instance).
-fn ols_clustered(design: &[Vec<f64>], y: &[f64], clusters: &[GameKey]) -> Option<Vec<(f64, f64)>> {
+fn ols_clustered<R>(design: &[R], y: &[f64], clusters: &[GameKey]) -> Option<Vec<(f64, f64)>>
+where
+    R: AsRef<[f64]> + Sync,
+{
     let n = y.len();
-    let k = design.first()?.len();
+    let k = design.first()?.as_ref().len();
     if k == 0 || n < k + 10 {
         return None;
     }
-    let mut xtx = vec![vec![0.0; k]; k];
+    // ⚡ Every sum below adds the same terms in the same order as the serial
+    // loops this replaced (rows ascending, groups in key order), so each
+    // coefficient and error is the same float; threads only split which
+    // entries a core owns. `ols_clustered_reference` in the tests is the old
+    // code, and the tests hold the two equal to the bit.
+    let rows = design.len().min(n).min(clusters.len());
+    let sets = ols_column_sets(k, ols_threads(k));
+    let mut xtx = ols_owned_rows(k, &sets, |mine, out| {
+        for row in &design[..rows] {
+            let row = row.as_ref();
+            for (&i, acc) in mine.iter().zip(out.iter_mut()) {
+                let value = row[i];
+                for j in i..k {
+                    acc[j] += value * row[j];
+                }
+            }
+        }
+    });
     let mut xty = vec![0.0; k];
-    for (row, &value) in design.iter().zip(y) {
+    for (row, &value) in design[..rows].iter().zip(y) {
+        let row = row.as_ref();
         for i in 0..k {
             xty[i] += row[i] * value;
-            for j in i..k {
-                xtx[i][j] += row[i] * row[j];
-            }
         }
     }
     // Mirror the upper triangle accumulated above into the lower one.
@@ -3787,43 +3805,178 @@ fn ols_clustered(design: &[Vec<f64>], y: &[f64], clusters: &[GameKey]) -> Option
     let beta: Vec<f64> = (0..k)
         .map(|i| (0..k).map(|j| inverse[i][j] * xty[j]).sum())
         .collect();
-    let mut scores: BTreeMap<GameKey, Vec<f64>> = BTreeMap::new();
-    for ((row, &value), key) in design.iter().zip(y).zip(clusters) {
+    let groups = cluster_groups(&clusters[..rows]);
+    let (count, group_of) = (groups.0, &groups.1);
+    if count < 2 {
+        return None;
+    }
+    let mut scores = vec![0.0; count * k];
+    for ((row, &value), &group) in design[..rows].iter().zip(y).zip(group_of) {
+        let row = row.as_ref();
         let fitted: f64 = row.iter().zip(&beta).map(|(x, b)| x * b).sum();
         let residual = value - fitted;
-        let score = scores.entry(*key).or_insert_with(|| vec![0.0; k]);
+        let score = &mut scores[group * k..(group + 1) * k];
         for i in 0..k {
             score[i] += row[i] * residual;
         }
     }
-    let groups = scores.len();
-    if groups < 2 {
-        return None;
-    }
-    let mut meat = vec![vec![0.0; k]; k];
-    for score in scores.values() {
-        for i in 0..k {
-            for j in 0..k {
-                meat[i][j] += score[i] * score[j];
+    let meat = ols_owned_rows(k, &sets, |mine, out| {
+        for score in scores.chunks_exact(k) {
+            for (&i, acc) in mine.iter().zip(out.iter_mut()) {
+                let left = score[i];
+                for j in 0..k {
+                    acc[j] += left * score[j];
+                }
             }
         }
-    }
-    let small_sample = groups as f64 / (groups - 1) as f64;
-    Some(
+    });
+    // `inverse[b][i]` read down a column is a stride through `k` rows; the
+    // transpose holds the same values in a row.
+    let transposed: Vec<Vec<f64>> = (0..k)
+        .map(|i| (0..k).map(|b| inverse[b][i]).collect())
+        .collect();
+    let small_sample = count as f64 / (count - 1) as f64;
+    let variances = ols_owned_values(k, &sets, |i| {
         (0..k)
-            .map(|i| {
-                let variance: f64 = (0..k)
-                    .map(|a| {
-                        (0..k)
-                            .map(|b| inverse[i][a] * meat[a][b] * inverse[b][i])
-                            .sum::<f64>()
-                    })
+            .map(|a| {
+                (0..k)
+                    .map(|b| inverse[i][a] * meat[a][b] * transposed[i][b])
                     .sum::<f64>()
-                    * small_sample;
-                (beta[i], variance.max(0.0).sqrt())
             })
+            .sum::<f64>()
+            * small_sample
+    });
+    Some(
+        variances
+            .into_iter()
+            .enumerate()
+            .map(|(i, variance)| (beta[i], variance.max(0.0).sqrt()))
             .collect(),
     )
+}
+
+/// Designs at least this wide split their `k × k` work across cores:
+/// `Seats::adjusted`, every screened gene at once (~1,200 columns), is; a
+/// gene's two-column contrast is not, and a thread per call would cost more
+/// than the call.
+const OLS_PARALLEL_COLUMNS: usize = 64;
+
+fn ols_threads(k: usize) -> usize {
+    if k < OLS_PARALLEL_COLUMNS {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(k)
+}
+
+/// `0..k` dealt to `parts` owners back and forth (0, 1, …, p−1, p−1, …, 0), so
+/// the long and short rows of a triangle even out between them.
+fn ols_column_sets(k: usize, parts: usize) -> Vec<Vec<usize>> {
+    let parts = parts.max(1);
+    let mut sets = vec![Vec::new(); parts];
+    for i in 0..k {
+        let (round, at) = (i / parts, i % parts);
+        sets[if round % 2 == 0 { at } else { parts - 1 - at }].push(i);
+    }
+    sets
+}
+
+/// The `k` rows of a `k × k` product, row `i` built by the owner of `i`'s set:
+/// `fill(set, rows)` gets the set and one zeroed row per member, in order.
+fn ols_owned_rows<F>(k: usize, sets: &[Vec<usize>], fill: F) -> Vec<Vec<f64>>
+where
+    F: Fn(&[usize], &mut [Vec<f64>]) + Sync,
+{
+    let build = |set: &Vec<usize>| {
+        let mut out = vec![vec![0.0; k]; set.len()];
+        fill(set, &mut out);
+        out
+    };
+    let built: Vec<Vec<Vec<f64>>> = if sets.len() == 1 {
+        vec![build(&sets[0])]
+    } else {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = sets
+                .iter()
+                .map(|set| scope.spawn(move || build(set)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("an ols worker panicked"))
+                .collect()
+        })
+    };
+    let mut rows = vec![Vec::new(); k];
+    for (set, set_rows) in sets.iter().zip(built) {
+        for (&i, row) in set.iter().zip(set_rows) {
+            rows[i] = row;
+        }
+    }
+    rows
+}
+
+/// One value per column, `value(i)` computed by the owner of `i`'s set.
+fn ols_owned_values<F>(k: usize, sets: &[Vec<usize>], value: F) -> Vec<f64>
+where
+    F: Fn(usize) -> f64 + Sync,
+{
+    let value = &value;
+    let built: Vec<Vec<f64>> = if sets.len() == 1 {
+        vec![sets[0].iter().map(|&i| value(i)).collect()]
+    } else {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = sets
+                .iter()
+                .map(|set| scope.spawn(move || set.iter().map(|&i| value(i)).collect::<Vec<f64>>()))
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("an ols worker panicked"))
+                .collect()
+        })
+    };
+    let mut out = vec![0.0; k];
+    for (set, values) in sets.iter().zip(built) {
+        for (&i, v) in set.iter().zip(values) {
+            out[i] = v;
+        }
+    }
+    out
+}
+
+/// Each row's cluster as a dense group number, groups numbered in key order
+/// (the order the `BTreeMap` this replaced iterated in), and the group count.
+/// An analysis asks thousands of two-column regressions over one clustering —
+/// every gene's contrast on every outcome — so each thread keeps the last
+/// clustering it numbered and reuses it while the keys are the same.
+fn cluster_groups(clusters: &[GameKey]) -> std::rc::Rc<(usize, Vec<usize>)> {
+    type Numbered = (Vec<GameKey>, std::rc::Rc<(usize, Vec<usize>)>);
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<Numbered>> = const { std::cell::RefCell::new(None) };
+    }
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((keys, groups)) = last.as_ref() {
+            if keys.as_slice() == clusters {
+                return std::rc::Rc::clone(groups);
+            }
+        }
+        let mut sorted = clusters.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let group_of = clusters
+            .iter()
+            .map(|key| {
+                sorted
+                    .binary_search(key)
+                    .expect("a row's own key is among the keys")
+            })
+            .collect();
+        let groups = std::rc::Rc::new((sorted.len(), group_of));
+        *last = Some((clusters.to_vec(), std::rc::Rc::clone(&groups)));
+        groups
+    })
 }
 
 /// The screened rows of a file as the analysis sees them: one seat per row
@@ -3966,11 +4119,7 @@ impl<'a> Seats<'a> {
     /// the regression of the outcome on `[1, sign]`, whose slope is half the
     /// on−off difference exactly.
     fn contrast(&self, column: usize, outcome: &[f64]) -> (f64, f64) {
-        let design: Vec<Vec<f64>> = self
-            .signs
-            .iter()
-            .map(|row| vec![1.0, row[column]])
-            .collect();
+        let design: Vec<[f64; 2]> = self.signs.iter().map(|row| [1.0, row[column]]).collect();
         match ols_clustered(&design, outcome, &self.clusters) {
             Some(fit) => {
                 let (delta, se) = (2.0 * fit[1].0, 2.0 * fit[1].1);
@@ -9144,6 +9293,150 @@ mod tests {
             inert.win_delta
         );
         assert!(inert.adjusted.is_some());
+    }
+
+    /// `ols_clustered` before it split its work across cores and dropped its
+    /// per-group map, kept verbatim as the bit-for-bit reference.
+    fn ols_clustered_reference(
+        design: &[Vec<f64>],
+        y: &[f64],
+        clusters: &[GameKey],
+    ) -> Option<Vec<(f64, f64)>> {
+        let n = y.len();
+        let k = design.first()?.len();
+        if k == 0 || n < k + 10 {
+            return None;
+        }
+        let mut xtx = vec![vec![0.0; k]; k];
+        let mut xty = vec![0.0; k];
+        for (row, &value) in design.iter().zip(y) {
+            for i in 0..k {
+                xty[i] += row[i] * value;
+                for j in i..k {
+                    xtx[i][j] += row[i] * row[j];
+                }
+            }
+        }
+        // Mirror the upper triangle accumulated above into the lower one.
+        for i in 1..k {
+            let (above, from_i) = xtx.split_at_mut(i);
+            for (j, row) in above.iter().enumerate() {
+                from_i[0][j] = row[i];
+            }
+        }
+        let inverse = invert(&xtx)?;
+        let beta: Vec<f64> = (0..k)
+            .map(|i| (0..k).map(|j| inverse[i][j] * xty[j]).sum())
+            .collect();
+        let mut scores: BTreeMap<GameKey, Vec<f64>> = BTreeMap::new();
+        for ((row, &value), key) in design.iter().zip(y).zip(clusters) {
+            let fitted: f64 = row.iter().zip(&beta).map(|(x, b)| x * b).sum();
+            let residual = value - fitted;
+            let score = scores.entry(*key).or_insert_with(|| vec![0.0; k]);
+            for i in 0..k {
+                score[i] += row[i] * residual;
+            }
+        }
+        let groups = scores.len();
+        if groups < 2 {
+            return None;
+        }
+        let mut meat = vec![vec![0.0; k]; k];
+        for score in scores.values() {
+            for i in 0..k {
+                for j in 0..k {
+                    meat[i][j] += score[i] * score[j];
+                }
+            }
+        }
+        let small_sample = groups as f64 / (groups - 1) as f64;
+        Some(
+            (0..k)
+                .map(|i| {
+                    let variance: f64 = (0..k)
+                        .map(|a| {
+                            (0..k)
+                                .map(|b| inverse[i][a] * meat[a][b] * inverse[b][i])
+                                .sum::<f64>()
+                        })
+                        .sum::<f64>()
+                        * small_sample;
+                    (beta[i], variance.max(0.0).sqrt())
+                })
+                .collect(),
+        )
+    }
+
+    /// A seeded ±1 design (intercept first), a 0/1 outcome with one winner per
+    /// six-seat game, and game clusters written out of key order.
+    fn screen_like(
+        games: usize,
+        width: usize,
+        seed: u64,
+    ) -> (Vec<Vec<f64>>, Vec<f64>, Vec<GameKey>) {
+        let mut rng = Rng::new(seed);
+        let (mut design, mut y, mut clusters) = (Vec::new(), Vec::new(), Vec::new());
+        for game in 0..games {
+            let winner = rng.below(6);
+            for seat in 0..6 {
+                let mut row = vec![1.0];
+                row.extend((1..width).map(|_| if rng.chance(0.25) { 1.0 } else { -1.0 }));
+                design.push(row);
+                y.push(if seat == winner { 1.0 } else { 0.0 } + 0.01 * seat as f64);
+                clusters.push(((games - game) as u64 * 7 % 1_000, (seat % 2) as u8));
+            }
+        }
+        (design, y, clusters)
+    }
+
+    fn same_bits(left: &[(f64, f64)], right: &[(f64, f64)]) -> bool {
+        left.len() == right.len()
+            && left
+                .iter()
+                .zip(right)
+                .all(|(a, b)| a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits())
+    }
+
+    /// ⚡ The threaded wide fit and the cached-cluster narrow fit are the old
+    /// fit to the bit: coefficients and clustered errors, a design wide
+    /// enough to split across threads and the two-column contrast shape, a
+    /// clustering reused across calls and one that changes between them.
+    #[test]
+    fn ols_clustered_is_the_serial_fit_to_the_bit() {
+        for (games, width, seed) in [
+            (90, 70, 1),
+            (60, 130, 2),
+            (300, 2, 3),
+            (40, 2, 4),
+            (25, 9, 5),
+        ] {
+            let (design, y, clusters) = screen_like(games, width, seed);
+            let reference = ols_clustered_reference(&design, &y, &clusters).expect("fits");
+            assert!(
+                same_bits(&ols_clustered(&design, &y, &clusters).unwrap(), &reference),
+                "{games} games, {width} columns"
+            );
+            // Again on the cached numbering, then with arrays for rows.
+            assert!(same_bits(
+                &ols_clustered(&design, &y, &clusters).unwrap(),
+                &reference
+            ));
+            if width == 2 {
+                let pairs: Vec<[f64; 2]> = design.iter().map(|row| [row[0], row[1]]).collect();
+                assert!(same_bits(
+                    &ols_clustered(&pairs, &y, &clusters).unwrap(),
+                    &reference
+                ));
+            }
+            // A clustering that differs from the cached one is numbered afresh.
+            let merged: Vec<GameKey> = clusters.iter().map(|&(game, _)| (game, 0)).collect();
+            assert!(same_bits(
+                &ols_clustered(&design, &y, &merged).unwrap(),
+                &ols_clustered_reference(&design, &y, &merged).unwrap()
+            ));
+        }
+        assert!(ols_column_sets(5, 2).concat().len() == 5);
+        assert_eq!(ols_column_sets(5, 2), vec![vec![0, 3, 4], vec![1, 2]]);
     }
 
     /// The seats of one game share a winner, so the error is clustered on the
