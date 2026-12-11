@@ -5560,6 +5560,13 @@ pub const GENES: &[Gene] = &[
     // Limitanei (and Praetorium when governed) and draws an idle soldier
     // from 10 tiles. See `ai/retainers_garrison.rs`.
     Gene { tag: "bleeding-city-garrisons-for-limitanei", field: "bleeding_city_garrisons_for_limitanei", kind: Kind::OptIn, enable: AdvancedAi::enable_bleeding_city_garrisons_for_limitanei, disable: AdvancedAi::disable_bleeding_city_garrisons_for_limitanei },
+    // T11 12-08..11 (3 of 40 games, amenity-shortage-left-unaddressed): 9-14
+    // of 9-15 cities short of Amenities from t100 to the end while the
+    // widespread-crisis path held ONE Entertainment Complex stage for the
+    // whole empire and, once any complex stood, let no other city open one.
+    // One stage per three short cities, and a district for a short city no
+    // standing complex's Zoo/Stadium reaches.
+    Gene { tag: "amenity-stages-match-the-shortage", field: "amenity_stages_match_the_shortage", kind: Kind::OptIn, enable: AdvancedAi::enable_amenity_stages_match_the_shortage, disable: AdvancedAi::disable_amenity_stages_match_the_shortage },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.

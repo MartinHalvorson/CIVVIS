@@ -182,6 +182,11 @@ impl AdvancedAi {
         /// outside the Culture lane, Mary Leakey; see
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
+        /// Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment
+        /// Complex stage underway per three short cities, and a district for a
+        /// short city no standing complex reaches. See
+        /// `AdvancedAi::amenity_stages_match_the_shortage`.
+        amenity_stages_match_the_shortage => enable_amenity_stages_match_the_shortage, disable_amenity_stages_match_the_shortage;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.

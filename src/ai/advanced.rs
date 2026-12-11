@@ -5776,6 +5776,14 @@ pub struct AdvancedAi {
     /// Limitanei first, and Praetorium when that city is governed, and an
     /// idle soldier garrisons it (`ai/retainers_garrison.rs`). Off by default.
     bleeding_city_garrisons_for_limitanei: bool,
+    /// `amenity-stages-match-the-shortage`: the widespread-Amenity path
+    /// (`reserve_idle_entertainment_path_for_widespread_crisis`) keeps one
+    /// Entertainment Complex stage underway per three short cities instead
+    /// of one for the whole empire, and a short city that no standing
+    /// Entertainment Complex's Zoo or Stadium can reach may open its own
+    /// district. T11 12-08..11: 13 of 13 cities short through the space race
+    /// while one city built Arena, Zoo and Stadium in turn. Off by default.
+    amenity_stages_match_the_shortage: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
