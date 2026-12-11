@@ -17,6 +17,22 @@ if str(TOOLS) not in sys.path:
 
 import continuous_batch_scheduler as scheduler
 
+# Fixtures record segments started minutes to hours ago, and a CI runner may
+# have booted since: read against the real boot, such a segment is dead
+# (recorded_process_is_alive). Every test therefore runs with the boot time
+# unknown, which asks the kernel as before; RecordedProcessAcrossReboots sets
+# one where it is the point, and reads this host's through REAL_HOST_BOOT_TIME.
+REAL_HOST_BOOT_TIME = scheduler.host_boot_time
+_UNKNOWN_BOOT = mock.patch.object(scheduler, "host_boot_time", return_value=None)
+
+
+def setUpModule():
+    _UNKNOWN_BOOT.start()
+
+
+def tearDownModule():
+    _UNKNOWN_BOOT.stop()
+
 
 def complete_rows(path: Path, *, seed_first: int, target_games: int, complete_games: int) -> None:
     """Write a tiny all-seats ledger; six physical rows represent one game."""
@@ -1066,13 +1082,6 @@ class StrandedSegment(unittest.TestCase):
                       target_games=10, complete_games=4)
         return state
 
-    def setUp(self):
-        # The segments here started an hour ago; a CI runner may have booted
-        # since. The host's boot is RecordedProcessAcrossReboots' business.
-        patcher = mock.patch.object(scheduler, "host_boot_time", return_value=None)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def report(self, root: Path, state: dict, *, alive: bool, daemon: bool) -> dict:
         with mock.patch.object(scheduler, "process_is_alive", return_value=alive), \
                 mock.patch.object(scheduler, "scheduler_is_running", return_value=daemon):
@@ -1193,7 +1202,7 @@ class RecordedProcessAcrossReboots(unittest.TestCase):
                 self.reservation("2026-12-11T01:03:18Z")))
 
     def test_this_host_reads_a_boot_time_in_the_past(self):
-        boot = scheduler.host_boot_time()
+        boot = REAL_HOST_BOOT_TIME()
         if sys.platform == "darwin" or sys.platform.startswith("linux"):
             self.assertIsNotNone(boot)
             self.assertLess(boot, dt.datetime.now(dt.timezone.utc))
