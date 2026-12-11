@@ -5578,6 +5578,13 @@ pub const GENES: &[Gene] = &[
     // One stage per three short cities, and a district for a short city no
     // standing complex's Zoo/Stadium reaches.
     Gene { tag: "amenity-stages-match-the-shortage", field: "amenity_stages_match_the_shortage", kind: Kind::OptIn, enable: AdvancedAi::enable_amenity_stages_match_the_shortage, disable: AdvancedAi::disable_amenity_stages_match_the_shortage },
+    // T11 12-10/11 Lv 8 duels (air-surge-aerodrome-thrash-holds-the-duel-war):
+    // the surge switched its fastest city to the Aerodrome 18-71 times and
+    // each pass's later claims took the head back, so the field went unpaid
+    // for 9-26 turns and the Bomber thrashed the same way. The surge's
+    // airfield or Bomber goes back to its city's head after the claims while
+    // the package still wants it. See `advanced/air_surge_holds_its_queue.rs`.
+    Gene { tag: "air-surge-holds-its-queue", field: "air_surge_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_holds_its_queue, disable: AdvancedAi::disable_air_surge_holds_its_queue },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.

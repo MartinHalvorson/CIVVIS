@@ -190,6 +190,10 @@ impl AdvancedAi {
         /// short city no standing complex reaches. See
         /// `AdvancedAi::amenity_stages_match_the_shortage`.
         amenity_stages_match_the_shortage => enable_amenity_stages_match_the_shortage, disable_amenity_stages_match_the_shortage;
+        /// Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield
+        /// or Bomber goes back to its city's head after the ordinary claims.
+        /// See `advanced/air_surge_holds_its_queue.rs`.
+        air_surge_holds_its_queue => enable_air_surge_holds_its_queue, disable_air_surge_holds_its_queue;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
