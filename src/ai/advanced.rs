@@ -11509,6 +11509,11 @@ pub struct AdvancedAi {
     /// counter its army lacks the edge to declare. See
     /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
     science_lane_outlasts_the_futile_counter: bool,
+    /// `statue-civic-beside-the-harbor`: a Diplomatic seat's Civil
+    /// Engineering goal does not wait for the Statue's Harbor to be queued;
+    /// a city that can build it in time is enough. See
+    /// `advanced/diplo_statue_harbor.rs`. Opt-in.
+    statue_civic_beside_the_harbor: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the

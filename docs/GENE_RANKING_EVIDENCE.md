@@ -196,6 +196,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |
 | `raid-war-keeps-its-siege` | off (unmeasured) | Opt-in gene `raid-war-keeps-its-siege`; see `advanced/raid_war_keeps_its_siege.rs`. | 1 \| 1 |
 | `settler-brake-counts-the-wanderer-2` | off (unmeasured) | Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and a stranded Settler closes the pipeline at once; see `advanced/settler_brake_counts_the_wanderer_2.rs`. | 1 \| 2 |
+| `statue-civic-beside-the-harbor` | off (unmeasured) | Opt-in gene `statue-civic-beside-the-harbor`; see `advanced/diplo_statue_harbor.rs`. | 1 \| 1 |
 | `stranded-scientist-passes-the-claim-2` | off (unmeasured) | Opt-in gene `stranded-scientist-passes-the-claim-2`; see `advanced/stranded_scientist_passes_the_claim.rs`. | 1 \| 2 |
 | `wounded-walks-home-to-heal` | off (unmeasured) | Opt-in gene `wounded-walks-home-to-heal`; see `advanced/wounded_walks_home_to_heal.rs`. | 1 \| 1 |
 
