@@ -30,6 +30,20 @@ an unchanged retry resumes at the failed check.
 Use ``run --stop-after-publish`` for a bounded tournament that publishes its
 own result and exits after the merge, including after a service restart.
 
+``run --overlap-publication`` is the one opt-in exception to waiting for the
+merge. At the boundary the frozen batch moves, with its rows and analysis, into
+a state directory of its own (``publishing/<batch>/``). The scheduler's own
+``publish`` command publishes it there in the background, one publication at
+a time and in order, and the next batch starts at once on ``origin/main`` as it
+stands before that merge. Its games therefore play the deployment genome of one
+update earlier. Nothing is silent: ``status`` lists every batch handed off and
+its stage, and a publication that stops short of its merge is retried (it is
+idempotent) every ``PUBLICATION_RETRY_SECONDS``. Measured why on 2026-12-10:
+a 10,000-game batch took 5.5 h of play on mbp-m4-max-128-1, and its boundary
+(about 9 min of analysis, at least 40 min of CI and merge, then the next pinned
+build) left every core idle for over an hour. A failed CI run made that gap
+unbounded: #6809 was blocked from 2026-12-07.
+
 A machine shared with other work sets ``--machine-cpu-ceiling``: the
 scheduler then measures the whole host's CPU every two seconds and gives its
 own games what is left under the ceiling.  A segment played by several
@@ -115,6 +129,13 @@ CUT_REQUEST_SCHEMA = "continuous_batch_cut_request/v1"
 CUT_REQUEST_NAME = "cut-request.json"
 CUT_REQUEST_POLL_SECONDS = 1.0
 DEADLINE_REQUESTED_VIA_CUT = "cut_request"
+# ``--overlap-publication``: where a handed-off batch's own state directory
+# lives under the state root, how often the running daemon looks at the head
+# of the publication queue, and how long a publication that stopped short of
+# its merge waits before it is tried again.
+PUBLISHING_DIRECTORY = "publishing"
+PUBLICATION_POLL_SECONDS = 60.0
+PUBLICATION_RETRY_SECONDS = 1800.0
 # Sharing the machine. The governor re-plans once per window and applies its
 # duty inside short periods, so a sampler of any cadence sees the average.
 DEFAULT_WORKER_PERCENT = 85
@@ -1654,7 +1675,8 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 batch: dict[str, Any], reservation: dict[str, Any], *, jobs: int,
                 deadline_at: dt.datetime | None = None,
                 governor: CpuGovernor | None = None,
-                progress: ProgressLog | None = None) -> SegmentResult:
+                progress: ProgressLog | None = None,
+                publications: PublicationQueue | None = None) -> SegmentResult:
     """Run one reservation, stopping at a durable absolute deadline when set."""
     source = batch.get("source")
     if not isinstance(source, dict):
@@ -1721,6 +1743,8 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                     if time.monotonic() >= next_progress_at:
                         checkpoint_progress(state_root, state_pathname, state,
                                             governor=governor, progress=progress)
+                        # A batch handed off earlier publishes while this one plays.
+                        poll_publications(state_root, state_pathname, state, publications)
                         next_progress_at = time.monotonic() + 10.0
                     continue
         except KeyboardInterrupt:
@@ -2680,13 +2704,20 @@ def rotate(state_pathname: Path, state: dict[str, Any]) -> None:
     previous = state["current"]
     if previous["phase"] != "published":
         raise SchedulerError("cannot rotate before the previous batch is published")
+    close_into_history(state, previous, publication=previous["publication"])
+    atomic_json(state_pathname, state)
+
+
+def close_into_history(state: dict[str, Any], previous: dict[str, Any], *,
+                       publication: dict[str, Any]) -> None:
+    """Record the current batch in history and make its successor current."""
     state["history"].append({
         "id": previous["id"],
         "complete_games": previous["complete_games"],
         "complete_seats": previous["complete_seats"],
         "wins": previous["wins"],
         "source": previous["source"],
-        "publication": previous["publication"],
+        "publication": publication,
         "deadline": previous.get("deadline"),
         "closed_at": utc_now(),
     })
@@ -2695,13 +2726,174 @@ def rotate(state_pathname: Path, state: dict[str, Any]) -> None:
         state["goal_completed_games"] = positive_int(
             deadline.get("next_goal_completed_games"), name="deadline successor goal")
     state["current"] = new_batch(state["next_seed"], state["goal_completed_games"])
+
+
+def publication_state_dir(state_root: Path, ident: str) -> Path:
+    return state_path(state_root, f"{PUBLISHING_DIRECTORY}/{ident}")
+
+
+def hand_off_publication(state_root: Path, state_pathname: Path, state: dict[str, Any]) -> Path:
+    """Give a frozen batch a state directory of its own and start its successor now.
+
+    The handed-off directory is an ordinary scheduler state whose current
+    batch is this frozen one, so the existing ``publish`` command publishes it
+    unchanged and is its only writer. Every step can be repeated: a crash
+    after the child state is written, or after the batch directory moved,
+    finishes the same hand-off on the next tick.
+    """
+    batch = state["current"]
+    if batch["phase"] != "frozen":
+        raise SchedulerError(f"only a frozen batch is handed off, not {batch['phase']!r}")
+    if (batch.get("publication") or {}).get("stage", "not_started") != "not_started":
+        raise SchedulerError("this batch's publication already started here; publish it in place")
+    child_root = publication_state_dir(state_root, batch["id"])
+    child_file = child_root / "scheduler-state.json"
+    if not child_file.exists():
+        child = {
+            "schema": SCHEMA,
+            "goal_completed_games": state["goal_completed_games"],
+            "next_seed": state["next_seed"],
+            "current": copy.deepcopy(batch),
+            "history": [],
+        }
+        validate_state(child)
+        atomic_json(child_file, child)
+    moved_from = batch_directory(state_root, batch)
+    moved_to = state_path(child_root, batch["directory"])
+    if moved_from.exists():
+        if moved_to.exists():
+            raise SchedulerError(f"both {moved_from} and {moved_to} exist; refusing to merge them")
+        moved_to.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(moved_from, moved_to)
+    if not moved_to.is_dir():
+        raise SchedulerError(f"handed-off batch directory is missing: {moved_to}")
+    relative = relative_to_state_root(state_root, child_root)
+    close_into_history(state, batch, publication={"stage": "handed_off", "state_dir": relative})
+    state.setdefault("publications", []).append({
+        "batch": batch["id"],
+        "state_dir": relative,
+        "handed_off_at": utc_now(),
+        "attempts": 0,
+        "last_attempt_at": None,
+    })
     atomic_json(state_pathname, state)
+    print(f"{utc_now()} handed_off batch={batch['id']} state_dir={relative}; "
+          f"the next batch starts now", flush=True)
+    return child_root
+
+
+def read_publication_child(state_root: Path, entry: dict[str, Any]) -> dict[str, Any]:
+    """The handed-off batch as its own state directory last recorded it."""
+    child_root = state_path(state_root, entry["state_dir"])
+    child = read_state(child_root)
+    if child["current"]["id"] != entry["batch"]:
+        raise SchedulerError(f"{child_root} holds batch {child['current']['id']}, "
+                             f"not the handed-off {entry['batch']}")
+    return child
+
+
+class PublicationQueue:
+    """Publish handed-off batches in the background, one at a time, in order.
+
+    The head of ``state["publications"]`` is the only one that may be
+    publishing; the next is not started until it merged, so two publications
+    never regenerate the same table at once. The daemon calls :meth:`poll`
+    between ticks and while a segment plays; a poll costs a lock probe and one
+    small JSON read, and does real work at most every ``PUBLICATION_POLL_SECONDS``.
+    """
+
+    def __init__(self, *, repo: Path, machine: str | None, agent: str | None, publish: bool,
+                 spawn: Any = None, clock: Any = time.monotonic) -> None:
+        self.repo = repo
+        self.machine = machine
+        self.agent = agent
+        self.publish = publish
+        self.spawn = spawn or self._spawn
+        self.clock = clock
+        self.polled_at: float | None = None
+
+    def _spawn(self, command: list[str], log: Path) -> None:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("ab") as output:
+            # Its own session: the publication outlives a daemon restart, and
+            # the daemon's SIGTERM handling never reaches it.
+            subprocess.Popen(command, cwd=self.repo, stdout=output,
+                             stderr=subprocess.STDOUT, start_new_session=True)
+
+    def poll(self, state_root: Path, state_pathname: Path, state: dict[str, Any], *,
+             force: bool = False) -> str | None:
+        queue = state.get("publications") or []
+        if not queue:
+            return None
+        now = self.clock()
+        if not force and self.polled_at is not None and now - self.polled_at < PUBLICATION_POLL_SECONDS:
+            return None
+        self.polled_at = now
+        head = queue[0]
+        child_root = state_path(state_root, head["state_dir"])
+        child = read_publication_child(state_root, head)
+        batch = child["current"]
+        if batch["phase"] == "published":
+            for entry in state["history"]:
+                if entry["id"] == head["batch"]:
+                    entry["publication"] = {**batch["publication"], "state_dir": head["state_dir"]}
+            queue.pop(0)
+            atomic_json(state_pathname, state)
+            line = (f"{utc_now()} publication_merged batch={head['batch']} "
+                    f"pr={batch['publication'].get('pr_number')}")
+            print(line, flush=True)
+            return line
+        if not self.publish or scheduler_is_running(child_root):
+            return None
+        if batch["phase"] not in {"frozen", "publishing"}:
+            # ``blocked`` waits for an operator, as it does in place; status shows it.
+            return None
+        last = head.get("last_attempt_at")
+        if last is not None:
+            waited = (dt.datetime.now(dt.timezone.utc)
+                      - parse_utc_timestamp(last, name="publication attempt")).total_seconds()
+            if waited < PUBLICATION_RETRY_SECONDS:
+                return None
+        if not self.machine or not self.agent:
+            raise SchedulerError("publishing needs --machine and --publisher-agent")
+        command = [
+            sys.executable, str(Path(__file__).resolve()), "publish",
+            "--state-dir", str(child_root), "--repo", str(self.repo),
+            "--goal-games", str(child["goal_completed_games"]),
+            "--machine", self.machine, "--publisher-agent", self.agent,
+        ]
+        self.spawn(command, child_root / "logs" / "publication.log")
+        head["attempts"] = int(head.get("attempts") or 0) + 1
+        head["last_attempt_at"] = utc_now()
+        atomic_json(state_pathname, state)
+        line = (f"{utc_now()} publication_started batch={head['batch']} "
+                f"attempt={head['attempts']} stage={batch['publication'].get('stage', 'not_started')}")
+        print(line, flush=True)
+        return line
+
+
+def poll_publications(state_root: Path, state_pathname: Path, state: dict[str, Any],
+                      publications: PublicationQueue | None, *, force: bool = False) -> None:
+    """Service the publication queue without letting it stop the games.
+
+    A handed-off batch that cannot be read or started is reported here and
+    tried again on a later poll; the segment that is playing is never the
+    thing that pays for it.
+    """
+    if publications is None:
+        return
+    try:
+        publications.poll(state_root, state_pathname, state, force=force)
+    except (SchedulerError, OSError) as error:
+        print(f"{utc_now()} publication_poll_error {error}", flush=True)
 
 
 def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo: Path,
          jobs: int, machine: str | None, agent: str | None, publish: bool,
-         governor: CpuGovernor | None = None, progress: ProgressLog | None = None) -> str:
+         governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
+         overlap: bool = False, publications: PublicationQueue | None = None) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
+    poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
     if batch["phase"] == "running":
         adopt_cut_request(state_root, state_pathname, state)
@@ -2766,7 +2958,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
         atomic_json(state_pathname, state)
         result = run_segment(
             state_root, state_pathname, state, batch, reservation, jobs=jobs,
-            deadline_at=deadline, governor=governor, progress=progress)
+            deadline_at=deadline, governor=governor, progress=progress,
+            publications=publications)
         atomic_json(state_pathname, state)
         if result.stopped_at_deadline:
             seal_deadline_cutoff(
@@ -2784,6 +2977,12 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
                 "refusing to invent a replacement segment")
         return "partial_segment"
     if phase in {"frozen", "publishing"}:
+        if overlap and phase == "frozen" \
+                and batch["publication"].get("stage", "not_started") == "not_started":
+            hand_off_publication(state_root, state_pathname, state)
+            if publications is not None:
+                poll_publications(state_root, state_pathname, state, publications, force=True)
+            return "handed_off"
         if not publish:
             return "awaiting_publication"
         if not machine or not agent:
@@ -2844,7 +3043,31 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
         "games_per_hour": rate_per_hour,
         "games_per_minute": round(rate_per_hour / 60.0, 2) if rate_per_hour is not None else None,
         "eta_at": eta_at,
+        "publications": publication_queue_report(state_root, state),
     }
+
+
+def publication_queue_report(state_root: Path, state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each handed-off batch still waiting for its merge, head first."""
+    report = []
+    for entry in state.get("publications") or []:
+        item = {key: entry.get(key) for key in
+                ("batch", "state_dir", "handed_off_at", "attempts", "last_attempt_at")}
+        try:
+            child = read_publication_child(state_root, entry)
+            publication = child["current"].get("publication") or {}
+            item.update({
+                "phase": child["current"]["phase"],
+                "stage": publication.get("stage", "not_started"),
+                "pr_number": publication.get("pr_number"),
+                "complete_games": child["current"].get("complete_games"),
+                "publisher_running": scheduler_is_running(
+                    state_path(state_root, entry["state_dir"])),
+            })
+        except SchedulerError as error:
+            item["error"] = str(error)
+        report.append(item)
+    return report
 
 
 def read_governor_snapshot(state_root: Path) -> dict[str, Any] | None:
@@ -2893,6 +3116,17 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
         print(f"  cpu governor: host {governor.get('host_busy_percent')}% of ceiling "
               f"{governor.get('ceiling_percent')}%{beside}; games {governor.get('games_cores')} "
               f"cores, {share} ({governor.get('observed_at')})")
+    for position, item in enumerate(report["publications"]):
+        if "error" in item:
+            print(f"  handed off: {item['batch']} unreadable: {item['error']}")
+            continue
+        pr = f" PR #{item['pr_number']}" if item.get("pr_number") else ""
+        where = ("publishing now" if item["publisher_running"]
+                 else "waiting for the batch ahead of it" if position
+                 else "not started yet" if not item["attempts"]
+                 else f"not running ({item['attempts']} attempts, last {item['last_attempt_at']})")
+        print(f"  handed off: {item['batch']} ({item['complete_games']:,} games) "
+              f"{item['stage']}{pr}, {where} [{item['state_dir']}]")
     if report["cut_request_pending"]:
         print("  cut request: pending, not yet adopted")
     if report["deadline_at"] is not None:
@@ -2993,6 +3227,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="freeze at the boundary instead of creating a publication PR")
     parser.add_argument("--stop-after-publish", action="store_true",
                         help="publish this batch automatically, then exit without starting a successor")
+    parser.add_argument("--overlap-publication", action="store_true",
+                        help=("run: at the boundary hand the frozen batch to publishing/<batch>/ and "
+                              "publish it in the background (one at a time) while the next batch "
+                              "plays on origin/main before that merge; with --no-publish it waits "
+                              "there for a manual `publish --state-dir publishing/<batch>`"))
     parser.add_argument("--once", action="store_true",
                         help="perform one durable transition instead of serving forever")
     parser.add_argument("--poll-seconds", type=float, default=DEFAULT_POLL_SECONDS,
@@ -3007,6 +3246,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.stop_after_publish and (args.no_publish or args.command != "run"):
         parser.error("--stop-after-publish requires run with publication enabled")
+    if args.overlap_publication and (args.stop_after_publish or args.command != "run"):
+        parser.error("--overlap-publication is a run option and starts a successor; "
+                     "it cannot be combined with --stop-after-publish")
     try:
         if args.command == "status":
             state_root = args.state_dir.expanduser().resolve()
@@ -3100,6 +3342,11 @@ def main(argv: list[str] | None = None) -> int:
                         "frozen batch (cut or complete one first)")
                 publish, once = True, True
             outcomes = OutcomeLog()
+            # A queue left by an earlier --overlap-publication daemon is still
+            # drained by one started without the flag; only the hand-off needs it.
+            publications = (PublicationQueue(repo=repo, machine=machine,
+                                             agent=args.publisher_agent, publish=publish)
+                            if args.overlap_publication or state.get("publications") else None)
             if governor is not None:
                 print(f"{utc_now()} cpu governor: ceiling {governor.ceiling * 100:g}% of "
                       f"{governor.cores} logical cores; {jobs} game workers"
@@ -3130,6 +3377,7 @@ def main(argv: list[str] | None = None) -> int:
                     state_root, state_file, state, repo=repo, jobs=jobs,
                     machine=machine, agent=args.publisher_agent, publish=publish,
                     governor=governor, progress=progress,
+                    overlap=args.overlap_publication, publications=publications,
                 )
                 if outcome != "active_segment" and governor is not None:
                     governor.release()
