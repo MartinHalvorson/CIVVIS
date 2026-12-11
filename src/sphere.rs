@@ -479,9 +479,36 @@ pub(crate) struct SphereRingSearch<'a> {
 }
 
 struct WideRingSearch {
-    seen: Vec<bool>,
+    // One bit per storage index. Reading the set bits in order walks the
+    // whole visited disk in position order, even across the poles.
+    seen: Vec<u64>,
     frontier: Vec<u32>,
     next: Vec<u32>,
+}
+
+impl WideRingSearch {
+    fn mark(seen: &mut [u64], index: u32) -> bool {
+        let word = &mut seen[index as usize / 64];
+        let bit = 1u64 << (index % 64);
+        if *word & bit != 0 {
+            return false;
+        }
+        *word |= bit;
+        true
+    }
+
+    fn advance(&mut self, sphere: &Sphere) {
+        self.next.clear();
+        for &cell in &self.frontier {
+            let at = cell as usize;
+            for &neighbor in &sphere.adjacent[at][..sphere.degree[at] as usize] {
+                if Self::mark(&mut self.seen, neighbor) {
+                    self.next.push(neighbor);
+                }
+            }
+        }
+        std::mem::swap(&mut self.frontier, &mut self.next);
+    }
 }
 
 const EMPTY: u32 = u32::MAX;
@@ -878,8 +905,30 @@ impl Sphere {
                 .map(|(pos, _)| *pos)
                 .collect();
         }
-        let mut out = self.search_disk(from, radius);
-        out.sort();
+        self.wide_disk(from, radius)
+    }
+
+    fn wide_disk(&self, from: u32, radius: i32) -> Vec<Pos> {
+        // Start at the outside of the precomputed rings. The visited bits
+        // already give every tile in the disk in storage order, so there
+        // is no need to sort the breadth-first walk.
+        let mut wide = self.wide_ring_search(from);
+        let mut count = self.ring_indices[from as usize].len();
+        for _ in RING_RADIUS..radius {
+            if wide.frontier.is_empty() {
+                break;
+            }
+            wide.advance(self);
+            count += wide.frontier.len();
+        }
+        let mut out = Vec::with_capacity(count);
+        for (word, mut bits) in wide.seen.into_iter().enumerate() {
+            while bits != 0 {
+                out.push(self.pos[word * 64 + bits.trailing_zeros() as usize]);
+                bits &= bits - 1;
+            }
+        }
+        debug_assert_eq!(out.len(), count);
         out
     }
 
@@ -1142,10 +1191,10 @@ impl Sphere {
     }
 
     fn wide_ring_search(&self, from: u32) -> WideRingSearch {
-        let mut seen = vec![false; self.len()];
-        let mut frontier = Vec::new();
+        let mut seen = vec![0; self.len().div_ceil(64)];
+        let mut frontier = Vec::with_capacity(6 * RING_RADIUS as usize);
         for &(cell, distance) in &self.ring_indices[from as usize] {
-            seen[cell as usize] = true;
+            WideRingSearch::mark(&mut seen, cell);
             if distance as i32 == RING_RADIUS {
                 frontier.push(cell);
             }
@@ -1153,7 +1202,7 @@ impl Sphere {
         WideRingSearch {
             seen,
             frontier,
-            next: Vec::new(),
+            next: Vec::with_capacity(6 * (RING_RADIUS as usize + 1)),
         }
     }
 }
@@ -1178,22 +1227,8 @@ impl SphereRingSearch<'_> {
         let wide = self
             .wide
             .get_or_insert_with(|| self.sphere.wide_ring_search(self.from));
-        let WideRingSearch {
-            seen,
-            frontier,
-            next,
-        } = wide;
-        next.clear();
-        for &cell in frontier.iter() {
-            let at = cell as usize;
-            for neighbor in &self.sphere.adjacent[at][..self.sphere.degree[at] as usize] {
-                if !seen[*neighbor as usize] {
-                    seen[*neighbor as usize] = true;
-                    next.push(*neighbor);
-                }
-            }
-        }
-        std::mem::swap(frontier, next);
+        wide.advance(self.sphere);
+        let frontier = &wide.frontier;
         if frontier.is_empty() {
             self.done = true;
             return Vec::new();
@@ -2080,6 +2115,28 @@ mod tests {
                 let expected = walked.values().filter(|steps| **steps <= radius).count();
                 assert_eq!(disk.len(), expected, "radius {radius}");
                 assert!(disk.windows(2).all(|pair| pair[0] < pair[1]));
+            }
+        }
+    }
+
+    #[test]
+    fn wide_disks_match_the_sorted_walk_across_words_and_poles() {
+        for solid in [Solid::Icosahedron, Solid::Tetrahedron] {
+            for frequency in [1, 5, 18] {
+                let world = lattice(solid, frequency);
+                let last = world.len() - 1;
+                for source in [0, 1, 63.min(last), 64.min(last), last / 2, last] {
+                    let from = world.pos[source];
+                    for radius in [RING_RADIUS + 1, 9, 11, 20, i32::MAX] {
+                        let mut walked = world.search_disk(source as u32, radius);
+                        walked.sort_unstable();
+                        assert_eq!(
+                            world.disk(from, radius),
+                            walked,
+                            "{solid:?}, frequency {frequency}, source {source}, radius {radius}"
+                        );
+                    }
+                }
             }
         }
     }
