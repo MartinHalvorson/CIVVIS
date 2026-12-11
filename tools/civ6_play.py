@@ -7810,6 +7810,70 @@ def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
     return []
 
 
+#: `<tag>-contN`: a run that reloaded one of the saves of the game `<tag>`.
+CONTINUATION_TAG = re.compile(r"(?P<opening>.+?)-cont[0-9]+")
+#: What a continuation's seat shares with its opening's when both are one game.
+SAME_GAME_KEYS = ("map_seed", "game_seed", "leader", "map", "size", "difficulty")
+
+
+def opening_seat(tag: str, runs: Path | None = None) -> dict | None:
+    """The seat the opening run of a continuation's game recorded: the first
+    `seat` event of `<runs>/<opening>/events.jsonl`. None for a tag that is no
+    continuation, and when that run or its seat is not on this host."""
+    match = CONTINUATION_TAG.fullmatch(tag or "")
+    if not match:
+        return None
+    opening = match["opening"]
+    try:
+        with open((RUN_ROOT if runs is None else runs) / opening / "events.jsonl",
+                  encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if '"seat"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if (isinstance(event, dict) and event.get("kind") == "seat"
+                        and event.get("run") == opening):
+                    return event
+    except OSError:
+        return None
+    return None
+
+
+def seat_with_opening_roster(seat: dict | None, tag: str, runs: Path | None = None) -> dict | None:
+    """A continuation's seat as its summary records it: `players` is the
+    table the game opened with, and `alive_players` what the reload counted.
+
+    The seat counts the majors alive when the game loads (`setup_drift`'s
+    note), so a save reloaded after an elimination says one player fewer than
+    the table had. The readings that file a game by its table
+    (`research_page.rate_table`, ELO Rankings' columns) take `players` as the
+    table: live Emperor civvis-t11-20261211T040021Z, a six-player Continents
+    game with the Diplomatic and Religious victories off, was killed twice
+    and its last run reloaded AutoSave with five majors alive. Its summary
+    said `players 5`, no table held it, and SwingVote's cell in that column,
+    which the game was dealt to fill, stayed empty. Four finished games in
+    the 30 days before went the same way.
+
+    The opening's count is taken only when its seat is the same game by
+    `SAME_GAME_KEYS` (both seeds, leader, map, size and difficulty, every one
+    reported) and counted more players than the reload did. Anything else
+    leaves the seat as the game reported it.
+    """
+    if not isinstance(seat, dict) or type(seat.get("players")) is not int:
+        return seat
+    opening = opening_seat(tag, runs)
+    if not isinstance(opening, dict) or type(opening.get("players")) is not int:
+        return seat
+    if any(opening.get(key) is None or opening.get(key) != seat.get(key) for key in SAME_GAME_KEYS):
+        return seat
+    if opening["players"] <= seat["players"]:
+        return seat
+    return {**seat, "players": opening["players"], "alive_players": seat["players"]}
+
+
 def seat_matches_requested(
     event: dict, args: argparse.Namespace
 ) -> tuple[bool, bool, bool | None]:
@@ -8024,7 +8088,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         "ruleset_requested": args.ruleset,
         "last_turn": state.get("turn"),
         "last_score": state.get("score"),
-        "seat": state.get("seat"),
+        "seat": seat_with_opening_roster(state.get("seat"), args.tag),
         "victories_off": config.get("VictoriesOff") or [],
         # The rivals' AI mods asked for, and the ones the game said were active.
         "rival_mods": config.get("RivalMods") or [],
@@ -9596,7 +9660,7 @@ def _play(args: argparse.Namespace) -> int:
         "ruleset_requested": args.ruleset,
         "last_turn": state["turn"],
         "last_score": state["score"],
-        "seat": state["seat"],
+        "seat": seat_with_opening_roster(state["seat"], args.tag),
         # The rival AI mods the game itself said were active (`rival_mods_drift`
         # read them off the seat); None when the seat did not report them.
         "rival_mods_active": state.get("rival_mods"),
