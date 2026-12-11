@@ -22,8 +22,9 @@ on one rule of the AI), analysed for what each gene is worth in wins
 (`docs/GENE_SCREEN.md`). The reports are found, never listed: every
 `*.json` there whose `kind` is `gene_screen_analysis`. Nothing else is read
 but `docs/gene_ledger.json`, for the genome that ships today and the rule
-that decides it. So the record needs no ledger branch and no machine's
-batch directory, and a tree without the reports has no record.
+that decides it, and `data/evolved/best.json`, the last genome the league
+bred, for one milestone's line. So the record needs no ledger branch and no
+machine's batch directory, and a tree without the reports has no record.
 
 What a tournament carries, all of it off its own report:
 
@@ -95,6 +96,9 @@ SLOT = re.compile(r'(<script type="application/json" id="self-play-data">)(.*?)(
 
 REPORTS = pathlib.Path("docs/gene_screens")
 LEDGER = pathlib.Path("docs/gene_ledger.json")
+#: The last genome the league and evolution bred, a vector of weights: what
+#: a genome was before it was a set of genes (`docs/GENOME.md`).
+CHAMPION = pathlib.Path("data/evolved/best.json")
 
 #: A tournament that draws this many genes or more is a screen of the pool.
 SCREEN_AT_LEAST = 20
@@ -258,7 +262,15 @@ def standard(row: dict, report: dict) -> bool:
     return row["design"] == "random" and row["scope"] == "screen" and row["level"] == "Prince" and report.get("shape") == "standard"
 
 
-def milestones(rows: list[tuple[dict, dict]], ledger: dict) -> list[dict]:
+def bred(champion: dict) -> str:
+    """What the league's last genome was, in a few words, or `""`."""
+    weights, generation = champion.get("weights"), champion.get("gen")
+    if not isinstance(weights, dict) or not weights or not isinstance(generation, int):
+        return ""
+    return f", {len(weights)} weights at generation {generation},"
+
+
+def milestones(rows: list[tuple[dict, dict]], ledger: dict, champion: dict) -> list[dict]:
     """The changes to the format, oldest first: `{date, title, note}`."""
     dated = [(row, report) for row, report in rows if row["date"]]
 
@@ -277,7 +289,7 @@ def milestones(rows: list[tuple[dict, dict]], ledger: dict) -> list[dict]:
         (first(lambda row, report: row["design"] == "random"), "Random genomes",
          "Every seat draws a genome of its own. Nothing is paired or mirrored."),
         (LEAGUE_RETIRED, "The league retires",
-         "The rated league and the weights it bred give way to the gene screen."),
+         f"The rated league and the genome it bred{bred(champion)} give way to the gene screen."),
         (first(lambda row, report: report["profile"].get("p_on") == 0.25 and report["profile"].get("p_default_on") == 0.75),
          "Around the default genome",
          f"A gene on by default stays on {percent(newest.get('p_default_on'))} of the time; any other turns on {percent(newest.get('p_on'))}."),
@@ -297,9 +309,9 @@ def percent(chance) -> str:
     return f"{round(100 * chance)}%" if isinstance(chance, (int, float)) else "?"
 
 
-def record(found: list[tuple[str, dict]], ledger: dict) -> dict | None:
-    """The page's record off the reports and the ledger, or `None` with no
-    report."""
+def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = None) -> dict | None:
+    """The page's record off the reports, the ledger and the league's last
+    genome, or `None` with no report."""
     if not found:
         return None
     rows = []
@@ -336,7 +348,7 @@ def record(found: list[tuple[str, dict]], ledger: dict) -> dict | None:
             "genes": newest["genes"] if newest else None,
         },
         "now": now,
-        "milestones": milestones(pairs, ledger),
+        "milestones": milestones(pairs, ledger, champion or {}),
         "tournaments": listed,
     }
 
@@ -344,9 +356,11 @@ def record(found: list[tuple[str, dict]], ledger: dict) -> dict | None:
 def self_play(source: pathlib.Path) -> dict | None:
     """The page's record, or `None` for a tree without the reports."""
     try:
-        path = source / LEDGER
-        ledger = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        return record(reports(source), ledger if isinstance(ledger, dict) else {})
+        def read(path: pathlib.Path) -> dict:
+            data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+            return data if isinstance(data, dict) else {}
+
+        return record(reports(source), read(source / LEDGER), read(source / CHAMPION))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"self_play_page: the self-play tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None

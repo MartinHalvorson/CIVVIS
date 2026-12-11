@@ -359,6 +359,12 @@ class Repository(unittest.TestCase):
         self.assertIn(f"Since {self_play_page.BATCH_RULE} every default is decided by the batch rule", said)
         self.assertIn(f"A reselection has hysteresis (operator, {self_play_page.HYSTERESIS})", said)
         self.assertIn(f"was removed on {self_play_page.LEAGUE_RETIRED}", " ".join(LEAGUE_DOC.split()))
+        # What the league's genome was is its last champion's own file.
+        champion = json.loads((ROOT / self_play_page.CHAMPION).read_text(encoding="utf-8"))
+        self.assertEqual(marks["The league retires"]["note"],
+                         f"The rated league and the genome it bred, {len(champion['weights'])} weights at generation {champion['gen']}, give way to the gene screen.")
+        self.assertEqual(self_play_page.bred({}), "")
+        self.assertEqual(self_play_page.bred({"weights": {}, "gen": 3}), "")
         # The ones a report dates agree with the document's own history.
         self.assertIn("The screen ran as a **foldover** from 2026-08-19 to 2026-08-23", said)
         self.assertIn("ONE SCREEN (operator, 2026-08-22)", said)
