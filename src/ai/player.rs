@@ -208,6 +208,20 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             return;
         }
         let mut view = game.player_decision_view(pid);
+        // The view is this seat's private planning world: it is dropped at
+        // the end of the frame, and what outlives it is read below — the
+        // actions it logged, the seat's notes, its governor settings — all
+        // of it written before the plan's closing `EndTurn`. That close is
+        // the planner's last write (`take_turn_inner`), and the executor
+        // skips it (`execute_frame_recorded`), so a close that only moves
+        // the cursor plans the same frame. As a played world's close it was
+        // a whole world turn: the next seat's upkeep, the round's world
+        // systems on a wrap, the monopoly census and every seat's sight,
+        // computed on a copy nothing reads again, once per frame and twice
+        // with `unit_preservation` (its proposal is a clone of this view).
+        // Measured on `civvis site-bench` at 150-200 turns, seeds 7, 11, 13
+        // and 17: 1.6-2.0% of all instructions, every checkpoint identical.
+        view.set_planning_role(crate::game::PlanningRole::Seat);
         block_refused_production(&mut view, &refused);
         block_refused_city_sites(&mut view, &ai.refused_city_sites);
         let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
