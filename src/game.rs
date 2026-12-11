@@ -6343,6 +6343,20 @@ impl Counters {
         self.rules.len() + self.notes.len()
     }
 
+    /// Take `planned`'s notes as this map's own, leaving the rules' tallies
+    /// as they are. A production seat plans on a disposable view of the board
+    /// (`Game::player_decision_view`) and writes its notes there; the board
+    /// adopts them, so they outlive the view. Sharing, not copying: the two
+    /// maps hold the same notes until one of them writes. `false` when they
+    /// already did, so a plan that wrote no note costs nothing.
+    pub fn adopt_notes(&mut self, planned: &Counters) -> bool {
+        if Arc::ptr_eq(&self.notes, &planned.notes) {
+            return false;
+        }
+        self.notes = Arc::clone(&planned.notes);
+        true
+    }
+
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty() && self.notes.is_empty()
     }

@@ -42,6 +42,8 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+/// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
+mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
@@ -5258,6 +5260,10 @@ pub struct AdvancedAi {
     /// major declares. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Off by default.
     border_cities_wall_against_the_stronger: bool,
+    /// Opt-in gene `byzantium-plays-its-lane`: no AI decision reads Taxis or
+    /// Basil's kit, so Byzantium takes its lane like any civ. See
+    /// `advanced/byzantium_plays_its_lane.rs`. Off by default.
+    byzantium_plays_its_lane: bool,
     /// `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
     /// and our original capital through a war with a major, keeps one ground
     /// anti-air unit in range. See
@@ -9592,8 +9598,9 @@ pub struct AdvancedAi {
     /// does not take it before three soldiers stand near it. See
     /// `advanced/napoleon_maxims.rs`. Off by default.
     napoleon_masses_before_the_walls: bool,
-    /// `napoleon-objects-to-the-lost-blow` (maxim LXXII): a blow the attacker
-    /// does not survive and that kills nothing is refused. See
+    /// `napoleon-objects-to-the-lost-blow` (maxim LXXII): a blow that kills
+    /// nothing is refused when the attacker does not survive it or survives
+    /// only to die to the enemy's expected reply. See
     /// `advanced/napoleon_maxims.rs`. Off by default.
     napoleon_objects_to_the_lost_blow: bool,
     /// `napoleon-one-chief` (maxim LXIV): near the plan's objective city, a
@@ -9608,6 +9615,12 @@ pub struct AdvancedAi {
     /// is held unless one of its cities faces 1.5x its defence in our soldiers
     /// within six tiles. See `advanced/napoleon_maxims.rs`. Off by default.
     napoleon_war_needs_its_objective: bool,
+    /// `launcher-war-raids-without-a-capture`: a declaration of war on a
+    /// decisive space racer that has not launched, with a pad of its we have
+    /// seen standing in reach of our soldiers, is not held by
+    /// `declaration-needs-a-capture`: that war is fought for the pad. See
+    /// `advanced/launcher_war/raids_without_a_capture.rs`. Opt-in.
+    launcher_war_raids_without_a_capture: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -10390,6 +10403,9 @@ pub struct AdvancedAi {
     /// cities and our military is still ahead of the target's. See
     /// `advanced/raid_war_keeps_its_siege.rs`.
     raid_war_keeps_its_siege: bool,
+    /// `launcher-war-raids-without-a-capture`: the turn and the targets
+    /// already journaled that turn, so the waiver is told once a turn.
+    pad_raid_waiver_memo: RefCell<(u32, BTreeSet<usize>)>,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -11406,6 +11422,10 @@ pub struct AdvancedAi {
     /// without founding closes the pipeline. See
     /// `advanced/settler_brake_counts_the_wanderer.rs`. Off by default.
     settler_brake_counts_the_wanderer: bool,
+    /// `settler-brake-counts-the-wanderer-2`: version one, and a Settler just
+    /// found stranded closes the pipeline at once. See
+    /// `advanced/settler_brake_counts_the_wanderer_2.rs`. Off by default.
+    settler_brake_counts_the_wanderer_2: bool,
     /// The empire clock of `settler-brake-counts-the-wanderer`: the turn since
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
@@ -13549,6 +13569,9 @@ mod settler_admission_journal;
 /// `settler-brake-counts-the-wanderer`: see
 /// `advanced/settler_brake_counts_the_wanderer.rs`.
 mod settler_brake_counts_the_wanderer;
+/// `settler-brake-counts-the-wanderer-2`: see
+/// `advanced/settler_brake_counts_the_wanderer_2.rs`.
+mod settler_brake_counts_the_wanderer_2;
 mod settler_departure;
 mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
@@ -15610,7 +15633,9 @@ impl AdvancedAi {
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
             || self.early_rush_victim(g, pid).is_some()
-            || (g.byzantium_uses_basil_kit(pid)
+            // `byzantium-plays-its-lane`: no kit, no hold. See
+            // `advanced/byzantium_plays_its_lane.rs`.
+            || (self.basil_kit(g, pid)
                 && (g.players[pid].religion.is_some()
                     || g.players[pid]
                         .civics
@@ -24306,14 +24331,16 @@ impl AdvancedAi {
     /// completion, finish the empire-wide batch when Divine Right unlocks the
     /// Tagma, then exploit Chivalry to build a decisive second wave.
     fn byzantium_tagma_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !g.has_ability(pid, "taxis") {
+        // `byzantium-plays-its-lane`: with the gene on the lane's own
+        // governors keep every queue. See `advanced/byzantium_plays_its_lane.rs`.
+        if !self.taxis_kit(g, pid) {
             return;
         }
         if g.players[pid].religion.is_none() {
             self.religious_production(g, pid);
             return;
         }
-        if !g.byzantium_uses_basil_kit(pid) {
+        if !self.basil_kit(g, pid) {
             return;
         }
         let divine_right = g.players[pid]
@@ -28941,7 +28968,9 @@ impl AdvancedAi {
         // everyone else's religion, so its faith economy is unconditional.
         let religion_race_closed = self.religion_race_closed_for(g, pid);
         let skip_prophet_race = self.skip_prophet_race_2_for(g, pid, active_victory_target);
-        self.base.pursue_religion = (g.has_ability(pid, "taxis")
+        // `byzantium-plays-its-lane`: Taxis forces the race only with the
+        // gene off. See `advanced/byzantium_plays_its_lane.rs`.
+        self.base.pursue_religion = (self.taxis_kit(g, pid)
             || active_victory_target == Some(VictoryTarget::Religion)
             || (active_victory_target.is_none() && !skip_prophet_race))
             && !religion_race_closed;
@@ -28957,7 +28986,7 @@ impl AdvancedAi {
         self.base.exclude_fossil_power =
             self.diplomatic_lane_refuses_fossil_power("coal_power_plant");
         self.base.skip_prophet_race = (skip_prophet_race || religion_race_closed)
-            && !g.has_ability(pid, "taxis")
+            && !self.taxis_kit(g, pid)
             && active_victory_target != Some(VictoryTarget::Religion);
         // `enter-the-prophet-race-2`: the entry fee AND the prize, together,
         // while a slot is still open for this seat — and the prize again once
