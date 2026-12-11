@@ -77,7 +77,7 @@
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
-//!               [--denial] [--top N] [--by-civ TAG]
+//!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
 //!   gene_screen --list
 //!
 //! ⭐ THE CONTESTED FIELD (`--contested`, 2026-08-24) is an ADDED MODE, never a
@@ -6133,6 +6133,7 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row]) {
         "endings": ending_census(rows),
         "drift": drift_meter(rows).map(|meter| meter.json()),
         "victory_masks": mask_report(header, rows).map(|report| report.json()),
+        "genes_by_mask": genes_by_mask(header, rows),
         "difficulty": rung_report(header, rows).map(|report| report.json()),
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
@@ -6531,6 +6532,67 @@ fn mask_target_census(played: &[&Row]) -> serde_json::Value {
         .map(|(mask, rows)| (mask, target_census(&rows)))
         .collect::<serde_json::Map<_, _>>()
         .into()
+}
+
+/// ⭐ EACH GENE, READ WITHIN EACH VICTORY MASK (2026-12-11). The batch's win
+/// Δ pools every mask, and the masks are different games: with Diplomatic
+/// and Religious Victory closed (the live Lv 8 six-player kind) Science
+/// ended 244 of the first 291 games of batch 20261211T212733Z-0d0b, against
+/// about half with every lane open. A gene that pays only where the live
+/// seat plays can read flat in the pool. This is each mask's own read, the
+/// same cluster-aware contrast as `genes` ([`estimate`] on that mask's
+/// games alone), kept to what a pooled per-mask selection needs. `null` for
+/// a batch no mask touched.
+fn genes_by_mask(header: &Header, rows: &[Row]) -> serde_json::Value {
+    if rows.iter().all(|row| row.victories_off.is_empty()) {
+        return serde_json::Value::Null;
+    }
+    let mut by_mask: BTreeMap<String, Vec<Row>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.kind == "game") {
+        by_mask
+            .entry(mask_key(&row.victories_off))
+            .or_default()
+            .push(row.clone());
+    }
+    by_mask
+        .into_iter()
+        .map(|(mask, rows)| {
+            let estimates = estimate(header, &rows);
+            let genes: Vec<serde_json::Value> = estimates
+                .genes
+                .iter()
+                .map(|e| {
+                    serde_json::json!({
+                        "tag": e.tag,
+                        "n_on": e.n_on,
+                        "n_off": e.n_off,
+                        "win_delta_pp": 100.0 * e.win_delta,
+                        "win_se_pp": 100.0 * e.win_se,
+                        "win_z": e.win_z(),
+                    })
+                })
+                .collect();
+            (
+                mask,
+                serde_json::json!({
+                    "games": estimates.games,
+                    "seats": estimates.seats,
+                    "overall_win": estimates.overall_win,
+                    "genes": genes,
+                }),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// `--analyze --mask KEY`: only the games whose closed lanes are `KEY`
+/// ([`mask_key`]: `none`, `diplomatic`, `diplomatic+religious`, ...), so every
+/// table reads that kind of game alone. Rows that are not games are kept.
+fn rows_in_mask(rows: Vec<Row>, key: &str) -> Vec<Row> {
+    rows.into_iter()
+        .filter(|row| row.kind != "game" || mask_key(&row.victories_off) == key)
+        .collect()
 }
 
 /// ⭐ THE DENIAL TABLE: per gene, the change in how often this seat LOST the
@@ -8008,7 +8070,8 @@ fn usage() -> ! {
          Diplomatic Victory Points that lane needs)\n       \
          the fidelity run, NOT a screen: [--deployment-genome] every measured seat plays the genome the ledger ships, no gene is screened, and the file prices nothing — the shape `civ6_trajectory_fidelity.py` compares against the live seat\n       \
          the background: [--live-genome FILE] every unscreened gene plays as FILE says — a live run's genome header (why.log line 1) or a list of tags (on iff named) — instead of at its ledger default
-       gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG]\n       \
+       gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG] [--mask KEY]\n       \
+         --mask KEY reads only the games that closed exactly those lanes: none, diplomatic, diplomatic+religious, ...\n       \
          gene_screen --list",
         civvis::game::default_difficulty(),
         SCREEN_BARBARIAN_DIFFICULTY,
@@ -8111,6 +8174,17 @@ fn main() {
             usage();
         }
         let (header, rows) = read_rows(&paths);
+        let rows = match text(&args, "--mask") {
+            Some(key) => {
+                let rows = rows_in_mask(rows, &key);
+                if !rows.iter().any(|row| row.kind == "game") {
+                    eprintln!("--mask {key}: no game in these rows closed exactly those lanes");
+                    std::process::exit(2);
+                }
+                rows
+            }
+            None => rows,
+        };
         print_table(&header, &rows);
         if let Some(path) = text(&args, "--json") {
             write_json_summary(&path, &header, &rows);
@@ -9217,6 +9291,50 @@ mod tests {
         assert!(
             ending_census(&rows)["by_mask_target"].is_null(),
             "an unmasked batch has no per-mask split"
+        );
+    }
+
+    /// ⭐ Each gene is read within each victory mask on that mask's games
+    /// alone, and `--mask` keeps exactly one mask's games.
+    #[test]
+    fn a_gene_is_read_within_each_victory_mask() {
+        let header = test_header(&["g"]);
+        let mut rows = Vec::new();
+        // Gene on wins every game with Diplomatic closed; off wins every
+        // game with every lane open.
+        for game in 0..8usize {
+            let closed: Vec<String> = if game % 2 == 1 {
+                vec!["diplomatic".to_string(), "religious".to_string()]
+            } else {
+                Vec::new()
+            };
+            for (seat, genome) in ["1", "0"].into_iter().enumerate() {
+                let win = if closed.is_empty() {
+                    seat == 1
+                } else {
+                    seat == 0
+                };
+                let mut row = test_row(game, seat, genome, win);
+                row.victories_off = closed.clone();
+                rows.push(row);
+            }
+        }
+        let read = genes_by_mask(&header, &rows);
+        let closed = &read["diplomatic+religious"];
+        assert_eq!(closed["games"], 4);
+        assert_eq!(closed["genes"][0]["tag"], "g");
+        assert_eq!(closed["genes"][0]["n_on"], 4);
+        assert!(closed["genes"][0]["win_delta_pp"].as_f64().unwrap() > 99.0);
+        assert!(read["none"]["genes"][0]["win_delta_pp"].as_f64().unwrap() < -99.0);
+        let kept = rows_in_mask(rows.clone(), "diplomatic+religious");
+        assert_eq!(kept.len(), 8);
+        assert!(kept.iter().all(|row| row.victories_off.len() == 2));
+        for row in &mut rows {
+            row.victories_off.clear();
+        }
+        assert!(
+            genes_by_mask(&header, &rows).is_null(),
+            "an unmasked batch has no per-mask read"
         );
     }
 
