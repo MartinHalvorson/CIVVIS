@@ -7482,6 +7482,12 @@ pub const GENES: &[Gene] = &[
     // followed were lost. See
     // `advanced/science_lane_outlasts_the_futile_counter.rs`.
     Gene { tag: "science-lane-outlasts-the-futile-counter", field: "science_lane_outlasts_the_futile_counter", kind: Kind::OptIn, enable: AdvancedAi::enable_science_lane_outlasts_the_futile_counter, disable: AdvancedAi::disable_science_lane_outlasts_the_futile_counter },
+    // `stranded-scientist-passes-the-claim-2`: v1 was on in five T11 Lv 8
+    // duels (2026-12-11) and the host still handed us Hildegard with no Holy
+    // Site (idle 45-60 turns) and Kwolek or Sagan with the technology victory
+    // off (idle to the end). v2 passes on them too. See
+    // `advanced/stranded_scientist_passes_the_claim.rs`.
+    Gene { tag: "stranded-scientist-passes-the-claim-2", field: "stranded_scientist_passes_the_claim_2", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim_2, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim_2 },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
