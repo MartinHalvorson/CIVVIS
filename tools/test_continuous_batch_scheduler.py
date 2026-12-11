@@ -1050,6 +1050,243 @@ class ProfileGuidedBuild(unittest.TestCase):
             self.assertIn("rustup component add llvm-tools", said.getvalue())
 
 
+class PublicationOverlap(unittest.TestCase):
+    """--overlap-publication: the next batch plays while the last one publishes."""
+
+    SOURCE = {"commit": "a" * 40, "worktree": "/w", "binary": "/w/gene_screen",
+              "binary_sha256": "b" * 64, "build": "pgo"}
+
+    def frozen_state(self, root: Path, *, seed: int = 3_000, goal: int = 2) -> dict:
+        state = scheduler.new_state(seed, goal)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        reservation.update({"launch_state": "finished", "returncode": 0})
+        batch = state["current"]
+        complete_rows(root / batch["rows"], seed_first=reservation["seed_first"],
+                      target_games=goal, complete_games=goal)
+        (root / batch["analysis"]).write_text("{}", encoding="utf-8")
+        batch.update({"phase": "frozen", "source": dict(self.SOURCE),
+                      "complete_games": goal, "complete_seats": goal * 6, "wins": goal})
+        scheduler.atomic_json(root / "scheduler-state.json", state)
+        return state
+
+    def tick(self, root: Path, state: dict, **kwargs) -> str:
+        return scheduler.tick(root, root / "scheduler-state.json", state, repo=root, jobs=1,
+                              machine="m", agent="a", publish=True, overlap=True, **kwargs)
+
+    def test_a_frozen_batch_is_handed_off_and_its_successor_starts_at_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.frozen_state(root)
+            frozen = state["current"]
+            with mock.patch.object(scheduler, "publish_batch") as publish:
+                self.assertEqual(self.tick(root, state), "handed_off")
+            publish.assert_not_called()
+            successor = state["current"]
+            self.assertNotEqual(successor["id"], frozen["id"])
+            self.assertEqual((successor["phase"], successor["goal_completed_games"]), ("running", 2))
+            child_dir = f"publishing/{frozen['id']}"
+            self.assertEqual(state["history"][-1]["publication"],
+                             {"stage": "handed_off", "state_dir": child_dir})
+            self.assertEqual([entry["batch"] for entry in state["publications"]], [frozen["id"]])
+            # The rows and analysis moved with the batch; nothing was copied.
+            self.assertFalse((root / frozen["directory"]).exists())
+            child_root = root / child_dir
+            child = scheduler.load_state(child_root / "scheduler-state.json",
+                                         seed_floor=None, goal_games=2)
+            self.assertEqual((child["current"]["id"], child["current"]["phase"]),
+                             (frozen["id"], "frozen"))
+            self.assertEqual(scheduler.refresh_status(child_root, child)["complete_games"], 2)
+            # The parent's own durable state says the same after a reload.
+            self.assertEqual(scheduler.read_state(root)["publications"], state["publications"])
+
+    def test_a_hand_off_interrupted_at_any_step_finishes_on_the_next_tick(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.frozen_state(root)
+            ident = state["current"]["id"]
+            path = root / "scheduler-state.json"
+            real_replace = scheduler.os.replace
+            calls = []
+
+            def replace_then_lose_power(source, target):
+                calls.append(target)
+                if len(calls) > 1:
+                    raise OSError("power cut")
+                real_replace(source, target)
+
+            # Interrupted after the child state is written, before the move.
+            with mock.patch.object(scheduler.os, "replace", side_effect=replace_then_lose_power):
+                with self.assertRaises(OSError):
+                    scheduler.hand_off_publication(root, path, state)
+            self.assertEqual(state["current"]["id"], ident)
+            self.assertTrue((root / "publishing" / ident / "scheduler-state.json").exists())
+            self.assertTrue((root / state["current"]["directory"]).exists())
+            # The retry moves the batch and closes it exactly once.
+            scheduler.hand_off_publication(root, path, state)
+            self.assertEqual([entry["batch"] for entry in state["publications"]], [ident])
+            self.assertEqual([entry["id"] for entry in state["history"]], [ident])
+            self.assertTrue((root / "publishing" / ident / "batches" / ident
+                             / "rows-continuous.jsonl").exists())
+
+    def test_publications_run_one_at_a_time_in_order_and_merge_into_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = self.frozen_state(root)
+            first = state["current"]["id"]
+            scheduler.hand_off_publication(root, path, state)
+            # The successor plays its two games and is handed off behind it.
+            batch = state["current"]
+            reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+            reservation.update({"launch_state": "finished", "returncode": 0})
+            complete_rows(root / batch["rows"], seed_first=reservation["seed_first"],
+                          target_games=2, complete_games=2)
+            batch.update({"phase": "frozen", "source": dict(self.SOURCE),
+                          "complete_games": 2, "complete_seats": 12, "wins": 2})
+            second = batch["id"]
+            scheduler.hand_off_publication(root, path, state)
+            spawned = []
+            queue = scheduler.PublicationQueue(
+                repo=root, machine="m", agent="a", publish=True,
+                spawn=lambda command, log: spawned.append(command))
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                queue.poll(root, path, state, force=True)
+                self.assertEqual(len(spawned), 1)
+                command = spawned[0]
+                self.assertEqual(command[2], "publish")
+                self.assertEqual(command[command.index("--state-dir") + 1],
+                                 str((root / "publishing" / first).resolve()))
+                self.assertEqual(command[command.index("--goal-games") + 1], "2")
+                # Not merged and not running: it waits the retry interval,
+                # and the batch behind it is never started meanwhile.
+                queue.poll(root, path, state, force=True)
+                self.assertEqual(len(spawned), 1)
+                child_root = root / "publishing" / first
+                child = scheduler.read_state(child_root)
+                child["current"].update({"phase": "published",
+                                         "publication": {"stage": "merged", "pr_number": 77}})
+                scheduler.atomic_json(child_root / "scheduler-state.json", child)
+                queue.poll(root, path, state, force=True)
+                self.assertEqual([entry["batch"] for entry in state["publications"]], [second])
+                merged = next(entry for entry in state["history"] if entry["id"] == first)
+                self.assertEqual(merged["publication"]["pr_number"], 77)
+                queue.poll(root, path, state, force=True)
+                self.assertEqual(len(spawned), 2)
+                self.assertEqual(spawned[1][spawned[1].index("--state-dir") + 1],
+                                 str((root / "publishing" / second).resolve()))
+                # A publication that died is tried again once the interval passed.
+                state["publications"][0]["last_attempt_at"] = "2026-01-01T00:00:00Z"
+                queue.poll(root, path, state, force=True)
+                self.assertEqual(len(spawned), 3)
+                self.assertEqual(state["publications"][0]["attempts"], 2)
+            # While its publisher holds the lock, nothing is started beside it.
+            state["publications"][0]["last_attempt_at"] = "2026-01-01T00:00:00Z"
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=True):
+                queue.poll(root, path, state, force=True)
+            self.assertEqual(len(spawned), 3)
+
+    def test_the_spawned_command_is_the_publish_command_on_the_handed_off_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".git").mkdir()
+            path = root / "scheduler-state.json"
+            state = self.frozen_state(root)
+            ident = state["current"]["id"]
+            scheduler.hand_off_publication(root, path, state)
+            spawned = []
+            queue = scheduler.PublicationQueue(
+                repo=root, machine="m", agent="a", publish=True,
+                spawn=lambda command, log: spawned.append(command))
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                queue.poll(root, path, state, force=True)
+            published = []
+
+            def publish(child_root, child_path, child, **kwargs):
+                published.append((child_root, child["current"]["id"], kwargs["machine"]))
+                child["current"]["phase"] = "published"
+                child["current"]["publication"] = {"stage": "merged", "pr_number": 5}
+                scheduler.atomic_json(child_path, child)
+
+            with mock.patch.object(scheduler, "publish_batch", side_effect=publish), \
+                    mock.patch.object(scheduler, "checkpoint_progress"):
+                self.assertEqual(scheduler.main(spawned[0][2:]), 0)
+            self.assertEqual(published, [((root / "publishing" / ident).resolve(), ident, "m")])
+            queue.poll(root, path, state, force=True)
+            self.assertEqual(state["publications"], [])
+
+    def test_without_publication_the_handed_off_batch_waits_for_a_manual_publish(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = self.frozen_state(root)
+            ident = state["current"]["id"]
+            outcome = scheduler.tick(root, path, state, repo=root, jobs=1, machine="m",
+                                     agent="a", publish=False, overlap=True)
+            self.assertEqual(outcome, "handed_off")
+            spawned = []
+            queue = scheduler.PublicationQueue(
+                repo=root, machine="m", agent="a", publish=False,
+                spawn=lambda command, log: spawned.append(command))
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                queue.poll(root, path, state, force=True)
+            self.assertEqual(spawned, [])
+            self.assertEqual([entry["batch"] for entry in state["publications"]], [ident])
+
+    def test_a_blocked_publication_waits_for_its_operator(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = self.frozen_state(root)
+            scheduler.hand_off_publication(root, path, state)
+            child_root = root / state["publications"][0]["state_dir"]
+            child = scheduler.read_state(child_root)
+            child["current"]["phase"] = "blocked"
+            scheduler.atomic_json(child_root / "scheduler-state.json", child)
+            spawned = []
+            queue = scheduler.PublicationQueue(
+                repo=root, machine="m", agent="a", publish=True,
+                spawn=lambda command, log: spawned.append(command))
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                queue.poll(root, path, state, force=True)
+            self.assertEqual(spawned, [])
+            self.assertEqual(scheduler.status_report(root, state)["publications"][0]["phase"],
+                             "blocked")
+
+    def test_a_cut_batch_hands_its_successor_the_deadline_goal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.frozen_state(root, goal=2)
+            OperatorCommands.consumed_cut_deadline(state["current"])
+            state["current"]["deadline"]["next_goal_completed_games"] = 50
+            scheduler.validate_state(state)
+            scheduler.hand_off_publication(root, root / "scheduler-state.json", state)
+            self.assertEqual(state["goal_completed_games"], 50)
+            self.assertEqual(state["current"]["goal_completed_games"], 50)
+            self.assertNotIn("deadline", state["current"])
+            child = scheduler.read_state(root / state["publications"][0]["state_dir"])
+            self.assertEqual(child["goal_completed_games"], 2)
+
+    def test_status_lists_each_handed_off_publication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.frozen_state(root)
+            ident = state["current"]["id"]
+            scheduler.hand_off_publication(root, root / "scheduler-state.json", state)
+            report = scheduler.status_report(root, state)
+            self.assertEqual(len(report["publications"]), 1)
+            item = report["publications"][0]
+            self.assertEqual((item["batch"], item["phase"], item["stage"], item["complete_games"]),
+                             (ident, "frozen", "not_started", 2))
+            self.assertFalse(item["publisher_running"])
+
+    def test_the_flag_starts_successors_so_it_refuses_stop_after_publish(self):
+        import io
+        from contextlib import redirect_stderr
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            scheduler.main(["run", "--state-dir", "/nowhere", "--repo", "/nowhere",
+                            "--goal-games", "1", "--overlap-publication", "--stop-after-publish"])
+
+
 class ValidatedRows(unittest.TestCase):
     def test_scheduler_counts_one_game_from_six_seat_rows(self):
         with tempfile.TemporaryDirectory() as temporary:
