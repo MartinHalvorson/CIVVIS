@@ -52,7 +52,30 @@
 //! - `diplo-seat-wonder-claim` (armed) claims the Statue itself for it, and
 //!   only the Statue, the claim's rule for a non-Diplomacy seat;
 //! - the armed `statue-road-takes-celestial-navigation` credit reads it
-//!   (that gene does nothing live today: it needs a Harbor gene on).
+//!   (that gene does nothing live today: it needs a Harbor gene on);
+//! - for every Statue seat, Diplomacy included, the Harbor claim runs ahead of
+//!   the district claims that can take a city's last free slot (the
+//!   Industrial Zone, the free-slot Campus, the Commercial Hub, and the
+//!   Culture and Score slot claims; `run_idle_queue_claims`). A queued
+//!   district holds its slot, so those claims then pass the city by.
+//!
+//! **Why the order matters (replay of 050856Z, 2026-12-11).** `civvis_orders
+//! --mirror … --resumed` with this gene forced on claims Wente Mapu's Harbor
+//! (10 turns, one free slot) at t114 and t115, behind its University. The
+//! University finished at t115, and the host's production prompt was
+//! answered by the live hint (`hint-runs-the-claims`), which re-runs the
+//! claim chain on an emptied queue. There the Industrial Zone claim, earlier
+//! in the chain, took the slot first: the hint was an Industrial Zone with
+//! the gene on or off, and the slot went to a Commercial Hub at t117. With
+//! the Harbor claim placed ahead, the slot is the Harbor's.
+//!
+//! **The live hint (same replay).** A city whose item finishes gets its next
+//! one from the deferred production hint (`preview_live_production`). Live,
+//! `hint-runs-the-claims` is off, so the hint runs only the governors and no
+//! claim at all: at t115 it answered Wente Mapu with an Industrial Zone,
+//! whatever the claim chain wanted. As the Religion founder's Faith claim
+//! does, version two puts the Statue's Harbor claim on the hint's board
+//! itself (`claim_statue_harbor_for_the_hint`) when the chain does not run.
 //!
 //! A Diplomacy seat is served at any turn, as under version one. With
 //! Diplomatic Victory off, the Statue's points count for nothing, and
@@ -87,6 +110,29 @@ impl AdvancedAi {
                 self.active_victory_target(g),
                 Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
             )
+    }
+}
+
+impl AdvancedAi {
+    /// The Statue's Harbor claim on the live production hint's throwaway
+    /// board, for a hint that runs without the claim chain
+    /// (`hint-runs-the-claims` off, as live). Under the same holds as the
+    /// chain's Statue claims (`statue_claims_run`). Exact no-op with the gene
+    /// off. See the module.
+    pub(super) fn claim_statue_harbor_for_the_hint(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        if !self.diplo_seat_statue_harbor_2 {
+            return;
+        }
+        let war_holds = self.threatened_war_holds_the_claims_holds(g, pid, plan);
+        let outgrown = !war_holds && self.outgrown_army_holds_the_claims_holds(g, pid);
+        if self.statue_claims_run(g, war_holds || outgrown, outgrown) {
+            self.claim_statue_harbor(g, pid, plan);
+        }
     }
 }
 

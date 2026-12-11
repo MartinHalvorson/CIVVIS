@@ -203,6 +203,23 @@ impl AdvancedAi {
         // The Royal Society supports a real launch from a second city. Its
         // idle Plaza goes before geographic development and Campus catch-up.
         self.claim_native_royal_society(g, pid, plan);
+        // `diplo-seat-statue-harbor-2`: the Statue of Liberty's Harbor goes
+        // ahead of the district claims below (the Industrial Zone, the
+        // free-slot Campus, the Commercial Hub and the Culture and Score
+        // slot claims), each of which can take the city's last free slot.
+        // A queued district holds its slot, so once the Harbor is queued
+        // they pass the city by. Live Deity 050856Z (Mapuche, Science):
+        // Wente Mapu's University finished at t115 with one free slot and
+        // a 10-turn Harbor on offer; the live hint was an Industrial Zone
+        // and the slot went to a Commercial Hub at t117. The Harbor came at
+        // t165 in another city, and the Statue never did. `None` (and the
+        // claim at its old place below) with the gene off.
+        let statue_claims_early = self
+            .diplo_seat_statue_harbor_2
+            .then(|| self.statue_claims_run(g, war_holds, outgrown));
+        if statue_claims_early == Some(true) {
+            self.claim_statue_harbor(g, pid, plan);
+        }
         // `industrial-zone-claims-the-producer-queue`: the producer step's
         // Industrial Zone or Workshop, after the Aqueduct and ahead of the
         // Prophet race and the routine claims. Exact no-op while the gene
@@ -320,7 +337,8 @@ impl AdvancedAi {
         // hold the two Statue claims below still run. Exactly `!war_holds`
         // while the gene is off. See
         // `advanced/statue_claim_outlasts_the_army_hold.rs`.
-        let statue_claims = self.statue_claims_run(g, war_holds, outgrown);
+        let statue_claims =
+            statue_claims_early.unwrap_or_else(|| self.statue_claims_run(g, war_holds, outgrown));
         // `diplo-seat-statue-harbor`: the Statue of Liberty's Harbor on a
         // Diplomacy seat. Exact no-op while the gene is off. See
         // `advanced/diplo_statue_harbor.rs`.

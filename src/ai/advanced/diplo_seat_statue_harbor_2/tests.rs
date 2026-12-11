@@ -282,3 +282,77 @@ fn the_celestial_navigation_credit_reads_version_two() {
         0.0
     );
 }
+
+/// Live Deity 050856Z (Mapuche, Science) at t115: Wente Mapu's one free
+/// district slot went to the claims that run ahead of the Statue's Harbor
+/// claim, and the Harbor never came. Here the harbor city holds one slot
+/// (three citizens) and the free-slot Campus claim wants it. Under version
+/// one's Science arm the Campus takes the slot first and the Harbor claim
+/// finds no site; version two claims the Harbor ahead of the slot claims,
+/// and the Campus claim then passes the city by.
+#[test]
+fn the_harbor_goes_ahead_of_the_slot_claims() {
+    let (mut game, cid) = coastal_empire();
+    game.turn = crate::ai::advanced::diplo_statue_harbor::SCIENCE_STATUE_HARBOR_TURN;
+    game.players[0].techs.insert(Name::new("writing"));
+    game.cities.get_mut(&cid).unwrap().pop = 3;
+    assert!(
+        AdvancedAi::statue_harbor_site(&game, 0, cid).is_some(),
+        "fixture: the three-citizen city still offers the Statue's Harbor"
+    );
+    let run = |ai: &AdvancedAi| {
+        let mut ai = ai.clone();
+        let mut board = game.clone();
+        let plan = ai.assess(&board, 0);
+        ai.run_idle_queue_claims(&mut board, 0, &plan);
+        board.cities[&cid].queue.first().cloned()
+    };
+    let mut v1 = seat(VictoryTarget::Science, false);
+    v1.enable_diplo_seat_statue_harbor();
+    v1.enable_science_seat_builds_the_statue();
+    v1.enable_campus_claims_the_free_slot_2();
+    let mut v2 = seat(VictoryTarget::Science, true);
+    v2.enable_campus_claims_the_free_slot_2();
+
+    let before = run(&v1);
+    assert!(
+        matches!(&before, Some(Item::District { district, .. })
+            if game.district_family(*district) == "campus"),
+        "version one: the Campus claim takes the last slot first, got {before:?}"
+    );
+    let after = run(&v2);
+    assert!(
+        is_harbor(&game, after.as_ref()),
+        "version two: the Harbor claim goes first, got {after:?}"
+    );
+}
+
+/// The live hint runs without the claim chain (`hint-runs-the-claims` off).
+/// Live 050856Z t115 answered Wente Mapu's finished University with an
+/// Industrial Zone. Version two puts the Statue's Harbor on the hint's board
+/// itself: the harbor city's hint is the Harbor, and with the gene off it
+/// is not.
+#[test]
+fn the_live_hint_takes_the_harbor() {
+    let (game, cid) = coastal_empire();
+    let hint = |v2: bool| {
+        let mut ai = seat(VictoryTarget::Science, v2);
+        assert!(
+            !ai.hint_runs_the_claims,
+            "the live hint runs no claim chain"
+        );
+        ai.base.book_pos = 4;
+        ai.plan = Some(ai.assess(&game, 0));
+        ai.preview_live_production(&game, 0, cid)
+    };
+    let off = hint(false);
+    assert!(
+        !is_harbor(&game, off.as_ref()),
+        "with the gene off the hint is the governor's, got {off:?}"
+    );
+    let on = hint(true);
+    assert!(
+        is_harbor(&game, on.as_ref()),
+        "version two: the hint is the Statue's Harbor, got {on:?}"
+    );
+}

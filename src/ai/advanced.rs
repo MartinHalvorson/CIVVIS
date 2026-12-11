@@ -24094,6 +24094,11 @@ impl AdvancedAi {
         if !in_reach_of_war {
             preview.claim_religion_seat_faith_hint(&mut board, pid, &plan, city);
         }
+        // `diplo-seat-statue-harbor-2`: so must the Statue's Harbor. Exact
+        // no-op with the gene off. See `advanced/diplo_seat_statue_harbor_2.rs`.
+        if !claims_and_writers && !in_reach_of_war && self.base.book_pos >= 4 {
+            preview.claim_statue_harbor_for_the_hint(&mut board, pid, &plan);
+        }
         // `edge-unit-rushes-from-the-capital`: the hint for a rush queue is
         // the next edge unit, in the opening book too. Exact no-op off the
         // rush.
