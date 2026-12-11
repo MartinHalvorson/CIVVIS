@@ -88,10 +88,12 @@ games (n) should be listed after each value. so like 100% (5) or 14% (181).
 at the top, we should have win rate (total games)"): two tables, the games
 played with the Diplomatic victory on and the games played with it switched
 off, each a row per level from Deity (Lv 8) down to Prince (Lv 4) and a column
-per window, the last 1, 3, 7 and 30 days, a cell being CIVVIS's win rate and
-the games it is a share of. The games with it on are the left table (later on
-2026-11-23, reversing the sides first asked for: "put diplo victory allowed
-to the left of no diplo victory"). Its games are the tournaments' own, every
+per window, the last 1, 3 and 7 days and every game (the last 30 days until
+2026-12-11, operator: "lets change last 30 days on our win rate tables to
+'All'"), a cell being CIVVIS's win rate and the games it is a share of. The
+games with it on are the left table (later on 2026-11-23, reversing the
+sides first asked for: "put diplo victory allowed to the left of no diplo
+victory"). Its games are the tournaments' own, every
 finished game of every tournament the Tournaments page lists
 (`data/tournaments.json`, counted by `home_rankings.tournament_series`), so
 the two pages agree: a win is CIVVIS's victory and anything else a finished
@@ -109,9 +111,9 @@ host's bench conductor plays them as benchmark games, tagged as the others
 are, so the game's own Religious switch is all that tells them apart. The
 record holds it under `tournament_rates`: `tables.on`, `tables.off` and
 `tables.religion_off`, each with its levels and every window, and `to`, the
-newest tournament game's start, which every window is measured back from in
-whole days of 24 hours, so every cell of every table is the same days'
-games.
+newest tournament game's start, which every window but All is measured back
+from in whole days of 24 hours, so every cell of every table is the same
+days' games.
 
 The record also holds the tree of build orders
 (operator 2026-11-23: "add a tree for the early build order win rates for
@@ -237,7 +239,9 @@ RECENT = [("1", 1), ("3", 3)]
 #: respective cateorgy for our elo scoring and win rates").
 TOURNAMENTS = pathlib.Path("data/tournaments.json")
 RATE_LEVELS = LEVELS[::-1]
-RATE_DAYS = [1, 3, 7, 30]
+#: The last column is every game, not the last 30 days (operator 2026-12-11:
+#: "lets change last 30 days on our win rate tables to 'All'"): `None`.
+RATE_DAYS = [1, 3, 7, None]
 RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8, 7, 6]),
                ("duel", RATE_LEVELS)]
 DUEL_VICTORIES = {"conquest": True, "score": True, "diplomatic": False,
@@ -669,9 +673,9 @@ def win_rates(games: list[tuple]) -> dict | None:
     wins in each window of `RATE_DAYS`. A game at a level its table does not
     list is in none. A window is that many days of 24 hours back from the
     newest game of them all, in any table, so every cell is the same days'
-    games, and a level with no game in a window is listed with none. `games`
-    is what the widest window holds, in a table and in all. `None` without a
-    game."""
+    games, and the last (`None`, "All") is every game; a level with no game
+    in a window is listed with none. `games` is what the widest window, every
+    game, holds, in a table and in all. `None` without a game."""
     listed = dict(RATE_TABLES)
     games = [game for game in games if game[1] in listed.get(game[3], ())]
     if not games:
@@ -683,8 +687,9 @@ def win_rates(games: list[tuple]) -> dict | None:
         for level in rows:
             windows = []
             for days in RATE_DAYS:
-                since = newest - datetime.timedelta(days=days)
-                won = [won for at, played, won, table in games if played == level and table == name and at > since]
+                since = None if days is None else newest - datetime.timedelta(days=days)
+                won = [won for at, played, won, table in games
+                       if played == level and table == name and (since is None or at > since)]
                 windows.append({"days": days, "games": len(won), "wins": sum(won)})
             levels.append({"level": level, "windows": windows})
         tables[name] = {"games": sum(row["windows"][-1]["games"] for row in levels), "levels": levels}

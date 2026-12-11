@@ -721,7 +721,9 @@
            be listed after each value. so like 100% (5) or 14% (181). at the
            top, we should have win rate (total games)"): CIVVIS's win rate
            over the tournaments' games at each level from Lv 8 Deity down to
-           Lv 4 Prince, in the last 1, 3, 7 and 30 days, once for the games
+           Lv 4 Prince, in the last 1, 3 and 7 days and over every game
+           (the last 30 days until 2026-12-11, operator: "lets change last
+           30 days on our win rate tables to 'All'"), once for the games
            played with the Diplomatic victory off and once for the games
            played with it allowed. The games that allowed it are the left
            table and the games with it off the right one, which reverses
@@ -764,7 +766,7 @@
               <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
                 <thead>
                   <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th></tr>
+                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
                 </thead>
                 <tbody></tbody>
               </table>
@@ -776,7 +778,7 @@
               <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
                 <thead>
                   <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th></tr>
+                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
                 </thead>
                 <tbody></tbody>
               </table>
@@ -788,7 +790,7 @@
               <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
                 <thead>
                   <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th></tr>
+                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
                 </thead>
                 <tbody></tbody>
               </table>
@@ -800,7 +802,7 @@
               <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
                 <thead>
                   <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th></tr>
+                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
                 </thead>
                 <tbody></tbody>
               </table>
@@ -1236,9 +1238,11 @@
       if (!BENCH) return;
       const count = (n, one, many) => fmt(n) + " " + (n === 1 ? one : many);
       const [date, time] = String(BENCH.to).split(" ");
-      const spans = Array.isArray(BENCH.days) ? BENCH.days : [];
+      // The widest window is every game (`null`) since 2026-12-11 (operator:
+      // "lets change last 30 days on our win rate tables to 'All'").
+      const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
       document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
-        + " against Civilization VI\u2019s own AI in the last " + spans[spans.length - 1] + " days · to " + day(date) + ", " + String(time).replace("Z", " UTC");
+        + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
       document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now());
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
