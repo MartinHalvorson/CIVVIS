@@ -599,7 +599,9 @@ impl AdvancedAi {
                         .as_ref()
                         .map(|plan| plan.breakthrough_tech.as_str())
                 }
-                _ if g.has_ability(pid, "taxis")
+                // `byzantium-plays-its-lane`: see
+                // `advanced/byzantium_plays_its_lane.rs`.
+                _ if self.taxis_kit(g, pid)
                     && g.players[pid].religion.is_none()
                     && !g.players[pid].techs.contains(&crate::name!("astrology")) =>
                 {
@@ -1429,7 +1431,8 @@ impl AdvancedAi {
             // arm below. `None` with the gene off.
             let spy_civic_goal = self.rival_science_run_spy_civic_goal(g, pid, plan);
             let religion_civic_goal = self.religion_seat_civic_goal(g, pid);
-            let basil_kit = g.byzantium_uses_basil_kit(pid);
+            // `byzantium-plays-its-lane`: false with the gene on.
+            let basil_kit = self.basil_kit(g, pid);
             // An assigned Religion seat needs Temples now, even though
             // Theology also belongs to the Tagma's longer Divine Right road.
             // Its other branch spent Byzantium t52-t71 on Games and
