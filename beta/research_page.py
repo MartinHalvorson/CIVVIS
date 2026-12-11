@@ -650,12 +650,21 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     category's games too, and `switch` puts them in their table). `switch`
     answers each run's table (`tables_of`), asked of the run a game ended in
     and, where that run does not say, of the game's first; a game neither
-    says it for stands in no table and is left out."""
+    says it for stands in no table and is left out.
+
+    So is a game whose rivals played an AI mod (a run's result line names
+    `rival_mods`): the tables are the benchmark against Firaxis' own AI.
+    From 2026-12-11 the scoreboard conductor deals T11 seats against RHAI
+    and Real Strategy at Lv 4-8 to fill the ELO Rankings' mod rows
+    (`elo_page.MODS`), and a Deity game against a mod pooled as Lv 8 would
+    move the Lv 8 rate for an opponent the row does not name. The Civs page
+    leaves them out the same way (`civs_page.game_rows`)."""
+    modded = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     games: dict[str, tuple] = {}
     for series in ranks.tournament_series(rows, specs, detail=True, enforce_victories=False) or []:
         for key, ending in series["played"]:
             at = started(key, ending)
-            if ranks.level(ending.get("difficulty")) in RATE_LEVELS and at:
+            if ranks.level(ending.get("difficulty")) in RATE_LEVELS and at and key not in modded:
                 games[key] = (at, ending)
     known = switch(sorted({tag for key, (_, ending) in games.items() for tag in (ending.get("tag") or key, key)}))
     out = []

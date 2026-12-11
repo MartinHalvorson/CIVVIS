@@ -337,6 +337,25 @@ class TournamentWinRates(unittest.TestCase):
         # No summary read: no game in either table.
         self.assertEqual(research_page.tournament_games(self.ROWS, self.SPECS), [])
 
+    def test_a_game_against_an_ai_mod_is_in_no_table(self):
+        # 2026-12-11: the scoreboard conductor deals T11 seats against RHAI
+        # and Real Strategy at Deity for the ELO Rankings' mod rows. A loss
+        # to a mod is no loss to Firaxis' Lv 8, and a game whose resumed run
+        # alone names the mod is the same game.
+        rows = self.ROWS + [
+            run("civvis-t7-20261122T050000Z", "rival_victory", 180, "VICTORY_TECHNOLOGY", rival_mods=["rhai"]),
+            run("civvis-t7-20261122T060000Z", "abandoned", 90),
+            run("civvis-t7-20261122T060000Z-cont1", "rival_victory", 200, "VICTORY_CULTURE", rival_mods=["rhai"]),
+        ]
+        tables = {"civvis-t7-20261122T050000Z": "on", "civvis-t7-20261122T060000Z": "on",
+                  "civvis-t7-20261122T060000Z-cont1": "on"}
+        switch = lambda tags: {**self.switch([tag for tag in tags if tag in self.TABLES]),
+                               **{tag: tables[tag] for tag in tags if tag in tables}}
+        self.assertEqual(sorted(research_page.tournament_games(rows, self.SPECS, switch)), sorted(self.games()))
+        # Without the mod the same two games are Lv 8 losses in the table.
+        plain = [{key: value for key, value in row.items() if key != "rival_mods"} for row in rows]
+        self.assertEqual(len(research_page.tournament_games(plain, self.SPECS, switch)), len(self.games()) + 2)
+
     def test_a_game_began_at_its_tags_stamp(self):
         began = research_page.started
         self.assertEqual(began("civvis-t7-20261123T042112Z", {}), datetime.datetime(2026, 11, 23, 4, 21, 12))
