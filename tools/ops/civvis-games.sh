@@ -220,7 +220,11 @@ version_report() {
       say "  revision   $head, origin/main $main — ${behind:-?} commit(s) behind"
     fi
   fi
-  batch=$(grep -h "batch pinned to" $(ls -t "$HOME"/civvis-climb-logs/climb-*.log 2>/dev/null | head -1) 2>/dev/null | tail -1)
+  # ⚠ /dev/null is a file argument, not decoration. A seat that has played no
+  # game has no climb log, the substitution is then empty, and a grep with no
+  # file reads the terminal: `civvis-games status` sat there until Ctrl-C on
+  # the M4 Max's first day back (2026-12-11).
+  batch=$(grep -h "batch pinned to" /dev/null $(ls -t "$HOME"/civvis-climb-logs/climb-*.log 2>/dev/null | head -1) 2>/dev/null | tail -1)
   [[ -n $batch ]] && say "  live batch ${batch##*to }"
   # ⚠ Forced genome arms change WHAT THE SEAT IS PLAYING and therefore what a
   # ladder row means, but they live in a file no other report mentions — a
