@@ -6143,6 +6143,16 @@ pub const GENES: &[Gene] = &[
     // power, the duel wall goal takes Castles up to eight turns out with no
     // siege gun in sight. Opt-in; see `advanced/duel_war_learns_the_castle.rs`.
     Gene { tag: "duel-war-learns-the-castle", field: "duel_war_learns_the_castle", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle, disable: AdvancedAi::disable_duel_war_learns_the_castle },
+    // T11 civvis-t11-20261211T050021Z (Lv 8 Culture, Byzantium): at t102
+    // `declaration-needs-a-capture` passed on Gondar (walls 0, 85% within 7
+    // turns) and the seat declared on Ethiopia at 1073 v 250, but the first
+    // objective stayed Lalibela (walls 100): Siege Lalibela sat at stage
+    // t102-t116 with 13-18 units and 0 breakers, no Siege Gondar row, no city
+    // taken. 010236Z t192 likewise (gate Gadir, objective Ziz). The gate's
+    // city is the first objective through its window, released on capture,
+    // walls the corps cannot open or a reading under the bar. Opt-in; see
+    // `advanced/declaration_needs_a_capture/declared_objective.rs`.
+    Gene { tag: "declared-capture-is-the-objective", field: "declared_capture_is_the_objective", kind: Kind::OptIn, enable: AdvancedAi::enable_declared_capture_is_the_objective, disable: AdvancedAi::disable_declared_capture_is_the_objective },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
