@@ -3341,6 +3341,303 @@ expect(skyOrbiter({mission:"satellite"}, civ) === civ, "a satellite did not fly 
         self.run_node(block + scenarios)
 
 
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
+    """The Moon, Mars, the Sun's planets and the real stars stand over the real Earth.
+
+    They used to stand over every globe: a rolled Continents planet was called
+    Earth, had the Moon sixty of its radii away and Mars beyond it, and paid for
+    all of it on every frame (the roster of some eighty bodies was rebuilt, and
+    each one placed, whether or not any was on the stage). Only a map that is
+    the Earth has that system now. Every other globe is a world alone: no other
+    body is placed, tiled or drawn, the zoom stops at the world itself, and its
+    rockets leave it. These run the client's own functions.
+    """
+
+    def setUp(self):
+        self.source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.palette = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+        self.launches = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
+
+    def cut(self, start, end, source=None):
+        source = self.source if source is None else source
+        begin = source.index(start)
+        return source[begin:source.index(end, begin)]
+
+    def fn(self, name, source=None):
+        return self.cut(f"function {name}(", "\n}\n", source) + "\n}\n"
+
+    def line(self, start, source=None):
+        return self.cut(start, "\n", source) + "\n"
+
+    def run_node(self, code):
+        done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        return done.stdout
+
+    def engine_scripts(self):
+        """Every map script's id, and those the engine draws from the real Earth."""
+        setup = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+        setup = setup[setup.index("impl MapScript {"):]
+        ids = dict(re.findall(r'Self::(\w+) => "([a-z0-9_]+)",', self.cut(
+            "pub const fn id(self) -> &'static str {", "\n    }\n", setup)))
+        fixed = re.findall(r"Self::(\w+)", self.cut(
+            "pub const fn is_fixed_geography(self) -> bool {", "\n    }\n", setup))
+        self.assertGreater(len(ids), 20, "src/setup.rs no longer lists the map scripts this reads")
+        self.assertTrue(fixed, "src/setup.rs no longer says which scripts are the fixed Earth")
+        return sorted(ids.values()), sorted(ids[name] for name in fixed)
+
+    def test_the_client_lists_the_scripts_the_engine_draws_from_the_real_earth(self):
+        _, earths = self.engine_scripts()
+        listed = re.findall(r'"([a-z0-9_]+)"', self.cut(
+            "const SKY_SOLAR_SYSTEM_SCRIPTS = new Set([", "]);", self.palette))
+        self.assertEqual(
+            sorted(listed), earths,
+            "app_palette.js gives the solar system to a different set of map scripts than "
+            "`MapScript::is_fixed_geography` calls the Earth in src/setup.rs",
+        )
+
+    STUBS = r"""
+let state = null, swapped = false, worldWidth = 5237;
+const cam = {scale:1};
+let frame = {left:0, top:0, right:1600, bottom:1000};
+function observedFrameRect() { return frame; }
+function WW() { return worldWidth; }
+function planetMap() { return true; }
+function planetMainUsesChart() { return !knowsGlobe() || swapped; }
+function mapOverlayVisible() { return true; }
+function planetStageCenter() { return [(frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2]; }
+function planetChartFloor() { return 270; }
+function planetKnownChartFloor() { return 0; }
+function expect(condition, message) { if (!condition) throw Error(message); }
+// A spectator's world, or the same world through one civilization's eyes.
+const world = (script, me = null) =>
+  ({spectate:!me, me, seed:7, map:{script, shape:"planet", width:84, height:54}, players:[]});
+"""
+
+    def sky(self):
+        """The catalogue, the gates and the camera's stops, as the page has them."""
+        return (self.STUBS
+                + self.cut("const SKY_SYSTEM_SPECS", "// ── Colour arithmetic", self.palette)
+                + self.cut("const EARTH_KM", "// ----------------------------------------------------------- where things are")
+                + self.cut("function skyEpochSeed(", "// The far end of the zoom is the shot")
+                + self.line("const SKY_SURFACE") + self.line("const SKY_MARKERS")
+                + self.cut("function knowsGlobe(", "function globeDiscoveryLabel(")
+                + self.fn("planetEarthRadius") + self.fn("hash2")
+                + self.line("let SKY_PAN") + self.fn("skyFocusBody")
+                + self.fn("skyDrawnRadius") + self.fn("skyStageSpan") + self.fn("skyWorldGrab")
+                + self.fn("skySystemFrame") + self.fn("skyFrameFor") + self.fn("skyFramedBox")
+                + self.fn("skyReachForStageWidth") + self.fn("skyOutermostFrame")
+                + self.fn("skyVoyageFrame") + self.line("const SKY_VOYAGE_ALONG")
+                + self.line("const SKY_STOP_LY") + self.fn("skyStopReach")
+                + self.fn("planetMinScale")
+                + self.line("const SKY_ARRIVALS") + self.line("const SKY_STOP_MARKS")
+                + self.line("const SKY_STOP_LABELS") + self.fn("skyWorldStops")
+                + self.fn("skyScaleStops") + self.fn("skyNavAvailable") + self.fn("skyDepth"))
+
+    def test_only_the_real_earth_has_the_moon_mars_and_the_stars(self):
+        scripts, earths = self.engine_scripts()
+        scenarios = (f"const SCRIPTS = {json.dumps(scripts)}, EARTHS = new Set({json.dumps(earths)});\n"
+                     + r'''
+const everything = SKY_SYSTEM.length - 1 + SKY_STARS.length + 1;
+for (const script of SCRIPTS) {
+  state = world(script);
+  const seen = visibleSkyBodies().map(body => body.id);
+  if (EARTHS.has(script)) {
+    // The whole sky, as before: a spectator is on the top rung.
+    expect(skyRung() === "space", `${script}: the real Earth is on rung ${skyRung()}`);
+    expect(seen.length === everything, `${script}: ${seen.length} of ${everything} bodies`);
+    for (const id of ["sun", "moon", "mars", "saturn", "neptune", "alpha_cen", "exo"])
+      expect(seen.includes(id), `${script}: the real Earth lost ${id}`);
+    expect(skyWorldStops().map(stop => stop.id).join() === "earth,moon,mars,exo", `${script}: the places`);
+    expect(skyScaleStops().map(stop => stop.id).join() === "system,voyage", `${script}: the shots`);
+    expect(skyNavAvailable(), `${script}: the way about the sky is down over the real Earth`);
+    continue;
+  }
+  // A rolled world: itself, and nothing else out there.
+  expect(skyRung() === "alone", `${script}: a rolled world is on rung ${skyRung()}`);
+  expect(seen.length === 0, `${script}: a rolled world was given ${seen.join()}`);
+  expect(skyKnownWorlds().map(body => body.id).join() === "earth", `${script}: its known worlds`);
+  expect(!knowsNeighbourhood() && !seesDestination(), `${script}: a rolled world has a neighbourhood`);
+  expect(skyScaleStops().length === 0, `${script}: a Solar System or Voyage shot of no system`);
+  expect(!skyNavAvailable(), `${script}: a way about a sky with nowhere in it`);
+}
+
+// Nothing a civilization discovers or launches gives a rolled world a system.
+state = world("continents", {knows_globe:true, sees_outer_system:true, sees_exoplanet:true});
+expect(skyRung() === "alone" && visibleSkyBodies().length === 0, "a launch found a rolled world a solar system");
+// Over the real Earth the rungs are the ones there were.
+const eyes = (outer, exo) => world("true_start_earth",
+  {knows_globe:true, sees_outer_system:outer, sees_exoplanet:exo});
+state = eyes(false, false);
+expect(skyRung() === "eye" && visibleSkyBodies().some(body => body.id === "saturn") &&
+       !visibleSkyBodies().some(body => body.id === "neptune"), "the naked eye's sky changed");
+state = eyes(true, false);
+expect(skyRung() === "glass" && visibleSkyBodies().some(body => body.id === "neptune") &&
+       !visibleSkyBodies().some(body => body.id === "exo"), "the telescope's sky changed");
+state = eyes(true, true);
+expect(skyRung() === "space" && visibleSkyBodies().length === everything, "the top rung changed");
+// And a world nobody has proved round is a chart, whichever world it is.
+for (const script of ["continents", "earth"]) {
+  state = world(script, {knows_globe:false});
+  expect(skyRung() === "chart" && visibleSkyBodies().length === 0, `${script}: the chart rung changed`);
+}
+''')
+        self.run_node(self.sky() + scenarios)
+
+    def test_a_world_alone_stops_at_the_world_and_is_always_what_a_drag_turns(self):
+        scenarios = r'''
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+state = world("continents");
+// The far stop is the coin: the world drawn SKY_ALONE_STOP in radius, which
+// still has its cities marked on it, with the sky fully open behind it. It is
+// a size on the screen, so a Duel world and a Huge one stop at the same coin:
+// the zoom floor every globe once had was a scale, and left a small world
+// thirty-five pixels in radius with its cities gone.
+let unit, stop;
+for (worldWidth of [2743, 6609, 5237]) {
+  unit = WW() / (2 * Math.PI);
+  stop = planetMinScale() * unit;
+  expect(near(stop, SKY_ALONE_STOP), `a world ${worldWidth} wide stops at a radius of ${stop}`);
+}
+expect(stop >= SKY_MARKERS, "the far stop is below where cities stop being drawn");
+expect(skyDepth(stop) > 1 - 1e-9 && skyDepth(SKY_SURFACE) === 0, "the stars are not up by the far stop");
+// There it is still what the camera is looking at, so a drag turns it, and a
+// pointer on it means that spot on it: the zoom leans in and does not travel.
+cam.scale = planetMinScale();
+expect(skyFocusBody() && skyFocusBody().body.id === "earth", "a drag at the far stop moves the camera off the world");
+expect(skyWorldGrab(planetEarthRadius()) === 0, "a zoom on a world alone travels");
+expect(near(skySystemFrame().x, 0) && near(skySystemFrame().y, 0), "the far stop is not centred on the world");
+// A stage too small for the coin still leaves the world clear of the frame.
+frame = {left:0, top:0, right:300, bottom:160};
+const inside = skyFramedBox();
+expect(2 * planetMinScale() * unit <= .8 * Math.min(inside.width, inside.height) + 1e-9,
+       "a world alone overflows a small stage at its far stop");
+frame = {left:0, top:0, right:1600, bottom:1000};
+// Swap maps, or a world not yet proved round: the chart's own limit, as ever.
+swapped = true;
+expect(near(planetMinScale() * unit, 270), "the swapped chart lost its limit");
+swapped = false;
+state = world("continents", {knows_globe:false});
+expect(near(planetMinScale() * unit, 270), "the unknown world's chart lost its limit");
+
+// Over the real Earth none of that moved. Twenty light-years means twenty on
+// the screen, a coin-sized Earth is a marble a drag flies past, and the sky
+// opens over the span it always did.
+state = world("earth");
+const across = skyStageSpan() / (planetMinScale() * unit) / LIGHT_YEAR;
+expect(Math.abs(across - SKY_STOP_LY) < 1e-6, "the real sky's far stop is " + across + " light-years across");
+cam.scale = SKY_ALONE_STOP / unit;
+expect(skyFocusBody() === null, "a coin-sized Earth under the real sky took the drag");
+expect(skyWorldGrab(SKY_ALONE_STOP) > 0, "an approach to the real Earth no longer travels");
+expect(near(skyDepth(SKY_ALONE_STOP), (SKY_SURFACE - SKY_ALONE_STOP) / (SKY_SURFACE - 26)), "the real sky opens differently");
+'''
+        self.run_node(self.sky() + scenarios)
+
+    def test_a_world_alone_is_painted_without_placing_a_single_other_body(self):
+        block = (self.STUBS
+                 + self.cut("const SKY_SOLAR_SYSTEM_SCRIPTS", "// ── Colour arithmetic", self.palette)
+                 + self.line("const SKY_RUNG_ORDER")
+                 + self.cut("function knowsGlobe(", "function globeDiscoveryLabel(")
+                 + self.fn("drawPlanetSky") + self.fn("drawAloneSky", self.launches))
+        scenarios = r'''
+let calls = [];
+const crews = {satellite:[{id:1}], moon:[], mars:[], expedition:[]};
+function skyCrews() { return crews; }
+function drawSkySatellites(crew) { calls.push(crew === crews.satellite ? "satellites" : "someone else's satellites"); }
+function drawSkyLaunches(crew, placements) { calls.push(placements === null ? "launches with nowhere to go" : "launches"); }
+// Everything the real sky's painter does first, and every way it places a body.
+function skyStageSpan() { return 1000; }
+function skyFade() { return 0; }
+const SKY_BUBBLE_LY = 10, LIGHT_YEAR = 1.485e9;
+class RealSky extends Error {}
+function skyLabelReset() { throw new RealSky("the whole sky is being painted"); }
+for (const name of ["drawSkyNeighbourhood", "drawSkyOrbits", "drawSkyBelt", "skyPlacement",
+                    "drawSkyExpeditions", "drawSkyScale", "drawSkyCaption", "drawSkyBall"])
+  globalThis[name] = () => { throw Error(name + " ran over a world alone"); };
+
+state = world("continents");
+drawPlanetSky({chart:false}, 300, 800, 500);
+expect(calls.join() === "satellites,launches with nowhere to go", "a world alone painted: " + calls.join());
+// Not over its chart, which has no sky at all.
+calls = [];
+drawPlanetSky({chart:true}, 300, 800, 500);
+expect(calls.length === 0, "a chart was given a sky");
+// And the real Earth still gets the whole painter.
+state = world("earth");
+let whole = false;
+try { drawPlanetSky({chart:false}, 300, 800, 500); } catch (error) { whole = error instanceof RealSky; }
+expect(whole && calls.length === 0, "the real Earth was painted as a world alone");
+'''
+        self.run_node(block + scenarios)
+
+    def test_a_rocket_for_the_moon_leaves_a_world_that_has_none(self):
+        block = (LaunchesLeaveTheirSpaceport.STUBS
+                 + self.cut("const PLANET_PROJECT_TRIG", "function planetProjectTrig(")
+                 + self.fn("planetProjectTrig") + self.fn("planetProject")
+                 + self.fn("hash2") + self.fn("skyOnStage")
+                 + self.fn("skyLineSpanInBox") + self.fn("skyLaunchVisibleStretch") + self.fn("skyLaunchFilm")
+                 + self.line("const SKY_THRUST_POWER") + self.fn("skyThrustLaw")
+                 + self.line("const skyCoastLaw") + self.cut("const skyBrakeLaw", "};") + "};\n"
+                 + self.fn("skyHomeInPicture") + self.fn("skyLaunchPassesHere")
+                 + self.line("const SKY_WORLD_IS_A_DOT") + self.line("const SKY_MARKERS")
+                 + self.fn("skyArrivalRoute")
+                 + self.fn("skyPadEast") + self.fn("skyCameraIn") + self.fn("skyFlightLens")
+                 + self.fn("skySightTest") + self.fn("skyPitchArc") + self.fn("skyRayLeavesBox")
+                 + self.cut("const SKY_ASCENT_AZIMUTHS", "// Below this the world is a marble")
+                 + self.fn("skyAscentAt") + self.fn("skyBestAscent")
+                 + self.fn("skyLaunchEnd") + self.fn("skyPlanMission") + self.fn("skyOrbitSlot")
+                 + self.cut("const SKY_LASER_SEAT", "// Which Spaceports sent up the stations", self.launches)
+                 + self.fn("skyGlobeFlight") + self.fn("drawSkyLaunches")
+                 + self.fn("skyRocketGeometry", self.launches) + self.line("const SKY_AWAY", self.launches))
+        scenarios = r'''
+function key(pos) { return pos[0] + "," + pos[1]; }
+const PLANET = {cells:new Map([["3,4", {center:[0, -1, 0]}]])};
+function skyLaunchPad() { return [0, -1, 0]; }
+const camera = {latitude:0, longitude:-Math.PI / 2, roll:0};
+const crews = {satellite:[], moon:[], mars:[], expedition:[]};
+const stage = {left:0, top:0, right:MAPW, bottom:MAPH}, CX = MAPW / 2, CY = MAPH / 2;
+const offStage = point => point.x < 0 || point.x > MAPW || point.y < 0 || point.y > MAPH;
+let queue = [], painted = [];
+function skyLaunchesToPaint() { return queue; }
+function drawLaunchFlight(launch, player, flight, film) { painted.push(film); }
+function fly(mission, body, placements, radius, known = true) {
+  const launch = {mission, duration:2800, t0:0, endsAt:2800, originPos:known ? [3, 4] : null};
+  queue = [{launch, player:{id:1}, flight:{body, rocket:"saturn_v"}}];
+  painted = [];
+  drawSkyLaunches(crews, placements, camera, radius, CX, CY, 0);
+  return {launch, film:painted[0] || null};
+}
+const site = radius => planetProject([0, -1, 0], {...camera, radius:1}, radius, CX, CY);
+
+for (const [mission, body] of [["moon", "moon"], ["mars", "mars"], ["expedition", "exo"]]) {
+  // Under the real sky a rocket for a body that is not out there to be seen is
+  // not flown, as before: this change is not a way round that.
+  let flown = fly(mission, body, new Map(), 404.5);
+  expect(!flown.film && !flown.launch.route, `${mission}: flown to a body nobody placed`);
+  // From a world alone it climbs off its own Spaceport and out of the frame,
+  // with the world filling the stage and with the world a coin at its far stop.
+  for (const radius of [404.5, 64]) {
+    flown = fly(mission, body, null, radius);
+    expect(flown.film && flown.launch.route.kind === "ascent", `${mission} at ${radius}: ${flown.launch.route?.kind}`);
+    expect(far(flown.film.start, site(radius)) < 1e-6, `${mission} at ${radius}: it did not leave its Spaceport`);
+    expect(flown.film.leaving && !flown.film.entering && offStage(flown.film.end),
+           `${mission} at ${radius}: it did not leave the picture`);
+  }
+}
+// An empire whose lands this viewer has never seen has no Spaceport to be
+// watched leaving, alone or not.
+let flown = fly("moon", "moon", null, 404.5, false);
+expect(!flown.film && flown.launch.route.kind === "unseen", "a rocket left a stand-in pad on a world alone");
+// A world too small to show its cities has no east to climb into: its rocket
+// departs on the bearing of nowhere in particular, up and to the right.
+flown = fly("mars", "mars", null, 40);
+expect(flown.launch.route.kind === "depart" && flown.film.leaving, "a marble's rocket: " + flown.launch.route.kind);
+expect(flown.film.end.x > flown.film.start.x && flown.film.end.y < flown.film.start.y, "it left on some other bearing");
+'''
+        self.run_node(block + scenarios)
+
+
 GAME_STATS_SCENARIOS = r"""
 const SPEC = true;
 const document = {querySelector: () => null};

@@ -206,10 +206,18 @@ class TheFacts(unittest.TestCase):
         self.assertEqual(began["date"], first["taken"][:10])
         self.assertIn(f"{first['games_per_minute']:.1f} on an {first['machine']['cores']}-core M5 Max", began["detail"])
         self.assertIn("M5 Max", first["machine"]["chip"])
-        top = one("24 games a minute: 35,000 a day")
+        # The record two days on stays where it was set, with its own run.
+        second = one("24 games a minute: 35,000 a day")
+        then = next(run for run in runs if run["taken"][:10] == second["date"])
+        self.assertIn(f"{then['games_per_minute']:.1f} games a minute", second["detail"])
+        self.assertEqual(round(then["games_per_minute"] * 60 * 24, -3), 35000)
+        # The record as it stands, from the headless benchmark's first runs.
+        top = one("31 games a minute: 45,000 a day")
         self.assertEqual(top["date"], best["taken"][:10])
         self.assertIn(f"{best['games_per_minute']:.1f} games a minute", top["detail"])
-        self.assertEqual(round(best["games_per_minute"] * 60 * 24, -3), 35000)
+        self.assertEqual(round(best["games_per_minute"] * 60 * 24, -3), 45000)
+        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency")
+        self.assertIn(f"{quickest:.2f} s from launch", top["detail"])
         # Against a game by hand, the speed timeline's own reading.
         hand = next(stop for stop in load("data/performance/speedup_timeline.json")["stops"] if stop["key"] == "hand")
         by_hand = hand["readings"][-1]["seconds"]
@@ -365,13 +373,14 @@ class ThePage(unittest.TestCase):
         self.assertEqual(names[-1], ("./", "Project Chronology"))
         self.assertEqual(
             [name for _, name in names],
-            ["Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
+            ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
              "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Project Chronology</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
-        # Civ AI Interpretability since AI Insights left the list (2026-12-04).
-        self.assertIn('<a class="site-link" href="../civ-ai-interpretability/" ', nav)
+        # Civ Analytics since Civ AI Interpretability went under ELO Rankings
+        # (2026-12-10).
+        self.assertIn('<a class="site-link" href="../civ-analytics/" ', nav)
 
     def test_every_other_page_lists_it_last_with_the_same_words(self):
         said = 'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n        </div>'

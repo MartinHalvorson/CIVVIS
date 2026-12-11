@@ -375,7 +375,10 @@ class Unfinished(unittest.TestCase):
                           "agents": ["holy", "jack"], "winner": "person", "victory": "VICTORY_TECHNOLOGY", "turn": 211,
                           "firaxis": 2, "firaxis_levels": ["DIFFICULTY_DEITY", "DIFFICULTY_PRINCE"],
                           "taken_over": {"tag": "p5-dev", "turn": 48}})
-        # Another seat of ours won: that agent's game, not the pair's.
+        self.assertEqual(people_elo.taken_row(taken, [began], handover=50)["taken_over"], {"tag": "p5-dev", "turn": 50})
+        with self.assertRaisesRegex(people_elo.NotRecorded, "--handover-turn"):
+            people_elo.taken_row(taken, [{**began, "turn": None}])
+        # Another seat of ours won: that agent's game, not the centaur's.
         other = people_elo.taken_row({**taken, "result": {**taken["result"], "winner_seat": 1}}, [began])
         self.assertEqual(other["winner"], "holy")
         # The Prince seat's victory, said by the game's own ending.
@@ -390,15 +393,15 @@ class Unfinished(unittest.TestCase):
             with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
                 people_elo.taken_row({**taken, **more}, earlier)
 
-    def test_the_persons_part_and_the_pairs_game_are_two_lines_and_a_standing_gives_way(self):
+    def test_the_persons_part_and_the_centaurs_game_are_two_lines_and_a_standing_gives_way(self):
         part = {"tag": "p5-dev", "at": "2026-12-05T19:54:53Z", "person": "dev", "victory": "standing", "turn": 24,
                 "winner": "firaxis"}
         later = {**part, "tag": "p5-dev-resume", "turn": 48}
-        pair = {"tag": "p5-dev-jack", "at": part["at"], "person": "dev", "closer": "jack", "winner": "person",
-                "victory": "VICTORY_TECHNOLOGY", "turn": 211}
+        centaur = {"tag": "p5-dev-jack", "at": part["at"], "person": "dev", "closer": "jack", "winner": "person",
+                   "victory": "VICTORY_TECHNOLOGY", "turn": 211, "taken_over": {"tag": "p5-dev", "turn": 48}}
         branch = Branch()
         self.assertEqual(people_elo.publish(part, repo=Path("."), api=branch), "published")
-        self.assertEqual(people_elo.publish(pair, repo=Path("."), api=branch), "published")
+        self.assertEqual(people_elo.publish(centaur, repo=Path("."), api=branch), "published")
         # The person played on from the save: the later standing replaces the earlier.
         self.assertEqual(people_elo.publish(later, repo=Path("."), api=branch), "published")
         self.assertEqual(sorted(people_elo.parse_rows(branch.text)), ["p5-dev-jack", "p5-dev-resume"])
@@ -406,7 +409,7 @@ class Unfinished(unittest.TestCase):
         self.assertEqual(people_elo.publish(part, repo=Path("."), api=branch), "already, as p5-dev-resume")
         self.assertEqual(people_elo.publish(later, repo=Path("."), api=branch), "already")
         # An ending is never replaced by a standing.
-        self.assertEqual(people_elo.publish({**pair, "tag": "x", "victory": "standing", "turn": 300}, repo=Path("."), api=branch),
+        self.assertEqual(people_elo.publish({**centaur, "tag": "x", "victory": "standing", "turn": 300}, repo=Path("."), api=branch),
                          "already, as p5-dev-jack")
 
     def test_record_reads_a_resumed_unattended_table_as_the_takeover(self):
@@ -527,31 +530,38 @@ class Official(unittest.TestCase):
             people_elo.game_row(summary(result=None), winner="firaxis")
 
     def test_a_single_player_run_is_the_game_civvis_closed_out_for_the_person(self):
-        row = people_elo.closed_row(self.closed(), name="dev")
+        row = people_elo.closed_row(self.closed(), name="dev", handover=60)
         self.assertEqual({key: row[key] for key in ("tag", "at", "person", "closer", "winner", "firaxis", "players", "map",
                                                     "map_size", "speed", "difficulty", "victories_off", "agents", "turn")},
                          {"tag": "civvis-closeout-1", "at": "2026-12-08T01:00:00Z", "person": "dev", "closer": "holy",
                           "winner": "person", "firaxis": 5, "players": 6, "map": "Continents.lua", "map_size": "MAPSIZE_SMALL",
                           "speed": "GAMESPEED_ONLINE", "difficulty": "DIFFICULTY_DEITY", "victories_off": ["VICTORY_DIPLOMATIC"],
                           "agents": [], "turn": 201})
+        # A centaur game (operator 2026-12-09): the turn the run took the game over at.
+        self.assertEqual(row["taken_over"], {"turn": 60})
+        with self.assertRaisesRegex(people_elo.NotRecorded, "--handover-turn"):
+            people_elo.closed_row(self.closed(), name="dev")
+        for wrong in (-1, True, "54"):
+            with self.assertRaisesRegex(people_elo.NotRecorded, "a turn of the game"):
+                people_elo.closed_row(self.closed(), name="dev", handover=wrong)
         # A rival's victory, or our seat eliminated, is the Firaxis AI's game.
         for outcome in ({"kind": "victory", "won": False, "victory_type": "VICTORY_TECHNOLOGY", "turn": 190}, {"kind": "defeat", "turn": 88}):
-            self.assertEqual(people_elo.closed_row(self.closed(outcome=outcome), name="dev")["winner"], "firaxis")
+            self.assertEqual(people_elo.closed_row(self.closed(outcome=outcome), name="dev", handover=60)["winner"], "firaxis")
         # The lane names the closer; no lane is the flagship's; one can be said.
-        self.assertEqual(people_elo.closed_row(self.closed(victory_target="science"), name="dev")["closer"], "moonshot")
-        self.assertEqual(people_elo.closed_row(self.closed(victory_target=None), name="dev")["closer"], "jack")
-        self.assertEqual(people_elo.closed_row(self.closed(), name="dev", closer="tourist")["closer"], "tourist")
+        self.assertEqual(people_elo.closed_row(self.closed(victory_target="science"), name="dev", handover=60)["closer"], "moonshot")
+        self.assertEqual(people_elo.closed_row(self.closed(victory_target=None), name="dev", handover=60)["closer"], "jack")
+        self.assertEqual(people_elo.closed_row(self.closed(), name="dev", closer="tourist", handover=60)["closer"], "tourist")
         # The switches from the seat's own word where the run lists none off.
         seat = {**self.closed()["seat"], "victories": {"diplomatic": False, "religious": False, "score": True}}
-        self.assertEqual(people_elo.closed_row(self.closed(victories_off=None, seat=seat), name="dev")["victories_off"],
+        self.assertEqual(people_elo.closed_row(self.closed(victories_off=None, seat=seat), name="dev", handover=60)["victories_off"],
                          ["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"])
         for wrong, wanted in ((dict(name=None), "names no person"), (dict(name="dev", winner="holy"), "`person`'s or `firaxis`'s")):
             with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
-                people_elo.closed_row(self.closed(), **wrong)
+                people_elo.closed_row(self.closed(), handover=60, **wrong)
         with self.assertRaisesRegex(people_elo.NotRecorded, "declared no ending"):
-            people_elo.closed_row(self.closed(outcome={}), name="dev")
+            people_elo.closed_row(self.closed(outcome={}), name="dev", handover=60)
         with self.assertRaisesRegex(people_elo.NotRecorded, "no seat record"):
-            people_elo.closed_row(self.closed(seat={}), name="dev")
+            people_elo.closed_row(self.closed(seat={}), name="dev", handover=60)
 
     def test_a_game_played_alone_is_entered_by_hand_at_one_of_the_benchmark_s_tables(self):
         row = people_elo.added_row(name="dev", difficulty="deity", kind="no-diplo-religion", won=True, at="2026-12-08T01:00:00Z")
@@ -561,11 +571,14 @@ class Official(unittest.TestCase):
                           ["VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"], "by hand"))
         self.assertNotIn("closer", row)
         duel = people_elo.added_row(name="dev", difficulty="prince", kind="duel", won=False, closer="siege", mods=["rhai"],
-                                    at="2026-12-08T03:00:00Z")
+                                    at="2026-12-08T03:00:00Z", handover=54)
         self.assertEqual((duel["winner"], duel["players"], duel["firaxis"], duel["map"], duel["map_size"], duel["closer"], duel["rival_mods"]),
                          ("firaxis", 2, 1, "Pangaea.lua", "MAPSIZE_DUEL", "siege", ["rhai"]))
+        self.assertEqual(duel["taken_over"], {"turn": 54})
+        self.assertNotIn("taken_over", row)
         for wrong, wanted in ((dict(kind="archipelago"), "--kind"), (dict(difficulty="settler"), "below Prince"),
-                              (dict(closer="stock"), "--closer"), (dict(at=None), "the moment it began")):
+                              (dict(closer="stock"), "--closer"), (dict(at=None), "the moment it began"),
+                              (dict(closer="holy"), "--handover-turn N"), (dict(handover=54), "name the agent that took over")):
             with self.assertRaisesRegex(people_elo.NotRecorded, wanted):
                 people_elo.added_row(**{"name": "dev", "difficulty": "deity", "kind": "all", "won": True,
                                         "at": "2026-12-08T01:00:00Z", **wrong})
@@ -574,7 +587,7 @@ class Official(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "beta"))
         import elo_page  # noqa: PLC0415 - the site's own reading of the record
         rows = [people_elo.added_row(name="dev", difficulty="deity", kind="all", won=True, at="2026-12-08T01:00:00Z"),
-                people_elo.closed_row(self.closed(started_utc="2026-12-08T02:00:00Z"), name="dev"),
+                people_elo.closed_row(self.closed(started_utc="2026-12-08T02:00:00Z"), name="dev", handover=60),
                 people_elo.game_row(self.table(started="2026-12-08T04:00:00Z", result={
                     "kind": "victory", "ours": True, "winner_seat": 2, "turn": 180})),
                 people_elo.added_row(name="dev", difficulty="king", kind="duel", won=False, at="2026-12-08T05:00:00Z")]
@@ -582,7 +595,7 @@ class Official(unittest.TestCase):
         dev = ("person", "dev")
         self.assertEqual([(g["table"], g["seats"], g["winner"]) for g in games], [
             ("on", [(dev, 1), (("level", 8), 5)], dev),
-            ("off", [(("pair", "dev", "holy"), 1), (("level", 8), 5)], ("pair", "dev", "holy")),
+            ("off", [(("centaur", "dev", 60, "holy"), 1), (("level", 8), 5)], ("centaur", "dev", 60, "holy")),
             ("off", [(dev, 1), (("agent", "holy", 0), 1), (("agent", "siege", 2), 1), (("level", 8), 3)], ("agent", "siege", 2)),
             ("duel", [(dev, 1), (("level", 5), 1)], ("level", 5))])
 
@@ -590,16 +603,23 @@ class Official(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = people_elo.main(["add", "--name", "dev", "--difficulty", "deity", "--kind", "no-diplo", "--won", "--closer", "holy",
-                                    "--at", "2026-12-08T01:00:00Z", "--dry-run"])
+                                    "--handover-turn", "54", "--at", "2026-12-08T01:00:00Z", "--dry-run"])
         row = json.loads(out.getvalue())
-        self.assertEqual((code, row["closer"], row["winner"], row["firaxis"]), (0, "holy", "person", 5))
+        self.assertEqual((code, row["closer"], row["winner"], row["firaxis"], row["taken_over"]), (0, "holy", "person", 5, {"turn": 54}))
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "summary.json").write_text(json.dumps(self.closed()), encoding="utf-8")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                code = people_elo.main(["record", folder, "--name", "dev", "--dry-run"])
+                code = people_elo.main(["record", folder, "--name", "dev", "--handover-turn", "60", "--dry-run"])
             self.assertEqual((code, json.loads(out.getvalue())["closer"]), (0, "holy"))
-        self.assertIn("dev+holy won against 5 Firaxis AI at Deity", people_elo.said(row))
+            # Without the handover turn a centaur game is not recorded, and says why.
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(people_elo.main(["record", folder, "--name", "dev", "--dry-run"]), 2)
+            self.assertIn("--handover-turn", err.getvalue())
+        # Printed as the page names the centaur: the turn counted at Online speed.
+        self.assertIn("dev-54-holy won against 5 Firaxis AI at Deity", people_elo.said(row))
+        self.assertIn("dev-54-holy won", people_elo.said({**row, "speed": "GAMESPEED_STANDARD", "taken_over": {"turn": 108}}))
 
 
 if __name__ == "__main__":

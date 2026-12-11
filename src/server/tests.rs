@@ -2494,7 +2494,7 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// (Edge of Tomorrow, Doctor Strange's and Moneyball) went into a folder
 /// that ends the list (operator: "move our minigames into a new folder:
 /// minigames/ that can sit below civ 6 in the list. the order in the
-/// minigames should be edge ..., doc...., moneyball..."): Minigames/ drops
+/// minigames should be edge ..., doc...., moneyball..."): Thought exercises/ drops
 /// them down in that order and opens the first of them itself, and each
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
@@ -2505,7 +2505,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
         "        <a class=\"home-link\" id=\"tourlink\" href=\"/tournaments\" target=\"_top\">Tournaments</a>\n",
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/civ-ai-interpretability\" target=\"_top\">Charts/</a>\n",
+        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/civ-analytics\" target=\"_top\">Charts/</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
         "        <a class=\"home-link\" id=\"civ6link\" ",
@@ -2519,7 +2519,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
-        "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
+        "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Thought exercises/</a>\n",
         "          <div class=\"home-menu\">\n",
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
@@ -2543,7 +2543,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("  #side > .side-scroll { position: relative; z-index: 4; }\n"));
     assert!(EMBEDDED_INDEX.contains(concat!(
         "      <script data-home-folder>\n",
-        "      // Minigames/ on a touch screen, where nothing points at it: the first\n",
+        "      // Thought exercises/ on a touch screen, where nothing points at it: the first\n",
     )));
     assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
     // A game on screen rings its folder as well as itself.
@@ -2555,7 +2555,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Wizard Chess stood last in the list, at /wizard-chess, from 2026-11-23
     // and was set aside on 2026-11-24 (operator: "lets set aside wizard
     // chess right now. please remove from civvis.ai"). The list ends at
-    // Minigames/ and its three games, and nothing of Wizard Chess's link or
+    // Thought exercises/ and its three games, and nothing of Wizard Chess's link or
     // its name is left in the viewer.
     for gone in [
         "chesslink",
@@ -2761,12 +2761,9 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // them.
     assert!(performance.contains(concat!(
         "      <div class=\"site-folder\">\n",
-        "        <a class=\"site-link\" href=\"../civ-ai-interpretability/\" ",
+        "        <a class=\"site-link\" href=\"../civ-analytics/\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
-        "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
-        "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
         "title=\"How CIVVIS does as each civ, and the early build orders that win against ",
         "Deity.\">Civ Analytics</a>\n",
@@ -2776,6 +2773,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "          <a class=\"site-link sub-link\" href=\"../elo-rankings/\" ",
         "title=\"The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, ",
         "now and over time.\">ELO Rankings</a>\n",
+        // Under ELO Rankings since 2026-12-10 (operator: "lets move civ ai
+        // interpreability under elo rankings in the list"); Charts/ opens
+        // Civ Analytics, the first now.
+        "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
+        "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
+        "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
         "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">CIVVIS Performance</a>\n",
         // And, last (2026-11-26: "please add another chart to the end of
         // charts/ called random ai charts"), the charts an agent added on
@@ -2828,10 +2831,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // it; AI Insights was put over it the same day and left the list on
     // 2026-12-04: each page of Charts/ lists them all in the list Charts/
     // drops down, with itself ringed, and Charts/ opens Civ AI
-    // Interpretability, the first again.
+    // Interpretability, the first again. Since 2026-12-10 the page stands
+    // under ELO Rankings and Charts/ opens Civ Analytics.
     let interpretability = include_str!("../../beta/interpretability.html");
     let listed = concat!(
-        "        <div class=\"site-menu\">\n",
+        "now and over time.\">ELO Rankings</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
@@ -2839,10 +2843,10 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(performance.contains(listed));
     assert!(include_str!("../../beta/research.html").contains(listed));
     assert!(interpretability.contains(concat!(
-        "        <a class=\"site-link\" href=\"./\" ",
+        "        <a class=\"site-link\" href=\"../civ-analytics/\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Civ AI Interpretability</a>\n",
+        "          <a class=\"site-link sub-link\" href=\"../civ-analytics/\" ",
     )));
     // AI Insights is gone from the tree since 2026-12-04, its one chart on
     // Unreviewed Gen AI Charts without its title and notes, with the slot
@@ -2914,7 +2918,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     )));
     // AI Debugger and Civ 6 keep the rows of their own they had beside
     // Doctor Strange's CIVVIS, the one name longer than half a row, and the
-    // folder the three games went into on 2026-11-28, Minigames/, has a row
+    // folder the three games went into on 2026-11-28, Thought exercises/, has a row
     // of its own after them.
     assert!(EMBEDDED_INDEX.contains(
         "  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n"
@@ -3132,10 +3136,10 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
             "running, scheduled and finished.\">Tournaments</a>\n",
             "      <div class=\"site-folder\">\n",
-            "        <a class=\"site-link\" href=\"../charts/civ-ai-interpretability/\" ",
+            "        <a class=\"site-link\" href=\"../charts/civ-analytics/\" ",
             "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
             "        <div class=\"site-menu\">\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/civ-ai-interpretability/\" ",
+            "          <a class=\"site-link sub-link\" href=\"../charts/civ-analytics/\" ",
         ),
         concat!(
             "CIVVIS Performance</a>\n",
@@ -3171,10 +3175,10 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the
             // order in the minigames should be edge ..., doc....,
-            // moneyball..."). Minigames/ opens the first of them.
+            // moneyball..."). Thought exercises/ opens the first of them.
             "      <div class=\"site-folder game-folder\">\n",
             "        <a class=\"site-link\" href=\"../edge-of-tomorrow\" ",
-            "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
+            "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Thought exercises/</a>\n",
             "        <div class=\"site-menu\">\n",
             "          <a class=\"site-link sub-link\" href=\"../edge-of-tomorrow\" ",
             "title=\"You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.\">CIVVIS: Edge of Tomorrow</a>\n",

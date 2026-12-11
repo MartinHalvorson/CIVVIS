@@ -379,7 +379,8 @@ everything above) and for games with the Diplomatic victory switched off.
   its published fit, as it does for the stock one.
 
 ELO Rankings shows both, and every other rating, in the one ELO Rankings
-table Home and Tournaments show too (operator 2026-11-28: "merge the home elo
+table Tournaments shows too (and Home until 2026-12-10, when its scoreboard
+became its one table) (operator 2026-11-28: "merge the home elo
 ranking and the elo chart together into the same elo ranking table and replace
 both copies with this new merged results. fill out as completely as
 possible"). It is one table, a row a player (later that day: "it should be
@@ -499,24 +500,58 @@ Each other player gets the usual imaginary pair, one game won and one lost,
 here against a player at 1000. A category with no game against Prince in the
 window has no figures, because nothing in it can be measured from Prince:
 6P Continents with the Diplomatic and the Religious victory off had never met
-Prince on 2026-12-07. Home's one table shows only the Civilization VI columns
-of this reading, and its scoreboard is read from it too.
-Tournaments and ELO Rankings keep the whole table.
+Prince on 2026-12-07. Home's scoreboard, below, is read from it.
+Tournaments and ELO Rankings keep the whole table. Home carried a copy of it
+too, limited to this reading's columns, until 2026-12-10 (operator: "drop the
+second elo table from home/").
+
+On every Elo table, a margin of error that rests on more than 200 games is
+white, as its figure is, and one on fewer stays grey (operator 2026-12-10:
+"we should highlight elo margins of error over 200 games in white too").
 
 ### The scoreboard: non-cheating first, cheating on a check
 
-Over the one table Home has a scoreboard (operator 2026-12-08: "we should
+Home's one Elo table is its scoreboard (operator 2026-12-08: "we should
 have a noncheating elo section on home as teh default and user can check
 cheating to include the cheating as well (they can uncheck noncheating if
 they want).. lv 4 prince is 1000 for all elo scales. 4 cols: 6P continenst
 (all (often diplo), no diplo (often religion), no diplo or religion (often
 science or culture)), and 2P domination or score only"). It is one table,
 `elo_page.scoreboard`: a row a player, a column each of the four categories of
-the reading above, and two checks that say which rows are listed. A row's
+the reading above, and three checks that say which rows are listed. A row's
 place on the Scale of Cheating is the steps of the AI bonuses its player is
-given: 0 for none, 1 at King's to 4 at Deity's. **Non-cheating**, checked when
-the page opens, lists the rows at 0; **Cheating** lists the rows above it.
-Both checked rank every player together; a column's name ranks by it.
+given: 0 for none, 1 at King's to 4 at Deity's. The page writes it in stars,
+a star a step and none no star (operator 2026-12-10: "lets use stars to
+denote cheat level"), here and in the table of ELO Rankings and Tournaments
+alike; a cell says its number to a reader who is read the page.
+**Non-cheating**, checked when the page opens, lists the rows at 0;
+**Cheating** lists the rows above it.
+Both checked rank every player together; a column's name ranks by it. The
+third, **Include centaur games**, off when the page opens, lists the centaurs
+(below). The Scale of Cheating is a column of its own before the four,
+always (operator 2026-12-10: "add scale of cheating to the tpo elo chart
+too. col before the maps"). Each column's head says its game in full,
+**6P Continents**, **6P Continents · No Diplo**, **6P Continents · No Diplo
+or Religion** and **2P Pangaea Duel** (2026-12-10: "should say 6P continents
+... for middle 2 cols and 2P Pangaea Duel on the right col"). The heading
+says who is listed (2026-12-10:
+"change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI (and swaps to
+...Civ 6 AI)"): **ELO Leaderboard: Civ 6 no-cheat AI**, and **ELO
+Leaderboard: Civ 6 AI** once Cheating is checked.
+
+**Firaxis play or CIVVIS self-play.** A switch over the table says which
+games rate it (operator 2026-12-10: "we should expand the first table with
+an firaxis play or civvis self-play. defaults to firaxis but same table with
+values for both that swap with the switch"). **Firaxis play**, pressed when
+the page opens, is the reading above. **CIVVIS self-play** keeps the rows and
+the columns and shows each row's `self` figures: in each column the
+self-play fit it is read at (`elo_page.self_fit`: the setup's own published
+fit, and for a kind of game no setup is fitted for, the nearest one played,
+`CONTROL`'s, so the duel for Domination or Score reads 2P Pangaea with the
+Religious victory off), the strategies' figures there, and a Firaxis level by
+its simulator stand-in, our agent with that level's handicap, Prince's the
+anchor at 1000. Mods, people and centaurs play no self-play and keep dashes
+there.
 
 The rows, each with a figure only where its games in a category lead to
 Prince's, and a dash until then:
@@ -528,7 +563,7 @@ Prince's, and a dash until then:
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15) | 0-4 | T12's games, T13's tables |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
-| Dev+JackOfAllTrades: a person who began the game, an agent closing it out | 0 | the same record, `closer` |
+| A centaur, `dev-48-jackofalltrades`: a person who began the game, the Online turn they handed it over at, the agent closing it out; listed under Include centaur games | 0 | the same record, `closer` and `taken_over` |
 
 Only official games count (operator: "only can count official games played
 against firaxis ai (single player or hotseat setups)"): games in Civilization
@@ -547,18 +582,21 @@ the benchmark's own formula; T13's two agents and four AIs, and a hot seat
 table of a person, agents and Firaxis AI seats, are read the same way, the
 winner being whichever of them won. Who sat in our seat is a player of its
 own: an agent with no bonus, the same agent with two steps of them, Dev, and
-Dev with HolyRoller closing are four rows.
+Dev handing the game to HolyRoller on turn 54 (`dev-54-holyroller`) are four
+rows.
 
 **People are placed, not fitted with the rest.** The verification games
 alone rate the strategies, the levels and the mods (operator 2026-12-07:
 "based only on the verification games played against firaxis"); the
-people's games then place each person and each pair on that scale, the
+people's games then place each person and each centaur on that scale, the
 other players at their tables held at their figures (`fit_tables` `held`),
 and move nobody else. A player at a person's table with no figure of its
 own in that category is left out of it, which under the table model is the
 ranking of the rest; a table such a player won says nothing of them. So
 Dev's hot seat games, four to six players on Pangaea with agents that have
-no figure there, add the Dev and Dev+agent rows and change no other figure.
+no figure there, add the Dev and centaur rows and change no other figure,
+which is why the centaurs can be listed or not on a check: either way every
+other figure is the same.
 A person's margin is their own, the held figures taken as exact. A person's
 figure is a bound ("at least", "at most") when they won, or lost, every
 table they were placed by, a standing's later choices included.
@@ -571,11 +609,31 @@ no tournament the site lists holds them; a game's mod is its run summary's
 record). A person's game gets onto that record five ways
 (`tools/people_elo.py`): a hot seat table with Firaxis AI seats records
 itself; `record <run_dir> --name dev` records a single player run CIVVIS
-closed out for them, the run's lane being the closer; `add --name dev
+closed out for them (a centaur game, with `--handover-turn`), the run's lane
+being the closer; `add --name dev
 --difficulty deity --kind no-diplo --won` records a game they played alone;
 `record <run_dir> --name dev --standing` records a game they left
 unfinished; and `record <run_dir> --name dev` on an unattended table resumed
 from their game records the agent that took their seat over closing it out.
+
+**Centaur games.** Operator 2026-12-09: "we shall use the term centaur to
+describe games started by a human and finished out by centaur. we should also
+denote the turn the switchover happened, adjusted to online speed. so
+dev-54-holyroller could be a game started by dev and played to turn 54 and
+handed over then to holyroller. on our home/ elo chart, we should have an
+option to check "include centaur games" and add the centaur games into the
+elo table". A game a person began and an agent finished is a centaur game, and
+the player of it a centaur, named for the person, the turn of the handover and
+the agent, lower case: `dev-54-holyroller` (`elo_page.centaur_name`). The turn
+is the line's `taken_over` `turn`, the game's own, counted at Online speed by
+Civilization VI's cost ratio (`elo_page.online_turn`, the engine's
+`GameSpeed::cost_percent`): Standard's turn 108 is Online's 54. A hot seat
+takeover takes it from the person's run (the turn it ended at); a single
+player run CIVVIS closed out, and a game entered by hand, say it with
+`--handover-turn`, and `people_elo.py` refuses a centaur game without one.
+The same person handing the same agent the game at another turn is another
+centaur, another row. All four categories are Online games
+(`research_page.rate_table`), so today every centaur's turn is as played.
 
 **Dev, from the games Dev left unfinished.** Operator 2026-12-08: "dev elo
 should be based on the partial games we have that are fully commanded by the
@@ -607,9 +665,9 @@ A player no seat had met is left out of the order, and a standing in which
 no Firaxis AI is placed is no official game. A standing gives way to the
 game's ending, or to a later standing, on the record.
 
-The game the person began and an agent finished is the pair's whole game
-(`Dev+JackOfAllTrades`): one table, every player at it, won by the pair when
-the game was won from the person's seat. It is a line beside the person's
+The game the person began and an agent finished is the centaur's whole game
+(`dev-48-jackofalltrades`): one table, every player at it, won by the centaur
+when the game was won from the person's seat. It is a line beside the person's
 standing for the part they played, so one game rates both rows.
 
 A person's table of three or more players is read in the six-player category
@@ -650,7 +708,7 @@ HolyRoller 1578, MoonshotMaven 1604):
 | Player | Games | Elo | From |
 |---|---:|---:|---|
 | Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: HolyRoller in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only HolyRoller and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
-| Dev+JackOfAllTrades | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
+| dev-48-jackofalltrades (then Dev+JackOfAllTrades) | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
 

@@ -379,7 +379,7 @@
       "date": "2026-11-28",
       "category": "features",
       "title": "CIVVIS: Moneyball",
-      "detail": "A minigame of numbers only: pick a player strategy by its stats, ten turns at a time.",
+      "detail": "A thought exercise of numbers only: pick a player strategy by its stats, ten turns at a time.",
       "sources": [{"kind": "pr", "ref": 5991}]
     },
     {
@@ -395,6 +395,13 @@
       "title": "Pull request 6,000",
       "detail": "130 days in, main holds 6,290 commits. Pull request 2,000 merged on 08-18 and 4,000 on 10-09.",
       "sources": [{"kind": "pr", "ref": 6000}, {"kind": "pr", "ref": 2000}, {"kind": "pr", "ref": 4000}]
+    },
+    {
+      "date": "2026-12-10",
+      "category": "performance",
+      "title": "31 games a minute: 45,000 a day",
+      "detail": "The headless benchmark's first runs: 31.0 games a minute on one machine, 9,300 times the pace of a person playing a five-hour game by hand. The fastest single game, a two-player duel, takes 0.74 s from launch to victory.",
+      "sources": [{"kind": "pr", "ref": 6899}, {"kind": "data", "ref": "data/performance/games_per_minute.json"}, {"kind": "data", "ref": "data/performance/headless_benchmark.json"}]
     }
   ]
 }

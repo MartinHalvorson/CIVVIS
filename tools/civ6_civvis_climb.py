@@ -2720,10 +2720,19 @@ def preserve_crash_evidence(run_tag: str, segment_started_at: float) -> None:
 
 
 #: Game turns past the hung turn during which a continuation opens no deal
-#: session with the rival whose turn hung. The peace and alliance asks retry
-#: every five turns, so this skips three of them: long enough to leave the
-#: board that hung, short enough that a war is not left without a peace ask.
-HUNG_RIVAL_QUARANTINE_TURNS = 15
+#: session with the rival whose turn hung: the rest of the game.
+#:
+#: ★★★ A RIVAL THAT HUNG ONCE HANGS AGAIN ON THE NEXT ASK. It was fifteen
+#: turns ("long enough to leave the board that hung, short enough that a war
+#: is not left without a peace ask"). Live 2026-12-10, after #6905 made the
+#: hold fire: 8 of 25 games hung the SAME rival again, and in all 8 the hold
+#: was kept (no ask to that rival inside it) and the repeat came on a turn we
+#: asked that rival again after it expired — t144 hung, held to t159, asked
+#: and hung at t164; T083751Z twice in a row; T110420Z twice. Each repeat is a
+#: reload, and a game is killed after six. The peace ask the hold gives up was
+#: never answered anyway (0 of 636 peace and alliance proposals, see
+#: `CivvisTrade.quarantinedUntil`), nor were 348 of the day's 427 trade asks.
+HUNG_RIVAL_QUARANTINE_TURNS = 1000
 
 #: How much of a frozen run's `events.jsonl` is read back for the stall: the
 #: stall is the last thing the agent wrote, and one late turn is well under
@@ -2750,6 +2759,17 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
     active, when the run held a deal session with that player on the stalled
     turn. Anything else (no stall record, several active players, no session
     that turn) returns None and the reload is what it always was.
+
+    ★★★ A SUBMITTED `deal_offer` IS THAT SESSION TOO. `deal_session` rows are
+    written only by the opt-in deal-session modes, and the live ladder runs
+    with them off, so on 2026-12-10 this rule saw none: 27 `ai_phase_stall`
+    records across eight games, every one with a submitted `deal_offer` from
+    our seat to the hung rival on the stalled turn (a Great Work sale, an
+    EQUALIZE Open Borders buy), and not one quarantine. 15 of the 27 were the
+    reload hanging again on the same rival and turn —
+    `civvis-t11-20261210T062025Z` four times at t129 until it was killed,
+    `T065830Z` four times at t197 on the same Liszt sale to player 2. The
+    quarantine blocks exactly those asks (`CivvisTrade.ask`).
     """
     events = run_dir / "events.jsonl"
     try:
@@ -2762,7 +2782,8 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
     stall = None
     sessions: set[tuple[int, int]] = set()
     for line in tail:
-        if '"ai_phase_stall"' not in line and '"deal_session"' not in line:
+        if ('"ai_phase_stall"' not in line and '"deal_session"' not in line
+                and '"deal_offer"' not in line):
             continue
         try:
             row = json.loads(line)
@@ -2772,7 +2793,8 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
             continue
         if row.get("kind") == "ai_phase_stall":
             stall = row
-        elif row.get("kind") == "deal_session":
+        elif row.get("kind") == "deal_session" or (
+                row.get("kind") == "deal_offer" and row.get("submitted") is True):
             turn, target = row.get("turn"), row.get("target")
             if isinstance(turn, int) and isinstance(target, int):
                 sessions.add((turn, target))

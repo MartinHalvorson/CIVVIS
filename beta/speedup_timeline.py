@@ -316,16 +316,29 @@ def began(taken: list[dict]) -> dict:
     return next(reading for reading in taken if not reading.get("worked"))
 
 
-def sides(places: list[float]) -> list[str]:
+def sides(places: list[float], blocked: dict | None = None) -> list[str]:
     """Which side of the line each stop's words stand on, `above` or `below`,
     for stops at these places along it. Taken in order along the line, a stop
     goes to the side whose last stop is further off, so two stops that stand
     close together (self-play and the Deity sim are one engine and always do)
-    never share a side."""
+    never share a side.
+
+    `blocked` has, for a side, the stretches of the row (`lo`, `hi`) an
+    arrow runs through on that side on its way from one row to another (see
+    `crossings`): words whose own stretch (see `reach`) meets one would stand
+    on the arrow, so they take the other side while it is clear."""
+    blocked = blocked or {}
+
+    def crossed(side: str, place: float) -> bool:
+        return meets(reach(place), blocked.get(side, ()))
+
     last = {"below": -math.inf, "above": -math.inf}
     chosen = [""] * len(places)
     for index in sorted(range(len(places)), key=lambda i: places[i]):
         side = "below" if places[index] - last["below"] >= places[index] - last["above"] else "above"
+        other = "above" if side == "below" else "below"
+        if crossed(side, places[index]) and not crossed(other, places[index]):
+            side = other
         chosen[index] = side
         last[side] = places[index]
     return chosen
@@ -352,18 +365,107 @@ ROOM = 170 / (1000 - GUTTER)
 EDGE = 0.08
 
 
-def middle(place: float, room: float = ROOM) -> float:
+#: How much of the line a stop's words take, as a share of it: their 150px
+#: of the 880px line (see `ROOM`), and the 5px they stand past their point
+#: when they begin or end at it.
+WORDS = 150 / (1000 - GUTTER)
+NUDGE = 5 / (1000 - GUTTER)
+
+#: How far short of their point words that stand clear of it end or start
+#: (`clear-end`, `clear-start`; see `flushes`): past the largest dot and an
+#: arrow straight through its point, 9px (the page's `is-clear`).
+CLEAR = 9 / (1000 - GUTTER)
+
+#: The ways words can stand at their point, in the order they are tried
+#: (see `flushes`): ending at it, starting at it, and the same clear of it.
+WAYS = ("end", "start", "clear-end", "clear-start")
+
+
+def middle(place: float, room: float = ROOM, flush: str | None = None) -> float:
     """Where along the line a stop's words are centred, for a stop at this
     place: on its point, or half their width inside it at either end of the
-    line, where they run inward from the point."""
-    if place < EDGE:
+    line, where they run inward from the point. Words that `flush` end at
+    their point run left from it (to the larger places), and words that
+    start at it run right; see `flushes`."""
+    if flush == "clear-end":
+        return place + CLEAR + room / 2
+    if flush == "clear-start":
+        return place - CLEAR - room / 2
+    if flush == "end" or (flush is None and place < EDGE):
         return place + room / 2
-    if place > 1 - EDGE:
+    if flush == "start" or (flush is None and place > 1 - EDGE):
         return place - room / 2
     return place
 
 
-def rows(places: list[float], chosen: list[str], room: float = ROOM) -> list[bool]:
+def reach(place: float, flush: str | None = None) -> tuple[float, float]:
+    """The stretch of the line a stop's words cover, as places (`lo`, `hi`),
+    for a stop at this place whose words are centred, or `flush` at their
+    point (see `middle`), or clear of it."""
+    if flush == "clear-end":
+        return place + CLEAR, place + CLEAR + WORDS
+    if flush == "clear-start":
+        return place - CLEAR - WORDS, place - CLEAR
+    if flush == "end" or (flush is None and place < EDGE):
+        return place - NUDGE, place + WORDS
+    if flush == "start" or (flush is None and place > 1 - EDGE):
+        return place - WORDS, place + NUDGE
+    return place - WORDS / 2, place + WORDS / 2
+
+
+def meets(stretch: tuple[float, float], marks) -> bool:
+    """Whether a stretch of the line meets any of these (`lo`, `hi`)."""
+    lo, hi = stretch
+    return any(lo <= mark_hi and mark_lo <= hi for mark_lo, mark_hi in marks)
+
+
+def flushes(places: list[float], chosen: list[str], blocked: dict | None = None) -> list[str | None]:
+    """Where an arrow runs through both sides of a row near a stop (see
+    `crossings`), so that its words meet it on whichever side they stand
+    (`sides` leaves them on the side they would have taken), the words end
+    at the stop's point and run away from the arrow (`end`, to the larger
+    places, tried first), or start at it (`start`), where that clears it;
+    and where an arrow runs straight through the point itself, so that
+    neither does, they end or start just short of it (`clear-end`,
+    `clear-start`; see `CLEAR`): for stops at these places whose words are
+    on these sides. `None` for words that stand centred on their point, as
+    all others do, and for words no way clears."""
+    blocked = blocked or {}
+    out: list[str | None] = []
+    for place, side in zip(places, chosen):
+        marks = blocked.get(side, ())
+        if not meets(reach(place), marks):
+            out.append(None)
+            continue
+        out.append(next((way for way in WAYS if not meets(reach(place, way), marks)), None))
+    return out
+
+
+def settles(places: list[float], chosen: list[str], blocked: dict | None = None) -> tuple[list[str], list[str | None]]:
+    """The side and the way (see `flushes`) each stop's words stand, for
+    stops at these places whose words `sides` put on these sides: there,
+    where any way clears the arrows, and otherwise on the other side,
+    centred or in the first way that clears them there (2026-12-10: with
+    theoretical over experimental, an arrow slants up from CIVVIS self-play
+    over its line and another goes straight down from its point under it,
+    and only its words standing under the line, clear of the point, meet
+    neither). Words no way clears on either side stay where `sides` put
+    them, centred."""
+    blocked = blocked or {}
+    ways = flushes(places, chosen, blocked)
+    sided = list(chosen)
+    for index, (place, side, way) in enumerate(zip(places, chosen, ways)):
+        if way or not meets(reach(place), blocked.get(side, ())):
+            continue
+        other = "above" if side == "below" else "below"
+        marks = blocked.get(other, ())
+        moved = next((way for way in (None, *WAYS) if not meets(reach(place, way), marks)), "none")
+        if moved != "none":
+            sided[index], ways[index] = other, moved
+    return sided, ways
+
+
+def rows(places: list[float], chosen: list[str], room: float = ROOM, flush: list[str | None] | None = None) -> list[bool]:
     """Which stops' words stand a row out from the line (`True`), for stops
     at these places whose words are on these sides. Taken in order along the
     line, a stop's words go in the row next to the line when the last words
@@ -371,11 +473,13 @@ def rows(places: list[float], chosen: list[str], room: float = ROOM) -> list[boo
     at the end of a rule from the stop's point. A line that runs to a far
     goal holds the measured stops in a short stretch of itself, and this is
     what keeps their words apart there. The distance is between the middles
-    of the words (`middle`), which at an end of the line is not the point."""
+    of the words (`middle`), which at an end of the line, or for words
+    `flush` at their point, is not the point."""
+    flush = flush or [None] * len(places)
     last = {(side, out): -math.inf for side in ("above", "below") for out in (False, True)}
     far = [False] * len(places)
     for index in sorted(range(len(places)), key=lambda i: places[i]):
-        side, at = chosen[index], middle(places[index], room)
+        side, at = chosen[index], middle(places[index], room, flush[index])
         far[index] = at - last[(side, False)] < room
         last[(side, far[index])] = at
     return far
@@ -459,26 +563,113 @@ def lanes(ledger: dict, stops: list[dict], ahead: list[dict], goals: list[dict])
     projected stops and goals, each of which gains the `lane` it stands in.
     A row has its `key`, its `name`, the `entries` it holds in the line's
     order, and where it has a stop or a projected stop, the stretch of the
-    line between them (`from`, `to`), drawn as measured where one of them is
-    a stop that was played (`measured`). One that carries on from a stop of
-    another row starts at that stop's place (`start`, its `after`)."""
+    line between the first and the last (`from`, `to`), in pieces from one
+    to the next (`rails`, each with its `from` and `to`): `measured` where
+    both ends are stops that were played, and a guess where either is not.
+    A piece that an arrow of the ledger joins is the arrow's (see `arrows`)
+    and not a piece of the row's line. One that carries on from a stop of
+    another row starts at that stop's place (`start`, its `after`).
+
+    A row can be in parts (operator 2026-12-10: "for civvis row and hardware
+    scale up, we should have subrows of today on top and theoretical on
+    bottom", and later that day "lets put theoretical on top in the subrows
+    and experimental on bottom"): a lane with a `part` names it, and one
+    whose `name` is the lane above's is the next part of that row (`sub`),
+    drawn under it with no name of its own."""
     kind = {**{row["key"]: ("stop", row) for row in stops}, **{row["key"]: ("ahead", row) for row in ahead},
             **{row["key"]: ("goal", row) for row in goals}}
+    joined = {frozenset((arrow["from"], arrow["to"])) for arrow in ledger.get("arrows") or []}
     out = []
     for lane in ledger["lanes"]:
         held = [kind[key] for key in lane.get("entries", []) if key in kind]
         row: dict = {"key": lane["key"], "name": lane["name"], "entries": [entry["key"] for _, entry in held]}
+        if lane.get("part"):
+            row["part"] = lane["part"]
+        if out and out[-1]["name"] == lane["name"]:
+            row["sub"] = True
         for _, entry in held:
             entry["lane"] = lane["key"]
-        drawn = [(what, entry) for what, entry in held if what != "goal"]
+        drawn = sorted(((what, entry) for what, entry in held if what != "goal"), key=lambda pair: pair[1]["at"])
         if drawn:
-            row["from"] = min(entry["at"] for _, entry in drawn)
-            row["to"] = max(entry["at"] for _, entry in drawn)
-            row["measured"] = any(what == "stop" for what, _ in drawn)
+            row["from"] = drawn[0][1]["at"]
+            row["to"] = drawn[-1][1]["at"]
+            row["rails"] = [
+                {"from": one["at"], "to": two["at"], "measured": first == "stop" and second == "stop"}
+                for (first, one), (second, two) in zip(drawn, drawn[1:])
+                if frozenset((one["key"], two["key"])) not in joined
+            ]
         if lane.get("after") in kind:
             row["after"] = lane["after"]
             row["start"] = kind[lane["after"]][1]["at"]
         out.append(row)
+    return out
+
+
+def arrows(ledger: dict, stops: list[dict], ahead: list[dict], rowed: list[dict]) -> list[dict]:
+    """The arrows of the line (operator 2026-12-10: "we should have an arrow
+    from firaxis self play to civvis self play labeled with the speedup",
+    "we should have an arrow from civvis self play to parall egam ethourghput
+    too"), for its stops and projected stops, each placed in its row (see
+    `lanes`), and the rows top to bottom (`rowed`): the ledger's `arrows`,
+    each from a slower entry to a faster one.
+
+    An arrow has the two it joins (`from`, `to`), their places (`start`,
+    `end`), the row it ends in (`lane`) and how many times faster the second
+    is than the first (`times`). One that joins two rows (`out_of` names the
+    row it starts in) goes from the first entry's point straight up or down
+    to the second's row at that place, through any rows between (`through`),
+    and along that row to the second. It is a `guess` where either entry is
+    projected, and a guess between rows is drawn as one straight line from
+    point to point (`slant`; operator 2026-12-10: "the dashed lines should
+    cross from top row left to bottom row"). It is the `gap` where it joins
+    the two stops the part under the line explains (see `gap`). An arrow the line cannot draw, between two
+    entries of which one is missing, has no row or is not the slower, is
+    left out."""
+    order = {lane["key"]: index for index, lane in enumerate(rowed)}
+    entries = {row["key"]: row for row in stops + ahead if row.get("lane") in order}
+    guessed = {row["key"] for row in ahead}
+    asked = ledger.get("gap") or {}
+    out = []
+    for arrow in ledger.get("arrows") or []:
+        slow, fast = entries.get(arrow.get("from")), entries.get(arrow.get("to"))
+        if not slow or not fast or not slow["multiplier"] < fast["multiplier"]:
+            continue
+        row: dict = {"from": slow["key"], "to": fast["key"], "start": slow["at"], "end": fast["at"], "lane": fast["lane"],
+                     "times": times(fast["multiplier"] / slow["multiplier"])}
+        if slow["lane"] != fast["lane"]:
+            low, high = sorted((order[slow["lane"]], order[fast["lane"]]))
+            row["out_of"] = slow["lane"]
+            row["through"] = [lane["key"] for lane in rowed[low + 1:high]]
+        if slow["key"] in guessed or fast["key"] in guessed:
+            row["guess"] = True
+            if "out_of" in row:
+                row["slant"] = True
+        if (asked.get("slow"), asked.get("fast")) == (slow["key"], fast["key"]):
+            row["gap"] = True
+        out.append(row)
+    return out
+
+
+def crossings(pointed: list[dict], rowed: list[dict]) -> dict:
+    """Where the arrows that join two rows run through them (see `arrows`),
+    by row and side of its line: stretches of the line (`lo`, `hi`). An
+    arrow leaves its first row under the line, or over it when its second
+    row is above, comes into the second from the other side, and runs
+    through both sides of every row between: at its first entry's place
+    where it goes straight down, and over the whole stretch between its two
+    entries where it slants."""
+    order = {lane["key"]: index for index, lane in enumerate(rowed)}
+    out: dict = {}
+    for arrow in pointed:
+        if "out_of" not in arrow:
+            continue
+        down = order[arrow["out_of"]] < order[arrow["lane"]]
+        stretch = tuple(sorted((arrow["start"], arrow["end"]))) if arrow.get("slant") else (arrow["start"], arrow["start"])
+        out.setdefault(arrow["out_of"], {}).setdefault("below" if down else "above", []).append(stretch)
+        out.setdefault(arrow["lane"], {}).setdefault("above" if down else "below", []).append(stretch)
+        for lane in arrow["through"]:
+            for side in ("above", "below"):
+                out.setdefault(lane, {}).setdefault(side, []).append(stretch)
     return out
 
 
@@ -880,8 +1071,10 @@ def timeline(source: pathlib.Path) -> dict | None:
     `above` or `below`, taken in turn along the line (see `sides`). A stop, a goal or a
     projected stop whose games play many at once is `amortized`, with its
     games a second (`rate`), which it leads with (`lead`; see `amortize`),
-    and its goal, when it has one, is worded in games a second too. `None` when the revision has no ledger or one
-    that cannot be read."""
+    and its goal, when it has one, is worded in games a second too. Where the
+    line is in rows, `arrows` join entries with how many times faster the
+    second is than the first (see `arrows`). `None` when the revision has no
+    ledger or one that cannot be read."""
     try:
         ledger = json.loads((source / LEDGER).read_text(encoding="utf-8"))
         marks = marked(ledger)
@@ -949,21 +1142,36 @@ def timeline(source: pathlib.Path) -> dict | None:
         rowed = lanes(ledger, stops, ahead, goals) if ledger.get("lanes") else []
         laid = {row["key"]: row["at"] for row in stops + ahead + goals}
         stretches = [span for lane in ledger.get("lanes") or [] for span in spans(source, lane, measured, laid, base, goal)]
+        pointed = arrows(ledger, stops, ahead, rowed) if rowed else []
+        # The figure under the title is self-play's speed as a range, out to
+        # the fastest game on record, where the ledger's `head` names that
+        # record (`fastest`): worked out as a span is, and drawn nowhere.
+        named = ledger.get("head") or {}
+        ranged = stretches
+        if named.get("fastest") and named.get("speed"):
+            asked = {"key": None, "spans": [{"key": named["speed"], "range": named["speed"], "fastest": named["fastest"]}]}
+            ranged = spans(source, asked, measured, laid, base, goal) + stretches
     except (OSError, ValueError, KeyError, TypeError, IndexError, ZeroDivisionError):
         return None
     # Every entry of the line takes its side with the others, a stop, a
     # projected stop or a goal: the line holds more of them than one side
     # has room for, and two that stand close together go one over the line
     # and one under it (see `sides`). Where the line is in rows, an entry
-    # takes it with the others of its row, a span's words among them.
+    # takes it with the others of its row, a span's words among them, and
+    # keeps off the side an arrow runs through on its way between rows.
     entries = stops + ahead + goals + stretches
     groups: dict = {}
     for row in entries:
         groups.setdefault(row.get("lane"), []).append(row)
-    for group in groups.values():
-        for row, side in zip(group, sides([row["at"] for row in group])):
+    crossed = crossings(pointed, rowed)
+    for lane, group in groups.items():
+        places = [row["at"] for row in group]
+        chosen, flush = settles(places, sides(places, crossed.get(lane)), crossed.get(lane))
+        for row, side, way in zip(group, chosen, flush):
             row["side"] = side
-        for row, far in zip(group, rows([row["at"] for row in group], [row["side"] for row in group])):
+            if way:
+                row["flush"] = way
+        for row, far in zip(group, rows(places, chosen, flush=flush)):
             if far:
                 row["far"] = True
     fastest = max(stops, key=lambda row: row["multiplier"])
@@ -983,7 +1191,9 @@ def timeline(source: pathlib.Path) -> dict | None:
         shown["lanes"] = rowed
     if stretches:
         shown["spans"] = stretches
-    head = headline(ledger, stops, stretches)
+    if pointed:
+        shown["arrows"] = pointed
+    head = headline(ledger, stops, ranged)
     if head:
         shown["head"] = head
     # Why one stop is so many times faster than another, where the ledger

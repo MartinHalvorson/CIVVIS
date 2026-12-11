@@ -164,6 +164,9 @@ const WARTIME_ARMY_CEILING: f64 = 2.0;
 /// [`WARTIME_ARMY_CEILING`]'s doubling. 1.5 asks a six-city empire at peace to
 /// hold 9 land units rather than 6 while it is outweighed, and stops there.
 const PEACETIME_DETERRENCE_CEILING: f64 = 1.5;
+/// [`PEACETIME_DETERRENCE_CEILING`] under the opt-in gene
+/// `peacetime-deterrence-ceiling-3`. See `advanced/peacetime_deterrence_ceiling_3.rs`.
+const PEACETIME_DETERRENCE_CEILING_3: f64 = 3.0;
 /// Radius `threatened_city` scores hostiles in. A group already inside it is
 /// part of the defence rather than a column marching to it.
 const THREAT_RELIEF_RADIUS: i32 = 6;
@@ -2260,6 +2263,12 @@ pub struct AdvancedAi {
     /// the collapse this answers: both army targets were blind until the war
     /// started, and the leader declared at nearly two to one.
     pub peacetime_deterrence: bool,
+    /// Opt-in gene `peacetime-deterrence-ceiling-3`: the peacetime term of
+    /// [`AdvancedAi::enemy_weighted_army_target`] follows the strongest met
+    /// major up to [`PEACETIME_DETERRENCE_CEILING_3`] instead of
+    /// [`PEACETIME_DETERRENCE_CEILING`]. See
+    /// `advanced/peacetime_deterrence_ceiling_3.rs`.
+    peacetime_deterrence_ceiling_3: bool,
     /// Price a fogged objective city from this controller's last sighting of
     /// it, instead of scoring it as absent.
     ///
@@ -4413,6 +4422,11 @@ pub struct AdvancedAi {
     /// The package as of the last lifecycle pass, so production, diplomacy
     /// and the journal all read one census rather than three.
     air_surge_status: AirSurgeStatus,
+    /// `air-surge-holds-its-queue`: the city centre and the airfield or
+    /// Bomber the surge last put at a head. See
+    /// `advanced/air_surge_holds_its_queue.rs`. Stays `None` while the gene
+    /// is off.
+    air_surge_held_head: Option<(Pos, Item)>,
     /// One scoring batch's `air_surge_status`, derived on first use and
     /// cleared when the batch's `AirSurgeStatusFrame` drops. `None` outside
     /// a batch, where every call derives fresh exactly as before; `Some(None)`
@@ -5230,6 +5244,11 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// Opt-in gene `army-edge-raids-the-neighbour`: at 1.5 times a
+    /// neighbour's steady power the bounded raid opens on any lane, with no
+    /// capture forecast, no score veto and a smaller prize. See
+    /// `advanced/army_edge_raids_the_neighbour.rs`.
+    army_edge_raids_the_neighbour: bool,
     /// `border-cities-wall-against-the-stronger`: an unwalled city within
     /// nine tiles of a stronger major's city starts its Walls before that
     /// major declares. See
@@ -5776,6 +5795,11 @@ pub struct AdvancedAi {
     /// Limitanei first, and Praetorium when that city is governed, and an
     /// idle soldier garrisons it (`ai/retainers_garrison.rs`). Off by default.
     bleeding_city_garrisons_for_limitanei: bool,
+    /// `air-surge-holds-its-queue`: the airfield or Bomber the air surge put
+    /// at a city's head goes back to the head after the ordinary claims
+    /// while the package still wants it. See
+    /// `advanced/air_surge_holds_its_queue.rs`. Off by default.
+    air_surge_holds_its_queue: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -12371,6 +12395,8 @@ mod air_resource_builders;
 mod air_resource_colony;
 mod air_resource_settlement;
 mod air_surge;
+/// `air-surge-holds-its-queue`: see `advanced/air_surge_holds_its_queue.rs`.
+mod air_surge_holds_its_queue;
 mod native_air_assault;
 mod native_capital_elite_raiders;
 mod native_production_contract;
@@ -12987,6 +13013,9 @@ mod gun_resource;
 /// bought as a tile. See `advanced/gun_resource_tile.rs`.
 mod gun_resource_tile;
 pub use gun_resource::{BarterSpare, GunResourceWant};
+/// `army-edge-raids-the-neighbour`: see
+/// `advanced/army_edge_raids_the_neighbour.rs`.
+mod army_edge_raids_the_neighbour;
 mod army_upgrade_materials;
 pub use army_upgrade_materials::ArmyUpgradeMaterialWant;
 mod culture_war_materials;
@@ -13117,6 +13146,9 @@ mod near_rival_deterrence_holds_late_2;
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
 mod near_rival_deterrence_opens_early;
+/// `peacetime-deterrence-ceiling-3`: the peace army target follows a
+/// stronger met neighbour up to three times, not one and a half.
+mod peacetime_deterrence_ceiling_3;
 /// `rival-pace`: a calibrated rival chair's city horizon follows the live
 /// Immortal field's city count by turn. Not a gene — set only by
 /// `gene_screen --rival-pace` on its rival chairs; see
@@ -24097,7 +24129,7 @@ impl AdvancedAi {
             1.0
         };
         let deterrence = if self.peacetime_deterrence {
-            strongest_ratio(false, PEACETIME_DETERRENCE_CEILING)
+            strongest_ratio(false, self.peacetime_deterrence_ceiling())
         } else {
             1.0
         };
@@ -29764,6 +29796,11 @@ impl AdvancedAi {
         // Satellite until it lands, bridging the pad hold and
         // `launch-commits-the-endgame`.
         self.claim_satellite_holds_the_pad(g, pid, &plan);
+        // `air-surge-holds-its-queue`: the surge's airfield or Bomber back at
+        // the head of its city, after every ordinary claim and before the
+        // defence handoffs below. Exact no-op while the gene is off. See
+        // `advanced/air_surge_holds_its_queue.rs`.
+        self.claim_air_surge_holds_its_queue(g, pid, &plan);
         // `score-seat-sprints-to-the-tally`: inside the tally window every
         // queue takes what scores most a Production and finishes in time,
         // after every ordinary writer and the pad holds, before the defence

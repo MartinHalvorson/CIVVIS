@@ -3206,13 +3206,14 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         stall = {"kind": "ai_phase_stall", "active_players": [5], "turn": 149}
         self.assertEqual(climb.hung_rival_quarantine(events([session, stall])),
                          (5, 149 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
-        self.assertEqual(climb.HUNG_RIVAL_QUARANTINE_TURNS, 15)
+        # The hold lasts the game: a rival that hung once hangs on the next ask.
+        self.assertGreaterEqual(149 + climb.HUNG_RIVAL_QUARANTINE_TURNS, 1000)
         # The last stall record is the one that froze the run.
         earlier = {"kind": "ai_phase_stall", "active_players": [1], "turn": 120}
         self.assertEqual(
             climb.hung_rival_quarantine(events(
                 [{**session, "target": 1, "turn": 120}, earlier, session, stall])),
-            (5, 164))
+            (5, 149 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
         # No session with that rival on that turn: not this cause, no hold.
         self.assertIsNone(climb.hung_rival_quarantine(events([stall])))
         self.assertIsNone(climb.hung_rival_quarantine(
@@ -3229,6 +3230,40 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         # No stall record, no events file.
         self.assertIsNone(climb.hung_rival_quarantine(events([session])))
         self.assertIsNone(climb.hung_rival_quarantine(Path(tempfile.mkdtemp())))
+
+    def test_a_submitted_trade_offer_names_the_hung_rival_too(self):
+        """Live civvis-t11-20261210T065830Z-cont3: no `deal_session` rows (the
+        deal-session modes are off), a Great Work sale to player 2 submitted
+        at t197, then `ai_phase_stall` with `active_players: [2]`. 27 of 27
+        stalls on 2026-12-10 looked like this and none was quarantined."""
+        import tempfile
+
+        def events(rows):
+            run = Path(tempfile.mkdtemp())
+            (run / "events.jsonl").write_text(
+                "".join(json.dumps(row) + "\n" for row in rows))
+            return run
+
+        offer = {"kind": "deal_offer", "reason": "asked", "submitted": True,
+                 "target": 2, "turn": 197, "verb": "GREATWORK_LISZT_1=1"}
+        stall = {"kind": "ai_phase_stall", "active_players": [2], "core_busy": False,
+                 "deal_state": [{"incoming": 3, "outgoing": 1, "pending": False, "with": 2}],
+                 "turn": 197}
+        self.assertEqual(climb.hung_rival_quarantine(events([offer, stall])),
+                         (2, 197 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
+        # Offers to others that turn do not move the hold off the hung rival.
+        self.assertEqual(
+            climb.hung_rival_quarantine(events(
+                [{**offer, "target": 1}, offer, {**offer, "target": 3}, stall])),
+            (2, 197 + climb.HUNG_RIVAL_QUARANTINE_TURNS))
+        # An offer never submitted went to nobody; another rival or turn is
+        # not this hang.
+        self.assertIsNone(climb.hung_rival_quarantine(
+            events([{**offer, "submitted": False}, stall])))
+        self.assertIsNone(climb.hung_rival_quarantine(
+            events([{**offer, "target": 3}, stall])))
+        self.assertIsNone(climb.hung_rival_quarantine(
+            events([{**offer, "turn": 196}, stall])))
 
     def test_deal_sessions_mode_reads_flag_then_env_then_policy_file(self):
         import tempfile
