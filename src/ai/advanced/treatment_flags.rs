@@ -727,6 +727,10 @@ impl AdvancedAi {
         /// `outgrown-army-holds-the-claims`; see
         /// `advanced/outgrown_army_holds_the_claims_2.rs`.
         outgrown_army_holds_the_claims_2 => enable_outgrown_army_holds_the_claims_2, disable_outgrown_army_holds_the_claims_2;
+        /// `launcher-war-raids-without-a-capture`: a declaration on a decisive
+        /// space racer whose pad our soldiers reach skips the capture gate.
+        /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
+        launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.

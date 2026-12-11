@@ -540,6 +540,13 @@
   .sp-show button { padding: 3px 9px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
   .sp-show button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .sp-scroll { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+  .sp-lanes { margin-top: 14px; }
+  .sp-lanes h3 { margin: 0 0 4px; font-size: 13px; }
+  .sp-lanes .sp-legend { margin-bottom: 6px; }
+  .sp-scroll.is-short { max-height: none; }
+  .sp-lane-table { width: auto; min-width: 520px; }
+  .sp-lane-table td.is-up { color: var(--text); font-weight: 600; }
+  .sp-lane-table td.is-down { color: var(--faint); }
   .sp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .sp-table th, .sp-table td { padding: 4px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: middle; }
   .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--faint); font-size: 11.5px; font-weight: 500; }
@@ -1049,6 +1056,13 @@
           </tr></thead>
           <tbody></tbody>
         </table>
+      </div>
+      <div class="sp-lanes" data-lanes hidden>
+        <h3>Who wins, by the lane a seat was dealt</h3>
+        <p class="sp-legend" data-lanes-sub></p>
+        <div class="sp-scroll is-short" tabindex="0" role="region" aria-label="Win share by the lane a seat was dealt">
+          <table class="sp-table sp-lane-table"><thead><tr></tr></thead><tbody></tbody></table>
+        </div>
       </div>
       <p class="rank-note">
         <a href="https://github.com/MartinHalvorson/CIVVIS/tree/main/docs/gene_screens" target="_blank" rel="noreferrer">Every report</a> ·
@@ -2103,6 +2117,46 @@
       });
     }
     fill("screen");
+
+    // Who wins, by the lane a seat was dealt: the newest report that records
+    // it (`endings.by_target`), every game and then each victory mask.
+    const dealt = data.lanes;
+    const laneBox = box.querySelector("[data-lanes]");
+    if (dealt && list(dealt.all).length && laneBox) {
+      const LANE = { science: "Science", culture: "Culture", religious: "Religious", diplomatic: "Diplomatic",
+        domination: "Domination", score: "Score", civvis: "Unassigned (picks its own)" };
+      const MASK = { none: "Every lane open", diplomatic: "No Diplomatic", "diplomatic+religious": "No Diplomatic or Religious" };
+      const maskName = (key) => MASK[key] || "Closed: " + key.split("+").map(named).join(", ");
+      const masks = Object.keys(dealt.masks || {});
+      const even = 1 / 6;
+      const columns = [["All games", dealt.all], ...masks.map((key) => [maskName(key), dealt.masks[key]])];
+      const head = laneBox.querySelector("thead tr");
+      head.append(el("th", "", "Lane"));
+      for (const [label] of columns) { const th = el("th", "is-num", label); th.scope = "col"; head.append(th); }
+      const tbody = laneBox.querySelector("tbody");
+      for (const [lane] of dealt.all) {
+        const tr = el("tr");
+        const th = el("th", "", LANE[lane] || named(lane));
+        th.scope = "row";
+        tr.append(th);
+        for (const [, rows] of columns) {
+          const found = list(rows).find((row) => row[0] === lane);
+          const td = el("td", "is-num");
+          if (found) {
+            const [, seats, win] = found;
+            td.textContent = (100 * win).toFixed(1) + "%";
+            td.title = num(Math.round(win * seats)) + " wins in " + num(seats) + " seats";
+            if (win >= even * 1.15) td.classList.add("is-up");
+            else if (win <= even * 0.85) td.classList.add("is-down");
+          }
+          tr.append(td);
+        }
+        tbody.append(tr);
+      }
+      laneBox.querySelector("[data-lanes-sub]").textContent =
+        dealt.title + ", " + num(dealt.games) + " games. Even is 16.7%: six seats, one winner.";
+      laneBox.hidden = false;
+    }
 
     box.hidden = false;
     chart();
