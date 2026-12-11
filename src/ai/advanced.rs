@@ -12597,9 +12597,10 @@ mod faith_strike;
 mod faith_war_at_match_point;
 /// `faith-war-before-the-flip`: see `advanced/faith_war_before_the_flip.rs`.
 mod faith_war_before_the_flip;
-mod faith_war_yields_at_our_walls;
 /// `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
 mod faith_war_is_no_front;
+/// `faith-war-yields-at-our-walls`: see `advanced/faith_war_yields_at_our_walls.rs`.
+mod faith_war_yields_at_our_walls;
 /// `faithless-seat-holds-its-faith-strikes`: see
 /// `advanced/faithless_seat_holds_its_faith_strikes.rs`.
 mod faithless_seat_holds_its_faith_strikes;
