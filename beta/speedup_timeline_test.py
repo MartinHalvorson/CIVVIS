@@ -399,20 +399,23 @@ class Ledger(unittest.TestCase):
         # hardware scale up", "parallel games m5 max should be on hardware
         # scale up row", "lest move the theoretical 1000000x line label up to
         # the top firaxis row", "for civvis row and hardware scale up, we
-        # should have subrows of today on top and theoretical on bottom".
+        # should have subrows of today on top and theoretical on bottom";
+        # and later that day, "lets put theoretical on top in the subrows and
+        # experimental on bottom", the part that was played named as the
+        # page's processor table names a run.
         shown = speedup_timeline.timeline(ROOT)
         lanes = {lane["key"]: lane for lane in shown["lanes"]}
         self.assertEqual([(lane["key"], lane["name"], lane.get("part"), lane.get("sub", False)) for lane in shown["lanes"]],
                          [("firaxis", "Firaxis", None, False),
-                          ("civvis", "CIVVIS", "Today", False), ("civvis_theoretical", "CIVVIS", "Theoretical", True),
-                          ("hardware", "Hardware scale-up", "Today", False),
-                          ("hardware_theoretical", "Hardware scale-up", "Theoretical", True)])
+                          ("civvis_theoretical", "CIVVIS", "Theoretical", False), ("civvis", "CIVVIS", "Experimental", True),
+                          ("hardware_theoretical", "Hardware scale-up", "Theoretical", False),
+                          ("hardware", "Hardware scale-up", "Experimental", True)])
         self.assertEqual(lanes["firaxis"]["entries"], ["hand", "firaxis_self_play", "million"])
         self.assertEqual(lanes["civvis"]["entries"], ["control", "self_play"])
         self.assertEqual(lanes["civvis_theoretical"]["entries"], ["irreducible"])
         self.assertEqual(lanes["hardware"]["entries"], ["all_cores"])
         self.assertEqual(lanes["hardware_theoretical"]["entries"], ["m5_max", "scale_up"])
-        # Today is what was played, and theoretical what was not.
+        # Experimental is what was played, and theoretical what was not.
         measured = {stop["key"] for stop in shown["stops"]}
         for key in ("civvis", "hardware"):
             self.assertLessEqual(set(lanes[key]["entries"]), measured, key)
@@ -461,7 +464,8 @@ class Ledger(unittest.TestCase):
         for said in ("move civvis -> firaxis compute control down a level", "hyperscale many oos up a level to hardware scale up",
                      "parallel games m5 max should be on hardware scale up row",
                      "lest move the theoretical 1000000x line label up to the top firaxis row",
-                     "we should have subrows of today on top and theoretical on bottom"):
+                     "we should have subrows of today on top and theoretical on bottom",
+                     "lets put theoretical on top in the subrows and experimental on bottom"):
             self.assertIn(said, about)
         # A revision without the record videos keeps every row and span:
         # only the figure under the title loses its range.
@@ -506,15 +510,18 @@ class Ledger(unittest.TestCase):
         # Firaxis self-play to CIVVIS self-play is the gap the part under the
         # line explains, with its figure: about ten times.
         first = pointed[("firaxis_self_play", "self_play")]
-        self.assertEqual((first.get("gap"), first["times"], first["out_of"], first["through"]), (True, shown["gap"]["times"], "firaxis", []))
+        self.assertEqual((first.get("gap"), first["times"], first["out_of"], first["through"]),
+                         (True, shown["gap"]["times"], "firaxis", ["civvis_theoretical"]))
         self.assertLess(abs(math.log10(entries["self_play"]["multiplier"] / entries["firaxis_self_play"]["multiplier"])), 1.3)
         self.assertEqual([key for key, arrow in pointed.items() if arrow.get("gap")], [("firaxis_self_play", "self_play")])
         # CIVVIS self-play to the M5 Max on every core: both played, so
-        # solid, and down through CIVVIS's theoretical part.
+        # solid, and down through the hardware row's theoretical part, which
+        # is over its experimental one.
         second = pointed[("self_play", "all_cores")]
-        self.assertEqual((second.get("guess", False), second.get("slant", False), second["through"]), (False, False, ["civvis_theoretical"]))
-        # The guesses are broken. One from today to theoretical slants from
-        # point to point; the one within the theoretical part is straight.
+        self.assertEqual((second.get("guess", False), second.get("slant", False), second["through"]), (False, False, ["hardware_theoretical"]))
+        # The guesses are broken. One from experimental up to theoretical
+        # slants from point to point; the one within the theoretical part is
+        # straight.
         for key in (("self_play", "irreducible"), ("all_cores", "m5_max")):
             self.assertEqual((pointed[key].get("guess"), pointed[key].get("slant"), pointed[key]["through"]), (True, True, []), key)
         last = pointed[("m5_max", "scale_up")]
@@ -537,24 +544,31 @@ class Ledger(unittest.TestCase):
         crossed = speedup_timeline.crossings(shown["arrows"], shown["lanes"])
         at = {key: entry["at"] for key, entry in entries.items()}
         down, own, slant = (at["firaxis_self_play"],) * 2, (at["self_play"],) * 2, (at["self_play"], at["irreducible"])
+        rise = (at["all_cores"], at["m5_max"])
         self.assertEqual(crossed["firaxis"], {"below": [down]})
-        self.assertEqual(crossed["civvis"], {"above": [down], "below": [slant, own]})
-        self.assertEqual(crossed["civvis_theoretical"], {"above": [slant, own], "below": [own]})
-        self.assertEqual(crossed["hardware"], {"above": [own], "below": [(at["all_cores"], at["m5_max"])]})
-        self.assertEqual(crossed["hardware_theoretical"], {"above": [(at["all_cores"], at["m5_max"])]})
+        self.assertEqual(crossed["civvis_theoretical"], {"above": [down], "below": [down, slant]})
+        self.assertEqual(crossed["civvis"], {"above": [down, slant], "below": [own]})
+        self.assertEqual(crossed["hardware_theoretical"], {"above": [own], "below": [own, rise]})
+        self.assertEqual(crossed["hardware"], {"above": [own, rise]})
         # So the words of every entry stand where no arrow runs: Firaxis
-        # self-play's over its point, as its arrow goes down, and the
-        # irreducible game's, which an arrow passes on both sides, under its
-        # point and ending at it, away from the arrow.
+        # self-play's over its point, as its arrow goes down; the irreducible
+        # game's over its point, as the arrow from self-play comes up into it
+        # from under; and CIVVIS self-play's, which that arrow leaves over
+        # its point and the one to the M5 Max on every core leaves straight
+        # down from it, under its point and ending just short of it, clear
+        # of the arrow through it (2026-12-10, theoretical over experimental).
         for key, entry in entries.items():
             marks = crossed.get(entry["lane"], {}).get(entry["side"], [])
             self.assertFalse(speedup_timeline.meets(speedup_timeline.reach(entry["at"], entry.get("flush")), marks), key)
         self.assertEqual(entries["firaxis_self_play"]["side"], "above")
-        self.assertEqual((entries["irreducible"]["side"], entries["irreducible"].get("flush")), ("below", "end"))
-        self.assertEqual([key for key, entry in entries.items() if entry.get("flush")], ["irreducible"])
+        self.assertEqual((entries["irreducible"]["side"], entries["irreducible"].get("flush")), ("above", None))
+        self.assertEqual((entries["self_play"]["side"], entries["self_play"].get("flush")), ("below", "clear-end"))
+        self.assertEqual([key for key, entry in entries.items() if entry.get("flush")], ["self_play"])
         # The rules: a side an arrow runs through is left for the other
         # while that is clear, and where neither is, the words end at their
-        # point and run away from it, or start at it.
+        # point and run away from it, or start at it; where an arrow runs
+        # straight through the point, they end or start just short of it;
+        # and where nothing on their side clears them, they take the other.
         self.assertEqual(speedup_timeline.sides([0.5]), ["below"])
         self.assertEqual(speedup_timeline.sides([0.5], {"below": [(0.5, 0.5)]}), ["above"])
         self.assertEqual(speedup_timeline.sides([0.5], {"below": [(0.9, 0.9)]}), ["below"])
@@ -563,10 +577,21 @@ class Ledger(unittest.TestCase):
         self.assertEqual(speedup_timeline.flushes([0.5], ["below"], {"below": [(0.55, 0.55)]}), ["start"])
         self.assertEqual(speedup_timeline.flushes([0.5], ["below"], {"below": [(0.4, 0.6)]}), [None])
         self.assertEqual(speedup_timeline.flushes([0.5], ["below"], {"above": [(0.5, 0.5)]}), [None])
+        self.assertEqual(speedup_timeline.flushes([0.5], ["below"], {"below": [(0.5, 0.5)]}), ["clear-end"])
+        self.assertEqual(speedup_timeline.flushes([0.5], ["below"], {"below": [(0.5, 0.5), (0.6, 0.6)]}), ["clear-start"])
+        self.assertEqual(speedup_timeline.settles([0.5], ["above"], {"above": [(0.4, 0.6)]}), (["below"], [None]))
+        self.assertEqual(speedup_timeline.settles([0.5], ["above"], {"above": [(0.4, 0.6)], "below": [(0.5, 0.5)]}), (["below"], ["clear-end"]))
+        self.assertEqual(speedup_timeline.settles([0.5], ["above"], {"above": [(0.45, 0.45)]}), (["above"], ["end"]))
+        self.assertEqual(speedup_timeline.settles([0.5], ["above"], {"above": [(0.4, 0.6)], "below": [(0.4, 0.6)]}), (["above"], [None]))
         words, nudge = speedup_timeline.WORDS, speedup_timeline.NUDGE
         self.assertEqual(speedup_timeline.reach(0.5), (0.5 - words / 2, 0.5 + words / 2))
         self.assertEqual(speedup_timeline.reach(0.5, "end"), (0.5 - nudge, 0.5 + words))
         self.assertEqual(speedup_timeline.reach(0.5, "start"), (0.5 - words, 0.5 + nudge))
+        clear = speedup_timeline.CLEAR
+        self.assertEqual(speedup_timeline.reach(0.5, "clear-end"), (0.5 + clear, 0.5 + clear + words))
+        self.assertEqual(speedup_timeline.reach(0.5, "clear-start"), (0.5 - clear - words, 0.5 - clear))
+        self.assertAlmostEqual(speedup_timeline.middle(0.5, flush="clear-end"), 0.5 + clear + speedup_timeline.ROOM / 2)
+        self.assertAlmostEqual(speedup_timeline.middle(0.5, flush="clear-start"), 0.5 - clear - speedup_timeline.ROOM / 2)
         # Words that end at their point are centred half their room past it.
         self.assertAlmostEqual(speedup_timeline.middle(0.5, flush="end"), 0.5 + speedup_timeline.ROOM / 2)
         self.assertAlmostEqual(speedup_timeline.middle(0.5, flush="start"), 0.5 - speedup_timeline.ROOM / 2)
@@ -957,7 +982,9 @@ class Following(unittest.TestCase):
         self.assertEqual(sorted(key for key in lanes if key), ["civvis", "civvis_theoretical", "firaxis", "hardware", "hardware_theoretical"])
         crossed = speedup_timeline.crossings(shown["arrows"], shown["lanes"])
         for lane, held in lanes.items():
-            self.assertEqual([entry["side"] for entry in held], speedup_timeline.sides([entry["at"] for entry in held], crossed.get(lane)), lane)
+            places = [entry["at"] for entry in held]
+            settled = speedup_timeline.settles(places, speedup_timeline.sides(places, crossed.get(lane)), crossed.get(lane))
+            self.assertEqual(([entry["side"] for entry in held], [entry.get("flush") for entry in held]), settled, lane)
             along = sorted(held, key=lambda entry: entry["at"])
             for one, other in zip(along, along[1:]):
                 if other["at"] - one["at"] < room / 2:
@@ -1989,7 +2016,17 @@ class Page(unittest.TestCase):
         self.assertIn(".speed-stop.is-far.is-above .speed-label { bottom: var(--out, 69px); }", PAGE)
         self.assertIn(".speed-stop.is-far.is-below .speed-label { top: var(--out, 87px); }", PAGE)
         self.assertIn('own.entry.style.setProperty("--out", out + "px");', PAGE)
-        self.assertIn('track.style.setProperty(side === "above" ? "--over" : "--under", Math.ceil(reach + 6) + "px");', PAGE)
+        self.assertIn('track.style.setProperty(side === "above" ? "--over" : "--under", Math.ceil(reach + room) + "px");', PAGE)
+        # In rows the words stand closer to their point and to each other
+        # (operator 2026-12-10: "more compact verically please. maybe pull
+        # 30% of the spacing"), and the room is measured from those same
+        # distances.
+        self.assertIn('const room = laned ? 2 : 6;', PAGE)
+        self.assertIn('laned ? [["above", 9, 69, 10], ["below", 11, 71, 10]] : [["above", 11, 69, 16], ["below", 29, 87, 30]]', PAGE)
+        for rule in (".speed-track.is-laned .speed-label { line-height: 1.08; }",
+                     ".speed-track.is-laned .speed-stop.is-above .speed-label { bottom: 9px; }",
+                     ".speed-track.is-laned .speed-stop.is-below .speed-label { top: 11px; }"):
+            self.assertIn(rule, PAGE)
         # The words are measured, so the first fit waits for the record to
         # show: the part's script gives `fit` back and the page calls it
         # once nothing is hidden, and again when the window changes.
@@ -2058,12 +2095,19 @@ class Page(unittest.TestCase):
                      ".speed-drop.is-through {", ".speed-slant {", ".speed-slant::after {"):
             self.assertIn(rule, PAGE)
         self.assertIn("  .speed-grid, .speed-rail, .speed-handoff, .speed-span-bar, .speed-arrow, .speed-drop, .speed-slant { display: none; }", PAGE)
-        # Words the record has end or start at their point do.
-        self.assertIn('entry.classList.toggle("is-end", stop.at < 0.08 || stop.flush === "end");', script)
-        # A row's room is measured from its own words, and its name stands
-        # level with its line.
+        # Words the record has end or start at their point do, and those
+        # it has clear of their point stand just short of it.
+        self.assertIn('entry.classList.toggle("is-end", (edge && row.at < 0.08) || way === "end");', script)
+        self.assertIn('entry.classList.toggle("is-clear", flush.startsWith("clear-"));', script)
+        self.assertEqual(script.count("flushed(entry, "), 4)
+        self.assertIn(".speed-stop.is-end.is-clear .speed-label { right: 9px; }", PAGE)
+        self.assertEqual(round(speedup_timeline.CLEAR * (1000 - speedup_timeline.GUTTER)), 9)
+        # A row's room is measured from its own words, and its name ends
+        # level with its line: a part's name by its own line, the row's over
+        # it.
         self.assertIn("for (const box of laned ? [...runs.values()].map((lane) => lane.box) : [track]) fitIn(box);", script)
-        self.assertIn(".speed-lane-name { margin: 0; padding: calc(var(--over) - 7px) 12px 0 0; line-height: 1.2; }", PAGE)
+        self.assertIn("display: flex; flex-direction: column; justify-content: flex-end; align-self: start; box-sizing: border-box;", PAGE)
+        self.assertIn("min-height: calc(var(--over) + 8px); margin: 0; padding: 0 12px 0 0; line-height: 1.2;", PAGE)
         # The tenfolds and the goal are rules down every row, and the
         # scale's marks stand once, under the last.
         self.assertIn('const rule = el("span", "speed-tenfold");', script)
