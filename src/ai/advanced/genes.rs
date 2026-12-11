@@ -6522,6 +6522,16 @@ pub const GENES: &[Gene] = &[
     // relief range of a city whose Defend row is short. Opt-in; see
     // `advanced/home_war_calls_off_the_camp.rs`.
     Gene { tag: "home-war-calls-off-the-camp", field: "home_war_calls_off_the_camp", kind: Kind::OptIn, enable: AdvancedAi::enable_home_war_calls_off_the_camp, disable: AdvancedAi::disable_home_war_calls_off_the_camp },
+    // Bench fixer 2026-12-11, mistake hopeless-duel-holds-conquest-not-score:
+    // 7 of 14 T11 Lv 8 duels were lost on Score at t251, and 6 of those read
+    // the plan's target walls hopeless for 10+ turn runs past t114 while the
+    // grand strategy never left Conquest (051452Z: t132-163 and t211-250,
+    // 1449 v 1961). With the gene on, a two-major Domination seat whose
+    // hopeless run spans 10 turns past half the game retargets to Score (so
+    // the score-seat genes apply) and returns to Domination when the watched
+    // walls can be taken. Opt-in; see
+    // `advanced/hopeless_duel_plays_for_score.rs`.
+    Gene { tag: "hopeless-duel-plays-for-score", field: "hopeless_duel_plays_for_score", kind: Kind::OptIn, enable: AdvancedAi::enable_hopeless_duel_plays_for_score, disable: AdvancedAi::disable_hopeless_duel_plays_for_score },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
