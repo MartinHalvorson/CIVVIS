@@ -127,8 +127,11 @@ REAL_STRATEGY = RivalMod(
 #: entry ids are its `time_updated`: RHAI's pinned update (1710250960) is the
 #: author's "v3.2.8 - Early Game Priorities and AA Defence Update", the release
 #: its page calls current (a "v5.2 Beta" is a separate Workshop item,
-#: 3840533557, not this one). AI+ and the rest number no releases in their
-#: notes, so their label carries the pinned update's date.
+#: 3840533557, pinned below as `rhai-5`). AI+ and the rest number no releases
+#: in their notes, so their label carries the pinned update's date. Read again
+#: 2026-12-10: every pin here is still its item's latest update; the newer
+#: releases are separate Workshop items (RHAI V5, and dootoon's AI 2025 and
+#: 2026, 3613815414 and 3787275240, not pinned).
 #: The other top AI mods, pinned from the Steam Workshop 2026-12-06 (operator:
 #: "and all other top mods. we want to run benchmarking on everything"). Each was
 #: downloaded through Steam (`steam_workshop`), read (`inspect`), and pinned by
@@ -149,6 +152,22 @@ WORKSHOP_MODS: tuple[RivalMod, ...] = (
              digest="17915325f94f42030903816765149cc84be59cef5a4353c9ea3c85b12ab29e15",
              release="v3.2.8 (Workshop 2024-03-12)", workshop_id=3019772473, workshop_updated=1710250960,
              label="RHAI v3.2.8"),
+    # RHAI V5, the author's newest (operator 2026-12-10: "please make sure the most
+    # recent versions of each mod are the ones being tested. rhai i know has one from
+    # the last few weeks"). It is a separate Workshop item, beside V3 on its own page,
+    # and the author asks for one RHAI at a time. The pinned update (1795991417,
+    # 2026-11-29) is the change note "5.222", and the modinfo names it "v5.222 (Beta)".
+    # Unlike V3, which is one database mod and a single script, V5 plays through 80
+    # gameplay scripts. Among them, RH_m023.lua buys units with the AI's own gold, and it
+    # prices a Settler at 65% of the game's gold cost, and the first two at 50%
+    # (RH_SETTLER_GOLD_DISCOUNT_PCT and _EARLY). Its "Multiplayer Compatibility"
+    # option, left at its default, keeps that buying on in a hot seat game
+    # ("Balanced", step 3: the AutoPurchase gate needs 3).
+    RivalMod(name="rhai-5", title="RomanHoliday's AI Rework v5.2 Beta (RHAI)", kind="ai",
+             mod_id="7c2356d0-dec0-476d-9e7b-02d697dde6b2", modinfo="RHAI_V5_Beta.modinfo",
+             digest="de3ec512ecd24e5b33ca1ff770a0c09178dfc43f5d8db7ebb86e6a56812a2e3e",
+             release="v5.222 Beta (Workshop 2026-11-29)", workshop_id=3840533557, workshop_updated=1795991417,
+             label="RHAI v5.222 Beta"),
     RivalMod(name="dootoon-ai-2024", title="Dootoon's AI 2024", kind="ai",
              mod_id="5d668ab2-38fd-400a-8784-7f1e3072c06f", modinfo="dootoon_AI_2024.modinfo",
              digest="7d48539c3fcabf393e935db382a804a3237dba762364a392beb7c04d47ae65ca",
