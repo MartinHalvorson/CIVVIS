@@ -3096,6 +3096,18 @@ def publication_validation_fingerprint(worktree: Path, report: str) -> str:
 
 #: A rust-tests run with more failures than this is broken, not flaky.
 RUST_TEST_RETRY_LIMIT = 3
+
+#: ⭐ How many threads the publication's Rust tests get. One, where the
+#: publication shares the host with running games: an ``--overlap-publication``
+#: child or a ``--stop-after-publish`` run, beside a batch it does not own (the
+#: setting since #2544, 2026-08-26). Every core, where a serial daemon publishes
+#: its own batch: its games are stopped until the publication merges, so a
+#: single thread only lengthens the boundary. Measured on mbp-m4-max-128-1
+#: (2026-12-11): three serial publications each ran their 10,260 library tests
+#: single-threaded in 178-188 s, after a 3.1-minute compile, with 15 of 16 cores
+#: idle. CI runs the same suite in parallel (nextest); a test that misses a
+#: wall-clock bound under the load still gets ``run_rust_tests``'s isolated retry.
+SHARED_HOST_RUST_TEST_ENV = {"RUST_TEST_THREADS": "1"}
 FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
@@ -3164,14 +3176,17 @@ def restore_unchanged_mtimes(root: Path, snapshots: dict[str, tuple[bytes, int, 
 
 
 def validate_publication(state_root: Path, state_pathname: Path, state: dict[str, Any],
-                         worktree: Path, report: str) -> None:
+                         worktree: Path, report: str, *, games_stopped: bool = False) -> None:
+    """Run the publication's checks; ``games_stopped``: the Rust tests may use every
+    core (see ``SHARED_HOST_RUST_TEST_ENV``)."""
     publication = state["current"]["publication"]
     fingerprint = publication_validation_fingerprint(worktree, report)
     saved = publication.setdefault("validation", {})
     checks = (
         ("ranking", [sys.executable, "tools/genes.py", "check"], "verify generated ranking", None),
         ("ranking-tests", [sys.executable, "tools/test_genes.py"], "run generated-ranking regressions", None),
-        ("rust-tests", None, "test publication source", {"RUST_TEST_THREADS": "1"}),
+        ("rust-tests", None, "test publication source",
+         {} if games_stopped else SHARED_HOST_RUST_TEST_ENV),
         ("diff", ["git", "diff", "--check", "HEAD", "--"], "check publication diff", None),
     )
     for name, command, description, env in checks:
@@ -3193,7 +3208,7 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
 
 def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo: Path,
                   machine: str, agent: str, speculate: bool = False,
-                  build_jobs: int | None = None) -> None:
+                  build_jobs: int | None = None, games_stopped: bool = False) -> None:
     """Publish a frozen batch via a fresh isolated PR before rotating again.
 
     Ambiguous interruptions while creating a new task deliberately block rather
@@ -3309,7 +3324,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         if unexpected:
             raise SchedulerError(
                 "publishing a report would change an unexpected path: " + ", ".join(unexpected))
-        validate_publication(state_root, state_pathname, state, worktree, report)
+        validate_publication(state_root, state_pathname, state, worktree, report,
+                             games_stopped=games_stopped)
         publication["stage"] = "prepared"
         atomic_json(state_pathname, state)
         stage = "prepared"
@@ -3630,7 +3646,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
          jobs: int, machine: str | None, agent: str | None, publish: bool,
          governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
          overlap: bool = False, publications: PublicationQueue | None = None,
-         prebuilder: Prebuilder | None = None, speculate: bool = False) -> str:
+         prebuilder: Prebuilder | None = None, speculate: bool = False,
+         games_stopped: bool = False) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
@@ -3745,8 +3762,13 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             return "awaiting_publication"
         if not machine or not agent:
             raise SchedulerError("publishing needs --machine and --publisher-agent")
+        serial: dict[str, Any] = {}
+        if speculate and not overlap:
+            serial.update(speculate=True, build_jobs=jobs)
+        if games_stopped and not overlap:
+            serial["games_stopped"] = True
         publish_batch(state_root, state_pathname, state, repo=repo, machine=machine, agent=agent,
-                      **({"speculate": True, "build_jobs": jobs} if speculate and not overlap else {}))
+                      **serial)
         return "published"
     if phase == "published":
         rotate(state_pathname, state)
@@ -4222,6 +4244,7 @@ def main(argv: list[str] | None = None) -> int:
                     prebuilder=prebuilder,
                     speculate=not (args.overlap_publication or args.stop_after_publish
                                    or args.no_speculative_build),
+                    games_stopped=not (args.overlap_publication or args.stop_after_publish),
                 )
                 if outcome != "active_segment" and governor is not None:
                     governor.release()
