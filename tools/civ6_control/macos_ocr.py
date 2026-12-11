@@ -7,6 +7,7 @@ position without adding a Homebrew or Python OCR dependency.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
@@ -84,6 +85,19 @@ _PORTABLE_HINT_SECONDS = 20 * 60
 # Give each backend a bounded attempt so a blocked accelerator cannot consume
 # the caller's entire screen polling budget on each of two crops.
 _BACKEND_TIMEOUT = 6.0
+# The accurate reader's FIRST load on a Mac can take far longer than that: live
+# 2026-12-11, 25.5 s once and 0.24 s on every call after it. Stopping it at six
+# seconds threw the load away each time, so it never finished, every launch
+# fell to fast Vision (King read as "Klng") and no game could be set up. A
+# reader that times out is therefore run once more off the caller's clock, on
+# its own copy of the frame, and accurate Vision returns when that run ends
+# well. One such run per process, stopped at the ceiling or at exit, so a
+# reader that is blocked rather than cold costs one idle child and no more.
+_COLD_START: subprocess.Popen | None = None
+_COLD_START_IMAGE: Path | None = None
+_COLD_START_BEGAN = 0.0
+_COLD_START_SPENT = False
+_COLD_START_CEILING = 180.0
 
 
 def _native_binary() -> Path:
@@ -131,6 +145,70 @@ class _RetryOnFastCPU(OCRUnavailable):
     """The native backend failed in a way that another Vision mode may avoid."""
 
 
+class _TimedOut(_RetryOnFastCPU):
+    """The backend was stopped at `_BACKEND_TIMEOUT`: blocked, or only cold."""
+
+
+def _begin_cold_start(binary: Path, path: Path) -> None:
+    """Let a timed-out accurate reader finish its first load in the background."""
+    global _COLD_START, _COLD_START_IMAGE, _COLD_START_BEGAN, _COLD_START_SPENT
+    if _COLD_START_SPENT:
+        return
+    _COLD_START_SPENT = True
+    # Its own copy: the caller overwrites or removes the frame long before a
+    # cold load ends, and a reader that cannot open its image has loaded nothing.
+    image = binary.parent / f"cold-start-{os.getpid()}{path.suffix or '.png'}"
+    try:
+        shutil.copyfile(path, image)
+        child = subprocess.Popen(
+            [str(binary), str(image)], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        _discard(image)
+        return
+    _COLD_START, _COLD_START_IMAGE, _COLD_START_BEGAN = child, image, time.monotonic()
+    atexit.register(_stop_cold_start)
+    print("[ocr] accurate Vision may only be cold; finishing its first load "
+          "in the background", file=sys.stderr, flush=True)
+
+
+def _cold_start_ended_well() -> bool:
+    """True once, when the background load has finished and the reader is warm."""
+    global _COLD_START
+    child = _COLD_START
+    if child is None:
+        return False
+    code = child.poll()
+    if code is None:
+        if time.monotonic() - _COLD_START_BEGAN < _COLD_START_CEILING:
+            return False
+        _stop_cold_start()
+        return False
+    _COLD_START = None
+    _discard(_COLD_START_IMAGE)
+    return code == 0
+
+
+def _stop_cold_start() -> None:
+    global _COLD_START
+    child, _COLD_START = _COLD_START, None
+    if child is not None and child.poll() is None:
+        child.kill()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+    _discard(_COLD_START_IMAGE)
+
+
+def _discard(path: Path | None) -> None:
+    if path is not None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _recognize_backend(binary: Path, path: Path, *, fast_cpu: bool) -> list[dict]:
     args = [str(binary), str(path)]
     if fast_cpu:
@@ -147,7 +225,7 @@ def _observations(args: list[str]) -> list[dict]:
             timeout=_BACKEND_TIMEOUT,
         )
     except subprocess.TimeoutExpired as error:
-        raise _RetryOnFastCPU(
+        raise _TimedOut(
             f"native screenshot OCR timed out after {error.timeout} s") from error
     if result.returncode:
         detail = result.stderr.strip() or "native screenshot OCR failed"
@@ -216,6 +294,9 @@ def recognize(path: Path) -> list[dict]:
     global _PREFER_FAST_CPU, _PREFER_PORTABLE
     global _SHARED_PORTABLE_CHECKED, _PENDING_PORTABLE_WITNESS
     reused = False
+    # Looked at on every frame, whichever reader serves it, so the background
+    # load is reaped or stopped at its ceiling even while another reader works.
+    warmed = _cold_start_ended_well()
     if not _SHARED_PORTABLE_CHECKED:
         _SHARED_PORTABLE_CHECKED = True
         if sys.platform == "darwin" and _PREFER_PORTABLE is None:
@@ -243,11 +324,18 @@ def recognize(path: Path) -> list[dict]:
                       file=sys.stderr, flush=True)
             return observations
     binary = _native_binary()
+    if warmed and _PREFER_FAST_CPU:
+        _PREFER_FAST_CPU = False
+        print("[ocr] accurate Vision finished its first load after "
+              f"{time.monotonic() - _COLD_START_BEGAN:.0f} s; using it again",
+              file=sys.stderr, flush=True)
     if _PREFER_FAST_CPU:
         return _recognize_backend(binary, path, fast_cpu=True)
     try:
         return _recognize_backend(binary, path, fast_cpu=False)
     except _RetryOnFastCPU as failed:
+        if isinstance(failed, _TimedOut):
+            _begin_cold_start(binary, path)
         # Fast Vision could navigate the menus but kept reading Prince as
         # Prlnce on T9 20261203T143223Z. An independent CPU reader preserves
         # exact setup labels without guessing from fuzzy matches.

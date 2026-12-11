@@ -490,10 +490,22 @@ def rate_table(summary: dict) -> str | None:
     return "on" if on else "off"
 
 
+#: What `tables_of` answers for a run whose rivals played an AI mod: no
+#: table lists it, and `tournament_games` leaves its game out.
+MODDED = "rival_mods"
+
+
+def table_or_mod(summary: dict) -> str | None:
+    """A run's table of win rates (`rate_table`), or `MODDED` when its summary
+    names the AI mods its rivals played (`rival_mods`, `[]` for Firaxis'
+    own AI)."""
+    return MODDED if summary.get("rival_mods") else rate_table(summary)
+
+
 def tables_of(source: pathlib.Path, tags: list[str]) -> dict[str, str]:
-    """Each run's table of win rates (`rate_table`), from its summary on the
+    """Each run's table of win rates (`table_or_mod`), from its summary on the
     ledger branch. A run whose summary names none is not in the answer."""
-    return {tag: name for tag, name in summaries(source, tags, rate_table).items() if name}
+    return {tag: name for tag, name in summaries(source, tags, table_or_mod).items() if name}
 
 
 def full_length(limit: tuple | None) -> bool:
@@ -652,8 +664,11 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     and, where that run does not say, of the game's first; a game neither
     says it for stands in no table and is left out.
 
-    So is a game whose rivals played an AI mod (a run's result line names
-    `rival_mods`): the tables are the benchmark against Firaxis' own AI.
+    So is a game whose rivals played an AI mod: the tables are the benchmark
+    against Firaxis' own AI. Its run summary says so (`switch` answers
+    `MODDED` for the run it ended in or its first); the ledger's result lines
+    carry no `rival_mods` (none did on 2026-12-11, T12's included), though a
+    line that does is read too.
     From 2026-12-11 the scoreboard conductor deals T11 seats against RHAI
     and Real Strategy at Lv 4-8 to fill the ELO Rankings' mod rows
     (`elo_page.MODS`), and a Deity game against a mod pooled as Lv 8 would
@@ -669,6 +684,8 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     known = switch(sorted({tag for key, (_, ending) in games.items() for tag in (ending.get("tag") or key, key)}))
     out = []
     for key, (at, ending) in games.items():
+        if MODDED in (known.get(ending.get("tag") or key), known.get(key)):
+            continue
         table = known.get(ending.get("tag") or key, known.get(key))
         if table is not None:
             out.append((at, ranks.level(ending.get("difficulty")), ending["outcome"] == "win", table))

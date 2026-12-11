@@ -4913,9 +4913,11 @@ def _map_picker_open(path: Path, bounds: tuple[int, int, int, int]) -> bool:
 
 # The Create Game panel's GAME MODES row: eight icons, each with a checkbox at
 # its lower right, laid out relative to the "Game Modes" label. Offsets are in
-# capture pixels for a game window 1728 capture pixels wide and scale with the
-# window. A ticked box's interior is the gold tick (mean luminance ~79 on the
-# 2026-10-03 capture); an empty one is the panel's dark blue (~25).
+# capture pixels as calibrated on a game window 1728 capture pixels wide. They
+# are where the search starts: `game_mode_boxes.locate_row` finds the row at
+# whatever scale the game is actually shown. A ticked box's
+# interior is the gold tick (mean luminance ~79 on the 2026-10-03 capture); an
+# empty one is the panel's dark blue (~25).
 #
 # ★★★★★ NOTHING DROVE THIS ROW, AND THE MODES PERSIST. The mod's setter clears
 # every mode only when the FrontEnd setup context hosts the game, and on this
@@ -4940,20 +4942,22 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
         return None
     try:
         from PIL import Image
-        from civ6_control.game_mode_boxes import checkbox_center
+        from civ6_control.game_mode_boxes import locate_row
         image = Image.open(path).convert("RGB")
     except Exception:
         return None
     scale = image.size[0] / screen[0]
     k = (bounds[2] * scale) / GAME_MODE_REF_WINDOW_PX
+    # `k` is where to look first, not where the row is: the interface does not
+    # grow with the window (see `locate_row`), so the row is found, not assumed.
+    found = locate_row(image, (label[0] * scale, label[1] * scale),
+                       GAME_MODE_BOX_OFFSETS, k)
+    if found is None:
+        print(f"[setup] game modes: label read at {label}, but its eight "
+              f"checkboxes were not all found below it", flush=True)
+        return None
     boxes = []
-    for dx, dy in GAME_MODE_BOX_OFFSETS:
-        cx = label[0] * scale + dx * k
-        cy = label[1] * scale + dy * k
-        visible = checkbox_center(image, (cx, cy), k)
-        if visible is None:
-            return None
-        cx, cy, width = visible
+    for cx, cy, width in found:
         radius = max(1, min(int(round(3 * k)), width // 4))
         values = [
             sum(image.getpixel((x, y))) / 3.0
@@ -4980,7 +4984,7 @@ def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
             continue
         boxes = _game_mode_boxes(shot, bounds)
         if boxes is None:
-            print(f"[setup] game modes: label not read (capture {attempt})", flush=True)
+            print(f"[setup] game modes: row not read (capture {attempt})", flush=True)
             continue
         ticked = [i for i, (_, _, on) in enumerate(boxes) if on]
         if not ticked:

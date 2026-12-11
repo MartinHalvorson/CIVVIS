@@ -11,7 +11,7 @@ except ImportError:
     Image = None
 
 import civ6_play
-from civ6_control.game_mode_boxes import checkbox_center
+from civ6_control.game_mode_boxes import checkbox_center, locate_row, row_boxes
 
 
 class PixelImage:
@@ -44,6 +44,27 @@ class CheckboxCenterTests(unittest.TestCase):
                 self.assertAlmostEqual(found[0], 60 + size / 2, delta=1)
                 self.assertAlmostEqual(found[1], 60 + size / 2, delta=1)
 
+    def test_an_outline_a_scaled_window_left_one_pixel_off_square_is_found(self):
+        # Live 2026-12-11, a 1920x1200 game shown at 88%: 15 wide and 14 tall.
+        image = PixelImage(100, 100)
+        for horizontal in range(40, 55):
+            for vertical in range(40, 54):
+                if horizontal in (40, 41, 53, 54) or vertical in (40, 41, 52, 53):
+                    image.pixels[horizontal, vertical] = (160, 125, 50)
+        found = checkbox_center(image, (50, 50), 1.0)
+        self.assertIsNotNone(found)
+        self.assertEqual((found[0], found[2]), (47.0, 15))
+        # The outline is two pixels thick, so its middle is read to half a pixel.
+        self.assertAlmostEqual(found[1], 46.5, delta=0.5)
+
+    def test_an_oblong_is_not_a_checkbox(self):
+        image = PixelImage(100, 100)
+        for horizontal in range(40, 56):
+            for vertical in range(40, 50):
+                if horizontal in (40, 41, 54, 55) or vertical in (40, 41, 48, 49):
+                    image.pixels[horizontal, vertical] = (160, 125, 50)
+        self.assertIsNone(checkbox_center(image, (48, 45), 1.0))
+
     def test_missing_or_partial_border_is_not_a_checkbox(self):
         image = PixelImage(100, 100)
         self.assertIsNone(checkbox_center(image, (50, 50), 1.0))
@@ -72,6 +93,56 @@ class GameModeBoxesTests(unittest.TestCase):
         for actual, expected in zip(boxes, expected_centers):
             self.assertAlmostEqual(actual[0] * 2, expected[0], delta=2)
             self.assertAlmostEqual(actual[1] * 2, expected[1], delta=2)
+
+    def boxes_in_live_capture(self, fixture, corner, label):
+        """The row as the setup reads it from a 2026-12-11 capture's crop.
+
+        Both captures are one half-screen window, `(0, 33, 864, 542)` on a
+        1728x1117 desktop; only the size the game rendered at differs.
+        """
+        image = Image.new("RGB", (3456, 2234), (12, 20, 25))
+        with Image.open(Path(__file__).parent / "fixtures" / fixture) as crop:
+            image.paste(crop, corner)
+        with tempfile.TemporaryDirectory() as raw:
+            capture = Path(raw) / "game-modes.png"
+            image.save(capture)
+            with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "_observed_label_point", return_value=label):
+                return civ6_play._game_mode_boxes(capture, (0, 33, 864, 542))
+
+    def assert_row(self, boxes, columns, rows):
+        self.assertIsNotNone(boxes)
+        expected = [(across, rows[0]) for across in columns] \
+            + [(across, rows[1]) for across in columns[:3]]
+        self.assertEqual(len(boxes), len(expected))
+        for actual, wanted in zip(boxes, expected):
+            self.assertAlmostEqual(actual[0], wanted[0], delta=1)
+            self.assertAlmostEqual(actual[1], wanted[1], delta=1)
+            self.assertFalse(actual[2])
+
+    def test_a_game_shown_smaller_than_it_renders_has_all_eight_boxes_read(self):
+        # 1920x1200 at 88%: the calibrated scale fits, the boxes are not square.
+        boxes = self.boxes_in_live_capture(
+            "game_modes_shown_at_88.png", (690, 640), (432, 326))
+        self.assert_row(boxes, [380, 408, 437, 466, 495], [352, 379])
+
+    def test_a_game_shown_larger_than_it_renders_is_found_at_its_own_scale(self):
+        # 1280x800 at 132%: the row is 1.47 times the calibrated spacing.
+        boxes = self.boxes_in_live_capture(
+            "game_modes_shown_at_132.png", (630, 770), (432, 377))
+        self.assert_row(boxes, [354, 397, 440, 483, 526], [416, 458])
+
+    def test_a_scale_that_puts_two_offsets_on_one_box_is_not_the_row(self):
+        image = Image.new("RGB", (400, 200), (12, 20, 25))
+        draw = ImageDraw.Draw(image)
+        for left in (100, 160):
+            draw.rectangle((left, 100, left + 16, 116), outline=(160, 125, 50), width=2)
+        offsets = [(0, 0), (60, 0)]
+        self.assertEqual([box[:2] for box in row_boxes(image, (108, 108), offsets, 1.0)],
+                         [(108.0, 108.0), (168.0, 108.0)])
+        self.assertIsNone(row_boxes(image, (108, 108), offsets, 0.2))
+        self.assertEqual([box[:2] for box in locate_row(image, (108, 108), offsets, 0.7)],
+                         [(108.0, 108.0), (168.0, 108.0)])
 
     def test_a_ticked_box_is_read_from_its_interior(self):
         image = Image.new("RGB", (100, 100), (12, 20, 25))

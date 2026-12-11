@@ -154,6 +154,25 @@ class Benchmark(unittest.TestCase):
             [(1, 8, True, "moonshot"), (2, 8, False, "holy"), (6, 4, False, "jack")],
         )
 
+    def test_a_benchmark_game_against_a_mod_is_that_mods(self):
+        # 2026-12-11: the scoreboard's conductor dealt RHAI and Real Strategy
+        # under T11's tags; Home filed those games as Firaxis Lv 4-5 games.
+        rows = [
+            self.row("20261122T010000Z", "DIFFICULTY_KING", "win"),
+            self.row("20261122T020000Z", "DIFFICULTY_PRINCE", "defeat"),
+            # Several mods, or one the scoreboard does not rate: no game.
+            self.row("20261122T030000Z", "DIFFICULTY_KING", "win"),
+            self.row("20261122T040000Z", "DIFFICULTY_KING", "win"),
+        ]
+        tags = [row["tag"] for row in rows]
+        told = {tags[1]: ("rhai",), tags[2]: ("rhai", "real-strategy"), tags[3]: ("not-a-rated-mod",)}
+        games = elo_page.benchmark_games(self.source(rows), rows, lambda asked: {}, lambda asked: {},
+                                         lambda asked: {tag: told[tag] for tag in asked if tag in told})
+        self.assertEqual([(g["at"].hour, g.get("mod")) for g in games], [(1, None), (2, "rhai")])
+        self.assertEqual([elo_page.rival(g) for g in games], [("level", 5), ("mod", "rhai", 4)])
+        self.assertEqual(elo_page.said_of({"rival_mods": ["rhai"]})[2], ("rhai",))
+        self.assertEqual(elo_page.said_of({})[2], ())
+
     def test_a_duel_is_a_table_of_one_ai_and_a_six_player_game_of_five(self):
         rows = [
             self.row("20261122T010000Z", "DIFFICULTY_DEITY", "win"),

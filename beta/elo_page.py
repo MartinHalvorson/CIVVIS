@@ -455,12 +455,16 @@ def twin(target: object) -> str:
 
 
 def said_of(summary: dict) -> tuple:
-    """A run's Diplomatic switch and its table of win rates, as its summary
-    says them: one reading of the ledger for both."""
-    return research_page.diplomatic(summary), research_page.rate_table(summary)
+    """A run's Diplomatic switch, its table of win rates and the AI mods its
+    rivals played (`rival_mods`, empty for Civilization VI's own AI), as its
+    summary says them: one reading of the ledger for all three."""
+    mods = summary.get("rival_mods")
+    return (research_page.diplomatic(summary), research_page.rate_table(summary),
+            tuple(str(m) for m in mods) if isinstance(mods, list) else ())
 
 
-def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch=None, tables=None) -> list[dict]:
+def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch=None, tables=None,
+                    mods=None) -> list[dict]:
     """The benchmark's games at the levels rated: when each began, its level,
     whether our seat won, the twin of the lane it played, whether the
     Diplomatic victory was on (`diplo`; `None` when the game's run summary
@@ -473,7 +477,17 @@ def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch
     neither given both are read off the ledger in one pass, and with the
     switch alone a game is the six-player game of its switch (`TABLES`). A
     table with two of our agents at it (its row names both, `A+B`) is left
-    out: either winning was a win there."""
+    out: either winning was a win there.
+
+    `mods` answers the AI mods each run's rivals played (its summary's
+    `rival_mods`; read with the rest when neither `switch` nor `tables` is
+    given). A benchmark game against one mod the scoreboard rates carries it
+    (`mod`): its rival is that mod at the level (`rival`), not Civilization
+    VI's own AI, and `record` reads it with the mods' games. A game against
+    several mods, or one the scoreboard does not rate, is left out. Mod games
+    belong to T12 (`MOD_SERIES`), but the scoreboard's conductor dealt them
+    under T11's tags on 2026-12-11 and Home filed five as Firaxis Lv 4-5
+    games while their mod cells stayed empty."""
     rows = ranks.results(source) if rows is None else rows
     if not rows:
         return []
@@ -485,8 +499,10 @@ def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch
                 read[tuple(tags)] = research_page.summaries(source, tags, said_of)
             return read[tuple(tags)]
 
-        switch = lambda tags: {tag: on for tag, (on, _) in both(tags).items() if on is not None}  # noqa: E731
-        tables = lambda tags: {tag: name for tag, (_, name) in both(tags).items() if name}  # noqa: E731
+        switch = lambda tags: {tag: on for tag, (on, _, _) in both(tags).items() if on is not None}  # noqa: E731
+        tables = lambda tags: {tag: name for tag, (_, name, _) in both(tags).items() if name}  # noqa: E731
+        if mods is None:
+            mods = lambda tags: {tag: told for tag, (_, _, told) in both(tags).items() if told}  # noqa: E731
     elif switch is None:
         switch = lambda tags: research_page.switches(source, tags)  # noqa: E731
     specs = json.loads((source / research_page.TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
@@ -504,12 +520,20 @@ def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch
     asked = sorted({tag for key, (ending, _) in games.items() for tag in (ending.get("tag") or key, key)})
     known = switch(asked)
     stands = tables(asked) if tables is not None else None
+    against = mods(asked) if mods is not None and asked else {}
+    out = []
     for key, (ending, game) in games.items():
         on = known.get(ending.get("tag") or key, known.get(key))
         game["diplo"] = bool(on) if on is not None else None
         game["table"] = (TABLES.get(game["diplo"]) if stands is None
                          else stands.get(ending.get("tag") or key, stands.get(key)))
-    return sorted((game for _, game in games.values()), key=lambda g: g["at"])
+        met = [str(m) for m in against.get(ending.get("tag") or key, against.get(key)) or ()]
+        if met:
+            if len(met) > 1 or met[0] not in MODS:
+                continue
+            game["mod"] = met[0]
+        out.append(game)
+    return sorted(out, key=lambda g: g["at"])
 
 
 def fit_level(games: list[tuple]) -> dict | None:
@@ -1494,13 +1518,15 @@ def record(source: pathlib.Path) -> dict | None:
     # The official games beyond the benchmark's, for Home's reading alone:
     # our seat against the AI on a mod, the tables several of our agents
     # sat at, and the people's games against Civilization VI's own AI.
-    beyond: list[dict] = []
+    # A benchmark game against a mod is the mod's (`benchmark_games`).
+    beyond: list[dict] = [g for g in games or [] if g.get("mod")]
+    games = [g for g in games if not g.get("mod")] if games is not None else None
     if games is not None:
         try:
             rows = ranks.results(source)
             specs = (json.loads((source / research_page.TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
                      if rows else [])
-            beyond = [*mod_games(source, rows, specs), *table_games(source, rows, specs, names), *official_games(source)]
+            beyond += [*mod_games(source, rows, specs), *table_games(source, rows, specs, names), *official_games(source)]
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             print(f"elo_page: the benchmark's games alone in Home's reading ({error})", file=sys.stderr)
     # Each game in the reading of its own category: the six-player games
