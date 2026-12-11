@@ -214,6 +214,35 @@ fn all_six_observed_players_finish_a_native_game() {
     }
 }
 
+/// A production seat writes its notes (raids, campaigns, commitments) on the
+/// view it plans on; the board keeps them. Before the board adopted them
+/// every note but the executor's own `player:*` tallies was dropped with the
+/// view, and every self-play row read 0 for them.
+#[test]
+fn a_seats_notes_outlive_the_view_it_planned_on() {
+    let mut game = Game::new_full(4, 32, 20, 4_242, 60, 0, false);
+    let mut ais: Vec<AdvancedAi> = (0..game.players.len())
+        .map(|_| {
+            let mut ai = AdvancedAi::new();
+            ai.enable_engine_repairs();
+            ai
+        })
+        .collect();
+    assert!(ais[0].uses_player_observation());
+    while game.winner.is_none() && game.turn <= 60 {
+        let pid = game.current;
+        ais[pid].take_turn(&mut game, pid);
+    }
+    let planned: Vec<String> = (0..4)
+        .flat_map(|pid| game.players[pid].counters.notes().keys().cloned())
+        .filter(|key| !key.starts_with("player:"))
+        .collect();
+    assert!(
+        !planned.is_empty(),
+        "no seat kept a note it planned in 60 turns"
+    );
+}
+
 /// What a fog-honest seat leaves on an empty queue at the end of its own
 /// turn is lost: the engine processes a seat's cities in its next
 /// `begin_turn`, and `process_city_with_upkeep` adds Production only to a

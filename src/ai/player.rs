@@ -217,6 +217,17 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         // `ViewYields`.
         ai.view_yields.begin(&mut view);
         let (finishing, ordinary_begin) = plan_frame(ai, &mut view, pid, &mapped);
+        // The seat's notes (the raids, campaigns and commitments it opened)
+        // were written on the view, which is dropped at the end of the frame.
+        // Without this every one was lost: over the 41,556 seats of self-play
+        // batch 20261211T171649Z-2658 `raid_wars`, `campaign:planned` and
+        // `commit:made` read 0 in every row while the journals showed the
+        // raids declared, and a gene that reads a note back on a later turn
+        // never saw it. Adopted before the frame executes, so the refusals
+        // the board counts below land on top of them.
+        game.players[pid]
+            .counters
+            .adopt_notes(&view.players[pid].counters);
         ai.view_yields.count(&view);
         // Governor preferences are player decisions, not predicted resources.
         //
