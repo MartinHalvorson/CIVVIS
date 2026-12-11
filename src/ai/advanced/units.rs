@@ -412,7 +412,9 @@ impl AdvancedAi {
             && g.religion_belief_count(pid) < 4
             && self.apostle_may_evangelize(g, uid)
         {
-            let objective = if g.has_ability(pid, "taxis") {
+            // `byzantium-plays-its-lane`: see
+            // `advanced/byzantium_plays_its_lane.rs`.
+            let objective = if self.taxis_kit(g, pid) {
                 GrandStrategy::Conquest
             } else {
                 self.decision_objective(GrandStrategy::Religion)

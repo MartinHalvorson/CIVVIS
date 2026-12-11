@@ -5564,6 +5564,12 @@ pub const GENES: &[Gene] = &[
     // our power or more starts Walls before the war (two at a time at peace).
     // See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger", field: "border_cities_wall_against_the_stronger", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger },
+    // Self-play 2026-12-08..11: Byzantium won 5.6% of 1,453 seats, the worst
+    // of fifty civs by half (16.7% even), on every lane. Ten AI branches read
+    // Taxis or Basil's kit ahead of the lane: forced religion, Astrology,
+    // Divine Right, a Hippodrome and 2 Tagmata a city, Conquest at 1.1x. On,
+    // none of them reads. See `advanced/byzantium_plays_its_lane.rs`.
+    Gene { tag: "byzantium-plays-its-lane", field: "byzantium_plays_its_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_byzantium_plays_its_lane, disable: AdvancedAi::disable_byzantium_plays_its_lane },
     // T11 12-06 (6 of 40 games, cities-lost-to-loyalty-flips): every city
     // lost to Loyalty bled -1 to -13 a turn for 6-20 turns, most under a
     // Governor, with Limitanei available but never slotted and no soldier

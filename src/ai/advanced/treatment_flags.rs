@@ -88,6 +88,9 @@ impl AdvancedAi {
         /// before the declaration. See
         /// `advanced/border_cities_wall_against_the_stronger.rs`.
         border_cities_wall_against_the_stronger => enable_border_cities_wall_against_the_stronger, disable_border_cities_wall_against_the_stronger;
+        /// Opt-in gene `byzantium-plays-its-lane`; see
+        /// `advanced/byzantium_plays_its_lane.rs`.
+        byzantium_plays_its_lane => enable_byzantium_plays_its_lane, disable_byzantium_plays_its_lane;
         /// Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile
         /// bomber reaches, and the original capital at war with a major, keeps
         /// one ground anti-air unit in range. See
