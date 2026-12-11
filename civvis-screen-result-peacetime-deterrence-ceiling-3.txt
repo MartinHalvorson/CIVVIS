@@ -1,0 +1,2 @@
+peacetime-deterrence-ceiling-3 on: n=4 won=0 score/leader median=0.20 end turn median=181.5
+peacetime-deterrence-ceiling-3 off: n=3 won=2 score/leader median=0.63 end turn median=158
