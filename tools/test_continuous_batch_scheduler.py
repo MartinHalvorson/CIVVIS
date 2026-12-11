@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1869,14 +1871,104 @@ class PrebuiltSource(unittest.TestCase):
                     self.assertEqual(scheduler.run_prebuild(root, root), 0)
                 prepare.assert_not_called()
             with mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare, \
+                    mock.patch.object(scheduler, "enter_background", return_value=True), \
                     mock.patch.object(scheduler.os, "nice") as nice:
                 self.assertEqual(scheduler.main(["prebuild", "--state-dir", str(root),
                                                  "--repo", str(root), "--jobs", "7"]), 0)
             self.assertEqual(prepare.call_args.kwargs["build_jobs"], 7)
-            nice.assert_called_once_with(scheduler.PREBUILD_NICENESS)
+            # In darwin-background it is not niced as well; its lock names it.
+            nice.assert_not_called()
+            self.assertEqual((root / scheduler.PREBUILD_LOCK_NAME).read_text().strip(),
+                             str(os.getpid()))
             record = json.loads((root / scheduler.PREBUILT_SOURCE_NAME).read_text())
             self.assertEqual((record["schema"], record["commit"], record["build"]),
                              (scheduler.PREBUILT_SOURCE_SCHEMA, self.COMMIT, "pgo"))
+
+    def test_a_prebuild_off_darwin_background_is_niced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            built = {"commit": self.COMMIT, "worktree": "/w", "binary": "/w/b",
+                     "binary_sha256": "e" * 64, "build": "pgo"}
+            with mock.patch.object(scheduler, "prepare_source", return_value=built), \
+                    mock.patch.object(scheduler, "enter_background", return_value=False), \
+                    mock.patch.object(scheduler.os, "nice") as nice:
+                self.assertEqual(scheduler.run_prebuild(root, root), 0)
+            nice.assert_called_once_with(scheduler.PREBUILD_NICENESS)
+
+    def test_entering_the_background_is_taskpolicy_on_this_process(self):
+        done = subprocess.CompletedProcess([], 0)
+        with mock.patch.object(scheduler.sys, "platform", "darwin"), \
+                mock.patch.object(scheduler.subprocess, "run", return_value=done) as run:
+            self.assertTrue(scheduler.enter_background())
+        self.assertEqual(run.call_args.args[0],
+                         ["/usr/sbin/taskpolicy", "-b", "-p", str(os.getpid())])
+        with mock.patch.object(scheduler.sys, "platform", "darwin"), \
+                mock.patch.object(scheduler.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], 1)):
+            self.assertFalse(scheduler.enter_background())
+        with mock.patch.object(scheduler.sys, "platform", "linux"), \
+                mock.patch.object(scheduler.subprocess, "run") as run:
+            self.assertFalse(scheduler.enter_background())
+        run.assert_not_called()
+
+    def test_the_boundary_lifts_only_a_prebuild_out_of_the_background(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lock = Path(temporary) / scheduler.PREBUILD_LOCK_NAME
+            lock.write_text("4242\n")
+
+            def answers(command_line):
+                def run(command, **_kwargs):
+                    if command[0] == "/bin/ps":
+                        self.assertEqual(command[-1], "4242")
+                        return subprocess.CompletedProcess(command, 0, command_line, "")
+                    self.assertEqual(command, ["/usr/bin/pgrep", "-g", "4242"])
+                    return subprocess.CompletedProcess(command, 0, "4242\n4250\n4251\n", "")
+                return run
+
+            prebuild = "python3 tools/continuous_batch_scheduler.py prebuild --state-dir /s\n"
+            with mock.patch.object(scheduler.sys, "platform", "darwin"), \
+                    mock.patch.object(scheduler.subprocess, "run", side_effect=answers(prebuild)), \
+                    mock.patch.object(scheduler, "lift_from_background") as lift:
+                self.assertEqual(scheduler.lift_prebuild_from_background(lock), 3)
+            self.assertEqual([call.args[0] for call in lift.call_args_list], [4242, 4250, 4251])
+            # A reused pid is somebody else's process; an unreadable lock names nobody.
+            with mock.patch.object(scheduler.sys, "platform", "darwin"), \
+                    mock.patch.object(scheduler.subprocess, "run",
+                                      side_effect=answers("/usr/bin/some-editor\n")), \
+                    mock.patch.object(scheduler, "lift_from_background") as lift:
+                self.assertEqual(scheduler.lift_prebuild_from_background(lock), 0)
+                lock.write_text("")
+                self.assertEqual(scheduler.lift_prebuild_from_background(lock), 0)
+            lift.assert_not_called()
+            with mock.patch.object(scheduler.sys, "platform", "linux"), \
+                    mock.patch.object(scheduler.subprocess, "run") as run:
+                self.assertEqual(scheduler.lift_prebuild_from_background(lock), 0)
+            run.assert_not_called()
+
+    def test_a_boundary_waiting_on_the_prebuild_lifts_it_on_every_poll(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            held = {"polls": 0}
+
+            def lock_is_held(_path):
+                held["polls"] += 1
+                if held["polls"] == 4:
+                    self.prebuilt(root)
+                return held["polls"] < 4
+
+            state = scheduler.new_state(100, 1)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lock_is_held), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background",
+                                      return_value=2) as lift, \
+                    mock.patch.object(scheduler.time, "sleep"), self.git(), \
+                    mock.patch("builtins.print") as printed, \
+                    mock.patch.object(scheduler, "prepare_source",
+                                      side_effect=AssertionError("built beside the prebuild")):
+                scheduler.ensure_source(root, state, root / "repo", prebuilt=True)
+            self.assertEqual(state["current"]["source"]["commit"], self.COMMIT)
+            self.assertEqual(lift.call_count, 2)
+            lines = [" ".join(map(str, call.args)) for call in printed.call_args_list]
+            self.assertEqual(sum("lifted the prebuild" in line for line in lines), 1)
 
     @staticmethod
     def playing(complete: int, goal: int, minutes: float) -> dict:
