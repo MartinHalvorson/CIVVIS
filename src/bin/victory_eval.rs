@@ -938,9 +938,23 @@ mod tests {
             .contains("invalid control"));
     }
 
-    /// The documented one-map smoke is a real branch exposure, not merely a
-    /// parser example. Both legs play the same deterministic world; only the
-    /// enabled defender may select denial because it is assigned a lane.
+    /// The documented smoke is a real branch exposure, not merely a parser
+    /// example. Both legs play the same deterministic world; only the enabled
+    /// defender may select denial because it is assigned a lane.
+    ///
+    /// ⚠ It tries a short run of seeds and needs only one to reach the branch.
+    /// One fixed seed broke with every deployment change that moved its world
+    /// off the branch: 940_000 when the f198 batch (2026-11-28) turned on
+    /// idle-faith-patronage and pantheon-board, 940_003 when map generation
+    /// took the shipped rivers and resources (2026-12-06), and 940_011 with
+    /// the 98b3 batch, whose publication (#6809) this test then held red from
+    /// 2026-12-07. A batch publication only moves the defaults, so it
+    /// re-seeded nothing and could not land. Measured 2026-12-11 over seeds
+    /// 940_000..940_023: the branch is reached on 18 of 24 under main
+    /// (`292385628`) and 16 of 24 under #6809's genome, the withheld control
+    /// never selects, and both arms always end in the same victory. All of
+    /// `DENIAL_SMOKE_SEEDS` missing it would be a finding, not a fixture
+    /// that aged.
     #[test]
     fn documented_denial_pair_smoke_exposes_only_the_enabled_defender() {
         use civvis::setup::GameSpeed;
@@ -957,22 +971,47 @@ mod tests {
             turns: 200,
             pair,
         };
-        // Seed 940_011: 940_000 stopped reaching the branch when the f198 batch (2026-11-28)
-        // turned on idle-faith-patronage and pantheon-board, so the Religion rival won at t56
-        // before the defender was ever targeted, and 940_003 stopped when map generation took
-        // the shipped rivers and resources (2026-12-06). 940_011 lasts to t94 with 21 selections.
-        let treatment = run_denial_trial(run, 940_011, true);
-        let control = run_denial_trial(run, 940_011, false);
-        assert!(
-            treatment.selections > 0,
-            "the documented smoke must reach the enabled denial branch: {treatment:?}"
-        );
-        assert_eq!(control.selections, 0, "the withheld arm must stay silent");
+        let mut played = Vec::new();
+        let mut reached = None;
+        for seed in DENIAL_SMOKE_SEEDS {
+            let treatment = run_denial_trial(run, seed, true);
+            let control = run_denial_trial(run, seed, false);
+            assert_eq!(
+                control.selections, 0,
+                "the withheld arm must stay silent on seed {seed}: {control:?}"
+            );
+            if treatment.selections > 0 {
+                reached = Some((treatment, control));
+                break;
+            }
+            played.push((seed, treatment));
+        }
+        let (treatment, control) = reached.unwrap_or_else(|| {
+            panic!("no documented smoke seed reaches the enabled denial branch: {played:?}")
+        });
         assert_eq!(
             treatment.victory, control.victory,
             "the fixture tests branch exposure, not an outcome claim"
         );
         validate_denial_exposure(treatment.selections, control.selections).unwrap();
+    }
+
+    /// The seeds the documented smoke tries, in order: `--games 8 --start-seed
+    /// 940000` in `docs/AI_GUIDE.md`, which fails on the same rule.
+    const DENIAL_SMOKE_SEEDS: std::ops::Range<u64> = 940_000..940_008;
+
+    #[test]
+    fn the_guide_documents_the_seeds_the_smoke_tries() {
+        let guide = include_str!("../../docs/AI_GUIDE.md");
+        let command = format!(
+            "--denial-pair science:religion --games {} --start-seed {}",
+            DENIAL_SMOKE_SEEDS.end - DENIAL_SMOKE_SEEDS.start,
+            DENIAL_SMOKE_SEEDS.start
+        );
+        assert!(
+            guide.contains(&command),
+            "docs/AI_GUIDE.md must run `{command}`"
+        );
     }
 
     /// ⚠ The reason this test exists is not the parser. #1278 removed this
