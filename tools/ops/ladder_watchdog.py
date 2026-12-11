@@ -48,6 +48,8 @@ Two failure modes, one keeper
   hung short of its summary. To the process table that is a healthy job, and
   KeepAlive can never see it. Only the ledger can: *when did we last finish a
   game?* Stop the wedged supervisor and let the next tick start a fresh one.
+  A supervisor that started more recently than the staleness limit is not
+  wedged yet, whatever the ledger's age: it has not had time to finish a game.
 
 Both rules live in one interval job rather than two, because they are the same
 question asked in two directions and splitting them needs an ordering between
@@ -233,6 +235,40 @@ def interactive_host_pid(lock: Path | None = None) -> int | None:
     return pid_from_lock(lock or INTERACTIVE_HOST_LOCK)
 
 
+def supervisor_age_hours(pid: int, runner=None) -> float | None:
+    """How long process `pid` has been running, or `None` when `ps` cannot say.
+
+    ⚠ THE LEDGER'S AGE IS NOT THE SUPERVISOR'S. `staleness_problem` asks when a
+    game last FINISHED, and on a seat that has been away the answer is weeks:
+    live 2026-12-11 the M4 Max came back to Civilization VI after 1379 hours,
+    `civvis-games on` started a supervisor at 16:55:41Z, and at 16:56:09Z this
+    keeper read "newest recorded attempt is 1379.3h old (limit 3h)", called the
+    28-second-old supervisor wedged and stopped it in the middle of its first
+    build. A supervisor younger than the limit has not had the limit's worth of
+    time to finish a game, so its age is read before it is judged.
+    """
+    runner = runner or subprocess.run
+    try:
+        done = runner(["ps", "-o", "etime=", "-p", str(pid)],
+                      capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return elapsed_hours(done.stdout or "")
+
+
+def elapsed_hours(etime: str) -> float | None:
+    """`ps -o etime` (`[[dd-]hh:]mm:ss`) as hours; `None` for anything else."""
+    days, dash, clock = etime.strip().rpartition("-")
+    parts = clock.split(":")
+    if not 2 <= len(parts) <= 3 or not all(part.isdigit() for part in parts) \
+            or (dash and not days.isdigit()):
+        return None
+    seconds = 0
+    for part in parts:
+        seconds = seconds * 60 + int(part)
+    return (int(days or 0) * 86400 + seconds) / 3600
+
+
 def start_supervisor(script: Path | None = None, runner=None) -> tuple[bool, str]:
     """Start the loop THROUGH Terminal, which is the only context that can play.
 
@@ -404,6 +440,15 @@ def main(argv: list[str] | None = None) -> int:
         log(args.log, f"STALE {problem} — supervisor pid {alive} was restarted "
                       f"{since:.1f}h ago, inside the {args.cooldown_hours:g}h "
                       f"cooldown; leaving it alone")
+        return 1
+
+    # ⚠ Nor is one that has not yet had the limit's worth of time to finish a
+    # game, however old the ledger is. See `supervisor_age_hours`.
+    age = supervisor_age_hours(alive)
+    if age is not None and age < args.stale_hours:
+        log(args.log, f"STALE {problem} — but supervisor pid {alive} started "
+                      f"{age:.1f}h ago, inside the {args.stale_hours:g}h a game "
+                      f"is given, so it is not wedged yet; leaving it alone")
         return 1
 
     # ⚠ A supervisor that is writing turns is not wedged, whatever the ledger
