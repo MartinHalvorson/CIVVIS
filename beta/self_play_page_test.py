@@ -496,22 +496,41 @@ class Drawn(unittest.TestCase):
         opened = self.dev.evaluate("""(() => {
           const box = document.getElementById("self-play");
           box.querySelector('[data-show="all"]').click();
-          const button = box.querySelector(".sp-table tr.is-now .sp-move");
-          button.click();
-          const more = document.getElementById(button.getAttribute("aria-controls"));
-          return { rows: box.querySelectorAll(".sp-table tbody tr:not(.sp-more)").length, expanded: button.getAttribute("aria-expanded"),
-            hidden: more.hidden, under: more.previousElementSibling.classList.contains("is-now"),
-            genes: [...more.querySelectorAll("dt")].map((dt) => dt.textContent), on: [...more.querySelectorAll(".sp-gene.is-on")].map((gene) => gene.textContent),
-            probes: box.querySelectorAll(".sp-table tr.is-probe").length,
-            table: [box.querySelector(".sp-table").offsetWidth, box.querySelector(".sp-scroll").clientWidth] }; })()""")
+          const now = box.querySelector(".sp-table tr.is-now");
+          const button = now.querySelector(".sp-move");
+          const seen = { rows: box.querySelectorAll(".sp-table tbody tr:not(.sp-more)").length,
+            probes: box.querySelectorAll(".sp-table tr.is-probe").length, moves: now.children[5].textContent };
+          if (button) {
+            button.click();
+            const more = document.getElementById(button.getAttribute("aria-controls"));
+            Object.assign(seen, { expanded: button.getAttribute("aria-expanded"),
+              hidden: more.hidden, under: more.previousElementSibling.classList.contains("is-now"),
+              genes: [...more.querySelectorAll("dt")].map((dt) => dt.textContent),
+              on: [...more.querySelectorAll(".sp-gene.is-on")].map((gene) => gene.textContent),
+              off: [...more.querySelectorAll(".sp-gene.is-off")].map((gene) => gene.textContent) });
+          }
+          seen.table = [box.querySelector(".sp-table").offsetWidth, box.querySelector(".sp-scroll").clientWidth];
+          return seen; })()""")
         now = self.record["now"]
         self.assertEqual(opened["rows"], self.record["totals"]["tournaments"] + 1)
         self.assertEqual(opened["probes"], self.record["totals"]["tournaments"] - self.record["totals"]["screens"])
-        self.assertEqual((opened["expanded"], opened["hidden"], opened["under"]), ("true", False, True))
-        self.assertEqual(opened["on"], now["turned_on"])
-        self.assertIn(f"Turned on ({len(now['turned_on'])})", opened["genes"])
         # The genes take the table's width and do not widen it.
         self.assertEqual(opened["table"][0], opened["table"][1])
+        # A change opens on exactly the groups it has, in the page's order. The
+        # record is the repository's own, so this reads whatever the newest
+        # publication did: the 1,854-game batch of 2026-12-11 (#6948) turned no
+        # gene on or off and moved four versions, so it has no "Turned on (0)".
+        groups = [(label, tags) for label, tags in (
+            ("Turned on", now["turned_on"]), ("Turned off", now["turned_off"]),
+            ("New versions", now["upgraded"])) if tags]
+        if not groups:
+            self.assertEqual(opened["moves"], "none")
+            self.assertNotIn("genes", opened)
+            return
+        self.assertEqual((opened["expanded"], opened["hidden"], opened["under"]), ("true", False, True))
+        self.assertEqual(opened["genes"], [f"{label} ({len(tags)})" for label, tags in groups])
+        self.assertEqual(opened["on"], now["turned_on"])
+        self.assertEqual(opened["off"], now["turned_off"])
 
     def test_the_chart_says_what_stands_under_the_pointer_or_the_arrow_keys(self):
         self.section(1440)
