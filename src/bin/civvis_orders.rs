@@ -6530,17 +6530,21 @@ fn decide(
         }
     }
 
-    // `stranded-scientist-passes-the-claim`: an offered scientist the seat
-    // cannot use is passed, not recruited or bought. `None` with the gene off.
-    let (stranded_dropped, stranded_passed) = stranded_scientist_passes_the_claim::apply(
-        ai.stranded_scientist_to_pass(&mirror_state.game, 0),
-        &mut orders,
-    );
-    if stranded_dropped > 0 || stranded_passed {
-        note_bits.push(format!(
-            "stranded_scientist_dropped={stranded_dropped},passed={}",
-            u8::from(stranded_passed)
-        ));
+    // `stranded-scientist-passes-the-claim` (and `-2`): an offered person
+    // the seat cannot use is passed, not recruited or bought. `None` with
+    // both off. v1 reads only Scientists; v2 adds the Engineer class.
+    for (kind, class) in stranded_scientist_passes_the_claim::CLASSES {
+        let (stranded_dropped, stranded_passed) = stranded_scientist_passes_the_claim::apply(
+            class,
+            ai.stranded_person_to_pass(&mirror_state.game, 0, kind),
+            &mut orders,
+        );
+        if stranded_dropped > 0 || stranded_passed {
+            note_bits.push(format!(
+                "stranded_{kind}_dropped={stranded_dropped},passed={}",
+                u8::from(stranded_passed)
+            ));
+        }
     }
 
     // `space-person-is-worth-the-wait`: a non-space Atomic or Information era

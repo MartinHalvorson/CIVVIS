@@ -11475,6 +11475,10 @@ pub struct AdvancedAi {
     /// Artifact) instead of letting the host claim them. See
     /// `advanced/stranded_scientist_passes_the_claim.rs`.
     stranded_scientist_passes_the_claim: bool,
+    /// `stranded-scientist-passes-the-claim-2`: v1 plus Hildegard without a
+    /// Holy Site and the space-race people with the technology victory off.
+    /// See `advanced/stranded_scientist_passes_the_claim.rs`. Off by default.
+    stranded_scientist_passes_the_claim_2: bool,
     /// Opt-in gene `science-lane-outlasts-the-futile-counter`: a Science
     /// seat keeps its lane rather than turn the whole plan to a Conquest
     /// counter its army lacks the edge to declare. See
