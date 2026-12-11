@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `air-surge-holds-its-queue` | off (unmeasured) | Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield or Bomber goes back to its city's head after the ordinary claims. | 1 \| 1 |
+| `amenity-stages-match-the-shortage` | off (unmeasured) | Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches. | 1 \| 1 |
 | `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
 | `bleeding-city-garrisons-for-limitanei` | off (unmeasured) | Opt-in gene `bleeding-city-garrisons-for-limitanei`; see `AdvancedAi::bleeding_city_garrisons_for_limitanei`. | 1 \| 1 |
 | `bombed-city-raises-its-anti-air` | off (unmeasured) | Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range. | 1 \| 1 |
@@ -230,6 +231,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `racer-chart-buys-the-passage` | off (unmeasured) | Opt-in gene `racer-chart-buys-the-passage`: while the racer chart hunts an unseen Science racer, the passage gate's military hold is waived; see `advanced/racer_chart_buys_the_passage.rs`. | 1 \| 1 |
 | `racer-friend-lapses-at-the-edge` | off (unmeasured) | Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps its friends lets a racing rival's friendship lapse once our army clears the lane's launcher edge against it; see `advanced/racer_friend_lapses_at_the_edge.rs`. | 1 \| 1 |
 | `racer-seat-claims-the-competition` | off (unmeasured) | Opt-in gene `racer-seat-claims-the-competition`; see `advanced/diplo_competition_claim.rs`. | 1 \| 1 |
+| `raid-war-keeps-its-siege` | off (unmeasured) | Opt-in gene `raid-war-keeps-its-siege`; see `advanced/raid_war_keeps_its_siege.rs`. | 1 \| 1 |
 | `religion-seat-claims-the-mahabodhi` | off (unmeasured) | Opt-in gene `religion-seat-claims-the-mahabodhi`; see `advanced/diplo_wonder_claim.rs`. | 1 \| 1 |
 | `reserve-marches-to-the-short-defence` | off (unmeasured) | Opt-in gene `reserve-marches-to-the-short-defence`; see `advanced/objective_board/reserve_marches_to_the_short_defence.rs`. | 1 \| 1 |
 | `retainers-prices-the-coming-garrisons` | off (unmeasured) | Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`. | 1 \| 1 |
