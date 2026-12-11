@@ -2103,6 +2103,17 @@ impl AdvancedAi {
                 continue;
             }
             score += napoleon.delta;
+            // `napoleon-objects-to-the-lost-blow`: a blow that kills nothing
+            // and leaves the soldier to die to the reply is refused. Read on a
+            // branch, only for a blow the scorer would take.
+            if self.napoleon_objects_to_the_lost_blow
+                && score > 0.0
+                && !eliminates_enemy_unit
+                && attack_value.is_finite()
+                && self.napoleon_ruinous_blow(g, pid, uid, &action)
+            {
+                continue;
+            }
             scored.push(TacticalAttackCandidate {
                 score,
                 target: pos,

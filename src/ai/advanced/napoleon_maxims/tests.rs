@@ -359,3 +359,30 @@ fn a_war_without_an_objective_our_army_is_sized_for_is_held() {
     assert!(AdvancedAi::napoleon_objective(&g, 0, 1).is_some());
     assert!(!ai.napoleon_holds_the_declaration(&g, 0, 1));
 }
+
+#[test]
+fn a_blow_that_leaves_the_soldier_to_die_to_the_reply_is_ruinous() {
+    let (mut g, centre) = board();
+    let ours = g.spawn_unit("swordsman", 0, centre);
+    let target = g.nbrs(centre).into_iter().next().unwrap();
+    g.spawn_unit("warrior", 1, target);
+    let ai = with(AdvancedAi::enable_napoleon_objects_to_the_lost_blow);
+    let blow = Action::Attack { unit: ours, target };
+    // Alone against one warrior: the blow is not ruinous.
+    assert!(!ai.napoleon_ruinous_blow(&g, 0, ours, &blow));
+    // Three more swordsmen behind the warrior reach our soldier next turn.
+    let behind: Vec<Pos> = g
+        .wdisk(centre, 2)
+        .into_iter()
+        .filter(|pos| g.wdist(*pos, centre) == 2 && g.wdist(*pos, target) == 1)
+        .collect();
+    for pos in behind.iter().take(3) {
+        g.spawn_unit("swordsman", 1, *pos);
+    }
+    // Wounded: the blow leaves it low enough that the reply kills it.
+    g.units.get_mut(&ours).unwrap().hp = 30;
+    // A fresh controller: the reply envelopes are cached for the turn, and
+    // in play no enemy appears mid-turn.
+    let fresh = with(AdvancedAi::enable_napoleon_objects_to_the_lost_blow);
+    assert!(fresh.napoleon_ruinous_blow(&g, 0, ours, &blow));
+}

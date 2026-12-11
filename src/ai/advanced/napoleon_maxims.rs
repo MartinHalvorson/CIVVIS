@@ -32,9 +32,14 @@
 //!   every blow. A blow whose own forecast already beats its asking price and
 //!   that the attacker survives no longer pays it: the council's caution
 //!   cannot veto a blow the forecast backs.
-//! - **Objects to the lost blow (LXXII).** A blow the attacker does not survive
-//!   and that kills nothing (no unit dies, no city falls) is refused, whatever
-//!   the plan's bonuses (focus fire, the plan's target city) add to it.
+//! - **Objects to the lost blow (LXXII).** A blow that kills nothing (no unit
+//!   dies, no city falls) is refused when the attacker does not survive it, or
+//!   when it survives only to die to the enemy's reply: played on a branch,
+//!   the expected damage of every enemy attack that reaches the attacker's
+//!   tile next turn (`incoming_damage`, without the worst-case roll) is at
+//!   least its health. The forecast already prices the first case so low that
+//!   a matched check (12 Domination worlds) never saw it chosen; the second is
+//!   the ruinous order the scorer can still take.
 //! - **Refuses prepared ground (XVI).** A blow that does not kill, on an enemy
 //!   unit outside a city, pays for the ground the defender chose: its tile's
 //!   defence (hills, woods, a fort), the river our melee unit would cross, and
@@ -275,6 +280,27 @@ impl AdvancedAi {
             }
         }
         verdict
+    }
+
+    /// LXXII: whether `action` leaves our `uid` dead, or alive on a tile the
+    /// enemy's expected reply next turn kills it on. Read on a branch.
+    pub(crate) fn napoleon_ruinous_blow(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        action: &Action,
+    ) -> bool {
+        let mut after = g.speculative_clone();
+        if after.apply(pid, action).is_err() {
+            return false;
+        }
+        let Some(unit) = after.units.get(&uid) else {
+            return true;
+        };
+        let envelopes = self.base.enemy_attack_envelopes(&after, pid);
+        let incoming = BasicAi::incoming_damage(&after, pid, uid, unit.pos, &envelopes);
+        incoming.total >= f64::from(unit.hp)
     }
 
     fn napoleon_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
