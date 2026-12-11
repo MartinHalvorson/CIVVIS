@@ -1860,15 +1860,60 @@ impl AdvancedAi {
         // An Entertainment Complex, Arena, Zoo, or Stadium already underway
         // owns this one path reservation. Do not create a competing copy while
         // Firaxis still reports the earlier build as current.
-        if city_ids.iter().any(|cid| {
-            g.cities[cid].queue.first().is_some_and(|item| {
-                is_direct_entertainment_repair(item)
-                    || matches!(item, Item::District { district, .. }
+        // `amenity-stages-match-the-shortage`: one stage per three short
+        // cities. T11 20261211T000413Z: 13 of 13 cities short, 24 Amenities
+        // missing, and one city at a time built the empire's only stage.
+        let underway = city_ids
+            .iter()
+            .filter(|cid| {
+                g.cities[cid].queue.first().is_some_and(|item| {
+                    is_direct_entertainment_repair(item)
+                        || matches!(item, Item::District { district, .. }
                             if g.district_family(*district) == "entertainment_complex")
+                })
             })
-        }) {
+            .count();
+        let stages = if self.amenity_stages_match_the_shortage {
+            short_cities.div_ceil(3).max(1)
+        } else {
+            1
+        };
+        if underway >= stages {
             return;
         }
+        // With the gene, a short city may open its own Entertainment Complex
+        // once no standing one lies within a regional amenity building's
+        // reach (Zoo, Stadium: 6 tiles); a city inside that reach is left to
+        // the host's regional building, which repairs several at once.
+        let regional_reach = g
+            .rules
+            .buildings
+            .values()
+            .filter(|spec| {
+                spec.amenity > 0.0
+                    && spec.district.is_some_and(|district| {
+                        g.district_family(district) == "entertainment_complex"
+                    })
+            })
+            .map(|spec| spec.regional_range)
+            .max()
+            .unwrap_or(0)
+            .max(0);
+        let standing_complexes: Vec<_> = city_ids
+            .iter()
+            .flat_map(|cid| g.cities[cid].districts.iter())
+            .filter(|(district, _)| g.district_family(**district) == "entertainment_complex")
+            .map(|(_, pos)| *pos)
+            .collect();
+        let may_open_complex = |cid: u32| {
+            if !self.amenity_stages_match_the_shortage {
+                return !has_entertainment_complex;
+            }
+            let city = &g.cities[&cid];
+            standing_complexes
+                .iter()
+                .all(|pos| g.wdist(*pos, city.pos) > regional_reach)
+        };
 
         // Prefer a direct building when the district already exists. Otherwise
         // reserve precisely one legal Entertainment Complex; it is the missing
@@ -1921,8 +1966,8 @@ impl AdvancedAi {
                     }
                     Item::District { district, pos }
                         if shortfall > 0
-                            && !has_entertainment_complex
-                            && g.district_family(*district) == "entertainment_complex" =>
+                            && g.district_family(*district) == "entertainment_complex"
+                            && may_open_complex(cid) =>
                     {
                         (0, shortfall, g.district_amenity(district, *pos))
                     }

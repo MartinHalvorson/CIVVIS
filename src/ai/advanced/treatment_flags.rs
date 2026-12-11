@@ -185,6 +185,11 @@ impl AdvancedAi {
         /// outside the Culture lane, Mary Leakey; see
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
+        /// Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment
+        /// Complex stage underway per three short cities, and a district for a
+        /// short city no standing complex reaches. See
+        /// `AdvancedAi::amenity_stages_match_the_shortage`.
+        amenity_stages_match_the_shortage => enable_amenity_stages_match_the_shortage, disable_amenity_stages_match_the_shortage;
         /// Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield
         /// or Bomber goes back to its city's head after the ordinary claims.
         /// See `advanced/air_surge_holds_its_queue.rs`.
@@ -883,6 +888,9 @@ impl AdvancedAi {
         /// Opt-in gene `reserve-marches-to-the-short-defence`; see
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
+        /// Opt-in gene `raid-war-keeps-its-siege`; see
+        /// `advanced/raid_war_keeps_its_siege.rs`.
+        raid_war_keeps_its_siege => enable_raid_war_keeps_its_siege, disable_raid_war_keeps_its_siege;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

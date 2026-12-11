@@ -48,6 +48,45 @@ state; no `--deadline-at` is ever needed for a cut.
 3. `kickstart` → new batch running on the merge commit within two minutes
    (release build is cached per commit).
 
+## Keeping the cores busy through a publication (`run --overlap-publication`)
+
+Without the flag the boundary is serial: analysis, then the publication PR's
+CI and merge, then the next pinned build, and only then the next game. On
+mbp-m4-max-128-1 (2026-12-10) a 10,000-game batch played for 5.5 h and its
+boundary left every core idle for over an hour; a failed CI run makes that
+gap unbounded (#6809 was blocked from 2026-12-07).
+
+With `--overlap-publication`, once the batch reaches its boundary, the daemon:
+
+1. moves `batches/<batch>/` (rows and logs) into
+   `publishing/<batch>/batches/<batch>/` and writes `publishing/<batch>/scheduler-state.json`
+   with that batch as its current batch, counted and with its completion time
+   captured. History records the batch, with its counts, at publication stage
+   `handed_off`. A batch with a deadline (`cut`, `--deadline-at`) is analysed
+   in place first, as before, and handed off frozen;
+2. starts the next batch at once, on `origin/main` as it stands. Its games
+   play the deployment genome of one update earlier than a serial run's would;
+3. finishes the handed-off batch in the background (its own session, log in
+   `publishing/<batch>/logs/publication.log`) with the scheduler's own
+   commands: `run --stop-after-publish --jobs 1 --state-dir publishing/<batch>`
+   analyses it (about 9 minutes at 10,000 games, on one core, beside the
+   new games) and publishes it; a frozen one gets `publish --state-dir
+   publishing/<batch>`. Neither plays a game.
+   Only the head of the queue publishes; the next handed-off batch waits
+   for that merge, so two publications never regenerate the table at once.
+   One that stops short of its merge is started again every 30 minutes (each
+   stage is idempotent). One whose phase is `blocked` waits for you.
+4. When the child state says `published`, the merge (PR number and all) is
+   copied into the parent's history and the queue moves on.
+
+`status` prints one `handed off:` line per queued batch: its stage
+(`awaiting analysis` before the analysis), PR and whether its publisher is
+running. A hand-off interrupted by a crash is finished on the next tick from
+the counts in `publishing/<batch>/scheduler-state.json`, before anything
+counts the (possibly already moved) rows again. `--no-publish` hands off without starting
+anything; publish each one yourself with the command in step 3. A daemon
+restarted without the flag still drains a queue it left behind.
+
 ## Starting a brand-new run
 
 Only when a new state directory is wanted (new goal, new jobs count, new naming).
@@ -219,6 +258,8 @@ as well as the work that is running, and nothing else.
 - Do not edit `scheduler-state.json` by hand.
 - Do not delete `cut-request*.json` files; they are the audit trail.
 - Do not start a second `run` against a live state directory; the lock refuses it.
+- Do not move or delete `publishing/<batch>/` while it is in the parent's
+  queue; it is the only copy of that batch's rows.
 
 ## Upgrading the tool under a live run
 

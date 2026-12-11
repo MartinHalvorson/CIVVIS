@@ -639,6 +639,11 @@ impl AdvancedAi {
         if prize_left || campaign_wants_it {
             return;
         }
+        // `raid-war-keeps-its-siege`: a train standing on one of its cities
+        // while we still out-power it is a war worth keeping.
+        if self.raid_keeps_the_war_for_its_siege(g, pid, raid, expired) {
+            return;
+        }
         let peace_pending = g.pending_deals.iter().any(|deal| {
             deal.peace
                 && ((deal.from == pid && deal.to == raid.target)
