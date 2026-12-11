@@ -2734,6 +2734,29 @@ symmetry, the lanes won:
 
 So a gene's pooled verdict mostly reflects the lanes that already win.
 
+### Each gene within each mask: `genes_by_mask` and `--analyze --mask KEY` (2026-12-11)
+
+A masked batch's `genes` table pools its masks, and they are different games.
+With Diplomatic and Religious Victory closed, the live Lv 8 six-player kind,
+Science ended 244 of the first 291 games of batch `20261211T212733Z-0d0b`. The
+runner-up held four or more space projects in half of them, and the winner's
+median lead was 6 techs. With every lane open, Science ends about half of the
+games. A gene that pays only where the live seat plays can read flat in the
+pool.
+
+- The `--json` report carries `genes_by_mask`: per mask key (`none`,
+  `diplomatic`, `diplomatic+religious`), that mask's `games`, `seats`,
+  `overall_win`, and per gene `n_on`, `n_off`, `win_delta_pp`, `win_se_pp` and
+  `win_z`. Each is the same cluster-aware contrast as `genes`, run on that
+  mask's games alone. It is `null` for a batch no mask touched.
+- `--analyze ROWS --mask diplomatic+religious` keeps only the games that
+  closed exactly those lanes, so every table (the gene table, `--by-civ`,
+  `--denial`) reads that kind of game alone.
+
+With the three-mask cycle, a third of each batch is the live kind. At 10,000
+games a batch, a gene on in 75% of seats resolves about ±1 pp inside one mask
+per batch.
+
 ## ⭐ The majors' rung: `--difficulty` and `--difficulty-rotate` (2026-08-25)
 
 The difficulty is the AI handicap every major seat plays with — the yield,
