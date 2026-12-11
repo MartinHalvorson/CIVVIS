@@ -165,8 +165,39 @@ PUBLICATION_SHIP_TIMEOUT_SECONDS = 5400.0
 # than the games. Measured why on 2026-12-10: fetching and building the
 # pinned binary (instrumented build, three serial training games, guided
 # build) kept every game worker waiting about 20-25 minutes a boundary.
+#
+# "Lower priority" is darwin-background on macOS, not a nice value. A niced
+# build still takes the performance cores from the games: on
+# mbp-m4-max-128-1 (2026-12-11, 14 workers) builds at nice 19 held the
+# tourney at 1,470 games an hour against its 2,050 for half an hour, about
+# 290 games. The same PGO build in darwin-background beside the same 14
+# workers cost nothing measurable (2,072 an hour) and took longer: 45
+# minutes in all against 16 at an idle boundary (instrumented build 20.5
+# against 8, training games 6 against 1.7, guided build 19 against 6.3),
+# inside the lead. A boundary that finds it still building lifts it back out of
+# the background, since nothing is left for it to yield to.
 PREBUILD_LEAD_SECONDS = 3600.0
+# Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
+# A serial daemon (no --overlap-publication) pins the next batch only after
+# its publication merges, and with the games stopped it used to wait through
+# the publication's CI and then build: on mbp-m4-max-128-1 (2026-12-11,
+# 10,000-game batch 20261211T091304Z-0ffc) 21.8 minutes of CI, then 13.9 of
+# build, every worker idle throughout. While the publication waits on CI the
+# daemon now builds the publication's own head in the foreground (nothing
+# else is running), and at the boundary it adopts that build for the merged
+# main whenever nothing gene_screen is built from changed in between: the two
+# trees then compile to the same program, and only the commit it reports
+# differs, which the segment is told (``CIVVIS_COMMIT``). Over the 48 hours
+# before 2026-12-11T16:00Z, 42 of 61 merges to main touched a build input,
+# and a random 25-minute window held none of them about 3 times in 4.
+BUILD_INPUT_FILES = ("Cargo.toml", "Cargo.lock", "build.rs")
+BUILD_INPUT_PREFIXES = ("src/", "data/", ".cargo/", "rust-toolchain")
+_INCLUDE_ANY = re.compile(r"include_(?:str|bytes)!\s*\(")
+_INCLUDE_RELATIVE = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
+_INCLUDE_FROM_MANIFEST = re.compile(
+    r'include_(?:str|bytes)!\s*\(\s*concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)'
+    r'\s*,\s*"/?([^"]+)"\s*\)\s*\)')
 PREBUILD_LOCK_NAME = "prebuild.lock"
 PREBUILT_SOURCE_NAME = "next-source.json"
 PREBUILT_SOURCE_SCHEMA = "continuous_batch_prebuilt_source/v1"
@@ -1664,11 +1695,18 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
     return "plain"
 
 
-def prepare_source(state_root: Path, repo: Path, *,
-                   build_jobs: int | None = None) -> dict[str, str]:
-    """Pin a clean detached worktree of ``origin/main`` as it is now and build it."""
-    run_checked(["git", "-C", str(repo), "fetch", "origin", "main"], cwd=repo, description="fetch origin/main")
-    commit = git_output(repo, "rev-parse", "origin/main")
+def prepare_source(state_root: Path, repo: Path, *, build_jobs: int | None = None,
+                   commit: str | None = None) -> dict[str, str]:
+    """Pin a clean detached worktree of ``origin/main`` as it is now and build it.
+
+    With ``commit``, that commit instead (a serial publication's own head).
+    """
+    if commit is None:
+        run_checked(["git", "-C", str(repo), "fetch", "origin", "main"], cwd=repo,
+                    description="fetch origin/main")
+        commit = git_output(repo, "rev-parse", "origin/main")
+    else:
+        commit = git_output(repo, "rev-parse", "--verify", f"{commit}^{{commit}}")
     source_dir = state_root / "sources" / commit
     if source_dir.exists():
         if not (source_dir / ".git").exists():
@@ -1699,12 +1737,15 @@ def prepare_source(state_root: Path, repo: Path, *,
 
 
 def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
-                  build_jobs: int | None = None, prebuilt: bool = False) -> dict[str, str]:
+                  build_jobs: int | None = None, prebuilt: bool = False,
+                  speculative: bool = False) -> dict[str, str]:
     """Pin one clean detached source and binary for the *current* batch only.
 
     With ``prebuilt`` (``--overlap-publication``) a source a background
     ``prebuild`` finished for this boundary is adopted instead of building
-    one now; a serial run always pins ``origin/main`` as the boundary finds it.
+    one now. A serial run pins ``origin/main`` as the boundary finds it; with
+    ``speculative`` it adopts the build its publication made while waiting on
+    CI, moved onto that main, when nothing it is built from changed.
     """
     batch = state["current"]
     source = batch.get("source")
@@ -1717,11 +1758,142 @@ def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
             raise SchedulerError(
                 "the pinned batch binary is missing or changed; do not silently rebuild a live batch")
         return {key: str(source[key]) for key in required}
-    pinned = adopt_prebuilt_source(state_root) if prebuilt else None
+    if prebuilt:
+        pinned = adopt_prebuilt_source(state_root)
+    elif speculative:
+        pinned = adopt_prebuilt_source(state_root, onto_main_of=repo)
+    else:
+        pinned = None
     if pinned is None:
         pinned = prepare_source(state_root, repo, build_jobs=build_jobs)
     batch["source"] = pinned
     return {key: str(pinned[key]) for key in required}
+
+
+def enter_background() -> bool:
+    """Put this process, and every process it starts from now on, in darwin-background.
+
+    macOS only; False where it is not available or did not take.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        result = subprocess.run(["/usr/sbin/taskpolicy", "-b", "-p", str(os.getpid())],
+                                check=False, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def lift_prebuild_from_background(lock_path: Path) -> int:
+    """Lift every process of the running prebuild out of darwin-background.
+
+    The prebuild writes its pid into its lock; it leads its own process group
+    (``Prebuilder`` starts it in a new session), so the group is every cargo
+    and rustc it started. A lifted process's later children start lifted;
+    the ones already running are lifted one by one, so this is called on
+    every poll of the wait. Returns how many processes it lifted.
+    """
+    if sys.platform != "darwin":
+        return 0
+    holder = prebuild_lock_holder(lock_path)
+    if holder is None:
+        return 0
+    leader = holder[0]
+    try:
+        listed = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(leader)],
+                                capture_output=True, text=True, check=False, timeout=5).stdout
+        # A pid the lock names may have been reused since; lift only a prebuild.
+        if "prebuild" not in listed:
+            return 0
+        members = subprocess.run(["/usr/bin/pgrep", "-g", str(leader)], capture_output=True,
+                                 text=True, check=False, timeout=5).stdout.split()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0
+    for member in members:
+        lift_from_background(int(member))
+    return len(members)
+
+
+def compiled_in_files(repo: Path, commit: str) -> set[str] | None:
+    """Every file a ``src/`` file at ``commit`` compiles in, by its path in the tree.
+
+    Read from the commit itself (``git grep``, ``git show``), so it needs no
+    checkout. None when any ``include_str!``/``include_bytes!`` takes a form
+    this cannot resolve; the caller then treats the build as changed.
+    """
+    listed = subprocess.run(["git", "-C", str(repo), "grep", "-l", "--full-name", "-E",
+                             r"include_(str|bytes)!", commit, "--", "src"],
+                            capture_output=True, text=True, check=False)
+    if listed.returncode not in (0, 1):
+        return None
+    found: set[str] = set()
+    for line in listed.stdout.splitlines():
+        path = line.split(":", 1)[1]
+        shown = subprocess.run(["git", "-C", str(repo), "show", f"{commit}:{path}"],
+                               capture_output=True, text=True, check=False)
+        if shown.returncode != 0:
+            return None
+        text = shown.stdout
+        relative = _INCLUDE_RELATIVE.findall(text)
+        manifest = _INCLUDE_FROM_MANIFEST.findall(text)
+        if len(relative) + len(manifest) != len(_INCLUDE_ANY.findall(text)):
+            return None
+        for name in relative:
+            resolved = os.path.normpath(os.path.join(os.path.dirname(path), name))
+            if resolved.startswith(".."):
+                return None
+            found.add(resolved)
+        found.update(os.path.normpath(name) for name in manifest)
+    return found
+
+
+def same_build_inputs(repo: Path, first: str, second: str) -> bool:
+    """Whether ``first`` and ``second`` compile ``gene_screen`` from the same files.
+
+    Conservative: a change under the source, data or toolchain paths, to the
+    manifest, lockfile or build script, or to any file the source compiles in
+    counts as a different build, and so does anything this cannot read.
+    """
+    if first == second:
+        return True
+    diff = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", first, second],
+                          capture_output=True, text=True, check=False)
+    if diff.returncode != 0:
+        return False
+    changed = [path for path in diff.stdout.splitlines() if path]
+    if any(path in BUILD_INPUT_FILES or path.startswith(BUILD_INPUT_PREFIXES) for path in changed):
+        return False
+    included = compiled_in_files(repo, first)
+    return included is not None and not included.intersection(changed)
+
+
+def prebuild_lock_holder(lock_path: Path) -> tuple[int, str | None] | None:
+    """The pid a prebuild wrote into its lock, and the commit it was asked to build."""
+    try:
+        words = lock_path.read_text(encoding="utf-8").split()
+        return int(words[0]), (words[1] if len(words) > 1 else None)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def stop_prebuild(lock_path: Path) -> bool:
+    """End the running prebuild's process group, when its lock names a prebuild."""
+    holder = prebuild_lock_holder(lock_path)
+    if holder is None:
+        return False
+    leader = holder[0]
+    try:
+        listed = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(leader)],
+                                capture_output=True, text=True, check=False, timeout=5).stdout
+        # A pid the lock names may have been reused since; stop only a prebuild.
+        if "prebuild" not in listed:
+            return False
+        os.killpg(leader, signal.SIGTERM)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
 
 
 def lock_is_held(lock_path: Path) -> bool:
@@ -1742,19 +1914,44 @@ def prebuilt_source_age_seconds(record: dict[str, Any]) -> float:
     return (dt.datetime.now(dt.timezone.utc) - prepared).total_seconds()
 
 
-def adopt_prebuilt_source(state_root: Path, *,
-                          wait_seconds: float | None = None) -> dict[str, Any] | None:
+def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None,
+                          onto_main_of: Path | None = None) -> dict[str, Any] | None:
     """Take the source a background prebuild finished, once, or say why not.
 
     The record is consumed whatever happens: a source that fails a check is
     never offered again, and the batch builds its own as it always did.
+
+    With ``onto_main_of`` (a serial boundary, after its publication merged)
+    the source must become ``origin/main`` as fetched now: one built from a
+    commit with the same build inputs (``same_build_inputs``) is checked out
+    at that main and adopted; any other is not, and a prebuild still running
+    for such a commit is stopped rather than waited for.
     """
     lock_path = state_root / PREBUILD_LOCK_NAME
     wait_seconds = PREBUILD_WAIT_SECONDS if wait_seconds is None else wait_seconds
+    main = None
+    if onto_main_of is not None:
+        run_checked(["git", "-C", str(onto_main_of), "fetch", "origin", "main"], cwd=onto_main_of,
+                    description="fetch origin/main")
+        main = git_output(onto_main_of, "rev-parse", "origin/main")
+        holder = prebuild_lock_holder(lock_path) if lock_is_held(lock_path) else None
+        if holder is not None and holder[1] is not None \
+                and not same_build_inputs(onto_main_of, holder[1], main):
+            stopped = stop_prebuild(lock_path)
+            print(f"{utc_now()} main changed what gene_screen is built from since "
+                  f"{holder[1][:12]}; {'stopped its prebuild and ' if stopped else ''}"
+                  "building the source here", flush=True)
+            (state_root / PREBUILT_SOURCE_NAME).unlink(missing_ok=True)
+            return None
     if lock_is_held(lock_path):
         print(f"{utc_now()} waiting for the running prebuild of the next source", flush=True)
         give_up_at = time.monotonic() + wait_seconds
+        lifted = False
         while lock_is_held(lock_path):
+            # The games are over: nothing is left for it to yield to.
+            if lift_prebuild_from_background(lock_path) and not lifted:
+                lifted = True
+                print(f"{utc_now()} lifted the prebuild out of the background", flush=True)
             if time.monotonic() >= give_up_at:
                 print(f"{utc_now()} the prebuild ran past {wait_seconds / 60:g} minutes; "
                       "building the source here", flush=True)
@@ -1784,19 +1981,38 @@ def adopt_prebuilt_source(state_root: Path, *,
             raise SchedulerError(f"{worktree} is no longer at {record.get('commit')}")
         if git_output(worktree, "status", "--porcelain"):
             raise SchedulerError(f"{worktree} is dirty")
+        built_from = str(record["commit"])
+        if main is not None and main != built_from:
+            if not same_build_inputs(onto_main_of, built_from, main):
+                raise SchedulerError(
+                    f"main changed what gene_screen is built from since {built_from[:12]}")
+            run_checked(["git", "-C", str(worktree), "checkout", "--quiet", "--detach", main],
+                        cwd=worktree, description="move the prebuilt source onto main")
+            if git_output(worktree, "rev-parse", "HEAD") != main \
+                    or git_output(worktree, "status", "--porcelain") \
+                    or sha256(binary) != record.get("binary_sha256"):
+                raise SchedulerError(f"{worktree} did not move cleanly onto {main[:12]}")
+            record["commit"] = main
     except SchedulerError as error:
         print(f"{utc_now()} not adopting the prebuilt source ({error}); building the source here",
               flush=True)
         return None
     source = {key: str(record[key]) for key in
               ("commit", "worktree", "binary", "binary_sha256", "build", "prepared_at")}
+    moved = "" if main is None or main == built_from else f", built from {built_from[:12]}"
     print(f"{utc_now()} adopted prebuilt source {source['commit']} ({source['build']} build, "
-          f"prepared {age / 60:.0f} min before this boundary)", flush=True)
+          f"prepared {age / 60:.0f} min before this boundary{moved})", flush=True)
     return source
 
 
-def run_prebuild(state_root: Path, repo: Path, *, build_jobs: int | None = None) -> int:
-    """Build the next batch's source now, at low priority, and record it for adoption."""
+def run_prebuild(state_root: Path, repo: Path, *, build_jobs: int | None = None,
+                 commit: str | None = None, foreground: bool = False) -> int:
+    """Build the next batch's source now and record it for adoption.
+
+    By default ``origin/main`` as it is now, at low priority beside the games
+    (``--overlap-publication``). A serial boundary's publication asks for its
+    own head (``commit``) in the ``foreground``: its games are stopped.
+    """
     state_root.mkdir(parents=True, exist_ok=True)
     with (state_root / PREBUILD_LOCK_NAME).open("a+") as lock:
         try:
@@ -1804,16 +2020,46 @@ def run_prebuild(state_root: Path, repo: Path, *, build_jobs: int | None = None)
         except BlockingIOError:
             print(f"{utc_now()} a prebuild already holds {state_root / PREBUILD_LOCK_NAME}", flush=True)
             return 0
-        try:
-            os.nice(PREBUILD_NICENESS)
-        except OSError:
-            pass
-        print(f"{utc_now()} prebuild: fetching and building the next source", flush=True)
-        source = prepare_source(state_root, repo, build_jobs=build_jobs)
+        lock.seek(0)
+        lock.truncate()
+        lock.write(f"{os.getpid()}\n" + (f"{commit}\n" if commit else ""))
+        lock.flush()
+        if not foreground and not enter_background():
+            try:
+                os.nice(PREBUILD_NICENESS)
+            except OSError:
+                pass
+        print(f"{utc_now()} prebuild: fetching and building the next source"
+              + (f" from {commit[:12]}" if commit else ""), flush=True)
+        source = prepare_source(state_root, repo, build_jobs=build_jobs, commit=commit)
         atomic_json(state_root / PREBUILT_SOURCE_NAME, {
             "schema": PREBUILT_SOURCE_SCHEMA, "prepared_at": utc_now(), **source})
         print(f"{utc_now()} prebuild: {source['commit']} ready ({source['build']} build)", flush=True)
     return 0
+
+
+def spawn_detached(command: list[str], log: Path, cwd: Path) -> None:
+    """Start ``command`` in its own session, appending its output to ``log``."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("ab") as output:
+        subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT,
+                         start_new_session=True)
+
+
+def start_speculative_prebuild(state_root: Path, repo: Path, publication_worktree: Path, *,
+                               build_jobs: int | None = None, spawn: Any = None) -> bool:
+    """Build a serial publication's head while it waits on CI; see ``BUILD_INPUT_FILES``."""
+    if lock_is_held(state_root / PREBUILD_LOCK_NAME):
+        return False
+    head = git_output(publication_worktree, "rev-parse", "HEAD")
+    command = [sys.executable, str(CHILD_ENTRYPOINT), "prebuild",
+               "--state-dir", str(state_root), "--repo", str(repo),
+               "--commit", head, "--foreground",
+               *(["--jobs", str(build_jobs)] if build_jobs is not None else [])]
+    (spawn or spawn_detached)(command, state_root / "logs" / "prebuild.log", repo)
+    print(f"{utc_now()} prebuild_started from the publication head {head[:12]} "
+          "while it waits on CI", flush=True)
+    return True
 
 
 def boundary_eta_seconds(batch: dict[str, Any], *, complete: int | None = None) -> float | None:
@@ -2121,9 +2367,13 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
     if caffeinate.is_file():
         command = [str(caffeinate), "-dims", *command]
     with log.open("ab") as output:
+        # The pinned commit is the launcher's word on what the games ran
+        # (gene_screen's `CIVVIS_COMMIT`): an adopted build's tree can be newer
+        # than its binary, and its own guess from the tree would refuse it.
         process = subprocess.Popen(
             command, cwd=Path(str(source["worktree"])), stdout=output,
-            stderr=subprocess.STDOUT, start_new_session=True)
+            stderr=subprocess.STDOUT, start_new_session=True,
+            env={**os.environ, "CIVVIS_COMMIT": str(source["commit"])})
         reservation.update({
             "pid": process.pid,
             "process_group": process.pid,
@@ -2942,7 +3192,8 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
 
 
 def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo: Path,
-                  machine: str, agent: str) -> None:
+                  machine: str, agent: str, speculate: bool = False,
+                  build_jobs: int | None = None) -> None:
     """Publish a frozen batch via a fresh isolated PR before rotating again.
 
     Ambiguous interruptions while creating a new task deliberately block rather
@@ -3105,6 +3356,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 batch, publication, worktree=worktree, number=number):
             atomic_json(state_pathname, state)
             return
+        if speculate:
+            start_speculative_prebuild(state_root, repo, worktree, build_jobs=build_jobs)
         try:
             run_checked(publication_ship_command(), cwd=worktree,
                         description="ship publication PR")
@@ -3377,7 +3630,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
          jobs: int, machine: str | None, agent: str | None, publish: bool,
          governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
          overlap: bool = False, publications: PublicationQueue | None = None,
-         prebuilder: Prebuilder | None = None) -> str:
+         prebuilder: Prebuilder | None = None, speculate: bool = False) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
@@ -3446,7 +3699,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             freeze_analysis(state_root, state, state_pathname=state_pathname)
             atomic_json(state_pathname, state)
             return "frozen"
-        source = ensure_source(state_root, state, repo, build_jobs=jobs, prebuilt=overlap)
+        source = ensure_source(state_root, state, repo, build_jobs=jobs, prebuilt=overlap,
+                               speculative=speculate and not overlap)
         del source
         atomic_json(state_pathname, state)
         reservation = reserve_segment(state, status)
@@ -3470,7 +3724,16 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             raise SchedulerError(
                 "gene_screen exited successfully before its pre-registered remaining games; "
                 "refusing to invent a replacement segment")
-        return "partial_segment"
+        if latest["complete_games"] > status["complete_games"]:
+            # One game's panic ends the whole segment (the work pool cancels
+            # every worker), so a segment that played games and then died is
+            # replaced at once: every replacement is paid for by at least one
+            # completed game, so this cannot spin. Live: m4max 10k batch
+            # 20261211T091304Z-0ffc, game 1,647, then 300 s with no games.
+            return "partial_segment"
+        # Not one game completed: a broken binary or host, which a tight loop
+        # would only hammer. The daemon waits its --poll-seconds.
+        return "failed_segment"
     if phase in {"frozen", "publishing"}:
         if overlap and phase == "frozen" \
                 and batch["publication"].get("stage", "not_started") == "not_started":
@@ -3482,7 +3745,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             return "awaiting_publication"
         if not machine or not agent:
             raise SchedulerError("publishing needs --machine and --publisher-agent")
-        publish_batch(state_root, state_pathname, state, repo=repo, machine=machine, agent=agent)
+        publish_batch(state_root, state_pathname, state, repo=repo, machine=machine, agent=agent,
+                      **({"speculate": True, "build_jobs": jobs} if speculate and not overlap else {}))
         return "published"
     if phase == "published":
         rotate(state_pathname, state)
@@ -3792,10 +4056,19 @@ def main(argv: list[str] | None = None) -> int:
                               "publish it in the background (one at a time) while the next batch "
                               "plays on origin/main before that merge; with --no-publish it waits "
                               "there for a manual `publish --state-dir publishing/<batch>`"))
+    parser.add_argument("--no-speculative-build", action="store_true",
+                        help=("run without --overlap-publication: do not build the publication's "
+                              "head while it waits on CI (a serial boundary then builds "
+                              "origin/main after the merge, as before)"))
+    parser.add_argument("--commit",
+                        help="prebuild: build this commit instead of origin/main as it is now")
+    parser.add_argument("--foreground", action="store_true",
+                        help="prebuild: at normal priority (a serial boundary, its games stopped)")
     parser.add_argument("--once", action="store_true",
                         help="perform one durable transition instead of serving forever")
     parser.add_argument("--poll-seconds", type=float, default=DEFAULT_POLL_SECONDS,
-                        help="retry delay after a clean interrupted segment")
+                        help="retry delay after a segment that ended without completing a game "
+                             "(one that played games is replaced at once)")
     parser.add_argument("--json", action="store_true",
                         help="status: print one JSON object instead of text")
     parser.add_argument("--at", metavar="UTC",
@@ -3814,7 +4087,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_prebuild(args.state_dir.expanduser().resolve(),
                                 args.repo.expanduser().resolve(),
                                 build_jobs=positive_int(args.jobs, name="--jobs")
-                                if args.jobs is not None else None)
+                                if args.jobs is not None else None,
+                                commit=args.commit, foreground=args.foreground)
         if args.command == "status":
             state_root = args.state_dir.expanduser().resolve()
             print_status(state_root, read_state(state_root), as_json=args.json)
@@ -3946,6 +4220,8 @@ def main(argv: list[str] | None = None) -> int:
                     governor=governor, progress=progress,
                     overlap=args.overlap_publication, publications=publications,
                     prebuilder=prebuilder,
+                    speculate=not (args.overlap_publication or args.stop_after_publish
+                                   or args.no_speculative_build),
                 )
                 if outcome != "active_segment" and governor is not None:
                     governor.release()
@@ -3962,7 +4238,7 @@ def main(argv: list[str] | None = None) -> int:
                           "so it rotates onto the merge commit and starts the next batch", flush=True)
                 if once or outcome in {"awaiting_publication"}:
                     return 0
-                if outcome == "partial_segment":
+                if outcome == "failed_segment":
                     time.sleep(args.poll_seconds)
                 if outcome == "active_segment":
                     time.sleep(ACTIVE_SEGMENT_POLL_SECONDS)

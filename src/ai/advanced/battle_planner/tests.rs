@@ -1914,6 +1914,52 @@ fn the_field_reads_a_hostile_stepping_into_the_tile_the_unit_leaves() {
     );
 }
 
+/// A hostile the probe no longer holds reads no blow under the gene, and
+/// asking about it does not panic. A kill preview (`at_stand`) moves our unit
+/// on the probe with a real `MoveTo` and puts back only that unit, so a
+/// hostile the move took off the probe stays off it for the rest of the
+/// turn's plan. Live: game 1,647 of the m4max 10k batch
+/// `20261211T091304Z-0ffc`, where `steps_into_the_tile_left` read the gone
+/// archer's range, panicked on `unit 455 is not present`, and stopped the
+/// whole 14-game segment.
+#[test]
+fn the_field_reads_no_tile_left_for_a_hostile_the_probe_no_longer_holds() {
+    let mut g = open_field();
+    let corridor = [at(10, 4), at(10, 5), at(10, 6), at(10, 7)];
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = if corridor.contains(&tile.pos) {
+            crate::name!("coast")
+        } else {
+            crate::name!("plains")
+        };
+    }
+    let galley = g.spawn_test_unit("galley", 1, at(10, 4));
+    let ours = g.spawn_test_unit("heavy_chariot", 0, at(10, 6));
+    wound(&mut g, ours, 40);
+    let back = at(10, 7);
+    let mut on = DangerField::with_reach(&g, 0, true);
+    on.reads_the_tile_it_leaves = true;
+    assert!(
+        on.danger(back, ours) > 0.0,
+        "the Galley steps into the tile left while it stands"
+    );
+    let mut gone = DangerField::with_reach(&g, 0, true);
+    gone.reads_the_tile_it_leaves = true;
+    gone.probe.remove_unit(galley);
+    assert!(
+        gone.reaches.iter().any(|(id, _)| *id == galley),
+        "the field still lists the hostile it was built with"
+    );
+    assert!(
+        gone.danger(back, ours) <= NO_DANGER,
+        "a hostile off the probe strikes nothing, as its own tile already reads"
+    );
+    assert!(
+        gone.danger(at(10, 6), ours) <= NO_DANGER,
+        "nor where the unit stands"
+    );
+}
+
 /// `AdvancedAi::danger_field` is `DangerField::with_reach` on the board the
 /// seat acts on, through every kind of change a turn makes, and a board that
 /// has not changed re-reads no hostile's strike reach.
