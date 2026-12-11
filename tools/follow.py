@@ -991,10 +991,43 @@ def refresh_mirror_page(server_pid):
     end tell''')
 
 
+def frame_beside_game():
+    """Where a NEW mirror window opens: the half of the screen the game is not in.
+
+    Chrome opens a new window where its last one was. Live 2026-12-11 that was
+    {0, 55, 864, 597}, on top of the Civilization VI window the climb parks at
+    the top left — and a background application's window sits BEHIND the
+    foreground one. So the restored mirror was on screen by every check in
+    this file, with a viewer and painting each turn, and nobody could see it.
+
+    Only the opening is placed. Where the operator drags the window afterwards
+    stays theirs, and `ensure_watching` keeps a replaced tab's window where it
+    was. Returns AppleScript bounds `(left, top, right, bottom)`, or None when
+    the game's window or the display cannot be read or the game leaves no free
+    half; the window then opens where Chrome puts it, as it always did.
+    """
+    try:
+        from civ6_control import macos_window, popup_clear
+        game = macos_window.game_window(popup_clear.GAME_PROCESS)
+        desktop = macos_window.desktop_size()
+    except Exception as exc:
+        log(f"could not read where the game is ({exc}); Chrome places the mirror")
+        return None
+    if not game or not desktop:
+        return None
+    left, top, width, height = game
+    half = desktop[0] // 2
+    if width > half or height <= 0:
+        return None
+    beside = half if left + width / 2 < half else 0
+    return beside, top, beside + half, top + height
+
+
 def ensure_on_screen(misses):
     """Restore a closed mirror only while browser management is opted in.
 
-    Leave placement and sizing to the operator. The follower owns the mirror's
+    Leave placement and sizing to the operator, except where a NEW window
+    first appears (`frame_beside_game`). The follower owns the mirror's
     availability, not the desktop layout.
 
     Deliberately does NOT `activate` Chrome. Civilization VI runs its turn loop
@@ -1016,8 +1049,12 @@ def ensure_on_screen(misses):
     # one game while the page was painting. So the script that opens the
     # window looks for a mirror tab itself first, in the same call, and the
     # log keeps what Chrome had listed.
+    frame = frame_beside_game()
+    place = ("" if frame is None else
+             "set bounds of window 1 to {" + ", ".join(str(int(edge)) for edge in frame) + "}")
     log(f"mirror window is not on screen; restoring it "
-        f"(Chrome listed: {_MIRROR_LAST_LISTING[:160]!r})")
+        + ("where Chrome puts it " if frame is None else f"beside the game at {frame} ")
+        + f"(Chrome listed: {_MIRROR_LAST_LISTING[:160]!r})")
     answer = chrome(f'''tell application "Google Chrome"
       repeat with thisWindow in every window
         repeat with thisTab in every tab of thisWindow
@@ -1025,6 +1062,7 @@ def ensure_on_screen(misses):
         end repeat
       end repeat
       make new window
+      {place}
       set URL of active tab of window 1 to "{mirror_target_url()}"
       return "opened"
     end tell''')

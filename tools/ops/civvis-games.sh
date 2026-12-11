@@ -519,6 +519,15 @@ status)
   say "== civvis game lanes =="
   say "intent:    $(intent_report) at ${INTENTFILE/#$HOME/~} (only exact 'running' authorizes recovery)"
   say "control:   $(control_mode) (CIVVIS_CONTROL in ${POLICY/#$HOME/~}; terminal = explicit starts only, nothing recovers it)"
+  # ⚠ The mirror publishes every turn whether or not anything shows it. On
+  # 2026-12-11 it served a whole game to no viewer because this host had never
+  # opted in, and nothing here said so.
+  mirror_intent=${CIVVIS_MIRROR_BROWSER_INTENT_FILE:-$HOME/.civvis-mirror-browser-intent}
+  if [[ "$(tr -d '[:space:]' < "$mirror_intent" 2>/dev/null)" == managed ]]; then
+    say "mirror:    managed — the follower opens and restores the CIVVIS mirror in Chrome, beside the game"
+  else
+    say "mirror:    manual — no Chrome window is opened or restored; opt in with: printf 'managed\\n' > ${mirror_intent/#$HOME/~}"
+  fi
   say "live pause: $(python3 "$LIVE_PAUSE" status 2>&1)"
   if halt=$(python3 "$GAMELOCK" --halt-status 2>&1); then
     say "switch:    OFF — ${halt}"
