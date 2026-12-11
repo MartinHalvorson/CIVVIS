@@ -67,7 +67,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from continuous_screen_status import LedgerError, summarize, validate_analysis
+from continuous_screen_status import IncrementalSummary, LedgerError, summarize, validate_analysis
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1330,7 +1330,14 @@ def known_windows(batch: dict[str, Any]) -> set[tuple[int, int, int, int]]:
 # 10 s — 233 MB / 18,861 records at 3,143 games, 3.3 CPU-seconds a parse —
 # so the daemon held roughly a third of a core at normal priority, more than
 # the throttled games themselves, and the cost grew with every game.
+# ⚠ Once per change was not enough once the games ran unthrottled: at 29
+# games a minute (mbp-m4-max-128-1, 2026-12-10) the file changes between any
+# two checkpoints, and one read of a 10,000-game batch's 874 MB took 15.7 s of
+# CPU and 4.1 GB. So a change is read incrementally too: `_READERS` keeps one
+# reader per rows file, which reads only the bytes appended since its last
+# read and keeps six fields of each seat row.
 _SUMMARY_CACHE: dict[Path, tuple[tuple[int, int, int, int], dict[str, Any]]] = {}
+_READERS: dict[Path, IncrementalSummary] = {}
 
 
 def ledger_signature(rows: Path) -> tuple[int, int, int, int]:
@@ -1344,13 +1351,18 @@ def summarize_once_per_change(rows: Path) -> dict[str, Any]:
     The writer only appends, so an unchanged identity, size and mtime means
     unchanged bytes. The signature is taken before the read: a write that
     lands mid-read leaves the cached key older than the file, and the next
-    call reads again. A ledger the reader refuses is never cached.
+    call reads again. A ledger the reader refuses is never cached. A change
+    is read by the file's :class:`IncrementalSummary`, whose answer is
+    ``summarize``'s for the same bytes.
     """
     signature = ledger_signature(rows)
     cached = _SUMMARY_CACHE.get(rows)
     if cached is not None and cached[0] == signature:
         return copy.deepcopy(cached[1])
-    status = summarize(rows)
+    reader = _READERS.get(rows)
+    if reader is None:
+        reader = _READERS[rows] = IncrementalSummary(rows)
+    status = reader.summarize()
     _SUMMARY_CACHE[rows] = (signature, copy.deepcopy(status))
     return status
 

@@ -119,5 +119,85 @@ class ContinuousScreenStatus(unittest.TestCase):
                 status.validate_analysis(summary, analysis)
 
 
+def ledger_bytes(records: list[dict]) -> bytes:
+    return ("\n".join(json.dumps(record) for record in records) + "\n").encode("utf-8")
+
+
+class IncrementalSummary(unittest.TestCase):
+    """The incremental reader gives the whole-file reader's answer or refusal."""
+
+    def outcome(self, read):
+        try:
+            return ("status", read())
+        except status.LedgerError as error:
+            return ("refused", str(error))
+
+    def assert_agrees_at_every_byte(self, data: bytes) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            path.write_bytes(b"")
+            reader = status.IncrementalSummary(path)
+            for cut in range(len(data) + 1):
+                with path.open("ab") as ledger:
+                    ledger.write(data[cut - 1:cut] if cut else b"")
+                self.assertEqual(self.outcome(reader.summarize),
+                                 self.outcome(lambda: status.summarize(path)), f"at byte {cut}")
+
+    def test_a_growing_ledger_reads_the_same_at_every_byte(self):
+        census = {"census": "x" * 40, "victory": "score"}
+        records = [header(100, games=3), *game(100, 0), {**game(101, 1)[0], **census},
+                   *game(101, 1)[1:], *game(102, 2), header(200, games=1), *game(200)]
+        data = ledger_bytes(records)
+        # A blank line between two games is a line number, not a record.
+        data = data.replace(b"\n", b"\n\n", 7)
+        self.assert_agrees_at_every_byte(data)
+
+    def test_a_refused_line_is_refused_every_time_after_it(self):
+        good = ledger_bytes([header(100, games=2), *game(100, 0)])
+        bad = b'{"kind": "game", "seed": 101\n'
+        self.assert_agrees_at_every_byte(good + bad + ledger_bytes(game(101, 1)))
+
+    def test_a_replaced_or_rewritten_ledger_is_read_from_its_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            write(path, [header(100, games=3), *game(100, 0), *game(101, 1)])
+            reader = status.IncrementalSummary(path)
+            self.assertEqual(reader.summarize()["complete_games"], 2)
+            # Replaced by another file under the same name.
+            other = Path(tmp) / "other.jsonl"
+            write(other, [header(100, games=3), *game(102, 2)])
+            other.replace(path)
+            self.assertEqual(reader.summarize(), status.summarize(path))
+            # Rewritten in place, longer than what was read, with other bytes.
+            with path.open("r+b") as ledger:
+                ledger.write(ledger_bytes([header(100, games=3), *game(100, 0), *game(102, 2),
+                                           *game(101, 1)]))
+            self.assertEqual(reader.summarize(), status.summarize(path))
+            self.assertEqual(reader.summarize()["complete_games"], 3)
+            # Shortened.
+            write(path, [header(100, games=3), *game(101, 1)])
+            self.assertEqual(reader.summarize(), status.summarize(path))
+
+    def test_a_kept_row_holds_every_key_the_count_reads(self):
+        # The readers keep only `_COUNTED_KEYS` of a seat row; a key the
+        # count reads that is not kept would read as absent, so discover the
+        # keys from the count itself instead of trusting the list.
+        import inspect
+        import re
+
+        source = inspect.getsource(status._summarize)
+        read = set(re.findall(r'row(?:\.get\(|\[)"(\w+)"', source))
+        read |= set(re.findall(r'winners\[0\]\["(\w+)"\]', source))
+        self.assertTrue(read, "no row key found in _summarize; update this test's pattern")
+        self.assertLessEqual(read, set(status._COUNTED_KEYS))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            write(path, [header(), *[{**row, "census": [1] * 50} for row in game(100)]])
+            lines = status._Lines()
+            for text in path.read_text(encoding="utf-8").splitlines(keepends=True):
+                lines.take(text)
+            self.assertTrue(all(set(row) <= set(status._COUNTED_KEYS) for _, row in lines.rows))
+
+
 if __name__ == "__main__":
     unittest.main()
