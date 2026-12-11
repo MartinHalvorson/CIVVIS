@@ -888,6 +888,9 @@ impl AdvancedAi {
         /// Opt-in gene `reserve-marches-to-the-short-defence`; see
         /// `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
         reserve_marches_to_the_short_defence => enable_reserve_marches_to_the_short_defence, disable_reserve_marches_to_the_short_defence;
+        /// Opt-in gene `raid-war-keeps-its-siege`; see
+        /// `advanced/raid_war_keeps_its_siege.rs`.
+        raid_war_keeps_its_siege => enable_raid_war_keeps_its_siege, disable_raid_war_keeps_its_siege;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

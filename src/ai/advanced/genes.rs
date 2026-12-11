@@ -7031,6 +7031,13 @@ pub const GENES: &[Gene] = &[
     // read met on paper. See
     // `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
     Gene { tag: "reserve-marches-to-the-short-defence", field: "reserve_marches_to_the_short_defence", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_marches_to_the_short_defence, disable: AdvancedAi::disable_reserve_marches_to_the_short_defence },
+    // `raid-war-keeps-its-siege`: T11 civvis-t11-20261211T010236Z (Lv 8 duel,
+    // bench review `raid-peace-ends-a-winning-war`): the edge raid on
+    // Phoenicia ran out its 20 turns at t125 and sued for peace at 599 power
+    // against 494 while our siege train for Tyre held at the muster line for
+    // its breaker; the rival rebuilt to 2,321 against 1,655 in the peace and
+    // conquered us at t222. See `advanced/raid_war_keeps_its_siege.rs`.
+    Gene { tag: "raid-war-keeps-its-siege", field: "raid_war_keeps_its_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_raid_war_keeps_its_siege, disable: AdvancedAi::disable_raid_war_keeps_its_siege },
     // `peacetime-deterrence-ceiling-3`: live T11 Deity 2026-12-10/11, every
     // early war on us came from the strongest met major while our peace army
     // target read satisfied: Gaul 122 -> 294 military t35-55 against our flat
