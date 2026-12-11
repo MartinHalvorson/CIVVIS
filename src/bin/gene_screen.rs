@@ -325,7 +325,9 @@ impl VictoryMask {
         for entry in list.split(',') {
             let entry = entry.trim();
             if entry.is_empty() {
-                return Err(format!("cycle:{list}: an empty mask; write none to close nothing"));
+                return Err(format!(
+                    "cycle:{list}: an empty mask; write none to close nothing"
+                ));
             }
             let mut mask: Vec<&'static str> = Vec::new();
             if entry != "none" {
@@ -3088,9 +3090,12 @@ fn play_game(
                 .collect()
         })
         .unwrap_or_default();
-    let victories = profile.victory_mask.as_ref().map_or(profile.victories, |mask| {
-        mask.apply(seed, profile.victories)
-    });
+    let victories = profile
+        .victory_mask
+        .as_ref()
+        .map_or(profile.victories, |mask| {
+            mask.apply(seed, profile.victories)
+        });
     // ⭐ THE MAJORS' RUNG, per game from the seed under a rotation. The
     // barbarian seat keeps its own tournament rung, independent of the majors.
     let difficulty = profile
@@ -8647,7 +8652,10 @@ fn main() {
             String::new()
         },
         contested_field_genes: field_genes.join(","),
-        victory_mask: victory_mask.as_ref().map(VictoryMask::id).unwrap_or_default(),
+        victory_mask: victory_mask
+            .as_ref()
+            .map(VictoryMask::id)
+            .unwrap_or_default(),
         victory_mask_games: victory_mask
             .as_ref()
             .map(|mask| mask.games_by_mask(start_seed, games_to_play, victories))
@@ -10476,7 +10484,11 @@ mod tests {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for seed in 20_261_009_830_260u64..20_261_009_830_260 + 900 {
             let closed = mask.closed(seed, all);
-            assert_eq!(closed, mask.closed(seed, all), "the same seed, the same mask");
+            assert_eq!(
+                closed,
+                mask.closed(seed, all),
+                "the same seed, the same mask"
+            );
             let expected: Vec<&str> = match seed % 3 {
                 0 => vec![],
                 1 => vec!["diplomatic"],
@@ -10525,10 +10537,9 @@ mod tests {
         ] {
             assert!(VictoryMask::parse(bad).is_err(), "{bad} must be refused");
         }
-        let everything = VictoryMask::parse(
-            "cycle:none,science+culture+religious+diplomatic+domination",
-        )
-        .expect("parses: every lane is open in the first mask");
+        let everything =
+            VictoryMask::parse("cycle:none,science+culture+religious+diplomatic+domination")
+                .expect("parses: every lane is open in the first mask");
         let all = civvis::game::VictoryConditions::default();
         assert_eq!(
             everything.fewest_open(all),
@@ -10536,8 +10547,8 @@ mod tests {
             "main refuses a mask that leaves only score to end the game"
         );
         // A batch-level restriction narrows what a mask can close.
-        let narrow =
-            civvis::game::VictoryConditions::parse("science,culture,diplomatic,score").expect("parses");
+        let narrow = civvis::game::VictoryConditions::parse("science,culture,diplomatic,score")
+            .expect("parses");
         let mask = VictoryMask::parse("cycle:none,diplomatic").expect("parses");
         assert_eq!(mask.fewest_open(narrow), 2);
         assert_eq!(mask.masks(narrow), vec![vec![], vec!["diplomatic"]]);
