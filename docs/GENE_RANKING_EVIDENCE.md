@@ -221,7 +221,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `near-rival-deterrence-holds-late-2` | off (unmeasured) | Opt-in gene `near-rival-deterrence-holds-late-2`: the late deterrent against a near neighbour outgrowing our army only; see `advanced/near_rival_deterrence_holds_late_2.rs`. | 1 \| 2 |
 | `one-capped-city-calls-engineering` | off (unmeasured) | Opt-in gene `one-capped-city-calls-engineering`; see `advanced/engineering_for_capped_fresh_water.rs`. | 1 \| 1 |
 | `opening-builder-keeps-the-defender-gold` | off (unmeasured) | Opt-in gene `opening-builder-keeps-the-defender-gold`; see `advanced/opening_builder_keeps_the_defender_gold.rs`. | 1 \| 1 |
-| `outgrown-army-holds-the-claims` | off (unmeasured) | Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army holds the economy's claims for the deterrent; see `advanced/outgrown_army_holds_the_claims.rs`. | 1 \| 1 |
+| `outgrown-army-holds-the-claims` | off (unmeasured) | Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army holds the economy's claims for the deterrent; see `advanced/outgrown_army_holds_the_claims.rs`. | — \| 2 |
+| `outgrown-army-holds-the-claims-2` | off (unmeasured) | `outgrown-army-holds-the-claims-2`: version 2 of `outgrown-army-holds-the-claims`; see `advanced/outgrown_army_holds_the_claims_2.rs`. | — \| 2 |
 | `overdue-clock-counts-the-held-turns` | off (unmeasured) | Opt-in gene `overdue-clock-counts-the-held-turns`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
 | `overdue-settler-founds-what-it-reaches` | off (unmeasured) | Opt-in gene `overdue-settler-founds-what-it-reaches`; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
 | `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |
@@ -254,6 +255,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `war-front-walls-climb-the-tiers` | off (unmeasured) | Opt-in gene `war-front-walls-climb-the-tiers`; see `advanced/war_front_walls_climb.rs`. | 1 \| 1 |
 | `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
 | `war-upgrade-outranks-the-far-rocket` | off (unmeasured) | Opt-in gene `war-upgrade-outranks-the-far-rocket`; see `advanced/war_upgrade_outranks_the_far_rocket.rs`. | 1 \| 1 |
+| `wounded-walks-home-to-heal` | off (unmeasured) | Opt-in gene `wounded-walks-home-to-heal`; see `advanced/wounded_walks_home_to_heal.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

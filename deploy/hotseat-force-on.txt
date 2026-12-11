@@ -12,7 +12,7 @@
 # (#6476), and a Builder a turn from done or a Settler two turns from done takes the head
 # from routine work in any safe city. Macedon in the owner's five-player game had a Builder
 # 23 of 25 paid from turn 9 and no Builder or improved tile at turn 45 (#6534).
-gold-buys-the-opening-builder
+# (armed by deploy/live-force-on.txt since #6922) gold-buys-the-opening-builder
 # Our civilians are kept from the person's soldiers at any war state: holy's Settler was
 # taken by a Scout and a surprise war at turn 12 (hotseat-gated; #6031).
 # Also, inside this gene: a site the game's Settler lens gives no reading is refused beside a
@@ -106,7 +106,7 @@ second-city-closes-the-book
 # adds 0.85 Production a turn at turn 50 [0.1, 1.6]. A first screen of 28 arms on 32 other maps
 # picked the same three (#6534).
 # A Settler is sent only to a site it has seen and no sibling has named.
-settler-keeps-its-named-site
+# (armed by deploy/live-force-on.txt since #6922) settler-keeps-its-named-site
 # Every turn of a Settler's walk is priced, dearer the longer it has been out.
 # Also, inside this gene: a land explorer's fog goal must border ground a charted
 # walk reaches, nearer and outward first (src/ai/charted_fog_goal.rs, #6586). A
@@ -123,6 +123,6 @@ settler-keeps-its-named-site
 # turn 18 to 45, Pella and Dion started five Warriors beside a due Settler and trained
 # no Settler after turn 15. 256 engine maps under this list: the second city 0.55 turns
 # sooner and the third 0.89, for military power 9.6 lower of 145.
-settle-sooner
+# (armed by deploy/live-force-on.txt since #6922) settle-sooner
 # Each unimproved worked tile a Mine, Lumber Mill or Quarry fits asks a Builder charge.
-prod-tiles-call-the-builders
+# (armed by deploy/live-force-on.txt since #6922) prod-tiles-call-the-builders

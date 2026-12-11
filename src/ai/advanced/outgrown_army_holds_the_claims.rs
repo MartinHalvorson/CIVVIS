@@ -72,7 +72,8 @@ impl AdvancedAi {
     /// Whether a buildup latch is held for any rival this turn: the cheap
     /// gate the deterrent's phase reads. False with the gene off.
     pub(super) fn outgrown_latch_held(&self, g: &Game) -> bool {
-        if !self.outgrown_army_holds_the_claims {
+        // `outgrown-army-holds-the-claims-2` carries this version.
+        if !self.outgrown_army_on() {
             return false;
         }
         let latch = g.standard_duration(BUILDUP_LATCH_STANDARD).max(1);
@@ -118,7 +119,13 @@ impl AdvancedAi {
             .map(|rival| (rival, g.military_power(rival)))
             .filter(|(rival, theirs)| {
                 ours < LATE_DETERRENCE_RATIO * theirs
-                    && Self::deterrence_city_near(g, &homes, *rival)
+                    && (Self::deterrence_city_near(g, &homes, *rival)
+                        // `outgrown-army-holds-the-claims-2`: a neighbour
+                        // whose cities we cannot see within ten tiles. See
+                        // `advanced/outgrown_army_holds_the_claims_2.rs`.
+                        || self
+                            .outgrown_hidden_neighbour(g, pid, &homes, *rival)
+                            .is_some())
             })
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
             .map(|(rival, theirs)| (rival, theirs, ours))
@@ -130,6 +137,21 @@ impl AdvancedAi {
         let Some((rival, theirs, ours)) = self.outgrown_army_alarm(g, pid) else {
             return false;
         };
+        // `outgrown-army-holds-the-claims-2`: say so when only version 2's
+        // wider neighbour test let the alarm through.
+        let homes: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        if let Some(why) = self.outgrown_hidden_neighbour(g, pid, &homes, rival) {
+            think!(self.journal(), Cities, Detail,
+                "{} is outgrowing our army out of sight: the economy's claims stand aside", g.players[rival].civ;
+                "outgrown-army-holds-the-claims-2: {ours:.0} power against their {theirs:.0}, \
+                 with their buildup read; {}",
+                Self::outgrown_hidden_reason(g, why));
+            return true;
+        }
         think!(self.journal(), Cities, Detail,
             "{} is outgrowing our army: the economy's claims stand aside", g.players[rival].civ;
             "outgrown-army-holds-the-claims: {ours:.0} power against their {theirs:.0}, below \
