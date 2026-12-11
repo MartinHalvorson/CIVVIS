@@ -1,0 +1,546 @@
+#!/usr/bin/env python3
+"""The Tournaments page's self-play section: its record is read off the
+reports under docs/gene_screens, and it fits its slot.
+
+Three kinds of check. The first build a few reports in a temporary tree and
+read them. The second read the repository's own reports and documents, so a
+sentence the page says of them (a milestone's day, the rung an unrecorded
+batch played at, the order the early screens were played in) is held to the
+file that says it. The last class opens the page in a browser, filled with
+the repository's record, and reads the section as it is drawn. Set
+`CIVVIS_TEST_CHROME` to run it with a particular browser binary.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.request
+
+import self_play_page
+from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+
+BETA = pathlib.Path(__file__).resolve().parent
+ROOT = BETA.parent
+PAGE = (BETA / "tournaments.html").read_text(encoding="utf-8")
+RESEARCH = (BETA / "research.html").read_text(encoding="utf-8")
+PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
+SCREEN_DOC = (ROOT / "docs" / "GENE_SCREEN.md").read_text(encoding="utf-8")
+LEAGUE_DOC = (ROOT / "docs" / "closed" / "LEAGUE.md").read_text(encoding="utf-8")
+LEDGER = json.loads((ROOT / "docs" / "gene_ledger.json").read_text(encoding="utf-8"))
+
+
+def screen(tags: list[str], prior: list[float], *, families=(), games=100, design="independent", **more) -> dict:
+    """A report of the standard shape that drew `tags`, each at `prior`."""
+    profile = {"players": 6, "map": "continents", "turns": 250, "design": design, "genes": tags, "screened": tags,
+               "prior": prior, "families": [list(family) for family in families], "p_on": 0.25, "p_default_on": 0.75}
+    profile.update(more.pop("profile", {}))
+    return {"kind": "gene_screen_analysis", "shape": "standard", "games": games, "seats": 6 * games, "profile": profile, **more}
+
+
+def pool(on: set[str], size: int = 24) -> tuple[list[str], list[float]]:
+    """A pool of `size` genes, `g00`..., the ones in `on` on by default."""
+    tags = [f"g{i:02d}" for i in range(size)]
+    return tags, [0.75 if tag in on else 0.25 for tag in tags]
+
+
+class Genome(unittest.TestCase):
+    def test_a_gene_is_on_by_default_when_it_is_drawn_on_more_than_half_the_time(self):
+        profile = screen(["on", "off", "coin", "pinned"], [0.75, 0.25, 0.5, 1.0])["profile"]
+        self.assertEqual(self_play_page.default_genome(profile), {"on", "pinned"})
+
+    def test_a_family_shares_its_chance_and_ships_the_version_with_the_most(self):
+        tags = ["a", "a-2", "b", "b-2", "b-3", "c", "c-2"]
+        prior = [0.3, 0.45, 0.15, 0.15, 0.45, 0.15, 0.1]
+        profile = screen(tags, prior, families=[("a", "a-2"), ("b", "b-2", "b-3"), ("c", "c-2")])["profile"]
+        # a: 0.75 between two versions, the second the top one. b: 0.75
+        # among three. c: 0.25, off, though its top version has the larger part.
+        self.assertEqual(self_play_page.default_genome(profile), {"a-2", "b-3"})
+
+    def test_a_paired_design_or_a_draw_that_does_not_fit_its_genes_says_nothing(self):
+        self.assertIsNone(self_play_page.default_genome(screen(["a"], [0.9], design="prior")["profile"]))
+        self.assertIsNone(self_play_page.default_genome(screen(["a"], [0.9], design="foldover")["profile"]))
+        self.assertIsNone(self_play_page.default_genome(screen(["a", "b"], [0.75])["profile"]))
+        self.assertIsNone(self_play_page.default_genome({"design": "independent", "genes": ["a"]}))
+
+    def test_a_change_is_a_gene_on_a_gene_off_or_a_version_for_a_version(self):
+        moved = self_play_page.changes({"a", "b", "c-2", "d"}, {"a", "c-3", "e", "f-2"})
+        self.assertEqual(moved, {"turned_on": ["e", "f-2"], "turned_off": ["b", "d"], "upgraded": [["c-2", "c-3"]]})
+        # A base for its second version, and back, are versions too.
+        self.assertEqual(self_play_page.changes({"x"}, {"x-2"})["upgraded"], [["x", "x-2"]])
+        self.assertEqual(self_play_page.changes({"x"}, {"x"}), {"turned_on": [], "turned_off": [], "upgraded": []})
+
+
+class Line(unittest.TestCase):
+    def test_a_name_in_words(self):
+        for name, said in (
+            ("2026-12-06-standard-continuous-12042-total-seats-20261204T233309Z-96c6.json", "Continuous batch"),
+            ("2026-08-23-standard-gene-screen-41628-total-seats.json", "Standard screen"),
+            ("2026-08-22-standard-10k-6p-allseats-23622-pairs.json", "Standard screen"),
+            ("2026-08-20-p4-native-6p-allseats-13446-pairs.json", "p4 native"),
+            ("2026-08-22-v3-lane-space-race-600-turns-6p-allseats.json", "v3 lane space race 600 turns"),
+            ("2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json", "p10 native ended early"),
+            ("2026-08-25-emperor-600-games-3600-seats.json", "emperor"),
+            ("requisitions-noharm.json", "requisitions noharm"),
+        ):
+            self.assertEqual(self_play_page.title(name), said)
+
+    def test_when_it_began_is_its_timing_then_its_batch_id_then_nothing(self):
+        timed = {"continuous_batch_timing": {"started_at": "2026-12-04T23:33:09Z"}}
+        self.assertEqual(self_play_page.began("2026-12-06-x-20260101T000000Z-aaaa.json", timed), "2026-12-04 23:33")
+        self.assertEqual(self_play_page.began("2026-08-25-standard-continuous-30000-total-seats-20260825T022230Z-d349.json", {}), "2026-08-25 02:22")
+        self.assertIsNone(self_play_page.began("2026-08-24-standard-continuous-5988-total-seats.json", {}))
+        self.assertIsNone(self_play_page.began("2026-09-08-standard-continuous-2460-total-seats-20260908-unified-current-build.json", {}))
+
+    def test_a_line_is_read_off_its_own_report(self):
+        tags, prior = pool({"g00"})
+        report = screen(tags, prior, games=2007, continuous_batch_timing={"started_at": "2026-12-04T23:33:09Z", "elapsed_seconds": 93563},
+                        endings={"by_kind": {"science": {"games": 897}, "score": {"games": 66}, "culture": {"games": 377},
+                                             "diplomatic": {"games": 515}, "religious": {"games": 152}, "domination": {"games": 0}}})
+        row = self_play_page.tournament("2026-12-06-standard-continuous-12042-total-seats-20261204T233309Z-96c6.json", report)
+        self.assertEqual((row["date"], row["started"], row["hours"]), ("2026-12-06", "2026-12-04 23:33", 26.0))
+        self.assertEqual((row["design"], row["scope"], row["games"], row["seats"], row["genes"]), ("random", "screen", 2007, 12042, 24))
+        self.assertEqual((row["players"], row["map"], row["turns"], row["level"]), (6, "Continents", 250, "Prince"))
+        # The victories in the site's order, a victory that ended no game left out.
+        self.assertEqual([kind for kind, _ in row["endings"]], ["science", "culture", "diplomatic", "religious", "score"])
+        self.assertAlmostEqual(sum(share for _, share in row["endings"]), 1, places=3)
+
+    def test_an_early_report_counts_its_games_from_its_seats(self):
+        report = {"kind": "gene_screen_analysis", "complete_pairs": 3300,
+                  "profile": {"players": 4, "map": "pangaea", "turns": 250, "genes": ["a"] * 64, "screened": ["a"] * 64}}
+        row = self_play_page.tournament("2026-08-19-p2-war-4p-allseats-3300-pairs.json", report)
+        self.assertEqual((row["seats"], row["games"], row["design"], row["scope"], row["level"]), (6600, 1650, "paired", "screen", "Prince"))
+        self.assertEqual((row["started"], row["hours"], row["endings"], row["genome"]), (None, None, [], None))
+
+    def test_a_tournament_that_draws_a_few_genes_is_a_probe_and_records_its_rung(self):
+        tags, prior = pool(set())
+        report = screen(tags, prior, profile={"screened": ["g00", "g01"], "difficulty": "emperor"})
+        row = self_play_page.tournament("2026-08-26-build-order-genes-177-games-seeds-97M.json", report)
+        self.assertEqual((row["scope"], row["genes"], row["level"]), ("probe", 2, "Emperor"))
+        self.assertLess(9, self_play_page.SCREEN_AT_LEAST)
+        self.assertLessEqual(self_play_page.SCREEN_AT_LEAST, 64)
+
+
+class Record(unittest.TestCase):
+    def found(self) -> list[tuple[str, dict]]:
+        """Three screens, named so their file names sort against the order
+        they were played in, with a probe and an Emperor batch between."""
+        first = screen(*pool({"g00", "g01"}), games=10)
+        second = screen(*pool({"g00", "g02", "g03"}), games=20, continuous_batch_timing={"started_at": "2026-08-25T19:59:23Z", "elapsed_seconds": 7200})
+        third = screen(*pool({"g02", "g03"}, size=30), games=30)
+        probe = screen(*pool({"g09"}), games=5, profile={"screened": ["g05"]})
+        emperor = screen(*pool({"g10", "g11"}), games=7, profile={"difficulty": "emperor"})
+        return [
+            ("2026-08-24-standard-continuous-60-total-seats.json", first),
+            ("2026-08-26-standard-continuous-120-total-seats-20260825T195923Z-d83b.json", second),
+            ("2026-08-26-standard-continuous-180-total-seats-20260826T080535Z-3a87.json", third),
+            ("2026-08-26-a-probe-30-games.json", probe),
+            ("2026-08-25-emperor-7-games-42-seats.json", emperor),
+        ]
+
+    def test_the_genome_is_followed_along_the_standard_screens_in_the_order_played(self):
+        ledger = {"rules": {"deployment_genome": ["g02", "g03", "g04"]}}
+        record = self_play_page.record(self.found(), ledger)
+        rows = record["tournaments"]
+        self.assertEqual([row["games"] for row in rows], [10, 7, 20, 5, 30])
+        chain = [row for row in rows if row["genome"]]
+        self.assertEqual([row["games"] for row in chain], [10, 20, 30])
+        self.assertEqual(chain[0]["genome"], {"on": 2})   # nothing before it to be compared with
+        self.assertEqual(chain[1]["genome"], {"on": 3, "turned_on": ["g02", "g03"], "turned_off": ["g01"], "upgraded": []})
+        self.assertEqual(chain[2]["genome"], {"on": 2, "turned_on": [], "turned_off": ["g00"], "upgraded": []})
+        # A probe and a batch at another rung are listed and are not links of the chain.
+        self.assertEqual([(row["scope"], row["level"]) for row in rows if not row["genome"]], [("screen", "Emperor"), ("probe", "Prince")])
+        self.assertEqual(record["now"], {"on": 3, "turned_on": ["g04"], "turned_off": [], "upgraded": []})
+        self.assertEqual(record["totals"], {"tournaments": 5, "screens": 4, "games": 72, "seats": 432,
+                                            "first": "2026-08-24", "last": "2026-08-26", "genes": 30})
+
+    def test_screens_of_one_day_that_say_no_more_are_ordered_by_their_pool(self):
+        found = [(f"2026-08-24-standard-continuous-{seats}-total-seats.json", screen(*pool(set(), size=size), games=seats // 6))
+                 for seats, size in ((38160, 21), (21030, 22), (4266, 23), (5988, 24))]
+        record = self_play_page.record(sorted(found), {})
+        self.assertEqual([row["seats"] for row in record["tournaments"]], [38160, 21030, 4266, 5988])
+
+    def test_a_file_with_no_day_is_listed_last(self):
+        found = self.found() + [("requisitions-noharm.json", screen(*pool(set()), games=3, profile={"screened": ["g00"]}))]
+        rows = self_play_page.record(found, {})["tournaments"]
+        self.assertEqual((rows[-1]["file"], rows[-1]["date"]), ("requisitions-noharm.json", None))
+
+    def test_no_report_is_no_record_and_no_ledger_is_no_now(self):
+        self.assertIsNone(self_play_page.record([], {}))
+        self.assertIsNone(self_play_page.record(self.found(), {})["now"])
+
+    def test_the_tree_is_read_and_what_cannot_be_is_left_out(self):
+        with tempfile.TemporaryDirectory() as tree:
+            source = pathlib.Path(tree)
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertIsNone(self_play_page.self_play(source))
+            reports = source / "docs" / "gene_screens"
+            (reports / "fires").mkdir(parents=True)
+            for name, report in self.found():
+                (reports / name).write_text(json.dumps(report), encoding="utf-8")
+            (reports / "2026-08-27-torn.json").write_text("{", encoding="utf-8")
+            (reports / "2026-08-27-a-list.json").write_text("[]", encoding="utf-8")
+            (reports / "2026-08-27-another-kind.json").write_text(json.dumps({"kind": "fire", "profile": {}}), encoding="utf-8")
+            (reports / "fires" / "2026-08-27-under-a-folder.json").write_text(json.dumps(self.found()[0][1]), encoding="utf-8")
+            (source / "docs" / "gene_ledger.json").write_text(json.dumps({"rules": {"deployment_genome": ["g02"]}}), encoding="utf-8")
+            with contextlib.redirect_stderr(said):
+                record = self_play_page.self_play(source)
+            self.assertEqual(record["totals"]["tournaments"], 5)
+            self.assertEqual(record["now"]["on"], 1)
+            self.assertIn("2026-08-27-torn.json could not be read", said.getvalue())
+
+
+class Slot(unittest.TestCase):
+    def record(self) -> dict:
+        return self_play_page.record(Record().found(), {"rules": {"deployment_genome": ["g02"]}})
+
+    def test_the_page_has_the_slot_once_and_only_the_slot_changes(self):
+        self.assertEqual(PAGE.count('<script type="application/json" id="self-play-data">null</script>'), 1)
+        record = self.record()
+        record["tournaments"][0]["title"] = "</script><b>"
+        filled = self_play_page.fill(PAGE, record)
+        self.assertEqual(filled.count("</script>"), PAGE.count("</script>"))
+        self.assertEqual(self_play_page.SLOT.sub("", filled), self_play_page.SLOT.sub("", PAGE))
+        self.assertEqual(json.loads(self_play_page.SLOT.search(filled)[2]), record)
+        self.assertIsNone(self_play_page.fill("<p>no slot</p>", record))
+
+    def test_the_script_writes_into_a_page_and_leaves_one_with_no_slot(self):
+        with tempfile.TemporaryDirectory() as tree:
+            page, bare = pathlib.Path(tree) / "index.html", pathlib.Path(tree) / "bare.html"
+            page.write_text(PAGE, encoding="utf-8")
+            bare.write_text("<p>no slot</p>", encoding="utf-8")
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertEqual(self_play_page.main(["self_play_page.py", str(ROOT), str(page)]), 0)
+                self.assertEqual(self_play_page.main(["self_play_page.py", str(ROOT), str(bare)]), 0)
+                self.assertEqual(self_play_page.main(["self_play_page.py"]), 2)
+            written = json.loads(self_play_page.SLOT.search(page.read_text(encoding="utf-8"))[2])
+            self.assertEqual(written, self_play_page.self_play(ROOT))
+            self.assertEqual(bare.read_text(encoding="utf-8"), "<p>no slot</p>")
+            self.assertIn("self-play tournaments", said.getvalue())
+            self.assertIn("has no self-play slot", said.getvalue())
+
+    def test_publish_fills_it_on_the_tournaments_page(self):
+        self.assertEqual(PUBLISH.count('fill self_play_page.py "$out/$tournaments_at/index.html"'), 1)
+
+    def test_the_section_is_its_own_under_the_record_and_hidden_until_it_is_filled(self):
+        section = '<section class="tour-section self-play" id="self-play" hidden aria-labelledby="self-play-title">'
+        self.assertEqual(PAGE.count(section), 1)
+        # After the record, which is hidden without a run ledger, and inside
+        # the page's main: a build with no ledger still shows the section.
+        record = PAGE.index('<div class="tour-record" id="tour-record" hidden>')
+        self.assertLess(record, PAGE.index(section))
+        self.assertLess(PAGE.index(section), PAGE.index("</main>"))
+        inside = PAGE[record:PAGE.index(section)]
+        self.assertEqual(inside.count("<div"), inside.count("</div>"))
+        self.assertIn('<h2 class="rank-title" id="self-play-title">Self-play tournaments</h2>', PAGE)
+        # Its script is over the mark the first paint waits for.
+        self.assertLess(PAGE.index('id="self-play-data"'), PAGE.index('<span id="slots-read" hidden></span>'))
+        script = PAGE[PAGE.index('id="self-play-data"'):PAGE.index('<span id="slots-read" hidden></span>')]
+        self.assertIn("if (!all.length) return;", script)
+        self.assertIn("box.hidden = false;", script)
+        for unsafe in ("innerHTML", "insertAdjacentHTML", "document.write"):
+            self.assertNotIn(unsafe, PAGE)
+
+    def test_the_intro_names_both_kinds_of_tournament(self):
+        intro = re.search(r'<p class="intro">(.*?)</p>', PAGE, re.S)[1]
+        self.assertIn("against the game&#8217;s own AI, or CIVVIS against itself in the simulator.", intro)
+
+    def test_a_victory_has_the_colour_charts_gives_it(self):
+        for kind in self_play_page.VICTORIES:
+            colour = re.search(rf"--v-{kind}: (#[0-9a-f]{{6}});", RESEARCH)[1]
+            self.assertIn(f"--v-{kind}: {colour};", PAGE, kind)
+            self.assertIn(f".sp-ends .is-{kind} {{ background: var(--v-{kind}); }}", PAGE)
+        self.assertIn('const VICTORIES = ["science", "culture", "diplomatic", "religious", "domination", "score"];', PAGE)
+        self.assertEqual(list(self_play_page.VICTORIES), ["science", "culture", "diplomatic", "religious", "domination", "score"])
+
+
+class Repository(unittest.TestCase):
+    """The repository's own reports, and the documents the page's sentences
+    are taken from."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.found = self_play_page.reports(ROOT)
+        cls.record = self_play_page.self_play(ROOT)
+        cls.rows = cls.record["tournaments"]
+
+    def test_the_reports_are_found_not_listed(self):
+        analyses = 0
+        for path in (ROOT / "docs" / "gene_screens").glob("*.json"):
+            report = json.loads(path.read_text(encoding="utf-8"))
+            analyses += isinstance(report, dict) and report.get("kind") == "gene_screen_analysis"
+        self.assertGreaterEqual(analyses, 109)   # the day this was written
+        self.assertEqual(len(self.rows), analyses)
+        self.assertEqual(self.record["totals"]["tournaments"], analyses)
+        self.assertEqual(self.record["totals"]["games"], sum(row["games"] for row in self.rows))
+        self.assertGreaterEqual(self.record["totals"]["games"], 192630)
+        for row in self.rows:
+            self.assertGreater(row["games"], 0, row["file"])
+            self.assertGreater(row["seats"], 0, row["file"])
+            self.assertIn(row["level"], ("Prince", "King", "Emperor"), row["file"])
+
+    def test_every_change_adds_up_along_the_chain_to_the_genome_that_ships(self):
+        chain = [row["genome"] for row in self.rows if row["genome"]]
+        self.assertGreaterEqual(len(chain), 60)
+        for before, after in zip(chain, chain[1:] + [self.record["now"]]):
+            self.assertEqual(after["on"], before["on"] + len(after["turned_on"]) - len(after["turned_off"]))
+        self.assertEqual(self.record["now"]["on"], len(LEDGER["rules"]["deployment_genome"]))
+        self.assertEqual(self.record["now"]["on"], LEDGER["counts"]["default_on"])
+
+    def test_the_newest_screens_genome_is_the_one_the_ledger_shipped_before(self):
+        # The draw is read rightly if the genome the newest reporting batch
+        # was played on is one the ledger itself once selected: every gene
+        # of it that the ledger does not ship today was on before today's.
+        newest = next(report for name, report in reversed(sorted(self.found)) if name == [row for row in self.rows if row["genome"]][-1]["file"])
+        played = self_play_page.default_genome(newest["profile"])
+        shipped = set(LEDGER["rules"]["deployment_genome"])
+        self.assertGreater(len(played & shipped), 0.9 * len(played))
+        self.assertEqual(self.record["totals"]["genes"], len(newest["profile"]["genes"]))
+
+    def test_a_family_is_a_base_and_its_numbered_versions(self):
+        # `changes` pairs a version that left with one that arrived by the
+        # name before its number, so every family must be named that way.
+        families = 0
+        for name, report in self.found:
+            for family in report["profile"].get("families") or []:
+                families += 1
+                for version in family[1:]:
+                    self.assertRegex(version, "^" + re.escape(family[0]) + r"-\d+$", name)
+        self.assertGreater(families, 1000)
+
+    def test_the_early_screens_stand_in_the_order_they_were_played(self):
+        # The screens of 2026-08-23 to 2026-08-25 whose reports carry no
+        # time, in the order their builds were committed (`profile.build`,
+        # read from the history on 2026-12-10).
+        early = [row["file"] for row in self.rows if row["genome"] and not row["started"] and row["date"] <= "2026-08-25"]
+        self.assertEqual(early, [
+            "2026-08-23-standard-gene-screen-10000-total-seats.json",
+            "2026-08-23-standard-gene-screen-41628-total-seats.json",
+            "2026-08-24-standard-continuous-38160-total-seats.json",
+            "2026-08-24-standard-continuous-21030-total-seats.json",
+            "2026-08-24-standard-continuous-4266-total-seats.json",
+            "2026-08-24-standard-continuous-5988-total-seats.json",
+            "2026-08-25-standard-continuous-4476-total-seats.json",
+        ])
+        began = [row["started"] for row in self.rows if row["genome"] and row["started"]]
+        self.assertEqual(began, sorted(began))
+
+    def test_a_batch_that_records_no_rung_played_at_prince(self):
+        self.assertIn("records `prince` or nothing", " ".join(SCREEN_DOC.split()))
+        for source in LEDGER["sources"] + LEDGER["reporting_batches"]:
+            self.assertIn(source["profile"].get("difficulty"), (None, "prince"), source["path"])
+
+    def test_a_milestone_is_dated_by_the_first_report_that_shows_it_or_by_its_document(self):
+        marks = {mark["title"]: mark for mark in self.record["milestones"]}
+        self.assertEqual({title: mark["date"] for title, mark in marks.items()}, {
+            "Paired games": "2026-08-19",
+            "One screen": "2026-08-22",
+            "Random genomes": "2026-08-23",
+            "The league retires": "2026-08-23",
+            "Around the default genome": "2026-08-24",
+            "Continuous batches": "2026-08-25",
+            "The batch rule": "2026-08-25",
+            "Hysteresis": "2026-09-09",
+        })
+        self.assertEqual([mark["date"] for mark in self.record["milestones"]], sorted(mark["date"] for mark in self.record["milestones"]))
+        # The three no report can date, each held to its document's sentence.
+        said = " ".join(SCREEN_DOC.split())
+        self.assertIn(f"Since {self_play_page.BATCH_RULE} every default is decided by the batch rule", said)
+        self.assertIn(f"A reselection has hysteresis (operator, {self_play_page.HYSTERESIS})", said)
+        self.assertIn(f"was removed on {self_play_page.LEAGUE_RETIRED}", " ".join(LEAGUE_DOC.split()))
+        # What the league's genome was is its last champion's own file.
+        champion = json.loads((ROOT / self_play_page.CHAMPION).read_text(encoding="utf-8"))
+        self.assertEqual(marks["The league retires"]["note"],
+                         f"The rated league and the genome it bred, {len(champion['weights'])} weights at generation {champion['gen']}, give way to the gene screen.")
+        self.assertEqual(self_play_page.bred({}), "")
+        self.assertEqual(self_play_page.bred({"weights": {}, "gen": 3}), "")
+        # The ones a report dates agree with the document's own history.
+        self.assertIn("The screen ran as a **foldover** from 2026-08-19 to 2026-08-23", said)
+        self.assertIn("ONE SCREEN (operator, 2026-08-22)", said)
+        # A note's figures are the ledger's.
+        rules, shape = LEDGER["rules"], LEDGER["screen"]
+        self.assertEqual(marks["The batch rule"]["note"], f"The last {rules['batch_rule_window']} batches decide every default.")
+        self.assertIn(f"above +{rules['retained_selection_min_average']} wins per 10,000 seats", marks["Hysteresis"]["note"])
+        self.assertIn(f"below −{-rules['retained_selection_off_below']}.", marks["Hysteresis"]["note"])
+        self.assertEqual(marks["One screen"]["note"],
+                         f"{shape['players']} seats on Continents {shape['width']}×{shape['height']}, {shape['turns']} turns at Online speed, every victory open.")
+        self.assertEqual(marks["Around the default genome"]["note"], "A gene on by default stays on 75% of the time; any other turns on 25%.")
+
+
+SECTION = """(() => {
+  const box = document.getElementById("self-play");
+  const text = (node) => (node ? node.textContent : null);
+  const root = document.documentElement;
+  return {
+    hidden: box.hidden,
+    tiles: [...box.querySelectorAll(".sp-tiles > div")].map((div) => [text(div.querySelector("dt")), text(div.querySelector("dd"))]),
+    lines: box.querySelectorAll(".sp-plot svg .sp-line").length,
+    bars: box.querySelectorAll(".sp-plot svg rect.sp-bar").length,
+    values: [...box.querySelectorAll(".sp-plot svg .sp-value")].map(text),
+    marks: [...box.querySelectorAll(".sp-marks li b")].map(text),
+    rows: box.querySelectorAll(".sp-table tbody tr:not(.sp-more)").length,
+    first: [...box.querySelectorAll(".sp-table tbody tr")[0].children].map(text),
+    second: [...box.querySelectorAll(".sp-table tbody tr:not(.sp-more):not(.is-now)")[0].children].map(text),
+    shows: [...box.querySelectorAll("[data-show]")].map((button) => [text(button), button.getAttribute("aria-pressed")]),
+    open: box.querySelectorAll(".sp-table tr.sp-more:not([hidden])").length,
+    tip: box.querySelector("[data-tip]").hidden ? null : text(box.querySelector("[data-tip]")),
+    page: [root.scrollWidth, root.clientWidth],
+    table: [box.querySelector(".sp-table").offsetWidth, box.querySelector(".sp-scroll").clientWidth],
+    empty: !document.getElementById("tour-empty").hidden,
+  }; })()"""
+
+
+class Drawn(unittest.TestCase):
+    """The section, drawn in a browser from the page filled with the
+    repository's own record and no tournament record over it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-self-play-"))
+        cls.profile = fresh_profile("civvis-self-play-profile-")
+        cls.chrome = None
+        cls.record = self_play_page.self_play(ROOT)
+        page = cls.stage / "index.html"
+        page.write_text(self_play_page.fill(PAGE, cls.record), encoding="utf-8")
+        cls.address = page.as_uri()
+        chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
+        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+            return
+        port = free_port()
+        cls.chrome = subprocess.Popen(
+            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
+             "--no-first-run", "--disable-gpu", "--window-size=1500,1200", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tether(cls.chrome)
+        target, deadline = None, time.time() + 60
+        while time.time() < deadline and target is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
+                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
+                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
+            except OSError:
+                time.sleep(0.2)
+        if target is None:
+            cls.chrome.terminate()
+            cls.chrome = None
+            raise AssertionError("Chrome never offered a debuggable page within 60s")
+        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.dev.call("Page.enable")
+        cls.dev.call("Runtime.enable")
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.chrome:
+            cls.chrome.terminate()
+            try:
+                cls.chrome.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                cls.chrome.kill()
+        shutil.rmtree(cls.stage, ignore_errors=True)
+        shutil.rmtree(cls.profile, ignore_errors=True)
+
+    def section(self, width: int) -> dict:
+        """The page opened in a window `width` wide: its self-play section."""
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+        drawn = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.sp-plot svg')" % json.dumps(self.address)
+        for attempt in range(1, 5):
+            self.dev.call("Page.navigate", {"url": self.address})
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                try:
+                    if self.dev.evaluate(drawn):
+                        return self.dev.evaluate(SECTION)
+                except Exception:  # noqa: BLE001 - the page may be between two documents
+                    pass
+                time.sleep(0.1)
+            print(f"attempt {attempt}: the page had not drawn its section after 15s; opening it again.")
+        self.fail(f"the page never drew its self-play section ({self.dev.console[-5:]})")
+
+    def test_the_section_is_drawn_from_the_record_with_no_tournament_record_over_it(self):
+        seen = self.section(1440)
+        totals, now = self.record["totals"], self.record["now"]
+        self.assertFalse(seen["hidden"])
+        self.assertTrue(seen["empty"])   # no run ledger here, and the section is shown all the same
+        self.assertEqual(seen["tiles"], [
+            ["Tournaments", f"{totals['tournaments']:,}"], ["Games", f"{totals['games']:,}"], ["Seats played", f"{totals['seats']:,}"],
+            ["Genes in the pool", f"{totals['genes']:,}"], ["On by default", f"{now['on']:,}"]])
+        self.assertEqual(seen["lines"], 2)
+        self.assertGreater(seen["bars"], 60)
+        self.assertEqual(seen["values"], [f"{totals['genes']:,} in the pool", f"{now['on']:,} on by default"])
+        self.assertEqual(seen["marks"], [mark["title"] for mark in self.record["milestones"]])
+        # Screens alone to begin with, the genome that ships now over them.
+        self.assertEqual(seen["rows"], totals["screens"] + 1)
+        self.assertEqual(seen["shows"], [[f"Screens {totals['screens']}", "true"], [f"All {totals['tournaments']}", "false"]])
+        self.assertEqual(seen["first"][1], "The genome that ships now")
+        self.assertEqual(seen["first"][4], f"{now['on']:,}")
+        newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
+        self.assertEqual(seen["second"][:5], [newest["date"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
+        self.assertEqual((seen["open"], seen["tip"]), (0, None))
+        self.assertEqual(seen["page"][0], seen["page"][1])
+
+    def test_every_tournament_is_listed_and_a_change_opens_on_its_genes(self):
+        self.section(1440)
+        opened = self.dev.evaluate("""(() => {
+          const box = document.getElementById("self-play");
+          box.querySelector('[data-show="all"]').click();
+          const button = box.querySelector(".sp-table tr.is-now .sp-move");
+          button.click();
+          const more = document.getElementById(button.getAttribute("aria-controls"));
+          return { rows: box.querySelectorAll(".sp-table tbody tr:not(.sp-more)").length, expanded: button.getAttribute("aria-expanded"),
+            hidden: more.hidden, under: more.previousElementSibling.classList.contains("is-now"),
+            genes: [...more.querySelectorAll("dt")].map((dt) => dt.textContent), on: [...more.querySelectorAll(".sp-gene.is-on")].map((gene) => gene.textContent),
+            probes: box.querySelectorAll(".sp-table tr.is-probe").length,
+            table: [box.querySelector(".sp-table").offsetWidth, box.querySelector(".sp-scroll").clientWidth] }; })()""")
+        now = self.record["now"]
+        self.assertEqual(opened["rows"], self.record["totals"]["tournaments"] + 1)
+        self.assertEqual(opened["probes"], self.record["totals"]["tournaments"] - self.record["totals"]["screens"])
+        self.assertEqual((opened["expanded"], opened["hidden"], opened["under"]), ("true", False, True))
+        self.assertEqual(opened["on"], now["turned_on"])
+        self.assertIn(f"Turned on ({len(now['turned_on'])})", opened["genes"])
+        # The genes take the table's width and do not widen it.
+        self.assertEqual(opened["table"][0], opened["table"][1])
+
+    def test_the_chart_says_what_stands_under_the_pointer_or_the_arrow_keys(self):
+        self.section(1440)
+        said = self.dev.evaluate("""(() => {
+          const box = document.getElementById("self-play");
+          const plot = box.querySelector("[data-plot]");
+          plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+          const last = box.querySelector("[data-tip]").textContent;
+          plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+          const before = box.querySelector("[data-tip]").textContent;
+          const svg = plot.querySelector("svg"), frame = svg.getBoundingClientRect();
+          svg.dispatchEvent(new PointerEvent("pointermove", { clientX: frame.left + 41, clientY: frame.top + 40, bubbles: true }));
+          const first = box.querySelector("[data-tip]").textContent;
+          svg.dispatchEvent(new PointerEvent("pointerleave", {}));
+          return { last, before, first, gone: box.querySelector("[data-tip]").hidden }; })()""")
+        chain = [row for row in self.record["tournaments"] if row["genome"]]
+        self.assertTrue(said["last"].startswith("The genome that ships now"), said["last"])
+        self.assertIn(f"On by default {self.record['now']['on']}", said["last"])
+        self.assertTrue(said["before"].startswith(chain[-1]["started"]), said["before"])
+        self.assertIn(f"Games {chain[-1]['games']:,}", said["before"])
+        self.assertTrue(said["first"].startswith(chain[0]["date"]), said["first"])
+        self.assertTrue(said["gone"])
+
+    def test_a_narrow_window_scrolls_the_table_and_not_the_page(self):
+        seen = self.section(480)
+        self.assertEqual(seen["page"][0], seen["page"][1])
+        self.assertGreater(seen["table"][0], seen["table"][1])
+        self.assertEqual(seen["lines"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

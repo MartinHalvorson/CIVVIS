@@ -4007,6 +4007,8 @@
   .mod-option input { flex: 0 0 auto; margin: 1px 0 0; }
   .mod-option span { min-width: 0; }
   .mod-option small { display: block; margin-top: 1px; color: var(--faint); font-size: var(--type-label); }
+  /* A setting that is coming but not built: shown, greyed, not clickable. */
+  .llm-players-option { opacity: 0.55; cursor: not-allowed; }
 
   /* Tech and civic overlay */
   #pedia {
@@ -7292,6 +7294,14 @@
           <option value="single">Sim debugger - WIP</option>
           <option value="civ6" hidden>Play Firaxis Civ 6 with computer control</option>
         </select></label>
+        <!-- LLMs as human players (operator, 2026-12-10: "we should allow for
+             LLMs to act as "human players too" - credit to deepminder (i
+             think?) for the work there. we can have a checkbox and a Future
+             Work TODO"). Not built yet, so the box is disabled and says Later,
+             as Ice Age does. The plan is the Future work TODO in
+             docs/ROADMAP.md. -->
+        <label class="mod-option llm-players-option civ6-hidden tactics-hidden"
+          title="Later: a large language model takes a seat the way a person does. It sees what a person in that seat would see and sends the moves a person could make. Credit: DeepMind's work on LLMs as game players."><input type="checkbox" id="llmplayers" disabled><span>LLMs as human players<small>Later · credit: DeepMind</small></span></label>
         <div id="civ6-status">
           <div class="civ6-line"><span class="civ6-dot"></span><span id="civ6-host">Checking this computer…</span></div>
           <div class="civ6-line civ6-run" id="civ6-run" hidden></div>
