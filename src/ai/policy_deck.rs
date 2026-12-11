@@ -100,7 +100,16 @@ pub(super) fn empire_reading(
 /// Kept as two because the reading adds them one after the other, and
 /// floating-point addition does not regroup.
 pub(super) fn city_reading(g: &Game, pid: usize, w: &Weights, cid: u32) -> (f64, Option<f64>) {
-    let y = g.city_yields(cid);
+    price_city(g, pid, w, cid, g.city_yields(cid))
+}
+
+fn price_city(
+    g: &Game,
+    pid: usize,
+    w: &Weights,
+    cid: u32,
+    y: crate::rules::Yields,
+) -> (f64, Option<f64>) {
     // Production is read as production *toward what this city is actually
     // building*. `city_yields` carries flat adders -- Urban Planning's
     // `city_production` -- but the whole `*_production_pct` family reaches
@@ -501,9 +510,79 @@ pub(super) fn policy_card_score(
 /// miss it. So the records are taken on a copy of the board (a copy starts
 /// with no memo and no kept yields), each city under a scope of its own.
 pub(super) struct ReadingParts {
-    cities: Vec<(u32, (f64, Option<f64>), PolicyReadSet)>,
+    cities: Vec<CityReading>,
     empire: EmpireTerms,
     empire_reads: PolicyReadSet,
+}
+
+// Keep the running total at two points. Urban Planning can change production
+// without changing a single worked tile. A bonus toward the queued unit may
+// change only the price of the finished yields. A card can also change the
+// governor's choices (e.g. via housing), so trace the actual dependencies.
+struct CityReading {
+    cid: u32,
+    base: Option<(crate::rules::Yields, PolicyReadSet)>,
+    yields: crate::rules::Yields,
+    yield_reads: PolicyReadSet,
+    terms: (f64, Option<f64>),
+    price_reads: PolicyReadSet,
+}
+
+impl CityReading {
+    fn new(g: &Game, pid: usize, w: &Weights, cid: u32) -> Self {
+        let _memo = g.query_memo();
+        // A memo hit can hide a read made in an earlier stage. Always check
+        // the stages in order and redo everything from the first hit onward.
+        let base = (!g.is_arena()).then(|| {
+            let trace = g.trace_policy_reads(pid);
+            (g.city_yields_before_palace(cid, None), trace.finish())
+        });
+        let (yields, yield_reads) = {
+            let trace = g.trace_policy_reads(pid);
+            let yields = match &base {
+                Some((sum, _)) => g.city_yields_from_palace(cid, *sum, true),
+                None => g.city_yields(cid),
+            };
+            (yields, trace.finish())
+        };
+        let trace = g.trace_policy_reads(pid);
+        let terms = price_city(g, pid, w, cid, yields);
+        Self {
+            cid,
+            base,
+            yields,
+            yield_reads,
+            terms,
+            price_reads: trace.finish(),
+        }
+    }
+
+    fn inert(&self, g: &Game, card: Name) -> bool {
+        self.base
+            .as_ref()
+            .is_none_or(|(_, reads)| reads.card_is_inert(&g.rules, card))
+            && self.yield_reads.card_is_inert(&g.rules, card)
+            && self.price_reads.card_is_inert(&g.rules, card)
+    }
+
+    fn with_card(&self, g: &Game, pid: usize, w: &Weights, card: Name) -> (f64, Option<f64>) {
+        if let Some((base, reads)) = &self.base {
+            if !reads.card_is_inert(&g.rules, card) {
+                return city_reading(g, pid, w, self.cid);
+            }
+            if !self.yield_reads.card_is_inert(&g.rules, card) {
+                let y = g.city_yields_from_palace(self.cid, *base, true);
+                return price_city(g, pid, w, self.cid, y);
+            }
+        } else if !self.yield_reads.card_is_inert(&g.rules, card) {
+            return city_reading(g, pid, w, self.cid);
+        }
+        if self.price_reads.card_is_inert(&g.rules, card) {
+            self.terms
+        } else {
+            price_city(g, pid, w, self.cid, self.yields)
+        }
+    }
 }
 
 impl ReadingParts {
@@ -518,14 +597,7 @@ impl ReadingParts {
         let cities = probe
             .player_city_ids(pid)
             .into_iter()
-            .map(|cid| {
-                let trace = probe.trace_policy_reads(pid);
-                let terms = {
-                    let _memo = probe.query_memo();
-                    city_reading(&probe, pid, w, cid)
-                };
-                (cid, terms, trace.finish())
-            })
+            .map(|cid| CityReading::new(&probe, pid, w, cid))
             .collect();
         let trace = probe.trace_policy_reads(pid);
         let empire = {
@@ -542,7 +614,8 @@ impl ReadingParts {
     /// The reading of the unchanged deck: [`empire_reading`]'s own sum.
     pub(super) fn reading(&self, w: &Weights) -> f64 {
         let mut value = 0.0;
-        for (_, (yields, growth), _) in &self.cities {
+        for city in &self.cities {
+            let (yields, growth) = city.terms;
             value += yields;
             if let Some(growth) = growth {
                 value += growth;
@@ -554,10 +627,7 @@ impl ReadingParts {
     /// Whether `card` is inert for every part: then no reading moves.
     fn inert(&self, g: &Game, card: Name) -> bool {
         self.empire_reads.card_is_inert(&g.rules, card)
-            && self
-                .cities
-                .iter()
-                .all(|(_, _, reads)| reads.card_is_inert(&g.rules, card))
+            && self.cities.iter().all(|city| city.inert(g, card))
     }
 
     /// [`empire_reading`] on `g`, whose deck differs from the one these parts
@@ -575,12 +645,8 @@ impl ReadingParts {
     ) -> f64 {
         let _memo = g.query_memo();
         let mut value = 0.0;
-        for (cid, terms, reads) in &self.cities {
-            let (yields, growth) = if reads.card_is_inert(&g.rules, card) {
-                *terms
-            } else {
-                city_reading(g, pid, w, *cid)
-            };
+        for city in &self.cities {
+            let (yields, growth) = city.with_card(g, pid, w, card);
             value += yields;
             if let Some(growth) = growth {
                 value += growth;
