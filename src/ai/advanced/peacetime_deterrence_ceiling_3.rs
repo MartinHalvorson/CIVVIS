@@ -64,7 +64,10 @@ mod tests {
         game.players[0].met.insert(1);
         game.players[1].met.insert(0);
         let ratio = game.military_power(1) / game.military_power(0);
-        assert!(ratio >= 3.0, "the neighbour must outweigh us at least 3x, got {ratio}");
+        assert!(
+            ratio >= 3.0,
+            "the neighbour must outweigh us at least 3x, got {ratio}"
+        );
 
         let mut stock = AdvancedAi::new();
         stock.enable_peacetime_deterrence();

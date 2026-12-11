@@ -13122,9 +13122,6 @@ mod near_done_work_finishes;
 /// out-guns us in the opening. One opt-in gene; see
 /// `advanced/near_rival_deterrence.rs`.
 mod near_rival_deterrence;
-/// `peacetime-deterrence-ceiling-3`: the peace army target follows a
-/// stronger met neighbour up to three times, not one and a half.
-mod peacetime_deterrence_ceiling_3;
 /// `near-rival-deterrence-holds-late`: the deterrent, Gold upgrades and the
 /// next tier of Walls past the opening window. One opt-in gene; see
 /// `advanced/near_rival_deterrence_holds_late.rs`.
@@ -13137,6 +13134,9 @@ mod near_rival_deterrence_holds_late_2;
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
 mod near_rival_deterrence_opens_early;
+/// `peacetime-deterrence-ceiling-3`: the peace army target follows a
+/// stronger met neighbour up to three times, not one and a half.
+mod peacetime_deterrence_ceiling_3;
 /// `rival-pace`: a calibrated rival chair's city horizon follows the live
 /// Immortal field's city count by turn. Not a gene — set only by
 /// `gene_screen --rival-pace` on its rival chairs; see
