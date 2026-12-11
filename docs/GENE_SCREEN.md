@@ -40,15 +40,30 @@ version will use the one version."* That is the whole design:
 | estimate | seats-on minus seats-off, per gene, with every error **clustered by game** (the seats of one game share a winner) |
 | adjusted | the same Δ from one regression of the seat outcome on every screened gene at once, so a gene is not credited with its neighbours' chance imbalance |
 
-The full six-seat tournament samples two costly, default-off single-version
+The full six-seat tournament samples five costly, default-off single-version
 genes at **5%** each. Eight disjoint published batches with CPU timing
 (31,705 games through December 11, 2026) estimated the following per enabled
-seat. The table pools reports by inverse variance.
+seat for the first two. The table pools reports by inverse variance.
 
 | Gene | CPU time per turn | Win rate |
 |---|---:|---:|
 | `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE |
 | `battle-solver` | +4.11% ± 0.12% SE | −0.35 pp ± 0.20 pp SE |
+
+The other three joined on December 11, 2026. The analyzer's read of batch
+20261211T171649Z-2658 (41,556 seats, errors clustered by game) priced them, and
+a seat-level contrast over the seven local batches from 51bd to 0d0b (128,706
+seats) checked the sign batch by batch:
+
+| Gene | CPU time per turn | Win rate (2658, adjusted) | z | Batches below zero |
+|---|---:|---:|---:|---:|
+| `land-grab-outlasts-the-opening` | +1.21% ± 0.26% SE | −1.3 pp ± 0.4 pp SE | −3.18 | 7 of 7 |
+| `every-lane-fights-the-conversion` | +0.96% ± 0.24% SE | −1.1 pp ± 0.4 pp SE | −2.20 | 4 of 7 |
+| `friendship-spares-the-target` | +0.97% ± 0.24% SE | −0.7 pp ± 0.4 pp SE | −1.73 | 7 of 7 |
+
+Each fails the operator's gene rule (Δ below −0.2 pp or P(Δ>0) below 20%),
+and none has a later version. At 25% each was on about 1.5 seats a game, so
+the three together cost about 4% of game CPU. At 5% they cost under 1%.
 
 A 10,000-game batch still draws about 3,000 treated seats for each gene.
 Pass `--p-on 0.25` to reproduce the uniform default-off draw for a control.
