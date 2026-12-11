@@ -40,6 +40,23 @@ version will use the one version."* That is the whole design:
 | estimate | seats-on minus seats-off, per gene, with every error **clustered by game** (the seats of one game share a winner) |
 | adjusted | the same Δ from one regression of the seat outcome on every screened gene at once, so a gene is not credited with its neighbours' chance imbalance |
 
+The full six-seat tournament samples two costly, default-off single-version
+genes at **5%** each. Eight disjoint published batches with CPU timing
+(31,705 games through December 11, 2026) estimated the following per enabled
+seat. The table pools reports by inverse variance.
+
+| Gene | CPU time per turn | Win rate |
+|---|---:|---:|
+| `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE |
+| `battle-solver` | +4.11% ± 0.12% SE | −0.35 pp ± 0.20 pp SE |
+
+A 10,000-game batch still draws about 3,000 treated seats for each gene.
+Pass `--p-on 0.25` to reproduce the uniform default-off draw for a control.
+Targeted screens, explicit draw rates, and live-genome probes use their
+requested rates. A gene that ships on or joins a version family uses the
+ordinary deployment or family rate. Each segment records its actual rates
+in the header's `prior` array.
+
 The standing cadence this implies:
 
 1. **Screen** the full genome after each batch of landed treatments — a
