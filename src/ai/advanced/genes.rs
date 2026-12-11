@@ -4389,14 +4389,6 @@ pub const GENES: &[Gene] = &[
     // claims its first Harbor while the Statue is open. See
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "diplo-seat-statue-harbor", field: "diplo_seat_statue_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor, disable: AdvancedAi::disable_diplo_seat_statue_harbor },
-    // Version two keeps version one. In a game with Diplomatic Victory on, a
-    // Science, Culture or Religious seat also takes the Statue's road from
-    // turn 135 standard: the Harbor, Civil Engineering, the Statue claim.
-    // Live Deity, 7 days to 2026-12-11: the Statue landed on the winning
-    // turn in 17 of 35 wins, and 7 of 19 losses to a rival's Science
-    // victory never reached Civil Engineering for want of a Harbor. See
-    // `advanced/diplo_seat_statue_harbor_2.rs`.
-    Gene { tag: "diplo-seat-statue-harbor-2", field: "diplo_seat_statue_harbor_2", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor_2, disable: AdvancedAi::disable_diplo_seat_statue_harbor_2 },
     // `hidden-border-yields-to-our-pressure`: live Immortal
     // civvis-20261030T123145Z held a Settler out from t50 past t80, at peace,
     // after sixteen "rival border whose city may be hidden" refusals, and
@@ -6161,6 +6153,14 @@ pub const GENES: &[Gene] = &[
     // walls the corps cannot open or a reading under the bar. Opt-in; see
     // `advanced/declaration_needs_a_capture/declared_objective.rs`.
     Gene { tag: "declared-capture-is-the-objective", field: "declared_capture_is_the_objective", kind: Kind::OptIn, enable: AdvancedAi::enable_declared_capture_is_the_objective, disable: AdvancedAi::disable_declared_capture_is_the_objective },
+    // Version two keeps version one. In a game with Diplomatic Victory on, a
+    // Science, Culture or Religious seat also takes the Statue's road from
+    // turn 135 standard: the Harbor, Civil Engineering, the Statue claim.
+    // Live Deity, 7 days to 2026-12-11: the Statue landed on the winning
+    // turn in 17 of 35 wins, and 7 of 19 losses to a rival's Science
+    // victory never reached Civil Engineering for want of a Harbor. See
+    // `advanced/diplo_seat_statue_harbor_2.rs`.
+    Gene { tag: "diplo-seat-statue-harbor-2", field: "diplo_seat_statue_harbor_2", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor_2, disable: AdvancedAi::disable_diplo_seat_statue_harbor_2 },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
