@@ -1900,6 +1900,9 @@
     let chosen = -1;
     const chart = () => {
       for (const old of plot.querySelectorAll("svg")) old.remove();
+      // A chart drawn again says nothing until it is pointed at again.
+      tip.hidden = true;
+      chosen = -1;
       if (points.length < 2) { plot.hidden = true; return; }
       const W = Math.max(320, Math.round(plot.clientWidth || 960));
       const left = 40, right = 14, top = 16, upper = 170, gap = 30, lower = 76, foot = 20;
