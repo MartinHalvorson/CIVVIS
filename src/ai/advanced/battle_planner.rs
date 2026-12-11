@@ -3249,6 +3249,34 @@ impl AdvancedAi {
                     )
                     .is_ok();
             }
+            // `wounded-walks-home-to-heal`: a slow heal in reach loses to a
+            // walk home. See `advanced/wounded_walks_home_to_heal.rs`.
+            let home = if !moved && wounded {
+                self.wounded_walks_home(g, pid, uid, &safe)
+            } else {
+                None
+            };
+            if let Some(home) = home {
+                if self.base.path_walk_to(g, pid, uid, home.stand) {
+                    rotations += 1;
+                    *g.players[pid]
+                        .counters
+                        .entry("wounded_walked_home".to_string())
+                        .or_insert(0) += 1;
+                    self.base.fortify_or_stop(g, pid, uid);
+                    self.claim_recovery_formation(g, uid);
+                    if heals {
+                        self.battle_planner_recovering.insert(uid);
+                    }
+                    if let Some(now) = g.units.get(&uid) {
+                        think!(self.journal(), Military, Decision,
+                            "Battle plan: the {} at {:?} walks home to heal", now.kind, now.pos;
+                            "wounded-walks-home-to-heal: {} hp heals {} a turn in reach; the city at {:?} heals {} and is {} turn(s) away",
+                            now.hp, home.here_rate, home.city, home.home_rate, home.walk_turns);
+                    }
+                    continue;
+                }
+            }
             if !moved {
                 let stand = match safe.first() {
                     Some(&(_, _, best)) => Some(best),

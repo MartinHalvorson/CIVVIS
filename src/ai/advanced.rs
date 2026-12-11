@@ -11989,6 +11989,11 @@ pub struct AdvancedAi {
     /// Rocketry goal's slot when Rocketry is still far. See
     /// `advanced/war_upgrade_outranks_the_far_rocket.rs`. Off by default.
     war_upgrade_outranks_the_far_rocket: bool,
+    /// `wounded-walks-home-to-heal`: a wounded land unit whose safe tiles in
+    /// reach heal slowly walks toward an own city when the trip plus the
+    /// faster heal beats waiting. See
+    /// `advanced/wounded_walks_home_to_heal.rs`. Off by default.
+    wounded_walks_home_to_heal: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13267,6 +13272,8 @@ mod wonder_clearance;
 mod wonder_sites;
 /// `wounded-ship-sails-on`: see `advanced/wounded_ship_sails_on.rs`.
 mod wounded_ship_sails_on;
+/// `wounded-walks-home-to-heal`: see `advanced/wounded_walks_home_to_heal.rs`.
+mod wounded_walks_home_to_heal;
 
 /// `amphibious-siege-train`: a water-locked siege objective's guns and
 /// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
