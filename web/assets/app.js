@@ -864,7 +864,7 @@ let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map(), lastSi
 // the side panel was drawn for. Both are the frame promise: one complete frame
 // per turn, with nothing in it left over from the turn before.
 let paintedFrame = null, lastSideTurn = null;
-let TMAP = new Map();
+let TMAP = new Map(), indexedTiles = null;
 let tradeFilter = "all", tradeBusy = false;
 // Open dossiers are ordered from oldest to newest. Keeping the collection
 // separate from the standings lets several civilizations remain open for a
@@ -1396,7 +1396,6 @@ function animateDiff(prev, next) {
   if (!prev.units || !next.units) return;
   const prevU = new Map(prev.units.map(u => [u.id, u]));
   const nextU = new Map(next.units.map(u => [u.id, u]));
-  mobiusSync(next); TMAP = new Map(next.map.tiles.map(t => [key(t.pos), t])); // for worldXY
   const cityKeys = new Set((next.cities || []).map(c => key(c.pos)));
   detonate(prev, next);
   for (const nu of next.units) {
@@ -1496,18 +1495,7 @@ function animateDiff(prev, next) {
   // the one event that simply redrew between frames with nothing to catch the
   // eye. A tile losing its owner counts too: land going back to nobody is how
   // a razing reads from above.
-  const prevOwn = new Map();
-  for (const t of prev.map.tiles) prevOwn.set(key(t.pos), t.owner);
-  const seized = [];
-  for (const t of next.map.tiles) {
-    const k = key(t.pos);
-    if (!prevOwn.has(k)) continue;              // newly surveyed, not seized
-    const po = prevOwn.get(k);
-    if (po === t.owner) continue;
-    const own = (t.owner === null || t.owner === undefined) ? po : t.owner;
-    if (own === null || own === undefined) continue;
-    seized.push({ pos: t.pos, owner: own, t0: now });
-  }
+  const seized = territoryChanges(prev.map.tiles, next.map.tiles, now);
   // A difference this wide is a fresh world or a change of observed player,
   // not a conquest. Pulsing every tile then is noise rather than news.
   // One live pulse per tile: watched at speed, a contested border can change
@@ -8896,6 +8884,12 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // Settled before anything is drawn: a new map must not be painted north-up
   // for a frame and then swing away from it.
   if (newWorld) adoptWorldFacing(st);
+  // Movement, search and paint all need the incoming map. Only patch an
+  // index known to describe the previous snapshot in this same view.
+  mobiusSync(st);
+  const reuse = !newWorld && !viewChanged && st !== state && indexedTiles === state.map.tiles;
+  TMAP = nextTileIndex(TMAP, reuse ? indexedTiles : null, st.map.tiles);
+  indexedTiles = st.map.tiles;
   if (!viewChanged) {
     animateDiff(sameWorld ? state : null, st);
   } else {
@@ -9065,7 +9059,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   }
   if (SPEC || debuggerView()) sel = null;
   if (sel) sel = st.units.find(u => u.id === sel.id && u.owner === 0) || null;
-  mobiusSync(st); TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
   syncMapSearchCivilizations(st);
   syncMapSearchStatus();
   // A watched player can change between observations. Keep the district menu
