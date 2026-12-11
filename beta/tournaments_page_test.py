@@ -772,7 +772,7 @@ class TournamentsPage(unittest.TestCase):
             '          <a class="site-link sub-link" href="../doctor-strange" '
             'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
             '          <a class="site-link sub-link" href="../moneyball" '
-            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>\n'
+            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
             '          <a class="site-link sub-link" href="../three-fronts" '
             'title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>\n'
             '          <a class="site-link sub-link" href="../at-worlds-end" '
@@ -814,7 +814,7 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>'
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
-                      r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball \(concept\)</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./three-fronts"[^>]*>CIVVIS: Three Fronts</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./at-worlds-end"[^>]*>CIVVIS: At World\'s End</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),

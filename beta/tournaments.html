@@ -466,6 +466,111 @@
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
   details.fine > .tour-legend { max-width: 860px; margin-top: 6px; }
 
+  /* Self-play tournaments, under the record (operator, 2026-12-10: "we
+     should add our self-play tourneys to the website. add to a section in
+     auto-tourneys for self-play, as opposed to the Firaxis play. go through
+     our history of auto-tourneys and the changes to the genome made over
+     time and add to that section of the website"). CIVVIS against itself in
+     the simulator, where the record over it is CIVVIS against Civilization
+     VI's own AI. `beta/publish.sh` fills the `self-play-data` slot
+     (`beta/self_play_page.py`) from the reports under docs/gene_screens;
+     until it is filled the section stays hidden. It is a section of its own
+     and not a part of the record, so a build with no run ledger still shows
+     it. The two series of its chart are a pair checked against this panel
+     (#1f2733): each inside the dark band and at least 3:1 on it, and apart
+     for every common colour-vision type. The six victory colours are
+     Charts/'s own (`beta/research.html`), the same hue for the same
+     victory on every page. */
+  .self-play {
+    margin-top: 16px;
+    --sp-on: #bd9640;
+    --sp-pool: #4c9be0;
+    --v-science: #3987e5;
+    --v-culture: #d95926;
+    --v-diplomatic: #199e70;
+    --v-religious: #c98500;
+    --v-domination: #d55181;
+    --v-score: #0ca30c;
+  }
+  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+  .sp-tiles > div { padding: 8px 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-raised); }
+  .sp-tiles dt { color: var(--faint); font-size: 11.5px; }
+  .sp-tiles dd { margin: 2px 0 0; color: #fff; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0 0 4px; }
+  .sp-head h3 { margin: 0; color: var(--text); font-size: 12.5px; font-weight: 600; }
+  .sp-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; color: var(--muted); font-size: 11.5px; }
+  .sp-key { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
+  .sp-key.is-on { background: var(--sp-on); }
+  .sp-key.is-pool, .sp-key.is-off { background: var(--sp-pool); }
+  .sp-key.is-science { background: var(--v-science); }
+  .sp-key.is-culture { background: var(--v-culture); }
+  .sp-key.is-diplomatic { background: var(--v-diplomatic); }
+  .sp-key.is-religious { background: var(--v-religious); }
+  .sp-key.is-domination { background: var(--v-domination); }
+  .sp-key.is-score { background: var(--v-score); }
+  .sp-plot { position: relative; outline: none; }
+  .sp-plot:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 4px; }
+  .sp-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .sp-plot .sp-grid { stroke: var(--border); stroke-width: 1; }
+  .sp-plot .sp-zero { stroke: var(--border-strong); stroke-width: 1; }
+  .sp-plot text { fill: var(--faint); font-family: var(--sans); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .sp-plot text.sp-value { fill: var(--text); font-size: 11.5px; font-weight: 700; }
+  .sp-plot .sp-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  .sp-plot .sp-line.is-on { stroke: var(--sp-on); }
+  .sp-plot .sp-line.is-pool { stroke: var(--sp-pool); }
+  .sp-plot .sp-bar.is-on { fill: var(--sp-on); }
+  .sp-plot .sp-bar.is-off { fill: var(--sp-pool); }
+  .sp-plot .sp-cross { stroke: var(--muted); stroke-width: 1; }
+  .sp-plot .sp-dot { stroke: var(--panel); stroke-width: 2; }
+  .sp-plot .sp-dot.is-on { fill: var(--sp-on); }
+  .sp-plot .sp-dot.is-pool { fill: var(--sp-pool); }
+  .sp-tip { position: absolute; top: 4px; z-index: 2; min-width: 190px; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--bg); color: var(--muted); font-size: 11.5px; line-height: 1.5; pointer-events: none; }
+  .sp-tip[hidden] { display: none; }
+  .sp-tip b { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sp-tip strong { display: block; color: var(--text); font-weight: 600; }
+  /* How the format changed, a dated line a change. */
+  .sp-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 14px; margin: 12px 0 14px; padding: 10px 0 0; border-top: 1px solid var(--border); list-style: none; }
+  .sp-marks li { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  .sp-marks time { display: block; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .sp-marks b { display: block; color: var(--text); font-weight: 600; }
+  /* The tournaments, newest first, in a box that scrolls: a row a
+     tournament, and under a row whose genome moved, the genes that did. */
+  .sp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 6px; }
+  .sp-show { display: inline-flex; gap: 4px; }
+  .sp-show button { padding: 3px 9px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
+  .sp-show button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .sp-scroll { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+  .sp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .sp-table th, .sp-table td { padding: 4px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; vertical-align: middle; }
+  .sp-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--panel-raised); color: var(--faint); font-size: 11.5px; font-weight: 500; }
+  .sp-table td { color: var(--muted); }
+  .sp-table .is-num { text-align: right; }
+  /* A long name wraps, so the table keeps to the width it has. */
+  .sp-table tbody th { min-width: 150px; color: var(--text); font-weight: 600; white-space: normal; }
+  .sp-table tr.is-probe th { color: var(--muted); font-weight: 500; }
+  .sp-table tr.is-now th, .sp-table tr.is-now td { background: var(--panel-raised); color: #fff; }
+  .sp-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 3px; color: var(--faint); font-size: 10.5px; font-weight: 500; }
+  .sp-move { padding: 1px 7px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .sp-move:hover, .sp-move[aria-expanded="true"] { border-color: var(--accent); color: #fff; }
+  .sp-ends { display: flex; gap: 2px; width: 132px; height: 10px; }
+  .sp-ends span { min-width: 2px; border-radius: 2px; }
+  .sp-ends .is-science { background: var(--v-science); }
+  .sp-ends .is-culture { background: var(--v-culture); }
+  .sp-ends .is-diplomatic { background: var(--v-diplomatic); }
+  .sp-ends .is-religious { background: var(--v-religious); }
+  .sp-ends .is-domination { background: var(--v-domination); }
+  .sp-ends .is-score { background: var(--v-score); }
+  .sp-table tr.sp-more td { padding: 6px 10px 10px; background: var(--bg); white-space: normal; }
+  .sp-table tr.sp-more[hidden] { display: none; }
+  /* The genes take the width the table has and never widen it: their own
+     width is no part of the cell's. */
+  .sp-genes { display: grid; gap: 6px; margin: 0; contain: inline-size; }
+  .sp-genes dt { color: var(--faint); font-size: 11px; }
+  .sp-genes dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 0; }
+  .sp-gene { padding: 0 6px; border: 1px solid var(--border); border-radius: 3px; color: var(--text); font-size: 11.5px; }
+  .sp-gene.is-on { border-color: var(--sp-on); }
+  .sp-gene.is-off { border-color: var(--sp-pool); }
+
   /* ELO Rankings, the first thing in the left column (operator 2026-11-27:
      "lets add victory type cols to elo rankings and move elo rankings to the
      top full wdith of tournaments", then "in tournaments, move elo rankings
@@ -726,7 +831,7 @@
         <div class="site-menu">
           <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-          <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
+          <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
           <a class="site-link sub-link" href="../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
           <a class="site-link sub-link" href="../at-worlds-end" title="Four civilizations on a Möbius strip of islands: sail east off the map and arrive in the west, upside down.">CIVVIS: At World's End</a>
         </div>
@@ -808,7 +913,7 @@
          tournament tests an idea (operator, 2026-11-25: "that is really what
          they are. isn't about winning. trying to learn."). -->
     <p class="intro">
-      Each tournament tests an idea over a series of games: a CIVVIS AI agent inside <cite>Civilization VI</cite>, against the game&#8217;s own AI.
+      Each tournament tests an idea over a series of games: a CIVVIS AI agent inside <cite>Civilization VI</cite> against the game&#8217;s own AI, or CIVVIS against itself in the simulator.
     </p>
 
     <!-- The record, all read from the run ledger and the definitions in
@@ -909,6 +1014,60 @@
         </p>
       </details>
     </div>
+
+    <!-- Self-play tournaments: CIVVIS against itself in the simulator, as
+         the record over this is CIVVIS against Civilization VI's own AI
+         (operator, 2026-12-10: "add to a section in auto-tourneys for
+         self-play, as opposed to the Firaxis play"). Every figure is read
+         off the reports under docs/gene_screens when the site is published
+         (`beta/self_play_page.py`, the `self-play-data` slot); a page whose
+         slot still reads `null` keeps the section hidden. -->
+    <section class="tour-section self-play" id="self-play" hidden aria-labelledby="self-play-title">
+      <h2 class="rank-title" id="self-play-title">Self-play tournaments</h2>
+      <p class="rank-sub">CIVVIS against itself in the simulator, not against <cite>Civilization VI</cite>&#8217;s own AI. Every seat is a CIVVIS AI agent with its own genome, and the games decide which genes are on by default.</p>
+      <dl class="sp-tiles" data-tiles></dl>
+      <div class="sp-head">
+        <h3>The default genome over time</h3>
+        <p class="sp-legend"><span><span class="sp-key is-on"></span>Genes on by default, and genes turned on</span><span><span class="sp-key is-pool"></span>Genes in the pool, and genes turned off</span></p>
+      </div>
+      <div class="sp-plot" data-plot tabindex="0" role="img" aria-label="The genes in the pool and the genes on by default at every standard self-play tournament, and the genes turned on and off between them. The table under it has the same figures.">
+        <div class="sp-tip" data-tip hidden></div>
+      </div>
+      <ol class="sp-marks" data-marks aria-label="How the tournaments changed"></ol>
+      <div class="sp-controls">
+        <p class="sp-show" role="group" aria-label="Which tournaments to list">
+          <button type="button" data-show="screen" aria-pressed="true">Screens</button>
+          <button type="button" data-show="all" aria-pressed="false">All</button>
+        </p>
+        <p class="sp-legend" data-victories></p>
+      </div>
+      <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
+        <table class="sp-table">
+          <thead><tr>
+            <th scope="col">Reported</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
+            <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="rank-note">
+        <a href="https://github.com/MartinHalvorson/CIVVIS/tree/main/docs/gene_screens" target="_blank" rel="noreferrer">Every report</a> ·
+        <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/GENE_SCREEN.md" target="_blank" rel="noreferrer">How a gene is priced</a> ·
+        <a href="../charts/civ-ai-interpretability/">What each gene is worth</a>
+      </p>
+      <details class="fine">
+        <summary>How it is counted</summary>
+        <p class="tour-legend">
+          A self-play tournament is one report: a batch of simulator games whose seats each carry a genome, a set of genes, each one switch on one rule of the AI.
+          A screen draws the whole gene pool; a probe draws only the few genes it names.
+          Until 2026-08-23 games were played in mirrored pairs.
+          The default genome is read from a batch&#8217;s own draw: a gene drawn on at more than half the seats was on by default when the batch was built.
+          A genome change is counted against the standard screen before it: genes turned on, genes turned off, and genes whose version changed.
+          The pool counts every version of a gene.
+          Dates are UTC.
+        </p>
+      </details>
+    </section>
   </main>
 
   <script type="application/json" id="tournaments-data">null</script>
@@ -1660,6 +1819,298 @@
     if (card) card.hidden = false;
   })();
   // elo-table: end
+  </script>
+  <!-- The self-play tournaments' figures: `beta/publish.sh` fills this slot
+       from the reports under docs/gene_screens (`beta/self_play_page.py`). -->
+  <script type="application/json" id="self-play-data">null</script>
+  <script>
+  // Self-play tournaments, built before first paint like the record over
+  // it. Every figure arrives through textContent or an attribute: the slot
+  // holds file names and gene tags from the repository, and none of it is
+  // trusted as markup.
+  (() => {
+    let data = null;
+    try { data = JSON.parse(document.getElementById("self-play-data").textContent); } catch (_) { return; }
+    const list = (value) => (Array.isArray(value) ? value : []);
+    const { tournaments, milestones, now: shipped } = data || {};
+    // Every tournament, in the order played. With none there is no section.
+    const all = list(tournaments);
+    if (!all.length) return;
+    const totals = data.totals || {};
+    const box = document.getElementById("self-play");
+    if (!box) return;
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text != null) node.textContent = text;
+      return node;
+    };
+    const NS = "http://www.w3.org/2000/svg";
+    const draw = (tag, attrs, text) => {
+      const node = document.createElementNS(NS, tag);
+      for (const [name, value] of Object.entries(attrs || {})) node.setAttribute(name, value);
+      if (text != null) node.textContent = text;
+      return node;
+    };
+    const num = (n) => Number(n || 0).toLocaleString("en-US");
+    // The chain the default genome is followed along: the standard screens.
+    const chain = all.filter((t) => t.genome);
+    const now = shipped && typeof shipped.on === "number" ? shipped : null;
+    const moved = (g) => list(g.turned_on).length + list(g.turned_off).length + list(g.upgraded).length;
+
+    // The headline figures.
+    const tiles = box.querySelector("[data-tiles]");
+    const tile = (label, value) => { const div = el("div"); div.append(el("dt", "", label), el("dd", "", value)); tiles.append(div); };
+    tile("Tournaments", num(totals.tournaments));
+    tile("Games", num(totals.games));
+    tile("Seats played", num(totals.seats));
+    if (totals.genes) tile("Genes in the pool", num(totals.genes));
+    if (now) tile("On by default", num(now.on));
+    else if (chain.length) tile("On by default", num(chain[chain.length - 1].genome.on));
+
+    // A moment as a number: "2026-12-04 23:33", or a day alone.
+    const at = (text) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?$/.exec(text || "");
+      return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : NaN;
+    };
+    const points = chain.map((t) => ({
+      x: at(t.started || t.date), when: t.started || t.date, on: t.genome.on, pool: t.genes, games: t.games,
+      up: list(t.genome.turned_on).length, down: list(t.genome.turned_off).length, swapped: list(t.genome.upgraded).length,
+    })).filter((p) => Number.isFinite(p.x));
+    if (now && points.length) {
+      const last = points[points.length - 1];
+      points.push({
+        x: Math.max(at(totals.last) + 864e5, last.x + 864e5), when: "The genome that ships now", on: now.on, pool: last.pool, games: null,
+        up: list(now.turned_on).length, down: list(now.turned_off).length, swapped: list(now.upgraded).length,
+      });
+    }
+
+    // The chart: over, the genes in the pool and the genes on by default,
+    // each a line that holds its figure until the next tournament; under,
+    // the genes turned on (up) and off (down) at each. One scale a panel.
+    const plot = box.querySelector("[data-plot]");
+    const tip = box.querySelector("[data-tip]");
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    // The top of a scale of four steps: the least round step that reaches it.
+    const nice = (top) => {
+      const power = Math.pow(10, Math.floor(Math.log10(Math.max(top, 4) / 4)));
+      const step = [1, 2, 2.5, 3, 4, 5, 10].map((m) => m * power).find((s) => 4 * s >= top);
+      return 4 * step;
+    };
+    let chosen = -1;
+    const chart = () => {
+      for (const old of plot.querySelectorAll("svg")) old.remove();
+      // A chart drawn again says nothing until it is pointed at again.
+      tip.hidden = true;
+      chosen = -1;
+      if (points.length < 2) { plot.hidden = true; return; }
+      const W = Math.max(320, Math.round(plot.clientWidth || 960));
+      const left = 40, right = 14, top = 16, upper = 170, gap = 30, lower = 76, foot = 20;
+      const H = top + upper + gap + lower + foot;
+      const x0 = points[0].x, x1 = points[points.length - 1].x;
+      const X = (x) => left + (W - left - right) * (x - x0) / (x1 - x0 || 1);
+      const high = nice(Math.max(...points.map((p) => Math.max(p.pool, p.on))));
+      const Y = (v) => top + upper * (1 - v / high);
+      const swing = Math.max(1, ...points.map((p) => Math.max(p.up, p.down)));
+      const mid = top + upper + gap + lower / 2;
+      const B = (v) => (lower / 2) * v / swing;
+      const svg = draw("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, "aria-hidden": "true" });
+      for (let i = 0; i <= 4; i++) {
+        const v = high * i / 4;
+        svg.append(draw("line", { class: i ? "sp-grid" : "sp-zero", x1: left, x2: W - right, y1: Y(v), y2: Y(v) }));
+        svg.append(draw("text", { x: left - 6, y: Y(v) + 3.5, "text-anchor": "end" }, num(v)));
+      }
+      // A tick a month, at its first day.
+      const first = new Date(x0);
+      for (let m = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1)); m.getTime() <= x1; m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1))) {
+        svg.append(draw("line", { class: "sp-grid", x1: X(m.getTime()), x2: X(m.getTime()), y1: top + upper, y2: top + upper + 4 }));
+        svg.append(draw("text", { x: X(m.getTime()), y: H - 6, "text-anchor": "middle" }, MONTHS[m.getUTCMonth()] + " " + m.getUTCFullYear()));
+      }
+      const stepped = (key) => points.map((p, i) => (i ? "H" + X(p.x).toFixed(1) + "V" + Y(p[key]).toFixed(1) : "M" + X(p.x).toFixed(1) + "," + Y(p[key]).toFixed(1))).join("");
+      svg.append(draw("path", { class: "sp-line is-pool", d: stepped("pool") }), draw("path", { class: "sp-line is-on", d: stepped("on") }));
+      const end = points[points.length - 1];
+      svg.append(draw("text", { class: "sp-value", x: W - right, y: Y(end.pool) - 7, "text-anchor": "end" }, num(end.pool) + " in the pool"));
+      svg.append(draw("text", { class: "sp-value", x: W - right, y: Y(end.on) - 7, "text-anchor": "end" }, num(end.on) + " on by default"));
+      // The genes turned on and off, a bar a tournament either side of none.
+      svg.append(draw("line", { class: "sp-zero", x1: left, x2: W - right, y1: mid, y2: mid }));
+      svg.append(draw("text", { x: left - 6, y: mid - lower / 2 + 9, "text-anchor": "end" }, "+" + num(swing)));
+      svg.append(draw("text", { x: left - 6, y: mid + lower / 2, "text-anchor": "end" }, "−" + num(swing)));
+      svg.append(draw("text", { x: left + 2, y: mid - lower / 2 + 9 }, "Turned on"));
+      svg.append(draw("text", { x: left + 2, y: mid + lower / 2 }, "Turned off"));
+      for (const p of points) {
+        const bar = (count, cls, up) => {
+          if (!count) return;
+          const h = Math.max(2, B(count));
+          svg.append(draw("rect", { class: "sp-bar " + cls, x: (X(p.x) - 1.5).toFixed(1), y: (up ? mid - 1 - h : mid + 1).toFixed(1), width: 3, height: h.toFixed(1), rx: 1 }));
+        };
+        bar(p.up, "is-on", true);
+        bar(p.down, "is-off", false);
+      }
+      // The tournament under the pointer, or the one the arrow keys chose.
+      const cross = draw("line", { class: "sp-cross", y1: top, y2: mid + lower / 2, visibility: "hidden" });
+      const dots = ["pool", "on"].map((key) => draw("circle", { class: "sp-dot is-" + key, r: 4.5, visibility: "hidden" }));
+      svg.append(cross, ...dots);
+      const show = (i) => {
+        chosen = i;
+        const p = points[i];
+        if (!p) { cross.setAttribute("visibility", "hidden"); for (const dot of dots) dot.setAttribute("visibility", "hidden"); tip.hidden = true; return; }
+        const x = X(p.x);
+        cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+        dots[0].setAttribute("cx", x); dots[0].setAttribute("cy", Y(p.pool)); dots[1].setAttribute("cx", x); dots[1].setAttribute("cy", Y(p.on));
+        for (const dot of dots) dot.setAttribute("visibility", "visible");
+        tip.textContent = "";
+        const line = (label, value) => { const div = el("div", "", label + " "); div.append(el("b", "", value)); tip.append(div); };
+        tip.append(el("strong", "", p.when));
+        line("On by default", num(p.on));
+        line("Turned on", "+" + num(p.up));
+        line("Turned off", "−" + num(p.down));
+        if (p.swapped) line("New versions", num(p.swapped));
+        line("In the pool", num(p.pool));
+        if (p.games != null) line("Games", num(p.games));
+        tip.hidden = false;
+        const scale = (plot.clientWidth || W) / W;
+        const wide = tip.offsetWidth || 200;
+        tip.style.left = Math.max(0, x * scale > (plot.clientWidth || W) / 2 ? x * scale - wide - 10 : x * scale + 10) + "px";
+      };
+      const nearest = (event) => {
+        const frame = svg.getBoundingClientRect();
+        const x = (event.clientX - frame.left) * W / (frame.width || W);
+        let best = 0;
+        points.forEach((p, i) => { if (Math.abs(X(p.x) - x) < Math.abs(X(points[best].x) - x)) best = i; });
+        return best;
+      };
+      svg.addEventListener("pointermove", (event) => show(nearest(event)));
+      svg.addEventListener("pointerdown", (event) => show(nearest(event)));
+      svg.addEventListener("pointerleave", () => show(-1));
+      plot.prepend(svg);
+      plot.onkeydown = (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const to = chosen < 0 ? points.length - 1 : chosen + (event.key === "ArrowRight" ? 1 : -1);
+        show(Math.min(points.length - 1, Math.max(0, to)));
+      };
+      plot.onblur = () => show(-1);
+    };
+
+    // How the format changed.
+    const marks = box.querySelector("[data-marks]");
+    for (const mark of list(milestones)) {
+      const li = el("li");
+      const day = el("time", "", mark.date);
+      day.dateTime = mark.date;
+      li.append(day, el("b", "", mark.title), mark.note || "");
+      marks.append(li);
+    }
+    marks.hidden = !marks.children.length;
+
+    // The table, newest first: the genome that ships now, then a row a
+    // tournament. A row whose genome moved opens on the genes that did.
+    const VICTORIES = ["science", "culture", "diplomatic", "religious", "domination", "score"];
+    const named = (kind) => kind.charAt(0).toUpperCase() + kind.slice(1);
+    const key = box.querySelector("[data-victories]");
+    for (const kind of VICTORIES) { const item = el("span"); item.append(el("span", "sp-key is-" + kind), named(kind)); key.append(item); }
+    const body = box.querySelector(".sp-table tbody");
+    const columns = box.querySelectorAll(".sp-table thead th").length;
+    const lasted = (hours) => (hours == null ? "" : hours < 48 ? hours.toFixed(hours < 10 ? 1 : 0) + " h" : (hours / 24).toFixed(1) + " d");
+    let opened = 0;
+    const change = (cell, genome, tr) => {
+      // The first standard screen has none before it to be compared with.
+      if (!genome || !Array.isArray(genome.turned_on)) return;
+      if (!moved(genome)) { cell.textContent = "none"; return; }
+      const on = list(genome.turned_on), off = list(genome.turned_off), swapped = list(genome.upgraded);
+      const words = [on.length ? "+" + on.length + " on" : "", off.length ? "−" + off.length + " off" : "", swapped.length ? swapped.length + " new version" + (swapped.length === 1 ? "" : "s") : ""].filter(Boolean).join(" · ");
+      const button = el("button", "sp-move", words);
+      button.type = "button";
+      const more = el("tr", "sp-more");
+      more.id = "sp-more-" + (++opened);
+      more.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      button.setAttribute("aria-controls", more.id);
+      button.title = "Show the genes";
+      const td = el("td");
+      td.colSpan = columns;
+      const dl = el("dl", "sp-genes");
+      const group = (label, tags, cls) => {
+        if (!tags.length) return;
+        const dd = el("dd");
+        for (const tag of tags) dd.append(el("span", "sp-gene " + cls, tag));
+        const div = el("div");
+        div.append(el("dt", "", label + " (" + tags.length + ")"), dd);
+        dl.append(div);
+      };
+      group("Turned on", on, "is-on");
+      group("Turned off", off, "is-off");
+      group("New versions", swapped.map((pair) => pair[0] + " → " + pair[1]), "");
+      td.append(dl);
+      more.append(td);
+      button.addEventListener("click", () => {
+        more.hidden = !more.hidden;
+        button.setAttribute("aria-expanded", String(!more.hidden));
+      });
+      cell.append(button);
+      tr.after(more);
+    };
+    const row = (t, cls) => {
+      const tr = el("tr", cls);
+      const name = el("th", "", t.title);
+      name.scope = "row";
+      if (t.scope === "probe") name.append(el("span", "sp-tag", "probe"));
+      if (t.design === "paired") name.append(el("span", "sp-tag", "paired"));
+      const ends = el("td");
+      if (list(t.endings).length) {
+        const bar = el("div", "sp-ends");
+        const said = [];
+        for (const [kind, share] of t.endings) {
+          const part = el("span", "is-" + kind);
+          part.style.flex = (100 * share).toFixed(1) + " 0 0";
+          part.title = named(kind) + " " + Math.round(100 * share) + "%";
+          said.push(part.title);
+          bar.append(part);
+        }
+        bar.setAttribute("role", "img");
+        bar.setAttribute("aria-label", said.join(", "));
+        ends.append(bar);
+      }
+      const table = [t.players ? t.players + " on " + t.map : t.map, t.level, t.turns && t.turns !== 250 ? t.turns + " turns" : ""].filter(Boolean).join(" · ");
+      const moves = el("td");
+      tr.append(el("td", "", t.date || ""), name, el("td", "is-num", num(t.games)), el("td", "is-num", num(t.genes)),
+        el("td", "is-num", t.genome ? num(t.genome.on) : ""), moves, ends, el("td", "", table), el("td", "is-num", lasted(t.hours)));
+      body.append(tr);
+      change(moves, t.genome, tr);
+      return tr;
+    };
+    const fill = (which) => {
+      body.textContent = "";
+      if (now) {
+        const tr = el("tr", "is-now");
+        const name = el("th", "", "The genome that ships now");
+        name.scope = "row";
+        const moves = el("td");
+        tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num", num(now.on)), moves, el("td"), el("td"), el("td"));
+        body.append(tr);
+        change(moves, now, tr);
+      }
+      const dated = all.filter((t) => t.date).reverse().concat(all.filter((t) => !t.date));
+      for (const t of dated) if (which === "all" || t.scope === "screen") row(t, t.scope === "probe" ? "is-probe" : "");
+    };
+    const buttons = box.querySelectorAll("[data-show]");
+    for (const button of buttons) {
+      const count = button.dataset.show === "all" ? all.length : all.filter((t) => t.scope === "screen").length;
+      button.textContent += " " + num(count);
+      button.addEventListener("click", () => {
+        for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
+        fill(button.dataset.show);
+      });
+    }
+    fill("screen");
+
+    box.hidden = false;
+    chart();
+    if (typeof ResizeObserver === "function") {
+      let wide = plot.clientWidth;
+      new ResizeObserver(() => { if (plot.clientWidth !== wide) { wide = plot.clientWidth; chart(); } }).observe(plot);
+    }
+  })();
   </script>
   <!-- Every script over this has run: the first paint was waiting for it
        (the `rel="expect"` link in the head). Nothing goes under it. -->

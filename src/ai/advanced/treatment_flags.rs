@@ -471,6 +471,9 @@ impl AdvancedAi {
         /// Opt-in gene `duel-war-learns-the-castle`; see
         /// `advanced/duel_war_learns_the_castle.rs`.
         duel_war_learns_the_castle => enable_duel_war_learns_the_castle, disable_duel_war_learns_the_castle;
+        /// Opt-in gene `declared-capture-is-the-objective`; see
+        /// `advanced/declaration_needs_a_capture/declared_objective.rs`.
+        declared_capture_is_the_objective => enable_declared_capture_is_the_objective, disable_declared_capture_is_the_objective;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

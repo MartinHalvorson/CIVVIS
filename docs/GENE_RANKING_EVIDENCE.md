@@ -195,6 +195,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `congress-cartography-leads-the-beeline` | off (unmeasured) | `congress-cartography-leads-the-beeline`: see `advanced/congress_cartography_leads_the_beeline.rs`. | 1 \| 1 |
 | `congress-cartography-outranks-the-plan` | off (unmeasured) | `congress-cartography-outranks-the-plan`: see `advanced/congress_cartography_outranks_the_plan.rs`. | 1 \| 1 |
 | `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
+| `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
 | `defender-gold-outlasts-the-full-garrison` | off (unmeasured) | Opt-in gene `defender-gold-outlasts-the-full-garrison`; see `advanced/defender_gold_outlasts_the_full_garrison.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplo-wonder-takes-skyscrapers` | off (unmeasured) | `diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`. | 1 \| 1 |
