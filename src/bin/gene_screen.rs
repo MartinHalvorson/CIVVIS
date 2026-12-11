@@ -633,7 +633,13 @@ const P_ON: f64 = 0.25;
 const P_DEFAULT_ON: f64 = 0.75;
 /// Keep both arms populated for costly experiments that have repeatedly
 /// failed to improve wins. See the batch evidence in docs/GENE_SCREEN.md.
-const COST_LIMITED_GENES: [&str; 2] = ["unit-preservation", "battle-solver"];
+const COST_LIMITED_GENES: [&str; 5] = [
+    "unit-preservation",
+    "battle-solver",
+    "land-grab-outlasts-the-opening",
+    "every-lane-fights-the-conversion",
+    "friendship-spares-the-target",
+];
 const COST_LIMITED_ON_RATE: f64 = 0.05;
 
 /// ⭐ THE CONTESTED FIELD, and why it exists (2026-08-24).
@@ -8023,7 +8029,7 @@ fn usage() -> ! {
     eprintln!(
         "the screen: gene_screen [--games N] [--start-seed N] [--jobs N] [--genes tag,tag,...] \
          [--target-games N] [--out PATH] [--append] [--quiet] [--p-on 0.25] [--p-default-on 0.75]\n       \
-         a standard self-play screen draws default-off unit-preservation and battle-solver at 0.05; \
+         a standard self-play screen draws five costly, losing default-off genes at 0.05 (see docs/GENE_SCREEN.md); \
          pass --p-on 0.25 for the uniform default-off rate\n       \
          [--target-mix civvis,science,culture,religion,diplomatic,domination,score] (independent per seat; repetitions weight a target)\n       \
          (6 majors, 74x46 continents, 9 city-states, online/250, all six lanes, every seat its own \
