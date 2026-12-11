@@ -220,7 +220,11 @@ version_report() {
       say "  revision   $head, origin/main $main — ${behind:-?} commit(s) behind"
     fi
   fi
-  batch=$(grep -h "batch pinned to" $(ls -t "$HOME"/civvis-climb-logs/climb-*.log 2>/dev/null | head -1) 2>/dev/null | tail -1)
+  # ⚠ /dev/null is a file argument, not decoration. A seat that has played no
+  # game has no climb log, the substitution is then empty, and a grep with no
+  # file reads the terminal: `civvis-games status` sat there until Ctrl-C on
+  # the M4 Max's first day back (2026-12-11).
+  batch=$(grep -h "batch pinned to" /dev/null $(ls -t "$HOME"/civvis-climb-logs/climb-*.log 2>/dev/null | head -1) 2>/dev/null | tail -1)
   [[ -n $batch ]] && say "  live batch ${batch##*to }"
   # ⚠ Forced genome arms change WHAT THE SEAT IS PLAYING and therefore what a
   # ladder row means, but they live in a file no other report mentions — a
@@ -515,6 +519,15 @@ status)
   say "== civvis game lanes =="
   say "intent:    $(intent_report) at ${INTENTFILE/#$HOME/~} (only exact 'running' authorizes recovery)"
   say "control:   $(control_mode) (CIVVIS_CONTROL in ${POLICY/#$HOME/~}; terminal = explicit starts only, nothing recovers it)"
+  # ⚠ The mirror publishes every turn whether or not anything shows it. On
+  # 2026-12-11 it served a whole game to no viewer because this host had never
+  # opted in, and nothing here said so.
+  mirror_intent=${CIVVIS_MIRROR_BROWSER_INTENT_FILE:-$HOME/.civvis-mirror-browser-intent}
+  if [[ "$(tr -d '[:space:]' < "$mirror_intent" 2>/dev/null)" == managed ]]; then
+    say "mirror:    managed — the follower opens and restores the CIVVIS mirror in Chrome, beside the game"
+  else
+    say "mirror:    manual — no Chrome window is opened or restored; opt in with: printf 'managed\\n' > ${mirror_intent/#$HOME/~}"
+  fi
   say "live pause: $(python3 "$LIVE_PAUSE" status 2>&1)"
   if halt=$(python3 "$GAMELOCK" --halt-status 2>&1); then
     say "switch:    OFF — ${halt}"

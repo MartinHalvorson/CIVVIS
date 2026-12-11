@@ -7,8 +7,9 @@
 //! The design is deliberately the simplest one that answers it cleanly. Every
 //! game seats `players` majors, and EVERY major seat draws its own genome
 //! independently of every other seat and every other game: each screened gene
-//! is on with probability one half, or three quarters for a gene the
-//! deployment genome already ships on (`P_ON`, `P_DEFAULT_ON`). Nothing is
+//! is on with probability one quarter, or three quarters for a gene the
+//! deployment genome already ships on. The standard tournament samples a
+//! small set of costly default-off genes at lower rates. Nothing is
 //! paired, mirrored or complemented — the operator asked for the randomness,
 //! because a gene priced against a structured background can ride on the
 //! genes it happens to be drawn beside, and here it cannot: averaged over
@@ -272,17 +273,38 @@ const MASKABLE_LANES: [&str; 5] = [
 /// names the rotation, and each row carries the lanes its own game closed
 /// (`victories_off`) so `--analyze` can read a lane gene with its lane open
 /// against closed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// ⭐ THE EXPLICIT CYCLE (`--victory-mask cycle:none,diplomatic,diplomatic+religious`,
+/// 2026-12-11). The same per-game machinery with the masks named instead of
+/// enumerated: the game on `seed` plays entry `seed % count` of the list, each
+/// entry the lanes it closes joined with `+` (`none` closes nothing), and a
+/// repeated entry weights its mask. That cycle mirrors Home's three 6P Elo
+/// columns — all lanes, no Diplomatic, no Diplomatic or Religious — a third
+/// of the games each. Those are the live Lv 8 testing kinds. In the unmasked
+/// screen a Diplomatic victory decides 28.5% of games, and a gene that acts
+/// only with Diplomatic off never fires. Every lane must be open in at least
+/// one entry, so every lane is still live across the batch and the batch
+/// keeps the standard shape exactly as a rotation does. A cycle of one entry
+/// would close the same lanes in every game: that is `--victories`, a probe.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct VictoryMask {
-    /// How many real conditions each game closes.
+    /// How many real conditions each game closes under `rotate:N`; 0 for a
+    /// cycle.
     rotate: usize,
+    /// `cycle:`'s masks in the order given, each sorted by name; empty for a
+    /// rotation.
+    cycle: Vec<Vec<&'static str>>,
 }
 
 impl VictoryMask {
     fn parse(text: &str) -> Result<VictoryMask, String> {
+        if let Some(list) = text.strip_prefix("cycle:") {
+            return Self::parse_cycle(list);
+        }
         let Some(n) = text.strip_prefix("rotate:") else {
             return Err(format!(
-                "unknown victory mask {text:?}; the form is rotate:N"
+                "unknown victory mask {text:?}; the forms are rotate:N and cycle:MASK,MASK,... \
+                 (a MASK is lanes joined with + or none)"
             ));
         };
         let rotate: usize = n
@@ -292,16 +314,93 @@ impl VictoryMask {
         if rotate == 0 {
             return Err("rotate:0 closes nothing; leave --victory-mask off instead".to_string());
         }
-        Ok(VictoryMask { rotate })
+        Ok(VictoryMask {
+            rotate,
+            cycle: Vec::new(),
+        })
     }
 
-    fn id(self) -> String {
-        format!("rotate:{}", self.rotate)
+    /// `cycle:none,diplomatic,diplomatic+religious`: the masks in order.
+    fn parse_cycle(list: &str) -> Result<VictoryMask, String> {
+        let mut cycle = Vec::new();
+        for entry in list.split(',') {
+            let entry = entry.trim();
+            if entry.is_empty() {
+                return Err(format!(
+                    "cycle:{list}: an empty mask; write none to close nothing"
+                ));
+            }
+            let mut mask: Vec<&'static str> = Vec::new();
+            if entry != "none" {
+                for lane in entry.split('+') {
+                    let lane = lane.trim();
+                    let Some(&known) = MASKABLE_LANES.iter().find(|known| **known == lane) else {
+                        return Err(format!(
+                            "cycle:{list}: {lane:?} is not a maskable lane ({}); score is the clock \
+                             and never closes",
+                            MASKABLE_LANES.join(",")
+                        ));
+                    };
+                    if mask.contains(&known) {
+                        return Err(format!("cycle:{list}: {entry} names {lane} twice"));
+                    }
+                    mask.push(known);
+                }
+                mask.sort_unstable();
+            }
+            cycle.push(mask);
+        }
+        if cycle.len() < 2 {
+            return Err(format!(
+                "cycle:{list}: one mask closes the same lanes in every game; that is a fixed \
+                 restriction (--victories), not a cycle"
+            ));
+        }
+        if let Some(lane) = MASKABLE_LANES
+            .iter()
+            .find(|lane| cycle.iter().all(|mask| mask.contains(lane)))
+        {
+            return Err(format!(
+                "cycle:{list}: every mask closes {lane}, so the lane is dead across the batch; \
+                 leave it open in at least one mask or restrict --victories instead"
+            ));
+        }
+        Ok(VictoryMask { rotate: 0, cycle })
+    }
+
+    fn id(&self) -> String {
+        if self.cycle.is_empty() {
+            format!("rotate:{}", self.rotate)
+        } else {
+            format!(
+                "cycle:{}",
+                self.cycle
+                    .iter()
+                    .map(|mask| mask_key(mask))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        }
+    }
+
+    /// The fewest real conditions any game of the batch leaves open, given
+    /// the lanes `victories` enables: a mask must never leave a game that only
+    /// score can end.
+    fn fewest_open(&self, victories: civvis::game::VictoryConditions) -> usize {
+        let lanes = self.lanes(victories);
+        if self.cycle.is_empty() {
+            return lanes.len().saturating_sub(self.rotate);
+        }
+        self.cycle
+            .iter()
+            .map(|mask| lanes.iter().filter(|lane| !mask.contains(lane)).count())
+            .min()
+            .unwrap_or(lanes.len())
     }
 
     /// The lanes the rotation draws from: the maskable lanes `victories`
     /// leaves enabled at the batch level.
-    fn lanes(self, victories: civvis::game::VictoryConditions) -> Vec<&'static str> {
+    fn lanes(&self, victories: civvis::game::VictoryConditions) -> Vec<&'static str> {
         MASKABLE_LANES
             .iter()
             .copied()
@@ -312,7 +411,21 @@ impl VictoryMask {
     /// Every mask the rotation cycles through, in one fixed order: the
     /// N-subsets of [`VictoryMask::lanes`], lexicographic by lane position,
     /// each subset sorted by name. Empty when fewer than N lanes are enabled.
-    fn masks(self, victories: civvis::game::VictoryConditions) -> Vec<Vec<&'static str>> {
+    /// A cycle's masks are its list, each narrowed to the lanes `victories`
+    /// enables (closing a lane the batch never opened changes nothing).
+    fn masks(&self, victories: civvis::game::VictoryConditions) -> Vec<Vec<&'static str>> {
+        if !self.cycle.is_empty() {
+            return self
+                .cycle
+                .iter()
+                .map(|mask| {
+                    mask.iter()
+                        .copied()
+                        .filter(|lane| victories.is_enabled(lane))
+                        .collect()
+                })
+                .collect();
+        }
         combinations(&self.lanes(victories), self.rotate)
             .into_iter()
             .map(|mut mask| {
@@ -326,7 +439,7 @@ impl VictoryMask {
     /// seed modulo the mask count: exactly balanced over any seed window
     /// that is a multiple of the count, never more than one game apart
     /// otherwise, and the same game reproduces the same mask.
-    fn closed(self, seed: u64, victories: civvis::game::VictoryConditions) -> Vec<&'static str> {
+    fn closed(&self, seed: u64, victories: civvis::game::VictoryConditions) -> Vec<&'static str> {
         let masks = self.masks(victories);
         if masks.is_empty() {
             return Vec::new();
@@ -338,7 +451,7 @@ impl VictoryMask {
     /// whatever the batch-level set said: the mask must never leave a game
     /// nobody can win.
     fn apply(
-        self,
+        &self,
         seed: u64,
         victories: civvis::game::VictoryConditions,
     ) -> civvis::game::VictoryConditions {
@@ -360,7 +473,7 @@ impl VictoryMask {
     /// Games per mask over `games` consecutive seeds from `start_seed`, keyed
     /// by the closed lanes joined with `+` — what the header pre-registers.
     fn games_by_mask(
-        self,
+        &self,
         start_seed: u64,
         games: usize,
         victories: civvis::game::VictoryConditions,
@@ -502,8 +615,8 @@ fn mask_key<S: AsRef<str>>(closed: &[S]) -> String {
 /// ⭐ THE DRAW (operator, 2026-08-24). Every tournament genome STARTS FROM
 /// THE DEFAULT GENOME: a gene the deployment ships on stays on with
 /// probability three quarters (a one-in-four chance of turning off), and a
-/// gene it ships off stays off with probability three quarters (a one-in-four
-/// chance of turning on). The batch is deliberately biased toward the genome
+/// gene it ships off normally stays off with probability three quarters.
+/// The batch is deliberately biased toward the genome
 /// people actually get — *"we want high level tournament competition and want
 /// to select for genes that improve upon this performance, not some baseline
 /// performance"* — while every gene still has both arms populated. A gene
@@ -518,6 +631,10 @@ const POWER_FACTOR: f64 = 280.0;
 
 const P_ON: f64 = 0.25;
 const P_DEFAULT_ON: f64 = 0.75;
+/// Keep both arms populated for costly experiments that have repeatedly
+/// failed to improve wins. See the batch evidence in docs/GENE_SCREEN.md.
+const COST_LIMITED_GENES: [&str; 2] = ["unit-preservation", "battle-solver"];
+const COST_LIMITED_ON_RATE: f64 = 0.05;
 
 /// ⭐ THE CONTESTED FIELD, and why it exists (2026-08-24).
 ///
@@ -2183,8 +2300,8 @@ struct Header {
     /// `foldover`. They analyse the same way: rows are rows.
     #[serde(default = "foldover")]
     design: String,
-    /// Each gene's on-probability in header order: `P_ON`, `P_DEFAULT_ON`, or
-    /// 0/1 for a gene held at its default. A legacy foldover file leaves it
+    /// The effective on-probability of each gene in header order, including
+    /// family shares and tournament cost limits. A legacy foldover file leaves it
     /// empty, which the analysis reads as one half for every screened gene.
     #[serde(default)]
     prior: Vec<f64>,
@@ -2623,6 +2740,36 @@ fn on_probabilities(
     probabilities
 }
 
+/// Apply the tournament's lower rates only to a full standard self-play
+/// screen using the ordinary draw. If a gene ships on or gains a version,
+/// the deployment and family probabilities take precedence.
+fn limit_costly_tournament_draws(
+    header: &mut Header,
+    genes: &[Gene],
+    families: &[Vec<usize>],
+    custom_draw: bool,
+) -> bool {
+    if custom_draw
+        || shape_of(header) != "standard"
+        || !header.rivals.is_empty()
+        || !header.seat_civ.is_empty()
+        || header.screened.len() != genes.len()
+    {
+        return false;
+    }
+    let mut limited = false;
+    for (i, gene) in genes.iter().enumerate() {
+        if !gene.default_on
+            && COST_LIMITED_GENES.contains(&gene.tag)
+            && !families.iter().any(|family| family.contains(&i))
+        {
+            header.prior[i] = COST_LIMITED_ON_RATE;
+            limited = true;
+        }
+    }
+    limited
+}
+
 /// Draw one seat's genome: gene `i` on with probability `probabilities[i]`,
 /// seeded from the screen's start seed and the seat's position in the batch
 /// (`game × players + seat`), so a run reproduces exactly and two runs on
@@ -2970,6 +3117,7 @@ fn play_game(
     // lanes this game's mask closes, score always on.
     let closed: Vec<String> = profile
         .victory_mask
+        .as_ref()
         .map(|mask| {
             mask.closed(seed, profile.victories)
                 .into_iter()
@@ -2977,9 +3125,12 @@ fn play_game(
                 .collect()
         })
         .unwrap_or_default();
-    let victories = profile.victory_mask.map_or(profile.victories, |mask| {
-        mask.apply(seed, profile.victories)
-    });
+    let victories = profile
+        .victory_mask
+        .as_ref()
+        .map_or(profile.victories, |mask| {
+            mask.apply(seed, profile.victories)
+        });
     // ⭐ THE MAJORS' RUNG, per game from the seed under a rotation. The
     // barbarian seat keeps its own tournament rung, independent of the majors.
     let difficulty = profile
@@ -6316,7 +6467,70 @@ fn ending_census(rows: &[Row]) -> serde_json::Value {
             "religious": share(|row| lost_to(row, "religious")),
             "science": share(|row| lost_to(row, "science")),
         },
+        "by_target": target_census(&played),
+        "by_mask_target": mask_target_census(&played),
     })
+}
+
+/// ⭐ WHO WINS, BY THE LANE A SEAT WAS DEALT (2026-12-11). Each measured seat
+/// draws its target from `--target-mix` (`player::target_for`), and
+/// `civvis` is the unassigned seat that picks its own. Over 125,000 seats of
+/// the 12-08..12-11 batches the Diplomatic lane won 33.4% and the Culture
+/// lane 14.2%, against 16.7% by symmetry. The Domination lane won 10.9%, all
+/// by Science. That is what this records, per report, so the Tournaments
+/// page can show which lane the genome serves and which it fails. Rows with
+/// no target (older files, rival chairs) are left out. Per target: seats,
+/// wins, the win share, and the victories its wins came by.
+fn target_census(played: &[&Row]) -> serde_json::Value {
+    let mut by: BTreeMap<&str, (usize, usize, BTreeMap<&str, usize>)> = BTreeMap::new();
+    for row in played.iter().filter(|row| !row.player_target.is_empty()) {
+        let entry = by
+            .entry(row.player_target.as_str())
+            .or_insert((0, 0, BTreeMap::new()));
+        entry.0 += 1;
+        if row.win {
+            entry.1 += 1;
+            *entry.2.entry(row.victory.as_str()).or_default() += 1;
+        }
+    }
+    if by.is_empty() {
+        return serde_json::Value::Null;
+    }
+    by.into_iter()
+        .map(|(target, (seats, wins, won_by))| {
+            (
+                target.to_string(),
+                serde_json::json!({
+                    "seats": seats,
+                    "wins": wins,
+                    "win": wins as f64 / seats as f64,
+                    "won_by": won_by,
+                }),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// [`target_census`] within each victory mask (`victories_off`, keyed as
+/// [`mask_key`]), so a lane's record with its own lane closed or another one
+/// closed can be read apart. `null` for a batch no mask touched.
+fn mask_target_census(played: &[&Row]) -> serde_json::Value {
+    if played.iter().all(|row| row.victories_off.is_empty()) {
+        return serde_json::Value::Null;
+    }
+    let mut by_mask: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
+    for row in played {
+        by_mask
+            .entry(mask_key(&row.victories_off))
+            .or_default()
+            .push(row);
+    }
+    by_mask
+        .into_iter()
+        .map(|(mask, rows)| (mask, target_census(&rows)))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// ⭐ THE DENIAL TABLE: per gene, the change in how often this seat LOST the
@@ -6495,15 +6709,16 @@ fn mask_line(header: &Header) -> String {
     if header.victory_mask.is_empty() {
         return "victory mask: none — every game plays the batch-level lanes".to_string();
     }
+    let closes = match header.victory_mask.strip_prefix("rotate:") {
+        Some(n) => format!("closes {n} of the five real conditions"),
+        None => "closes its entry of the cycle".to_string(),
+    };
     format!(
-        "victory mask: ⭐ {} — each game closes {} of the five real conditions from its seed, score \
+        "victory mask: ⭐ {} — each game {} from its seed, score \
          always on; {} masks pre-registered ({}) · still the standard shape: every lane is live across \
          the batch",
         header.victory_mask,
-        header
-            .victory_mask
-            .strip_prefix("rotate:")
-            .unwrap_or("?"),
+        closes,
         header.victory_mask_games.len(),
         header
             .victory_mask_games
@@ -7746,6 +7961,8 @@ fn usage() -> ! {
     eprintln!(
         "the screen: gene_screen [--games N] [--start-seed N] [--jobs N] [--genes tag,tag,...] \
          [--target-games N] [--out PATH] [--append] [--quiet] [--p-on 0.25] [--p-default-on 0.75]\n       \
+         a standard self-play screen draws default-off unit-preservation and battle-solver at 0.05; \
+         pass --p-on 0.25 for the uniform default-off rate\n       \
          [--target-mix civvis,science,culture,religion,diplomatic,domination,score] (independent per seat; repetitions weight a target)\n       \
          (6 majors, 74x46 continents, 9 city-states, online/250, all six lanes, every seat its own \
          random genome, shuffled civs — the one shape the ledger accepts)\n       \
@@ -7754,7 +7971,9 @@ fn usage() -> ! {
          [--players N] [--turns N] [--width N] \
          [--height N] [--city-states N] [--speed ID] [--map ID] [--victories a,b,...] [--stock-civs]\n       \
          still the screen (all lanes live across the batch): [--victory-mask rotate:N] closes N of the \
-         five real conditions per game from its seed, score always on, C(5,N) masks at equal shares\n       \
+         five real conditions per game from its seed, score always on, C(5,N) masks at equal shares; \
+         [--victory-mask cycle:none,diplomatic,diplomatic+religious] plays the named masks in turn by \
+         seed (lanes joined with +, none closes nothing, a repeat weights its mask)\n       \
          the majors' rung: [--difficulty RUNG] (default {}) or [--difficulty-rotate king:1,emperor:2,immortal:1] \
          drawn per game from the seed in those shares; barbarians stay at {}\n       \
          the rival mix: [--rivals firaxis-mix] seats one fixed opponent per game — legacy anchor / \
@@ -7847,7 +8066,8 @@ fn main() {
     if present(&args, "--list") {
         println!(
             "{} genes (bit order) · default = the deployment genome (docs/gene_ledger.json) · \
-             p = on-probability in the screen ({P_ON} / {P_DEFAULT_ON} for a default-on gene)",
+             p = base on-probability ({P_ON} / {P_DEFAULT_ON} for a default-on gene; \
+             see --help for tournament cost limits)",
             genes.len()
         );
         let tags: Vec<String> = genes.iter().map(|gene| gene.tag.to_string()).collect();
@@ -8017,12 +8237,24 @@ fn main() {
             std::process::exit(2);
         });
         let lanes = mask.lanes(victories);
-        if lanes.len() <= mask.rotate {
+        if mask.fewest_open(victories) == 0 {
             eprintln!(
-                "--victory-mask {spec}: only {} real conditions are enabled ({}); a rotation must \
+                "--victory-mask {spec}: only {} real conditions are enabled ({}); a mask must \
                  leave at least one open every game (a fixed restriction is --victories)",
                 lanes.len(),
                 lanes.join(",")
+            );
+            std::process::exit(2);
+        }
+        if let Some(lane) = mask
+            .cycle
+            .iter()
+            .flatten()
+            .find(|lane| !victories.is_enabled(lane))
+        {
+            eprintln!(
+                "--victory-mask {spec}: {lane} is already disabled by --victories, so no game \
+                 could close it"
             );
             std::process::exit(2);
         }
@@ -8481,7 +8713,7 @@ fn main() {
         );
         std::process::exit(2);
     }
-    let header = Header {
+    let mut header = Header {
         target_mix: target_mix_text,
         player_contract: civvis::ai::player::CONTRACT.to_string(),
         kind: "header".to_string(),
@@ -8521,8 +8753,12 @@ fn main() {
             String::new()
         },
         contested_field_genes: field_genes.join(","),
-        victory_mask: victory_mask.map(VictoryMask::id).unwrap_or_default(),
+        victory_mask: victory_mask
+            .as_ref()
+            .map(VictoryMask::id)
+            .unwrap_or_default(),
         victory_mask_games: victory_mask
+            .as_ref()
             .map(|mask| mask.games_by_mask(start_seed, games_to_play, victories))
             .unwrap_or_default(),
         difficulty: if difficulty_rotate.is_some() {
@@ -8567,7 +8803,7 @@ fn main() {
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
         design: "independent".to_string(),
-        prior: probabilities.clone(),
+        prior: probabilities,
         families: families
             .iter()
             .map(|family| family.iter().map(|&i| tags[i].clone()).collect())
@@ -8587,6 +8823,32 @@ fn main() {
             seed_last: start_seed + target_games as u64 - 1,
         },
     };
+    let limited = limit_costly_tournament_draws(
+        &mut header,
+        &genes,
+        &families,
+        [
+            "--p-on",
+            "--p-default-on",
+            "--genes",
+            "--live-genome",
+            "--target-mix",
+        ]
+        .iter()
+        .any(|flag| present(&args, flag)),
+    );
+    let probabilities = &header.prior;
+    if limited {
+        let rates: Vec<String> = genes
+            .iter()
+            .zip(probabilities)
+            .filter(|(gene, &p)| {
+                COST_LIMITED_GENES.contains(&gene.tag) && p == COST_LIMITED_ON_RATE
+            })
+            .map(|(gene, p)| format!("{}={p}", gene.tag))
+            .collect();
+        println!("tournament cost limits: {}", rates.join(", "));
+    }
     // ⚠ PRINTED BEFORE THE BATCH, not after it. An eight-hour screen whose
     // build could not be identified is eight hours the ledger will refuse, and
     // the operator can see that in the first line instead of at the end.
@@ -8684,7 +8946,7 @@ fn main() {
                     {
                         draw_genome(start_seed, game, players, seat, &uniform, &families)
                     } else {
-                        draw_genome(start_seed, game, players, seat, &probabilities, &families)
+                        draw_genome(start_seed, game, players, seat, probabilities, &families)
                     }
                 })
                 .collect();
@@ -8911,6 +9173,51 @@ mod tests {
             build: Build::default(),
             batch: Batch::default(),
         }
+    }
+
+    /// ⭐ The endings census records each dealt lane's seats, wins and the
+    /// victories they won by, and splits them per victory mask once a mask
+    /// closed a lane; rows with no target are left out.
+    #[test]
+    fn the_endings_census_records_who_wins_by_dealt_lane_and_mask() {
+        let mut rows = Vec::new();
+        for game in 0..4usize {
+            let closed: Vec<String> = if game % 2 == 1 {
+                vec!["diplomatic".to_string()]
+            } else {
+                Vec::new()
+            };
+            for (seat, target) in ["science", "culture", "civvis", ""].into_iter().enumerate() {
+                let win = (game < 2 && seat == 0) || (game >= 2 && seat == 2);
+                let mut row = test_row(game, seat, "1", win);
+                row.player_target = target.to_string();
+                row.winner = Some(if game < 2 { 0 } else { 2 });
+                row.victory = if game < 2 { "science" } else { "culture" }.to_string();
+                row.victories_off = closed.clone();
+                rows.push(row);
+            }
+        }
+        let census = ending_census(&rows);
+        let science = &census["by_target"]["science"];
+        assert_eq!(science["seats"], 4);
+        assert_eq!(science["wins"], 2);
+        assert_eq!(science["win"], 0.5);
+        assert_eq!(science["won_by"]["science"], 2);
+        assert_eq!(census["by_target"]["civvis"]["won_by"]["culture"], 2);
+        assert_eq!(census["by_target"]["culture"]["wins"], 0);
+        assert!(
+            census["by_target"].get("").is_none(),
+            "a row with no target is not a lane"
+        );
+        assert_eq!(census["by_mask_target"]["none"]["science"]["seats"], 2);
+        assert_eq!(census["by_mask_target"]["diplomatic"]["civvis"]["wins"], 1);
+        for row in &mut rows {
+            row.victories_off.clear();
+        }
+        assert!(
+            ending_census(&rows)["by_mask_target"].is_null(),
+            "an unmasked batch has no per-mask split"
+        );
     }
 
     fn test_row(game: usize, seat: usize, genome: &str, win: bool) -> Row {
@@ -10328,6 +10635,97 @@ mod tests {
         assert!(VictoryMask::parse("rotate:x").is_err());
     }
 
+    /// ⭐ `cycle:` plays its named masks in turn by seed: Home's three 6P
+    /// columns a third of the games each, every lane live across the batch,
+    /// score never closed, and the header pre-registers what the seeds play.
+    #[test]
+    fn a_victory_mask_cycle_plays_its_masks_in_turn() {
+        let spec = "cycle:none,diplomatic,religious+diplomatic";
+        let mask = VictoryMask::parse(spec).expect("parses");
+        assert_eq!(
+            mask.id(),
+            "cycle:none,diplomatic,diplomatic+religious",
+            "each mask's lanes sorted, the order of the list kept"
+        );
+        assert_eq!(
+            VictoryMask::parse(&mask.id()).expect("the id parses back"),
+            mask
+        );
+        let all = civvis::game::VictoryConditions::default();
+        assert_eq!(mask.fewest_open(all), 3);
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for seed in 20_261_009_830_260u64..20_261_009_830_260 + 900 {
+            let closed = mask.closed(seed, all);
+            assert_eq!(
+                closed,
+                mask.closed(seed, all),
+                "the same seed, the same mask"
+            );
+            let expected: Vec<&str> = match seed % 3 {
+                0 => vec![],
+                1 => vec!["diplomatic"],
+                _ => vec!["diplomatic", "religious"],
+            };
+            assert_eq!(closed, expected, "seed {seed}");
+            let applied = mask.apply(seed, all);
+            assert!(applied.score && applied.science && applied.culture && applied.domination);
+            assert_eq!(applied.diplomatic, seed % 3 == 0);
+            assert_eq!(applied.religious, seed % 3 != 2);
+            *counts.entry(mask_key(&closed)).or_default() += 1;
+        }
+        assert_eq!(
+            counts,
+            BTreeMap::from([
+                ("none".to_string(), 300),
+                ("diplomatic".to_string(), 300),
+                ("diplomatic+religious".to_string(), 300),
+            ])
+        );
+        assert_eq!(
+            mask.games_by_mask(20_261_009_830_260, 900, all),
+            counts,
+            "the header pre-registers exactly what the seeds play"
+        );
+        // A repeated entry weights its mask.
+        let weighted = VictoryMask::parse("cycle:none,diplomatic+religious,diplomatic+religious")
+            .expect("parses");
+        let closed_games = (0..300u64)
+            .filter(|&seed| !weighted.closed(seed, all).is_empty())
+            .count();
+        assert_eq!(closed_games, 200);
+    }
+
+    /// A cycle must be a cycle of real masks that keeps every lane live.
+    #[test]
+    fn a_victory_mask_cycle_refuses_what_is_not_the_standard_shape() {
+        for bad in [
+            "cycle:diplomatic",
+            "cycle:",
+            "cycle:none,",
+            "cycle:none,score",
+            "cycle:none,diplomatic+diplomatic",
+            "cycle:none,diplomacy",
+            "cycle:diplomatic,diplomatic+religious",
+        ] {
+            assert!(VictoryMask::parse(bad).is_err(), "{bad} must be refused");
+        }
+        let everything =
+            VictoryMask::parse("cycle:none,science+culture+religious+diplomatic+domination")
+                .expect("parses: every lane is open in the first mask");
+        let all = civvis::game::VictoryConditions::default();
+        assert_eq!(
+            everything.fewest_open(all),
+            0,
+            "main refuses a mask that leaves only score to end the game"
+        );
+        // A batch-level restriction narrows what a mask can close.
+        let narrow = civvis::game::VictoryConditions::parse("science,culture,diplomatic,score")
+            .expect("parses");
+        let mask = VictoryMask::parse("cycle:none,diplomatic").expect("parses");
+        assert_eq!(mask.fewest_open(narrow), 2);
+        assert_eq!(mask.masks(narrow), vec![vec![], vec!["diplomatic"]]);
+    }
+
     /// A row carries the lanes its game closed, sorted; an unmasked row writes
     /// nothing and a file written before the field reads as unmasked.
     #[test]
@@ -11556,6 +11954,92 @@ mod tests {
             let want = if gene.default_on { P_DEFAULT_ON } else { P_ON };
             assert_eq!(p[i], want, "{}", gene.tag);
         }
+    }
+
+    #[test]
+    fn standard_tournament_plays_costly_opt_ins_less_without_perturbing_other_draws() {
+        let mut genes = gene_table();
+        for gene in &mut genes {
+            if COST_LIMITED_GENES.contains(&gene.tag) {
+                gene.default_on = false;
+            }
+        }
+        let tags: Vec<&str> = genes.iter().map(|gene| gene.tag).collect();
+        let mut header = screen_header(&tags);
+        let families = families_of(&header.genes);
+        let screened = vec![true; genes.len()];
+        let control = on_probabilities(&genes, &screened, P_ON, P_DEFAULT_ON, &families);
+        header.prior.clone_from(&control);
+
+        assert!(!limit_costly_tournament_draws(
+            &mut header,
+            &genes,
+            &families,
+            true
+        ));
+        assert_eq!(header.prior, control);
+        assert!(limit_costly_tournament_draws(
+            &mut header,
+            &genes,
+            &families,
+            false
+        ));
+        let limited: Vec<usize> = genes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, gene)| COST_LIMITED_GENES.contains(&gene.tag).then_some(i))
+            .collect();
+        assert_eq!(limited.len(), COST_LIMITED_GENES.len());
+        for (i, (&actual, &baseline)) in header.prior.iter().zip(&control).enumerate() {
+            assert_eq!(
+                actual,
+                if limited.contains(&i) {
+                    COST_LIMITED_ON_RATE
+                } else {
+                    baseline
+                },
+                "{}",
+                genes[i].tag,
+            );
+        }
+        let mut removed = [0; COST_LIMITED_GENES.len()];
+        for game in 0..64 {
+            for seat in 0..SCREEN_PLAYERS {
+                let a = draw_genome(67, game, SCREEN_PLAYERS, seat, &control, &families);
+                let b = draw_genome(67, game, SCREEN_PLAYERS, seat, &header.prior, &families);
+                for (i, (before, after)) in a.into_iter().zip(b).enumerate() {
+                    if before != after {
+                        let index = limited
+                            .iter()
+                            .position(|&candidate| candidate == i)
+                            .unwrap();
+                        assert!(before && !after);
+                        removed[index] += 1;
+                    }
+                }
+            }
+        }
+        assert!(removed.iter().all(|&count| count > 0));
+
+        header.prior.clone_from(&control);
+        header.turns -= 1;
+        assert!(!limit_costly_tournament_draws(
+            &mut header,
+            &genes,
+            &families,
+            false
+        ));
+        assert_eq!(header.prior, control);
+        header.turns += 1;
+        genes[limited[0]].default_on = true;
+        header.prior[limited[0]] = P_DEFAULT_ON;
+        assert!(limit_costly_tournament_draws(
+            &mut header,
+            &genes,
+            &families,
+            false
+        ));
+        assert_eq!(header.prior[limited[0]], P_DEFAULT_ON);
     }
 
     /// ⭐ A family holds at most three versions (operator, 2026-08-25): the

@@ -9570,6 +9570,12 @@ pub struct AdvancedAi {
     /// of ours). See `advanced/outgrown_army_holds_the_claims_2.rs`. Off by
     /// default.
     outgrown_army_holds_the_claims_2: bool,
+    /// `launcher-war-raids-without-a-capture`: a declaration of war on a
+    /// decisive space racer that has not launched, with a pad of its we have
+    /// seen standing in reach of our soldiers, is not held by
+    /// `declaration-needs-a-capture`: that war is fought for the pad. See
+    /// `advanced/launcher_war/raids_without_a_capture.rs`. Opt-in.
+    launcher_war_raids_without_a_capture: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -10352,6 +10358,9 @@ pub struct AdvancedAi {
     /// cities and our military is still ahead of the target's. See
     /// `advanced/raid_war_keeps_its_siege.rs`.
     raid_war_keeps_its_siege: bool,
+    /// `launcher-war-raids-without-a-capture`: the turn and the targets
+    /// already journaled that turn, so the waiver is told once a turn.
+    pad_raid_waiver_memo: RefCell<(u32, BTreeSet<usize>)>,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a

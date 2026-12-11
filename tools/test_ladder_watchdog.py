@@ -120,9 +120,16 @@ class KeeperTestCase(unittest.TestCase):
                                                  (True, f"SIGTERM to {pid}"))[1]),
             mock.patch.object(ladder_watchdog, "interactive_host_pid",
                               lambda lock=None: None),
+            # The live lock names this test process, which is seconds old. A
+            # supervisor that has outlived the limit is the case under test
+            # everywhere but `ASupervisorThatJustStarted`.
+            mock.patch.object(ladder_watchdog, "supervisor_age_hours",
+                              lambda pid, runner=None: self.supervisor_age),
         ):
             patch.start()
             self.addCleanup(patch.stop)
+
+    supervisor_age: "float | None" = 99.0
 
     @property
     def starts(self):
@@ -302,6 +309,64 @@ class WhenTheLoopIsAliveButNotPlaying(KeeperTestCase):
                 "--state", str(tmp / "state.json"), "--log", str(tmp / "log")])
             self.assertEqual(code, 0)
             self.assertEqual(self.stopped, [])
+
+
+class ASupervisorThatJustStarted(KeeperTestCase):
+    """Live 2026-12-11: a seat back after 1379 hours, its supervisor stopped at 28 s."""
+
+    def keeper(self, tmp: Path) -> int:
+        return ladder_watchdog.main([
+            "--runs", str(ledger_with(tmp, [1379.3])), "--stale-hours", "3",
+            "--lock", str(self.live_lock(tmp)),
+            "--state", str(tmp / "state.json"), "--log", str(tmp / "log")])
+
+    def test_it_is_not_wedged_however_old_the_ledger_is(self):
+        self.supervisor_age = 28 / 3600
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.assertEqual(self.keeper(tmp), 1)
+            self.assertEqual(self.stopped, [])
+            self.assertEqual(self.starts, [])
+            said = (tmp / "log").read_text()
+            self.assertIn("started 0.0h ago", said)
+            self.assertIn("leaving it alone", said)
+            self.assertFalse((tmp / "state.json").exists(),
+                             "leaving it alone starts no cooldown")
+
+    def test_one_that_has_had_its_time_is_stopped(self):
+        self.supervisor_age = 3.1
+        with TemporaryDirectory() as raw:
+            self.assertEqual(self.keeper(Path(raw)), 1)
+            self.assertEqual(self.stopped, [os.getpid()])
+
+    def test_an_age_that_cannot_be_read_does_not_shelter_a_wedge(self):
+        self.supervisor_age = None
+        with TemporaryDirectory() as raw:
+            self.assertEqual(self.keeper(Path(raw)), 1)
+            self.assertEqual(self.stopped, [os.getpid()])
+
+
+class TheAgeIsReadFromPs(unittest.TestCase):
+    def test_every_shape_ps_prints(self):
+        for etime, hours in (("00:28", 28 / 3600), ("  17:42\n", 1062 / 3600),
+                             ("03:00:00", 3.0), ("2-01:30:00", 49.5),
+                             ("12-00:00:00", 288.0)):
+            with self.subTest(etime=etime):
+                self.assertAlmostEqual(ladder_watchdog.elapsed_hours(etime), hours)
+        for etime in ("", "ELAPSED", "1:2:3:4", "x-00:01", "-1:00", "12"):
+            with self.subTest(etime=etime):
+                self.assertIsNone(ladder_watchdog.elapsed_hours(etime))
+
+    def test_this_process_has_an_age_and_a_dead_pid_has_none(self):
+        age = ladder_watchdog.supervisor_age_hours(os.getpid())
+        self.assertIsNotNone(age)
+        self.assertLess(age, 24)
+        self.assertIsNone(ladder_watchdog.supervisor_age_hours(999999))
+
+    def test_a_ps_that_cannot_run_is_no_age(self):
+        def broken(argv, **kwargs):
+            raise OSError("no ps here")
+        self.assertIsNone(ladder_watchdog.supervisor_age_hours(1, runner=broken))
 
 
 class TheCooldownBoundsTheActing(KeeperTestCase):
