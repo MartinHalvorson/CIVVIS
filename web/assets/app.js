@@ -14584,19 +14584,38 @@ function civ6UnitFlagPlate(style, color) {
 // built the way this file already builds the three-count yield plate, as the
 // hull of three corner discs so `cx.arc` draws each corner and the straight
 // side into it in one call.
+//
+// A cut silhouette is returned as a path of its own, to fill or stroke with
+// (`cx.fill(path)`); the circle and the triangle are built as the context's
+// current path and return null, as every shape did before.
+//
+// Why a path: the cut outline is some thirty vertices, and it was traced
+// vertex by vertex for every counter, twice -- once to fill and once to
+// outline. With sixty units on a turning globe that was about 4,100 `lineTo`
+// calls a frame, three in every ten canvas calls the page made (civvis.ai/test,
+// 2026-12-11). Each style's outline is now built once, in units of the
+// counter's radius, and a counter is that path carried to its centre and
+// scaled to its radius: one copy, which the fill and the outline share.
+const CIV6_FLAG_PLATE_PATHS = new WeakMap();
 function strategicUnitTokenPath(x, y, r, style = null) {
-  cx.beginPath();
   const shape = civ6FlagPlateShape(style);
   if (shape) {
-    for (let at = 0; at < shape.outline.length; at++) {
-      const point = shape.outline[at];
-      const px = x + point.x * r, py = y + point.y * r;
-      if (at) cx.lineTo(px, py); else cx.moveTo(px, py);
+    let outline = CIV6_FLAG_PLATE_PATHS.get(shape);
+    if (!outline) {
+      outline = new Path2D();
+      for (let at = 0; at < shape.outline.length; at++) {
+        const point = shape.outline[at];
+        if (at) outline.lineTo(point.x, point.y); else outline.moveTo(point.x, point.y);
+      }
+      outline.closePath();
+      CIV6_FLAG_PLATE_PATHS.set(shape, outline);
     }
-    cx.closePath();
-    return;
+    const path = new Path2D();
+    path.addPath(outline, new DOMMatrix([r, 0, 0, r, x, y]));
+    return path;
   }
-  if (style !== "civilian") { cx.arc(x, y, r, 0, 7); return; }
+  cx.beginPath();
+  if (style !== "civilian") { cx.arc(x, y, r, 0, 7); return null; }
   const corner = r * CIVILIAN_TOKEN_CORNER, vertex = r * CIVILIAN_TOKEN_VERTEX;
   for (let at = 0; at < 3; at++) {
     // The first vertex is straight down, so the point hangs off the unit the
@@ -14606,26 +14625,35 @@ function strategicUnitTokenPath(x, y, r, style = null) {
            out - Math.PI / 3, out + Math.PI / 3);
   }
   cx.closePath();
+  return null;
+}
+// Fill or stroke what `strategicUnitTokenPath` answered: its own path, or the
+// context's current one.
+function fillStrategicUnitToken(path) {
+  if (path) cx.fill(path); else cx.fill();
+}
+function strokeStrategicUnitToken(path) {
+  if (path) cx.stroke(path); else cx.stroke();
 }
 // Paint one whole counter: the base game's flag over a solid fill of the
 // owner's colour, then the outline on the same silhouette the fill used. The
 // fill is not redundant -- it backs the art's soft edge with the owner's
 // colour instead of the map -- and it is what a counter still shows before the
-// sheet loads.
+// sheet loads. The outline strokes the very path the fill used: drawing the
+// plate between them leaves a context's current path as it was.
 function drawStrategicUnitCounter(x, y, r, style, fill, ink, outline) {
-  strategicUnitTokenPath(x, y, r, style);
+  const path = strategicUnitTokenPath(x, y, r, style);
   cx.fillStyle = fill;
-  cx.fill();
+  fillStrategicUnitToken(path);
   const plate = civ6UnitFlagPlate(style, fill);
   if (plate) {
     const box = r / CIV6_FLAG_PLATE_REACH;
     cx.drawImage(plate, x - box, y - box, box * 2, box * 2);
   }
   if (outline > 0) {
-    strategicUnitTokenPath(x, y, r, style);
     cx.strokeStyle = ink;
     cx.lineWidth = outline;
-    cx.stroke();
+    strokeStrategicUnitToken(path);
   }
 }
 // How wide the counter is, `dy` below its centre, measured symmetrically
@@ -26523,8 +26551,8 @@ function drawScene() {
       // The strategic selection cue lives inside its token rather than adding
       // another ring outside the stack footprint at survey zoom, and it is the
       // token's own outline so a selected Settler is ringed as a triangle.
-      strategicUnitTokenPath(x, y, Math.max(0, rr - 1.2), style);
-      cx.stroke();
+      const ring = strategicUnitTokenPath(x, y, Math.max(0, rr - 1.2), style);
+      strokeStrategicUnitToken(ring);
       cx.setLineDash([]);
     }
     cx.globalAlpha = 1;

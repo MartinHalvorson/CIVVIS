@@ -10732,6 +10732,11 @@ fn a_unit_counter_is_the_base_games_own_flag() {
         .expect("strategic unit counter outline");
     assert!(token.contains("const shape = civ6FlagPlateShape(style);"));
     assert!(token.contains("for (let at = 0; at < shape.outline.length; at++) {"));
+    // Each style's outline is traced once, in units of the radius, and a
+    // counter is a scaled copy of it: tracing every counter vertex by vertex,
+    // twice, was three in ten of the page's canvas calls on a turning globe.
+    assert!(token.contains("let outline = CIV6_FLAG_PLATE_PATHS.get(shape);"));
+    assert!(token.contains("path.addPath(outline, new DOMMatrix([r, 0, 0, r, x, y]));"));
 
     // The tint keeps the flag's authored shading instead of flattening it
     // to the owner's colour, and puts the silhouette's alpha back after.
@@ -10757,9 +10762,9 @@ fn a_unit_counter_is_the_base_games_own_flag() {
     assert!(EMBEDDED_INDEX.contains("strategicUnitTokenPath(x, y, Math.max(0, rr - 1.2), style);"));
     assert_eq!(
         EMBEDDED_INDEX.matches("strategicUnitTokenPath(").count(),
-        4,
-        "the counter routine's fill and outline, the selection ring, and \
-             the one declaration"
+        3,
+        "the counter routine (its fill and outline share one path), the \
+             selection ring, and the one declaration"
     );
 
     // Which flag a unit stands on is the ruleset's own answer, so a mod's
