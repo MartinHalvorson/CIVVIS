@@ -3470,7 +3470,16 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             raise SchedulerError(
                 "gene_screen exited successfully before its pre-registered remaining games; "
                 "refusing to invent a replacement segment")
-        return "partial_segment"
+        if latest["complete_games"] > status["complete_games"]:
+            # One game's panic ends the whole segment (the work pool cancels
+            # every worker), so a segment that played games and then died is
+            # replaced at once: every replacement is paid for by at least one
+            # completed game, so this cannot spin. Live: m4max 10k batch
+            # 20261211T091304Z-0ffc, game 1,647, then 300 s with no games.
+            return "partial_segment"
+        # Not one game completed: a broken binary or host, which a tight loop
+        # would only hammer. The daemon waits its --poll-seconds.
+        return "failed_segment"
     if phase in {"frozen", "publishing"}:
         if overlap and phase == "frozen" \
                 and batch["publication"].get("stage", "not_started") == "not_started":
@@ -3795,7 +3804,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true",
                         help="perform one durable transition instead of serving forever")
     parser.add_argument("--poll-seconds", type=float, default=DEFAULT_POLL_SECONDS,
-                        help="retry delay after a clean interrupted segment")
+                        help="retry delay after a segment that ended without completing a game "
+                             "(one that played games is replaced at once)")
     parser.add_argument("--json", action="store_true",
                         help="status: print one JSON object instead of text")
     parser.add_argument("--at", metavar="UTC",
@@ -3962,7 +3972,7 @@ def main(argv: list[str] | None = None) -> int:
                           "so it rotates onto the merge commit and starts the next batch", flush=True)
                 if once or outcome in {"awaiting_publication"}:
                     return 0
-                if outcome == "partial_segment":
+                if outcome == "failed_segment":
                     time.sleep(args.poll_seconds)
                 if outcome == "active_segment":
                     time.sleep(ACTIVE_SEGMENT_POLL_SECONDS)

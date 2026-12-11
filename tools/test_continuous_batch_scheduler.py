@@ -2708,6 +2708,56 @@ class DeadlineRotation(unittest.TestCase):
         status.assert_not_called()
 
 
+class CrashedSegment(unittest.TestCase):
+    """A segment that ends early is replaced at once if it played games, after the poll if not.
+
+    One game's panic ends the whole ``gene_screen`` process (its work pool
+    cancels every worker). Live: the m4max 10k batch 20261211T091304Z-0ffc
+    lost game 1,647 that way and then sat 300 s with no games at all.
+    """
+
+    def crashed_tick(self, *, before: int, after: int) -> str:
+        state = scheduler.new_state(1_400, 10)
+        statuses = [dict(scheduler.empty_status(), complete_games=before),
+                    dict(scheduler.empty_status(), complete_games=after)]
+        crashed = scheduler.SegmentResult(returncode=101, stopped_at_deadline=False)
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(scheduler, "refresh_status", side_effect=statuses), \
+                mock.patch.object(scheduler, "ensure_source", return_value={}), \
+                mock.patch.object(scheduler, "run_segment", return_value=crashed) as run:
+            root = Path(temporary)
+            outcome = scheduler.tick(root, root / "scheduler-state.json", state, repo=root,
+                                     jobs=1, machine="m", agent="a", publish=True)
+        self.assertEqual(run.call_count, 1)
+        return outcome
+
+    def test_a_segment_that_played_games_before_it_crashed_is_partial(self):
+        self.assertEqual(self.crashed_tick(before=0, after=6), "partial_segment")
+        self.assertEqual(self.crashed_tick(before=4, after=5), "partial_segment")
+
+    def test_a_segment_that_completed_no_game_failed(self):
+        self.assertEqual(self.crashed_tick(before=0, after=0), "failed_segment")
+        self.assertEqual(self.crashed_tick(before=4, after=4), "failed_segment")
+
+    def test_the_daemon_waits_its_poll_only_after_a_segment_that_completed_no_game(self):
+        import contextlib
+        import io
+        outcomes = ["partial_segment", "partial_segment", "failed_segment", "awaiting_publication"]
+        with tempfile.TemporaryDirectory() as temporary, \
+                contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(scheduler, "tick", side_effect=outcomes) as tick, \
+                mock.patch.object(scheduler, "checkpoint_progress"), \
+                mock.patch.object(scheduler.time, "sleep") as sleep:
+            root = Path(temporary)
+            (root / ".git").mkdir()
+            code = scheduler.main(["run", "--state-dir", str(root), "--repo", str(root),
+                                   "--goal-games", "10", "--seed-floor", "1500", "--jobs", "1",
+                                   "--machine", "m", "--poll-seconds", "7"])
+        self.assertEqual(code, 0)
+        self.assertEqual(tick.call_count, 4)
+        self.assertEqual(sleep.call_args_list, [mock.call(7.0)])
+
+
 class OperatorCommands(unittest.TestCase):
     """cut / status / publish never need the daemon's lock, a restart, or a hand-edited state."""
 
