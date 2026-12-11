@@ -46,6 +46,11 @@ What a tournament carries, all of it off its own report:
   the simulator's own default, Prince (`docs/GENE_SCREEN.md`, "every source
   in `docs/gene_ledger.json` records `prince` or nothing").
 - **endings**: the share of its games each victory ended.
+- **lanes**: each dealt lane's seats and win share (`endings.by_target`),
+  `civvis` being the unassigned seat that picks its own; and `lane_masks`,
+  the same within each victory mask (`endings.by_mask_target`). A report
+  from before 2026-12-11 carries neither. The record's `lanes` is the newest
+  tournament that does, the page's "Who wins, by the lane a seat was dealt".
 - **genome**: the default genome it was played on, for a standard screen.
 
 The default genome is read from the draw itself. Since 2026-08-23 a report's
@@ -105,6 +110,10 @@ SCREEN_AT_LEAST = 20
 
 #: Civilization VI's six victories, in the order the site's charts stack them.
 VICTORIES = ("science", "culture", "diplomatic", "religious", "domination", "score")
+
+#: The lanes a seat can be dealt (`--target-mix`), in the order the lane
+#: table lists them; `civvis` is the unassigned seat that picks its own.
+LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "civvis")
 
 DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.*)$")
 #: A continuous batch's id, the moment it began: `20261204T233309Z-96c6`.
@@ -213,6 +222,32 @@ def endings(report: dict) -> list[list]:
     return [[kind, round(games[kind] / total, 4)] for kind in VICTORIES if isinstance(games.get(kind), int) and games[kind]]
 
 
+def lanes(by_target) -> list[list]:
+    """Each dealt lane's `[lane, seats, win share]` in the order of `LANES`,
+    or `[]` for a census that does not record them."""
+    if not isinstance(by_target, dict):
+        return []
+    out = []
+    for lane in LANES:
+        row = by_target.get(lane)
+        if not isinstance(row, dict):
+            continue
+        seats, wins = row.get("seats"), row.get("wins")
+        if isinstance(seats, int) and seats > 0 and isinstance(wins, int):
+            out.append([lane, seats, round(wins / seats, 4)])
+    return out
+
+
+def lane_masks(report: dict) -> dict:
+    """`lanes` within each victory mask the report split them by, keyed by
+    the lanes the mask closed (`none` for every lane open)."""
+    census = report.get("endings") if isinstance(report.get("endings"), dict) else {}
+    by_mask = census.get("by_mask_target")
+    if not isinstance(by_mask, dict):
+        return {}
+    return {mask: found for mask, rows in sorted(by_mask.items()) if (found := lanes(rows))}
+
+
 def tournament(name: str, report: dict) -> dict:
     """One tournament's line of the record, off its own report."""
     profile = report["profile"]
@@ -245,6 +280,8 @@ def tournament(name: str, report: dict) -> dict:
         "level": str(profile.get("difficulty") or "prince").title(),
         "genes": drawn,
         "endings": endings(report),
+        "lanes": lanes((report.get("endings") or {}).get("by_target") if isinstance(report.get("endings"), dict) else None),
+        "lane_masks": lane_masks(report),
         "genome": None,
     }
 
@@ -337,6 +374,7 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
     if isinstance(shipped, list) and before is not None:
         now = {"on": len(shipped), **changes(before, set(shipped))}
     newest = next((row for row in reversed(listed) if row["genome"]), None)
+    dealt = next((row for row in reversed(listed) if row["lanes"]), None)
     return {
         "totals": {
             "tournaments": len(listed),
@@ -348,6 +386,8 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
             "genes": newest["genes"] if newest else None,
         },
         "now": now,
+        "lanes": ({"title": dealt["title"], "file": dealt["file"], "games": dealt["games"],
+                   "all": dealt["lanes"], "masks": dealt["lane_masks"]} if dealt else None),
         "milestones": milestones(pairs, ledger, champion or {}),
         "tournaments": listed,
     }
