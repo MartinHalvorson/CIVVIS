@@ -1232,6 +1232,156 @@ class PublicationOverlap(unittest.TestCase):
             self.assertEqual(spawned, [])
             self.assertEqual([entry["batch"] for entry in state["publications"]], [ident])
 
+    def complete_state(self, root: Path, *, seed: int = 4_000, goal: int = 2,
+                       deadline_at=None) -> dict:
+        """A batch at its boundary whose analysis has not run."""
+        state = scheduler.new_state(seed, goal, deadline_at=deadline_at,
+                                    next_goal_games=goal if deadline_at else None)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        reservation.update({"launch_state": "finished", "returncode": 0})
+        batch = state["current"]
+        complete_rows(root / batch["rows"], seed_first=reservation["seed_first"],
+                      target_games=goal, complete_games=goal)
+        batch["source"] = dict(self.SOURCE)
+        scheduler.atomic_json(root / "scheduler-state.json", state)
+        return state
+
+    def test_a_complete_batch_is_handed_off_before_its_analysis(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.complete_state(root)
+            ident = state["current"]["id"]
+            spawned = []
+            queue = scheduler.PublicationQueue(
+                repo=root, machine="m", agent="a", publish=True,
+                spawn=lambda command, log: spawned.append(command))
+            with mock.patch.object(scheduler, "freeze_analysis") as freeze, \
+                    mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                self.assertEqual(self.tick(root, state, publications=queue), "handed_off")
+            freeze.assert_not_called()
+            self.assertEqual(state["current"]["phase"], "running")
+            self.assertNotEqual(state["current"]["id"], ident)
+            self.assertEqual(state["history"][-1]["complete_games"], 2)
+            child = scheduler.read_state(root / "publishing" / ident)
+            self.assertEqual(child["current"]["phase"], "running")
+            self.assertIsNotNone(child["current"]["completed_at"])
+            # The handed-off batch is analysed, then published, by the one
+            # command that does both and never plays a game.
+            self.assertEqual(len(spawned), 1)
+            self.assertEqual(spawned[0][2:6], ["run", "--stop-after-publish", "--jobs", "1"])
+
+    def test_the_handed_off_run_analyses_publishes_and_stops(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".git").mkdir()
+            path = root / "scheduler-state.json"
+            state = self.complete_state(root)
+            ident = state["current"]["id"]
+            spawned = []
+            queue = scheduler.PublicationQueue(
+                repo=root, machine="m", agent="a", publish=True,
+                spawn=lambda command, log: spawned.append(command))
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                scheduler.hand_off_publication(root, path, state)
+                queue.poll(root, path, state, force=True)
+            steps = []
+
+            def freeze(child_root, child, *, state_pathname=None):
+                steps.append(("analysed", child["current"]["id"]))
+                child["current"]["phase"] = "frozen"
+
+            def publish(child_root, child_path, child, **kwargs):
+                steps.append(("published", child["current"]["id"]))
+                child["current"]["phase"] = "published"
+                child["current"]["publication"] = {"stage": "merged", "pr_number": 9}
+                scheduler.atomic_json(child_path, child)
+
+            with mock.patch.object(scheduler, "freeze_analysis", side_effect=freeze), \
+                    mock.patch.object(scheduler, "publish_batch", side_effect=publish), \
+                    mock.patch.object(scheduler, "ensure_source",
+                                      side_effect=AssertionError("built a source")), \
+                    mock.patch.object(scheduler, "run_segment",
+                                      side_effect=AssertionError("played a game")), \
+                    mock.patch.object(scheduler, "checkpoint_progress"):
+                self.assertEqual(scheduler.main(spawned[0][2:]), 0)
+            self.assertEqual(steps, [("analysed", ident), ("published", ident)])
+            with mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                queue.poll(root, path, state, force=True)
+            self.assertEqual(state["publications"], [])
+            self.assertEqual(state["history"][-1]["publication"]["pr_number"], 9)
+
+    def test_an_unfinished_batch_is_never_handed_off(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = scheduler.new_state(5_000, 2)
+            reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+            reservation.update({"launch_state": "finished", "returncode": 0})
+            batch = state["current"]
+            batch["source"] = dict(self.SOURCE)
+            complete_rows(root / batch["rows"], seed_first=reservation["seed_first"],
+                          target_games=2, complete_games=1)
+            scheduler.atomic_json(path, state)
+            with self.assertRaisesRegex(scheduler.SchedulerError, "boundary"):
+                scheduler.hand_off_publication(root, path, state)
+            complete_rows(root / batch["rows"], seed_first=reservation["seed_first"],
+                          target_games=2, complete_games=2)
+            reservation.update({"launch_state": "running", "returncode": None, "pid": 1})
+            with self.assertRaisesRegex(scheduler.SchedulerError, "live segment"):
+                scheduler.hand_off_publication(root, path, state)
+            self.assertFalse((root / "publishing").exists())
+            self.assertEqual(state["current"]["id"], batch["id"])
+            self.assertTrue((root / batch["rows"]).exists())
+
+    def test_a_batch_with_a_deadline_is_analysed_before_its_hand_off(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)
+            state = self.complete_state(root, deadline_at=later)
+            ident = state["current"]["id"]
+            with mock.patch.object(scheduler, "freeze_analysis") as freeze:
+                self.assertEqual(self.tick(root, state), "frozen")
+            freeze.assert_called_once()
+            self.assertEqual(state["current"]["id"], ident)
+            self.assertFalse((root / "publishing").exists())
+
+    def test_a_crash_after_the_move_keeps_the_batch_counts(self):
+        for label, make, overlap in (("frozen", self.frozen_state, True),
+                                     ("complete", self.complete_state, True),
+                                     ("restarted without the flag", self.frozen_state, False)):
+            with self.subTest(label), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = root / "scheduler-state.json"
+                state = make(root)
+                ident = state["current"]["id"]
+                real = scheduler.atomic_json
+
+                def lose_power_on_the_parent(target, value):
+                    if Path(target) == path:
+                        raise OSError("power cut")
+                    real(target, value)
+
+                with mock.patch.object(scheduler, "atomic_json",
+                                       side_effect=lose_power_on_the_parent), \
+                        self.assertRaises(OSError):
+                    scheduler.hand_off_publication(root, path, state)
+                # The rows left; the parent's own state still names the batch.
+                self.assertFalse((root / "batches" / ident).exists())
+                state = scheduler.read_state(root)
+                self.assertEqual(state["current"]["id"], ident)
+                with mock.patch.object(scheduler, "publish_batch",
+                                       side_effect=AssertionError("published in place")), \
+                        mock.patch.object(scheduler, "freeze_analysis",
+                                          side_effect=AssertionError("analysed in place")):
+                    outcome = scheduler.tick(root, path, state, repo=root, jobs=1, machine="m",
+                                             agent="a", publish=True, overlap=overlap)
+                self.assertEqual(outcome, "handed_off")
+                closed = state["history"][-1]
+                self.assertEqual((closed["id"], closed["complete_games"], closed["wins"]),
+                                 (ident, 2, 2))
+                self.assertEqual([entry["batch"] for entry in state["publications"]], [ident])
+                self.assertEqual(scheduler.read_state(root)["history"][-1]["complete_games"], 2)
+
     def test_a_blocked_publication_waits_for_its_operator(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

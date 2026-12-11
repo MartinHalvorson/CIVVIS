@@ -56,17 +56,22 @@ mbp-m4-max-128-1 (2026-12-10) a 10,000-game batch played for 5.5 h and its
 boundary left every core idle for over an hour; a failed CI run makes that
 gap unbounded (#6809 was blocked from 2026-12-07).
 
-With `--overlap-publication` the daemon still analyses the finished batch
-itself, then:
+With `--overlap-publication`, once the batch reaches its boundary, the daemon:
 
-1. moves `batches/<batch>/` (rows, analysis, logs) into
+1. moves `batches/<batch>/` (rows and logs) into
    `publishing/<batch>/batches/<batch>/` and writes `publishing/<batch>/scheduler-state.json`
-   with that batch as its frozen current batch. History records the batch with
-   publication stage `handed_off`;
+   with that batch as its current batch, counted and with its completion time
+   captured. History records the batch, with its counts, at publication stage
+   `handed_off`. A batch with a deadline (`cut`, `--deadline-at`) is analysed
+   in place first, as before, and handed off frozen;
 2. starts the next batch at once, on `origin/main` as it stands. Its games
    play the deployment genome of one update earlier than a serial run's would;
-3. runs the ordinary `publish --state-dir publishing/<batch>` in the
-   background (its own session, log in `publishing/<batch>/logs/publication.log`).
+3. finishes the handed-off batch in the background (its own session, log in
+   `publishing/<batch>/logs/publication.log`) with the scheduler's own
+   commands: `run --stop-after-publish --jobs 1 --state-dir publishing/<batch>`
+   analyses it (about 9 minutes at 10,000 games, on one core, beside the
+   new games) and publishes it; a frozen one gets `publish --state-dir
+   publishing/<batch>`. Neither plays a game.
    Only the head of the queue publishes; the next handed-off batch waits
    for that merge, so two publications never regenerate the table at once.
    One that stops short of its merge is started again every 30 minutes (each
@@ -74,8 +79,11 @@ itself, then:
 4. When the child state says `published`, the merge (PR number and all) is
    copied into the parent's history and the queue moves on.
 
-`status` prints one `handed off:` line per queued batch: its stage, PR and
-whether its publisher is running. `--no-publish` hands off without starting
+`status` prints one `handed off:` line per queued batch: its stage
+(`awaiting analysis` before the analysis), PR and whether its publisher is
+running. A hand-off interrupted by a crash is finished on the next tick from
+the counts in `publishing/<batch>/scheduler-state.json`, before anything
+counts the (possibly already moved) rows again. `--no-publish` hands off without starting
 anything; publish each one yourself with the command in step 3. A daemon
 restarted without the flag still drains a queue it left behind.
 
