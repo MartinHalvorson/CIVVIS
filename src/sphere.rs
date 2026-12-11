@@ -305,6 +305,31 @@ pub struct Cell {
     pub corners: Vec<[f64; 3]>,
 }
 
+/// Stock worlds fit a distance in one byte. Check each completed row so
+/// larger worlds and even the search's unreachable sentinel stay exact.
+enum CachedRow {
+    Short(Box<[u8]>),
+    Wide(Box<[u16]>),
+}
+
+impl CachedRow {
+    fn new(row: Box<[u16]>) -> Self {
+        if row.iter().any(|&d| d > u8::MAX as u16) {
+            Self::Wide(row)
+        } else {
+            Self::Short(row.iter().map(|&d| d as u8).collect())
+        }
+    }
+
+    #[inline]
+    fn at(&self, index: u32) -> u16 {
+        match self {
+            Self::Short(row) => row[index as usize] as u16,
+            Self::Wide(row) => row[index as usize],
+        }
+    }
+}
+
 /// The geometry and topology of one frequency of globe.
 ///
 /// Adjacency is held as flat arrays rather than inside [`Cell`]: neighbour
@@ -351,7 +376,7 @@ pub struct Sphere {
     /// Full rows retained for reused endpoints. Each row has its own lock-free
     /// read path; a single global read lock here added measurable overhead to
     /// every long-distance comparison in map generation.
-    distance_rows: Vec<OnceLock<Box<[u16]>>>,
+    distance_rows: Vec<OnceLock<CachedRow>>,
     /// Long-distance misses observed at each endpoint. Waiting for repeated
     /// use keeps one-off candidates from consuming the bounded row cache.
     distance_hits: Vec<AtomicU16>,
@@ -728,18 +753,16 @@ impl Sphere {
         if from == to {
             return 0;
         }
+        // Once either endpoint has a row, even a neighbor is one indexed
+        // read away. Keep the short scans for cold endpoints only.
+        if let Some(distance) = self.cached_distance(from, to) {
+            return distance as i32;
+        }
         // Adjacency is a common distance query in combat and movement gates.
         // The six-entry topology row answers it with integer comparisons and
         // avoids descending the position-sorted ring for the same result.
         if self.adjacent[from as usize][..self.degree[from as usize] as usize].contains(&to) {
             return 1;
-        }
-        if self.distance_rows[from as usize].get().is_some()
-            || self.distance_rows[to as usize].get().is_some()
-        {
-            if let Some(distance) = self.cached_distance(from, to) {
-                return distance as i32;
-            }
         }
         let ring = &self.ring_indices[from as usize];
         if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
@@ -788,6 +811,9 @@ impl Sphere {
         };
         if from == to {
             return 0.min(beyond);
+        }
+        if let Some(distance) = self.cached_distance(from, to) {
+            return (distance as i32).min(beyond);
         }
         let ring = &self.ring_indices[from as usize];
         if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
@@ -1016,14 +1042,15 @@ impl Sphere {
         out
     }
 
+    #[inline]
     fn cached_distance(&self, from: u32, to: u32) -> Option<u16> {
         self.distance_rows[from as usize]
             .get()
-            .map(|row| row[to as usize])
+            .map(|row| row.at(to))
             .or_else(|| {
                 self.distance_rows[to as usize]
                     .get()
-                    .map(|row| row[from as usize])
+                    .map(|row| row.at(from))
             })
     }
 
@@ -1067,12 +1094,17 @@ impl Sphere {
         if reserved.is_err() {
             return;
         }
-        if self.distance_rows[source as usize].set(row).is_err() {
+        if self.distance_rows[source as usize]
+            .set(CachedRow::new(row))
+            .is_err()
+        {
             self.distance_row_count.fetch_sub(1, Ordering::AcqRel);
         }
     }
 
     fn distance_row_capacity(&self) -> usize {
+        // Reserve for wide rows even when most compact. Keep the same
+        // admission limit and let the savings reduce the working set.
         let row_bytes = self.len().saturating_mul(std::mem::size_of::<u16>()).max(1);
         (DISTANCE_ROW_CACHE_BYTES / row_bytes).clamp(1, self.len())
     }
@@ -2298,6 +2330,45 @@ mod tests {
             let exact = globe.search_all(from)[to as usize];
             assert_eq!(globe.search_between(from, to), exact, "{from} to {to}");
         }
+    }
+
+    #[test]
+    fn cached_rows_preserve_the_full_distance_range() {
+        let short = CachedRow::new(Box::new([0, 1, 255]));
+        assert!(matches!(short, CachedRow::Short(_)));
+        assert_eq!(short.at(2), 255);
+        for distance in [256, u16::MAX] {
+            let wide = CachedRow::new(Box::new([0, distance, 1]));
+            assert!(matches!(wide, CachedRow::Wide(_)));
+            assert_eq!(wide.at(1), distance);
+        }
+    }
+
+    #[test]
+    fn a_warm_endpoint_answers_exact_and_capped_queries_in_either_direction() {
+        let globe = build(5);
+        let positions: Vec<_> = globe.positions().collect();
+        let source = positions.len() / 2;
+        let exact = globe.search_all(source as u32);
+        globe.cache_row(source as u32, exact.clone());
+        assert!(matches!(
+            globe.distance_rows[source].get(),
+            Some(CachedRow::Short(_))
+        ));
+        for (i, &target) in positions.iter().enumerate() {
+            let origin = positions[source];
+            let distance = exact[i] as i32;
+            for (a, b) in [(origin, target), (target, origin)] {
+                assert_eq!(globe.distance(a, b), distance);
+                for cap in [-2, 0, 1, 3, RING_RADIUS, distance, i32::MAX] {
+                    assert_eq!(
+                        globe.distance_capped(a, b, cap),
+                        distance.min(cap.saturating_add(1))
+                    );
+                }
+            }
+        }
+        assert_eq!(globe.distance_row_count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
