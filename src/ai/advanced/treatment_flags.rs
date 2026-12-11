@@ -1108,6 +1108,9 @@ impl AdvancedAi {
         /// Opt-in gene `science-lane-outlasts-the-futile-counter`; see
         /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
         science_lane_outlasts_the_futile_counter => enable_science_lane_outlasts_the_futile_counter, disable_science_lane_outlasts_the_futile_counter;
+        /// Opt-in gene `stranded-scientist-passes-the-claim-2`; see
+        /// `advanced/stranded_scientist_passes_the_claim.rs`.
+        stranded_scientist_passes_the_claim_2 => enable_stranded_scientist_passes_the_claim_2, disable_stranded_scientist_passes_the_claim_2;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

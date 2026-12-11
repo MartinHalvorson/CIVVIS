@@ -155,7 +155,7 @@ impl Game {
             .count()
     }
 
-    pub(in crate::game) fn city_has_district_or_foundation_family(
+    pub fn city_has_district_or_foundation_family(
         &self,
         city: &City,
         family: impl AsName,

@@ -8411,6 +8411,15 @@
           "staging-gun-trusts-its-escort-2": null
         }
       },
+      "stranded-scientist-passes-the-claim": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "stranded-scientist-passes-the-claim": null,
+          "stranded-scientist-passes-the-claim-2": null
+        }
+      },
       "swap-rotation": {
         "rule_on": [],
         "head": null,
