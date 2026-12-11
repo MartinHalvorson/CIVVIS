@@ -1653,6 +1653,61 @@ class PublicationOverlap(unittest.TestCase):
             self.assertEqual(state["current"]["id"], ident)
             self.assertFalse((root / "publishing").exists())
 
+    def test_a_sealed_deadline_is_handed_off_before_analysis(self):
+        for resume_sealed in (False, True):
+            with self.subTest(resume_sealed=resume_sealed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = root / "scheduler-state.json"
+                state = scheduler.new_state(
+                    6_000, 100,
+                    deadline_at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=10),
+                    next_goal_games=3_000,
+                )
+                batch = state["current"]
+                batch["source"] = dict(self.SOURCE)
+                reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+                reservation.update(launch_state="finished", returncode=0)
+                raw = root / batch["rows"]
+                complete_rows(raw, seed_first=6_000, target_games=100, complete_games=2)
+                raw.write_bytes(raw.read_bytes() + b'{"kind":"game","seed":6002,"arm":0,"seat":0')
+                raw_hash = scheduler.sha256(raw)
+                ident = batch["id"]
+                if resume_sealed:
+                    scheduler.seal_deadline_cutoff(root, path, state, analyze=False)
+                    state = scheduler.read_state(root)
+                spawned = []
+                queue = scheduler.PublicationQueue(
+                    repo=root, machine="m", agent="a", publish=True,
+                    spawn=lambda command, log: spawned.append(command))
+
+                with mock.patch.object(scheduler, "freeze_analysis") as freeze, \
+                        mock.patch.object(scheduler, "scheduler_is_running", return_value=False):
+                    self.assertEqual(self.tick(root, state, publications=queue), "handed_off")
+                freeze.assert_not_called()
+                self.assertEqual(state["goal_completed_games"], 3_000)
+                self.assertEqual(state["next_seed"], 6_100)
+                self.assertEqual(state["current"]["phase"], "running")
+                child_root = root / "publishing" / ident
+                child = scheduler.load_state(
+                    child_root / "scheduler-state.json", seed_floor=None, goal_games=2)
+                deadline = child["current"]["deadline"]
+                self.assertEqual(deadline["raw_rows_sha256"], raw_hash)
+                self.assertEqual(deadline["original_goal_completed_games"], 100)
+                self.assertEqual(deadline["dropped_trailing_records"], 1)
+                self.assertEqual(child["current"]["completed_at"], deadline["cutoff_at"])
+                self.assertEqual(scheduler.refresh_status(child_root, child)["complete_games"], 2)
+                self.assertEqual(len(spawned), 1)
+                self.assertEqual(spawned[0][2:6], ["run", "--stop-after-publish", "--jobs", "1"])
+                self.assertEqual(spawned[0][spawned[0].index("--goal-games") + 1], "2")
+
+                with mock.patch.object(scheduler, "freeze_analysis") as freeze, \
+                        mock.patch.object(scheduler, "run_segment") as run:
+                    self.assertEqual(scheduler.tick(
+                        child_root, child_root / "scheduler-state.json", child,
+                        repo=root, jobs=1, machine="m", agent="a", publish=True), "frozen")
+                freeze.assert_called_once()
+                run.assert_not_called()
+
     def test_a_crash_after_the_move_keeps_the_batch_counts(self):
         for label, make, overlap in (("frozen", self.frozen_state, True),
                                      ("complete", self.complete_state, True),
