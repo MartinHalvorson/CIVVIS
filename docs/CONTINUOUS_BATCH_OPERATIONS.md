@@ -79,6 +79,20 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
 4. When the child state says `published`, the merge (PR number and all) is
    copied into the parent's history and the queue moves on.
 
+The next batch's binary is built before the boundary, too, because an
+overlapped batch is pinned before the previous merge anyway. When the live
+segment's own pace puts the boundary within an hour, the daemon starts one
+`prebuild --state-dir <root>` for it, in the background at `nice 10` (log in
+`<root>/logs/prebuild.log`). It fetches `origin/main`, builds and trains the
+profile-guided binary under `sources/<commit>/` exactly as the boundary would,
+and records it in `<root>/next-source.json`. At the boundary the new batch
+adopts that record once, after checking it: under six hours old, binary
+hash unchanged, worktree still clean at its commit. Anything else, and the
+boundary builds its own as before, saying why. A prebuild still running at
+the boundary is waited for (up to an hour) rather than built twice. A run
+without the flag never adopts one: a serial batch pins `origin/main` as the
+boundary finds it, the previous table included.
+
 `status` prints one `handed off:` line per queued batch: its stage
 (`awaiting analysis` before the analysis), PR and whether its publisher is
 running. A hand-off interrupted by a crash is finished on the next tick from
@@ -260,6 +274,8 @@ as well as the work that is running, and nothing else.
 - Do not start a second `run` against a live state directory; the lock refuses it.
 - Do not move or delete `publishing/<batch>/` while it is in the parent's
   queue; it is the only copy of that batch's rows.
+- Do not edit `next-source.json`; delete it to make the next boundary build
+  its own source.
 
 ## Upgrading the tool under a live run
 

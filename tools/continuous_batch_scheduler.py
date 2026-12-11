@@ -36,8 +36,9 @@ directory of its own (``publishing/<batch>/``), before its analysis. The
 scheduler's own ``run --stop-after-publish`` analyses and publishes it there in
 the background (``publish``, for a batch a deadline already froze), one at a
 time and in order, and the next batch starts at once on ``origin/main`` as it
-stands before that merge. Its games therefore play the deployment genome of one
-update earlier. Nothing is silent: ``status`` lists every batch handed off and
+stands before that merge, from a binary a background ``prebuild`` built
+before the boundary (``next-source.json``). Its games therefore play the
+deployment genome of one update earlier. Nothing is silent: ``status`` lists every batch handed off and
 its stage, and a publication that stops short of its merge is retried (it is
 idempotent) every ``PUBLICATION_RETRY_SECONDS``. Measured why on 2026-12-10:
 a 10,000-game batch took 5.5 h of play on mbp-m4-max-128-1, and its boundary
@@ -137,6 +138,24 @@ DEADLINE_REQUESTED_VIA_CUT = "cut_request"
 PUBLISHING_DIRECTORY = "publishing"
 PUBLICATION_POLL_SECONDS = 60.0
 PUBLICATION_RETRY_SECONDS = 1800.0
+# ``--overlap-publication`` also builds the next batch's source before the
+# boundary, since its successor is pinned before the merge anyway: one
+# background ``prebuild`` a batch, started once the live segment's own pace
+# puts the boundary within ``PREBUILD_LEAD_SECONDS``, at a lower priority
+# than the games. Measured why on 2026-12-10: fetching and building the
+# pinned binary (instrumented build, three serial training games, guided
+# build) kept every game worker waiting about 20-25 minutes a boundary.
+PREBUILD_LEAD_SECONDS = 3600.0
+PREBUILD_NICENESS = 10
+PREBUILD_LOCK_NAME = "prebuild.lock"
+PREBUILT_SOURCE_NAME = "next-source.json"
+PREBUILT_SOURCE_SCHEMA = "continuous_batch_prebuilt_source/v1"
+# A prebuilt source older than this is built again rather than adopted.
+PREBUILT_MAX_AGE_SECONDS = 6 * 3600.0
+# At the boundary a prebuild still running is waited for, up to this long,
+# rather than building the same commit twice side by side.
+PREBUILD_WAIT_SECONDS = 3600.0
+PREBUILD_WAIT_POLL_SECONDS = 10.0
 # Sharing the machine. The governor re-plans once per window and applies its
 # duty inside short periods, so a sampler of any cadence sees the average.
 DEFAULT_WORKER_PERCENT = 85
@@ -1564,21 +1583,9 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
     return "plain"
 
 
-def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
-                  build_jobs: int | None = None) -> dict[str, str]:
-    """Pin one clean detached source and binary for the *current* batch only."""
-    batch = state["current"]
-    source = batch.get("source")
-    if isinstance(source, dict):
-        required = ("commit", "worktree", "binary", "binary_sha256")
-        if not all(isinstance(source.get(key), str) and source[key] for key in required):
-            raise SchedulerError("stored batch source is incomplete")
-        binary = Path(source["binary"])
-        if not binary.is_file() or sha256(binary) != source["binary_sha256"]:
-            raise SchedulerError(
-                "the pinned batch binary is missing or changed; do not silently rebuild a live batch")
-        return {key: str(source[key]) for key in required}
-
+def prepare_source(state_root: Path, repo: Path, *,
+                   build_jobs: int | None = None) -> dict[str, str]:
+    """Pin a clean detached worktree of ``origin/main`` as it is now and build it."""
     run_checked(["git", "-C", str(repo), "fetch", "origin", "main"], cwd=repo, description="fetch origin/main")
     commit = git_output(repo, "rev-parse", "origin/main")
     source_dir = state_root / "sources" / commit
@@ -1601,14 +1608,192 @@ def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
     binary = source_dir / "target" / "release" / "gene_screen"
     if not binary.is_file():
         raise SchedulerError(f"release build did not produce {binary}")
-    source = {
+    return {
         "commit": commit,
         "worktree": str(source_dir),
         "binary": str(binary),
         "binary_sha256": sha256(binary),
+        "build": built,
     }
-    batch["source"] = {**source, "build": built}
+
+
+def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
+                  build_jobs: int | None = None, prebuilt: bool = False) -> dict[str, str]:
+    """Pin one clean detached source and binary for the *current* batch only.
+
+    With ``prebuilt`` (``--overlap-publication``) a source a background
+    ``prebuild`` finished for this boundary is adopted instead of building
+    one now; a serial run always pins ``origin/main`` as the boundary finds it.
+    """
+    batch = state["current"]
+    source = batch.get("source")
+    required = ("commit", "worktree", "binary", "binary_sha256")
+    if isinstance(source, dict):
+        if not all(isinstance(source.get(key), str) and source[key] for key in required):
+            raise SchedulerError("stored batch source is incomplete")
+        binary = Path(source["binary"])
+        if not binary.is_file() or sha256(binary) != source["binary_sha256"]:
+            raise SchedulerError(
+                "the pinned batch binary is missing or changed; do not silently rebuild a live batch")
+        return {key: str(source[key]) for key in required}
+    pinned = adopt_prebuilt_source(state_root) if prebuilt else None
+    if pinned is None:
+        pinned = prepare_source(state_root, repo, build_jobs=build_jobs)
+    batch["source"] = pinned
+    return {key: str(pinned[key]) for key in required}
+
+
+def lock_is_held(lock_path: Path) -> bool:
+    """True when another process holds this exclusive ``flock``."""
+    if not lock_path.exists():
+        return False
+    with lock_path.open("a+") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    return False
+
+
+def prebuilt_source_age_seconds(record: dict[str, Any]) -> float:
+    prepared = parse_utc_timestamp(record.get("prepared_at"), name="prebuilt source time")
+    return (dt.datetime.now(dt.timezone.utc) - prepared).total_seconds()
+
+
+def adopt_prebuilt_source(state_root: Path, *,
+                          wait_seconds: float | None = None) -> dict[str, Any] | None:
+    """Take the source a background prebuild finished, once, or say why not.
+
+    The record is consumed whatever happens: a source that fails a check is
+    never offered again, and the batch builds its own as it always did.
+    """
+    lock_path = state_root / PREBUILD_LOCK_NAME
+    wait_seconds = PREBUILD_WAIT_SECONDS if wait_seconds is None else wait_seconds
+    if lock_is_held(lock_path):
+        print(f"{utc_now()} waiting for the running prebuild of the next source", flush=True)
+        give_up_at = time.monotonic() + wait_seconds
+        while lock_is_held(lock_path):
+            if time.monotonic() >= give_up_at:
+                print(f"{utc_now()} the prebuild ran past {wait_seconds / 60:g} minutes; "
+                      "building the source here", flush=True)
+                return None
+            time.sleep(PREBUILD_WAIT_POLL_SECONDS)
+    path = state_root / PREBUILT_SOURCE_NAME
+    if not path.exists():
+        return None
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        record, problem = None, f"unreadable: {error}"
+    path.unlink()
+    try:
+        if record is None:
+            raise SchedulerError(problem)
+        if not isinstance(record, dict) or record.get("schema") != PREBUILT_SOURCE_SCHEMA:
+            raise SchedulerError("not a prebuilt-source record")
+        age = prebuilt_source_age_seconds(record)
+        if age > PREBUILT_MAX_AGE_SECONDS:
+            raise SchedulerError(f"prepared {age / 3600:.1f} h ago")
+        binary = Path(str(record.get("binary", "")))
+        if not binary.is_file() or sha256(binary) != record.get("binary_sha256"):
+            raise SchedulerError("its binary is missing or changed")
+        worktree = Path(str(record.get("worktree", "")))
+        if git_output(worktree, "rev-parse", "HEAD") != record.get("commit"):
+            raise SchedulerError(f"{worktree} is no longer at {record.get('commit')}")
+        if git_output(worktree, "status", "--porcelain"):
+            raise SchedulerError(f"{worktree} is dirty")
+    except SchedulerError as error:
+        print(f"{utc_now()} not adopting the prebuilt source ({error}); building the source here",
+              flush=True)
+        return None
+    source = {key: str(record[key]) for key in
+              ("commit", "worktree", "binary", "binary_sha256", "build", "prepared_at")}
+    print(f"{utc_now()} adopted prebuilt source {source['commit']} ({source['build']} build, "
+          f"prepared {age / 60:.0f} min before this boundary)", flush=True)
     return source
+
+
+def run_prebuild(state_root: Path, repo: Path, *, build_jobs: int | None = None) -> int:
+    """Build the next batch's source now, at low priority, and record it for adoption."""
+    state_root.mkdir(parents=True, exist_ok=True)
+    with (state_root / PREBUILD_LOCK_NAME).open("a+") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"{utc_now()} a prebuild already holds {state_root / PREBUILD_LOCK_NAME}", flush=True)
+            return 0
+        try:
+            os.nice(PREBUILD_NICENESS)
+        except OSError:
+            pass
+        print(f"{utc_now()} prebuild: fetching and building the next source", flush=True)
+        source = prepare_source(state_root, repo, build_jobs=build_jobs)
+        atomic_json(state_root / PREBUILT_SOURCE_NAME, {
+            "schema": PREBUILT_SOURCE_SCHEMA, "prepared_at": utc_now(), **source})
+        print(f"{utc_now()} prebuild: {source['commit']} ready ({source['build']} build)", flush=True)
+    return 0
+
+
+def boundary_eta_seconds(batch: dict[str, Any], *, complete: int | None = None) -> float | None:
+    """Seconds to the boundary at the live segment's own pace, once it has one."""
+    live = active_reservation(batch) if batch["phase"] == "running" else None
+    if live is None or live.get("launch_state") != "running" \
+            or not isinstance(live.get("complete_games_at_start"), int):
+        return None
+    games = int(batch.get("complete_games") or 0) if complete is None else complete
+    started = parse_utc_timestamp(live.get("started_at"), name="live segment start")
+    elapsed = (dt.datetime.now(dt.timezone.utc) - started).total_seconds()
+    played = games - int(live["complete_games_at_start"])
+    if elapsed < 60 or played <= 0:
+        return None
+    return (int(batch["goal_completed_games"]) - games) * elapsed / played
+
+
+class Prebuilder:
+    """Start one background ``prebuild`` a batch, once its boundary is near."""
+
+    def __init__(self, *, repo: Path, build_jobs: int | None, spawn: Any = None,
+                 lead_seconds: float = PREBUILD_LEAD_SECONDS) -> None:
+        self.repo = repo
+        self.build_jobs = build_jobs
+        self.spawn = spawn or self._spawn
+        self.lead_seconds = lead_seconds
+        self.started_for: str | None = None
+
+    def _spawn(self, command: list[str], log: Path) -> None:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("ab") as output:
+            subprocess.Popen(command, cwd=self.repo, stdout=output,
+                             stderr=subprocess.STDOUT, start_new_session=True)
+
+    def poll(self, state_root: Path, state: dict[str, Any]) -> str | None:
+        batch = state["current"]
+        if self.started_for == batch["id"]:
+            return None
+        eta = boundary_eta_seconds(batch)
+        if eta is None or eta > self.lead_seconds:
+            return None
+        if lock_is_held(state_root / PREBUILD_LOCK_NAME):
+            return None
+        ready = state_root / PREBUILT_SOURCE_NAME
+        if ready.exists():
+            try:
+                fresh = prebuilt_source_age_seconds(
+                    json.loads(ready.read_text(encoding="utf-8"))) < PREBUILT_MAX_AGE_SECONDS
+            except (OSError, ValueError, SchedulerError):
+                fresh = False
+            if fresh:
+                return None
+        command = [sys.executable, str(Path(__file__).resolve()), "prebuild",
+                   "--state-dir", str(state_root), "--repo", str(self.repo),
+                   *(["--jobs", str(self.build_jobs)] if self.build_jobs is not None else [])]
+        self.spawn(command, state_root / "logs" / "prebuild.log")
+        self.started_for = batch["id"]
+        line = (f"{utc_now()} prebuild_started for the batch after {batch['id']} "
+                f"(boundary in about {eta / 60:.0f} min)")
+        print(line, flush=True)
+        return line
 
 
 def terminate_owned_process(process: subprocess.Popen[bytes]) -> int:
@@ -1697,7 +1882,8 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 deadline_at: dt.datetime | None = None,
                 governor: CpuGovernor | None = None,
                 progress: ProgressLog | None = None,
-                publications: PublicationQueue | None = None) -> SegmentResult:
+                publications: PublicationQueue | None = None,
+                prebuilder: Prebuilder | None = None) -> SegmentResult:
     """Run one reservation, stopping at a durable absolute deadline when set."""
     source = batch.get("source")
     if not isinstance(source, dict):
@@ -1764,8 +1950,10 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                     if time.monotonic() >= next_progress_at:
                         checkpoint_progress(state_root, state_pathname, state,
                                             governor=governor, progress=progress)
-                        # A batch handed off earlier publishes while this one plays.
+                        # A batch handed off earlier publishes while this one plays,
+                        # and the next one's source is built before it is needed.
                         poll_publications(state_root, state_pathname, state, publications)
+                        poll_prebuilder(state_root, state, prebuilder)
                         next_progress_at = time.monotonic() + 10.0
                     continue
         except KeyboardInterrupt:
@@ -2089,16 +2277,7 @@ def read_state(state_root: Path) -> dict[str, Any]:
 
 def scheduler_is_running(state_root: Path) -> bool:
     """True when another process holds this state directory's exclusive lock."""
-    lock_path = state_root / "scheduler.lock"
-    if not lock_path.exists():
-        return False
-    with lock_path.open("a+") as lock:
-        try:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
-    return False
+    return lock_is_held(state_root / "scheduler.lock")
 
 
 def seal_deadline_cutoff(state_root: Path, state_pathname: Path, state: dict[str, Any], *,
@@ -2954,10 +3133,22 @@ def poll_publications(state_root: Path, state_pathname: Path, state: dict[str, A
         print(f"{utc_now()} publication_poll_error {error}", flush=True)
 
 
+def poll_prebuilder(state_root: Path, state: dict[str, Any],
+                    prebuilder: Prebuilder | None) -> None:
+    """Start the next source's background build when due; never stop the games for it."""
+    if prebuilder is None:
+        return
+    try:
+        prebuilder.poll(state_root, state)
+    except (SchedulerError, OSError) as error:
+        print(f"{utc_now()} prebuild_poll_error {error}", flush=True)
+
+
 def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo: Path,
          jobs: int, machine: str | None, agent: str | None, publish: bool,
          governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
-         overlap: bool = False, publications: PublicationQueue | None = None) -> str:
+         overlap: bool = False, publications: PublicationQueue | None = None,
+         prebuilder: Prebuilder | None = None) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
@@ -3026,7 +3217,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             freeze_analysis(state_root, state, state_pathname=state_pathname)
             atomic_json(state_pathname, state)
             return "frozen"
-        source = ensure_source(state_root, state, repo, build_jobs=jobs)
+        source = ensure_source(state_root, state, repo, build_jobs=jobs, prebuilt=overlap)
         del source
         atomic_json(state_pathname, state)
         reservation = reserve_segment(state, status)
@@ -3034,7 +3225,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
         result = run_segment(
             state_root, state_pathname, state, batch, reservation, jobs=jobs,
             deadline_at=deadline, governor=governor, progress=progress,
-            publications=publications)
+            publications=publications, prebuilder=prebuilder)
         atomic_json(state_pathname, state)
         if result.stopped_at_deadline:
             seal_deadline_cutoff(
@@ -3085,17 +3276,14 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
     live = active_reservation(batch) if batch["phase"] == "running" else None
     rate_per_hour: float | None = None
     eta_at: str | None = None
-    if live is not None and live.get("launch_state") == "running" \
-            and isinstance(live.get("complete_games_at_start"), int):
+    eta_seconds = boundary_eta_seconds(batch, complete=complete)
+    if eta_seconds is not None and live is not None:
         started = parse_utc_timestamp(live.get("started_at"), name="live segment start")
         elapsed = (dt.datetime.now(dt.timezone.utc) - started).total_seconds()
         played = complete - int(live["complete_games_at_start"])
-        if elapsed >= 60 and played > 0:
-            rate_per_hour = round(played * 3600.0 / elapsed, 1)
-            remaining = goal - complete
-            eta = dt.datetime.now(dt.timezone.utc) + dt.timedelta(
-                seconds=remaining * elapsed / played)
-            eta_at = utc_timestamp(eta.replace(microsecond=0))
+        rate_per_hour = round(played * 3600.0 / elapsed, 1)
+        eta = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=eta_seconds)
+        eta_at = utc_timestamp(eta.replace(microsecond=0))
     deadline = batch.get("deadline") if isinstance(batch.get("deadline"), dict) else None
     return {
         "schema": "continuous_batch_status/v1",
@@ -3246,12 +3434,14 @@ def machine_from_config(repo: Path) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("run", "status", "cut", "publish"), nargs="?",
+    parser.add_argument("command", choices=("run", "status", "cut", "publish", "prebuild"), nargs="?",
                         default="run",
                         help=("run: serve rotations (the launchd service); status: read-only "
                               "progress, safe while the service runs; cut: ask the running "
                               "service to freeze at --at/--in and stop; publish: open the "
-                              "table PR for a frozen batch once (used after --no-publish)"))
+                              "table PR for a frozen batch once (used after --no-publish); "
+                              "prebuild: build the next batch's source now for a running "
+                              "--overlap-publication daemon to adopt (it starts this itself)"))
     parser.add_argument("--state-dir", type=Path, required=True,
                         help="private durable scheduler state and batch rows")
     parser.add_argument("--repo", type=Path, default=ROOT,
@@ -3330,6 +3520,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--overlap-publication is a run option and starts a successor; "
                      "it cannot be combined with --stop-after-publish")
     try:
+        if args.command == "prebuild":
+            return run_prebuild(args.state_dir.expanduser().resolve(),
+                                args.repo.expanduser().resolve(),
+                                build_jobs=positive_int(args.jobs, name="--jobs")
+                                if args.jobs is not None else None)
         if args.command == "status":
             state_root = args.state_dir.expanduser().resolve()
             print_status(state_root, read_state(state_root), as_json=args.json)
@@ -3427,6 +3622,8 @@ def main(argv: list[str] | None = None) -> int:
             publications = (PublicationQueue(repo=repo, machine=machine,
                                              agent=args.publisher_agent, publish=publish)
                             if args.overlap_publication or state.get("publications") else None)
+            prebuilder = (Prebuilder(repo=repo, build_jobs=jobs)
+                          if args.overlap_publication else None)
             if governor is not None:
                 print(f"{utc_now()} cpu governor: ceiling {governor.ceiling * 100:g}% of "
                       f"{governor.cores} logical cores; {jobs} game workers"
@@ -3458,6 +3655,7 @@ def main(argv: list[str] | None = None) -> int:
                     machine=machine, agent=args.publisher_agent, publish=publish,
                     governor=governor, progress=progress,
                     overlap=args.overlap_publication, publications=publications,
+                    prebuilder=prebuilder,
                 )
                 if outcome != "active_segment" and governor is not None:
                     governor.release()
