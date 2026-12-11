@@ -63,6 +63,11 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+# Run as a script (`python3 tools/civ6_control/rival_mods.py fetch rhai`), the
+# Workshop download's `from civ6_control import steam_workshop` needs tools/
+# on the path, as in the sibling scripts (gamelock.py, launcher.py).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 #: The environment variable naming where fetched mods are kept.
 HOME_ENV = "CIVVIS_RIVAL_MODS_DIR"
 #: The folder name prefix of an installed copy, beside CIVVIS Control. Only
