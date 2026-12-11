@@ -1019,6 +1019,10 @@ impl AdvancedAi {
         /// Settler closes the pipeline; see
         /// `advanced/settler_brake_counts_the_wanderer.rs`.
         settler_brake_counts_the_wanderer => enable_settler_brake_counts_the_wanderer, disable_settler_brake_counts_the_wanderer;
+        /// Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and
+        /// a stranded Settler closes the pipeline at once; see
+        /// `advanced/settler_brake_counts_the_wanderer_2.rs`.
+        settler_brake_counts_the_wanderer_2 => enable_settler_brake_counts_the_wanderer_2, disable_settler_brake_counts_the_wanderer_2;
         /// Opt-in gene `science-core-ends-expansion`: an assigned Science
         /// lane leaves the Expansion half at its core of cities; see
         /// `advanced/science_core_ends_expansion.rs`.

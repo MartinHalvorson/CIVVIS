@@ -7307,6 +7307,16 @@ pub const GENES: &[Gene] = &[
     // 15 turns without founding closes the pipeline from three cities. Opt-in;
     // see `advanced/settler_brake_counts_the_wanderer.rs`.
     Gene { tag: "settler-brake-counts-the-wanderer", field: "settler_brake_counts_the_wanderer", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_brake_counts_the_wanderer, disable: AdvancedAi::disable_settler_brake_counts_the_wanderer },
+    // Live Immortal Sejong `civvis-t12-20261211T183425Z` (2026-12-11): a
+    // Settler stranded from t113 ("no legal site is reachable") and two more
+    // started at t123 while version one's empire clock read 10 of its 15
+    // turns; all three stood out to the end (85, 71, 71 turns). The production
+    // side's practical-site search crosses every coast; the Settler's own
+    // search refuses doomed and rival-sphere sites. Version two: everything
+    // version one closes, and a Settler stamped stranded in the last seven
+    // turns closes the pipeline at once from three cities. Opt-in; see
+    // `advanced/settler_brake_counts_the_wanderer_2.rs`.
+    Gene { tag: "settler-brake-counts-the-wanderer-2", field: "settler_brake_counts_the_wanderer_2", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_brake_counts_the_wanderer_2, disable: AdvancedAi::disable_settler_brake_counts_the_wanderer_2 },
     // An assigned Science lane read Expansion from t1 to t84-t88 in 11 of 40
     // reviewed tourney games (2026-11-24), science 8-15 against the rival's
     // 22-82 at t50, while the Expansion half held 4 cities anyway. At 4
