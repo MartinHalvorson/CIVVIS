@@ -7024,6 +7024,15 @@ pub const GENES: &[Gene] = &[
     // read met on paper. See
     // `advanced/objective_board/reserve_marches_to_the_short_defence.rs`.
     Gene { tag: "reserve-marches-to-the-short-defence", field: "reserve_marches_to_the_short_defence", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_marches_to_the_short_defence, disable: AdvancedAi::disable_reserve_marches_to_the_short_defence },
+    // `peacetime-deterrence-ceiling-3`: live T11 Deity 2026-12-10/11, every
+    // early war on us came from the strongest met major while our peace army
+    // target read satisfied: Gaul 122 -> 294 military t35-55 against our flat
+    // ~100, declared t57 and took two cities; the next game's why.log said
+    // "4 military for 2 cities against a target of 1.0 each" beside a met
+    // rival at 489 to our 117. The peacetime term of the army target follows
+    // that rival up to 3x instead of 1.5x. Opt-in; see
+    // `advanced/peacetime_deterrence_ceiling_3.rs`.
+    Gene { tag: "peacetime-deterrence-ceiling-3", field: "peacetime_deterrence_ceiling_3", kind: Kind::OptIn, enable: AdvancedAi::enable_peacetime_deterrence_ceiling_3, disable: AdvancedAi::disable_peacetime_deterrence_ceiling_3 },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
