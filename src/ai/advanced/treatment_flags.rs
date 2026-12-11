@@ -1173,6 +1173,9 @@ impl AdvancedAi {
         /// Opt-in gene `war-upgrade-outranks-the-far-rocket`; see
         /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
         war_upgrade_outranks_the_far_rocket => enable_war_upgrade_outranks_the_far_rocket, disable_war_upgrade_outranks_the_far_rocket;
+        /// Opt-in gene `wounded-walks-home-to-heal`; see
+        /// `advanced/wounded_walks_home_to_heal.rs`.
+        wounded_walks_home_to_heal => enable_wounded_walks_home_to_heal, disable_wounded_walks_home_to_heal;
     }
 
     toggles! {
