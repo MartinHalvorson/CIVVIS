@@ -44,8 +44,6 @@ const pageScriptsRan = document.readyState === "loading"
   : Promise.resolve();
 
 const S = 36, SQ3 = Math.sqrt(3);
-// Mountain ground is deliberately much darker than workable land: its broad,
-// grey-brown mass reads as a near-impassable wall before the peak symbol does.
 // adoptTiles shares unchanged tile objects between snapshots. Compare the
 // actual arrays we are drawing: the patch on the wire can be relative to
 // an intermediate snapshot the viewer received but never drew.
@@ -92,6 +90,8 @@ function territoryChanges(before, tiles, now) {
   return seized;
 }
 
+// Mountain ground is deliberately much darker than workable land: its broad,
+// grey-brown mass reads as a near-impassable wall before the peak symbol does.
 // Volcanoes keep the same terrain language, but sink another step toward fresh
 // basalt so the lava can carry the only hot light in the tile.
 const MOUNTAIN_TILE_COLOR = "#49453e";

@@ -15,7 +15,7 @@ def between(source, start, end):
     return source[i:source.index(end, i)]
 
 
-INDEX = between(PALETTE, "function sameTilePosition(", "// Volcanoes keep")
+INDEX = between(PALETTE, "function sameTilePosition(", "// Mountain ground")
 ADOPT = between(APP, "let tileStore = null;", "// Martin-requested simulation")
 RENDER = APP[APP.index("function render(st,"):]
 SYNC = between(RENDER, "  mobiusSync(st);", "  if (!viewChanged) {")
