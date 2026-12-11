@@ -864,7 +864,7 @@ let eventLogs = new Map(), nextEventId = 1, lastLeaderByView = new Map(), lastSi
 // the side panel was drawn for. Both are the frame promise: one complete frame
 // per turn, with nothing in it left over from the turn before.
 let paintedFrame = null, lastSideTurn = null;
-let TMAP = new Map();
+let TMAP = new Map(), indexedTiles = null;
 let tradeFilter = "all", tradeBusy = false;
 // Open dossiers are ordered from oldest to newest. Keeping the collection
 // separate from the standings lets several civilizations remain open for a
@@ -1396,7 +1396,6 @@ function animateDiff(prev, next) {
   if (!prev.units || !next.units) return;
   const prevU = new Map(prev.units.map(u => [u.id, u]));
   const nextU = new Map(next.units.map(u => [u.id, u]));
-  mobiusSync(next); TMAP = new Map(next.map.tiles.map(t => [key(t.pos), t])); // for worldXY
   const cityKeys = new Set((next.cities || []).map(c => key(c.pos)));
   detonate(prev, next);
   for (const nu of next.units) {
@@ -1496,18 +1495,7 @@ function animateDiff(prev, next) {
   // the one event that simply redrew between frames with nothing to catch the
   // eye. A tile losing its owner counts too: land going back to nobody is how
   // a razing reads from above.
-  const prevOwn = new Map();
-  for (const t of prev.map.tiles) prevOwn.set(key(t.pos), t.owner);
-  const seized = [];
-  for (const t of next.map.tiles) {
-    const k = key(t.pos);
-    if (!prevOwn.has(k)) continue;              // newly surveyed, not seized
-    const po = prevOwn.get(k);
-    if (po === t.owner) continue;
-    const own = (t.owner === null || t.owner === undefined) ? po : t.owner;
-    if (own === null || own === undefined) continue;
-    seized.push({ pos: t.pos, owner: own, t0: now });
-  }
+  const seized = territoryChanges(prev.map.tiles, next.map.tiles, now);
   // A difference this wide is a fresh world or a change of observed player,
   // not a conquest. Pulsing every tile then is noise rather than news.
   // One live pulse per tile: watched at speed, a contested border can change
@@ -8896,6 +8884,12 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // Settled before anything is drawn: a new map must not be painted north-up
   // for a frame and then swing away from it.
   if (newWorld) adoptWorldFacing(st);
+  // Movement, search and paint all need the incoming map. Only patch an
+  // index known to describe the previous snapshot in this same view.
+  mobiusSync(st);
+  const reuse = !newWorld && !viewChanged && st !== state && indexedTiles === state.map.tiles;
+  TMAP = nextTileIndex(TMAP, reuse ? indexedTiles : null, st.map.tiles);
+  indexedTiles = st.map.tiles;
   if (!viewChanged) {
     animateDiff(sameWorld ? state : null, st);
   } else {
@@ -9065,7 +9059,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   }
   if (SPEC || debuggerView()) sel = null;
   if (sel) sel = st.units.find(u => u.id === sel.id && u.owner === 0) || null;
-  mobiusSync(st); TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
   syncMapSearchCivilizations(st);
   syncMapSearchStatus();
   // A watched player can change between observations. Keep the district menu
@@ -14079,13 +14072,6 @@ function roadProminence(scale = cam.scale) {
   return .16 + .84 * eased;
 }
 
-// Route state belongs to tiles, not to cities. This is also the condition the
-// game uses for a road movement discount: each side of the step must carry a
-// route before the edge is connected.
-function hasRoad(tile) {
-  return !!tile && tile.road > 0;
-}
-
 // Roads belong to the ground network. Paint them before borders, landforms,
 // improvements and resources so a route connects tiles without becoming a
 // foreground ribbon across every later landmark.
@@ -16197,7 +16183,7 @@ function planetGpuMapPaintGround(entries, frame) {
   drawPlanetStrategicRoads(entries, visible, spectator);
   if (radius >= SKY_MARKERS) {
     drawPlanetCoastlines(entries, visible, spectator);
-    drawPlanetFrontiers(entries);
+    drawPlanetFrontiers(entries, true);
   }
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicCliffs(entries, visible, spectator);
@@ -16211,57 +16197,52 @@ function planetGpuMapFaceSize(radius) {
   return Math.max(256, 2 ** Math.ceil(Math.log2(Math.max(1, wanted))));
 }
 
-// What the baked layers read from one tile. Most tiles a turn sends again
-// changed only in their yields, appeal or weather, none of which is drawn here.
-const PLANET_GPU_LINE_KEYS = new WeakMap();
-function planetGpuMapLineKey(tile) {
-  if (!tile) return "";
-  let lineKey = PLANET_GPU_LINE_KEYS.get(tile);
-  if (lineKey === undefined) {
-    lineKey = [tile.owner ?? "", tile.terrain, tile.feature ?? "", tile.road ?? 0,
-               String(tile.river_edges ?? ""), String(tile.cliff_edges ?? ""),
-               tile.fallout_until ?? 0].join("|");
-    PLANET_GPU_LINE_KEYS.set(tile, lineKey);
-  }
-  return lineKey;
-}
-
-// Which cells a new state dirtied: every tile whose baked layers changed and
-// its neighbours, every tile whose fog changed, and fallout that has just run
-// out.
+// A changed coast or a newly known tile can affect all its neighbours.
+// Two changes are much more common: a new border only changes the edges
+// of the old and new owners, and a road only connects to other roads.
 function planetGpuMapDirtyCells(map, bake, frame) {
   const tiles = state.map.tiles;
   const dirty = new Set();
-  const touch = tileKey => {
+  const touch = (tileKey, tile, old) => {
     const index = map.cellIndex.get(tileKey);
     if (index === undefined) return;
+    const all = !tile || !old || planetGpuMapTerrainChanged(tile, old);
+    const border = !all && tile.owner !== old.owner;
+    const road = !all && hasRoad(tile) !== hasRoad(old);
+    if (!all && !border && !road) return;
     dirty.add(index);
     for (const neighbour of map.cells[index].nbrs) {
+      if (!all) {
+        const across = TMAP.get(neighbour);
+        const sharesBorder = border && across?.owner != null &&
+          (across.owner === tile.owner || across.owner === old.owner);
+        if (!sharesBorder && !(road && hasRoad(across))) continue;
+      }
       const other = map.cellIndex.get(neighbour);
       if (other !== undefined) dirty.add(other);
     }
   };
   // A player's own view lists only the tiles it knows, so the list grows as
   // it explores: then the old tiles are matched by position, not by index.
-  let before = null;
-  if (bake.tiles.length !== tiles.length) {
-    before = new Map(bake.tiles.map(tile => [key(tile.pos), tile]));
-    for (const tile of tiles) before.delete(key(tile.pos));
-    for (const tileKey of before.keys()) touch(tileKey);
-    before = new Map(bake.tiles.map(tile => [key(tile.pos), tile]));
-  }
+  const before = bake.tiles.length !== tiles.length
+    ? new Map(bake.tiles.map(tile => [key(tile.pos), tile])) : null;
   for (let index = 0; index < tiles.length; index++) {
     const tile = tiles[index];
-    const old = before ? before.get(key(tile.pos)) : bake.tiles[index];
-    if (tile === old) {
-      if (tile && tile.fallout_until > bake.turn && tile.fallout_until <= state.turn)
-        touch(key(tile.pos));
-      continue;
+    const pos = before && key(tile.pos);
+    const old = before ? before.get(pos) : bake.tiles[index];
+    if (before) before.delete(pos);
+    // Fallout fades over its last ten turns even on an unchanged tile.
+    if (tile?.fallout_until && falloutStrength(tile, bake.turn) !== falloutStrength(tile))
+      touch(key(tile.pos));
+    if (tile === old) continue;
+    if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1]) {
+      touch(key(tile.pos), tile, old);
+    } else {
+      if (tile) touch(key(tile.pos));
+      if (old) touch(key(old.pos));
     }
-    if (old && planetGpuMapLineKey(tile) === planetGpuMapLineKey(old)) continue;
-    if (tile) touch(key(tile.pos));
-    if (old && old !== tile) touch(key(old.pos));
   }
+  if (before) for (const tileKey of before.keys()) touch(tileKey);
   if (!frame.spectator && bake.visible !== frame.visible) {
     for (const tileKey of frame.visible) if (!bake.visible?.has(tileKey)) touch(tileKey);
     for (const tileKey of bake.visible || []) if (!frame.visible.has(tileKey)) touch(tileKey);
@@ -16269,26 +16250,36 @@ function planetGpuMapDirtyCells(map, bake, frame) {
   return dirty;
 }
 
-// The rectangle of one face (texels, clamped to it) a set of dirty cells can
-// have drawn into, or null when that is most of the face anyway.
-function planetGpuMapDirtyRect(geometry, dirty, size, k) {
-  const box = [Infinity, Infinity, -Infinity, -Infinity];
+// A turn can change a road at one corner of a face and a border at the
+// opposite corner. Keep those patches separate: one bounding box between
+// them would redraw the entire face, including all the ink in between.
+// Every dirty cell still has a full cell of padding for its strokes. Merge
+// touching rectangles (including any the merged box now touches), so no
+// pixel is painted twice. A busy face gets one whole paint as before.
+function planetGpuMapDirtyRects(geometry, dirty, size, k) {
+  const rects = [];
+  const pad = geometry.reach;
   for (const index of dirty) {
     const entry = geometry.byIndex.get(index);
     if (!entry) continue;
-    box[0] = Math.min(box[0], entry.box[0]); box[1] = Math.min(box[1], entry.box[1]);
-    box[2] = Math.max(box[2], entry.box[2]); box[3] = Math.max(box[3], entry.box[3]);
+    const box = entry.box;
+    let x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
+    let y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
+    let x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
+    let y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
+    if (x1 <= x0 || y1 <= y0) continue;
+    for (let i = 0; i < rects.length;) {
+      const r = rects[i];
+      if (r.x1 < x0 || x1 < r.x0 || r.y1 < y0 || y1 < r.y0) { i++; continue; }
+      x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0);
+      x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
+      rects.splice(i, 1);
+      i = 0;
+    }
+    if (rects.length >= 8 || (x1 - x0) * (y1 - y0) > size * size * .35) return [null];
+    rects.push({x0, y0, x1, y1});
   }
-  if (!(box[2] >= box[0])) return false;
-  // A cell's strokes reach no further than its neighbour.
-  const pad = geometry.reach;
-  const x0 = Math.max(0, Math.floor(size / 2 + (box[0] - pad) * k));
-  const y0 = Math.max(0, Math.floor(size / 2 + (box[1] - pad) * k));
-  const x1 = Math.min(size, Math.ceil(size / 2 + (box[2] + pad) * k));
-  const y1 = Math.min(size, Math.ceil(size / 2 + (box[3] + pad) * k));
-  if (x1 <= x0 || y1 <= y0) return false;
-  if ((x1 - x0) * (y1 - y0) > size * size * .35) return null;
-  return {x0, y0, width:x1 - x0, height:y1 - y0};
+  return rects;
 }
 
 // A zoom, a flight (Watch as frames an empire by flying and zooming at once)
@@ -16345,38 +16336,37 @@ function planetGpuMapBakeLines(gl, map, frame) {
   try {
     for (let face = 0; face < 6; face++) {
       const geometry = planetGpuMapFaceGeometry(map, bake, face);
-      let rect = null;
-      if (!whole) {
-        rect = planetGpuMapDirtyRect(geometry, dirty, size, k);
-        if (rect === false) continue;
-      }
-      // Paint the whole face, or just the patch the dirty cells can reach.
-      const canvas = rect ? map.patchCanvas : map.faceCanvas;
-      const g = rect ? map.patchContext : map.faceContext;
-      const width = rect ? rect.width : size, height = rect ? rect.height : size;
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width; canvas.height = height;
-      }
-      const x0 = rect ? rect.x0 : 0, y0 = rect ? rect.y0 : 0;
-      const box = rect ? [(x0 - size / 2) / k - geometry.reach, (y0 - size / 2) / k - geometry.reach,
-                          (x0 + width - size / 2) / k + geometry.reach,
-                          (y0 + height - size / 2) / k + geometry.reach] : null;
-      const entries = planetGpuMapFaceEntries(map, geometry, box);
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalAlpha = 1;
-      g.clearRect(0, 0, width, height);
-      g.save();
-      g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
-      cx = g;
-      planetGpuMapPaintGround(entries, bakeFrame);
-      cx = canvasContext;
-      g.restore();
-      if (rect) {
-        gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA,
-                         gl.UNSIGNED_BYTE, canvas);
-      } else {
-        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA,
-                      gl.UNSIGNED_BYTE, canvas);
+      const rects = whole ? [null] : planetGpuMapDirtyRects(geometry, dirty, size, k);
+      if (!rects.length) continue;
+      for (const rect of rects) {
+        // Paint the whole face, or just the patch the dirty cells can reach.
+        const canvas = rect ? map.patchCanvas : map.faceCanvas;
+        const g = rect ? map.patchContext : map.faceContext;
+        const width = rect ? rect.x1 - rect.x0 : size, height = rect ? rect.y1 - rect.y0 : size;
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width; canvas.height = height;
+        }
+        const x0 = rect ? rect.x0 : 0, y0 = rect ? rect.y0 : 0;
+        const box = rect ? [(x0 - size / 2) / k - geometry.reach, (y0 - size / 2) / k - geometry.reach,
+                            (x0 + width - size / 2) / k + geometry.reach,
+                            (y0 + height - size / 2) / k + geometry.reach] : null;
+        const entries = planetGpuMapFaceEntries(map, geometry, box);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, width, height);
+        g.save();
+        g.setTransform(k, 0, 0, k, size / 2 - x0, size / 2 - y0);
+        cx = g;
+        planetGpuMapPaintGround(entries, bakeFrame);
+        cx = canvasContext;
+        g.restore();
+        if (rect) {
+          gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, x0, y0, gl.RGBA,
+                           gl.UNSIGNED_BYTE, canvas);
+        } else {
+          gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA,
+                        gl.UNSIGNED_BYTE, canvas);
+        }
       }
       painted++;
     }
@@ -17662,12 +17652,15 @@ function planetLaneEnd(lane, edge, cornerId, px, py, off) {
   }
   return [px + edge.nx * d, py + edge.ny * d];
 }
-function drawPlanetFrontiers(cells) {
+function drawPlanetFrontiers(cells, baked = false) {
   const lanes = planetFrontierLanes(cells);
   if (!lanes.size) return;
   const empire = mapLens === "empire";
   cx.lineCap = "round"; cx.lineJoin = "round";
-  for (const [owner, lane] of lanes) {
+  // A patch may see the empires in a different order from the whole
+  // face. Keep the same ribbon on top wherever two keylines overlap.
+  const ordered = baked ? [...lanes].sort(([a], [b]) => a - b) : lanes;
+  for (const [owner, lane] of ordered) {
     const [dark, light] = jerseyLanes(owner);
     const cityState = ownerIsCityState(owner);
     const presence = cityState
@@ -26754,8 +26747,8 @@ function drawNuclearFlash(now) {
 // ten-turn life. A fusion crater simply spends its first ten turns saturated.
 // Zero once the recovery turn arrives, which is what lets the ground heal on
 // screen the moment the engine says it has.
-function falloutStrength(t) {
-  const remaining = (t.fallout_until || 0) - (state?.turn || 0);
+function falloutStrength(t, turn = state?.turn || 0) {
+  const remaining = (t.fallout_until || 0) - turn;
   if (remaining <= 0) return 0;
   return Math.min(1, remaining / 10);
 }
