@@ -118,10 +118,10 @@ impl AdvancedAi {
         // Domination seat too. See `advanced/outgrown_army_holds_the_claims.rs`.
         ((self.near_rival_deterrence_holds_late
             || self.near_rival_deterrence_holds_late_2
-            || self.outgrown_army_holds_the_claims)
+            || self.outgrown_army_on())
             && g.turn >= end
             && (self.victory_target != Some(VictoryTarget::Domination)
-                || (self.outgrown_army_holds_the_claims && self.late_deterrence_needs_a_buildup())))
+                || (self.outgrown_army_on() && self.late_deterrence_needs_a_buildup())))
         .then_some(DeterrencePhase::Late)
     }
 

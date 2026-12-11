@@ -471,6 +471,9 @@ impl AdvancedAi {
         /// Opt-in gene `duel-war-learns-the-castle`; see
         /// `advanced/duel_war_learns_the_castle.rs`.
         duel_war_learns_the_castle => enable_duel_war_learns_the_castle, disable_duel_war_learns_the_castle;
+        /// Opt-in gene `declared-capture-is-the-objective`; see
+        /// `advanced/declaration_needs_a_capture/declared_objective.rs`.
+        declared_capture_is_the_objective => enable_declared_capture_is_the_objective, disable_declared_capture_is_the_objective;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -713,6 +716,10 @@ impl AdvancedAi {
         /// Opt-in gene `one-capped-city-calls-engineering`; see
         /// `advanced/engineering_for_capped_fresh_water.rs`.
         one_capped_city_calls_engineering => enable_one_capped_city_calls_engineering, disable_one_capped_city_calls_engineering;
+        /// `outgrown-army-holds-the-claims-2`: version 2 of
+        /// `outgrown-army-holds-the-claims`; see
+        /// `advanced/outgrown_army_holds_the_claims_2.rs`.
+        outgrown_army_holds_the_claims_2 => enable_outgrown_army_holds_the_claims_2, disable_outgrown_army_holds_the_claims_2;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -1173,6 +1180,9 @@ impl AdvancedAi {
         /// Opt-in gene `war-upgrade-outranks-the-far-rocket`; see
         /// `advanced/war_upgrade_outranks_the_far_rocket.rs`.
         war_upgrade_outranks_the_far_rocket => enable_war_upgrade_outranks_the_far_rocket, disable_war_upgrade_outranks_the_far_rocket;
+        /// Opt-in gene `wounded-walks-home-to-heal`; see
+        /// `advanced/wounded_walks_home_to_heal.rs`.
+        wounded_walks_home_to_heal => enable_wounded_walks_home_to_heal, disable_wounded_walks_home_to_heal;
     }
 
     toggles! {

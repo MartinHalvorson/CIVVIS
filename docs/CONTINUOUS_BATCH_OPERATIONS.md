@@ -31,7 +31,7 @@ The tool is `tools/continuous_batch_scheduler.py`; every command below takes
 
 | Need | Command | Notes |
 | --- | --- | --- |
-| Progress | `status` (add `--json` for one machine-readable object) | Read-only. Works while the service holds the lock. Shows games, remaining, games/hour and boundary ETA (once a segment started under this tool version), whether the daemon is running, and any pending cut request. |
+| Progress | `status` (add `--json` for one machine-readable object) | Read-only. Works while the service holds the lock. Shows games, remaining, games/hour and boundary ETA (once a segment started under this tool version; while the daemon runs, at its pace over the last 30 minutes, with the segment's average beside it, so an hour the games spent held back no longer pushes the ETA out by hours), whether the daemon is running, and any pending cut request. |
 | Refresh the table before the boundary | `cut` (`--in MINUTES` or `--at 2026-09-01T18:00:00Z`, default now; `--note` optional) | Writes `<root>/cut-request.json`. The running daemon adopts it within a second, stops the games at that instant, snapshots the validated prefix into `rows-deadline-cutoff.jsonl`, runs the analyzer, and exits `awaiting_publication` (with `--no-publish`). No kill, no restart, no state edit. A request that cannot apply is moved to `cut-request.rejected-*.json` with its reason. |
 | Publish a frozen batch | `publish --repo <checkout> --goal-games N --machine <id> --publisher-agent <agent>` | One publication pass: claims a fleet task, regenerates the table, validates, commits, opens the PR, arms auto-merge and waits. Only valid in phase `frozen`. Re-run it if it stops early; every stage is idempotent. |
 | Start the next batch | restart the service: `launchctl kickstart -k gui/$(id -u)/<label>` | The service loads the same arguments, sees `published`, rotates onto the merge commit and starts the next batch at the original goal. |
@@ -78,6 +78,20 @@ With `--overlap-publication`, once the batch reaches its boundary, the daemon:
    stage is idempotent). One whose phase is `blocked` waits for you.
 4. When the child state says `published`, the merge (PR number and all) is
    copied into the parent's history and the queue moves on.
+
+The next batch's binary is built before the boundary, too, because an
+overlapped batch is pinned before the previous merge anyway. When the live
+segment's own pace puts the boundary within an hour, the daemon starts one
+`prebuild --state-dir <root>` for it, in the background at `nice 10` (log in
+`<root>/logs/prebuild.log`). It fetches `origin/main`, builds and trains the
+profile-guided binary under `sources/<commit>/` exactly as the boundary would,
+and records it in `<root>/next-source.json`. At the boundary the new batch
+adopts that record once, after checking it: under six hours old, binary
+hash unchanged, worktree still clean at its commit. Anything else, and the
+boundary builds its own as before, saying why. A prebuild still running at
+the boundary is waited for (up to an hour) rather than built twice. A run
+without the flag never adopts one: a serial batch pins `origin/main` as the
+boundary finds it, the previous table included.
 
 `status` prints one `handed off:` line per queued batch: its stage
 (`awaiting analysis` before the analysis), PR and whether its publisher is
@@ -260,6 +274,8 @@ as well as the work that is running, and nothing else.
 - Do not start a second `run` against a live state directory; the lock refuses it.
 - Do not move or delete `publishing/<batch>/` while it is in the parent's
   queue; it is the only copy of that batch's rows.
+- Do not edit `next-source.json`; delete it to make the next boundary build
+  its own source.
 
 ## Upgrading the tool under a live run
 

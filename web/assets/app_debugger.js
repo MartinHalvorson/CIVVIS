@@ -11069,7 +11069,7 @@ const MONEYBALL_STYLE = `
   .mb-said { margin: 0; min-height: 1.3em; color: #ffd27a; font-size: 12.5px; }
   .mb-table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
   .mb-table th, .mb-table td { padding: 6px 10px; border-bottom: 1px solid #1f3d2b; text-align: right; white-space: nowrap; }
-  .mb-table thead th { position: sticky; top: 0; z-index: 1; background: #0e2218; color: #cfe6c4; font-weight: 700; vertical-align: bottom; }
+  .mb-table thead th { position: sticky; top: 0; z-index: 1; background: #0e2218; color: #cfe6c4; font-weight: 700; vertical-align: top; }
   .mb-table thead th small { display: block; color: #8fb38a; font-size: 11px; font-weight: 500; }
   .mb-table tbody th { text-align: left; font-weight: 600; }
   .mb-table .mb-sort { font: inherit; color: #e9f1e6; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
@@ -11084,7 +11084,7 @@ const MONEYBALL_STYLE = `
   .mb-table tr.mb-ends td, .mb-table tr.mb-ends th { color: #b7cdb0; font-size: 12px; }
   .mb-table thead th.mb-same { color: #e9f1e6; letter-spacing: 0.04em; }
   .mb-table .mb-end-each { display: block; }
-  .mb-table tfoot td { border-bottom: 0; padding-top: 10px; }
+  .mb-table thead .mb-pick { display: block; margin-top: 6px; }
   .mb-pick { width: 100%; padding: 6px 8px; font-size: 13px; font-weight: 700; background: #2f8a4a; border-color: #8fe07a; }
   .mb-pick:hover:not(:disabled) { background: #38a057; }
   .mb-pick:disabled { cursor: default; opacity: 0.45; }
@@ -11423,6 +11423,7 @@ function moneyballDraw() {
     const nowHead = cell("th", "Now", "mb-now");
     nowHead.appendChild(cell("small", `turn ${dealt.turn}`));
     headRow.appendChild(nowHead);
+    const free = moneyballIdle() && !gameFinished(state) && state.turn === dealt.turn;
     for (const group of groups) {
       const th = cell("th", group.label);
       th.dataset.mbLetters = group.letters.join("");
@@ -11433,6 +11434,14 @@ function moneyballDraw() {
       }
       th.appendChild(cell("small", moneyball.set.names ? group.columns.map(column => debugSearchAgent(column.name)).join(" / ")
         : `turn ${dealt.turn + dealt.turns}`));
+      // The column's Pick stands at its head (operator 2026-12-10: "in civ
+      // moneyball move the buttons to select to the top"), which stays in
+      // sight however far the rows are scrolled.
+      const pick = cell("button", `Pick ${group.label}`, "mb-pick");
+      pick.type = "button";
+      pick.dataset.mbPick = group.first.letter;
+      pick.disabled = !free || !group.first.seat;
+      th.appendChild(pick);
       headRow.appendChild(th);
     }
     head.appendChild(headRow);
@@ -11483,20 +11492,6 @@ function moneyballDraw() {
     }
     body.appendChild(ends);
     table.appendChild(body);
-    const foot = document.createElement("tfoot"), footRow = document.createElement("tr");
-    footRow.append(cell("td"), cell("td"));
-    const free = moneyballIdle() && !gameFinished(state) && state.turn === dealt.turn;
-    for (const {first: column, label} of groups) {
-      const td = document.createElement("td");
-      const pick = cell("button", `Pick ${label}`, "mb-pick");
-      pick.type = "button";
-      pick.dataset.mbPick = column.letter;
-      pick.disabled = !free || !column.seat;
-      td.appendChild(pick);
-      footRow.appendChild(td);
-    }
-    foot.appendChild(footRow);
-    table.appendChild(foot);
   }
   const picks = board.querySelector("#mb-picks");
   picks.textContent = "";

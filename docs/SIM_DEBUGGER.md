@@ -2978,7 +2978,7 @@ Over the map stands a board:
 | Sorting | A row's name sorts the columns by it, the most first; again, back to the order drawn. |
 | Game ends | The turn the column's game ends on, and how, if its strategy played on: the copy plays on without keeping its turns (`foresee`, 25 turns a request). |
 | The estimate | The middle of the columns' ends, the spread of them, and how many picks that leaves at the turns a pick: a 200-turn game at 10 turns a pick is 20 picks. |
-| Pick | Plays that strategy those turns on the world itself (`debugPlayPlan`), which comes out as its column said, the engine being deterministic; then the board is dealt again. |
+| Pick | At the head of its column, under its letter (operator 2026-12-10: "in civ moneyball move the buttons to select to the top"), and in sight however far the rows are scrolled, the table's head staying put. Plays that strategy those turns on the world itself (`debugPlayPlan`), which comes out as its column said, the engine being deterministic; then the board is dealt again. |
 
 The choices (turns, columns, rows, names) are kept in `localStorage` as
 `civvis-moneyball-v1`; the picks are the page's and gone with it. A game that

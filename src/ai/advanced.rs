@@ -3537,6 +3537,10 @@ pub struct AdvancedAi {
     /// `near-rival-deterrence-holds-late-2`: the last turn each rival's army
     /// read as outgrowing ours.
     deterrence_buildup_latch: BTreeMap<usize, u32>,
+    /// `outgrown-army-holds-the-claims-2`: the last turn each met major at
+    /// peace had a land soldier in sight near one of our cities. See
+    /// `outgrown_army_holds_the_claims_2::remember_outgrown_door_sightings`.
+    outgrown_door_sightings: BTreeMap<usize, u32>,
     /// `second-front-keeps-its-war`: the last turn the plan named each rival
     /// its second front. See `one_war::second_front_recently_named`.
     second_front_named: BTreeMap<usize, u32>,
@@ -7388,6 +7392,15 @@ pub struct AdvancedAi {
     /// Castles up to eight turns out with no siege gun in sight. See
     /// `advanced/duel_war_learns_the_castle.rs`.
     duel_war_learns_the_castle: bool,
+    /// `declared-capture-is-the-objective`: the city that let our own
+    /// declaration through `declaration-needs-a-capture` is the campaign's
+    /// first objective through the gate's window. See
+    /// `advanced/declaration_needs_a_capture/declared_objective.rs`. Off by
+    /// default.
+    declared_capture_is_the_objective: bool,
+    /// `declared-capture-is-the-objective`: the held city. `None` with the
+    /// gene off.
+    declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -9533,6 +9546,13 @@ pub struct AdvancedAi {
     /// capped city whose Granary is still to build, on a short path. See
     /// `advanced/engineering_for_capped_fresh_water.rs`. Off by default.
     one_capped_city_calls_engineering: bool,
+    /// `outgrown-army-holds-the-claims-2`: version 2 of
+    /// `outgrown-army-holds-the-claims`; its alarm and the deterrent also
+    /// reach a neighbour at 3x our power or more whose cities we cannot see
+    /// within ten tiles (a known city within 14, or its soldier seen within 6
+    /// of ours). See `advanced/outgrown_army_holds_the_claims_2.rs`. Off by
+    /// default.
+    outgrown_army_holds_the_claims_2: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -11978,6 +11998,11 @@ pub struct AdvancedAi {
     /// Rocketry goal's slot when Rocketry is still far. See
     /// `advanced/war_upgrade_outranks_the_far_rocket.rs`. Off by default.
     war_upgrade_outranks_the_far_rocket: bool,
+    /// `wounded-walks-home-to-heal`: a wounded land unit whose safe tiles in
+    /// reach heal slowly walks toward an own city when the trip plus the
+    /// faster heal beats waiting. See
+    /// `advanced/wounded_walks_home_to_heal.rs`. Off by default.
+    wounded_walks_home_to_heal: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12914,6 +12939,10 @@ mod outclassed_siege;
 /// holds the economy's claims for the deterrent. One opt-in gene; see
 /// `advanced/outgrown_army_holds_the_claims.rs`.
 mod outgrown_army_holds_the_claims;
+/// `outgrown-army-holds-the-claims-2`: version 2 of that gene, whose alarm
+/// also reaches a neighbour we cannot see within ten tiles. See
+/// `advanced/outgrown_army_holds_the_claims_2.rs`.
+mod outgrown_army_holds_the_claims_2;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -13252,6 +13281,8 @@ mod wonder_clearance;
 mod wonder_sites;
 /// `wounded-ship-sails-on`: see `advanced/wounded_ship_sails_on.rs`.
 mod wounded_ship_sails_on;
+/// `wounded-walks-home-to-heal`: see `advanced/wounded_walks_home_to_heal.rs`.
+mod wounded_walks_home_to_heal;
 
 /// `amphibious-siege-train`: a water-locked siege objective's guns and
 /// escorts cross as one group. See `advanced/amphibious_siege_train.rs`.
@@ -14603,6 +14634,9 @@ impl AdvancedAi {
         // door, from the same frame. No-op with the gene off.
         self.remember_threatened_capital(g, pid);
         self.remember_frontier_watch_sightings(g, pid);
+        // `outgrown-army-holds-the-claims-2`: a neighbour's soldiers near our
+        // cities, from the same frame. No-op with the gene off.
+        self.remember_outgrown_door_sightings(g, pid);
         // `walls-for-the-war-front`: the enemy's soldiers near our unwalled
         // cities, from the same frame. No-op with the gene off.
         self.remember_war_front_sightings(g, pid);
@@ -29003,6 +29037,9 @@ impl AdvancedAi {
                 self.plan = Some(current);
             }
         }
+        // `declared-capture-is-the-objective`: a held declared capture stays
+        // the first objective. No-op with the gene off.
+        self.declared_capture_holds_the_plan(g, pid);
         let plan = self.plan.clone().unwrap();
         // `air-surge-2`: the wing adopts the land campaign's city while it is
         // still being built. See `AdvancedAi::air_surge_adopt_campaign`.
@@ -29305,6 +29342,14 @@ impl AdvancedAi {
         );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
         self.advanced_diplomacy(g, pid, &plan);
+        // `declared-capture-is-the-objective`: a declaration diplomacy just
+        // made on the gate's city makes it the first objective before this
+        // turn's board and units read the plan. No-op with the gene off.
+        let plan = if self.declared_capture_holds_the_plan(g, pid) {
+            self.plan.clone().unwrap_or(plan)
+        } else {
+            plan
+        };
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
         // before production and movement. See `advanced/solvency.rs`.
         self.exit_the_drain(g, pid);

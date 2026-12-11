@@ -64,14 +64,14 @@ impl AdvancedAi {
     pub(super) fn late_deterrence_needs_a_buildup(&self) -> bool {
         // `outgrown-army-holds-the-claims` asks for the same buildup. See
         // `advanced/outgrown_army_holds_the_claims.rs`.
-        (self.near_rival_deterrence_holds_late_2 || self.outgrown_army_holds_the_claims)
+        (self.near_rival_deterrence_holds_late_2 || self.outgrown_army_on())
             && !self.near_rival_deterrence_holds_late
     }
 
     /// Whether the buildup is recorded: the late claim needs it, or
     /// `outgrown-army-holds-the-claims` reads it for its alarm.
     fn records_deterrence_buildup(&self) -> bool {
-        self.late_deterrence_needs_a_buildup() || self.outgrown_army_holds_the_claims
+        self.late_deterrence_needs_a_buildup() || self.outgrown_army_on()
     }
 
     /// Whether a buildup by `rival` was read within the latch. Always true
