@@ -1878,7 +1878,7 @@ class RecentPace(unittest.TestCase):
     def test_the_checkpoint_writes_the_recent_pace_and_status_reads_it(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            state = scheduler.new_state(1_000, 3_333)
+            state = PrebuiltSource.playing(0, 3_333, 0)
             ident = state["current"]["id"]
             meter, clock = self.meter()
             reports = iter([0, 900])
@@ -1940,12 +1940,57 @@ class RecentPace(unittest.TestCase):
                                            spawn=lambda command, log: spawned.append(command))
             self.assertIsNone(builder.poll(root, state))
             meter, clock = self.meter()
-            meter.note(state["current"]["id"], 0)
+            key = scheduler.pace_key(state["current"])
+            meter.note(key, 0)
             clock["now"] += 600
-            meter.note(state["current"]["id"], 300)
+            meter.note(key, 300)
             with mock.patch.object(scheduler, "_PACE", meter):
                 self.assertIsNotNone(builder.poll(root, state))
             self.assertEqual(len(spawned), 1)
+
+    def checkpoint(self, root: Path, state: dict, meter, games: int) -> dict:
+        report = {"batch": state["current"]["id"], "phase": "running",
+                  "complete_games": games, "complete_seats": games * 6,
+                  "goal_completed_games": 3_333, "remaining_games": 3_333 - games,
+                  "games_per_hour": None, "eta_at": None}
+        with mock.patch.object(scheduler, "_PACE", meter), \
+                mock.patch.object(scheduler, "status_report", return_value=report):
+            scheduler.checkpoint_progress(root, root / "scheduler-state.json", state)
+        return json.loads((root / "status.json").read_text())
+
+    def test_the_build_before_the_first_segment_is_not_pace(self):
+        """Fifteen minutes of pinned build, then 2,072 games an hour: the pace is 2,072."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(1_000, 3_333)
+            meter, clock = self.meter()
+            # The boundary: the daemon checkpoints every tick, but nothing plays.
+            for _ in range(90):
+                written = self.checkpoint(root, state, meter, 0)
+                self.assertNotIn("recent_games_per_hour", written)
+                clock["now"] += 10
+            reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+            reservation.update({"launch_state": "running", "pid": 1,
+                                "started_at": scheduler.utc_now(), "complete_games_at_start": 0})
+            for tick in range(0, 17 * 6 + 1):
+                written = self.checkpoint(root, state, meter, int(tick * 10 * 2_072 / 3_600))
+                clock["now"] += 10
+            self.assertAlmostEqual(written["recent_games_per_hour"], 2_072, delta=5)
+
+    def test_a_new_segment_in_the_same_batch_starts_its_own_window(self):
+        state = PrebuiltSource.playing(0, 3_333, 0)
+        batch = state["current"]
+        first = scheduler.pace_key(batch)
+        self.assertIsNotNone(first)
+        live = batch["reservations"][0]
+        live.update({"launch_state": "finished", "returncode": "unobserved_after_scheduler_restart"})
+        self.assertIsNone(scheduler.pace_key(batch))
+        again = scheduler.reserve_segment(state, scheduler.empty_status())
+        self.assertIsNone(scheduler.pace_key(batch))  # reserved, not yet launched
+        again.update({"launch_state": "running", "pid": 2, "started_at": scheduler.utc_now()})
+        self.assertNotIn(scheduler.pace_key(batch), (None, first))
+        batch["phase"] = "frozen"
+        self.assertIsNone(scheduler.pace_key(batch))
 
 
 class ValidatedRows(unittest.TestCase):
