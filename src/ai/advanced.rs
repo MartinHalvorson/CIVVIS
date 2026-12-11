@@ -5943,6 +5943,12 @@ pub struct AdvancedAi {
     /// builds the Harbor the Statue of Liberty needs. See
     /// `advanced/diplo_statue_harbor.rs`. Off by default.
     diplo_seat_statue_harbor: bool,
+    /// `diplo-seat-statue-harbor-2`: version one, and in a game with
+    /// Diplomatic Victory on a Science, Culture or Religious seat takes the
+    /// Statue of Liberty's road (Harbor, Civil Engineering, the Statue claim)
+    /// from turn 135 standard. See `advanced/diplo_seat_statue_harbor_2.rs`.
+    /// Off by default.
+    diplo_seat_statue_harbor_2: bool,
     /// `culture-routes-reach-every-rival`: a Culture seat's Trader opens a
     /// route to a rival without one of ours before any other route. See
     /// `advanced/culture_routes.rs`. Off by default.
@@ -12757,6 +12763,8 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `diplo-seat-statue-harbor-2`: see `advanced/diplo_seat_statue_harbor_2.rs`.
+mod diplo_seat_statue_harbor_2;
 /// `duel-capital-calls-the-garrisons`: see the module.
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
@@ -24109,6 +24117,11 @@ impl AdvancedAi {
         // when the independent hint-runs-the-claims treatment is off.
         if !in_reach_of_war {
             preview.claim_religion_seat_faith_hint(&mut board, pid, &plan, city);
+        }
+        // `diplo-seat-statue-harbor-2`: so must the Statue's Harbor. Exact
+        // no-op with the gene off. See `advanced/diplo_seat_statue_harbor_2.rs`.
+        if !claims_and_writers && !in_reach_of_war && self.base.book_pos >= 4 {
+            preview.claim_statue_harbor_for_the_hint(&mut board, pid, &plan);
         }
         // `edge-unit-rushes-from-the-capital`: the hint for a rush queue is
         // the next edge unit, in the opening book too. Exact no-op off the

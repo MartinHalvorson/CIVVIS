@@ -477,6 +477,9 @@ impl AdvancedAi {
         /// Opt-in gene `declared-capture-is-the-objective`; see
         /// `advanced/declaration_needs_a_capture/declared_objective.rs`.
         declared_capture_is_the_objective => enable_declared_capture_is_the_objective, disable_declared_capture_is_the_objective;
+        /// Opt-in gene `diplo-seat-statue-harbor-2`; see
+        /// [`Self::diplo_seat_statue_harbor_2`].
+        diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
