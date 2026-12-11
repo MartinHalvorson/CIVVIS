@@ -1437,6 +1437,206 @@ class PublicationOverlap(unittest.TestCase):
                             "--goal-games", "1", "--overlap-publication", "--stop-after-publish"])
 
 
+class PrebuiltSource(unittest.TestCase):
+    """--overlap-publication builds the next batch's source before its boundary."""
+
+    COMMIT = "c" * 40
+
+    def prebuilt(self, root: Path, **changes) -> Path:
+        worktree = root / "sources" / self.COMMIT
+        binary = worktree / "target" / "release" / "gene_screen"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"prebuilt binary")
+        record = {"schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
+                  "commit": self.COMMIT, "worktree": str(worktree), "binary": str(binary),
+                  "binary_sha256": scheduler.sha256(binary), "build": "pgo", **changes}
+        path = root / scheduler.PREBUILT_SOURCE_NAME
+        scheduler.atomic_json(path, record)
+        return path
+
+    def git(self, head: str | None = None, dirty: str = ""):
+        def git_output(_repo, *args):
+            if args == ("rev-parse", "HEAD"):
+                return head or self.COMMIT
+            if args == ("status", "--porcelain"):
+                return dirty
+            self.fail(f"unexpected git command {args}")
+        return mock.patch.object(scheduler, "git_output", side_effect=git_output)
+
+    def test_a_ready_prebuilt_source_is_adopted_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = self.prebuilt(root)
+            state = scheduler.new_state(100, 1)
+            with self.git(), mock.patch.object(
+                    scheduler, "prepare_source", side_effect=AssertionError("built again")):
+                source = scheduler.ensure_source(root, state, root / "repo", prebuilt=True)
+            self.assertEqual(source["commit"], self.COMMIT)
+            pinned = state["current"]["source"]
+            self.assertEqual((pinned["build"], pinned["commit"]), ("pgo", self.COMMIT))
+            self.assertIn("prepared_at", pinned)
+            self.assertFalse(record.exists())
+            # The next batch finds nothing to adopt and builds its own.
+            built = {"commit": "d" * 40, "worktree": "/w", "binary": "/w/b",
+                     "binary_sha256": "e" * 64, "build": "plain"}
+            following = scheduler.new_state(200, 1)
+            with mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare:
+                scheduler.ensure_source(root, following, root / "repo", prebuilt=True)
+            prepare.assert_called_once()
+            self.assertEqual(following["current"]["source"], built)
+
+    def test_a_prebuilt_source_that_fails_a_check_is_dropped_and_built_here(self):
+        stale = (dt.datetime.now(dt.timezone.utc)
+                 - dt.timedelta(seconds=scheduler.PREBUILT_MAX_AGE_SECONDS + 60))
+        cases = {
+            "too old": ({"prepared_at": scheduler.utc_timestamp(stale)}, {}),
+            "binary changed": ({"binary_sha256": "0" * 64}, {}),
+            "worktree moved": ({}, {"head": "f" * 40}),
+            "worktree dirty": ({}, {"dirty": " M src/lib.rs"}),
+            "wrong schema": ({"schema": "something/v0"}, {}),
+        }
+        built = {"commit": "d" * 40, "worktree": "/w", "binary": "/w/b",
+                 "binary_sha256": "e" * 64, "build": "plain"}
+        for name, (changes, git) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                record = self.prebuilt(root, **changes)
+                state = scheduler.new_state(100, 1)
+                with self.git(**git), \
+                        mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare:
+                    scheduler.ensure_source(root, state, root / "repo", prebuilt=True)
+                prepare.assert_called_once()
+                self.assertEqual(state["current"]["source"]["commit"], "d" * 40)
+                self.assertFalse(record.exists())
+
+    def test_a_serial_run_never_adopts_a_prebuilt_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = self.prebuilt(root)
+            built = {"commit": "d" * 40, "worktree": "/w", "binary": "/w/b",
+                     "binary_sha256": "e" * 64, "build": "plain"}
+            state = scheduler.new_state(100, 1)
+            with mock.patch.object(scheduler, "prepare_source", return_value=built):
+                scheduler.ensure_source(root, state, root / "repo")
+            self.assertEqual(state["current"]["source"]["commit"], "d" * 40)
+            self.assertTrue(record.exists())
+
+    def test_the_boundary_waits_for_a_prebuild_still_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            held = {"polls": 0}
+
+            def lock_is_held(_path):
+                held["polls"] += 1
+                if held["polls"] == 3:
+                    self.prebuilt(root)
+                return held["polls"] < 3
+
+            state = scheduler.new_state(100, 1)
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lock_is_held), \
+                    mock.patch.object(scheduler.time, "sleep") as sleep, self.git(), \
+                    mock.patch.object(scheduler, "prepare_source",
+                                      side_effect=AssertionError("built beside the prebuild")):
+                scheduler.ensure_source(root, state, root / "repo", prebuilt=True)
+            self.assertEqual(state["current"]["source"]["commit"], self.COMMIT)
+            self.assertEqual(sleep.call_count, 1)
+            # One that runs past the wait is left to finish; the boundary builds its own.
+            built = {"commit": "d" * 40, "worktree": "/w", "binary": "/w/b",
+                     "binary_sha256": "e" * 64, "build": "plain"}
+            later = scheduler.new_state(200, 1)
+            with mock.patch.object(scheduler, "lock_is_held", return_value=True), \
+                    mock.patch.object(scheduler, "PREBUILD_WAIT_SECONDS", 0.0), \
+                    mock.patch.object(scheduler.time, "sleep"), \
+                    mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare:
+                scheduler.ensure_source(root, later, root / "repo", prebuilt=True)
+            prepare.assert_called_once()
+
+    def test_prebuild_records_its_source_and_never_runs_twice_at_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            built = {"commit": self.COMMIT, "worktree": "/w", "binary": "/w/b",
+                     "binary_sha256": "e" * 64, "build": "pgo"}
+            import fcntl
+            with (root / scheduler.PREBUILD_LOCK_NAME).open("a+") as lock:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with mock.patch.object(scheduler, "prepare_source") as prepare:
+                    self.assertEqual(scheduler.run_prebuild(root, root), 0)
+                prepare.assert_not_called()
+            with mock.patch.object(scheduler, "prepare_source", return_value=built) as prepare, \
+                    mock.patch.object(scheduler.os, "nice") as nice:
+                self.assertEqual(scheduler.main(["prebuild", "--state-dir", str(root),
+                                                 "--repo", str(root), "--jobs", "7"]), 0)
+            self.assertEqual(prepare.call_args.kwargs["build_jobs"], 7)
+            nice.assert_called_once_with(scheduler.PREBUILD_NICENESS)
+            record = json.loads((root / scheduler.PREBUILT_SOURCE_NAME).read_text())
+            self.assertEqual((record["schema"], record["commit"], record["build"]),
+                             (scheduler.PREBUILT_SOURCE_SCHEMA, self.COMMIT, "pgo"))
+
+    @staticmethod
+    def playing(complete: int, goal: int, minutes: float) -> dict:
+        state = scheduler.new_state(1_000, goal)
+        reservation = scheduler.reserve_segment(state, scheduler.empty_status())
+        started = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)
+        reservation.update({"launch_state": "running", "pid": 1,
+                            "started_at": scheduler.utc_timestamp(started),
+                            "complete_games_at_start": 0})
+        state["current"]["complete_games"] = complete
+        return state
+
+    def test_only_an_overlapped_tick_offers_the_prebuilt_source(self):
+        for overlap in (False, True):
+            with self.subTest(overlap=overlap), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state = scheduler.new_state(100, 1)
+                path = root / "scheduler-state.json"
+                scheduler.atomic_json(path, state)
+                with mock.patch.object(scheduler, "ensure_source",
+                                       side_effect=scheduler.SchedulerError("stop here")) as ensure:
+                    with self.assertRaises(scheduler.SchedulerError):
+                        scheduler.tick(root, path, state, repo=root, jobs=3, machine="m",
+                                       agent="a", publish=True, overlap=overlap)
+                self.assertEqual(ensure.call_args.kwargs, {"build_jobs": 3, "prebuilt": overlap})
+
+    def test_the_prebuild_starts_once_a_batch_when_its_boundary_is_near(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spawned = []
+            builder = scheduler.Prebuilder(repo=root, build_jobs=14,
+                                           spawn=lambda command, log: spawned.append(command))
+            # 100 of 1,000 games in an hour: nine hours out.
+            far = self.playing(100, 1_000, 60)
+            self.assertIsNone(builder.poll(root, far))
+            # 950 in an hour: about three minutes out.
+            near = self.playing(950, 1_000, 60)
+            self.assertIsNotNone(builder.poll(root, near))
+            self.assertEqual(spawned[0][2:3] + spawned[0][-2:], ["prebuild", "--jobs", "14"])
+            self.assertIsNone(builder.poll(root, near))
+            self.assertEqual(len(spawned), 1)
+            # A fresh prebuilt source, or one still building, starts nothing new.
+            other = self.playing(990, 1_000, 60)
+            self.prebuilt(root)
+            self.assertIsNone(builder.poll(root, other))
+            (root / scheduler.PREBUILT_SOURCE_NAME).unlink()
+            with mock.patch.object(scheduler, "lock_is_held", return_value=True):
+                self.assertIsNone(builder.poll(root, other))
+            self.assertIsNotNone(builder.poll(root, other))
+            self.assertEqual(len(spawned), 2)
+
+    def test_status_eta_is_the_prebuild_eta(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = self.playing(0, 1_000, 60)
+            batch = state["current"]
+            complete_rows(root / batch["rows"], seed_first=batch["reservations"][0]["seed_first"],
+                          target_games=1_000, complete_games=500)
+            report = scheduler.status_report(root, state)
+            self.assertAlmostEqual(report["games_per_hour"], 500.0, delta=1.0)
+            eta = scheduler.parse_utc_timestamp(report["eta_at"], name="eta")
+            self.assertAlmostEqual(
+                (eta - dt.datetime.now(dt.timezone.utc)).total_seconds(),
+                scheduler.boundary_eta_seconds(batch, complete=500), delta=5)
+
+
 class ValidatedRows(unittest.TestCase):
     def test_scheduler_counts_one_game_from_six_seat_rows(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2246,9 +2446,16 @@ class AutomationRecovery(unittest.TestCase):
                 return 0
 
             child.wait.side_effect = wait
+            # The checkpoint is also where a playing daemon starts the next
+            # source's build and services handed-off publications.
+            prebuilder = mock.Mock(spec=scheduler.Prebuilder)
+            publications = mock.Mock(spec=scheduler.PublicationQueue)
             with mock.patch.object(scheduler.subprocess, "Popen", return_value=child):
-                scheduler.run_segment(root, root / "state.json", state, batch, reservation, jobs=1)
+                scheduler.run_segment(root, root / "state.json", state, batch, reservation, jobs=1,
+                                      prebuilder=prebuilder, publications=publications)
             self.assertEqual(calls, 2)
+            prebuilder.poll.assert_called_with(root, state)
+            publications.poll.assert_called()
 
     def test_fingerprint_includes_untracked_report_and_source_diff(self):
         with tempfile.TemporaryDirectory() as temporary:
