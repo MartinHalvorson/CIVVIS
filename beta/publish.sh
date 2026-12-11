@@ -388,6 +388,11 @@ if [ -f "$tournaments_page" ]; then
   # tournaments"), written by the same script into a slot of the same name;
   # a revision whose page has no such slot is left as it is.
   fill elo_page.py "$out/$tournaments_at/index.html"
+  # Its self-play tournaments (operator 2026-12-10: "add to a section in
+  # auto-tourneys for self-play, as opposed to the Firaxis play") are read
+  # off the lane's own reports under docs/gene_screens, into a slot of
+  # their own; a revision whose page has no such slot is left as it is.
+  fill self_play_page.py "$out/$tournaments_at/index.html"
   pages+=("$tournaments_at")
 else
   without+=(tournaments)
