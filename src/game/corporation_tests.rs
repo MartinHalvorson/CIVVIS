@@ -296,4 +296,10 @@ fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     assert_eq!(game.monopoly_bonuses(0).0, 10.0, "three of four is 75%");
     game.map.tiles.get_mut(&rival_copy).unwrap().resource = None;
     assert_eq!(game.monopoly_bonuses(0).0, 25.0, "three of three is 100%");
+    game.note_first_monopoly_moments();
+    game.note_first_monopoly_moments();
+    let first = "historic_moment:first_luxury_monopoly";
+    assert_eq!(game.players[0].counters.get(first), Some(&1));
+    assert!(!game.players[1].counters.contains_key(first));
+    assert!(!game.players[2].counters.contains_key(first));
 }
