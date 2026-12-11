@@ -282,7 +282,8 @@ impl AdvancedAi {
             .map(|o| g.military_power(*o))
             .fold(f64::INFINITY, f64::min);
 
-        let threatened_city = self.threatened_city(g, pid);
+        // `napoleon-cool-head`: the cool head's reading when it read this turn.
+        let threatened_city = self.planned_threatened_city(g, pid);
         let land = g
             .map
             .tiles

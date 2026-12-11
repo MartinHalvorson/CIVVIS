@@ -6733,6 +6733,36 @@ pub const GENES: &[Gene] = &[
     // at 3x our power whose cities we cannot see within ten tiles. Opt-in;
     // see `advanced/outgrown_army_holds_the_claims_2.rs`.
     Gene { tag: "outgrown-army-holds-the-claims-2", field: "outgrown_army_holds_the_claims_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims_2, disable: AdvancedAi::disable_outgrown_army_holds_the_claims_2 },
+    // Napoleon's maxim LXIII (operator 2026-12-11), "be wary of what prisoners tell you; check it against other reports": a blow whose forecast is below its asking price and that kills nothing is refused, however much the plan's bonuses add.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-checks-the-report", field: "napoleon_checks_the_report", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_checks_the_report, disable: AdvancedAi::disable_napoleon_checks_the_report },
+    // Napoleon's maxim LXXIII (operator 2026-12-11), "a cool head that sees things at their real value": the threatened city that puts the empire in Recovery needs two readings in a row unless the city itself is hit, and stands down after two clear ones.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-cool-head", field: "napoleon_cool_head", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_cool_head, disable: AdvancedAi::disable_napoleon_cool_head },
+    // Napoleon's maxim LXV (operator 2026-12-11), "councils of war drift timid; the general's wisdom is determined courage": a blow the forecast backs and the attacker survives pays no local-superiority caution.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-determined-courage", field: "napoleon_determined_courage", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_determined_courage, disable: AdvancedAi::disable_napoleon_determined_courage },
+    // Napoleon's maxim VIII (operator 2026-12-11), "ask all day what you would do if the enemy appeared in front or on a flank": a lone soldier whose tile reads fatal if every hostile in reach struck it steps to the safest neighbour and holds.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-flank-premortem", field: "napoleon_flank_premortem", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_flank_premortem, disable: AdvancedAi::disable_napoleon_flank_premortem },
+    // Napoleon's maxim IX (operator 2026-12-11), "strength is mass times speed; keep pushing": a blow on a wounded enemy unit the attacker survives earns up to 20 for pursuit.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-keeps-pushing", field: "napoleon_keeps_pushing", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_keeps_pushing, disable: AdvancedAi::disable_napoleon_keeps_pushing },
+    // Napoleon's maxim XXIX (operator 2026-12-11), "bring the whole force together before a battle": a blow on a city that does not take it waits for three of our soldiers within two tiles.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-masses-before-the-walls", field: "napoleon_masses_before_the_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_masses_before_the_walls, disable: AdvancedAi::disable_napoleon_masses_before_the_walls },
+    // Napoleon's maxim LXXII (operator 2026-12-11), "a general objects or resigns rather than carry out a ruinous order": a blow the attacker does not survive and that kills nothing is refused.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-objects-to-the-lost-blow", field: "napoleon_objects_to_the_lost_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_objects_to_the_lost_blow, disable: AdvancedAi::disable_napoleon_objects_to_the_lost_blow },
+    // Napoleon's maxim LXIV (operator 2026-12-11), "one army, one base, one chief": near the plan's objective city, a non-lethal blow on anything but the city or its garrison is refused.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-one-chief", field: "napoleon_one_chief", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_one_chief, disable: AdvancedAi::disable_napoleon_one_chief },
+    // Napoleon's maxim XVI (operator 2026-12-11), "avoid the ground the enemy has prepared": a non-lethal blow pays 3 per point of the defender's hills, woods, fort, river crossing and fortification.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-refuses-prepared-ground", field: "napoleon_refuses_prepared_ground", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_refuses_prepared_ground, disable: AdvancedAi::disable_napoleon_refuses_prepared_ground },
+    // Napoleon's maxim V (operator 2026-12-11), "a war needs a clear objective and forces sized to its obstacles": a declaration on a major is held unless one of its cities faces 1.5x its defence in our soldiers within six tiles.
+    // Opt-in; see `advanced/napoleon_maxims.rs`.
+    Gene { tag: "napoleon-war-needs-its-objective", field: "napoleon_war_needs_its_objective", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_war_needs_its_objective, disable: AdvancedAi::disable_napoleon_war_needs_its_objective },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

@@ -1995,6 +1995,13 @@ impl AdvancedAi {
         };
 
         let mut scored = Vec::with_capacity(candidates.len());
+        // `napoleon-one-chief`: the plan's target city while we are at war
+        // with its owner.
+        let napoleon_objective = plan
+            .target_city
+            .and_then(|cid| g.cities.get(&cid))
+            .filter(|city| city.owner != pid && g.is_at_war(pid, city.owner))
+            .map(|city| city.pos);
         for (
             order,
             (
@@ -2074,6 +2081,28 @@ impl AdvancedAi {
             score -= caution;
             let reply = self.base.w.trade_caution * reply_penalty;
             score -= reply;
+            // Napoleon's maxims (LXV, LXXII, XVI, LXIV, XXIX, IX, LXIII): a
+            // refusal or a change to the score. No refusal and no change with
+            // every gene off. See `advanced/napoleon_maxims.rs`.
+            let napoleon = self.napoleon_blow(
+                g,
+                pid,
+                &unit,
+                ranged,
+                super::napoleon_maxims::BlowFacts {
+                    target: pos,
+                    attack_value,
+                    threshold,
+                    eliminates_enemy_unit,
+                    attacker_survives,
+                    caution,
+                    objective: napoleon_objective,
+                },
+            );
+            if napoleon.refuse {
+                continue;
+            }
+            score += napoleon.delta;
             scored.push(TacticalAttackCandidate {
                 score,
                 target: pos,
@@ -2250,6 +2279,16 @@ impl AdvancedAi {
                         under a margin of {required_margin:.0}, on {} health",
                        unit.hp; at);
             }
+        }
+
+        // `napoleon-flank-premortem`: a lone soldier whose tile reads fatal
+        // against every hostile in reach steps to the safest neighbour before
+        // it marches. `None` with the gene off. See
+        // `advanced/napoleon_maxims.rs`.
+        if let Some(acted) = self.napoleon_flank_step(g, pid, uid, &enemies) {
+            self.ordering(OrderStep::Withdraw);
+            self.force_groups_dirty = true;
+            return acted;
         }
 
         // `campaign_pillage`: the blow above came first, and a unit that
