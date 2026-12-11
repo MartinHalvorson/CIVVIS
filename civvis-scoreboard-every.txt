@@ -1,0 +1,2 @@
+# N lane kind difficulty [mod]: every Nth deal (civvis-3c 12-11, Lv 8 video chances + MoonshotMaven/Lv 8 no-diplo narrowing)
+3 science c6nd DIFFICULTY_DEITY
