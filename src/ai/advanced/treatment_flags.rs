@@ -1115,6 +1115,9 @@ impl AdvancedAi {
         /// Opt-in gene `stranded-scientist-passes-the-claim-2`; see
         /// `advanced/stranded_scientist_passes_the_claim.rs`.
         stranded_scientist_passes_the_claim_2 => enable_stranded_scientist_passes_the_claim_2, disable_stranded_scientist_passes_the_claim_2;
+        /// Opt-in gene `statue-civic-beside-the-harbor`; see
+        /// `advanced/diplo_statue_harbor.rs`.
+        statue_civic_beside_the_harbor => enable_statue_civic_beside_the_harbor, disable_statue_civic_beside_the_harbor;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

@@ -7488,6 +7488,13 @@ pub const GENES: &[Gene] = &[
     // off (idle to the end). v2 passes on them too. See
     // `advanced/stranded_scientist_passes_the_claim.rs`.
     Gene { tag: "stranded-scientist-passes-the-claim-2", field: "stranded_scientist_passes_the_claim_2", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_passes_the_claim_2, disable: AdvancedAi::disable_stranded_scientist_passes_the_claim_2 },
+    // `statue-civic-beside-the-harbor`: live Deity 2026-12-11, Diplomatic
+    // victory on: all five wins completed the Statue of Liberty, none of the
+    // four losses (1-3 points short) did, and three of them never adopted
+    // Civil Engineering because its goal waited for a Harbor that came at
+    // t165+ or never. The civic now runs beside the Harbor. See
+    // `advanced/diplo_statue_harbor.rs`.
+    Gene { tag: "statue-civic-beside-the-harbor", field: "statue_civic_beside_the_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_beside_the_harbor, disable: AdvancedAi::disable_statue_civic_beside_the_harbor },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
