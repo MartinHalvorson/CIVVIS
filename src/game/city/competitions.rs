@@ -305,7 +305,7 @@ impl Game {
                 let district = Name::new(district);
                 self.cities
                     .values()
-                    .any(|city| city.owner == pid && city.districts.contains_key(district))
+                    .any(|city| city.owner == pid && self.city_has_district_family(city, district))
             }
             CompetitionScoreSource::BuildingPerTurn { building, .. } => {
                 let building = Name::new(building);
@@ -408,7 +408,10 @@ impl Game {
     /// what they name and therefore accrue every turn the competition runs.
     ///
     /// The International Space Station counts Spaceports at 5 and Campuses at
-    /// 1; the World Games counts Stadiums and Aquatics Centers at 1. Without
+    /// 1. A completed Seowon or Observatory is a Campus for this purpose.
+    /// Pillaged districts still score on the live board. A foundation has
+    /// yet to earn its first point.
+    /// The World Games counts Stadiums and Aquatics Centers at 1. Without
     /// them a competition seated over ground nobody chooses to spend production
     /// on closes with an empty score table and pays nobody, which is exactly
     /// what the first native trace recorded.
@@ -437,7 +440,9 @@ impl Game {
                     let cities = self
                         .cities
                         .values()
-                        .filter(|city| city.owner == pid && city.districts.contains_key(district))
+                        .filter(|city| {
+                            city.owner == pid && self.city_has_district_family(city, district)
+                        })
                         .count();
                     amount * cities as f64
                 }
