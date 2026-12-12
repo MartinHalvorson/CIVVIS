@@ -143,6 +143,42 @@ fn a_new_neighborhood_must_advance_growth_in_time() {
 }
 
 #[test]
+fn public_transport_can_supply_the_missing_food() {
+    let (mut g, cid) = fresh_site(0.0);
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    let district = crate::name!("neighborhood");
+    for site in g.district_sites(cid, district) {
+        std::sync::Arc::make_mut(&mut g.observed_appeal).insert(site, 4);
+    }
+    assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_none());
+    g.players[0]
+        .policies
+        .insert(crate::name!("public_transport"));
+    assert!(g.policy_effect(0, crate::name!("neighborhood_food")) > 0.0);
+    assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_some());
+}
+
+#[test]
+fn kongo_keeps_the_mbanza_claim_without_a_food_surplus() {
+    let (mut g, cid) = fresh_site(-10.0);
+    let sites = g.district_sites(cid, crate::name!("neighborhood"));
+    for site in sites {
+        g.map.tiles.get_mut(&site).unwrap().feature = Some(crate::name!("forest"));
+    }
+    g.players[0].civ = "Kongo".to_string();
+    g.players[0].civics.insert(crate::name!("guilds"));
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    let mbanza = BasicAi::civ_district(&g, 0, "neighborhood");
+    assert_eq!(mbanza, crate::name!("mbanza"));
+    assert!(g.rules.districts[mbanza].yields.food > 0.0);
+    assert!(g.city_yields(cid).food <= 2.0 * g.cities[&cid].pop as f64);
+    let claim = ai.capped_neighborhood_item(&g, 0, cid, &plan).unwrap();
+    assert!(matches!(claim.item, Item::District { district, .. } if district == mbanza));
+}
+
+#[test]
 fn a_citizen_due_during_construction_or_at_the_deadline_cannot_repay_a_claim() {
     let ai = armed();
     let (mut g, cid) = fresh_site(6.0);

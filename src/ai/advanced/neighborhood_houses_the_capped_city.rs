@@ -4,9 +4,10 @@
 //! claim puts a Neighborhood at the head of its queue, on its legal site that
 //! houses the most (2 to 6 by the tile's Appeal), over an idle queue or a
 //! deferrable head, when it finishes within
-//! [`CAPPED_NEIGHBORHOOD_MAX_STANDARD`] standard turns. A fresh site must
-//! also bring the next citizen forward inside that window, before the turn
-//! limit or a visible Science finish. Paid or placed work keeps its claim
+//! [`CAPPED_NEIGHBORHOOD_MAX_STANDARD`] standard turns. A fresh, housing-only
+//! site must also bring the next citizen forward inside that window, before
+//! the turn limit or a visible Science finish. A Mbanza and Public Transport
+//! can supply food themselves. They, paid sites and placed work keep the claim
 //! through changes in food and working tiles. One claim a turn, for
 //! the most capped city, and no more than one Neighborhood in flight per
 //! [`NEIGHBORHOOD_CITIES_PER_CLAIM`] cities, so a war's production is not
@@ -193,8 +194,15 @@ impl AdvancedAi {
             || g.map.tiles[&pos]
                 .district_foundation
                 .is_some_and(|f| f.district == neighborhood);
+        // Projecting today's food through the build only makes sense for
+        // plain housing. A Mbanza pays Food and Gold even in a stagnant city.
+        // Public Transport pays Gold on every site and can add Food and
+        // Production. Preserve the old quote and priority in both cases.
+        let needs_growth = !started
+            && neighborhood == crate::name!("neighborhood")
+            && g.policy_effect(pid, crate::name!("neighborhood_food")) == 0.0;
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-            if started {
+            if !needs_growth {
                 let remaining = g.item_cost_for_city(pid, cid, &item) - invested;
                 return remaining.max(0.0) / yields.production.max(0.5);
             }
@@ -204,7 +212,8 @@ impl AdvancedAi {
             }
             g.item_remaining_cost_for_city(pid, cid, &item) / rate
         });
-        if !started && !Self::neighborhood_advances_growth(g, pid, cid, yields.food, housing, turns)
+        if needs_growth
+            && !Self::neighborhood_advances_growth(g, pid, cid, yields.food, housing, turns)
         {
             return None;
         }
