@@ -161,9 +161,9 @@ the means matter because losses can end a game before the mark.
 
 | Science | Wins | Lost to Science | Population t100 | Science t100 | Techs t150 | At least 45 techs by t150, all games |
 |---|---:|---:|---:|---:|---:|---:|
-| T7 before | 0/93 | 71 | 45.0 (82) | 71.6 (82) | 44.5 (82) | 41/93 |
-| T7 cut | 0/39 | 31 | 41.5 (33) | 64.0 (33) | 41.9 (35) | 11/39 |
-| T11 restored | 6/83 | 62 | 45.7 (76) | 74.0 (76) | 44.1 (75) | 27/83 |
+| T7 before | 0/93 | 71 | 45.3 (86) | 72.9 (86) | 44.3 (82) | 41/93 |
+| T7 cut | 0/39 | 31 | 40.7 (35) | 62.5 (35) | 41.8 (35) | 11/39 |
+| T11 restored | 6/83 | 62 | 46.1 (80) | 75.9 (80) | 43.8 (75) | 27/83 |
 
 | Culture | Wins | Lost to Science | Culture t100 | Faith/turn t150 | Cold War by t145 | Concert by t155 | Mean concerts per game |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -178,11 +178,21 @@ kept separate. The December 4–12 T11 restored group has over 200 back.
 The separate 290-tag host on December 10 played different victory settings.
 T12 played against modified rivals. Neither enters these tables.
 
+For fixed turns, take the first board **on that turn** from the last
+segment that played it. Checks covered 606 openings from the 330 games.
+Some final segment summaries use the first board
+*at or after* the requested turn. Six Science games restarted
+after t150. Five overstated technology counts, once by 17. For example, the December
+8 game that finished two light-years short had 62 technologies at t150
+and 70 on resuming at t168. The exact openings also recover ten missing
+Science readings at t100. The t150 means from summaries alone would have
+been 44.5, 41.9 and 44.1 in order. The counts reaching 45 are unchanged.
+
 For the same leader **and** Religious setting, weighting each shared group
 by `n_before * n_after / (n_before + n_after)`, Science went from 44.85
-to 42.27 technologies at t150 (54 and 24 readings in 16 shared groups).
+to 42.20 technologies at t150 (54 and 24 readings in 16 shared groups).
 The later cut-to-T11 comparison has different common support and moves
-only from 43.57 to 43.89 (27 and 39 readings). Culture at t150 went from
+only from 43.53 to 43.86 (27 and 39 readings). Culture at t150 went from
 120.7 to 91.4 per turn in the first comparison (21 and 33 readings in
 13 shared groups). Maps, rivals, code and the days played also changed.
 
@@ -274,8 +284,8 @@ of its second version.
 | Within T11 | Group off | Group on |
 |---|---:|---:|
 | Science wins, all | 3/41 | 3/42 |
-| Science t100, within date and settings | 85.9 (31) | 66.6 (37) |
-| Technologies t150, same comparison | 46.2 (34) | 43.1 (33) |
+| Science t100, within date and settings | 87.4 (34) | 68.7 (38) |
+| Technologies t150, same comparison | 45.5 (34) | 43.1 (33) |
 | Culture wins, all | 0/17 | 0/11 |
 | Concerts per game, within date and settings | 21.2 (15) | 3.0 (11) |
 
@@ -283,10 +293,47 @@ Use the weighting in `tools/live_factor_ab.py` on the same day, lane and
 victory settings, initially allowing a single game on each side. The
 weights use the whole stratum, the means use the available readings.
 At the tool's usual minimum of three per side, the Science t100 gap is
-still −19.1 in four strata. Culture falls to a single stratum of 12
+still −18.3 in four strata. Culture falls to a single stratum of 12
 games. The 42 policies include several never in the November cuts.
 These comparisons cannot separate any one member or other changes to
 the same live seats.
+
+### The short deployment on December 10
+
+There was a more recent loss of policies on one host. **21 of the 22**
+recent rated Culture assignments with all victory types open came from
+a machine using the repository's old 290-name force list. Another game
+on the same setup had Diplomatic off. All 22 summaries match that file
+at `96832a2414` in order. All reported the same 469 treatments, with
+only 96 of the 240 November losses back. The games had no deal sessions
+in their final summaries. #6922 updated both the list and the host
+settings. The final Culture seat in the sample forced 726 names.
+
+| Culture | Short list, 22 games | Restored, both victories off, 28 games |
+|---|---:|---:|
+| Eliminations | 9 | 4 |
+| Population at t100 | 32.1 (21) | 37.0 (27) |
+| Culture at t100 | 35.4 (21) | 50.0 (27) |
+| Faith per turn at t150 | 41.1 (18) | 61.7 (24) |
+| Cold War by t145 | 1 | 5 |
+| Concert by t155 | 2 | 7 |
+| Concerts per game | 5.3 | 13.3 |
+| Culture victories | 0 | 0 |
+
+The shorter list left out both newer Cold War priorities. It also
+differed in hundreds of other fields. Fifteen of the 22 games have
+multiple segments. The rival settings, host, negotiations and time
+period all limit a direct comparison.
+
+For an isolated check, replay both the short and current lists on the
+discovery maps in Culture with all victories available as well as with
+Diplomatic and Religious off. Within the all-open setup, also restore
+just the 123 fields missing from the 219 recovered November policies.
+This clears one sibling, `siege-is-progress-2`. Leave the other
+differences alone. In Science, check the control on the same seeds
+with Religious enabled and with both enabled. These five extra lists
+test the effects of the settings and the recent deployment. None
+enters the selection of a challenger.
 
 ### The December losing streak
 
@@ -300,7 +347,7 @@ rival wins moved only from 188 to 189.
 | Religious enabled | 5/25 | 0/8 |
 | Religious disabled | 1/18 | 0/32 |
 | Mean reported policies back out of 234 | 220.02 | 219.65 |
-| Technology count at t150 | 44.38 (37) | 43.79 (38) |
+| Technology count at t150 | 44.38 (37) | 43.18 (38) |
 | Four launches completed | 8/43 | 8/40 |
 
 The settings mix changed sharply. If we held this date split fixed
@@ -641,6 +688,53 @@ back gained 17.58 Science per turn at t100 but lost 10.36 Production.
 The capped landing change was −4.30 turns [−10.96, +2.36]. The seat
 gained one win and lost two. The original timing regression is
 reproducible. The few changed wins are weak evidence of its size.
+
+### What changes when we repeat it today?
+
+Use the same seeds and require both builds to report the same
+sets of treatment names for each of the three lists. On December's
+game the cut *shortened* the capped landing time by 10.25 turns
+[−16.83, −3.67] on those 20 seeds. The t100 population difference
+moved from −7.00 to +4.05 and the Production difference from −2.43
+to +29.02. The Science seats won four games before and five after
+the cut on December's code. Three wins gained and two lost give
+p = 1.00.
+
+Putting the 18 policies back on December's reconstruction of the
+post-cut seat raised t100 Science by 12.72 [+6.59, +18.84]. It cost
+19.55 Production [8.41, 30.69] at the same turn. The landing time
+went up by 9.15 turns [+3.27, +15.03]. Five wins fell to two, with
+three losses and no gains (p = 0.25). **This test adds the policies to
+a short seat.** To measure their present value directly, withhold
+exactly those 18 fields from the full deployment. Compare each
+background with and without the group on each of the same seeds.
+
+Two checks explain why the same seeds and lists still leave open
+more than one explanation for that reversal.
+
+1. **The map changed.** All civilizations matched across versions on
+   the original 20 and a second set of 48 seeds. None of the 68
+   matched on the combination of terrain, hills, features, resources,
+   river edges and cliffs. Starting units and positions also differed
+   on all 68. Pairing by seed within either build still holds the
+   starting world fixed.
+2. **Six fields changed under identical printed names.** On each list,
+   December lacked `battle-planner-3` and `first-granary-reserve-3`
+   and gained `first-granary-reserve`, `opportunistic-war`,
+   `solvency-first-trade-slot` and `strategic-wonders`. The difference
+   from before to after the cut was the same set of switches on both
+   versions. The *background* for that change differed.
+
+To isolate these effects, save every November game before the first
+decision. All 68 saves load and serialize byte for byte in December,
+including the research layout and random generator. In a diagnostic
+build of December, apply the original six settings after resolving
+each list for our seat. The resulting principal fields match November
+exactly, 734, 543 and 561 respectively. Leave the opponent logic alone.
+Play the three lists on both sets of starting worlds. A comparison
+on the original worlds still includes changes to rules, AI and
+opponents between revisions. The 48 additional seeds are the ones
+used in the next section. Keep those observations together.
 
 ## Replaying the historical lists
 
