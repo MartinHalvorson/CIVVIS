@@ -99,14 +99,14 @@ impl AdvancedAi {
         // What the museum's site gives up: the best other Builder job on it.
         // The museum's culture belongs to the city, not to the plot, so the
         // plot's own yield is kept either way.
-        let appeal = g.tile_appeal(pos).max(0) as f64;
+        let appeal = std::cell::OnceCell::new();
         let given_up = g
             .valid_improvements(pid, pos)
             .into_iter()
             .filter(|other| {
                 other.as_str() != OPEN_AIR_MUSEUM && g.rules.improvements[other].builder_buildable
             })
-            .map(|other| self.improvement_value_with_appeal(g, pos, &other, strategy, appeal))
+            .map(|other| self.improvement_value_with_appeal(g, pos, &other, strategy, &appeal))
             .fold(0.0_f64, f64::max);
         worth - given_up
     }

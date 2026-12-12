@@ -207,6 +207,9 @@ impl AdvancedAi {
         /// `advanced/builders_dodge_the_war_reach.rs`.
         builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `city-rings-hold-the-one-blow`; see
+        /// `advanced/city_rings_hold_the_one_blow.rs`.
+        city_rings_hold_the_one_blow => enable_city_rings_hold_the_one_blow, disable_city_rings_hold_the_one_blow;
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
         diplo_wonder_takes_skyscrapers => enable_diplo_wonder_takes_skyscrapers, disable_diplo_wonder_takes_skyscrapers;
@@ -492,6 +495,9 @@ impl AdvancedAi {
         /// Opt-in gene `capture-scar-deepens-on-the-ground`; see
         /// [`Self::capture_scar_deepens_on_the_ground`].
         capture_scar_deepens_on_the_ground => enable_capture_scar_deepens_on_the_ground, disable_capture_scar_deepens_on_the_ground;
+        /// Opt-in gene `doomed-capture-reads-the-host`; see
+        /// `advanced/doomed_capture_reads_the_host.rs`.
+        doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -618,6 +624,9 @@ impl AdvancedAi {
         /// Opt-in gene `every-launch-holds-the-pad`; see
         /// `advanced/every_launch_holds_the_pad.rs`.
         every_launch_holds_the_pad => enable_every_launch_holds_the_pad, disable_every_launch_holds_the_pad;
+        /// Opt-in gene `edge-raid-spares-a-richer-neighbour`; see
+        /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
+        edge_raid_spares_a_richer_neighbour => enable_edge_raid_spares_a_richer_neighbour, disable_edge_raid_spares_a_richer_neighbour;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -1048,6 +1057,9 @@ impl AdvancedAi {
         /// Opt-in gene `spared-soldiers-come-to-the-capital`; see
         /// `advanced/spared_soldiers_come_to_the_capital.rs`.
         spared_soldiers_come_to_the_capital => enable_spared_soldiers_come_to_the_capital, disable_spared_soldiers_come_to_the_capital;
+        /// Opt-in gene `spared-soldiers-come-to-every-city`; see
+        /// `advanced/spared_soldiers_come_to_the_capital.rs`.
+        spared_soldiers_come_to_every_city => enable_spared_soldiers_come_to_every_city, disable_spared_soldiers_come_to_every_city;
         /// Opt-in gene `score-seat-sprints-to-the-tally`; see
         /// `advanced/score_sprints_to_the_tally.rs`.
         score_seat_sprints_to_the_tally => enable_score_seat_sprints_to_the_tally, disable_score_seat_sprints_to_the_tally;

@@ -1,6 +1,10 @@
 """The win-clip keeper: which games are recorded, and what becomes of each recording.
 
 Operator, 2026-12-11: "make sure to save lv 8 non-diplo wins to desktop".
+Operator, 2026-12-12: "are you saving youtube quality win videos to desktop?"
+What reaches the Desktop is the master made from the recording
+(test_ops_win_clip_master.py), and the recording itself only when no master
+could be made.
 """
 import io
 import json
@@ -75,6 +79,36 @@ class Film:
         return self.returncode
 
 
+NOTE = "TITLE\nCIVVIS AI: Spain (Philip II) Culture Victory on Deity (Lv 8), turn 196\n"
+
+
+class Master:
+    """What the master step is to the keeper: a child that leaves a master and a receipt."""
+
+    def __init__(self, folder, ok=True, done=True):
+        self.folder, self.returncode, self.ended = folder, None, False
+        if done:
+            self.finish(ok)
+
+    def finish(self, ok=True):
+        if ok:
+            (self.folder / "master.mp4").write_bytes(b"master")
+            (self.folder / "note.txt").write_text(NOTE)
+            receipt = {"ok": True, "summary": "3840x2160, 60 fps, HEVC, 14:05, 4.1 GB"}
+        else:
+            receipt = {"ok": False, "why": "the renderer failed (exit 1)"}
+        (self.folder / "receipt.json").write_text(json.dumps(receipt))
+        self.returncode = 0 if ok else 1
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.ended, self.returncode = True, -15
+
+    kill = terminate
+
+
 class KeeperCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -90,11 +124,25 @@ class KeeperCase(unittest.TestCase):
         self.now = 1_797_050_000.0
         self.films, self.said, self.free = [], [], 500 * 1024 ** 3
         self.recorder_alive = True
-        self.keeper = win_clips.Keeper(
+        self.masters, self.master_ok, self.master_done = [], [], True
+        self.pictures = [[0, 61, 864, 514], [864, 120, 864, 455]]
+        self.keeper = self.a_keeper()
+
+    def a_keeper(self):
+        root = Path(self.tmp.name)
+        return win_clips.Keeper(
             rule_path=self.rule_path, off_switch=root / "off", runs=self.runs, desktop=self.desktop,
             game_lock=self.lock, installed_keeper=root / "installed/keeper.py",
             record=self.record, stop=self.stop, area=lambda area: (0, 33, 1728, 542),
+            pictures=lambda area: self.pictures, master=self.master,
             clock=lambda: self.now, free_bytes=lambda path: self.free, say=self.said.append)
+
+    def master(self, folder):
+        # `master_ok` is how each attempt in turn ends; past its end every attempt makes a master.
+        ok = self.master_ok[len(self.masters)] if len(self.masters) < len(self.master_ok) else True
+        made = Master(folder, ok, self.master_done)
+        self.masters.append(made)
+        return made
 
     def record(self, path, area):
         film = Film(path, area, self.recorder_alive)
@@ -134,6 +182,16 @@ class KeeperCase(unittest.TestCase):
         staging = self.runs / "win-clips" / "staging"
         return sorted(folder.name for folder in staging.iterdir() if folder.is_dir()) if staging.exists() else []
 
+    def shelved(self):
+        shelf = self.runs / "win-clips" / "mastered"
+        return sorted(folder.name for folder in shelf.iterdir()) if shelf.exists() else []
+
+    def win(self, tag, victory="VICTORY_CULTURE"):
+        self.play(tag)
+        self.keeper.poll()
+        self.end(tag, victory)
+        self.keeper.poll()
+
     def day(self):
         return datetime.fromtimestamp(self.now).strftime("%Y-%m-%d")
 
@@ -152,15 +210,82 @@ class WhatIsKept(KeeperCase):
         self.end(tag, "VICTORY_CULTURE")
         self.keeper.poll()
         label = f"lv 8 Spain Culture {self.day()}"
-        self.assertEqual(self.on_desktop(), [label + ".mov", label + ".txt"])
-        self.assertEqual((self.desktop / (label + ".mov")).read_bytes(), b"film")
-        note = (self.desktop / (label + ".txt")).read_text()
-        self.assertIn("Spain (Philip Ii) won a Culture victory on turn 196 at level 8 (Deity).", note)
-        self.assertIn(tag, note)
+        # The master and its note, and not the recording it was made from.
+        self.assertEqual(self.on_desktop(), [label + ".mp4", label + ".txt"])
+        self.assertEqual((self.desktop / (label + ".mp4")).read_bytes(), b"master")
+        self.assertEqual((self.desktop / (label + ".txt")).read_text(), NOTE)
+        self.assertEqual(len(self.masters), 1)
         self.assertEqual(self.staged(), [])
         row = json.loads((self.runs / "win-clips" / "win-clips.jsonl").read_text().splitlines()[-1])
-        self.assertTrue(row["kept"])
-        self.assertEqual(row["files"], [str(self.desktop / (label + ".mov"))])
+        self.assertTrue(row["kept"] and row["master"])
+        self.assertEqual(row["files"], [str(self.desktop / (label + ".mp4"))])
+        self.assertTrue(any(line.startswith(f"KEPT {tag}: a Lv 8 Culture win on turn 196") for line in self.said),
+                        self.said)
+        self.assertTrue(any(line == f"SAVED {tag}: {label}.mp4 (3840x2160, 60 fps, HEVC, 14:05, 4.1 GB)"
+                            for line in self.said), self.said)
+
+    def test_the_master_step_is_told_what_was_filmed_and_what_was_played(self):
+        tag = "civvis-t11-20261212T043000Z"
+        self.play(tag)
+        self.keeper.poll()
+        self.now += 900
+        self.end(tag, "VICTORY_CULTURE")
+        self.keeper.poll()
+        folder = self.runs / "win-clips" / "mastered" / tag
+        self.assertEqual(self.masters[0].folder, self.runs / "win-clips" / "staging" / tag)
+        side = json.loads((folder / f"01 {tag}.json").read_text())
+        self.assertEqual(side, {"tag": tag, "started": self.now - 900, "stopped": self.now,
+                                "area": [0, 33, 1728, 542], "pictures": self.pictures})
+        job = json.loads((folder / "job.json").read_text())
+        self.assertEqual(job["runs"], [tag])
+        self.assertEqual(job["control"], str(self.control))
+        self.assertEqual(job["label"], f"lv 8 Spain Culture {self.day()}")
+        self.assertEqual(job["seat"]["leader"], "LEADER_PHILIP_II")
+        self.assertEqual(job["result"]["turn"], 196)
+        self.assertEqual((folder / f"01 {tag}.mov").read_bytes(), b"film")
+
+    def test_pictures_that_come_up_late_are_found(self):
+        # The mirror's window can be restored after the game has loaded.
+        tag = "civvis-t11-20261212T044000Z"
+        late, self.pictures = self.pictures, None
+        self.play(tag)
+        self.keeper.poll()
+        side = self.runs / "win-clips" / "staging" / tag / f"01 {tag}.json"
+        self.assertIsNone(json.loads(side.read_text())["pictures"])
+        asked = []
+        self.keeper.pictures = lambda area: asked.append(area) or self.pictures
+        self.now += 10
+        self.keeper.poll()
+        self.assertEqual(asked, [], "not every three seconds")
+        self.now += win_clips.MEASURE_EVERY_S
+        self.keeper.poll()
+        self.assertEqual(asked, [(0, 33, 1728, 542)])
+        self.pictures = late
+        self.now += win_clips.MEASURE_EVERY_S
+        self.keeper.poll()
+        self.assertEqual(json.loads(side.read_text())["pictures"], late)
+        self.now += 10 * win_clips.MEASURE_EVERY_S
+        self.keeper.poll()
+        self.assertEqual(len(asked), 2, "found: not asked for again")
+
+    def test_pictures_that_never_come_up_are_not_asked_for_all_game(self):
+        self.pictures = None
+        asked = []
+        self.keeper.pictures = lambda area: asked.append(area)
+        self.play("civvis-t11-20261212T045000Z")
+        for _ in range(3 * win_clips.MEASURE_TRIES):
+            self.keeper.poll()
+            self.now += win_clips.MEASURE_EVERY_S
+        self.assertEqual(len(asked), win_clips.MEASURE_TRIES)
+
+    def test_the_recording_a_master_was_made_from_is_kept_for_a_while(self):
+        tags = [f"civvis-t12-202612{day:02d}T000000Z" for day in range(1, win_clips.KEEP_MASTERED + 3)]
+        for tag in tags:
+            self.now += 3600
+            self.win(tag)
+            os.utime(self.runs / "win-clips" / "mastered" / tag, (self.now, self.now))
+        self.assertEqual(self.shelved(), tags[-win_clips.KEEP_MASTERED:])
+        self.assertEqual(len([name for name in self.on_desktop() if name.endswith(".mp4")]), len(tags))
 
     def test_every_victory_but_the_skipped_one(self):
         for n, (victory, word) in enumerate((("VICTORY_TECHNOLOGY", "Science"), ("VICTORY_CONQUEST", "Domination"),
@@ -170,7 +295,7 @@ class WhatIsKept(KeeperCase):
             self.keeper.poll()
             self.end(tag, victory)
             self.keeper.poll()
-            self.assertIn(f"lv 8 Spain {word} {self.day()}.mov", self.on_desktop())
+            self.assertIn(f"lv 8 Spain {word} {self.day()}.mp4", self.on_desktop())
 
     def test_a_diplomatic_win_is_not_kept(self):
         tag = "civvis-t11-20261212T050000Z"
@@ -210,7 +335,7 @@ class WhatIsKept(KeeperCase):
             self.end(tag, "VICTORY_CULTURE")
             self.keeper.poll()
         label = f"lv 8 Spain Culture {self.day()}"
-        self.assertEqual(self.on_desktop(), [label + " (2).mov", label + " (2).txt", label + ".mov", label + ".txt"])
+        self.assertEqual(self.on_desktop(), [label + " (2).mp4", label + " (2).txt", label + ".mp4", label + ".txt"])
 
 
 class WhenNothingIsRecorded(KeeperCase):
@@ -305,9 +430,13 @@ class AGameThatIsReloaded(KeeperCase):
         self.end(tag + "-cont1", "VICTORY_TECHNOLOGY")
         self.keeper.poll()
         label = f"lv 8 Spain Science {self.day()}"
-        self.assertEqual(self.on_desktop(), [label + " part 1 of 2.mov", label + " part 2 of 2.mov", label + ".txt"])
-        note = (self.desktop / (label + ".txt")).read_text()
-        self.assertIn(f"Game: {tag}, {tag}-cont1", note)
+        # One master of both runs: the master step joins them.
+        self.assertEqual(self.on_desktop(), [label + ".mp4", label + ".txt"])
+        self.assertEqual(len(self.masters), 1)
+        folder = self.runs / "win-clips" / "mastered" / tag
+        self.assertEqual(json.loads((folder / "job.json").read_text())["runs"], [tag, tag + "-cont1"])
+        self.assertEqual(sorted(path.name for path in folder.glob("*.mov")), [f"01 {tag}.mov", f"02 {tag}-cont1.mov"])
+        self.assertEqual(json.loads((folder / f"02 {tag}-cont1.json").read_text())["tag"], tag + "-cont1")
         self.assertEqual(self.staged(), [])
 
     def test_a_game_that_never_ends_is_given_up_after_the_grace(self):
@@ -338,7 +467,7 @@ class AGameThatIsReloaded(KeeperCase):
         self.assertEqual(self.staged(), [first, second])
         self.end(second, "VICTORY_CULTURE")
         self.keeper.poll()
-        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mov", f"lv 8 Spain Culture {self.day()}.txt"])
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
         self.assertEqual(self.staged(), [first])
 
 
@@ -373,8 +502,241 @@ class WhenTheDesktopRefuses(KeeperCase):
         self.assertEqual(sum("cannot save" in line for line in self.said), 1, self.said)
         self.desktop.unlink()
         self.keeper.poll()
-        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mov", f"lv 8 Spain Culture {self.day()}.txt"])
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
         self.assertEqual(self.staged(), [])
+        self.assertEqual(len(self.masters), 1, "the master is made once, however often the Desktop refuses")
+
+
+class TheMasterStep(KeeperCase):
+    """A master takes about as long as the game did, beside the games that follow."""
+
+    def test_nothing_is_saved_until_the_master_is_made(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T100000Z"
+        self.win(tag)
+        self.keeper.poll()
+        self.assertEqual(len(self.masters), 1)
+        self.assertEqual(self.on_desktop(), [])
+        self.assertEqual(self.staged(), [tag])
+        self.masters[0].finish()
+        self.keeper.poll()
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
+        self.assertTrue(any(line.startswith(f"mastered {tag}: 3840x2160") for line in self.said), self.said)
+
+    def test_the_next_game_is_recorded_while_a_master_is_made(self):
+        self.master_done = False
+        first, second = "civvis-t11-20261212T101000Z", "civvis-t11-20261212T104000Z"
+        self.win(first)
+        self.play(second)
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 2)
+        self.assertEqual(self.keeper.recording["tag"], second)
+        self.assertEqual(self.keeper.mastering["base"], first)
+
+    def test_one_master_at_a_time(self):
+        self.master_done = False
+        first, second = "civvis-t11-20261212T110000Z", "civvis-t11-20261212T113000Z"
+        self.win(first)
+        self.win(second)
+        self.assertEqual([made.folder.name for made in self.masters], [first])
+        self.masters[0].finish()
+        self.keeper.poll()
+        self.assertEqual([made.folder.name for made in self.masters], [first, second])
+        self.masters[1].finish()
+        self.keeper.poll()
+        self.assertEqual(len([name for name in self.on_desktop() if name.endswith(".mp4")]), 2)
+
+    def test_a_master_that_fails_is_made_again(self):
+        self.master_ok = [False]
+        tag = "civvis-t11-20261212T120000Z"
+        self.win(tag)
+        self.assertEqual(len(self.masters), 2)
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
+        self.assertTrue(any(line == f"the master of {tag} was NOT made: the renderer failed (exit 1)"
+                            for line in self.said), self.said)
+
+    def test_a_win_no_master_can_be_made_of_is_saved_as_it_was_recorded(self):
+        self.master_ok = [False] * win_clips.MASTER_ATTEMPTS
+        tag = "civvis-t11-20261212T123000Z"
+        self.win(tag)
+        self.assertEqual(len(self.masters), win_clips.MASTER_ATTEMPTS)
+        label = f"lv 8 Spain Culture {self.day()}"
+        self.assertEqual(self.on_desktop(), [label + ".mov", label + ".txt"])
+        self.assertEqual((self.desktop / (label + ".mov")).read_bytes(), b"film")
+        note = (self.desktop / (label + ".txt")).read_text()
+        self.assertIn("Spain (Philip Ii) won a Culture victory on turn 196 at level 8 (Deity).", note)
+        self.assertIn("THIS IS NOT A YOUTUBE MASTER. No master could be made:\n  the renderer failed (exit 1)", note)
+        self.assertIn(f"Game: {tag}", note)
+        self.assertEqual(self.staged(), [])
+        row = json.loads((self.runs / "win-clips" / "win-clips.jsonl").read_text().splitlines()[-1])
+        self.assertTrue(row["kept"])
+        self.assertFalse(row["master"])
+        self.assertEqual(row["why"], "the renderer failed (exit 1)")
+
+    def test_both_recordings_of_a_reloaded_win_no_master_can_be_made_of(self):
+        self.master_ok = [False] * win_clips.MASTER_ATTEMPTS
+        tag = "civvis-t12-20261212T124000Z"
+        self.play(tag)
+        self.keeper.poll()
+        self.end(tag)
+        self.keeper.poll()
+        self.now += 120
+        self.win(tag + "-cont1", "VICTORY_TECHNOLOGY")
+        label = f"lv 8 Spain Science {self.day()}"
+        self.assertEqual(self.on_desktop(), [label + " part 1 of 2.mov", label + " part 2 of 2.mov", label + ".txt"])
+        self.assertIn(f"Game: {tag}, {tag}-cont1", (self.desktop / (label + ".txt")).read_text())
+
+    def test_a_master_step_that_dies_without_a_word_counts_as_failed(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T130000Z"
+        self.win(tag)
+        self.masters[0].returncode = -9
+        self.keeper.poll()
+        self.assertTrue(any("stopped with no receipt (-9)" in line for line in self.said), self.said)
+        self.assertEqual(len(self.masters), 2)
+        self.masters[1].finish()
+        self.keeper.poll()
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
+
+    def test_a_master_that_never_ends_is_ended(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T133000Z"
+        self.win(tag)
+        self.now += win_clips.MASTER_LIMIT_S + 60
+        self.keeper.poll()
+        self.assertTrue(self.masters[0].ended)
+        self.assertTrue(any("ended by the keeper after 8 hours" in line for line in self.said), self.said)
+        self.assertEqual(len(self.masters), 2)
+
+    def test_stopping_the_keeper_leaves_the_master_at_its_work(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T140000Z"
+        self.win(tag)
+        self.keeper.close()
+        self.assertFalse(self.masters[0].ended)
+
+    def test_the_next_keeper_waits_for_a_master_the_last_one_started(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T143000Z"
+        self.win(tag)
+        folder = self.runs / "win-clips" / "staging" / tag
+        # The earlier keeper's master step, still at work.
+        working = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "win_clip_master.py"])
+        self.addCleanup(working.wait)
+        self.addCleanup(working.kill)
+        (folder / "master.pid").write_text(json.dumps({"pid": working.pid}))
+        keeper = self.a_keeper()
+        keeper.poll()
+        self.assertEqual(len(self.masters), 1, "it is not started a second time")
+        self.assertEqual(keeper.mastering["base"], tag)
+        self.assertTrue(any(f"waiting for the master of {tag} an earlier keeper started" in line
+                            for line in self.said), self.said)
+        self.masters[0].finish()
+        working.kill()
+        working.wait()
+        keeper.poll()
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
+
+    def test_a_master_whose_step_is_gone_is_started_again_by_the_next_keeper(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T150000Z"
+        self.win(tag)
+        keeper = self.a_keeper()                # the first keeper and its master step are gone
+        keeper.poll()
+        self.assertEqual(len(self.masters), 2)
+
+    def test_a_master_that_went_missing_is_made_again(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T153000Z"
+        self.win(tag)
+        self.masters[0].finish()
+        (self.runs / "win-clips" / "staging" / tag / "master.mp4").unlink()
+        self.keeper.poll()
+        self.keeper.poll()
+        self.assertEqual(len(self.masters), 2)
+
+    def test_a_kept_win_is_mastered_even_after_recording_is_turned_off(self):
+        self.master_done = False
+        tag = "civvis-t11-20261212T160000Z"
+        self.win(tag)
+        self.rule_path.unlink()
+        self.masters[0].finish()
+        self.keeper.poll()
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
+
+
+class TheMastersPrograms(KeeperCase):
+    """Built when the keeper starts: a host with no compiler says so then."""
+
+    def test_they_are_built_when_the_keeper_starts(self):
+        asked = []
+
+        def run(command, **how):
+            asked.append(command)
+            return mock.Mock(returncode=0, stdout="built: civvis-clip-tool-0a1b, civvis-youtube-master-2c3d\n", stderr="")
+        self.keeper.prepare(run=run)
+        self.assertEqual(asked, [[sys.executable, str(win_clips.MASTER), "--build",
+                                  str(self.runs / "win-clips" / "bin")]])
+        self.assertIn("the master's programs are ready (built: civvis-clip-tool-0a1b, civvis-youtube-master-2c3d)",
+                      self.said)
+
+    def test_a_host_that_cannot_build_them_says_what_that_means(self):
+        self.keeper.prepare(run=lambda command, **how: mock.Mock(
+            returncode=1, stdout="cannot build civvis-clip-tool: [Errno 2] No such file or directory: '/usr/bin/swiftc'\n",
+            stderr=""))
+        self.assertTrue(any(line.startswith("THE MASTER'S PROGRAMS CANNOT BE BUILT (cannot build civvis-clip-tool:")
+                            and line.endswith("saved as it was recorded and not as a master")
+                            for line in self.said), self.said)
+
+    def test_a_build_that_cannot_even_be_run(self):
+        def run(command, **how):
+            raise OSError("no python")
+        self.keeper.prepare(run=run)
+        self.assertTrue(any("CANNOT BE BUILT (no python)" in line for line in self.said), self.said)
+
+    def test_nothing_is_built_where_nothing_is_recorded(self):
+        self.rule_path.unlink()
+        self.keeper.prepare(run=lambda command, **how: self.fail("no rule, no build"))
+
+
+class ThePicturesInTheRecording(unittest.TestCase):
+    """The recording is of the screen. The master shows the game's picture and
+    the mirror's page, and neither window's title bar, tabs or address bar."""
+
+    AREA = (0, 33, 1728, 542)
+    GAME = (0, 33, 864, 542)
+    PAGE = (864, 120, 864, 455)
+
+    def test_the_game_without_its_title_bar_and_the_page_without_its_browser(self):
+        self.assertEqual(win_clips.choose_pictures(self.AREA, self.GAME, [self.PAGE]),
+                         [[0, 61, 864, 514], [864, 120, 864, 455]])
+
+    def test_the_page_is_the_one_beside_the_game(self):
+        elsewhere, behind = (100, 700, 1200, 400), (0, 120, 864, 455)
+        self.assertEqual(win_clips.choose_pictures(self.AREA, self.GAME, [elsewhere, behind, self.PAGE])[1],
+                         list(self.PAGE))
+
+    def test_with_no_page_beside_the_game_nothing_is_cut(self):
+        self.assertIsNone(win_clips.choose_pictures(self.AREA, self.GAME, []))
+        self.assertIsNone(win_clips.choose_pictures(self.AREA, self.GAME, [(100, 700, 1200, 400)]))
+        self.assertIsNone(win_clips.choose_pictures(self.AREA, None, [self.PAGE]))
+        self.assertIsNone(win_clips.choose_pictures(None, self.GAME, [self.PAGE]))
+
+    def test_a_game_alone_in_its_recording_has_no_page(self):
+        self.assertIsNone(win_clips.choose_pictures(self.GAME, self.GAME, [self.PAGE]))
+
+    def test_what_the_browser_answers_is_read_as_rectangles(self):
+        answer = mock.Mock(stdout="864 120 864 455\n\nnot a rectangle\n0 61.5 300 200\n")
+        with mock.patch.object(win_clips.subprocess, "run", return_value=answer) as run:
+            self.assertEqual(win_clips.browser_pages(), [(864, 120, 864, 455), (0, 62, 300, 200)])
+        self.assertEqual(run.call_args[0][0][:3], ["/usr/bin/osascript", "-l", "JavaScript"])
+
+    def test_a_measurement_that_fails_does_not_stop_the_recording(self):
+        with mock.patch.object(win_clips, "browser_pages", side_effect=OSError("no osascript")), \
+                mock.patch.object(win_clips, "log") as said:
+            self.assertIsNone(win_clips.picture_rects(self.AREA))
+        self.assertIn("the master will show the whole recording", said.call_args[0][0])
+        self.assertIsNone(win_clips.picture_rects(None))
 
 
 class StoppingTheKeeper(KeeperCase):
@@ -530,7 +892,7 @@ class TheAreaRecorded(unittest.TestCase):
 
 
 class TheStatusLine(unittest.TestCase):
-    def line(self, rule=None, keeper=False, saved=0, off=False):
+    def line(self, rule=None, keeper=False, saved=0, off=False, kept=()):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             if rule is not None:
@@ -541,6 +903,9 @@ class TheStatusLine(unittest.TestCase):
             if keeper:
                 (root / "lock" / "pid").write_text(str(os.getpid()))
             (root / "runs" / "win-clips").mkdir(parents=True)
+            for game in kept:
+                (root / "runs" / "win-clips" / "staging" / game).mkdir(parents=True)
+                (root / "runs" / "win-clips" / "staging" / game / "job.json").write_text("{}")
             (root / "runs" / "win-clips" / "win-clips.jsonl").write_text(
                 "".join(json.dumps({"game": str(n), "kept": True}) + "\n" for n in range(saved))
                 + json.dumps({"game": "lost", "kept": False}) + "\n")
@@ -564,7 +929,12 @@ class TheStatusLine(unittest.TestCase):
     def test_keeping(self):
         line = self.line("LEVELS=8\nSKIP_VICTORIES=diplomatic\n", keeper=True, saved=2)
         self.assertIn("Lv 8 wins except Diplomatic -> ", line)
-        self.assertIn("waiting for a game to record; 2 saved", line)
+        self.assertIn("as 4K masters (waiting for a game to record; 2 saved)", line)
+
+    def test_a_master_being_made_is_said(self):
+        line = self.line("LEVELS=8\nSKIP_VICTORIES=diplomatic\n", keeper=True, saved=2,
+                         kept=["civvis-t11-20261212T100000Z"])
+        self.assertIn("(waiting for a game to record; making the master of civvis-t11-20261212T100000Z; 2 saved)", line)
 
     def test_a_rule_that_cannot_be_followed_is_off(self):
         self.assertIn("cannot be followed", self.line("LEVELS=8\n"))
