@@ -428,6 +428,18 @@ impl BasicAi {
                 .filter(|until| g.turn < *until)
                 .and(memory.danger)
         });
+        // incoming_damage charges a garrison only for hazards on the
+        // tile. A zero pool cannot start a retreat even with an HP reserve.
+        // Check that before building every enemy's attack map. Keep the
+        // evaluator's approximate cache warm in the same order as before.
+        if remembered.is_none()
+            && hp > 0
+            && !self.envelope_cache_across_own_moves
+            && (g.city_at(here).is_some() || g.defending_district_at(here).is_some())
+            && Self::movement_hazard_damage(g, pid, here) == 0.0
+        {
+            return None;
+        }
         let envelopes = self.enemy_attack_envelopes(g, pid);
         // ★★★★ MOST UNITS ARE OUT OF EVERY ENVELOPE AND WERE PAYING A FULL
         // EVACUATION PRICE TO FIND OUT. `retreat_step` runs for every military

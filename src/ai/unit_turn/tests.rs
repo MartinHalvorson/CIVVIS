@@ -106,3 +106,84 @@ fn healing_targets_distinguish_unclaimed_plots_from_districts_and_city_centres()
     let reach = EnvelopeReach::from_tiles(vec![empty[1]]);
     check_healing_targets(&g, 0, Arc::new(vec![(1, Arc::new(reach))]));
 }
+
+#[test]
+fn only_an_unthreatened_garrison_without_a_retreat_can_skip_the_attack_map() {
+    let mut board = Game::new_full(2, 20, 14, 91_489, 120, 0, false);
+    let start = board
+        .units
+        .values()
+        .find(|u| u.owner == 0 && u.kind == "settler")
+        .unwrap()
+        .pos;
+    for uid in board.units.keys().copied().collect::<Vec<_>>() {
+        board.remove_unit(uid);
+    }
+    let cid = board.place_city(0, start, None);
+    let fort = board.nbrs(start)[0];
+    let tile = board.map.tiles.get_mut(&fort).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.feature = None;
+    tile.owner_city = Some(cid);
+    tile.district = Some(crate::name!("encampment"));
+    board
+        .cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("encampment"), fort);
+    assert_eq!(board.defending_district_at(fort), Some(cid));
+
+    for case in [
+        "city",
+        "fort",
+        "fallout",
+        "remembered",
+        "pillaged",
+        "approximate",
+    ] {
+        let mut g = board.clone();
+        let pos = if matches!(case, "fort" | "pillaged") {
+            fort
+        } else {
+            start
+        };
+        let uid = g.spawn_test_unit("warrior", 0, pos);
+        g.units.get_mut(&uid).unwrap().hp = 5;
+        let mut ai = BasicAi::new();
+        match case {
+            "fallout" => {
+                g.map.tiles.get_mut(&pos).unwrap().fallout_until = g.turn + 5;
+                assert!(BasicAi::movement_hazard_damage(&g, 0, pos) > 5.0);
+            }
+            "remembered" => {
+                let mut memories = ai.unit_memories.borrow_mut();
+                let memory = memories.entry(uid).or_default();
+                memory.retreat_until = Some(g.turn + 2);
+                memory.danger = Some(UnitDangerMemory {
+                    position: pos,
+                    expected_damage: 50,
+                    observed_turn: g.turn,
+                    expires_turn: g.turn + 3,
+                });
+            }
+            "pillaged" => {
+                g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+                assert_eq!(g.defending_district_at(pos), None);
+            }
+            "approximate" => ai.envelope_cache_across_own_moves = true,
+            _ => {}
+        }
+        let result = ai.retreat_step(&mut g, 0, uid);
+        let skipped = ai.attack_envelope_cache.lock().unwrap().is_none();
+        assert_eq!(skipped, matches!(case, "city" | "fort"), "{case}");
+        if skipped {
+            let envelopes = ai.enemy_attack_envelopes(&g, 0);
+            assert_eq!(
+                BasicAi::evacuation_incoming_damage(&g, 0, uid, pos, &envelopes),
+                0.0
+            );
+            assert_eq!(result, None);
+        }
+    }
+}
