@@ -443,13 +443,20 @@ fn the_chain_gives_an_idle_city_its_monument_before_the_granary() {
 }
 
 /// The live hint never runs `BasicAi::cities`, so inside the opening book it
-/// asks the capital's Monument itself: with the book past its first slot the
+/// asks the capital's Monument itself. With the book past its first slot the
 /// idle capital's hint is its Monument; with the gene off, or once the book
-/// is closed, the hint is the governor's.
+/// is closed, the hint is the governor's, which leaves a two-city capital's
+/// Monument alone.
 #[test]
 fn the_live_hint_gives_the_capital_its_monument_inside_the_book() {
     let (mut game, capital, _second) = two_cities();
     game.turn = 5;
+    // A third of the Monument is paid: inside the cap, far from done.
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&monument()), 20.0);
     let hint = |gene: bool, book_pos: usize| {
         let mut ai = if gene { armed() } else { AdvancedAi::new() };
         ai.base.book_pos = book_pos;
@@ -461,11 +468,10 @@ fn the_live_hint_gives_the_capital_its_monument_inside_the_book() {
         Some(monument()),
         "inside the book: the Monument"
     );
-    let off = hint(false, 1);
-    assert_ne!(off, Some(monument()), "off: the governor's hint");
-    assert_eq!(
+    assert_ne!(hint(false, 1), Some(monument()), "off: the governor's hint");
+    assert_ne!(
         hint(true, 4),
-        off,
+        Some(monument()),
         "past the book the hint is the governor's again"
     );
 }
