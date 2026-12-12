@@ -25,6 +25,8 @@
 --   4. a refused found owes no city: no hold;
 --   5. outside hotseat (the ladder): no stamp, no hold, the end in the same
 --      pass as before.
+--   6. a ladder replan can see the new city and the same Settler still in
+--      the founding operation. Only that confirmed founder leaves the board.
 --
 -- Run: lua5.1 tools/civ6_control/mod/founding_hold_test.lua
 
@@ -163,23 +165,25 @@ local function members(list)
 		return function() i = i + 1; if list[i] == nil then return nil end; return i, list[i] end
 	end
 end
--- A city's queue reads `producing` (0: nothing).
+-- A city's queue reads `producing` (0: nothing). Leave absent city and
+-- player services nil so the board export can skip them. An infinitely
+-- indexable stub also has an infinitely long list of districts.
 local function cityObject(c)
-	local queue = setmetatable({
+	local queue = {
 		GetCurrentProductionTypeHash = function() return c.producing end,
-	}, { __index = function() return stub() end })
-	return setmetatable({
+	}
+	return {
 		GetID = function() return c.id end, GetX = function() return c.x end, GetY = function() return c.y end,
 		GetOwner = function() return PID end,
 		GetBuildQueue = function() return queue end,
-	}, { __index = function() return stub() end })
+	}
 end
 local function addCity(id, x, y)
 	local c = { id = id, x = x, y = y, producing = 0 }
 	host.cities[#host.cities + 1] = c
 	return c
 end
-local player = setmetatable({
+local player = {
 	GetUnits = function()
 		local objs = {}
 		for _, u in pairs(host.units) do if not u.gone then objs[#objs + 1] = unitObject(u) end end
@@ -196,7 +200,7 @@ local player = setmetatable({
 	GetScore = function() return 0 end,
 	GetTreasury = function() return { GetGoldBalance = function() return 0 end } end,
 	IsTurnActive = function() return world.active end,
-}, { __index = function() return stub() end })
+}
 Players = setmetatable({}, { __index = function(_, pid)
 	if pid == PID then return player end
 	return setmetatable({ IsBarbarian = function() return true end,
@@ -414,6 +418,7 @@ check("…no founding_hold", count("founding_hold", is("turn", 7)), 0)
 -- Turn 8, outside hotseat (the ladder): the found is not stamped and the
 -- units blocker forces the end in the same pass, exactly as before.
 CivvisControlConfig.Hotseat = false
+capital.x = 5  -- leave the new founding site free
 newTurn(8)
 check("5. ladder: frame 0's answer is applied", foundAndFortify(8) ~= nil, true)
 check("…the settler founded", #host.founded, 3)
@@ -427,6 +432,51 @@ check("5. ladder: the end is asked on the next tick, with no wait for the city",
 check("…through the units blocker's same-pass forced answer",
 	count("dismissed", is("turn", 8)) == 1 and #events("dismissed", '"same_pass":true') == 4, true)
 check("…no founding_hold", count("founding_hold", is("turn", 8)), 0)
+
+-- civvis-t11-20261206T060847Z, t1 frame 1. Members() still returns the
+-- founder until the removal event, even though the new city already stands.
+local export = rawget(_G, "CivvisExportState")
+CivvisControlConfig.ExportState = true
+local function board(turn)
+	local before = count("state")
+	export(player, PID, turn, 1)
+	assert(count("state") == before + 1)
+	return lastLine("state")
+end
+local function present(line, id, collection)
+	local rows = assert(line:match('"' .. (collection or "units") .. '":(%b[])'))
+	return rows:find(is("id", id)) ~= nil
+end
+ActivityTypes = { ACTIVITY_OPERATION = 80, ACTIVITY_AWAKE = 81 }
+UnitManager.GetActivityType = function(unit)
+	return host.units[unit.GetID()].activity
+end
+local founder = host.units[18]
+founder.gone, founder.activity = false, ActivityTypes.ACTIVITY_OPERATION
+check("6. a request alone leaves its Settler visible", present(board(8), 18), true)
+-- The first city and its Settler often share the same numerical ID.
+local town = addCity(18, 2, 1)
+host.units[19] = { id = 19, kind = "UNIT_SETTLER", x = 2, y = 1, moves = 2,
+	activity = ActivityTypes.ACTIVITY_OPERATION }
+local confirmed = board(8)
+check("the new city stands", present(confirmed, town.id, "cities"), true)
+check("the same operation's founder has been consumed", present(confirmed, 18), false)
+check("the escort remains", present(confirmed, 58), true)
+check("a different Settler on the same city remains", present(confirmed, 19), true)
+host.units[19].moves = 0
+local refused = CivvisApplyOrder(player, PID, row(0, 19, "FOUND_CITY", 2, 1, 1), 8)
+check("a second request was refused", refused, false)
+check("a refusal does not consume a Settler", present(board(8), 19), true)
+check("the first request still applies", present(board(8), 18), false)
+founder.activity = ActivityTypes.ACTIVITY_AWAKE
+check("an awake Settler remains", present(board(8), 18), true)
+founder.activity, founder.x = ActivityTypes.ACTIVITY_OPERATION, capital.x
+check("another city does not confirm this site's request", present(board(8), 18), true)
+founder.x = town.x
+founder.activity = nil
+check("an unknown activity leaves the Settler visible", present(board(8), 18), true)
+founder.activity = ActivityTypes.ACTIVITY_OPERATION
+check("the next turn does not inherit the request", present(board(9), 18), true)
 CivvisControlConfig.Hotseat = true
 
 if failures > 0 then
