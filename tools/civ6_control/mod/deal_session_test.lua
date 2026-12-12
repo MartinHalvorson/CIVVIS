@@ -371,23 +371,31 @@ end
         trade.pending[3].ceiling = opts.ceiling or 28;
         return state;
     end
+    -- ★ The quote is HELD, not proposed back. The rival's own package
+    -- follows its refusal in the same instant as ADJUSTED and is accepted
+    -- once; proposing it as well enacted the passage twice whenever the
+    -- rival accepted the proposal (civvis-t12-20261212T031133Z t163:
+    -- DiplomacyDeals.log enacts the same Open Borders and Gold twice).
     local passage = passageSession();
     answer(DealProposalAction.REJECTED);
-    check("a rejected affordable Open Borders quote is PROPOSED", passage.sends[2] and passage.sends[2][1], "proposed");
-    check("the passage is not accepted without the rival's verdict", #passage.sends, 2);
-    check("the proposal ledger names the passage", eventField(lastEvent("deal_reproposed"), "want"), "OPEN_BORDERS");
-    check("the passage proposal keeps its pending purchase", trade.pending[3] ~= nil, true);
-    check("the passage proposal keeps the MAKE_DEAL session open", #sessions.closed, 0);
-    check("the passage proposal renews the answer hold", holds[#holds] and holds[#holds].seconds, 30);
-    passage.pending = true;
-    answer(DealProposalAction.REJECTED);
-    check("the engine's pending passage proposal is not sent twice", #passage.sends, 2);
-    passage.pending = false;
+    check("a rejected affordable Open Borders quote sends nothing", #passage.sends, 1);
+    check("the passage is not proposed back", lastEvent("deal_reproposed"), nil);
+    check("the wait ledger names the passage", eventField(lastEvent("deal_quote_wait"), "want"), "OPEN_BORDERS");
+    check("the held passage keeps its pending purchase", trade.pending[3] ~= nil, true);
+    check("the held passage keeps the MAKE_DEAL session open", #sessions.closed, 0);
+    check("the held passage waits as long as a counter", holds[#holds] and holds[#holds].seconds, 3);
     answer(DealProposalAction.ADJUSTED);
-    check("the rival's ADJUSTED answer to the passage is accepted", passage.sends[3] and passage.sends[3][1], "accepted");
+    check("the rival's own passage package is accepted", passage.sends[2] and passage.sends[2][1], "accepted");
+    check("the passage is accepted once", #passage.sends, 2);
     check("the accepted passage settles the pending request", trade.pending[3], nil);
     check("the accepted passage closes the session once", #sessions.closed, 1);
     check("the closed passage is on the ledger", eventField(lastEvent("deal_closed"), "want"), "OPEN_BORDERS");
+    local refusedTwice = passageSession();
+    answer(DealProposalAction.REJECTED);
+    answer(DealProposalAction.REJECTED);
+    check("a second passage refusal sends nothing", #refusedTwice.sends, 1);
+    check("a second passage refusal settles the request", trade.pending[3], nil);
+    check("a second passage refusal closes the session once", #sessions.closed, 1);
 
     local dear = passageSession({ price = 103 });
     answer(DealProposalAction.REJECTED);

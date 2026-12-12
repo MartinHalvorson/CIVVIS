@@ -15000,6 +15000,13 @@ CivvisOnDealSessionClosed = function(sessionID)
 				-- A refused offer whose counter never came: the rival did
 				-- answer, so this is no unanswered ask and holds no turn.
 				CivvisTrade.close(pid, subject, "counter_not_sent", true);
+			elseif session.quote_wait ~= nil then
+				-- A priced refusal whose own package never followed (see "A
+				-- PRICED REFUSAL IS TWO STATEMENTS"). The rival answered and
+				-- nothing of ours is in the engine's hands: the ask is over,
+				-- no ask is unanswered and no turn is held.
+				CivvisTrade.pending[subject] = nil;
+				CivvisTrade.close(pid, subject, "quote_not_sent", true);
 			else
 				CivvisTrade.abandon(subject, "session_closed");
 			end
@@ -15024,6 +15031,10 @@ end;
 -- side, our offered spares (or fewer) plus Gold on ours, a price above zero
 -- and inside the ceiling, equal working deals, no proposal while the engine
 -- holds one, and one proposal per ask.
+--   ⚠ The qualifying quote is no longer proposed back: it is held for the
+-- statement that follows the refusal and accepted once (see "A PRICED
+-- REFUSAL IS TWO STATEMENTS" in `CivvisOnIncomingDeal`). 23 of 47 luxuries
+-- closed by the proposal were delivered twice.
 --   A luxury ask is a `RESOURCES:` want that is not a strategic block
 -- (`pending.strategic`) and carries no cash bid; the rival may add nothing of
 -- its own (`worth`), which on a swap is not counted as foreign.
@@ -16137,12 +16148,41 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 	-- changed, and every guard below applies unchanged: the passage and Gold
 	-- only, a price above zero and inside the ceiling and its caps, and no
 	-- proposal while the engine still holds one.
+	--   ⚠ The passage is no longer proposed back: its quote is held for the
+	-- statement that follows the refusal and accepted once (see "A PRICED
+	-- REFUSAL IS TWO STATEMENTS" below).
 	local activeSession = trade.sessions[fromPlayer];
 	-- A luxury's priced refusal, under `LuxuryQuoteProposals` (see above).
 	local luxuryQuote = buying and trade.luxuryQuote(pending, worth);
 	local proposalQuote = buying and type(pending.want) == "string"
 		and (string.find(pending.want, "^GREATWORK:") ~= nil
 			or pending.want == "OPEN_BORDERS" or luxuryQuote);
+	-- ★★★ A PRICED REFUSAL IS TWO STATEMENTS, AND THE SECOND IS THE OFFER. The
+	-- rival answers our EQUALIZE with REJECTED (our deal as built) and, in the
+	-- same instant, its own package as ADJUSTED. This handler proposed that
+	-- package back on the first statement and accepted it on the second, so
+	-- the engine was sent the same deal twice. Live, every game of
+	-- 2026-12-11..12: 77 re-proposals (58 luxuries, 19 Open Borders), every
+	-- one followed in the same instant by the ADJUSTED statement and our
+	-- ACCEPTED. Whenever the rival accepted the proposal as well, the deal was
+	-- enacted twice (DiplomacyDeals.log, civvis-t12-20261212T031133Z t82:
+	-- "Enacting Deal id 1003" and "1004", the same Coffee for the same Amber
+	-- and Gold; DiplomacyManager.csv queues the rival's AI_ACCEPT_DEAL beside
+	-- our HUMAN_ACCEPT_DEAL in all four doubled deals the saved engine logs
+	-- hold, an Open Borders paid twice among them, and in none of the four
+	-- enacted once). Of 47 luxuries closed this way in the 36 finished
+	-- six-player games, 23 delivered two or three copies of a luxury whose
+	-- second copy serves no city, for twice the price; sixteen of those paid a
+	-- second copy of a luxury of ours, seven of them our last one.
+	--   The shipped screen sends one message: after ADJUSTED its button
+	-- accepts the equal working deals (DiplomacyDealView.lua:555-562) and it
+	-- proposes only while the last answer is still a refusal. So an Open
+	-- Borders or luxury quote is no longer proposed: the refusal is held for
+	-- `COUNTER_HOLD_SECONDS`, the statement that follows it is read by every
+	-- guard below, and the existing closer accepts it once. Which asks
+	-- qualify is unchanged. A Great Work keeps its two steps: none was asked
+	-- in those games and a work cannot be delivered twice.
+	local heldQuote = proposalQuote and string.find(pending.want, "^GREATWORK:") == nil;
 	if proposalQuote
 			and activeSession ~= nil and activeSession.kind == "buy" and activeSession.sent then
 		local enginePending = try(function()
@@ -16158,7 +16198,28 @@ CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
 					and "late_equalize_failed" or "engine_pending" });
 			return true;
 		end
-		if not pending.purchase_quote_proposed and action == DealProposalAction.REJECTED
+		if heldQuote and not pending.quote_held and action == DealProposalAction.REJECTED
+				and matches and foreign == 0
+				and pay > 0
+				and withinBudget and enginePending == false then
+			-- One wait per ask: a second refusal settles it below.
+			pending.quote_held = true;
+			pending.turn = turn;
+			local hold = CivvisTrade.COUNTER_HOLD_SECONDS;
+			activeSession.quote_wait = { turn = turn };
+			activeSession.reply_at = try(function() return CivvisClock.now(); end, nil);
+			activeSession.end_turn_hold_expired = nil;
+			activeSession.end_turn_hold_reported = nil;
+			CivvisK.guard(function()
+				LuaEvents.CivvisDealSession(fromPlayer, true, hold);
+			end);
+			emit("deal_quote_wait", { turn = turn, from = fromPlayer, direction = "buy",
+				reason = "priced_refusal", want = pending.want, verb = pending.verb,
+				pay = pay, ceiling = pending.ceiling, hold = hold });
+			return true;
+		end
+		if not heldQuote and not pending.purchase_quote_proposed
+				and action == DealProposalAction.REJECTED
 				and matches and foreign == 0
 				and pay > 0
 				and withinBudget and enginePending == false then
