@@ -635,6 +635,7 @@ pairs collided, all of them on that line.
 |---|---|
 | `--games N` | the batch size; `--target-games N` declares the whole screen when it is split over `--append` sessions |
 | `--replay-game I` | play only zero-based index `I` from that worker's batch and write one diagnostic JSON file |
+| `--replay-flip SEAT:TAG` | with `--replay-game`, toggle one independent gene on one measured seat after drawing all genomes |
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
@@ -669,6 +670,57 @@ report the discrepancy before drawing conclusions from that journal.
 
 Replays use a new file and carry the kind `gene_screen_replay`. They cannot
 be appended to a tournament or read as additional games by `--analyze`.
+
+### Test one strategy setting on the same draw
+
+First verify an unmodified replay against the original worker. Repeat its
+command with a fresh output path and, for example,
+`--replay-flip 2:science-drive-leads-beside-the-lane`. The zero-based seat is
+the `seat` on the original row. The tool draws the same genomes, then toggles
+only that seat's selected bit. A pinned field seat, a rival chair and a gene
+in a version family are refused. The original priors stay in the header.
+The new document has kind `gene_screen_replay_flip` and records the seat,
+tag and both Boolean values under `flip`. Its rows contain the genomes played.
+
+Check that the two sets of assignments differ in exactly that bit. The
+opponents can respond differently as play unfolds. For a paired estimate,
+choose games by their starting conditions before looking at results, orient
+each pair by the recorded on and off values, and count the game once. Keep
+both files out of the ledger.
+
+### Compare flipped seats with a tournament archive
+
+Choose one gene, the full list of games and one measured seat per game from
+their starting conditions. Record the selection before examining results.
+After checking unmodified replays against the archive, use the original
+worker rows as controls. Only the changed arm needs another simulation for
+each remaining game.
+
+```sh
+python3 tools/gene_replay_pairs.py --original batch.jsonl.gz flips/*.json
+```
+
+The command accepts concatenated workers in completion order. Each worker
+must have its own header, independent draws, all seats recorded and a batch
+size matching its seed range. A rotating rival is allowed. To use a separate
+worker file or an unmodified replay, repeat `--original`. Keep the original
+flags and build stamp. The tool matches the complete worker header including
+the binary digest, then checks every seat's civilization, target, difficulty,
+victory settings and genome. A second flip on the same seed, a missing seat
+or another assignment change stops the comparison.
+
+Pass `--plan plan.json` to check every flip against a saved selection such
+as `{"gene":"science-drive-leads-beside-the-lane","seats":[[91000417,2]]}`.
+Each entry gives a map seed and zero-based seat. This also catches missing
+files when a wildcard matches only part of the plan.
+
+Each game contributes one on-minus-off difference for the selected seat,
+whichever value it drew first. The two-sided exact McNemar test counts games that
+changed from loss to win and from win to loss. Score share is in percentage
+points and game length in turns, with paired standard errors across games.
+The report describes the selected draws. Choosing replays from surprising
+outcomes can bias the estimate. The tool leaves the archive untouched and
+does not compare timings from runs at different loads.
 
 ## Versioning a gene: `war-economy-2` beside `war-economy`
 
@@ -923,6 +975,27 @@ python3 tools/gene_quantity_contrast.py rows.jsonl --metric techs \
   --genes science-drive-leads-beside-the-lane --target score --mask diplomatic
 python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test
 ```
+
+Some switches only matter alongside another strategy. To compare their
+effects, name one unversioned gene and the prerequisites it needs. For
+example, test the early Science lead on seats assigned Score with either
+Science drive version and the response to a rival launch.
+
+```sh
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test \
+  --genes science-drive-leads-beside-the-lane --target score \
+  --requires science-drive-answers-the-launch \
+  --requires science-victory-drive,science-victory-drive-2
+```
+
+Each `--requires` group needs at least one enabled tag on the same seat.
+The report compares the gene's effect among seats meeting every group
+with its effect among the remaining seats. The interaction subtracts
+the second difference from the first. Its error combines contributions
+from the same game before squaring, since seats share opponents and a map.
+An absent arm gives no comparison. A binary cell with a single outcome
+leaves the interaction error unresolved. Use independent draws and choose
+the conditions before reading outcomes. An enabled switch may never fire.
 
 For independent draws the difference is the mean with the gene enabled
 minus the mean with it disabled, in the original units. Standard errors
