@@ -88,6 +88,6 @@ the measured benefits of the existing air beeline as a tradeoff. This result
 does not establish a native strength or performance improvement.
 
 The five-member census archive is 430,428 bytes, SHA-256
-`9c86d8a32acbe3030f773e40632e1f1db812b9e8d5bd217fca380c1231a810b9`; every member is verified on readback. It includes both the final
+`324f9575c4d7ba195d21e85b0c068c1f0f6d82efe36279724d848f151017ff42`; every member is verified on readback. It includes both the final
 collector/report and the initial report before the Military Engineering and
 receipt columns were added. Every native source file is hashed in the report.

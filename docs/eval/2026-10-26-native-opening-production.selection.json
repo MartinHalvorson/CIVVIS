@@ -1,7 +1,7 @@
 {
   "scope": "Read-only exploratory retrospective census. Fixed entire completed 16-start Immortal Domination Slinger cohort; no outcome selection or treatment-effect claim.",
   "source": "docs/eval/2026-10-25-capital-watch-slinger-native-trial.collection-10.json.gz",
-  "source_sha256": "a532e0341bf4483f11a9ddffac790ce553d7d2f8b0f6d136c53297b85e8c7b57",
+  "source_sha256": "8ef926e0afba6b0880ba87eebef04b3e2bbf586f597c184479b05229f5e8f38f",
   "cohort": [
     "civvis-20261026T000859Z",
     "civvis-20261026T001624Z",

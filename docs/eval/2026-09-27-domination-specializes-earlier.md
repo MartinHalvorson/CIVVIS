@@ -1,6 +1,6 @@
 # A Domination lane that waits until turn 125 to fight
 
-_2026-09-27 · `claude-opus55-0927-5d` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-27 · `claude-opus55-0927-5d` on `m4-air` · simulator rounds, no native games_
 
 Follow-up to `docs/eval/2026-09-27-domination-ignores-city-states.md`, same
 instrument and profile: the private ladder proxy with seat zero Gran Colombia

@@ -4,7 +4,7 @@
  "scope": "One frozen ci-profile civvis_orders built from this branch, run on clones of live Deity tourney events.jsonl from civvis-t7-20261128T111318Z (t118, t167: Beethoven slot-starved, Rumi's Writing in the Palace), civvis-t7-20261128T134711Z (t108: Bach starved, Behzad's Landscape in the Palace) and civvis-t7-20261129T011813Z (t110, t120: Beethoven starved, El Greco's religious work in the Palace), each with its run's own forced tags, --victory culture and --resumed; the on arm adds only this tag. The on arm adds one palace_rehang order (the Palace work to an empty Amphitheater or Art Museum slot; note palace_rehang=1) on four reads; 011813Z t110 is unchanged because El Greco (made t107) is inside the ten-turn art lock. Proposed actions only; no host execution or strength claim.",
  "archive": {
   "path": "docs/eval/2026-11-29-palace-makes-room-for-the-music.native-queries.tar.xz",
-  "sha256": "3f6a602d83e7f23f199a0a74eed05c1a7129e6ab0225d7870c90ca02b7f1cbe8"
+  "sha256": "bf7932762fb79d3bfc00477e8352d0933a04c601e267ccef99290f8616a049c5"
  },
  "members": [
   "native-queries/0000/result.json",

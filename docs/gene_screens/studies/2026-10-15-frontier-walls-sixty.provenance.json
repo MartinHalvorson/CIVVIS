@@ -2,13 +2,13 @@
   "preregistration.json": {
     "registered_at": "2026-10-15T20:03:07.414405+00:00",
     "source": "89d1f01bb0be62b0ad739725b3ba5096ec18c773",
-    "source_consumer": "/Users/martbot-mbp-m5-max-128/civvis-pins/codex-1014-frontier-walls-89d1",
+    "source_consumer": "/Users/civvis/civvis-pins/codex-1014-frontier-walls-89d1",
     "binary_sha256": "dc1418d6721d3a1939c8c0f1166c791c8b90f43c8ff86c3b9c3187c8341c57d9",
     "command": [
       "nice",
       "-n",
       "10",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/frontier-walls-before-the-surprise/followup-sixty-game-screen/gene_screen",
+      "/Users/civvis/civvis-tactics-results/2026-10-14/frontier-walls-before-the-surprise/followup-sixty-game-screen/gene_screen",
       "--genes",
       "frontier-walls-before-the-surprise",
       "--games",
@@ -20,7 +20,7 @@
       "--jobs",
       "1",
       "--out",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/frontier-walls-before-the-surprise/followup-sixty-game-screen/rows.jsonl"
+      "/Users/civvis/civvis-tactics-results/2026-10-14/frontier-walls-before-the-surprise/followup-sixty-game-screen/rows.jsonl"
     ],
     "games": 60,
     "seats": 360,

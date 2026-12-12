@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -40,6 +42,41 @@ def repo_root() -> Path:
     an extracted archive) and never blocks on the git executable.
     """
     return Path(__file__).resolve().parent.parent
+
+
+#: Where a person is sent to read the source, file an issue or fetch a
+#: release. The site forwards every path under it to the same path of the
+#: repository (`sourceAnswer` in `beta/_worker.js`), so a page, a document or
+#: an app's Help menu never spells the repository's owner.
+SOURCE_URL = "https://civvis.ai/github"
+
+_GITHUB_ORIGIN = re.compile(
+    r"^(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    r"(?P<slug>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$"
+)
+
+
+def slug_of_origin(url: str) -> str:
+    """`owner/name` out of a GitHub remote URL, or "" when it is not one."""
+    match = _GITHUB_ORIGIN.match((url or "").strip())
+    return match.group("slug") if match else ""
+
+
+def repository_slug(root: Path | str | None = None) -> str:
+    """This repository's `owner/name` on GitHub, asked for rather than written.
+
+    The owner of a repository is an account, and an account's name is a
+    person's: nothing in this tree spells it (`test_no_personal_information`
+    holds that), so a tool that calls GitHub's API asks here. A workflow is
+    told (`GITHUB_REPOSITORY`); a checkout reads its own `origin`. Returns ""
+    when neither says, and the caller's request then fails naming nothing,
+    which is the honest outcome for a tree that is not a clone of anything.
+    Moving the repository to another owner therefore needs no edit here.
+    """
+    told = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if told:
+        return told
+    return slug_of_origin(git("config", "--get", "remote.origin.url", cwd=root or repo_root()))
 
 
 def run(

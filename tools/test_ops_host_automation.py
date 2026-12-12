@@ -44,7 +44,7 @@ WORKTREE_PRUNE = OPS / "civvis-worktree-prune.sh"
 INSTALLER = OPS / "civvis-install-host-automation.sh"
 LABELS = ("com.civvis.keepplaying", "com.civvis.run-prune", "com.civvis.worktree-prune")
 TEMPLATES = {label: REPO / "deploy" / f"{label}.plist" for label in LABELS}
-GITHUB = "https://github.com/MartinHalvorson/CIVVIS.git"
+GITHUB = "https://github.com/someone/CIVVIS.git"
 HAS_ZSH = shutil.which("zsh") is not None
 # The same rule as test_ops_portability.HARDCODED_HOME, restated rather than
 # imported: importing that module here would re-register its cases under this
@@ -330,9 +330,9 @@ class TheWrapperAppliesThePolicyAndNothingElse(unittest.TestCase):
             done = zsh(WRAPPER, env=host.env())
             self.assertEqual(done.returncode, 64, done.stderr)
             self.assertIn("not the GitHub CIVVIS", host.logged())
-        for origin in ("git@github.com:MartinHalvorson/CIVVIS.git",
-                       "ssh://git@github.com/MartinHalvorson/CIVVIS",
-                       "https://github.com/MartinHalvorson/CIVVIS"):
+        for origin in ("git@github.com:someone/CIVVIS.git",
+                       "ssh://git@github.com/someone/CIVVIS",
+                       "https://github.com/someone/CIVVIS"):
             with self.subTest(origin=origin), TemporaryDirectory() as raw:
                 host = _Host(raw)
                 ssh = make_tree(host.home / "ssh", origin=origin)
@@ -475,13 +475,13 @@ class TheInstallerWiresAHostToTheTrackedTree(unittest.TestCase):
             home = Path(raw) / "home"
             agents = home / "Library" / "LaunchAgents"
             agents.mkdir(parents=True)
-            old = agents / "com.martbot.civvis-keepplaying.plist"
+            old = agents / "com.oldfleet.civvis-keepplaying.plist"
             old.write_text("<plist/>")
             game = make_tree(Path(raw) / "game")
             done = self._install(home, "--head-repo", str(game))
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertFalse(old.exists())
-            self.assertEqual(len(list(agents.glob("com.martbot.civvis-keepplaying.plist.retired-*"))), 1)
+            self.assertEqual(len(list(agents.glob("com.oldfleet.civvis-keepplaying.plist.retired-*"))), 1)
             self.assertTrue((agents / "com.civvis.keepplaying.plist").is_file())
 
     def test_a_dry_run_changes_nothing(self):

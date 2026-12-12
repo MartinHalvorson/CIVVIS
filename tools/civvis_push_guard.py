@@ -103,16 +103,38 @@ def git_is_ancestor(older: str, newer: str) -> bool:
 # This hook runs as a COPY in the clone's hooks directory and cannot import
 # `commit_identity`; `test_civvis_push_guard.py` keeps these two equal to its.
 
-#: Addresses GitHub resolves to martbot-1, MartinHalvorson or claude wherever
-#: they appear (`commit_identity.ACCOUNT_NOREPLY`).
+#: Addresses GitHub resolves to martbot-1 or claude wherever they appear
+#: (`commit_identity.ACCOUNT_NOREPLY`).
 ACCOUNT_NOREPLY = frozenset({
-    "12651154+martinhalvorson@users.noreply.github.com",
     "285244636+martbot-1@users.noreply.github.com",
     "noreply@anthropic.com",
 })
+#: The repository owner's account, by GitHub's number for it and not by its
+#: name, which is a person's (`commit_identity.ALLOWED_ACCOUNT_IDS`); and the
+#: shape of the noreply address that number leads.
+ALLOWED_ACCOUNT_IDS = (12651154,)
+ID_NOREPLY_RE = re.compile(r"^(?P<id>[0-9]+)\+[a-z0-9-]+@users\.noreply\.github\.com$")
 TRAILER_RE = re.compile(
     r"^[ \t]*co-authored-by:[ \t]*(?P<name>[^<\n]*?)[ \t]*<(?P<email>[^<>\n]*)>[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
+)
+#: A personal mailbox. A commit's addresses are public for good once it is on
+#: GitHub, and 6,800 commits on main carry one (found 2026-12-11; the operator:
+#: "absolutely no personal information in all of civvis"). Every account has a
+#: noreply address that credits it just the same, so a clone still committing
+#: as a mailbox is told how to stop (`personal_mailbox_notes`).
+PERSONAL_MAILBOX_RE = re.compile(
+    r"@(?:gmail|googlemail|icloud|yahoo|outlook|hotmail|live|proton|protonmail)\.(?:com|me)$",
+    re.IGNORECASE,
+)
+PERSONAL_MAILBOX_FIX = (
+    "note: a commit's addresses are public for good once pushed, and this clone "
+    "commits as a personal mailbox. Commit as your GitHub account's noreply address instead: "
+    "`git config user.email \"$(gh api user --jq '\"\\(.id)+\\(.login)@users.noreply.github.com\"')\"` "
+    "(`civvis_collab.py start` does this for a clone that needs it), then "
+    "re-author what is not pushed yet: `git commit --amend --no-edit "
+    "--reset-author` for the last commit, `git rebase -r --exec 'git commit "
+    "--amend --no-edit --reset-author' <base>` for several."
 )
 #: GitHub's own committer for web merges and edits. Never an author.
 WEB_FLOW_EMAIL = "noreply@github.com"
@@ -142,7 +164,7 @@ COMMAND_LINE_CONFIG_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
 IDENTITY_FIX = (
     "GitHub credits every author, committer and Co-authored-by address to "
     "whoever owns it, on any ref, and #5753 made a stranger a public CIVVIS "
-    "contributor that way: only martbot-1, MartinHalvorson and claude may "
+    "contributor that way: only martbot-1, the repository owner and claude may "
     "appear. Never commit under a made-up identity (`-c user.email=...`, "
     "`GIT_AUTHOR_EMAIL=...`); a tool that needs a fallback uses "
     "`commit_identity.FLEET_IDENTITY`. These commits are not on GitHub yet, so "
@@ -216,20 +238,46 @@ def main_credited_addresses() -> Set[str]:
 def identity_errors(commits: Iterable[Commit], allowed: Iterable[str]) -> List[str]:
     """Why GitHub could credit someone outside the fleet for these commits."""
     allowed_set = {address.lower() for address in allowed}
+
+    def known(email: str, also: Iterable[str] = ()) -> bool:
+        address = email.lower()
+        if address in allowed_set or address in also:
+            return True
+        numbered = ID_NOREPLY_RE.match(address)
+        return bool(numbered) and int(numbered.group("id")) in ALLOWED_ACCOUNT_IDS
+
     errors: List[str] = []
     for sha, author, author_email, committer, committer_email, message in commits:
         subject = message.strip().split("\n", 1)[0][:60]
         where = f"commit {sha[:9]} ({subject!r})"
-        if author_email.lower() not in allowed_set:
+        if not known(author_email):
             errors.append(f"{where} is authored by '{author} <{author_email}>'")
-        if committer_email.lower() not in allowed_set | {WEB_FLOW_EMAIL}:
+        if not known(committer_email, (WEB_FLOW_EMAIL,)):
             errors.append(f"{where} is committed by '{committer} <{committer_email}>'")
         for match in TRAILER_RE.finditer(message):
             email = match.group("email").strip()
-            if email.lower() not in allowed_set:
+            if not known(email):
                 name = match.group("name").strip()
                 errors.append(f"{where} has 'Co-authored-by: {name} <{email}>'")
     return errors
+
+
+def personal_mailbox_notes(commits: Iterable[Commit], mine: Iterable[str]) -> List[str]:
+    """Commits this clone made under its own configured address, where that
+    address is a personal mailbox.
+
+    A note, not a refusal. Only this clone's own address is looked for, because
+    a shallow clone can list main's older commits as unpushed, thousands of
+    which carry a mailbox, and refusing those would stop every push from it.
+    """
+    mailboxes = {address.lower() for address in mine if PERSONAL_MAILBOX_RE.search(address)}
+    if not mailboxes:
+        return []
+    return [
+        f"commit {sha[:9]} ({message.strip().split(chr(10), 1)[0][:60]!r})"
+        for sha, _, author_email, _, committer_email, message in commits
+        if author_email.lower() in mailboxes or committer_email.lower() in mailboxes
+    ]
 
 
 def commit_exists(sha: str) -> bool:
@@ -276,6 +324,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     del argv  # Git supplies remote name/URL as hook arguments; stdin owns updates.
     violations = []
     identity_violations = []
+    mailbox_commits: List[str] = []
     allowed: Optional[Set[str]] = None
     seen: Set[str] = set()
     for line_number, raw in enumerate(sys.stdin, start=1):
@@ -310,7 +359,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         identity_violations.extend(
             f"{remote_ref}: {error}" for error in identity_errors(fresh, allowed)
         )
+        mailbox_commits.extend(personal_mailbox_notes(fresh, configured_addresses()))
 
+    if mailbox_commits:
+        print(PERSONAL_MAILBOX_FIX, file=sys.stderr)
+        print(f"({len(mailbox_commits)} commit(s) in this push, the first: {mailbox_commits[0]})",
+              file=sys.stderr)
     for violation in violations + identity_violations:
         print(f"CIVVIS PUSH REJECTED: {violation}", file=sys.stderr)
     if identity_violations:

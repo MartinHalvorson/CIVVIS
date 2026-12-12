@@ -602,12 +602,12 @@
     "replayed": 66,
     "unavailable_inputs": [
       {
-        "path": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261108T011231Z",
-        "error": "\nthread 'main' (88503932) panicked at /Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-09/win-probability/odds_audited.rs:75:61:\nread summary: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+        "path": "/Users/civvis/civvis-civ6-runs/control/civvis-20261108T011231Z",
+        "error": "\nthread 'main' (88503932) panicked at /Users/civvis/civvis-tactics-results/2026-11-09/win-probability/odds_audited.rs:75:61:\nread summary: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
       },
       {
-        "path": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261108T014920Z",
-        "error": "\nthread 'main' (88503936) panicked at /Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-09/win-probability/odds_audited.rs:75:61:\nread summary: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+        "path": "/Users/civvis/civvis-civ6-runs/control/civvis-20261108T014920Z",
+        "error": "\nthread 'main' (88503936) panicked at /Users/civvis/civvis-tactics-results/2026-11-09/win-probability/odds_audited.rs:75:61:\nread summary: Os { code: 2, kind: NotFound, message: \"No such file or directory\" }\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
       }
     ],
     "profile": "Deity / Online / 6 players / 500-turn host cap / stock free-for-all",

@@ -4,7 +4,7 @@
  "scope": "One frozen ci-profile civvis_orders built from this branch, run on live tourney events.jsonl from civvis-t7-20261128T160210Z (Lv 6; t151, t158: Mapuche has landed 1 space project) and civvis-t7-20261129T032013Z (Lv 8; t136, t145, t155: Brazil has landed 2-3), each cut after the turn's first state row (frame 0, research unset), with the run's own forced tags, --victory science and --resumed; the on arm adds only this tag. Off reproduces the live research pick on all five reads (Advanced Ballistics, Plastics, Siege Tactics, Combustion, Plastics: the wartime modernization chain); on picks the Rocketry path on all five (Sanitation, Sanitation, Replaceable Parts, Replaceable Parts, Rocketry) with the gene's journal reason. Proposed actions only; no host execution or strength claim.",
  "archive": {
   "path": "docs/eval/2026-11-29-rival-launch-outranks-the-army-upgrade.native-queries.tar.xz",
-  "sha256": "9323202daab089601f705a1d9a56129c12c8051294af45b099339f9bb39efc5d"
+  "sha256": "772cd870814738c32c16737eaa082efb7b0f36f2eeb8e58a45b738893b45a612"
  },
  "members": [
   "native-queries/0000/result.json",

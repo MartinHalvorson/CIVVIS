@@ -8,7 +8,7 @@ Amenity calculations. This locator uses frozen source `1bc9c751f`, with the
 existing v1 policy, and supplies no speedup or whole-game claim. Its raw
 source, invocation and sample are retained in the CPU-profile archive
 (117688 bytes, SHA-256
-`3d04715baf40577dda201b95ed5f7850a3a14f7328678263ee1661f8b499f4d3`).
+`aa9382c88b9aa95ffdbf557b9bec4ecf8d81bf460dacf2dcf6ace26eab0998a6`).
 
 The proposed change is confined to `luxury_amenity_allocations_uncached`.
 Keep each city's need, ID and accumulated allocation together in a vector.
@@ -88,7 +88,7 @@ The final source has no luxury-allocation change from the frozen behavior
 parent. Do not repeat the same cases until a favorable timing appears.
 
 The results archive is 2,223,720 bytes, SHA-256
-`b6cc08dbf4da028c05d67da03c2802c592036e34a03f780aa6eaca65ed0fcfb3`;
+`5f2fe8c3f652b49c3f4d9b24df64b7c8fb648fee68253f134f9f336994daaca4`;
 all 67 members were read back against their sources. It preserves all case and
 round measurements, complete semantic boards, build receipts, parent/candidate
 logs, preparation manifests and the exact controller. Native and simulation

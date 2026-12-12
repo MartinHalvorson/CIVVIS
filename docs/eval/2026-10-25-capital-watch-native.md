@@ -63,10 +63,10 @@ wrapped-geometry/roster controls also pass. Exact cohort coverage, every
 event-file hash and every loss event match the published trial.
 
 The final census is 603,528 bytes, SHA-256
-`150de6ecae994252a777f96d5430b7cf9ea4f7d0edeabaa35fe5390129842670`.
+`c2cdb10c1e1afe7511b6e2c87aa640e53dae3c99e14b4777b8d741fe8974dbab`.
 Its full first-state rows, actual requests, journals and file hashes are
 retained. The 13-member evidence archive preserves both audit versions,
 raw reports/logs, controls, method and source helpers: 730,952 bytes, SHA-256
-`3b1aad6b44ec325c1edb7274866f0e0954b8d6630611a4c7e99122ab5d5898c1`.
+`3f7299fe2ef0be13809bbd88573c4df92f683eafd1908d423ff0eac6205e12ac`.
 Every member was checked. Underlying raw Native events and captured inputs
 remain in the sixteen cohort archives from PR #4141.

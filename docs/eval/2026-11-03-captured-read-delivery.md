@@ -47,7 +47,7 @@ stream warnings; the cleanup fix and subsequent clean suites are retained.
 the exact source hashes, per-control counts and archive hash. The
 [raw archive](2026-11-03-captured-read-delivery.raw.tar.xz) contains 87 members,
 3,594,796 bytes, SHA-256
-`269d7e91ef5c7c97e40c0203f5352cf68689cfaab927ae21d8b9b88eb61e63b4`.
+`2bf32d6ebef357f0c5fcb7a24271311acdbce99054eff51327c478977408ad6c`.
 It includes successful and failed controls, source/context records, sealed
 captures, source patch, logs, `capture-remap.json`, and a per-member hash manifest.
 `independent-gate-verification.json` records a separate comparison of every

@@ -333,9 +333,9 @@ class ThePage(unittest.TestCase):
         counted = SECTION[SECTION.index('<details class="fine">'):]
         self.assertLess(counted.index('id="perf-control-note"'), counted.index("</details>"))
         # The write-up and the games themselves are a press away.
-        self.assertIn("https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CONTROL_GAME_TIME.md", SECTION)
+        self.assertIn("https://civvis.ai/github/blob/main/docs/CONTROL_GAME_TIME.md", SECTION)
         self.assertTrue((ROOT / "docs/CONTROL_GAME_TIME.md").is_file())
-        self.assertIn("https://github.com/MartinHalvorson/CIVVIS/blob/ledger/results.jsonl", SECTION)
+        self.assertIn("https://civvis.ai/github/blob/ledger/results.jsonl", SECTION)
 
 
 if __name__ == "__main__":

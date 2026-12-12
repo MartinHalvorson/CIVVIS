@@ -91,7 +91,7 @@ experiment.
 
 ```sh
 python3 tools/civ6_research_delay_audit.py \
-  /Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control \
+  /Users/civvis/civvis-civ6-runs/control \
   --since 2026-11-01 --out /tmp/native-research-delay-audit.json
 python3 -m unittest discover -s tools -p test_civ6_research_delay_audit.py
 ```

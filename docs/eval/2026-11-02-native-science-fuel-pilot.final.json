@@ -1764,7 +1764,7 @@
   "stop_receipt": {
     "utc": "2026-11-03T02:02:09.621488+00:00",
     "status": "restored_after_eight",
-    "screen_path": "/Users/martbot-mbp-m5-max-128/.civvis-live-screen-gene",
+    "screen_path": "/Users/civvis/.civvis-live-screen-gene",
     "before_sha256": "3a6a4c232fc867ada604a6c9a0e9be5a35aef3b602c2fe6ab129afa1e7848723",
     "after_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "cohort": [
@@ -1778,15 +1778,15 @@
       "civvis-20261103T015442Z"
     ],
     "observed_primary_count": 8,
-    "census_sha256": "4b7d3dd25e956db84d25efa7ee19668ad2959a62f0bd836e0e693d98ecea8c66",
+    "census_sha256": "e42a74339df5b7dc7e00a8d420e4464002657281e72d7b48e1114d6a4fe2d8fa",
     "collector_sha256": "50aa006885eec687d9127bbff54242fd2aec33fca4cbb8abb600d7ae933c2576",
     "authorization": "Preregistered first-eight-family stop rule; no other policy files are written."
   },
-  "stop_census_sha256": "4b7d3dd25e956db84d25efa7ee19668ad2959a62f0bd836e0e693d98ecea8c66",
+  "stop_census_sha256": "e42a74339df5b7dc7e00a8d420e4464002657281e72d7b48e1114d6a4fe2d8fa",
   "archive": {
     "path": "docs/eval/2026-11-02-native-science-fuel-pilot.raw.tar.xz",
-    "bytes": 1125812,
-    "sha256": "a900ea1d443a5a80eefabd951bf31a6a0c567fbd5659d0115fbdfed14c5960c3",
+    "bytes": 1189968,
+    "sha256": "912e1009576770a1e2a4dc3799a020af7e856ddf8be43e7c22d84c4d4c875588",
     "members": 288,
     "manifest": "SHA256SUMS.json"
   }

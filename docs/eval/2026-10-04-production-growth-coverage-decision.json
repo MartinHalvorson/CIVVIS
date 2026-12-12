@@ -121,7 +121,7 @@
       }
     }
   },
-  "durable_raw_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/coverage/pilot",
+  "durable_raw_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/coverage/pilot",
   "raw_sha256": {
     "civvis-production-growth-coverage-pilot-deity-61007100-candidate-actions.json": "af293d7e849ceef0b04168eb7ae4951c584e77c523900fb740ca0046c2f67915",
     "civvis-production-growth-coverage-pilot-deity-61007100-candidate-final.json": "2f981bac26ef1e639c3393bedc7d2b981d61751d064f263f0b1549fef7ce9cc8",

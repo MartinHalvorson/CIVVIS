@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. All 30 cases are border-cadence turns (t63-t105 and t108-t150, every 3rd) of live Deity Korea Science civvis-20261104T213449Z (Online), read from that run's own events.jsonl (sha256 in each read), queried with the run's own requested genome on a ci-profile civvis_orders built from the branch (d46b3bec2). t84-t105: the off arm asks nothing (Research is not yet legal) and the on arm asks player 3 for ALLIANCE_MILITARY. t108-t141: both arms ask player 3 for ALLIANCE_RESEARCH, the lane's own alliance (the border arm waits for it). The native screen cannot show this gene: its observed-player view hides rival civics, so no alliance is legal from it.",
   "archive": {
     "path": "docs/eval/2026-11-04-military-alliance-shield.native-queries.tar.xz",
-    "sha256": "df7959c3ce55e14ab2f0b9b3881f2bd1f84c580c5a05b42c17e34ac2ed15bf7d"
+    "sha256": "f7d7fce13206b264171eea2cc2e89f0b3486d71871575168828e86847b775b0d"
   },
   "members": [
     "native-queries-01/0000/result.json",

@@ -1887,7 +1887,7 @@ impl Shared {
 
     fn note_viewer_request(&self, viewer: &str, painted: Option<SpectatorFrame>) {
         lock_or_recover(&self.frame_delivery).viewer_request(viewer, painted, Instant::now());
-        // This is the only event that can satisfy Martin's complete-frame
+        // This is the only event that can satisfy the operator's complete-frame
         // simulation gate. Merely writing the state to a socket must never
         // advance the simulation.
         self.frame_painted.notify_all();
@@ -1970,7 +1970,7 @@ impl Shared {
     /// turn before it was replaced. A page that needs longer to paint a
     /// megabyte of observation than the budget allows loses turns outright,
     /// and loses them silently: five of twenty-eight on the default Blitz pace
-    /// with a slow paint. Martin's simulation requirement is stricter than
+    /// with a slow paint. The operator's simulation requirement is stricter than
     /// delivery: the updated map, HUD, victory tracker, and every other
     /// turn-bound surface must complete one shared-snapshot render before the
     /// next turn begins. With no viewer inside `VIEWER_ACTIVE` there is
@@ -6188,7 +6188,7 @@ fn serve_opening_at_pace(
         Opening::Mirror(game) => Session::from_mirror(params, game, MirrorTable::default()),
     };
     session.spectator_paused = initially_paused;
-    println!("Martin Halvorson's Civilization VIS — playing at {url}");
+    println!("CIVVIS — playing at {url}");
     if session.params.spectate {
         println!(
             "Spectator mode: all {} players are AI-driven. Ctrl+C to quit.",

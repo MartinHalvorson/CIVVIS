@@ -10,7 +10,7 @@ The shipped normal-game rules are `Base/Assets/Gameplay/Data/GlobalParameters.xm
 
 Native Indonesia/Gitarja Deity Online Science game `civvis-20261106T061004Z` lost to rival Science on192, with city losses64/87/91. Its Horseman remained at11HP on70,75,79 and84 while Men-at-Arms and Crossbowmen threatened home. Research had followed Machinery prerequisites through Engineering, but began Shipbuilding on70; Machinery began84. These observations motivate the hypothesis. They do not prove which alternative would save a city or win.
 
-The committed archive uses exactly the last captured native read for70/0 as a constant input:9,875,775bytes, SHA256 `28281986514bb8c67843e8a4ea9fc3210b89483d6050dd9fbcab9e2aa63bb49c`. It is not the original ordered multi-read sequence or persistent native AI history. The new worktree binary uses the default deployment controller with explicit Indonesia/Science and no common force flags, not the native game's419-force profile.
+The committed archive uses exactly the last captured native read for70/0 as a constant input:9,875,775bytes, SHA256 `fc3c7ba51e363e7dd651dd717345c31734175d2771afa6ef4d7e5e47db149c86`. It is not the original ordered multi-read sequence or persistent native AI history. The new worktree binary uses the default deployment controller with explicit Indonesia/Science and no common force flags, not the native game's419-force profile.
 
 Source `b0866224939a8c961ce53afac238ed3a01db6c01` produced two fresh queries per arm. All four processes exited cleanly; every query's17 actual reads matched the same frozen bytes. Cold/played full raw genomes, sole candidate-bit argv/genome differences and repeated payloads are independently checked. Off emits `TECH_SHIPBUILDING`; on emits `TECH_MACHINERY`.
 

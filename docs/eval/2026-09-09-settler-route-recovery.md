@@ -32,7 +32,7 @@ known refusal memory, not execution of the new order in Civilization VI or
 a replay of all persistent AI memory.
 
 The event prefix is preserved on the host at
-`/Users/martbot-mbp-m5-max-128/civvis-settler-route-evidence-20260909/events-through-turn48.jsonl`,
+`/Users/civvis/civvis-settler-route-evidence-20260909/events-through-turn48.jsonl`,
 SHA-256 `4a96e50bf080592093f062dc7bbe3c7e22ed902ecc21ab8bd3a46a633be200ff`.
 The sibling receipt and journal extract identify the original run and unit.
 

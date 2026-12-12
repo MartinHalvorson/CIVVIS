@@ -1,7 +1,7 @@
 {
   "baseline_commit": "6ddd88904",
-  "baseline_worktree": "/Users/martbot-mbp-m5-max-128/civvis-defenders-control-3c67",
-  "candidate_worktree": "/Users/martbot-mbp-m5-max-128/civvis-defenders-skip-recon-3c67",
+  "baseline_worktree": "/Users/civvis/civvis-defenders-control-3c67",
+  "candidate_worktree": "/Users/civvis/civvis-defenders-skip-recon-3c67",
   "harness_sha256": "0d6cbce0077d01a5c1886a77e05e5e3555b2168a534e3a36b3e394e159cc2dc3",
   "copied_module_sha256": "67f6ab457a2200a80ecd8223615236d40e94713e2784c356b435e1157391da05",
   "profile": "ci",

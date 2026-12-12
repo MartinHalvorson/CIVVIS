@@ -70,7 +70,7 @@ not a new assertion of terrain reachability.
 ## Artifacts
 
 Retained outside the repository at
-`/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-03/denial-frontier-pr3873/`:
+`/Users/civvis/civvis-tactics-results/2026-10-03/denial-frontier-pr3873/`:
 frozen baseline executable and actual dependency library, census source,
 forced-treatment file, and raw baseline census. The root library alias was
 not used as the library provenance after subsequent Cargo test builds.

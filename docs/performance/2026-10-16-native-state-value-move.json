@@ -815,7 +815,7 @@
         "src/world.rs": "9eb9985d48b3a0d9aec9a7a0c568f7f6c3d4757d010cee7ca68516889f57c40b"
       },
       "binary_sha256": "a58d9b0ef024900fd5e6cccd951a4ed48605bf2cd4f62a96dcdfc58a311d5dfb",
-      "binary": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-state-value-move/candidate-civvis_orders"
+      "binary": "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-state-value-move/candidate-civvis_orders"
     },
     "registered_pairs": 24,
     "completed_arms": 48,
@@ -1126,9 +1126,9 @@
     },
     "reused_committed_input": {
       "path": "docs/performance/2026-10-15-native-base-world-cost.input.events.jsonl.gz",
-      "compressed_sha256": "54c741b3ed20750b6d48be4b7857aa8c41ed8e58c0a30759d70be82538abf08c",
+      "compressed_sha256": "a96c25a91ee358f7892d1daa9fa3de3b22f512971145843bd638ba595b34c54c",
       "uncompressed_bytes": 61648701,
-      "uncompressed_sha256": "e3439f662dc59d2f1e4fc6fbd1c0d7ff9caeca9ba4d705995d9ddce2c83464f8"
+      "uncompressed_sha256": "b77347ccd7c76284b2b1bad035f8433b20b1a8d409a138fc922efe037d0ff775"
     }
   },
   "registration": {
@@ -1137,9 +1137,9 @@
     "pr": 4075,
     "claim_head": "7b8cc2af43ae25ffd3bf74f836e75a4dae087f68",
     "start_main": "43e0bc213213a43ef2cdfc674fa233ee4cea5a98",
-    "worktree": "/Users/martbot-mbp-m5-max-128/civvis-native-state-value-move-98ec",
-    "lead_profile": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-decider-c0-profile",
-    "diagnostic_source": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-event-kind-prefilter/integrated-profile",
+    "worktree": "/Users/civvis/civvis-native-state-value-move-98ec",
+    "lead_profile": "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-decider-c0-profile",
+    "diagnostic_source": "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-event-kind-prefilter/integrated-profile",
     "hypothesis": "Avoid the deep JSON Value clone in state_from_json: compute pure schema gaps by borrow, then consume original parsed Value into unchanged StateSnapshot deserializer. No parser/field/default/gap/schema/game/AI/policy/cache/rules changes. No claim before fixed study.",
     "baseline": "Add focused old-pipeline equivalence controls only. Compile and run them on unchanged production source, then build lockedCIorders and archive immutable binary before experiment. No behavior red expected for this output-preserving optimization.",
     "workload": {
@@ -1214,7 +1214,7 @@
           "frame": 0,
           "largest_original_snapshot": 482,
           "bytes": 42748904,
-          "sha256": "7e431337a3d4d888bbcabe9d98d4008808529517596f7e8e284038bd20675708",
+          "sha256": "9c0b67422ea6c4478064e4e5d5ae3c53cb044d416caaaae7070cc277aeef7788",
           "original_prefix_verified": true
         },
         {
@@ -1294,7 +1294,7 @@
           "frame": 0,
           "largest_original_snapshot": 516,
           "bytes": 47876534,
-          "sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+          "sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
           "original_prefix_verified": true
         },
         {
@@ -1310,7 +1310,7 @@
           "frame": 0,
           "largest_original_snapshot": 523,
           "bytes": 49081984,
-          "sha256": "c96412211596a9d653332c66f0df63be7884046318333dc6ba0d6a84efe0e7d7",
+          "sha256": "d6436979729469b94a3deb12af12149783869bbe0ee0a981b50e8f85e871edbc",
           "original_prefix_verified": true
         },
         {
@@ -1470,7 +1470,7 @@
           "frame": 0,
           "largest_original_snapshot": 599,
           "bytes": 61648701,
-          "sha256": "e3439f662dc59d2f1e4fc6fbd1c0d7ff9caeca9ba4d705995d9ddce2c83464f8",
+          "sha256": "b77347ccd7c76284b2b1bad035f8433b20b1a8d409a138fc922efe037d0ff775",
           "original_prefix_verified": true
         }
       ],

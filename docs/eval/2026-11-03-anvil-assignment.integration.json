@@ -5,7 +5,7 @@
   "main_parent": "2bd9ae08e752ae088867b3c4147f8456b290e384",
   "candidate_binary_sha256": "847e97d522d2d8a6e5780e1a5859975f16b66db467fc721538fcbe5241c05b3d",
   "anvil_module_and_tests_unchanged_from": "9b5a17bd8c08b4b608168a059a2ba2f6a77aca7d",
-  "prior_evidence_archive_sha256": "525c1678935ea8d7a1592f288afe788e0f585734839ebc41721b290212380b0d",
+  "prior_evidence_archive_sha256": "8956332efc0cecc7eb426e370bb32f1fc4054c5fa95e42a7602cc289582554d9",
   "main_registry_order_preserved": true,
   "local_rust": {
     "command": [
@@ -124,8 +124,8 @@
   "no_native_treatment_armed": true,
   "archive": {
     "path": "docs/eval/2026-11-03-anvil-assignment.integration.tar.xz",
-    "bytes": 1283860,
-    "sha256": "7e3ef338b3aa7b5d7282b563557f4692fc9439fc0f79daf19fbf5855f300c63d",
+    "bytes": 1320448,
+    "sha256": "0c64b0ff40daee177544527a288e4af671b8db56e96a755a7b98142b30ff2945",
     "members": 163
   },
   "post_archive_checks": {

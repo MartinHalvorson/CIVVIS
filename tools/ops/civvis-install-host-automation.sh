@@ -15,8 +15,10 @@
 #   ~/Library/LaunchAgents/com.civvis.run-prune.plist    civvis-run-prune.sh hourly
 #   ~/Library/LaunchAgents/com.civvis.worktree-prune.plist
 #                                                        civvis-worktree-prune.sh hourly
-# and retires the pre-repo labels com.martbot.civvis-keepplaying and
-# com.martbot.civvis-run-prune (their plists are kept as *.retired-<stamp>).
+# and retires the pre-repo jobs, com.<fleet>.civvis-keepplaying and
+# com.<fleet>.civvis-run-prune (their plists are kept as *.retired-<stamp>).
+# They are found by shape, not by name: the fleet's name was built from its
+# operator's, and this file is public.
 #
 # Symlinks, never copies. A home COPY of a tracked script is the thing
 # tools/test_ops_portability.py exists to stop: "a home copy is a dead ladder".
@@ -56,7 +58,10 @@ RUNS=${CIVVIS_RUNS_DIR:-$HOME/civvis-civ6-runs}
 UID_N=$(id -u)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 NEW_LABELS=(com.civvis.keepplaying com.civvis.run-prune com.civvis.worktree-prune)
-OLD_LABELS=(com.martbot.civvis-keepplaying com.martbot.civvis-run-prune)
+OLD_LABELS=()
+for old_plist in $AGENTS/com.*.civvis-keepplaying.plist(N) $AGENTS/com.*.civvis-run-prune.plist(N); do
+  OLD_LABELS+=(${old_plist:t:r})
+done
 POLICY_KEYS=(CIVVIS_DIFFICULTY CIVVIS_VICTORY CIVVIS_CAPTURE_FREE CIVVIS_PLAY_ATTEMPTS
              CIVVIS_CAPTURE_DECIDER_INPUTS
              CIVVIS_RESTART_BELOW_LEADER_RATIO CIVVIS_PLAY_TIMEOUT

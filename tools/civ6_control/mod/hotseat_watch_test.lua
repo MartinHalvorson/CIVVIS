@@ -962,10 +962,10 @@ end
 local PEOPLE = { Hotseat = true, HotseatWatch = true, HotseatWatchPace = 1.5, HotseatWatchBudget = 75,
 	HotseatWatchRound = true, HotseatSeats = { 1, 2 }, HotseatHumanSeats = { 0 },
 	HotseatNames = { ["1"] = "CIVVIS jack 1", ["2"] = "CIVVIS jack 2" },
-	HotseatSeatAgents = { ["1"] = "holy" }, HotseatPersonName = "Martin", RunTag = "watch-test" }
+	HotseatSeatAgents = { ["1"] = "holy" }, HotseatPersonName = "Ada", RunTag = "watch-test" }
 local function peopleWorld()
 	local world = newWorld()
-	world.configs[0] = { leader = "LOC_LEADER_TRAJAN", civ = "LOC_CIV_ROME", name = "Martin" }
+	world.configs[0] = { leader = "LOC_LEADER_TRAJAN", civ = "LOC_CIV_ROME", name = "Ada" }
 	world.configs[1] = { leader = "LOC_LEADER_HAMMURABI", civ = "LOC_CIV_BABYLON", name = "Player 2" }
 	world.configs[2] = { leader = "LOC_LEADER_SALADIN", civ = "LOC_CIV_ARABIA", name = "Player 3" }
 	world.configs[20] = { leader = "", civ = "LOC_CIV_GENEVA", name = "" }
@@ -1308,7 +1308,7 @@ do
 	end
 	check("B5 …a line per seat, the person's included", #lines, 3)
 	check("B5 …the person's first, by their name", lines[1],
-		"Martin: researching Archery · units: 1 moved, 0 new, 0 lost")
+		"Ada: researching Archery · units: 1 moved, 0 new, 0 lost")
 	check("B5 …the CIVVIS seat's turn read the same way", lines[2],
 		"Babylon: researching Pottery · policies in: God King; out: Agoge · founded Babylon"
 		.. " · builds Babylon: Monument · declares war on Arabia · units: 1 moved, 0 new, 0 lost, 1 used")

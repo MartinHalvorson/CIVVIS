@@ -17,7 +17,7 @@ Observed opening
 The retrospective case is the second predefined Aqueduct-delivery attempt,
 civvis-20261026T021028Z, selected after knowing its two-city turn-60 opening and
 Science loss at 218. Its frozen executable hash is
-ce132b317cf1acaba786372445a14e0eb23cd9de9787b9a2bc8bae50f00d5c85;
+89317f95b2afacb8b2c3f6e3cfc4e66e170ef0f5d6adc95d507ed9e9c74b7ae1;
 the recorded revision is 0a5e6ae0ce0524bbb0e1be52bea0312c98d835f0.
 The revision is a documentation successor of the first Aqueduct binary and the
 executable bytes are identical. Its actual 309 forced flags, including the

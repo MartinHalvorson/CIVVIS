@@ -15,7 +15,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-domination-gp-production-10b0/target/ci/civvis_orders",
+          "/Users/civvis/civvis-domination-gp-production-10b0/target/ci/civvis_orders",
           "--fresh-board",
           "--explain",
           "--with",
@@ -589,12 +589,12 @@
           "--turn",
           "178",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/domination",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/domination",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/domination/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/domination/captured-inputs"
         ],
         "input_bytes": 47876534,
-        "input_sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+        "input_sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
         "actual_captured_reads_exact": true,
         "city_131073_production": [
           {
@@ -615,7 +615,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-domination-gp-production-10b0/target/ci/civvis_orders",
+          "/Users/civvis/civvis-domination-gp-production-10b0/target/ci/civvis_orders",
           "--fresh-board",
           "--explain",
           "--with",
@@ -1189,12 +1189,12 @@
           "--turn",
           "178",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/science",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/science",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/science/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/science/captured-inputs"
         ],
         "input_bytes": 47876534,
-        "input_sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+        "input_sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
         "actual_captured_reads_exact": true,
         "city_131073_production": [
           {
@@ -1223,7 +1223,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-domination-gp-production-10b0/target/ci/civvis_orders",
+          "/Users/civvis/civvis-domination-gp-production-10b0/target/ci/civvis_orders",
           "--fresh-board",
           "--explain",
           "--with",
@@ -1797,12 +1797,12 @@
           "--turn",
           "178",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/culture",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/culture",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/culture/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-native-proposals/culture/captured-inputs"
         ],
         "input_bytes": 47876534,
-        "input_sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+        "input_sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
         "actual_captured_reads_exact": true,
         "city_131073_production": [
           {
@@ -1891,7 +1891,7 @@
         "source": "786e4431e093c3d8b638740d53ef0252d3dbbb00",
         "binary_sha256": "d3a3df7b1e89008289239ca2b3071e18d6ee106d2c9af7d7fe9dd29b5731301d",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -2465,9 +2465,9 @@
           "--turn",
           "179",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-baseline",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-baseline",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-baseline/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-baseline/captured-inputs"
         ],
         "input_bytes": 48392929,
         "input_sha256": "96a3b21b381d220c99f12db2998d7ada86a632a2c8b573e1ebaa1d5289ffaacb",
@@ -2488,7 +2488,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -3062,9 +3062,9 @@
           "--turn",
           "179",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate/captured-inputs"
         ],
         "input_bytes": 48392929,
         "input_sha256": "96a3b21b381d220c99f12db2998d7ada86a632a2c8b573e1ebaa1d5289ffaacb",
@@ -3085,7 +3085,7 @@
         "source": "786e4431e093c3d8b638740d53ef0252d3dbbb00",
         "binary_sha256": "d3a3df7b1e89008289239ca2b3071e18d6ee106d2c9af7d7fe9dd29b5731301d",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -3659,12 +3659,12 @@
           "--turn",
           "180",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-baseline",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-baseline",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-baseline/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-baseline/captured-inputs"
         ],
         "input_bytes": 49081984,
-        "input_sha256": "c96412211596a9d653332c66f0df63be7884046318333dc6ba0d6a84efe0e7d7",
+        "input_sha256": "d6436979729469b94a3deb12af12149783869bbe0ee0a981b50e8f85e871edbc",
         "actual_captured_reads_exact": true,
         "city_131073_production": [
           {
@@ -3682,7 +3682,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -4256,12 +4256,12 @@
           "--turn",
           "180",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate/captured-inputs"
         ],
         "input_bytes": 49081984,
-        "input_sha256": "c96412211596a9d653332c66f0df63be7884046318333dc6ba0d6a84efe0e7d7",
+        "input_sha256": "d6436979729469b94a3deb12af12149783869bbe0ee0a981b50e8f85e871edbc",
         "actual_captured_reads_exact": true,
         "city_131073_production": [
           {
@@ -4279,7 +4279,7 @@
         "source": "786e4431e093c3d8b638740d53ef0252d3dbbb00",
         "binary_sha256": "d3a3df7b1e89008289239ca2b3071e18d6ee106d2c9af7d7fe9dd29b5731301d",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -4853,9 +4853,9 @@
           "--turn",
           "191",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-baseline",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-baseline",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-baseline/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-baseline/captured-inputs"
         ],
         "input_bytes": 56055982,
         "input_sha256": "a780c461c9abb5a82182bf27f30582dc1130b36715b555cc48149dd4eb760d88",
@@ -4876,7 +4876,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -5450,9 +5450,9 @@
           "--turn",
           "191",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-candidate",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-candidate",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-candidate/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/191-candidate/captured-inputs"
         ],
         "input_bytes": 56055982,
         "input_sha256": "a780c461c9abb5a82182bf27f30582dc1130b36715b555cc48149dd4eb760d88",
@@ -5473,7 +5473,7 @@
         "source": "786e4431e093c3d8b638740d53ef0252d3dbbb00",
         "binary_sha256": "d3a3df7b1e89008289239ca2b3071e18d6ee106d2c9af7d7fe9dd29b5731301d",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -6047,9 +6047,9 @@
           "--turn",
           "192",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-baseline",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-baseline",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-baseline/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-baseline/captured-inputs"
         ],
         "input_bytes": 56568426,
         "input_sha256": "f25716a6ac19ca36cd6bac515ee8382b9fbde715a6d6a5af28fbb7e10f7fd015",
@@ -6070,7 +6070,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -6644,9 +6644,9 @@
           "--turn",
           "192",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-candidate",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-candidate",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-candidate/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/192-candidate/captured-inputs"
         ],
         "input_bytes": 56568426,
         "input_sha256": "f25716a6ac19ca36cd6bac515ee8382b9fbde715a6d6a5af28fbb7e10f7fd015",
@@ -6670,7 +6670,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -7244,9 +7244,9 @@
           "--turn",
           "179",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/179-candidate/captured-inputs"
         ],
         "input_bytes": 48392929,
         "input_sha256": "96a3b21b381d220c99f12db2998d7ada86a632a2c8b573e1ebaa1d5289ffaacb",
@@ -7267,7 +7267,7 @@
         "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
         "binary_sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877",
         "command": [
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "--fresh-board",
           "--explain",
           "--victory",
@@ -7841,12 +7841,12 @@
           "--turn",
           "180",
           "--mirror",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate",
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate",
           "--capture-inputs",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate/captured-inputs"
+          "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/active-spaceport-queue-proposals/180-candidate/captured-inputs"
         ],
         "input_bytes": 49081984,
-        "input_sha256": "c96412211596a9d653332c66f0df63be7884046318333dc6ba0d6a84efe0e7d7",
+        "input_sha256": "d6436979729469b94a3deb12af12149783869bbe0ee0a981b50e8f85e871edbc",
         "actual_captured_reads_exact": true,
         "city_131073_production": [
           {
@@ -7893,11 +7893,11 @@
       "source": "786e4431e093c3d8b638740d53ef0252d3dbbb00",
       "binaries": {
         "civvis": {
-          "path": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis",
+          "path": "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis",
           "sha256": "fe8c577701c6421b2b290588bfb85f71e97f9b49fe18e67bd85c0929f59f3739"
         },
         "civvis_orders": {
-          "path": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
+          "path": "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/baseline-civvis_orders",
           "sha256": "d3a3df7b1e89008289239ca2b3071e18d6ee106d2c9af7d7fe9dd29b5731301d"
         }
       }
@@ -7906,11 +7906,11 @@
       "source": "0e2b75963bedec899477e18c17d89f8c1c0e2010",
       "binaries": {
         "civvis": {
-          "path": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/candidate-civvis",
+          "path": "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/candidate-civvis",
           "sha256": "7ca8f01e761dff7b5162fbd5ac218901acd9d5f4d56aacdf765011c378133864"
         },
         "civvis_orders": {
-          "path": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/candidate-civvis_orders",
+          "path": "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/candidate-civvis_orders",
           "sha256": "97489c07cfbb3f4418d163a17ff70c031cd2d17bd551b6a13bba343d04a9a116"
         }
       }
@@ -7919,11 +7919,11 @@
       "source": "14b050b3905870c1a796278b14fa73e27fbc2913",
       "binaries": {
         "civvis": {
-          "path": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis",
+          "path": "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis",
           "sha256": "729b5c85241841b94579aee8f167cbde1771bbd04813f68ae7df3bcee5cfbb24"
         },
         "civvis_orders": {
-          "path": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
+          "path": "/Users/civvis/civvis-tactics-results/2026-10-14/spaceport-for-live-person/corrected-candidate-civvis_orders",
           "sha256": "7c0cbda94f1f53841683fe46287cf564121adcffcce4fec55b5d875c95adf877"
         }
       }

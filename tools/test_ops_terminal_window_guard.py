@@ -22,7 +22,7 @@ GUARD = OPS / "civvis-terminal-window-guard.sh"
 WRAPPER = OPS / "civvis-verified-head-launcher.sh"
 HAS_ZSH = shutil.which("zsh") is not None
 HAS_OSACOMPILE = shutil.which("osacompile") is not None
-GITHUB = "https://github.com/MartinHalvorson/CIVVIS.git"
+GITHUB = "https://github.com/someone/CIVVIS.git"
 
 
 def applescript_of(script: Path) -> str:

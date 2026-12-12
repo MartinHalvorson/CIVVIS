@@ -2511,7 +2511,7 @@
     "source": "fa85cb6dc8cf39311b1f63b92dc0a56a55ae5704",
     "binary_sha256": "22866e3a35a005d329085f5e7165de52181e0c0624ac4b0ac197f708a14bd619",
     "command": [
-      "/Users/martbot-mbp-m5-max-128/civvis-envoys-open-the-siege-road-59c1/target/ci/gene_screen",
+      "/Users/civvis/civvis-envoys-open-the-siege-road-59c1/target/ci/gene_screen",
       "--genes",
       "envoys-open-the-siege-road",
       "--games",
@@ -2523,7 +2523,7 @@
       "--jobs",
       "1",
       "--out",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-rows.jsonl"
+      "/Users/civvis/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-rows.jsonl"
     ],
     "registration": {
       "registered_at": "2026-10-15T23:12:32.854574+00:00",
@@ -2588,7 +2588,7 @@
       "source": "fa85cb6dc8cf39311b1f63b92dc0a56a55ae5704",
       "command": [
         "python3",
-        "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/run-frozen-three.py"
+        "/Users/civvis/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/run-frozen-three.py"
       ],
       "started_at": "2026-10-15T23:33:30.346807+00:00",
       "finished_at": "2026-10-15T23:33:32.017728+00:00",
@@ -2616,7 +2616,7 @@
     "candidate-firing-six": {
       "source": "fa85cb6dc8cf39311b1f63b92dc0a56a55ae5704",
       "command": [
-        "/Users/martbot-mbp-m5-max-128/civvis-envoys-open-the-siege-road-59c1/target/ci/gene_screen",
+        "/Users/civvis/civvis-envoys-open-the-siege-road-59c1/target/ci/gene_screen",
         "--genes",
         "envoys-open-the-siege-road",
         "--games",
@@ -2628,7 +2628,7 @@
         "--jobs",
         "1",
         "--out",
-        "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-rows.jsonl"
+        "/Users/civvis/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-rows.jsonl"
       ],
       "started_at": "2026-10-15T23:36:20.323490+00:00",
       "finished_at": "2026-10-15T23:42:40.517196+00:00",
@@ -2638,11 +2638,11 @@
     "candidate-firing-analysis": {
       "source": "fa85cb6dc8cf39311b1f63b92dc0a56a55ae5704",
       "command": [
-        "/Users/martbot-mbp-m5-max-128/civvis-envoys-open-the-siege-road-59c1/target/ci/gene_screen",
+        "/Users/civvis/civvis-envoys-open-the-siege-road-59c1/target/ci/gene_screen",
         "--analyze",
-        "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-rows.jsonl",
+        "/Users/civvis/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-rows.jsonl",
         "--json",
-        "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-analysis.json"
+        "/Users/civvis/civvis-tactics-results/2026-10-14/kumasi-envoy-siege-road/firing-analysis.json"
       ],
       "started_at": "2026-10-15T23:42:40.645269+00:00",
       "finished_at": "2026-10-15T23:42:40.690884+00:00",

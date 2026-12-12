@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 10 boards from six T11 Lv 8 (Deity) games of 2026-12-04/05 the reviewer flagged as spaceport-late-while-trailing-science (civvis-t11-20261204T234201Z t135/t160/t165, 20261205T001938Z t160, 011746Z t170, 024137Z t140, 032806Z t130/t140, 033921Z t147/t172), each the run's own events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one ci-profile civvis_orders --resumed built from this PR (commit 38508ad6d1) with the run's own forced genome (each --with) and victory target; the on arm adds --with space-city-leans-on-production. 10 of 10 complete. The expected cities are computed from the turn-N state frame alone (head a Spaceport or launch project, Food surplus >= 2, no damage, no Food or Production preference): in all 10 the on arm adds exactly one city_focus FAVOR_PRODUCTION per expected city (11 orders: Chichen Itza, Tikal, Seoul, Cairo, Lisbon, Mycenae, Athens; Spaceport at +5..+20 Food, Moon Landing, Mars Base, Earth Satellite) and changes nothing else, and the off arm, as the live game did, proposes no Production focus. Controls: 032806Z t130 (no launch build) is unchanged; Chichen Itza's Spaceport at -0.5 Food (011746Z t170) and Knossos's at 0 Food (033921Z t172) are not asked.",
  "archive": {
   "path": "docs/eval/2026-12-05-space-city-leans-on-production.native-queries.tar.xz",
-  "sha256": "b323138072785eecd394c261f9bc16d67ad6855aced771e5fd45c615eb8ffa47"
+  "sha256": "d811833bdf1d5a75a76b3227da72a7ef6679ef4593e79da8e61ca84ecca6d135"
  },
  "members": [
   "native-queries-01/0000/result.json",

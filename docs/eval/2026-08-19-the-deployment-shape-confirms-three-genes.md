@@ -1,6 +1,6 @@
 # The deployment shape keeps one gene, downgrades one, and kills two
 
-_2026-08-19 · `agent/martbot-mbp-m5-max-128/claude-opus5-a7710669`_
+_2026-08-19 · `agent/mbp-m5-max-128/claude-opus5-a7710669`_
 
 ## What was asked
 

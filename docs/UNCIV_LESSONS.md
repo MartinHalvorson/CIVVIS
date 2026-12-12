@@ -92,7 +92,7 @@ bag of cost modifiers plus a turn-length table. Nothing about difficulty is comp
 Civ VIS had neither. That was a real hole in two directions at once:
 
 - **For the player.** Every game was one fixed difficulty, so there was no way for
-  Martin to pick a level.
+  the operator to pick a level.
 - **For the AI track.** [AI_GAPS.md](AI_GAPS.md) identifies calibration as an
   open gap, and Elo between our own bots is a closed system. A difficulty
   ladder is a useful internal stress test for how the controller responds to

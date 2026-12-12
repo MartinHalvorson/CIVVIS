@@ -216,7 +216,7 @@
     "Retain a refused paid session for a bounded four-second following counter. Duplicate refusal notifications do not send or close; the real counter is rejected then closed. Synchronous callbacks cannot re-enter counter rejection."
   ],
   "shipped_ui": {
-    "path": "/Users/martbot-mbp-m5-max-128/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/Assets/DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua",
+    "path": "/Users/civvis/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/Assets/DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua",
     "sha256": "8454457c359c7dacae7698cb7073a8c883ccd408d7e0a2b88da97b1f092c33e9",
     "lines": {
       "149-156": "ProposeWorkingDeal: no pending deal, then SendWorkingDeal(PROPOSED).",

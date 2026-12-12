@@ -29,7 +29,7 @@ cannot establish their effect. No new Native game or whole-game replay is run.
 The settings, requested ruleset and actual seat readbacks agree. No victory
 condition is disabled. The frozen adapter revision is
 `9a645d8b92b4fd9e732cfa1ea15becf4882b13b3`, SHA-256
-`c6f5c41eaf0a129593aafad3c5dc79b0f25ede1748c28cec53aa28dab4785fdc`. Its bytes match the
+`80cae9f5bba6ca354c4f592829f1217fe6ab954d978a55f440d0c96d5eb36cb7`. Its bytes match the
 runtime receipt and every one of **609** recorded controller decisions uses
 that same digest. All 609 capture descriptors are complete. The final actual
 input is retained with **seventeen calls to one distinct read**; its last
@@ -61,7 +61,7 @@ a different directory and explicitly relocating the adapter/capture paths.
 This reproduces the evidence checks, not another Native game's outcome.
 
 The **26-member** archive is **8,755,712 bytes**, SHA-256
-`b66838a8867ac47e5c05cd9d9a91ab906dbe9da936e13701e52433e508ebe0f0`. Every member is checked against its
+`1d6a526222e8739065dc3a4e39b01f4ca67abf33fa2ed0afa3ca47fd402d393d`. Every member is checked against its
 source bytes and all original selected files remain unchanged. It contains
 all fifteen non-image run files, the actual frozen adapter and provenance,
 input bytes/index, verification source/results/controls and primary searches.

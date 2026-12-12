@@ -55,7 +55,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _common  # noqa: E402
 
-REPOSITORY = "MartinHalvorson/CIVVIS"
+REPOSITORY = _common.repository_slug()
 ISSUE_TITLE = "Stranded work report"
 ISSUE_LABEL = "stranded-work"
 CLOSE_WINDOW_DAYS = 7

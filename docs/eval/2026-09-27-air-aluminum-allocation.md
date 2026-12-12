@@ -171,7 +171,7 @@ this task.
 
 Protocol, source and artifact freezes, full actions/reasoning traces, both
 libraries and observer executables, and build/validation logs are retained at:
-`/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-09-27/air-aluminum-allocation/`.
+`/Users/civvis/civvis-tactics-results/2026-09-27/air-aluminum-allocation/`.
 
 Parent library SHA256:
 `bffb3338dbfc54cfbb3646d8b7cc79204cde1c49617403aa23bab16b1680ea55`.

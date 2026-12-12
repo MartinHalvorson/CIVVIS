@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 20 research choices of four T11 Lv 8 (Deity) games of 2026-12-05 with the Diplomatic victory on whose seat learned Celestial Navigation late (civvis-t11-20261205T171031Z t155, civvis-t11-20261205T160518Z t147, civvis-t11-20261205T120625Z t104, civvis-t11-20261205T003134Z t97) and never built the Statue of Liberty: turns from 60 to that turn when the turn's first state frame names no research (171031Z t64, t65, t113, t152, t154; 160518Z t67, t71, t110, t143, t146; 120625Z t61, t62, t80, t97, t103; 003134Z t63, t67, t80, t95, t96). Each run's events.jsonl is cut after the turn's first state frame and replayed at that turn. Both arms run one frozen ci-profile civvis_orders --resumed --explain built from the branch with the run's own requested genome (summary.json forced, each as --with) and victory target; the on arm adds --with statue-road-takes-celestial-navigation. Orders differ on 3 of 20, each the research order turning to TECH_CELESTIAL_NAVIGATION: 120625Z t80 (off TECH_EDUCATION), 120625Z t97 (off TECH_CARTOGRAPHY), 003134Z t80 (off TECH_BUTTRESS). The other 17 stand: a research pick to modernize an army at war, a seat with no coastal city yet (171031Z), or a frame whose off pick is already Celestial Navigation.",
   "archive": {
     "path": "docs/eval/2026-12-05-statue-road-takes-celestial-navigation.native-queries.tar.xz",
-    "sha256": "5ff70103a706c9794444fb69c2edaa650fb4d706778d607161f51b0c39db7863"
+    "sha256": "040a38f9f2d553693eeada22f8b93c9ec828324c665e1e7bc1245a8bfbc7102e"
   },
   "members": [
     "native-queries-statue-road/0000/result.json",

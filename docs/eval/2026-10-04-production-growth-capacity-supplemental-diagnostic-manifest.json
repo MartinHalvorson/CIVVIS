@@ -97,7 +97,7 @@
         "-O",
         "-C",
         "debug-assertions=on",
-        "/Users/martbot-mbp-m5-max-128/civvis-production-growth-capacity-8b86/docs/eval/2026-10-04-production-growth-capacity-probe.rs",
+        "/Users/civvis/civvis-production-growth-capacity-8b86/docs/eval/2026-10-04-production-growth-capacity-probe.rs",
         "--extern",
         "civvis=/tmp/civvis-production-growth-capacity-candidate-deps/libcivvis-e26cdcfa7a10e4e6.rlib",
         "--extern",

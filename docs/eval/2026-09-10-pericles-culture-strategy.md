@@ -85,7 +85,7 @@ The `113451Z` board instead shows weak district coverage and no Great Works.
 Those are different bottlenecks and should not receive the same intervention.
 
 Follow-up investigation identified a concrete activation defect, fixed in
-[#3380](https://github.com/MartinHalvorson/CIVVIS/pull/3380): the slot survey
+[#3380](https://civvis.ai/github/pull/3380): the slot survey
 read `PrerequisiteDistrict`, but the shipped Amphitheater row uses
 `PrereqDistrict` (`Base/Assets/Gameplay/Data/Buildings.xml:113`). Empty slots
 were counted without being associated with their district tile. The actual

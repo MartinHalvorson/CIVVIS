@@ -1,6 +1,6 @@
 # Every native treatment flag priced from one batch of 640 games
 
-_2026-08-19 · `agent/martbot-mbp-m5-max-128/claude-fable-a7710669`_
+_2026-08-19 · `agent/mbp-m5-max-128/claude-fable-a7710669`_
 
 ## What was asked
 

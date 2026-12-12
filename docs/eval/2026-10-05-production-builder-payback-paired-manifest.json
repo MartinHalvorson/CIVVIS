@@ -7,12 +7,12 @@
   "library_build_command": "CARGO_TARGET_DIR=/tmp/civvis-production-builder-payback-target CARGO_BUILD_JOBS=8 cargo build --profile ci --locked --lib",
   "comparison": "same binary and library both arms; only candidate invokes enable_builder_payback_reserve",
   "probe_source": {
-    "path": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/2026-10-05-production-builder-payback-paired-probe.rs",
+    "path": "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/2026-10-05-production-builder-payback-paired-probe.rs",
     "sha256": "a2c34c88bcd0cf4d7ab3d15966a5b5ab7b3b64e0a24df2632441d12f2cdc3a65",
     "working_tree_change": "observer-only rival city details and missing Ai trait import, before any play"
   },
   "binary": {
-    "path": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/civvis-production-builder-payback-paired",
+    "path": "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/civvis-production-builder-payback-paired",
     "sha256": "f9470c4a5bb88ae65f77c9d47935992e6045e4c2e4611a6511893b723e3c426e"
   },
   "dependencies": {
@@ -64,13 +64,13 @@
     "-C",
     "debug-assertions=on",
     "-L",
-    "dependency=/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/deps",
+    "dependency=/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/deps",
     "--extern",
-    "civvis=/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/deps/libcivvis-e26cdcfa7a10e4e6.rlib",
+    "civvis=/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/deps/libcivvis-e26cdcfa7a10e4e6.rlib",
     "--extern",
-    "serde_json=/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/deps/libserde_json-5d92e8a1d79db490.rlib",
-    "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/2026-10-05-production-builder-payback-paired-probe.rs",
+    "serde_json=/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/deps/libserde_json-5d92e8a1d79db490.rlib",
+    "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/2026-10-05-production-builder-payback-paired-probe.rs",
     "-o",
-    "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts/civvis-production-builder-payback-paired"
+    "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts/civvis-production-builder-payback-paired"
   ]
 }

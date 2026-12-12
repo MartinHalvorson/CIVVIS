@@ -1,4 +1,4 @@
-//! Martin Halvorson's Civilization VIS — the engine: one pure-Rust crate
+//! CIVVIS, the CIV VI Simulator — the engine: one pure-Rust crate
 //! carrying the `data/` ruleset JSON, the action protocol, the mechanics, the
 //! agents, and the GUI server. The Python reference implementation it was
 //! ported from was removed on 2026-07-21 (`docs/ROADMAP.md`, v0.6), so there is

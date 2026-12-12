@@ -12,7 +12,7 @@
     "passed": 4591,
     "failed": 0,
     "ignored": 54,
-    "log": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/validation/final-full-tests.txt",
+    "log": "/Users/civvis/civvis-production-evidence/2026-10-04/payback/validation/final-full-tests.txt",
     "log_sha256": "3ac1b543e524f4d0766825705a55a7993e180a8e83bb9ec97bc40bf3e00eeac7"
   },
   "scope": "Source-equivalent full-suite reuse for docs-only final change; no new full Cargo invocation",

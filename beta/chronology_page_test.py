@@ -290,7 +290,7 @@ class TheRecord(unittest.TestCase):
 
     def test_a_source_is_worded_and_opens_where_it_can(self):
         source = chronology_page.source
-        repo = "https://github.com/MartinHalvorson/CIVVIS"
+        repo = "https://civvis.ai/github"
         self.assertEqual(source({"kind": "pr", "ref": 541}), {"kind": "pr", "label": "#541", "href": f"{repo}/pull/541"})
         self.assertEqual(source({"kind": "commit", "ref": "67c2dd9"}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/67c2dd9"})
         self.assertEqual(source({"kind": "release", "ref": "v0.6.0"}), {"kind": "release", "label": "v0.6.0", "href": f"{repo}/releases/tag/v0.6.0"})

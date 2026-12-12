@@ -16,7 +16,7 @@ def between(source, start, end):
 
 
 INDEX = between(PALETTE, "function sameTilePosition(", "// Mountain ground")
-ADOPT = between(APP, "let tileStore = null;", "// Martin-requested simulation")
+ADOPT = between(APP, "let tileStore = null;", "// Operator-requested simulation")
 RENDER = APP[APP.index("function render(st,"):]
 SYNC = between(RENDER, "  mobiusSync(st);", "  if (!viewChanged) {")
 COMMON = """

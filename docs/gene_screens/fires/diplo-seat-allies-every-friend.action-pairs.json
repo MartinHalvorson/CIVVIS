@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 55 opening frames (the run's events.jsonl cut after the first state row of the turn, replayed at that turn) of three Deity Diplomatic-lane games of 2026-11-18: civvis-20261118T055703Z (Gaul, every fourth turn t90-186: three declared friends from t90 to the end and not one alliance ask sent live), civvis-20261118T061033Z (Hungary, every fourth turn t112-180) and civvis-20261118T072032Z (Khmer, every eighth turn t100-188). Both arms run one frozen civvis_orders --resumed --explain built from the branch at 3c6f381228 with the run's own requested genome (why.log line 1 forced); the on arm adds --with diplo-seat-allies-every-friend. Orders differ on 42 of 55 frames. Off arms send 12 alliance asks, the stock desk's (Research 11, Economic 1; four of them to a rival the host reads Unfriendly). On arms send 54: the same 12, and 42 of the gene's own, every one an Economic alliance asked of a rival the host reads DECLARED_FRIEND (Gaul 24, Hungary 12, Khmer 6), with 42 'Asking ... for a economic alliance' lines. The 13 identical frames are the 12 on which the stock desk asked, where the gene stands down, and one with nobody to ask. A one-shot replay carries no memory, so every frame asks; in play the gene's own memory spaces a partner's asks 15 turns apart and a kind's 30.",
   "archive": {
     "path": "docs/eval/2026-11-18-diplo-seat-competition-and-allies.native-queries.tar.xz",
-    "sha256": "e613f8c52801e9ece512064a4d265d583364d3038d03e3fac1b70ffae8640df9"
+    "sha256": "3d0114a4c343344223453c69ca893f2fc65068ca251e86b77a8bde0c8f3fffb3"
   },
   "members": [
     "native-queries-allies-every-friend/0000/result.json",

@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 6 boards from four T11 Lv 8 duels of 2026-12-11 (technology victory off) the reviewer flagged as great-scientist-left-idle while stranded-scientist-passes-the-claim (v1) was force-on, each the run's own events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one ci-profile civvis_orders --resumed built from this PR with the run's own forced genome (each --with, which already carries v1 and stranded-scientist-frees-the-queue) and victory target; the on arm adds --with stranded-scientist-passes-the-claim-2. 6 of 6 complete, 5 change orders. Each changed board is the turn the mod forfeited ENDTURN_BLOCKING_CLAIM_GREAT_PERSON and the host claimed the person the next turn: Hildegard of Bingen with no Holy Site (001733Z t68 points 63/60, 054055Z t60 62/60), Stephanie Kwolek (001733Z t177 671/660, 010236Z t162 745/660) and Carl Sagan (021544Z t167 662/660) with the technology victory off. The off arm sends no Great Person order; the on arm adds gp_pass naming that individual. Unchanged: the control 010236Z t50 (Zhang Heng on offer, 3/30 points).",
  "archive": {
   "path": "docs/eval/2026-12-11-stranded-scientist-passes-the-claim-2.native-queries.tar.xz",
-  "sha256": "fcbc078b44cf662fff59a6c729b1768ea93d03299e722ba9ce9fe68b54e4bb43"
+  "sha256": "a59a4313207d40273e3ed4878829061297cb38ca84aedbb560b7a4e27539f020"
  },
  "members": [
   "native-queries-01/0000/result.json",

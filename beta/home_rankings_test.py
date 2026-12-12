@@ -434,7 +434,7 @@ class HomeRankings(unittest.TestCase):
         # Every game behind the civ table is one click away, on the branch
         # the table is read from.
         self.assertIn(
-            f'href="https://github.com/MartinHalvorson/CIVVIS/blob/{civ6_ladder.LEDGER_BRANCH}/{civ6_ladder.RESULTS_PATH}"',
+            f'href="https://civvis.ai/github/blob/{civ6_ladder.LEDGER_BRANCH}/{civ6_ladder.RESULTS_PATH}"',
             CIVS,
         )
         # And the home page has neither list left, nor their slot. Since
@@ -840,7 +840,7 @@ class HomeRankings(unittest.TestCase):
             self.assertIn("<span>GitHub <small>Everything open source, free</small></span>", page, name)
             self.assertRegex(
                 page,
-                r'<a class="utility-link is-github" href="https://github\.com/MartinHalvorson/CIVVIS" target="_blank" rel="noreferrer">',
+                r'<a class="utility-link is-github" href="https://civvis\.ai/github" target="_blank" rel="noreferrer">',
                 name,
             )
             self.assertRegex(

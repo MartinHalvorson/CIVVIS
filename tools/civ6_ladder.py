@@ -3829,12 +3829,21 @@ def _ledger_commit(repo: Path, tip: str | None, entries: list[tuple[str, bytes]]
     return _git(repo, "commit-tree", tree, *parents, "-m", message, env=env)
 
 
+_PERSONAL_MAILBOX = re.compile(
+    r"@(?:gmail|googlemail|icloud|yahoo|outlook|hotmail|live|proton|protonmail)\.(?:com|me)$",
+    re.IGNORECASE,
+)
+
+
 def _ledger_identity(repo: Path, env: dict) -> dict:
     """A seat with no git identity (a fresh runner) must still be able to
     publish; a configured identity is left alone."""
-    if "GIT_COMMITTER_EMAIL" not in {**os.environ, **env} and not _git(
-            repo, "config", "user.email", env=env, check=False):
-        return {**LEDGER_IDENTITY, **env}
+    if "GIT_COMMITTER_EMAIL" not in {**os.environ, **env}:
+        configured = _git(repo, "config", "user.email", env=env, check=False)
+        # ...unless it is a personal mailbox: the ledger branch is public and a
+        # commit's address is on it for good (227 of its commits carry one).
+        if not configured or _PERSONAL_MAILBOX.search(configured):
+            return {**LEDGER_IDENTITY, **env}
     return env
 
 
@@ -3913,12 +3922,37 @@ def _native_t9_opening(runs: Path, tag: str, terminal: dict) -> tuple[str, dict]
     return root, opening
 
 
+#: A home directory wherever a record quotes one: `/Users/<name>`, `/home/<name>`
+#: and `C:\\Users\\<name>` (as JSON writes it, and as the game logs it), up to the
+#: end of the name. The system's shared directories are nobody's, and a web
+#: address that happens to have `/home/` in it is not a directory.
+_HOME_DIRECTORY = re.compile(
+    rb"(?<![A-Za-z0-9.])"
+    rb"(?:/Users/(?!Shared\b|Public\b)|/home/|[A-Za-z]:\\{1,2}Users\\{1,2}(?!Public\b))"
+    rb"[^/\\\"'\s:,;]+(?=[/\\\"'\s]|$)"
+)
+
+
+def impersonal(data: bytes) -> bytes:
+    """`data` with every home directory written `~`.
+
+    The ledger branch is public, and a run's records quote absolute paths:
+    the mod's `orders_channel` event gives the orders database's, a saved-board
+    diagnostic gives its manifest's. A home directory is named after a person
+    (or after a fleet named after one), and until 2026-12-11 every one of the
+    6,534 event logs on the branch carried one. Where the file sat under the
+    home directory still says which run and which record; whose directory it
+    was says nothing about the game.
+    """
+    return _HOME_DIRECTORY.sub(b"~", data)
+
+
 def _archive_entries(run_dir: Path, summary: dict) -> list[tuple[str, bytes]]:
     summary_path, events_path = ledger_run_paths(run_dir.name)
-    entries = [(summary_path, (json.dumps(summary, sort_keys=True) + "\n").encode())]
+    entries = [(summary_path, impersonal((json.dumps(summary, sort_keys=True) + "\n").encode()))]
     events = run_dir / "events.jsonl"
     if events.is_file():
-        entries.append((events_path, gzip_bytes(events.read_bytes())))
+        entries.append((events_path, gzip_bytes(impersonal(events.read_bytes()))))
     return entries
 
 

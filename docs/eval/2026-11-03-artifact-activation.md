@@ -60,7 +60,7 @@ The [adjudication](2026-11-03-artifact-activation.json) binds the source commit,
 frozen binary and exact order changes. The
 [raw archive](2026-11-03-artifact-activation.raw.tar.xz) has 76 members,
 2,888,580 bytes, SHA-256
-`d9b5e2e9e9162485c796a218b692b2300b92a66707f1d763b84357165ec77cd1`.
+`ad8b5f0733a200c92156f4bf010a145c8d554f769b43c92c02a8d079eccdc630`.
 Its manifest binds every other member. It retains input bytes, native decision
 receipts, all query stdout/stderr and arguments, source, installed requirement
 rows, controls, repeats and failed diagnostics. A separate packaging pass checked

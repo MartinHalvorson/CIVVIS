@@ -7310,8 +7310,8 @@
       "amenity_short": 0
     }
   ],
-  "durable_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/setup-audit",
-  "reference_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/diagnostic",
+  "durable_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/ledger/setup-audit",
+  "reference_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/ledger/diagnostic",
   "sha256": {
     "civvis-production-growth-ledger-v2-deity-61007100-live-actions.json": "03843cd221b5ae6fa5130b5b1d6bcc3fa567519ce7415ac5e1f08bcb8505d896",
     "civvis-production-growth-ledger-v2-deity-61007100-live-cities.jsonl": "a92ece9c34887c720f18ea45698c48fecf38322ae3d70549f3d5c60c2fc5ac4e",

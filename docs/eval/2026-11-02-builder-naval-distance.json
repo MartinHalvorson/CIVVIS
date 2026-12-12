@@ -15,7 +15,7 @@
   },
   "observations": {
     "run": "civvis-20261102T202907Z",
-    "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T202907Z/events.jsonl",
+    "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T202907Z/events.jsonl",
     "source_bytes": 18877534,
     "source_sha256": "18fdeab0e79248fe9d7007c3e458fcc405943d0c367f3ac4ceaf04f71ca76525",
     "scope": "Native observation slices, not host execution or a production/strength estimate.",
@@ -312,8 +312,8 @@
   "native_limit": "The captured holds lack the hostile active-ability list. Actual live bypass awaits a supported ability read; unknown abilities preserve the prior hold.",
   "archive": {
     "file": "2026-11-02-builder-naval-distance.raw.tar.xz",
-    "bytes": 376016,
-    "sha256": "8fd290c976a32d1c4cb18aef4bb442ac44202d7f856ad6bf17d6039d5f1700f5",
+    "bytes": 420044,
+    "sha256": "03b3bd00f4fc9475d7f4cb0f319642c373bd929db46a2b97a2d569b9b7500218",
     "members": [
       {
         "path": "all-lua-tests-05.json",
@@ -398,7 +398,7 @@
       {
         "path": "native-observations/observations.json",
         "bytes": 5847,
-        "sha256": "16ef15e1bd30d4057834fad748dbdca2848470cad1e37749a7b5d7b3ae896fd5"
+        "sha256": "4ef1802b3d7aafde52ea5e6df406b58269d6e76b875944a5fcf3f33c35898a0f"
       },
       {
         "path": "python-install-tests-02.log",

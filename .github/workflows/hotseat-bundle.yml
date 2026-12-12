@@ -42,9 +42,9 @@ name: hotseat-bundle
 # `publish` builds the decider with the full release profile and puts both
 # archives on the GitHub Release tagged `hotseat`, under fixed names, so the
 # address never changes:
-#   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip
-#   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip
-#   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-arm64.zip
+#   https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip
+#   https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip
+#   https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip
 #     (when the experimental windows-arm64 leg passed)
 # The release is a prerelease and never "latest": civvis.ai/download links
 # `releases/latest/download/<asset>` for the engine (release.yml), and a hot

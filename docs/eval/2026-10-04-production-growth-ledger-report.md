@@ -53,8 +53,8 @@ The supplemental audit archives 68 raw setup/snapshot/action/world files outside
 
 ```sh
 python3 docs/eval/2026-10-04-production-growth-ledger-summarize.py \
-  --raw /Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/setup-audit \
-  --reference /Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/diagnostic \
+  --raw /Users/civvis/civvis-production-evidence/2026-10-04/ledger/setup-audit \
+  --reference /Users/civvis/civvis-production-evidence/2026-10-04/ledger/diagnostic \
   --output /tmp/civvis-production-growth-ledger-v2-summary.json
 ```
 

@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 40 boards of five live Emperor Domination games of 2026-11-16 (Gilgamesh, 6p Small Continents; civvis-20261116T035719Z, 024741Z, 054247Z, 023139Z, 052047Z), each the run's events.jsonl cut after the first agent state row of the turn. Both arms run one frozen ci-profile civvis_orders --resumed built from the branch at 8c209f8 (later commits change comments only) with the run's own requested genome (summary.json forced, each as --with); the on arm adds --with gun-resource-buys-the-tile. 035719Z t75-103 (Metal Casting at 75, no Niter, the Niter deposit (21,33) unowned in Akshak's third ring): the on arm buys the step tile (21,32) for 50-70 Gold on 19 of 29 boards, holds on the treasury on 9 (a 400 threatened-city reserve t89-98, 87 at t102) and is silent on t96 (the purchase pass ends before it); the off arm buys no tile on any. 024741Z t142-144: silent before Refining reveals Oil (t142-143), then holds the desert Oil on Lagash's menu (125 Gold against 140 and a 129 upkeep reserve). Silent on 054247Z t145-165 (no Niter deposit within a city's reach), on 023139Z t177/187 (the Oil on Ur's menu is offshore) and on the control 052047Z t120 (Niter drawn). Orders differ on the 19 buying boards only.",
   "archive": {
     "path": "docs/eval/2026-11-16-gun-resource-buys-the-tile.native-queries.tar.xz",
-    "sha256": "bc69f94d9feba36330a46284f414beddd7052c25f0b1dd31acea1a49053e1e4d"
+    "sha256": "79b9f6e0d6b0fd8dfc98e0d7eaff44ccae2446ed3563b56f5c3f06cc2997e6f9"
   },
   "members": [
     "native-queries-01/0000/result.json",

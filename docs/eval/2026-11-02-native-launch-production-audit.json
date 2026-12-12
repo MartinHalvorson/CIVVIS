@@ -2779,7 +2779,7 @@
       }
     ],
     "events_sha256": "44319fa1eb081815347a28ac089137a187df03d624185073abdb4b1e95bc2979",
-    "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T161612Z/events.jsonl",
+    "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T161612Z/events.jsonl",
     "interpretation": "First observed native milestones. No causal savings estimate. Missing fields are unknown. UI Factory attribution does not prove an own Factory or stacking. Fuel income and bank are observed separately; neither measures powered status."
   },
   "civvis-20261102T165603Z": {
@@ -5652,7 +5652,7 @@
       }
     ],
     "events_sha256": "503e956c048fd50c80cfabb4202a248b1966b2e4b1ba14eb4a5c6e3ac806bc8e",
-    "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T165603Z/events.jsonl",
+    "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T165603Z/events.jsonl",
     "interpretation": "First observed native milestones. No causal savings estimate. Missing fields are unknown. UI Factory attribution does not prove an own Factory or stacking. Fuel income and bank are observed separately; neither measures powered status."
   }
 }

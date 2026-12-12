@@ -1,14 +1,14 @@
 {
   "scope": "Same eight fixed Native boards, second actually observed502-treatment prospective profile; matched adapter baseline/candidate/repeat. Retain first501-profile controls; no history/strength/host-order claim.",
-  "source_preparation_sha256": "3ab2a2e7b02749f0d707b322cee6eae75e6bec0ff151a7a398a996ab4d6c62a6",
-  "profile_qualification_sha256": "1498ee3962351a494355e993a2ce62d1d94a83aca50f41156429383b09d1252b",
+  "source_preparation_sha256": "db7b05b695395cf43cc0eb854593c22806d225b5f8950bdbb20ecc6d06afe2d1",
+  "profile_qualification_sha256": "13a6913a8b2c892e668d4b28d8feec87d0d01b0599186dc5e12770eed465a32f",
   "argv_template": [
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261026T063420Z/civvis_orders",
+    "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261026T063420Z/civvis_orders",
     "--explain",
     "--serve",
     "--fresh-board",
     "--mirror",
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/experiments/2026-10-26-forward-airfield-native-trial-codex-1026c-root/profile-controls-03-civvis-20261026T063420Z/read-0/off",
+    "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/experiments/2026-10-26-forward-airfield-native-trial-codex-1026c-root/profile-controls-03-civvis-20261026T063420Z/read-0/off",
     "--victory",
     "domination",
     "--turn",
@@ -1648,7 +1648,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -1829,7 +1829,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -1839,7 +1839,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
         },
         "orders": [
           {
@@ -2348,7 +2348,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -2811,7 +2811,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -2821,7 +2821,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
         },
         "orders": [
           {
@@ -3582,7 +3582,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -4094,7 +4094,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -4104,7 +4104,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
         },
         "orders": [
           {
@@ -4921,7 +4921,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T055158Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -5421,7 +5421,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/input-captures/process-034sokr6/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -5431,7 +5431,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T055158Z/events.jsonl"
         },
         "orders": [
           {
@@ -5931,7 +5931,7 @@
       "status": "input_verified",
       "directory": "/tmp/civvis-airfield-slot-memo-cc3b/civvis-20261025T055158Z-t150",
       "input_bytes": 30894766,
-      "input_sha256": "9a0935192d4547e0d260425ca2d44cab82c5b5c2be5deb3cb38441eb3a924f4f"
+      "input_sha256": "2d2a1b08af39784a210e5b59998fa344b7cae03251fbae33e32f90c9ed06f41a"
     },
     {
       "tag": "civvis-20261025T060426Z",
@@ -6230,7 +6230,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -6465,7 +6465,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -6475,7 +6475,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
         },
         "orders": [
           {
@@ -7106,7 +7106,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -7364,7 +7364,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -7374,7 +7374,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
         },
         "orders": [
           {
@@ -7970,7 +7970,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -8349,7 +8349,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -8359,7 +8359,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
         },
         "orders": [
           {
@@ -9060,7 +9060,7 @@
       ],
       "withheld": [],
       "native_decision": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
+        "binary": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261025T060426Z/civvis_orders",
         "binary_on_disk_sha256": "cf351ea77cdf0b10d5f5d6ecbd322006c8d1f2f96f5b299f20ee7a01ac02df77",
         "decision": {
           "city_ids": {
@@ -9375,7 +9375,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
+          "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/input-captures/process-iat5_3u3/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -9385,7 +9385,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
+          "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T060426Z/events.jsonl"
         },
         "orders": [
           {
@@ -9850,9 +9850,9 @@
       "status": "input_verified",
       "directory": "/tmp/civvis-airfield-slot-memo-cc3b/civvis-20261025T060426Z-t155",
       "input_bytes": 30431991,
-      "input_sha256": "5301b2d7e8f1613063de87444a876b11d05f6cd33d3dadf2cd85dc0ed127863a"
+      "input_sha256": "a636f772bd48246f141401f192e1fe5c92074a482bd5e838e192d9ea260f0e30"
     }
   ],
-  "original_501_selection_sha256": "ff1a3055dd733bb5a99d9fe5fe33dbf663ff3c671735980d87dfeefe18ae051e",
+  "original_501_selection_sha256": "b8735d3220753ee59d55c3ce7a021d054f5e0b025a94ef06ad612cfb62595ddd",
   "actual_profile_groups_sha256": "9982c622878e619e2c7cffd3d29cbd02098be95d8ebd67f65181fc8cb262d592"
 }

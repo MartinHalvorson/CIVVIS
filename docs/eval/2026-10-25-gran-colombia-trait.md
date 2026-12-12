@@ -43,13 +43,13 @@ victory events and full game summary (13,506 bytes; SHA-256
 `2026-10-25-gran-colombia-trait.execution.json.gz` contains the two execution
 witnesses, their complete immediate state intervals, orders, all intervening
 failures and 106 independently verified raw blobs (37,880 bytes; SHA-256
-`9a5a053bdb20c7c0d055bedd222e94c18ea4194cd0949dad9be5720e4a4eec93`).
+`d6285a2173ad72a89dc88565383134374439c5d3d1b00b64e84899d46f21c1d0`).
 
 A read-only transaction against the loaded `DebugGameplay.sqlite` independently
 returns the same two trait attachments, three modifiers and three arguments.
 The fourteen database rows are retained in
 `2026-10-25-gran-colombia-trait.database.json.gz` (709 bytes; SHA-256
-`c191a1327bc3cd3b0a597084fedb33299fc2ddc0d20eb57114bb5eff12b82afe`).
+`a6562acc74da52060e98c9798437236a2d1cb576f329a78c8b512ed54fcf8174`).
 
 The unchanged-production run completed at 11:33:01Z on October 25 after a
 24m57s cold build: ten tests failed as intended and the ordinary-civilization
@@ -107,6 +107,6 @@ that final commit remain required.
 including complete local and hosted logs, source receipts, the failed-first
 checkpoint proof, independent fingerprint calculation, smoke binary and
 integration readbacks, and the evidence collection helpers (722,745 bytes;
-SHA-256 `a1c19d59b1a8725eacbad4c7b188ff289f28faca3c92e357f44a76d36c1e4b34`).
+SHA-256 `4e12295ab6bcb6ab3213253b16a544a04d1c8930d8874ac8a5658a5be9f1e23f`).
 All receipt log hashes and every archived entry were checked after writing.
 No native Domination or highest-difficulty strength improvement is established.
