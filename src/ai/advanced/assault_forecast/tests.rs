@@ -233,6 +233,114 @@ fn the_forecast_falls_with_the_walls() {
     assert!(reads[0].1 >= reads[3].1 + 0.3, "{reads:?}");
 }
 
+/// The original ordered search. Keep every arrival and ask the game
+/// separately about each edge, even where a cheaper walk already exists.
+fn routes_pricing_every_edge(
+    g: &Game,
+    rep: u32,
+    center: Pos,
+    wanted: &[Pos],
+    reach: i32,
+) -> BTreeMap<Pos, (u32, Pos)> {
+    let mut best: BTreeMap<Pos, (u32, Pos)> = BTreeMap::new();
+    let mut heap: BinaryHeap<Reverse<(u32, Pos)>> = BinaryHeap::new();
+    for edge in g.wring(center, GROUND_RADIUS) {
+        if g.map.get(edge).is_some() {
+            best.insert(edge, (0, edge));
+            heap.push(Reverse((0, edge)));
+        }
+    }
+    let mut left: BTreeSet<Pos> = wanted.iter().copied().collect();
+    while let Some(Reverse((cost, at))) = heap.pop() {
+        let Some(&(known, origin)) = best.get(&at) else {
+            continue;
+        };
+        if known < cost {
+            continue;
+        }
+        left.remove(&at);
+        if left.is_empty() {
+            break;
+        }
+        for from in g.nbrs(at) {
+            let distance = g.wdist(from, center);
+            if distance <= GROUND_RADIUS || distance > reach {
+                continue;
+            }
+            let Some(step) = g.battle_step_cost(rep, from, at) else {
+                continue;
+            };
+            let next = cost + (step * f64::from(MP)).round().max(1.0) as u32;
+            if best.get(&from).is_none_or(|(old, _)| next < *old) {
+                best.insert(from, (next, origin));
+                heap.push(Reverse((next, from)));
+            }
+        }
+    }
+    best
+}
+
+#[test]
+fn forecast_edges_match_individual_steps_in_both_directions() {
+    let (mut g, _) = front(0, 30.0);
+    let mut units = army(&mut g, &["warrior", "galley", "helicopter", "biplane"], 7);
+    let observed = g.units[&units[0]].pos;
+    g.units.get_mut(&units[0]).unwrap().host_embarked = Some((observed, true));
+    units.push(u32::MAX);
+    for tile in g.map.tiles.values_mut() {
+        let (x, y) = tile.pos;
+        if x % 5 == 0 {
+            tile.terrain = crate::name!("coast");
+        }
+        tile.hills = x % 5 == 1;
+        tile.road = if y % 3 == 0 { 2 } else { 0 };
+        tile.river_edges = [x % 3 == 1; 6];
+    }
+    for uid in units {
+        let step = g.battle_step_costs(uid);
+        assert_eq!(step(TARGET, (-1, -1)), None);
+        for tile in g.map.tiles.values() {
+            for to in g.nbrs(tile.pos) {
+                assert_eq!(
+                    step(tile.pos, to).map(f64::to_bits),
+                    g.battle_step_cost(uid, tile.pos, to).map(f64::to_bits),
+                    "{uid} {:?} to {to:?}",
+                    tile.pos
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn reverse_walk_keeps_every_price_and_the_first_edge_on_ties() {
+    let (mut g, _) = front(0, 30.0);
+    let units = army(&mut g, &["warrior", "galley", "helicopter"], 8);
+    for varied in [false, true] {
+        for tile in g.map.tiles.values_mut() {
+            let (x, y) = tile.pos;
+            tile.road = if varied && x % 3 == 1 { 3 } else { 0 };
+            tile.hills = varied && x % 3 == 2;
+            tile.river_edges = [varied && y % 3 == 1; 6];
+            if varied && y == 8 {
+                tile.terrain = crate::name!("coast");
+            }
+        }
+        for &uid in &units {
+            for center in [TARGET, (1, 4)] {
+                for wanted in [&[(10, 8)][..], &[(25, 9), (25, 9), (4, 5)], &[(0, 0)]] {
+                    let reference = routes_pricing_every_edge(&g, uid, center, wanted, 12);
+                    let routes = routes_in(&g, uid, center, wanted, 12);
+                    assert_eq!(routes.len(), reference.len());
+                    for (pos, entry) in reference {
+                        assert_eq!(routes.get(&pos), Some(&entry), "{uid} at {pos:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A member off the board walks in on its route instead of being dropped.
 #[test]
 fn a_far_member_walks_in_and_is_not_dropped() {

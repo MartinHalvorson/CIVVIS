@@ -305,13 +305,14 @@ pub(super) fn snapshot(
     }
     let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
     for (c, (_, rep)) in classes.iter().enumerate() {
+        let step_cost = g.battle_step_costs(*rep);
         for (t, pos) in ground.iter().enumerate() {
             for d in 0..6 {
                 let k = nbrs[t][d];
                 if k == NO_TILE || blocked[k as usize] {
                     continue;
                 }
-                if let Some(cost) = g.battle_step_cost(*rep, *pos, ground[k as usize]) {
+                if let Some(cost) = step_cost(*pos, ground[k as usize]) {
                     edge[(c * tiles + t) * 6 + d] = (cost * MP as f64).round().max(1.0) as u16;
                 }
             }

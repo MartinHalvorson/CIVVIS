@@ -84,6 +84,27 @@ impl Game {
             .then(|| self.unit_step_cost(uid, from, to))
     }
 
+    /// The same quote for every edge of one immutable forecast. A movement
+    /// class has one representative throughout the walk. Embarkation, roads
+    /// and rivers still depend on the two ends of each directed edge.
+    pub(crate) fn battle_step_costs(&self, uid: u32) -> impl Fn(Pos, Pos) -> Option<f64> + '_ {
+        let walker = self.unit_traversal(uid).map(|class| {
+            let unit = &self.units[&uid];
+            (class, unit, self.step_terms(unit))
+        });
+        move |from, to| {
+            let (class, unit, terms) = walker.as_ref()?;
+            self.class_can_enter(*class, to).then(|| {
+                self.price_step(
+                    unit,
+                    terms,
+                    self.step_position(unit, from),
+                    self.step_position(unit, to),
+                )
+            })
+        }
+    }
+
     pub(crate) fn battle_crosses_river(&self, from: Pos, to: Pos) -> bool {
         self.crosses_river(from, to)
     }
