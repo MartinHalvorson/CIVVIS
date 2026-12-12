@@ -31,6 +31,8 @@ use trial_reach::TrialReach;
 struct ReplyForecast<'m> {
     first: DangerField,
     second: Option<DangerField>,
+    /// Visibility is shared by all the units on this one proposed board.
+    visible_hostile: Option<bool>,
     /// The retreat loop's reaches, when this board is one of its trials.
     trials: Option<&'m std::cell::RefCell<TrialReach>>,
 }
@@ -40,6 +42,7 @@ impl ReplyForecast<'static> {
         Self {
             first: DangerField::with_reach(g, pid, true),
             second: None,
+            visible_hostile: None,
             trials: None,
         }
     }
@@ -52,6 +55,7 @@ impl<'m> ReplyForecast<'m> {
         Self {
             first: trials.borrow_mut().first_field(trial),
             second: None,
+            visible_hostile: None,
             trials: Some(trials),
         }
     }
@@ -95,7 +99,7 @@ fn military(g: &Game, pid: usize, uid: u32) -> bool {
         .is_some_and(|unit| unit.owner == pid && g.rules.units[unit.kind].class == "military")
 }
 
-fn actors(action: &Action) -> Vec<u32> {
+fn actors(action: &Action) -> impl Iterator<Item = u32> {
     match action {
         Action::Move { unit, .. }
         | Action::MoveTo { unit, .. }
@@ -109,10 +113,17 @@ fn actors(action: &Action) -> Vec<u32> {
         | Action::CoastalRaid { unit, .. }
         | Action::FoundCity { unit }
         | Action::Pillage { unit }
-        | Action::Fortify { unit } => vec![*unit],
-        Action::Swap { unit, other } => vec![*unit, *other],
-        _ => Vec::new(),
+        | Action::Fortify { unit } => [Some(*unit), None],
+        Action::Swap { unit, other } => [Some(*unit), Some(*other)],
+        _ => [None, None],
     }
+    .into_iter()
+    .flatten()
+}
+
+/// The final replay and the orders we return must use the same filter.
+fn keep_order(action: &Action, blocked: &BTreeSet<u32>) -> bool {
+    !matches!(action, Action::EndTurn) && !actors(action).any(|uid| blocked.contains(&uid))
 }
 
 struct ReplayOutcome {
@@ -129,9 +140,7 @@ fn replay(before: &Game, pid: usize, actions: &[Action], blocked: &BTreeSet<u32>
     let mut health_floors = BTreeMap::new();
     let mut defender_floors: BTreeMap<u32, (Unit, i32)> = BTreeMap::new();
     for action in actions {
-        if matches!(action, Action::EndTurn)
-            || actors(action).iter().any(|uid| blocked.contains(uid))
-        {
+        if !keep_order(action, blocked) {
             continue;
         }
         // Reprice a later exchange at the health the earlier upper rolls
@@ -252,12 +261,12 @@ fn replay(before: &Game, pid: usize, actions: &[Action], blocked: &BTreeSet<u32>
             }),
             _ => None,
         };
-        let healing_actors = match action {
-            Action::Promote { unit, .. } => vec![*unit],
-            _ => actors(action),
+        let promoted = match action {
+            Action::Promote { unit, .. } => Some(*unit),
+            _ => None,
         };
-        let healing: Vec<(u32, i32)> = healing_actors
-            .into_iter()
+        let healing: Vec<(u32, i32)> = actors(action)
+            .chain(promoted)
             .filter(|uid| health_floors.contains_key(uid))
             .filter_map(|uid| after.units.get(&uid).map(|unit| (uid, unit.hp)))
             .collect();
@@ -433,7 +442,7 @@ impl AdvancedAi {
         }
         let sequence: Vec<Action> = actions
             .iter()
-            .filter(|action| actors(action).contains(&uid))
+            .filter(|action| actors(action).any(|actor| actor == uid))
             .cloned()
             .collect();
         let mut capture = None;
@@ -500,18 +509,18 @@ impl AdvancedAi {
         if unit.hp <= 0 {
             return false;
         }
-        let near_hostile = g.units.values().any(|enemy| {
-            let spec = &g.rules.units[enemy.kind];
-            g.is_at_war(pid, enemy.owner)
-                && g.unit_visible_to(enemy.id, pid)
-                && spec.class == "military"
+        let visible_hostile = *forecast.visible_hostile.get_or_insert_with(|| {
+            g.units.values().any(|enemy| {
+                g.is_at_war(pid, enemy.owner)
+                    && g.rules.units[enemy.kind].class == "military"
+                    && g.unit_visible_to(enemy.id, pid)
+            })
         });
-        let near_structure = g
-            .cities
-            .values()
-            .any(|city| g.is_at_war(pid, city.owner) && g.wdist(city.pos, unit.pos) <= 5);
-        if !near_hostile
-            && !near_structure
+        if !visible_hostile
+            && !g
+                .cities
+                .values()
+                .any(|city| g.is_at_war(pid, city.owner) && g.wdist(city.pos, unit.pos) <= 5)
             && crate::ai::BasicAi::movement_hazard_damage(g, pid, unit.pos) <= 0.0
         {
             return true;
@@ -527,6 +536,22 @@ impl AdvancedAi {
         if g.rules.units[unit.kind].domain.as_deref() == Some("air") {
             return true;
         }
+        // Refreshing moves changes which other tiles we can reach, but
+        // neither occupancy nor damage on this tile at the remaining hp.
+        let second = forecast.second(g, pid);
+        let mut safe = |stand| {
+            // Enemy-occupied endpoints are attacks, not retreat routes.
+            !g.unit_ids_at(stand)
+                .iter()
+                .any(|other| g.is_at_war(pid, g.units[other].owner))
+                && {
+                    let damage = reply_damage(second, stand, uid, left).ceil() as i32;
+                    left - damage > 0 && (damage == 0 || left - damage >= RESERVE_HP)
+                }
+        };
+        if safe(unit.pos) {
+            return true;
+        }
         let mut next = g.speculative_clone();
         let moves = next.unit_max_moves(uid);
         let survivor = next.units.get_mut(&uid).expect("present above");
@@ -536,20 +561,7 @@ impl AdvancedAi {
         survivor.acted = false;
         survivor.zoc_stopped = false;
         survivor.started_turn_in_zoc = false;
-        let second = forecast.second(g, pid);
-        let mut stands = vec![unit.pos];
-        stands.extend(next.reachable(uid));
-        stands.into_iter().any(|stand| {
-            // Enemy-occupied endpoints are attacks, not retreat routes.
-            !next
-                .unit_ids_at(stand)
-                .iter()
-                .any(|other| next.is_at_war(pid, next.units[other].owner))
-                && {
-                    let damage = reply_damage(second, stand, uid, left).ceil() as i32;
-                    left - damage > 0 && (damage == 0 || left - damage >= RESERVE_HP)
-                }
-        })
+        next.reachable(uid).into_iter().any(safe)
     }
 
     fn reply_outcomes_are_safe(
@@ -647,7 +659,7 @@ impl AdvancedAi {
         // reaches are read once, on the first, and kept wherever a later one
         // cannot have changed them; see `TrialReach`.
         let mut shared: Option<std::cell::RefCell<TrialReach>> = None;
-        loop {
+        let (mut kept, mut board) = loop {
             let companions: Vec<u32> = departures
                 .iter()
                 .filter_map(|(guard, settler)| blocked.contains(guard).then_some(*settler))
@@ -683,30 +695,30 @@ impl AdvancedAi {
                         ))
                 })
                 .collect();
-            if unsafe_units.is_empty() {
-                break;
+            if !unsafe_units.is_empty() {
+                blocked.extend(unsafe_units);
+                continue;
             }
-            blocked.extend(unsafe_units);
-        }
-        let mut kept: Vec<Action> = actions
-            .iter()
-            .filter(|action| !actors(action).iter().any(|uid| blocked.contains(uid)))
-            .filter(|action| !matches!(action, Action::EndTurn))
-            .cloned()
-            .collect();
-        let outcome = replay(before, pid, &kept, &BTreeSet::new());
-        let trials = shared
-            .get_or_insert_with(|| std::cell::RefCell::new(TrialReach::new(&outcome.board, pid)));
-        let mut forecast = ReplyForecast::for_trial(&outcome.board, trials);
-        // Unordered units can be exposed too, e.g. a gun exempted by a siege.
-        for uid in before.player_unit_ids(pid) {
-            if military(before, pid, uid)
-                && !self.reply_outcomes_are_safe(before, &outcome, pid, uid, &mut forecast)
-            {
-                blocked.insert(uid);
+            // No more orders were withheld. This replay already used exactly
+            // the orders we keep, including their original execution order.
+            let kept: Vec<Action> = actions
+                .iter()
+                .filter(|action| keep_order(action, &blocked))
+                .cloned()
+                .collect();
+            // Every ordered unit is either blocked or known safe on this
+            // board. Units with no orders can still need a retreat.
+            for uid in before.player_unit_ids(pid) {
+                if !affected.contains(&uid)
+                    && !blocked.contains(&uid)
+                    && military(before, pid, uid)
+                    && !self.reply_outcomes_are_safe(before, &after, pid, uid, &mut forecast)
+                {
+                    blocked.insert(uid);
+                }
             }
-        }
-        let mut board = outcome.board;
+            break (kept, after.board);
+        };
         for uid in blocked {
             // Companions move only with their guard's selected retreat.
             if !military(&board, pid, uid) {
