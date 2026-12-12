@@ -437,7 +437,7 @@ values as Gathering Storm. #2050 retracted them the next day.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **147 of Gathering Storm's 213 individuals**
+`data/great_people.json` holds **148 of Gathering Storm's 212 individuals**
 (65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
@@ -464,7 +464,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 147.
+and **are** audited — the audit reports 0 divergent fields over all 148.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -499,6 +499,19 @@ Two approximations are deliberate and apply to whole groups:
   the technology outright when its Eureka is already earned, which nothing here
   reproduces.
 
+### Two Information Era merchants grant Tourism
+
+Jamsetji Tata adds 10 Tourism per Campus. Masaru Ibuka adds 10 per
+Industrial Zone. Their permanent district modifiers follow the owner's
+completed districts, including unique replacements and later acquisitions.
+The requirement checks district type, so a pillaged site still contributes.
+The Tourism lens credits each district tile before empire percentages apply.
+
+Both draw after Estée Lauder in the headless roster. Immediate retirement
+requires an active district of the corresponding family. In a mirrored game
+the host supplies the offer and its requirements. Recruiting a physical unit
+there leaves the reward for the host to apply on activation.
+
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
 `Expansion2_RemoveData.xml` carries
@@ -518,14 +531,13 @@ person, not how it retires one. `tools/civ6_fidelity.py` already applies
 `RemoveData` first for exactly this reason, which is why its report is the
 authority here and a hand-read of the delete list is not.
 
-The same load order is why **34 of the 213 rows exist only once the content
-packs in `CONTENT_PACKS` are in** — the base game plus both expansions carry
-179. Gran Colombia's ten `comandante_general` individuals are the largest
+The full audit also includes the content packs in `CONTENT_PACKS`.
+Gran Colombia's ten `comandante_general` individuals are the largest
 block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
-expansions alone would report those 34 as content CIVVIS invented.
+expansions alone would misclassify people supplied by the packs.
 
-### The 66 that still need engine surface
+### The 64 remaining individuals
 
 Grouped by the one thing each would need. This is the follow-up work; the
 count in each row is how many individuals that one predicate would unlock.
@@ -534,7 +546,7 @@ count in each row is how many individuals that one predicate would unlock.
 |---|---:|---|
 | **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez (com), Antonio Jose de Sucre (com), Gregor MacGregor (com), Santiago Marino (com), Mariano Montilla (com), Antonio Narino (com), Francisco de Paula Santander (com), Manuel Piar (com), Jose Felix Ribas (com), Rafael Urdaneta (com) |
 | A free unit of a named type, placed on the person's tile or in a city | 9 | Gustavus Adolphus (gen), Rani Lakshmibai (gen), Samori Toure (gen), Dandara (gen), Tupac Amaru (gen), Francis Drake (adm), Yi Sun-sin (adm), Franz von Hipper (adm), Hanno the Navigator (adm) |
-| Tourism: per district, per trade route, or per Great Work | 5 | Jamsetji Tata (mer), Masaru Ibuka (mer), Sarah Breedlove (mer), Kenzo Tange (eng), Mary Leakey (sci) |
+| Tourism from trade routes, adjacency or Great Works | 3 | Sarah Breedlove (mer), Kenzo Tange (eng), Mary Leakey (sci) |
 | A named unit ability or aura (flanking, plunder, healing, ocean travel, capture) | 4 | Georgy Zhukov (gen), Rajendra Chola (adm), Leif Erikson (adm), Boudica (gen) |
 | One free promotion for a **naval** unit (`land_unit_promotion_level` has no sea counterpart) | 4 | Artemisia (adm), Himerios (adm), Laskarina Bouboulina (adm), Sergei Gorshkov (adm) |
 | A free building outside the Library/University families | 3 | James of St. George (eng), James Watt (eng), Giovanni de' Medici (mer) |

@@ -368,9 +368,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Tata and Ibuka extend the Information Era merchant queue. They grant
+    // Tourism per Campus and Industrial Zone respectively. Earlier ledgers
+    // converted any points after Lauder to Faith.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:84fdbede148abeb9"
+        "fnv1a64:827af785d8885b40"
     );
 }
 
