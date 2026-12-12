@@ -14617,6 +14617,50 @@ CivvisTrade.askDeferred = function()
 	end
 end;
 
+-- ★★ RECORD ONLY: WHAT A RIVAL ASKS FOR WHEN IT ANSWERS A PEACE PROPOSAL WITH
+-- A PACKAGE OF ITS OWN. Every such package is sent REJECTED with its terms
+-- unread. Live 2026-12-11 04:20Z to 12-12 04:40Z, 46 games on one host: 200
+-- answered peace proposals, 48 ACCEPTED, 140 REJECTED, 10 ADJUSTED and 2
+-- EQUALIZE_FAILED, and 15 answers were followed by the rival's counter
+-- (`counter_answered`, statement POSITIVE, deal action ADJUSTED). What the
+-- rival wanted for peace is on no ledger. Eight of the games fought one war
+-- for 74 to 209 turns, and none of the seven Deity and Immortal six-player
+-- games with a war of 40 turns or longer was won.
+-- The package is our INCOMING working deal, the one read a trade answer is
+-- read from (`CivvisOnIncomingDeal`), item by item as the shipped screen
+-- reads one (`seatSides` and `seatItem`, DiplomacyDealView.lua
+-- `PopulateDealResources` :2244-2290), before our REJECTED goes out. Nothing
+-- is sent, changed or decided by it. On the record: `we_give` and `we_get`,
+-- the two sides from our chair, eight items each at most (`terms_items`
+-- counts them all); `terms_equal`, whether it equals the deal we proposed
+-- (`AreWorkingDealsEqual`, the shipped accept guard the peace branch below
+-- keeps): the four stall records of those days that follow a peace ask show
+-- INCOMING holding as many items as our OUTGOING proposal with nothing
+-- pending, so an equal package may be our own proposal handed back;
+-- `terms_pending`, whether the engine held a deal with that rival pending
+-- (`dealState`). `session_kind` is the ask it answers: `kind` on an event is
+-- the event's own name.
+CivvisTrade.TERMS_LISTED = 8;
+CivvisTrade.counterTerms = function(pid, other, into)
+	local read = try(function()
+		local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
+		if deal == nil then return nil; end
+		local give, get, _, count = CivvisTrade.seatSides(deal, pid);
+		if (count or 0) == 0 then return nil; end
+		local function listed(side)
+			local out = {};
+			for i = 1, math.min(#side, CivvisTrade.TERMS_LISTED) do out[i] = side[i]; end
+			return out;
+		end
+		return { give = listed(give), get = listed(get), count = count };
+	end, nil);
+	if type(read) ~= "table" then return into; end
+	into.we_give, into.we_get, into.terms_items = read.give, read.get, read.count;
+	into.terms_equal = try(function() return DealManager.AreWorkingDealsEqual(pid, other); end, nil);
+	into.terms_pending = try(function() return DealManager.HasPendingDeal(pid, other); end, nil);
+	return into;
+end;
+
 -- Every diplomacy statement that touches the local seat. Ours opens the
 -- question; the rival's carries the verdict. Bare global for the offline
 -- regression (`deal_session_test.lua`).
@@ -14763,12 +14807,17 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			return;
 		end
 		if session.counter_wait.resource_cash then session.counter_wait.answering = true; end
+		-- Read before the send: REJECTED ends the rival's package.
+		local terms = CivvisTrade.counterTerms(pid, other, { session_kind = session.kind });
 		local rejected = CivvisK.attempt(function()
 			DealManager.SendWorkingDeal(DealProposalAction.REJECTED, pid, other);
 		end);
 		emit("counter_answered", { turn = turn, target = other, kind = session.kind,
 			session = session.sessionID or -1, rejected = rejected,
 			after_refusal = afterRefusal or nil,
+			session_kind = terms.session_kind,
+			we_give = terms.we_give, we_get = terms.we_get, terms_items = terms.terms_items,
+			terms_equal = terms.terms_equal, terms_pending = terms.terms_pending,
 			waited = try(function()
 				return math.floor((CivvisClock.now() - session.reply_at) * 100 + 0.5) / 100;
 			end, nil),
@@ -14829,9 +14878,14 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			end
 		end
 		local cityAsked = CivvisK.peaceCityAsked and CivvisK.peaceCityAsked[other];
+		-- An ADJUSTED answer is the rival's own package (`counterTerms`).
+		local terms = dealAction == DealProposalAction.ADJUSTED
+			and CivvisTrade.counterTerms(pid, other, {}) or {};
 		emit("peace_response", { turn = turn, target = other, accepted = accepted,
 			city_asked = cityAsked and cityAsked.id or nil,
 			city_asked_turn = cityAsked and cityAsked.turn or nil,
+			we_give = terms.we_give, we_get = terms.we_get, terms_items = terms.terms_items,
+			terms_equal = terms.terms_equal, terms_pending = terms.terms_pending,
 			deal_equal = dealEqual, equality_checked = equalityChecked,
 			submitted = submitted, submitted_action = submittedAction,
 			-- This is deliberately false until `pollPeace` observes the host
