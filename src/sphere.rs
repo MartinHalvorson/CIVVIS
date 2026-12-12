@@ -1004,6 +1004,46 @@ impl Sphere {
         }
     }
 
+    /// Test the cached disk first. Beyond it, a membership test can take
+    /// each additional ring in discovery order and stop at the first hit.
+    /// As in [`Self::disk`], every cell belongs to at most one ring.
+    pub(crate) fn disk_any(
+        &self,
+        center: Pos,
+        radius: i32,
+        mut wanted: impl FnMut(Pos) -> bool,
+    ) -> bool {
+        let Some(from) = self.index_of(center) else {
+            return false;
+        };
+        if radius <= 0 {
+            return wanted(center);
+        }
+        for &(pos, distance) in self.ring_within(from, radius.min(RING_RADIUS)) {
+            if distance as i32 <= radius && wanted(pos) {
+                return true;
+            }
+        }
+        if radius <= RING_RADIUS {
+            return false;
+        }
+        let mut wide = self.wide_ring_search(from);
+        for _ in RING_RADIUS..radius {
+            if wide.frontier.is_empty() {
+                break;
+            }
+            wide.advance(self);
+            if wide
+                .frontier
+                .iter()
+                .any(|&cell| wanted(self.pos[cell as usize]))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// [`Sphere::for_each_disk`], also handing each tile's distance from the
     /// centre when the ring table already holds it (radius up to
     /// `RING_RADIUS`); `None` beyond, where the disk comes from a search.
