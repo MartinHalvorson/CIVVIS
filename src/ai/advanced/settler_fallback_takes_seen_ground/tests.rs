@@ -6,12 +6,17 @@ use crate::setup::{GameSpeed, MapScript};
 use crate::Pos;
 use std::sync::Arc;
 
+/// The stock agent with the gene set as asked. `AdvancedAi::new()` seats the
+/// deployment genome, which may carry the gene once a publication deploys it,
+/// so the off arm turns it off rather than trusting the stock default.
 fn agent(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_engine_repairs();
     ai.enable_settler_never_idles();
     if gene {
         ai.enable_settler_fallback_takes_seen_ground();
+    } else {
+        ai.disable_settler_fallback_takes_seen_ground();
     }
     ai
 }
@@ -41,9 +46,16 @@ fn fog(g: &mut Game, pos: Pos) {
     tile.assumed_traversable = true;
 }
 
+/// The stock agent carries the gene exactly when the deployment genome does
+/// (a publication may deploy it); the frozen legacy agent never does.
 #[test]
 fn the_gene_ships_off_and_the_toggles_are_twins() {
-    assert!(!AdvancedAi::new().settler_fallback_takes_seen_ground);
+    assert_eq!(
+        AdvancedAi::new().settler_fallback_takes_seen_ground,
+        crate::ai::advanced::gene_ledger::deployment_default_on(
+            "settler-fallback-takes-seen-ground"
+        )
+    );
     assert!(!AdvancedAi::legacy().settler_fallback_takes_seen_ground);
     let mut ai = AdvancedAi::new();
     ai.enable_settler_fallback_takes_seen_ground();
