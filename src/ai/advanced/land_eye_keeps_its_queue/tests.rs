@@ -93,9 +93,10 @@ fn an_eyeless_empire_takes_one_scout_from_a_working_queue() {
     let (mut g, ours) = board();
     assert!(AdvancedAi::land_fog_within_a_walk(&g, 0, LAND_EYE_MIN_FOG) >= LAND_EYE_MIN_FOG);
 
+    let plan = plan(&g);
     let mut off = seat();
     off.disable_recon_replacement();
-    off.claim_queue_for_the_missing_land_eye(&mut g, 0, &plan(&g));
+    off.claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
     assert_eq!(
         scout_heads(&g, &ours),
         0,
@@ -103,7 +104,6 @@ fn an_eyeless_empire_takes_one_scout_from_a_working_queue() {
     );
 
     let mut ai = seat();
-    let plan = plan(&g);
     ai.claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
     assert_eq!(scout_heads(&g, &ours), 1, "one city takes the Scout");
     assert_eq!(g.players[0].counters["land_eye_claims"], 1);
