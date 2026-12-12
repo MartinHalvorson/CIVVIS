@@ -391,7 +391,7 @@ pub(super) fn strike_reach_reading(
             relaxed.push(unit.pos);
             stands.extend(arrivals);
         }
-        None => stands.extend(g.approach_arrivals_on_a_fresh_turn(uid)),
+        None => g.approach_arrivals_on_a_fresh_turn(uid, &mut stands),
     }
     strikes_from_stands(g, pid, uid, stands)
 }
