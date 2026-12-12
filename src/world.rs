@@ -303,6 +303,9 @@ pub struct TileGrid {
     /// map-sized copy from every clone; `rebuild` is the only writer and
     /// replaces the whole index when a grid is constructed from a save.
     slot: std::sync::Arc<Vec<u32>>,
+    /// Every offset cell has a slot. A sparse save can have holes even
+    /// when it has the expected tile count, if it includes off-grid tiles.
+    complete: bool,
     /// A running hash of every write route taken since the grid was built,
     /// mixed from the epoch and the tile each one opened. Unlike the epoch it
     /// tells two histories apart: a game cloned to look ahead numbers its
@@ -347,23 +350,13 @@ impl NeighborIndices {
 
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
-        let mut grid = TileGrid {
-            width,
-            height,
-            epoch: 0,
-            tiles: std::sync::Arc::new(Vec::new()),
-            slot: std::sync::Arc::new(Vec::new()),
-            write_chain: 0,
-            writes: std::sync::Arc::new(Vec::new()),
-        };
         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
         for row in 0..height {
             for col in 0..width {
                 tiles.push(Tile::new(hex::offset_to_axial(col, row)));
             }
         }
-        grid.rebuild(tiles);
-        grid
+        Self::from_tiles(width, height, tiles)
     }
 
     fn from_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
@@ -373,6 +366,7 @@ impl TileGrid {
             epoch: 0,
             tiles: std::sync::Arc::new(Vec::new()),
             slot: std::sync::Arc::new(Vec::new()),
+            complete: false,
             write_chain: 0,
             writes: std::sync::Arc::new(Vec::new()),
         };
@@ -391,6 +385,7 @@ impl TileGrid {
                 slot[cell] = index as u32;
             }
         }
+        self.complete = !slot.is_empty() && !slot.contains(&EMPTY_SLOT);
         self.slot = std::sync::Arc::new(slot);
         self.tiles = std::sync::Arc::new(tiles);
     }
@@ -613,6 +608,9 @@ fn ascending_ring(center: Pos, radius: i32) -> impl Iterator<Item = Pos> {
 
 #[cfg(test)]
 mod write_log_tests;
+
+#[cfg(test)]
+mod disk_tests;
 
 #[cfg(test)]
 #[path = "world/mobius_tests.rs"]
@@ -1218,10 +1216,29 @@ impl WorldMap {
         }
     }
 
+    /// On a flat map one hex step changes each offset coordinate by at
+    /// most one. If this whole box is inside a complete grid, no cell of
+    /// the disk can hit a hole, leave the map or fold across a seam.
+    #[inline]
+    fn interior_disk(&self, center: Pos, radius: i32) -> bool {
+        if !self.tiles.complete
+            || self.width != self.tiles.width
+            || self.height != self.tiles.height
+            || radius < 0
+        {
+            return false;
+        }
+        let (col, row) = hex::axial_to_offset(center.0, center.1);
+        col >= radius && row >= radius && col < self.width - radius && row < self.height - radius
+    }
+
     /// Every tile within `radius` steps of `center`, sorted.
     pub fn disk(&self, center: Pos, radius: i32) -> Vec<Pos> {
         if let Some(sphere) = self.sphere() {
             return sphere.disk(center, radius);
+        }
+        if self.interior_disk(center, radius) {
+            return hex::disk(center, radius);
         }
         // A disk with more cells than the map has tiles is cheaper to read off
         // the tiles. The settle-site scans ask for radius `width + height`,
@@ -1303,19 +1320,10 @@ impl WorldMap {
             sphere.for_each_disk(center, radius, visit);
             return;
         }
-        if radius < 0 {
-            return;
-        }
-        for dq in -radius..=radius {
-            let lo = (-radius).max(-dq - radius);
-            let hi = radius.min(-dq + radius);
-            for dr in lo..=hi {
-                let pos = self.fold((center.0 + dq, center.1 + dr));
-                if self.tiles.index_of(pos).is_some() {
-                    visit(pos);
-                }
-            }
-        }
+        self.flat_disk_any(center, radius, |pos| {
+            visit(pos);
+            false
+        });
     }
 
     /// Whether any tile of [`Self::disk`] satisfies `wanted`, stopping at the
@@ -1326,20 +1334,31 @@ impl WorldMap {
         &self,
         center: Pos,
         radius: i32,
-        mut wanted: impl FnMut(Pos) -> bool,
+        wanted: impl FnMut(Pos) -> bool,
     ) -> bool {
         if self.sphere().is_some() {
             return self.disk(center, radius).into_iter().any(wanted);
         }
+        self.flat_disk_any(center, radius, wanted)
+    }
+
+    fn flat_disk_any(&self, center: Pos, radius: i32, mut wanted: impl FnMut(Pos) -> bool) -> bool {
         if radius < 0 {
             return false;
         }
+        let interior = self.interior_disk(center, radius);
         for dq in -radius..=radius {
             let lo = (-radius).max(-dq - radius);
             let hi = radius.min(-dq + radius);
             for dr in lo..=hi {
-                let pos = self.fold((center.0 + dq, center.1 + dr));
-                if self.tiles.index_of(pos).is_some() && wanted(pos) {
+                let mut pos = (center.0 + dq, center.1 + dr);
+                if !interior {
+                    pos = self.fold(pos);
+                    if self.tiles.index_of(pos).is_none() {
+                        continue;
+                    }
+                }
+                if wanted(pos) {
                     return true;
                 }
             }
@@ -1384,6 +1403,9 @@ impl WorldMap {
     pub fn ring(&self, center: Pos, radius: i32) -> Vec<Pos> {
         if let Some(sphere) = self.sphere() {
             return sphere.ring(center, radius);
+        }
+        if self.interior_disk(center, radius) {
+            return ascending_ring(center, radius).collect();
         }
         let mut folded = false;
         let mut out: Vec<Pos> = ascending_ring(center, radius)
