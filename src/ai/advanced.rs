@@ -12898,6 +12898,9 @@ mod foreign_site_open_border;
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
 mod capture_scar_deepens_on_the_ground;
+/// `monument-first`: a city with no Monument opens on one, and the routine
+/// claims leave it there. See `advanced/monument_first.rs`.
+mod monument_first;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
@@ -23272,9 +23275,11 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.bound_granary_holds(g, pid, cid, plan, item));
             // `capital-monument-after-the-second-city`: the claimed Monument
             // finishes while the capital still wants it.
-            let capital_monument_commitment = committed
-                .as_ref()
-                .is_some_and(|(_, item)| self.capital_monument_holds(g, pid, cid, plan, item));
+            // `monument-first`: so does the Monument a city opened on.
+            let capital_monument_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.capital_monument_holds(g, pid, cid, plan, item)
+                    || self.opening_monument_holds(g, pid, cid, plan, item)
+            });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
             let culture_theater_commitment = committed
@@ -24381,6 +24386,19 @@ impl AdvancedAi {
         // the next edge unit, in the opening book too. Exact no-op off the
         // rush.
         preview.claim_edge_rush_queue(&mut board, pid);
+        // `monument-first`: inside the opening book the main path plays the
+        // capital's queue from `BasicAi::cities`, which the hint never runs,
+        // so the Monument that follows the first build is asked here too.
+        // Exact no-op with the gene off, past the book, for any other city
+        // and on a queue a claim above has filled. See
+        // `ai/monument_opens_the_city.rs`.
+        if !in_reach_of_war
+            && preview
+                .base
+                .play_monument_after_the_first_build(&mut board, pid, city)
+        {
+            return board.cities.get(&city)?.queue.first().cloned();
+        }
         preview.advanced_production(&mut board, pid, &plan, false);
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
