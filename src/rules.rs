@@ -1799,9 +1799,6 @@ pub struct Rules {
     pub historic_moments: SpecMap<HistoricMomentSpec>,
     /// The city-state seats this ruleset can hand out, in seating order.
     pub city_states: CityStateRoster,
-    /// Point queries by name use the first matching seat in the loaded
-    /// roster. Map generation and seating still walk the original vector.
-    city_state_rows: crate::fast_map::FastMap<String, usize>,
     /// Per-effect technology and civic sources, compiled when loading a ruleset.
     /// One lookup retrieves both lists. Each keeps node order so technologies
     /// are accumulated before civics without changing floating-point results.
@@ -2856,11 +2853,6 @@ impl Rules {
         &self.source_fingerprint
     }
 
-    pub(crate) fn city_state_spec(&self, name: &str) -> Option<&CityStateSpec> {
-        let &row = self.city_state_rows.get(name)?;
-        self.city_states.roster.get(row)
-    }
-
     /// The active ruleset — shipped data unless mods were installed.
     pub fn embedded() -> Rules {
         ACTIVE.get_or_init(Rules::shipped).clone()
@@ -3100,7 +3092,6 @@ impl Rules {
             dedications: take(&mut files, "dedications")?,
             historic_moments: take(&mut files, "historic_moments")?,
             city_states: take(&mut files, "city_states")?,
-            city_state_rows: crate::fast_map::FastMap::default(),
             tree_effects: SpecMap::default(),
             tech_ancestors: SpecMap::default(),
             civic_ancestors: SpecMap::default(),
@@ -3109,12 +3100,6 @@ impl Rules {
             unit_replacements: SpecMap::default(),
             great_people_by_kind: SpecMap::default(),
         };
-        for (row, seat) in rules.city_states.roster.iter().enumerate() {
-            rules
-                .city_state_rows
-                .entry(seat.name.clone())
-                .or_insert(row);
-        }
         let effects: TreeEffectsData = take(&mut files, "tree_effects")?;
         for (node, values) in effects.techs {
             let spec = rules

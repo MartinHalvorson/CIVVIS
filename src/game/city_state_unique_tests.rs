@@ -1340,6 +1340,56 @@ fn kilwa_scales_total_type_yields_and_matching_production_categories() {
 }
 
 #[test]
+fn envoy_income_follows_amanis_post_even_without_any_stored_envoys() {
+    let (mut game, cities) = game_with_capitals(3, 89_014);
+    game.turn = 25;
+    for (pid, name) in [(1, "Geneva"), (2, "Kumasi")] {
+        game.players[pid].is_minor = true;
+        game.players[pid].civ = name.into();
+    }
+    let check = |g: &Game, science, culture| {
+        let city = &g.cities[&cities[0]];
+        let income = g.envoy_yields(0, city);
+        assert_eq!(income, g.envoy_yields_reading_every_type(0, city));
+        assert_eq!(income.science > 0.0, science);
+        assert_eq!(income.culture > 0.0, culture);
+    };
+    assert!(game.players[0].envoys.is_empty());
+    check(&game, false, false);
+    game.players[0].governor_roster.insert(
+        "amani".into(),
+        GovernorState {
+            city: Some(cities[1]),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: Default::default(),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert_eq!(game.envoys_at(0, 1), 2);
+    check(&game, true, false);
+    let amani = game.players[0].governor_roster.get_mut("amani").unwrap();
+    amani.city = Some(cities[2]);
+    amani.promotions.insert("puppeteer".into());
+    game.sync_governor_cities(0);
+    assert_eq!(game.envoys_at(0, 2), 4);
+    check(&game, false, true);
+    game.players[0].envoys = vec![(1, 1), (2, 1)];
+    assert_eq!(game.envoys_at(0, 2), 6);
+    check(&game, true, true);
+    game.at_war.insert(pair(0, 2));
+    check(&game, true, false);
+    game.at_war.clear();
+    game.players[0].envoys.clear();
+    game.players[0]
+        .governor_roster
+        .get_mut("amani")
+        .unwrap()
+        .disabled_until = 26;
+    check(&game, false, false);
+}
+
+#[test]
 fn a_city_state_at_war_with_the_seat_suspends_its_envoy_bonuses() {
     // Ostia's "+2 from Consulate" Culture (Caguana, three Envoys) went to
     // nothing the turn Caguana was brought into a war against us and came back
