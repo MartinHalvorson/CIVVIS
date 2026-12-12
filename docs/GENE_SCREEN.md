@@ -634,11 +634,41 @@ pairs collided, all of them on that line.
 | flag | meaning |
 |---|---|
 | `--games N` | the batch size; `--target-games N` declares the whole screen when it is split over `--append` sessions |
+| `--replay-game I` | play only zero-based index `I` from that worker's batch and write one diagnostic JSON file |
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
 | `--stock-civs` | stop shuffling every seat's civilization per map (a probe); stock seating is a FIXED civ per seat, and on the first 250-pair run seats 0 and 2 won twice as often as seat 3 whoever sat there |
 | `--players`, `--width`, `--height`, `--city-states`, `--speed`, `--map`, `--turns` | probe legs; the ledger refuses a batch that moved one |
+
+### Replaying one game
+
+The seat draw depends on the worker's starting seed and the game's index.
+Starting a new one-game batch at the map seed can change all six genomes.
+Use the original build, worker header, and setup flags. For concatenated
+files, find the header for the row's worker by checking that
+`start_seed + game == seed`. Read `game` directly from the row. Workers can
+finish games out of order.
+
+For example, to inspect game 417 from a 625-game worker starting at 91000000,
+run the following command with that worker's victory settings.
+
+```sh
+gene_screen --start-seed 91000000 --games 625 --replay-game 417 \
+  --victory-mask cycle:none,diplomatic,diplomatic+religious \
+  --journal 91000417 --out replay-417.json
+```
+
+This runs one game. The JSON document contains the original index, map seed,
+batch size, header for this build, and the seat rows. The journal goes to
+`replay-417.json.journal.91000417.txt`. To investigate an archived result,
+first repeat it using the original logging settings. Check every seat's
+civilization, assigned target, genome, victory settings and outcome against
+the archive. Timings can vary. If adding a journal changes any other field,
+report the discrepancy before drawing conclusions from that journal.
+
+Replays use a new file and carry the kind `gene_screen_replay`. They cannot
+be appended to a tournament or read as additional games by `--analyze`.
 
 ## Versioning a gene: `war-economy-2` beside `war-economy`
 
