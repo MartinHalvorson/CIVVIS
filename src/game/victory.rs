@@ -826,14 +826,12 @@ impl Game {
 
     /// The turn this world is reported on.
     ///
-    /// A score victory or Tactics draw is settled on the wrap out of the final
-    /// turn — the one place `turn` ever passes the limit. That wrap is
-    /// bookkeeping, not a turn anybody plays: a 250-turn game is decided on
-    /// turn 250, so turn 250 is what every account of the result says. Every
-    /// other reading, live game or any other victory, is the turn being played.
+    /// The counter advances before the final world updates. A victory can
+    /// land there (e.g. Culture) before the score tiebreak or draw. Date any
+    /// such result on the last playable turn. An extension has no limit.
     pub fn reported_turn(&self) -> u32 {
-        match (self.victory_type.as_deref(), self.turn_limit()) {
-            (Some("score" | DRAW_RESULT), Some(limit)) => limit.min(self.turn),
+        match (self.is_finished(), self.turn_limit()) {
+            (true, Some(limit)) => limit.min(self.turn),
             _ => self.turn,
         }
     }
@@ -858,7 +856,7 @@ impl Game {
             return false;
         }
         // Read before `decided` is set: a played-on world has no turn limit
-        // left to date a score victory against.
+        // left to date a final-round result against.
         let decided_on = self.reported_turn();
         // Replace rather than retain an older verdict: a world can reach a new
         // victory after `UntilNextVictory`, and another press must continue

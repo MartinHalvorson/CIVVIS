@@ -18,6 +18,19 @@ CIVVIS_DEAL_SESSIONS=all
 CIVVIS_DEAL_ASK_ON_TICK=1
 CIVVIS_LUXURY_QUOTE_PROPOSALS=1
 
+# An ask we sent whose session closed unanswered is withdrawn before our turn
+# ends (REJECTED, the session closed, the working deal cleared, then a 3 s
+# settle; `CivvisTrade.withdraw`). Unset, 4 of the 15 such asks of 2026-12-11
+# and -12 hung that rival's turn (`ai_phase_stall`): two peace requests, an
+# alliance request and a trade (EQUALIZE). The reload then quarantines the rival
+# for the rest of the game (HUNG_RIVAL_QUARANTINE_TURNS), so no peace can be
+# asked again: after the two peace hangs the seat stayed at war with that
+# rival for 39 and 106 more turns and lost both games
+# (civvis-t12-20261211T232615Z, Science; civvis-t12-20261212T110645Z,
+# Religion, where the war closed Sweden's cities to our Apostles and Korea
+# won by Science at turn 239).
+CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW=1
+
 # The World Congress and Diplomatic Victory ballots: 31 of the fleet's 40 Lv 8
 # wins of 2026-12-05..11 were Diplomatic.
 CIVVIS_DV_JOIN_WINNER=1

@@ -2535,6 +2535,178 @@ fn the_stock_denial_lanes_get_lead_time_and_refuse_an_inert_counter() {
 }
 
 #[test]
+fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
+    let mut first = Game::new_full(1, 24, 16, 91_332_015, 250, 0, false);
+    let site = first
+        .units
+        .values()
+        .find(|u| u.kind == "settler")
+        .unwrap()
+        .pos;
+    let neighbor = first.nbrs(site).into_iter().next().unwrap();
+    let mut second = first.clone();
+    first.map.tiles.get_mut(&neighbor).unwrap().terrain = crate::name!("desert");
+    second.map.tiles.get_mut(&neighbor).unwrap().terrain = crate::name!("grassland");
+    assert_eq!(
+        first.map.tiles.write_chain(),
+        second.map.tiles.write_chain()
+    );
+
+    let mut ai = AdvancedAi::new();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: first.player_vision_frame(0),
+        units: Default::default(),
+    });
+    let score = |game: &Game| {
+        let full = ai.settlement_static_value_uncached(game, 0, site);
+        assert_eq!(
+            ai.settlement_atlas_value(game, 0, site).to_bits(),
+            full.to_bits()
+        );
+        let derived = ai.settlement_prefilter_score_with_water_science_wonder(game, 0, site);
+        let mut memo = ai.settlement_prefilter_memo(game, 0);
+        let kept = ai.kept_settlement_prefilter_score(game, 0, site, &mut memo);
+        assert_eq!(kept.to_bits(), derived.to_bits());
+        kept
+    };
+    let desert = score(&first);
+    assert!(ai
+        .settlement_prefilter_memo(&first, 0)
+        .scores
+        .contains_key(&site));
+    assert_ne!(score(&second), desert);
+    assert_eq!(score(&first), desert);
+
+    Arc::make_mut(&mut first.observed_fresh_water).insert(site, false);
+    let dry = score(&first);
+    Arc::make_mut(&mut first.observed_fresh_water).insert(site, true);
+    ai.settlement_atlas.borrow_mut().expire();
+    assert_ne!(score(&first), dry);
+}
+
+#[test]
+fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
+    let mut seen = Game::new_full(2, 24, 16, 91_332_018, 250, 0, false);
+    let capital = seen.found_city_for(1, (10, 8), None);
+    let site = (14, 8);
+    let mut hidden = seen.clone();
+    hidden.cities.remove(&capital);
+    assert!(seen.map.tiles.shares_tiles_with(&hidden.map.tiles));
+    let mut ai = AdvancedAi::new();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: seen.player_vision_frame(0),
+        units: Default::default(),
+    });
+    let visible = TileBits::with_capacity(seen.map.tiles.len());
+    let known = ai.settlement_static_value_uncached(&seen, 0, site);
+    let unknown = ai.settlement_static_value_uncached(&hidden, 0, site);
+    assert!(known < unknown);
+    let a = ai.settlement_scan_scorer(&seen, 0, &visible);
+    let b = ai.settlement_scan_scorer(&hidden, 0, &visible);
+    let first = a(site);
+    assert_eq!(a(site), first);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], known);
+    let second = b(site);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], unknown);
+    assert_eq!(a(site), first);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], known);
+    assert_eq!(b(site), second);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], unknown);
+}
+
+#[test]
+fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
+    let mut game = Game::new_full(1, 24, 16, 91_332_017, 250, 0, false);
+    let site = (11, 7);
+    for pos in game.wdisk(site, 1) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+    }
+    Arc::make_mut(&mut game.observed_fresh_water).insert(site, false);
+    assert_eq!(game.city_site_water(0, site), (false, false));
+    game.players[0].techs.insert(crate::name!("pottery"));
+    let price = game.new_city_granary_gold_purchase_cost(0).unwrap();
+    let mut ai = AdvancedAi::new();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: game.player_vision_frame(0),
+        units: Default::default(),
+    });
+    let rank = |g: &Game| {
+        let full = ai.settlement_atlas_value(g, 0, site);
+        assert_eq!(full, ai.settlement_static_value_uncached(g, 0, site));
+        let mut memo = ai.settlement_prefilter_memo(g, 0);
+        let quick = ai.kept_settlement_prefilter_score(g, 0, site, &mut memo);
+        assert_eq!(
+            quick,
+            ai.settlement_prefilter_score_with_water_science_wonder(g, 0, site)
+        );
+        (full, quick)
+    };
+    let epoch = game.map.tiles.epoch();
+    game.players[0].gold = price;
+    let ready = rank(&game);
+    game.players[0].gold -= 1.0;
+    let spent = rank(&game);
+    assert!(spent.0 < ready.0 && spent.1 < ready.1);
+    game.players[0].gold += 1.0;
+    assert_eq!(rank(&game), ready);
+    assert_eq!(game.map.tiles.epoch(), epoch);
+}
+
+#[test]
+fn settlement_scores_refresh_near_changed_exploration_and_keep_distant_sites() {
+    let mut game = Game::new_full(1, 24, 16, 91_332_016, 250, 0, false);
+    let mut ai = AdvancedAi::new();
+    ai.enable_wonder_adjacent_sites_2();
+    let site = game
+        .units
+        .values()
+        .find(|u| u.kind == "settler")
+        .unwrap()
+        .pos;
+    let far = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&p| game.wdist(site, p) > 7)
+        .unwrap();
+    game.players[0].explored = [site, far].into_iter().collect();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: game.player_vision_frame(0),
+        units: Default::default(),
+    });
+    ai.settlement_atlas_values(&game, 0, &[site, far]);
+    {
+        let mut memo = ai.settlement_prefilter_memo(&game, 0);
+        ai.kept_settlement_prefilter_score(&game, 0, site, &mut memo);
+        ai.kept_settlement_prefilter_score(&game, 0, far, &mut memo);
+    }
+    assert!(ai
+        .settlement_prefilter_memo(&game, 0)
+        .scores
+        .contains_key(&site));
+    let neighbor = game.nbrs(site).into_iter().next().unwrap();
+    game.players[0].explored = [neighbor, far].into_iter().collect();
+    {
+        let memo = ai.settlement_prefilter_memo(&game, 0);
+        assert!(!memo.scores.contains_key(&site));
+        assert!(memo.scores.contains_key(&far));
+    }
+    ai.settlement_atlas_values(&game, 0, &[far]);
+    assert!(!ai.settlement_atlas.borrow().values.contains_key(&site));
+    game.turn += 1;
+    game.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("grassland");
+    let mut memo = ai.settlement_prefilter_memo(&game, 0);
+    assert!(memo.scores.contains_key(&far));
+    assert_eq!(
+        ai.kept_settlement_prefilter_score(&game, 0, far, &mut memo),
+        ai.settlement_prefilter_score_with_water_science_wonder(&game, 0, far)
+    );
+}
+
+#[test]
 fn settlement_atlas_parallel_misses_match_uncached_values_and_invalidate_on_map_write() {
     let mut game = Game::new_full(1, 60, 40, 8_123, 120, 0, false);
     let positions = game

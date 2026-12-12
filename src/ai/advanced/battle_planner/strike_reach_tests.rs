@@ -47,6 +47,47 @@ fn fighters(g: &Game) -> Vec<u32> {
         .collect()
 }
 
+#[test]
+fn overlapping_stands_give_the_ordered_union_of_their_individual_strikes() {
+    let mut game = Game::new_full(2, 40, 26, 8181, 100, 0, false);
+    let start = game.units[&game.player_unit_ids(0)[0]].pos;
+    let stands: Vec<_> = game
+        .wdisk(start, 2)
+        .into_iter()
+        .filter(|pos| !game.rules.is_water(&game.map.tiles[pos]))
+        .map(|pos| (pos, 1.0))
+        .collect();
+    assert!(stands.len() > 2);
+    for kind in ["warrior", "archer", "catapult"] {
+        let uid = game.spawn_test_unit(kind, 0, start);
+        let mut expected = std::collections::BTreeSet::new();
+        for &(pos, _) in &stands {
+            if kind == "warrior" {
+                expected.extend(
+                    game.nbrs(pos)
+                        .into_iter()
+                        .filter(|to| game.unit_can_melee_target_domain(uid, *to)),
+                );
+            } else if kind == "archer" || pos == start {
+                for to in game.wdisk(pos, game.unit_attack_range(uid)) {
+                    if to != pos && game.unit_has_line_of_sight_from(uid, pos, to) {
+                        expected.insert(to);
+                    }
+                }
+            }
+        }
+        assert!(!expected.is_empty());
+        let mut repeated = stands.clone();
+        repeated.extend(stands.iter().rev().copied());
+        assert_eq!(
+            strikes_from_stands(&game, 1, uid, repeated),
+            expected.into_iter().collect::<Vec<_>>(),
+            "{kind}"
+        );
+        game.remove_unit(uid);
+    }
+}
+
 /// Both routes for one unit, compared. Returns the reach.
 fn both_routes(g: &Game, uid: u32, what: &str) -> Vec<Pos> {
     let owner = g.units[&uid].owner;

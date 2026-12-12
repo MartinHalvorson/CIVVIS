@@ -18,8 +18,12 @@ fn played(seed: u64, on: bool) -> Vec<(i64, i64)> {
         .map(|_| {
             let mut ai = AdvancedAi::new();
             ai.enable_engine_repairs();
+            // The ledger seats the gene once a publication deploys it, so
+            // the control turns it off by hand.
             if on {
                 ai.enable_refusals_alone_reopen_the_turn();
+            } else {
+                ai.disable_refusals_alone_reopen_the_turn();
             }
             ai
         })

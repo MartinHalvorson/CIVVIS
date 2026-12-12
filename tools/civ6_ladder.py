@@ -3502,6 +3502,36 @@ LEDGER_FETCH_TIMEOUT_S = 600.0
 #: with an error instead of spinning.
 LEDGER_FETCH_LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60")
 
+#: ⚠ A HOST THAT HAS NEVER FETCHED THE LEDGER COULD NEVER PUBLISH. The bound
+#: above sized a fetch that only adds what is new since the last one. A first
+#: fetch is the whole branch: about 34 GB on 2026-12-12 (`gh api repos/...`
+#: `size`). On mbp-m4-max-128-1, whose clone held no ledger ref, every
+#: `publish-run` from 02:02Z (the bound's merge) to 13:00Z was killed at 600 s
+#: after 1.3-5.7 GB, so not one of its runs reached the branch, and each kill
+#: left its partial pack behind: 64 `objects/pack/tmp_pack_*`, 190 GB. A fetch
+#: into a clone with no tracking ref for the branch gets this bound instead;
+#: the low-speed abort still ends a stalled one within a minute.
+#:
+#: Twelve hours, not four: the same host's first full fetch, run by hand at
+#: 13:05Z beside the live games, moved 1.7 MB/s (0.82 GB at 13:12:47, 0.93 GB
+#: at 13:13:53), five and a half hours for the branch. The lock below keeps
+#: one such download per clone, and the low-speed abort is what ends a dead
+#: one, so a long bound costs nothing while the download is still moving.
+LEDGER_FIRST_FETCH_TIMEOUT_S = 12 * 3600.0
+
+#: One ledger fetch at a time per clone: a directory in the clone's common git
+#: dir holding the fetching process's pid. A first fetch runs for an hour, and
+#: a live host finishes a game every 15-30 minutes; without this each game's
+#: publish started its own copy of the same download, the stacking the bound
+#: above was written for. A publish that finds it held by a live process fails
+#: at once (the `publish-results` backfill writes the run later); one held by
+#: a dead process is taken over.
+LEDGER_FETCH_LOCK = "civvis-ledger-fetch.lock"
+
+#: The files `git index-pack` writes while a fetch is in flight, in
+#: `objects/pack`. A killed fetch leaves them; nothing ever reads them again.
+TMP_PACK_PREFIXES = ("tmp_pack_", "tmp_idx_", "tmp_rev_")
+
 
 def _run_bounded(argv: list[str], *, env: dict, stdin: bytes | None,
                  timeout: float | None) -> tuple[int, bytes, bytes]:
@@ -3559,9 +3589,109 @@ def ledger_tip(repo: Path, remote: str = "origin",
                   env=env, timeout=LEDGER_FETCH_TIMEOUT_S)
     if not listed:
         return None
-    _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q", remote,
-         f"+refs/heads/{branch}:{tracking}", env=env, timeout=LEDGER_FETCH_TIMEOUT_S)
+    first = _git(repo, "rev-parse", "-q", "--verify", tracking, env=env, check=False) == ""
+    timeout = LEDGER_FIRST_FETCH_TIMEOUT_S if first else LEDGER_FETCH_TIMEOUT_S
+    pack_dir = _git_dir_path(repo, "--git-path", "objects/pack", env=env)
+    with _ledger_fetch_lock(repo, env):
+        before = _tmp_packs(pack_dir)
+        try:
+            _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q", remote,
+                 f"+refs/heads/{branch}:{tracking}", env=env, timeout=timeout)
+        except RuntimeError:
+            _remove_abandoned_tmp_packs(pack_dir, before)
+            raise
     return _git(repo, "rev-parse", tracking, env=env)
+
+
+def _git_dir_path(repo: Path, *query: str, env: dict | None = None) -> Path:
+    """A `git rev-parse` path (`--git-common-dir`, `--git-path X`) made
+    absolute: git answers relative to the directory it ran in, `repo`, and
+    `--path-format=absolute` needs git 2.31."""
+    path = Path(_git(repo, "rev-parse", *query, env=env))
+    return path if path.is_absolute() else Path(repo) / path
+
+
+class _ledger_fetch_lock:
+    """`LEDGER_FETCH_LOCK` for the clone `repo` belongs to, for one fetch."""
+
+    def __init__(self, repo: Path, env: dict | None):
+        self.path = _git_dir_path(repo, "--git-common-dir", env=env) / LEDGER_FETCH_LOCK
+
+    def _holder(self) -> int | None:
+        try:
+            pid = int((self.path / "pid").read_text().strip())
+        except (OSError, ValueError):
+            return None
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except PermissionError:
+            return pid
+        return pid
+
+    def __enter__(self):
+        for _ in range(2):
+            try:
+                self.path.mkdir()
+            except FileExistsError:
+                holder = self._holder()
+                if holder is not None and holder != os.getpid():
+                    raise RuntimeError(
+                        f"another ledger fetch is in flight (pid {holder}, {self.path}); "
+                        "the publish-results backfill writes this run later") from None
+                import shutil
+                shutil.rmtree(self.path, ignore_errors=True)
+                continue
+            (self.path / "pid").write_text(f"{os.getpid()}\n")
+            return self
+        raise RuntimeError(f"could not take the ledger fetch lock {self.path}")
+
+    def __exit__(self, *_exc):
+        import shutil
+        shutil.rmtree(self.path, ignore_errors=True)
+        return False
+
+
+def _tmp_packs(pack_dir: Path) -> set[str]:
+    try:
+        return {entry.name for entry in pack_dir.iterdir()
+                if entry.name.startswith(TMP_PACK_PREFIXES)}
+    except OSError:
+        return set()
+
+
+def _file_is_open(path: Path) -> bool:
+    """Whether any process holds `path` open (`lsof`). True when that cannot
+    be told, so a file is only ever removed when it is known to be closed."""
+    import shutil
+    import subprocess
+    lsof = shutil.which("lsof") or ("/usr/sbin/lsof" if os.path.exists("/usr/sbin/lsof") else None)
+    if lsof is None:
+        return True
+    try:
+        result = subprocess.run([lsof, "-t", "--", str(path)], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    # lsof exits 1 with no output when nothing has the file open.
+    return result.returncode == 0 or bool(result.stdout.strip())
+
+
+def _remove_abandoned_tmp_packs(pack_dir: Path, before: set[str]) -> list[str]:
+    """Remove what a failed fetch left in `pack_dir`: the temporary files that
+    appeared while it ran and that no process still has open (another git
+    command's own transfer keeps its file open, and is left alone)."""
+    removed = []
+    for name in sorted(_tmp_packs(pack_dir) - before):
+        path = pack_dir / name
+        if _file_is_open(path):
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        removed.append(name)
+    return removed
 
 
 def ledger_has_run(repo: Path, tip: str | None, tag: str,
