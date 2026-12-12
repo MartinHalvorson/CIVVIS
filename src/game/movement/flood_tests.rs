@@ -1,0 +1,118 @@
+use super::*;
+
+fn plain() -> Game {
+    let mut game = Game::new_full(2, 24, 16, 91332, 250, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.wonder = None;
+        tile.road = 0;
+        tile.owner_city = None;
+    }
+    game
+}
+
+/// Price the same destinations in both directions within one flood. Each
+/// entry must match a standalone read, including the unit's observed state.
+fn check_allowances(game: &Game, uid: u32, positions: &[Pos]) {
+    let _memo = game.query_memo();
+    let unit = &game.units[&uid];
+    let mut allowance = game.flood_allowance(uid);
+    for &pos in positions.iter().chain(positions.iter().rev()) {
+        let actual = allowance(game.step_position(unit, pos));
+        assert_eq!(
+            actual.to_bits(),
+            game.unit_max_moves_at(uid, pos).to_bits(),
+            "{} at {pos:?}",
+            unit.kind,
+        );
+    }
+}
+
+#[test]
+fn chariots_distinguish_clear_ground_rough_ground_and_embarkation() {
+    let mut game = plain();
+    let [flat, hill, wood, coast, bridge, observed] =
+        [(5, 7), (6, 7), (7, 7), (8, 7), (9, 7), (10, 7)];
+    game.map.tiles.get_mut(&hill).unwrap().hills = true;
+    game.map.tiles.get_mut(&wood).unwrap().feature = Some(crate::name!("forest"));
+    for pos in [coast, bridge] {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    game.map.tiles.get_mut(&bridge).unwrap().wonder = Some(crate::name!("golden_gate_bridge"));
+    for kind in ["war_cart", "maryannu_chariot_archer"] {
+        let uid = game.spawn_test_unit(kind, 0, observed);
+        game.units.get_mut(&uid).unwrap().host_embarked = Some((observed, true));
+        check_allowances(&game, uid, &[hill, flat, coast, wood, bridge, observed]);
+        let at = |pos| game.unit_max_moves_at(uid, pos);
+        assert!(at(flat) > at(hill));
+        assert_eq!(at(hill), at(wood));
+        assert_eq!(at(coast), at(observed));
+        assert_eq!(at(bridge), at(flat));
+        let unit = &game.units[&uid];
+        assert!(game.step_position(unit, observed).embarked);
+        assert!(!game.step_position(unit, bridge).embarked);
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
+fn emergency_allowance_applies_only_in_target_territory_and_expires() {
+    let mut game = plain();
+    let outside = (5, 7);
+    let inside = (12, 7);
+    let city = game.found_city_for(1, inside, None);
+    let uid = game.spawn_test_unit("knight", 0, outside);
+    game.active_emergencies.push(Emergency {
+        id: 1,
+        kind: "military".into(),
+        target: 1,
+        city,
+        original_owner: 0,
+        members: BTreeSet::from([0]),
+        contributions: BTreeMap::new(),
+        started: game.turn,
+        ends: game.turn + 1,
+    });
+    check_allowances(&game, uid, &[outside, inside]);
+    let ordinary = game.unit_max_moves_at(uid, outside);
+    assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
+    game.turn += 1;
+    check_allowances(&game, uid, &[inside, outside]);
+    assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
+}
+
+#[test]
+fn linked_caps_use_the_peers_own_embarkation_and_mobility() {
+    let mut game = plain();
+    let (start, next) = ((7, 7), (8, 7));
+    for kind in ["knight", "keshig"] {
+        let escort = game.spawn_test_unit(kind, 0, start);
+        let builder = game.spawn_test_unit("builder", 0, start);
+        game.units.get_mut(&escort).unwrap().linked_to = Some(builder);
+        game.units.get_mut(&builder).unwrap().linked_to = Some(escort);
+        game.units.get_mut(&builder).unwrap().host_embarked = Some((start, true));
+        if kind == "keshig" {
+            assert!(matches!(game.unit_moves_cap(builder), MovesCap::Peer(id) if id == escort));
+            assert_eq!(
+                game.unit_max_moves_at(builder, start),
+                game.unit_base_max_moves(escort)
+            );
+        } else {
+            assert!(matches!(game.unit_moves_cap(escort), MovesCap::Min(id) if id == builder));
+            assert_eq!(
+                game.unit_max_moves_at(escort, next),
+                game.unit_base_max_moves_at(builder, next)
+            );
+        }
+        check_allowances(&game, escort, &[start, next]);
+        check_allowances(&game, builder, &[next, start]);
+        game.remove_unit(escort);
+        game.remove_unit(builder);
+    }
+}
