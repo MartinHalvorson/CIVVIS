@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Explain completed games per hour for frozen continuous tournament batches.
+"""Explain completed games per hour for finished continuous tournament batches.
 
     python3 tools/gene_batch_throughput.py publications/earlier publications/later
 
-Pass publication directories in the desired order. Each must contain the scheduler
-state and frozen rows for one deadline. Keep the raw rows too if the scheduler
-dropped a trailing record or blank lines. Add --json for the per-mask and worker
-breakdown. The four ratios multiply to the observed change in throughput. They
-describe the work that finished, including the effect of startup and shared
+Pass publication directories in the desired order. Use the scheduler state and
+rows from a completed goal or a sealed deadline. Keep the raw rows too if the
+scheduler dropped a trailing record or blank lines. A deadline supplies a digest
+to verify. For a completed goal the digest only identifies the rows read here.
+Add --json for the per-mask and worker breakdown. The four ratios multiply
+to the observed change in throughput. They describe the work that finished,
+including the effect of startup and shared
 hardware on effective cores. Opponents, strategies and revisions can all vary.
 Use speed_ab.py --workload tournament to isolate a code change on the same seeds.
 """
@@ -45,16 +47,21 @@ def ledger(root, name):
     return path
 
 
+def row_hash(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as frozen:
+        for chunk in iter(lambda: frozen.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def verify_rows(root, seal, path):
     """The scheduler hashes the raw ledger before dropping a partial final game."""
     expected = seal["raw_rows_sha256"]
     dropped = seal["dropped_trailing_records"]
     pairs.require(pairs.integer(dropped), "invalid dropped record count")
-    digest = hashlib.sha256()
-    with path.open("rb") as frozen:
-        for chunk in iter(lambda: frozen.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if dropped or digest.hexdigest() != expected:
+    digest = row_hash(path)
+    if dropped or digest != expected:
         # snapshot_complete_prefix also omits blank lines. Check the original
         # bytes and match each retained record, without loading a second copy.
         full = hashlib.sha256()
@@ -71,7 +78,35 @@ def verify_rows(root, seal, path):
                     extra += 1
             pairs.require(not frozen.readline() and extra == dropped and full.hexdigest() == expected,
                           "frozen rows differ from deadline")
-    return digest.hexdigest()
+    return digest
+
+
+def boundary(root, batch):
+    """A whole batch may be handed off before analysis marks it frozen."""
+    n = batch["complete_games"]
+    pairs.require(pairs.integer(n) and n > 0 and n == batch["goal_completed_games"],
+                  "expected the final scheduler game count")
+    path = ledger(root, batch["rows"])
+    seal = batch.get("deadline")
+    if seal is not None and seal.get("cutoff_at") is not None:
+        pairs.require(n == seal["actual_completed_games"] and batch["rows"] == seal["frozen_rows"],
+                      "expected frozen rows and the final deadline game count")
+        return path, seal["cutoff_at"], verify_rows(root, seal, path), seal["dropped_trailing_records"]
+    # The last game can finish after a future cut was requested. Do not
+    # mistake incomplete cutoff metadata for an ordinary goal.
+    if seal is not None:
+        pairs.require(not any(k in seal for k in ("raw_rows_sha256", "actual_completed_games",
+                                                "dropped_trailing_records", "frozen_rows"))
+                      and timestamp(batch["completed_at"]) <= timestamp(seal["deadline_at"]),
+                      "incomplete deadline cutoff")
+    status = batch["last_status"]
+    pairs.require(batch.get("completed_at") and "raw_rows" not in batch
+                  and path.name != "rows-deadline-cutoff.jsonl"
+                  and all(q.get("returncode") is not None for q in batch["reservations"])
+                  and status["header_records"] == len(batch["reservations"])
+                  and status["complete_games"] == n and status["complete_seats"] == batch["complete_seats"],
+                  "expected a completed goal with no active reservations")
+    return path, batch["completed_at"], row_hash(path), None
 
 
 def summary(games):
@@ -89,21 +124,16 @@ def analyze(directory, *, include_legacy_counter=False):
     """One CPU reading per game, one unit-turn count per seat."""
     root = directory.resolve()
     batch = json.loads((root / "scheduler-state.json").read_bytes())["current"]
-    seal = batch["deadline"]
     n = batch["complete_games"]
-    pairs.require(pairs.integer(n) and n > 0 and n == seal["actual_completed_games"]
-                  and n == batch["goal_completed_games"] and batch["rows"] == seal["frozen_rows"],
-                  "expected frozen rows and the final deadline game count")
-    path = ledger(root, seal["frozen_rows"])
-    digest = verify_rows(root, seal, path)
-    duration = (timestamp(seal["cutoff_at"]) - timestamp(batch["created_at"])).total_seconds()
+    path, end, digest, dropped = boundary(root, batch)
+    duration = (timestamp(end) - timestamp(batch["created_at"])).total_seconds()
     pairs.require(duration > 0, "invalid batch times")
     reservations = {x["seed_first"]: x for x in batch["reservations"]}
     pairs.require(len(reservations) == len(batch["reservations"]), "duplicate reservation")
     source = batch["source"]
-    mask = batch["victory_mask"]
-    rotation = mask.removeprefix("cycle:").split(",")
-    pairs.require(mask.startswith("cycle:") and all(rotation), "expected a victory rotation")
+    mask = batch.get("victory_mask", "")
+    rotation = mask.removeprefix("cycle:").split(",") if mask else ["none"]
+    pairs.require((mask == "" or mask.startswith("cycle:")) and all(rotation), "invalid victory rotation")
 
     settings = None
     seen = set()
@@ -162,7 +192,7 @@ def analyze(directory, *, include_legacy_counter=False):
     lobby = json.loads(settings)
     players = lobby["players"]
     pairs.require(len(games) == n and n * players == batch["complete_seats"]
-                  and seal["dropped_trailing_records"] <= players,
+                  and (dropped is None or dropped <= players),
                   "rows differ from sealed totals")
     profile = {key: lobby[key] for key in
                ("players", "city_states", "turns", "speed", "map", "width", "height",
@@ -170,7 +200,8 @@ def analyze(directory, *, include_legacy_counter=False):
                 "victories", "victory_mask", "target_mix")}
     total = summary(games)
     return dict(batch=batch["id"], commit=source["commit"], binary=source["binary_sha256"],
-                start=batch["created_at"], cutoff=seal["cutoff_at"], elapsed_seconds=duration,
+                boundary="goal" if dropped is None else "deadline",
+                start=batch["created_at"], cutoff=end, elapsed_seconds=duration,
                 frozen_sha256=digest, profile=profile, total=total, games_per_hour=3600 * n / duration,
                 effective_cores=total["cpu_seconds"] / duration, legacy_counters=extra,
                 masks={k: summary(v) for k, v in by_mask.items()},
@@ -211,6 +242,8 @@ def main(argv=None):
         print(f"{run['batch']:<22} {t['games']:5d} {run['games_per_hour']:8.1f} "
               f"{run['effective_cores']:7.2f} {t['cpu_per_game']:11.3f} {t['turns_per_game']:11.1f} "
               f"{t['unit_turns_per_turn']:11.1f} {t['cpu_ms_per_unit_turn']:17.4f}")
+        if run["boundary"] == "goal":
+            print("  Completed goal. Row digest computed locally without a deadline checksum.")
         if run["legacy_counters"]:
             print(f"  Reported turn counts one above the limit included in totals  {run['legacy_counters']}")
         if "factors_from_previous" in run:
