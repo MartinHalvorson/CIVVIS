@@ -5872,6 +5872,11 @@ pub struct AdvancedAi {
     /// next wall tier before the declaration. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Opt-in.
     border_cities_wall_against_the_stronger_2: bool,
+    /// `builders-dodge-the-war-reach`: a Builder keeps out of the reach of
+    /// every owner at war with us but the barbarians, while
+    /// `builders-work-through-raiders` keeps it working through raiders. See
+    /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
+    builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -6485,6 +6490,12 @@ pub struct AdvancedAi {
     /// original target kept — the deferral is rolled back exactly as the
     /// no-safe-alternate path already does, so the site stays in the ranking
     /// and the settler waits out a blocker whose clock is the shorter one.
+    ///
+    /// The deferred site is one link of the walk and is priced with today's
+    /// hostiles on it, so a chain of detours passed each link and still
+    /// walked a Settler from a site worth 183.9 to a snow tile (2026-12-12).
+    /// The fallback must also clear half the walk standard. See
+    /// `advanced/settler_walk_standard.rs`.
     ///
     /// Opt-in gene `detour-keeps-the-site-worth`.
     detour_keeps_the_site_worth: bool,
@@ -10709,6 +10720,12 @@ pub struct AdvancedAi {
     /// reads it. Frozen at the takeover so the gene's own pick never becomes
     /// its floor. See `advanced/stalled_settler_site.rs`.
     stalled_settler_floor: BTreeMap<u32, Option<f64>>,
+    /// Every site each Settler has been sent to: the plan it held as a turn
+    /// began and the plan a threat detour replaced. The walk standard reads
+    /// the best of them that can still take a city. Empty unless a fast
+    /// founding or `detour-keeps-the-site-worth` is on. See
+    /// `advanced/settler_walk_standard.rs`.
+    settler_walk_plans: BTreeMap<u32, BTreeSet<Pos>>,
     /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
     /// near site `stalled-settler-takes-a-safe-site` named while it stays
     /// legal, instead of re-picking every turn, and founds on a legal tile
@@ -11455,6 +11472,11 @@ pub struct AdvancedAi {
     /// two tiles out. Acts only through `anvil-spares-the-one-blow`. See
     /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
     spared_soldiers_come_to_the_capital: bool,
+    /// `spared-soldiers-come-to-every-city`: the capital's two-tile limit on
+    /// the Anvil's one-blow rewrite at every city of ours. Acts only through
+    /// `anvil-spares-the-one-blow`. See
+    /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
+    spared_soldiers_come_to_every_city: bool,
     /// `score-seat-sprints-to-the-tally-2`: version 2 of
     /// `score-seat-sprints-to-the-tally`. A Great Person is priced with its
     /// Historic Moment, each class goes to the currency that is idle and
@@ -12188,6 +12210,11 @@ pub struct AdvancedAi {
     /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
     /// Opt-in.
     war_learns_the_castle: bool,
+    /// `war-in-hand-buys-the-gun-resource`: the Niter or Oil purchase and the
+    /// deposit buy run for a campaign whose target we are at war with under
+    /// any victory target, not only Domination. See
+    /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
+    war_in_hand_buys_the_gun_resource: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12655,6 +12682,9 @@ mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
+/// `war-in-hand-buys-the-gun-resource`: see
+/// `advanced/war_in_hand_buys_the_gun_resource.rs`.
+mod war_in_hand_buys_the_gun_resource;
 /// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
 mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
@@ -12949,6 +12979,10 @@ mod duel_lead_keeps_the_offensive;
 mod duel_scout_charts_the_rival;
 /// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
 mod duel_war_learns_the_castle;
+/// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
+/// an empire with none takes one from a working queue. No gene of its own; see
+/// `advanced/land_eye_keeps_its_queue.rs`.
+mod land_eye_keeps_its_queue;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -13026,6 +13060,9 @@ mod boost_planner;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
+/// `builders-dodge-the-war-reach`: see
+/// `advanced/builders_dodge_the_war_reach.rs`.
+mod builders_dodge_the_war_reach;
 /// `chop-feeds-the-long-build`: a Builder clears a forest into a district, a
 /// wonder or a space-race project. See `advanced/chop_feeds_the_long_build.rs`.
 mod chop_feeds_the_long_build;
@@ -13979,6 +14016,10 @@ mod settler_target_floor;
 /// An opening Settler that has walked too long founds within reach. One
 /// opt-in gene; see `advanced/settler_walk_deadline.rs`.
 mod settler_walk_deadline;
+/// The best site a Settler has been sent to that can still take a city: the
+/// bar its fast foundings and threat detours are judged by. See
+/// `advanced/settler_walk_standard.rs`.
+mod settler_walk_standard;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -14476,6 +14517,7 @@ impl AdvancedAi {
         self.settler_stranded_at.clear();
         self.settler_relaxed_targets.clear();
         self.stalled_settler_floor.clear();
+        self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
         self.settler_closest.clear();
@@ -14658,6 +14700,10 @@ impl AdvancedAi {
             .stalled_settler_floor
             .iter()
             .filter_map(|(uid, floor)| map.get(uid).map(|new| (*new, *floor)))
+            .collect();
+        self.settler_walk_plans = std::mem::take(&mut self.settler_walk_plans)
+            .into_iter()
+            .filter_map(|(uid, sites)| map.get(&uid).map(|new| (*new, sites)))
             .collect();
         self.stalled_settler_locks = self
             .stalled_settler_locks
@@ -23254,9 +23300,13 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.naval_eye_holds(g, pid, cid, plan, item));
             // The early land eye must survive its first zero-investment
             // frame. Siege and economic recovery retain their precedence.
+            // `recon-replacement`: so must the eye it rebuilds, while the arm
+            // is still short and the unit is close. See
+            // `advanced/land_eye_keeps_its_queue.rs`.
             let land_eye_commitment = !economic_recovery
                 && committed.as_ref().is_some_and(|(_, item)| {
                     self.first_capital_land_recon_holds(g, pid, cid, plan, item)
+                        || self.missing_land_eye_holds(g, pid, cid, plan, item)
                 });
             // `space-people-call-the-projects`: the called district project
             // finishes while its person stays on offer.
@@ -29961,6 +30011,10 @@ impl AdvancedAi {
             // Scout as a weak Warrior. Same claim discipline as the naval eye:
             // one idle, safe queue, only while `recon_is_the_missing_arm`.
             self.reserve_idle_land_recon(g, pid, &plan);
+            // And when no queue fell idle for it: an empire with no land eye
+            // at all takes one from a working queue. Same repair; see
+            // `advanced/land_eye_keeps_its_queue.rs`.
+            self.claim_queue_for_the_missing_land_eye(g, pid, &plan);
             if (self.governor_in_recovery && plan.strategy == GrandStrategy::Recovery)
                 || dispatch_target.is_some()
                 || adaptive_expansion_dispatch

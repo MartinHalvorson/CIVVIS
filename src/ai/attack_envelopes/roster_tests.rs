@@ -1,0 +1,125 @@
+//! Reference checks for the reach cache's roster keys and tile sets.
+
+use super::*;
+use crate::world::WorldMap;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+#[test]
+fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
+    let mut g = Game::new_full(2, 24, 16, 56_931, 100, 0, false);
+    let site = g.units[&g.player_unit_ids(0)[0]].pos;
+    let cid = g.found_city_for(0, site, None);
+    let fold = BasicAi::envelope_city_fingerprint;
+    let stamp = fold(&g);
+    let key = BasicAi::attack_envelope_fingerprint(&g, None);
+    let mut other = g.clone();
+    assert_eq!(other.cities.envelope_stamp(|| panic!("warm")), stamp);
+    other.cities.get_mut(&cid).unwrap().owner = 1;
+    let captured = fold(&other);
+    assert_ne!(captured, stamp);
+    assert_eq!(fold(&g), stamp);
+    assert_ne!(BasicAi::attack_envelope_fingerprint(&other, None), key);
+
+    std::mem::swap(&mut g.cities, &mut other.cities);
+    assert_eq!(g.cities.envelope_stamp(|| panic!("swapped")), captured);
+    assert_eq!(fold(&other), stamp);
+    g.cities.values_mut().next().unwrap().pos.0 += 1;
+    assert_ne!(fold(&g), captured);
+    let city = g.cities.remove(&cid).unwrap();
+    let empty = fold(&g);
+    g.cities.insert(cid, city);
+    assert_ne!(fold(&g), empty);
+    g.cities.clear();
+    assert_eq!(fold(&g), empty);
+}
+
+#[test]
+fn flags_links_and_signed_coordinates_occupy_distinct_fields() {
+    let mut g = Game::new_full(2, 24, 16, 65_931, 100, 0, false);
+    let uid = g.player_unit_ids(0)[0];
+    let mut keys = BTreeSet::new();
+    for linked in [None, Some(0), Some(u32::MAX)] {
+        for patrol in [None, Some((-1, -1)), Some((0, -1)), Some((-1, 0))] {
+            for flags in 0..16 {
+                for formation in [0, 1, u8::MAX] {
+                    let u = g.units.get_mut(&uid).unwrap();
+                    u.formation = formation;
+                    u.zoc_stopped = flags & 1 != 0;
+                    u.started_turn_in_zoc = flags & 2 != 0;
+                    u.acted = flags & 4 != 0;
+                    u.moved = flags & 8 != 0;
+                    u.air_patrol = true;
+                    u.air_patrol_pos = patrol;
+                    u.linked_to = linked;
+                    assert!(keys.insert(BasicAi::envelope_units_fold(&g, None)));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sensitive_positions_include_the_peer_and_every_neighbor_even_at_seams() {
+    let mut g = Game::new_full(2, 24, 16, 56_932, 100, 0, false);
+    let uid = g.player_unit_ids(0)[0];
+    let peer = g.player_unit_ids(1)[0];
+    for map in [
+        WorldMap::new(20, 14),
+        WorldMap::arena(20, 14),
+        WorldMap::mobius(20, 15),
+        WorldMap::globe(4),
+    ] {
+        g.map = map;
+        let all: Vec<_> = g.map.tiles.keys().copied().collect();
+        let home = all[0];
+        let other = *all.last().unwrap();
+        g.units.get_mut(&uid).unwrap().pos = home;
+        g.units.get_mut(&uid).unwrap().linked_to = Some(peer);
+        g.units.get_mut(&peer).unwrap().pos = other;
+        for flood in [
+            Vec::new(),
+            vec![home, home],
+            all.iter().step_by(8).copied().collect(),
+            all,
+        ] {
+            let got = BasicAi::envelope_sensitive_tiles(&g, &g.units[&uid], &flood);
+            let mut expected = BTreeSet::new();
+            for pos in [home, other].into_iter().chain(flood) {
+                expected.insert(pos);
+                expected.extend(g.nbrs(pos));
+            }
+            assert!(got.iter().copied().eq(expected));
+        }
+    }
+}
+
+#[test]
+fn combine_each_pair_of_reach_sets_like_sort_and_dedup() {
+    let select = |mask: i32| {
+        (0..6)
+            .filter(|i| mask & (1 << i) != 0)
+            .map(|i| (i - 3, 1))
+            .collect::<Vec<_>>()
+    };
+    for a in 0..64 {
+        let raw = Arc::new(EnvelopeReach::from_tiles(select(a)));
+        for b in 0..64 {
+            let strikes = select(b);
+            let union = EnvelopeReach::including_strikes(Some(&raw), strikes.clone());
+            assert_eq!(union.as_slice(), select(a | b));
+            if b & !a == 0 {
+                assert!(Arc::ptr_eq(&union, &raw));
+            }
+            let unsorted = strikes.iter().rev().chain(&strikes).copied().collect();
+            assert_eq!(
+                EnvelopeReach::including_strikes(Some(&raw), unsorted),
+                union
+            );
+        }
+    }
+    assert_eq!(
+        EnvelopeReach::including_strikes(None, vec![(1, 0), (1, 0)]).as_slice(),
+        &[(1, 0)]
+    );
+}
