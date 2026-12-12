@@ -721,6 +721,11 @@ impl AdvancedAi {
             desired.retain(|card| !matches!(*card, "aesthetics" | "liberalism"));
             desired.insert(0, "liberalism");
         }
+        // `retainers-leads-an-amenity-crisis`: Retainers leads while it would
+        // repair three or more short cities, behind the loyalty and upkeep
+        // emergency cards. No change with the gene off. See
+        // `advanced/retainers_leads_an_amenity_crisis.rs`.
+        self.retainers_lead_the_crisis(g, pid, at_major_war, &mut desired);
         // `culture-keeps-its-aesthetics`: read after the Liberalism repair so
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.
