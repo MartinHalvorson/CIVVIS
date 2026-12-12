@@ -1,5 +1,7 @@
 use super::*;
 
+mod park_purchases;
+
 const TAGS: [&str; 10] = [
     "victory-deadline-budget",
     "culture-tourism-payback",
