@@ -511,6 +511,55 @@ fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
 }
 
 #[test]
+fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus() {
+    let seed = crate::rng::fixture_seed("MINORNAMES", 89_001);
+    let (mut game, _) = game_with_capitals(3, seed);
+    // Same first byte and length as Geneva, with a real delegation.
+    let other = add_city_state(&mut game, "Gxxxxx");
+    make_suzerain(&mut game, 0, other);
+    {
+        let _memo = game.query_memo();
+        assert!(!game.grants_city_state_unique_bonus(0, "Geneva"));
+        assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
+        assert!(game.query_memo.city_state_names.get().is_some());
+    }
+    assert_eq!(game.query_memo.city_state_names.get(), None);
+    let kabul = add_city_state(&mut game, "Kabul");
+    make_suzerain(&mut game, 1, kabul);
+    install_alliance(&mut game, 0, 1, "economic", 3);
+    let names: Vec<_> = game
+        .rules
+        .city_states
+        .roster
+        .iter()
+        .map(|seat| seat.name.as_str())
+        .chain(["Gxxxxx", "", "Québec"])
+        .collect();
+    let read = || {
+        names
+            .iter()
+            .map(|name| game.grants_city_state_unique_bonus(0, name))
+            .collect::<Vec<_>>()
+    };
+    let unguarded = read();
+    assert!(unguarded.contains(&true));
+    assert_eq!(game.query_memo.city_state_names.get(), None);
+    {
+        let _memo = game.query_memo();
+        assert!(game.grants_city_state_unique_bonus(0, "Kabul"));
+        {
+            let _nested = game.query_memo();
+            assert_eq!(read(), unguarded);
+        }
+        assert!(game.query_memo.city_state_names.get().is_some());
+        assert_eq!(game.clone().query_memo.city_state_names.get(), None);
+    }
+    game.players[kabul].alive = false;
+    let _memo = game.query_memo();
+    assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
+}
+
+#[test]
 fn economic_level_three_shares_unique_suzerain_bonuses_without_relays() {
     let (mut game, _) = game_with_capitals(3, 89_001);
     let geneva = add_city_state(&mut game, "Geneva");

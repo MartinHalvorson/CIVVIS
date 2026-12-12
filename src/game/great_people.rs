@@ -148,6 +148,9 @@ impl Game {
     }
 
     fn has_foundable_corporation(&self, pid: usize) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         self.cities
             .values()
             .filter(|city| city.owner == pid)
@@ -221,7 +224,10 @@ impl Game {
             let mut cultural_alliance_route: Option<bool> = None;
             for position in &c.owned_tiles {
                 let tile = &self.map.tiles[position];
-                if !tile.pillaged && tile.improvement.as_deref() == Some("industry") {
+                if !tile.pillaged
+                    && tile.improvement.as_deref() == Some("industry")
+                    && self.game_mode("monopolies")
+                {
                     *city_earn.entry("merchant".to_string()).or_insert(0.0) +=
                         self.rules.improvements["industry"]
                             .effects
