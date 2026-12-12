@@ -8453,6 +8453,10 @@ pub struct AdvancedAi {
     /// claim and the air surge's hold. See
     /// `advanced/every_launch_holds_the_pad.rs`. Off by default.
     every_launch_holds_the_pad: bool,
+    /// `edge-raid-spares-a-richer-neighbour`: the edge raid is not opened
+    /// on a neighbour whose score is over 4/3 of ours. See
+    /// `advanced/edge_raid_spares_a_richer_neighbour.rs`. Opt-in.
+    edge_raid_spares_a_richer_neighbour: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -12593,6 +12597,9 @@ mod age_closer;
 mod domination_research_commitment;
 /// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
 mod doomed_capture_reads_the_host;
+/// `edge-raid-spares-a-richer-neighbour`: see
+/// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
+mod edge_raid_spares_a_richer_neighbour;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
 /// `founding-waits-out-the-raiders`: see
