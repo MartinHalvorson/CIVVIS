@@ -2648,36 +2648,27 @@ def build_config(args: argparse.Namespace) -> dict:
         # host evaluate one explicit cash offer within that existing budget.
         "StrategicCashCeilingBid": bool(
             args.civvis_decides and args.civvis_victory == "domination"
-            and "land-army-asks-the-host-price" in (getattr(args, "civvis_with", []) or [])
-            and "land-army-asks-the-host-price" not in (getattr(args, "civvis_without", []) or [])),
+            and mod_gene_on(args, "land-army-asks-the-host-price")),
         # `culture-seat-allies` (src/ai/advanced/culture_seat_allies.rs): a
         # Culture seat's alliance orders reach the host. The live binary keeps
         # them only while the tag is armed; the agent's `CivvisAllianceStep`
         # takes them only with this on.
-        "CultureAllies": bool(args.civvis_decides
-                              and "culture-seat-allies" in (getattr(args, "civvis_with", []) or [])),
+        "CultureAllies": mod_gene_on(args, "culture-seat-allies"),
         # `science-seat-allies`: the same for a Science seat.
-        "ScienceAllies": bool(args.civvis_decides
-                              and "science-seat-allies" in (getattr(args, "civvis_with", []) or [])),
+        "ScienceAllies": mod_gene_on(args, "science-seat-allies"),
         # `science-seat-races-the-congress`: a Science seat's Diplomatic Victory
         # ballot runs the racer (`CivvisCongressRacer`, CivvisControlAgent.lua).
-        "ScienceCongressRacer": bool(args.civvis_decides
-                                     and "science-seat-races-the-congress"
-                                     in (getattr(args, "civvis_with", []) or [])),
+        "ScienceCongressRacer": mod_gene_on(args, "science-seat-races-the-congress"),
         # `culture-and-religion-race-the-congress`: the same racer for a
         # Culture or Religious seat (`CivvisCongressRacer`).
-        "LaneCongressRacer": bool(args.civvis_decides
-                                  and "culture-and-religion-race-the-congress"
-                                  in (getattr(args, "civvis_with", []) or [])),
+        "LaneCongressRacer": mod_gene_on(args, "culture-and-religion-race-the-congress"),
         # `military-alliance-shield` (src/ai/advanced/military_alliance_shield.rs):
         # its Military Alliance ask reaches the host on every lane. The live
         # binary keeps only that desk's own ask while the tag is armed.
-        "MilitaryAllies": bool(args.civvis_decides
-                               and {"military-alliance-shield", "military-alliance-shield-2"}
-                               & set(getattr(args, "civvis_with", []) or [])),
+        "MilitaryAllies": (mod_gene_on(args, "military-alliance-shield")
+                           or mod_gene_on(args, "military-alliance-shield-2")),
         # `military-alliance-shield-2`: version two's other alliance kinds too.
-        "ShieldAllies": bool(args.civvis_decides
-                             and "military-alliance-shield-2" in (getattr(args, "civvis_with", []) or [])),
+        "ShieldAllies": mod_gene_on(args, "military-alliance-shield-2"),
         # Hand a builder to Civ 6's own automation when CIVVIS's improvement is
         # refused outright. A policy, counted as IMPROVE_AUTOMATED.
         "AutomateStuckBuilders": args.automate_stuck_builders,
@@ -8148,6 +8139,12 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "TileDelta": getattr(args, "tile_delta", None),
             "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
+            # The two deal switches the live policy turns on beside it
+            # (`deploy/live-policy.txt`): without them here a ledger summary
+            # cannot say which runs declined a refusal left on the deal screen
+            # or asked on the next tick, so neither can be measured.
+            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
+            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
             "WcJoinCast": getattr(args, "wc_join_cast", False),
@@ -8226,7 +8223,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         if genome is not None:
             summary["genome_treatments"] = {
                 key: genome.pop(key, None)
-                for key in ("treatments", "ledger_withheld", "forced")
+                for key in ("treatments", "production_on", "ledger_withheld", "forced")
             }
             summary["genome"] = genome
             summary["strategy_requested"] = (
@@ -9769,6 +9766,12 @@ def _play(args: argparse.Namespace) -> int:
             "TileDelta": args.tile_delta,
             "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
+            # The two deal switches the live policy turns on beside it
+            # (`deploy/live-policy.txt`): without them here a ledger summary
+            # cannot say which runs declined a refusal left on the deal screen
+            # or asked on the next tick, so neither can be measured.
+            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
+            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
             "WcJoinCast": getattr(args, "wc_join_cast", False),
@@ -9892,7 +9895,7 @@ def _play(args: argparse.Namespace) -> int:
             # what PLAYED — and a stale binary plays a shorter list.
             summary["genome_treatments"] = {
                 key: genome.pop(key, None)
-                for key in ("treatments", "ledger_withheld", "forced")
+                for key in ("treatments", "production_on", "ledger_withheld", "forced")
             }
             summary["genome"] = genome
             requested = (args.civvis_strategy or "").strip()
@@ -10113,6 +10116,69 @@ def apply_lane_force(args, directory: Path | None = None, environ=None,
     return added
 
 
+#: The genes `build_config` turns into mod keys: the agent reads them, the
+#: decider does not, so a simulator screen cannot measure them and the key is
+#: the only place they act. Keep in step with `build_config`.
+MOD_KEY_GENES = (
+    "land-army-asks-the-host-price",
+    "culture-seat-allies",
+    "science-seat-allies",
+    "science-seat-races-the-congress",
+    "culture-and-religion-race-the-congress",
+    "military-alliance-shield",
+    "military-alliance-shield-2",
+)
+
+
+def apply_shipped_mod_genes(args, run=None) -> list[str]:
+    """Record, as `args.civvis_shipped_with`, the mod-key genes the decider's
+    deployment genome already plays, and return them.
+
+    `build_config` read each mod key from the run's `--with` list alone. The
+    decider refuses a `--with` list of genes its deployment genome already
+    ships, and a lane file never adds one (`lane_force.armed`), so a mod-key
+    gene the ledger ships was on in the decider and off in the agent:
+    `culture-and-religion-race-the-congress` is in the deployment genome, and
+    every live Religious and Culture seat of 2026-12-11/12 (19 and 4 games)
+    cast its Congress ballots with `congress_racer` false while banking 200 to
+    500 Favor. Asked of the decider itself (`lane_force.shipped`), so a pinned
+    `--civvis-bin` answers for its own genome. A tag the run forces, withholds
+    or screens is not asked: the run's own word stands."""
+    args.civvis_shipped_with = []
+    if not getattr(args, "civvis_decides", False):
+        return []
+    own = set(getattr(args, "civvis_with", None) or [])
+    withheld = set(getattr(args, "civvis_without", None) or [])
+    screen = getattr(args, "screen_gene", None)
+    ask = [tag for tag in MOD_KEY_GENES if tag not in own and tag not in withheld and tag != screen]
+    if not ask:
+        return []
+    binary = (Path(args.civvis_bin).expanduser() if getattr(args, "civvis_bin", None)
+              else REPO_ROOT / "target" / "release" / "civvis_orders")
+    if not binary.is_file():
+        return []
+    found, notes = lane_force.shipped(binary, ask, run)
+    for note in notes:
+        print(f"[mod-genes] ⚠ {note}", flush=True)
+    if found:
+        print(f"[mod-genes] the deployment genome plays {', '.join(found)}; "
+              "their mod keys are on", flush=True)
+    args.civvis_shipped_with = found
+    return found
+
+
+def mod_gene_on(args, tag: str) -> bool:
+    """Whether the agent plays the mod-key gene `tag`: only when CIVVIS
+    decides, never past the run's `--without`, and when the run forces it or
+    the decider's deployment genome ships it (`apply_shipped_mod_genes`)."""
+    if not getattr(args, "civvis_decides", False):
+        return False
+    if tag in (getattr(args, "civvis_without", None) or []):
+        return False
+    return (tag in (getattr(args, "civvis_with", None) or [])
+            or tag in (getattr(args, "civvis_shipped_with", None) or []))
+
+
 def run_forced(args) -> list[str]:
     """The run's own `--civvis-with` list: `civvis_with` without the lane
     genes `apply_lane_force` added to it."""
@@ -10167,6 +10233,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.status:
         return status()
     apply_lane_force(args)
+    apply_shipped_mod_genes(args)
     args.leader = resolve_live_leader(args.leader)
     if args.leader.lower() == RANDOM_LEADER:
         args.leader = None  # Civ VI's Random Leader row stays selected; see RANDOM_LEADER

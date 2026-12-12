@@ -241,6 +241,14 @@ impl AdvancedAi {
         {
             return None;
         }
+        self.standing_army_upgrade_tech(g, pid)
+    }
+
+    /// The one technology that upgrades the most of the standing land army's
+    /// strength, counted over classes with at least two soldiers whose
+    /// successor we cannot yet train. The wartime modernization's pick; also
+    /// `outgunned-peace-learns-the-upgrade`'s at peace.
+    pub(super) fn standing_army_upgrade_tech(&self, g: &Game, pid: usize) -> Option<Name> {
         let mut goals: BTreeMap<Name, (usize, f64)> = BTreeMap::new();
         for unit in g.units.values().filter(|unit| unit.owner == pid) {
             let held = &g.rules.units[unit.kind];
@@ -439,8 +447,12 @@ impl AdvancedAi {
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
+            // `outgunned-peace-learns-the-upgrade`: at peace, the same upgrade
+            // while a neighbour fields twice our power. `None` with the gene
+            // off. See `advanced/outgunned_peace_learns_the_upgrade.rs`.
             let wartime_modernization_goal = self
                 .wartime_modernization_tech(g, pid)
+                .or_else(|| self.outgunned_peace_upgrade_tech(g, pid))
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
             // `rocketry-before-the-landing`: the same Rocketry goal before any
             // landing (a seen rival pad, an Industrial-era technology lead),
@@ -1366,6 +1378,14 @@ impl AdvancedAi {
                                 self.rocketry_before_the_landing_reason(g, pid, step)
                             } else if rival_launch_goal == Some(goal) {
                                 self.rival_launch_research_reason(g, pid, step)
+                            } else if let Some(reason) = wartime_modernization_goal
+                                .as_deref()
+                                .filter(|tech| *tech == goal)
+                                .and_then(|_| {
+                                    self.outgunned_peace_upgrade_reason(g, pid, step, &plain(goal))
+                                })
+                            {
+                                reason
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to modernize the standing army at war",

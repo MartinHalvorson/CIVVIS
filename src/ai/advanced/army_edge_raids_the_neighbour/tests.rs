@@ -213,6 +213,26 @@ fn the_edge_raid_ignores_the_score_lead() {
     );
 }
 
+/// `edge-raid-spares-a-richer-neighbour`: the same neighbour at 272 to 479
+/// on score (0.57 times) is spared, and the plain raid's score test then
+/// holds; at 360 to 479 (0.75 times) the edge raid opens as shipped.
+#[test]
+fn a_richer_neighbour_is_spared_under_edge_raid_spares_a_richer_neighbour() {
+    let mut game = board(6, 0);
+    Arc::make_mut(&mut game.observed_score).insert(0, 272);
+    Arc::make_mut(&mut game.observed_score).insert(1, 479);
+    let mut spare = seat(None, true);
+    spare.enable_edge_raid_spares_a_richer_neighbour();
+    assert!(!spare.raid_edge_over(&game, 0, 1));
+    assert!(
+        spare.raid_opportunity(&game, 0).is_none(),
+        "without the edge the score lead vetoes the pillage raid"
+    );
+    Arc::make_mut(&mut game.observed_score).insert(0, 360);
+    assert!(spare.raid_edge_over(&game, 0, 1));
+    assert!(spare.raid_opportunity(&game, 0).is_some());
+}
+
 /// One Warrior takes no city, so `declaration-needs-a-capture` holds the
 /// raid's opening; the edge raid does not ask it, and declares.
 #[test]

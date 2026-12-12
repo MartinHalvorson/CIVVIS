@@ -359,6 +359,10 @@ impl AdvancedAi {
                     && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                 || city.queue.first().is_some_and(|head| {
                     self.first_capital_land_recon_holds(g, pid, cid, plan, head)
+                        // `monument-first`: the Monument the city opened on
+                        // finishes first; another city trains the Settler,
+                        // or it follows the Monument here.
+                        || self.opening_monument_holds(g, pid, cid, plan, head)
                 })
                 || (hard && Self::score_expands_keeps_the_hall(g, cid))
                 || self.score_bath_holds(g, pid, cid)
@@ -382,6 +386,17 @@ impl AdvancedAi {
             });
             if turns > max_turns {
                 continue;
+            }
+            // Leave the other cities in contention for the next Settler.
+            if n_cities >= 2 && walkers + queued > 0 && !at_major_war && !hard {
+                if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
+                {
+                    think!(self.journal(), Economy, Detail,
+                        "{} keeps its first Trader ahead of a repeat Settler", city.name;
+                        "Another Settler is already on the way. The paid Trader takes {eta:.1} \
+                         turns and a fresh Settler takes {turns:.1}.");
+                    continue;
+                }
             }
             if best.is_none_or(|(old, old_city)| {
                 turns + 1e-9 < old || ((turns - old).abs() <= 1e-9 && cid < old_city)

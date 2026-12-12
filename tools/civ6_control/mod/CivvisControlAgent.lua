@@ -35360,6 +35360,8 @@ function Initialize()
 		strategic_cash_ceiling_bid = cfg.StrategicCashCeilingBid == true,
 		luxury_quote_proposals = cfg.LuxuryQuoteProposals == true,
 		unanswered_proposal_withdraw = cfg.UnansweredProposalWithdraw == true,
+		deal_ask_on_tick = cfg.DealAskOnTick == true,
+		deal_counter_refuse = cfg.DealCounterRefuse == true,
 		dv_join_winner = cfg.DvJoinWinner == true,
 		wc_join_plurality = cfg.WcJoinPlurality == true,
 		wc_join_cast = cfg.WcJoinCast == true,
