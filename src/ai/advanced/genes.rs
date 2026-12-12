@@ -5591,6 +5591,13 @@ pub const GENES: &[Gene] = &[
     // airfield or Bomber goes back to its city's head after the claims while
     // the package still wants it. See `advanced/air_surge_holds_its_queue.rs`.
     Gene { tag: "air-surge-holds-its-queue", field: "air_surge_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_holds_its_queue, disable: AdvancedAi::disable_air_surge_holds_its_queue },
+    // `border-cities-wall-against-the-stronger-2`: version 2 of
+    // `border-cities-wall-against-the-stronger` (which it carries). 12-11
+    // Deity: Rome (232732Z) and Thang Long (222952Z) fell 3 and 9 turns after
+    // a neighbour 4-8 tiles away, hostile for 15+ turns, declared, both
+    // behind Ancient Walls; the next tier is researched and raised before the
+    // declaration. See `advanced/border_cities_wall_against_the_stronger.rs`.
+    Gene { tag: "border-cities-wall-against-the-stronger-2", field: "border_cities_wall_against_the_stronger_2", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger_2, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger_2 },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.

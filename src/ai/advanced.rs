@@ -5818,6 +5818,12 @@ pub struct AdvancedAi {
     /// while the package still wants it. See
     /// `advanced/air_surge_holds_its_queue.rs`. Off by default.
     air_surge_holds_its_queue: bool,
+    /// `border-cities-wall-against-the-stronger-2`: version 2 of
+    /// `border-cities-wall-against-the-stronger` (which it carries). A walled
+    /// city near a hostile stronger major's city researches and raises its
+    /// next wall tier before the declaration. See
+    /// `advanced/border_cities_wall_against_the_stronger.rs`. Opt-in.
+    border_cities_wall_against_the_stronger_2: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -30026,6 +30032,9 @@ impl AdvancedAi {
         // `war-front-walls-climb-the-tiers`: see
         // `advanced/war_front_walls_climb.rs`.
         self.claim_war_front_next_wall(g, pid);
+        // `border-cities-wall-against-the-stronger-2`: see
+        // `advanced/border_cities_wall_against_the_stronger.rs`.
+        self.claim_border_walls_climb(g, pid);
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);
