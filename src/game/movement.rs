@@ -65,11 +65,13 @@ impl Game {
     /// same class hundreds of times. Such a flood reads this once and asks
     /// [`Game::class_can_enter`] per tile.
     pub(crate) fn unit_traversal(&self, uid: u32) -> Option<TraversalClass> {
-        let unit = self.units.get(&uid)?;
-        if self.rules.units[unit.kind].domain.as_deref() == Some("air") {
-            return None;
-        }
-        Some(self.traversal_class(uid))
+        crate::game::remembered(&self.query_memo.traversal, uid, || {
+            let unit = self.units.get(&uid)?;
+            match self.rules.units[unit.kind].domain.as_deref() {
+                Some("air") => None,
+                domain => Some(self.traversal_class_for(unit, domain == Some("sea"))),
+            }
+        })
     }
 
     /// The tile half of [`Game::unit_can_traverse`]: whether a unit moving
@@ -85,9 +87,10 @@ impl Game {
     /// The [`TraversalClass`] a unit moves as, folding its kind and its
     /// owner's unlocks into the flags the tile predicate reads.
     pub(crate) fn traversal_class(&self, uid: u32) -> TraversalClass {
-        crate::game::remembered(&self.query_memo.traversal, uid, || {
-            self.traversal_class_uncached(uid)
-        })
+        // Region queries take an existing unit and have always classified
+        // aircraft as non-naval. That does not give them a surface step.
+        self.unit_traversal(uid)
+            .unwrap_or_else(|| self.traversal_class_for(&self.units[&uid], false))
     }
 
     /// Every unit flying a patrol right now, as `(owner, tile)`.
@@ -276,10 +279,7 @@ impl Game {
     /// A unit's traversal class costs a ruleset effect sum over every tech
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
-    fn traversal_class_uncached(&self, uid: u32) -> TraversalClass {
-        let unit = &self.units[&uid];
-        let spec = &self.rules.units[unit.kind];
-        let sea = spec.domain.as_deref() == Some("sea");
+    fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
         let wading_giant = unit.kind == "giant_death_robot";
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross

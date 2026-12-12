@@ -2181,7 +2181,8 @@ pub struct QueryCache {
     /// read only the board, so the answer is kept for the memo scope like
     /// `tile_yields`.
     district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
-    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, TraversalClass>>>,
+    /// Includes the domain check, so a repeated terrain query need only read the memo.
+    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
     /// Every unit currently flying a patrol, as `(owner, tile)`.
     ///
     /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
