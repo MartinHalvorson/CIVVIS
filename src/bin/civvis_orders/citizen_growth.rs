@@ -89,7 +89,11 @@ pub(super) struct Choice {
     pub verb: &'static str,
 }
 
-fn richer_unworked_food(snapshot: &mirror::Snapshot, city: &mirror::StateCity) -> bool {
+fn richer_unworked_food(
+    snapshot: &mirror::Snapshot,
+    city: &mirror::StateCity,
+    rescue_for: Option<i32>,
+) -> bool {
     let Some(worked) = &city.worked else {
         return false;
     };
@@ -103,20 +107,59 @@ fn richer_unworked_food(snapshot: &mirror::Snapshot, city: &mirror::StateCity) -
         return false;
     };
     let center = hex::offset_to_axial(city.x, city.y);
-    snapshot.revealed_positions().any(|pos| {
+    // Search only the 37 positions in the city's working radius. For a
+    // rescue the replacement must cover the whole shortfall in one swap.
+    let gain = (-city.food_surplus).max(1.0);
+    hex::disk(center, 3).into_iter().any(|(q, r)| {
+        let pos = hex::axial_to_offset(q, r);
         snapshot.is_current(pos)
             && !worked.iter().any(|plot| (plot.x, plot.y) == pos)
-            && hex::distance(center, hex::offset_to_axial(pos.0, pos.1)) <= 3
             && snapshot.plot(pos).is_some_and(|plot| {
                 plot.oc == Some(city.id)
                     && !plot.i
                     && !plot.p
                     && plot.d.is_none()
+                    && rescue_for.is_none_or(|owner| {
+                        owner >= 0
+                            && plot.o == owner
+                            && plot.vis
+                            && !plot.w
+                            && plot.wo.is_none()
+                            && plot.flooded != Some(true)
+                            && plot.submerged != Some(true)
+                    })
                     && plot.host_yields().is_some_and(|yields| {
-                        yields.food.is_finite() && yields.food >= lowest + 1.0
+                        yields.food.is_finite() && yields.food >= lowest + gain
                     })
             })
     })
+}
+
+/// A surplus of -1 is also the control mod's failed-read sentinel. Require
+/// the city's independent GetYield(FOOD) to confirm the native deficit using
+/// GlobalParameters.CITY_FOOD_CONSUMPTION_PER_POPULATION (2). An older
+/// bridge cannot hold a rescue across multiple planning frames.
+fn imminent_loss(city: &mirror::StateCity) -> bool {
+    city.pop >= 2
+        && city.food_focus_release_blocked == Some(false)
+        && city.production_favored == Some(false)
+        && city.production_disfavored == Some(false)
+        && city.production_focus_managed == Some(false)
+        && !is_space_build(city.producing.as_deref())
+        && !city
+            .producing
+            .as_deref()
+            .is_some_and(|p| DIPLO_WONDERS.contains(&p))
+        && city.food >= 0.0
+        && city.food + city.food_surplus < -1e-6
+        && city.growth_threshold.is_finite()
+        && city.growth_threshold > 0.0
+        && city.growth_turns.is_finite()
+        && city.growth_turns < 0.0
+        && city.yields.as_ref().is_some_and(|yields| {
+            let net = yields.food - 2.0 * f64::from(city.pop);
+            yields.food >= 0.0 && (net - city.food_surplus).abs() <= 0.001
+        })
 }
 
 /// The focus requests for this frame. `widened` (the gene
@@ -159,32 +202,44 @@ pub(super) fn choices(
         // released frames show 11, and ordered its first Settler at t44.
         let settler_pump = city.producing.as_deref() == Some("UNIT_SETTLER")
             || (city.capital && state.turn <= CAPITAL_PUMP_UNTIL);
-        let verb = if managed
-            && (headroom < 2.0
-                || city.pop >= 6
-                || state.turn >= 130
-                || threatened
-                || (widened && settler_pump && city.food_surplus > 1e-6))
-        {
-            Some("RELEASE_FOOD")
+        let verb = if managed {
+            // A release can span exports. The mod owns it until the final
+            // end-turn safety check, including any necessary restoration.
+            let release = match city.food_focus_rescue_turn {
+                Some(turn) => state.turn > turn,
+                None => {
+                    headroom < 2.0
+                        || city.pop >= 6
+                        || state.turn >= 130
+                        || threatened
+                        || (widened && settler_pump && city.food_surplus > 1e-6)
+                }
+            };
+            (favored && !disfavored && city.food_focus_release_blocked != Some(true) && release)
+                .then_some("RELEASE_FOOD")
         } else if !favored
             && !disfavored
-            && state.turn <= 100
-            && (1..=if widened { WIDE_MAX_POP } else { 4 }).contains(&city.pop)
             && city.damage == 0.0
             && city.wall_damage == 0.0
-            && headroom >= 2.0
             && city.food_surplus.is_finite()
-            && (city.food_surplus.abs() <= 1e-6
-                || (widened
-                    && !settler_pump
-                    && (0.0..=WIDE_MAX_SURPLUS).contains(&city.food_surplus)))
             && city.overall_growth_mult.is_finite()
             && city.overall_growth_mult > 0.0
             && snapshot.turn == state.turn
-            && richer_unworked_food(snapshot, city)
         {
-            Some("FAVOR_FOOD")
+            let grow = state.turn <= 100
+                && (1..=if widened { WIDE_MAX_POP } else { 4 }).contains(&city.pop)
+                && headroom >= 2.0
+                && (city.food_surplus.abs() <= 1e-6
+                    || (widened
+                        && !settler_pump
+                        && (0.0..=WIDE_MAX_SURPLUS).contains(&city.food_surplus)));
+            let rescue = city.food_surplus < -1e-6
+                && !settler_pump
+                && headroom >= 0.0
+                && imminent_loss(city);
+            ((grow || rescue)
+                && richer_unworked_food(snapshot, city, rescue.then_some(state.seat.local_player)))
+            .then_some("FAVOR_FOOD")
         } else {
             None
         };
@@ -360,6 +415,10 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
     match order.verb.as_deref() {
         Some("FAVOR_FOOD") if favored && managed => Verdict::Verified,
         Some("RELEASE_FOOD") if !favored && !managed => Verdict::Verified,
+        // The final allocation check can still undo a provisional release.
+        Some("RELEASE_FOOD") if managed && city.food_focus_release_blocked == Some(true) => {
+            Verdict::Unverifiable
+        }
         Some("FAVOR_FOOD" | "RELEASE_FOOD") => Verdict::Failed("food_focus_unchanged".into()),
         _ => Verdict::Failed("unknown_food_focus".into()),
     }
@@ -368,3 +427,7 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
 #[cfg(test)]
 #[path = "citizen_growth_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "citizen_growth/rescue_tests.rs"]
+mod rescue_tests;

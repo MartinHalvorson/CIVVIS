@@ -8449,7 +8449,13 @@ end;
 -- PARAM_YIELD_TYPE and PARAM_DATA0=1/0. Preserve other yield preferences and
 -- release only a Food preference this bridge requested. A successful request
 -- is not readback: keep release ownership until IsFavoredYield says false.
-CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {} };
+CivvisCitizenGrowth = { managed = {}, cities = {}, blocked = {}, rescueTurn = {} };
+CivvisCitizenGrowth.forget = function(key)
+	CivvisCitizenGrowth.managed[key] = nil;
+	CivvisCitizenGrowth.cities[key] = nil;
+	CivvisCitizenGrowth.blocked[key] = nil;
+	CivvisCitizenGrowth.rescueTurn[key] = nil;
+end;
 CivvisCitizenGrowth.facts = function(city)
 	return try(function()
 		local owner, id = city:GetOwner(), city:GetID();
@@ -8502,17 +8508,13 @@ CivvisCitizenGrowth.read = function(city, final)
 	if phase == "releasing" and not facts.favored then
 		if facts.disfavored then
 			-- An external disfavor is an explicit choice; do not overwrite it.
-			CivvisCitizenGrowth.managed[key] = nil;
-			CivvisCitizenGrowth.cities[key] = nil;
-			CivvisCitizenGrowth.blocked[key] = nil;
+			CivvisCitizenGrowth.forget(key);
 		elseif type(facts.surplus) == "number" and facts.surplus == facts.surplus
 				and facts.surplus >= 0 and facts.surplus < math.huge then
 			-- Export can precede more orders. Commit a safe release only at
 			-- the final end-turn guard, after all other own actions settled.
 			if final then
-				CivvisCitizenGrowth.managed[key] = nil;
-				CivvisCitizenGrowth.cities[key] = nil;
-				CivvisCitizenGrowth.blocked[key] = nil;
+				CivvisCitizenGrowth.forget(key);
 			end
 		else
 			CivvisCitizenGrowth.managed[key] = "recovering";
@@ -8533,7 +8535,11 @@ CivvisCitizenGrowth.read = function(city, final)
 			end
 		end
 	end
-	facts.managed = CivvisCitizenGrowth.managed[key] ~= nil;
+	phase = CivvisCitizenGrowth.managed[key];
+	facts.managed = phase ~= nil;
+	facts.releaseBlocked = phase == "releasing" or phase == "recovering"
+		or CivvisCitizenGrowth.blocked[key] ~= nil;
+	facts.rescueTurn = CivvisCitizenGrowth.rescueTurn[key];
 	return facts;
 end;
 CivvisCitizenGrowth.request = function(city, enable)
@@ -8548,18 +8554,32 @@ CivvisCitizenGrowth.request = function(city, enable)
 		return false, "food_focus_not_owned";
 	elseif CivvisCitizenGrowth.blocked[before.key] then
 		return false, "food_release_would_starve";
+	elseif before.rescueTurn ~= nil
+			and try(function() return Game.GetCurrentGameTurn(); end, nil) == before.rescueTurn then
+		return false, "food_rescue_this_turn";
 	end
 	if CivvisCitizenGrowth.managed[before.key] == "releasing"
 			or CivvisCitizenGrowth.managed[before.key] == "recovering" then
 		return false, "food_focus_pending";
 	end
 	local previous = CivvisCitizenGrowth.managed[before.key];
+	-- A deficit request must survive the later planning frames of this turn.
+	-- On the next turn let the governor try again under the usual release guard.
+	local rescueTurn;
+	if enable and type(before.surplus) == "number" and before.surplus < 0 then
+		rescueTurn = try(function() return Game.GetCurrentGameTurn(); end, nil);
+		if type(rescueTurn) ~= "number" or rescueTurn < 0 or rescueTurn % 1 ~= 0 then
+			return false, "no_rescue_turn";
+		end
+	end
 	CivvisCitizenGrowth.managed[before.key] = enable and "growing" or "releasing";
 	CivvisCitizenGrowth.cities[before.key] = city;
 	local ok, why = CivvisCitizenGrowth.command(city, enable);
 	if not ok then
 		CivvisCitizenGrowth.managed[before.key] = previous;
 		if previous == nil then CivvisCitizenGrowth.cities[before.key] = nil; end
+	elseif enable then
+		CivvisCitizenGrowth.rescueTurn[before.key] = rescueTurn;
 	end
 	return ok, why;
 end;
@@ -8570,9 +8590,7 @@ CivvisCitizenGrowth.pending = function(final)
 		if phase == "releasing" or phase == "recovering" then
 			local owner = try(function() return city:GetOwner(); end, nil);
 			if type(owner) == "number" and tostring(owner) ~= key:match("^([^:]+):") then
-				CivvisCitizenGrowth.managed[key] = nil;
-				CivvisCitizenGrowth.cities[key] = nil;
-				CivvisCitizenGrowth.blocked[key] = nil;
+				CivvisCitizenGrowth.forget(key);
 			else
 				local facts = CivvisCitizenGrowth.read(city, final);
 				phase = CivvisCitizenGrowth.managed[key];
@@ -9237,6 +9255,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local q = city:GetBuildQueue();
 			return q and q:GetCurrentProductionTypeHash() or 0;
 		end, 0);
+		local foodFocus = try(function() return CivvisCitizenGrowth.read(city); end, nil);
 		local productionFocus = CivvisProductionFocus.read(city, turn);
 		-- Once per city, not three times: this runs for every city every turn and
 		-- each call is three guarded engine reads.
@@ -9770,9 +9789,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- Growth, as the host computes it: the surplus after consumption,
 			-- the next-citizen threshold, the housing/happiness multipliers and
 			-- the turns the host itself forecasts. `food` above is the stockpile.
-			food_favored = try(function() return CivvisCitizenGrowth.read(city).favored; end, nil),
-			food_disfavored = try(function() return CivvisCitizenGrowth.read(city).disfavored; end, nil),
-			food_focus_managed = try(function() return CivvisCitizenGrowth.read(city).managed; end, nil),
+			food_favored = foodFocus and foodFocus.favored,
+			food_disfavored = foodFocus and foodFocus.disfavored,
+			food_focus_managed = foodFocus and foodFocus.managed,
+			food_focus_release_blocked = foodFocus and foodFocus.releaseBlocked,
+			food_focus_rescue_turn = foodFocus and foodFocus.rescueTurn,
 			production_favored = productionFocus and productionFocus.favored,
 			production_disfavored = productionFocus and productionFocus.disfavored,
 			production_focus_managed = productionFocus and productionFocus.managed,
