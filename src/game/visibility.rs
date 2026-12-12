@@ -1628,8 +1628,13 @@ impl Game {
             self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
         if keeps_memory && Self::memory_audit_enabled() {
             if let Some(covered) = &reconciled {
-                for index in visible.iter().filter(|index| covered.contains(*index)) {
-                    let position = self.map.tiles.values().as_slice()[index].pos;
+                let grid = &self.map.tiles;
+                for index in visible
+                    .iter()
+                    .take_while(|i| *i < grid.len())
+                    .filter(|index| covered.contains(*index))
+                {
+                    let position = grid.values().as_slice()[index].pos;
                     assert!(
                         self.remembered_tile_is_current(pid, position),
                         "CIVVIS_MEMORY_AUDIT: seat {pid}'s memory of {position:?} was kept as \
@@ -1640,18 +1645,13 @@ impl Game {
             }
         }
         let taken = visible.clone();
-        let fresh = match &reconciled {
-            Some(covered) => {
-                let mut bits = TileBits::with_capacity(self.map.tiles.len());
-                for index in visible.iter() {
-                    if !covered.contains(index) {
-                        bits.insert(index);
-                    }
-                }
-                self.tiles_of(&bits)
-            }
-            None => self.tiles_of(visible),
-        };
+        // TileGrid visits each position once in the same order as a
+        // BTreeSet. Keep that order for the snapshot and discovery events.
+        let fresh: Vec<_> = self
+            .map
+            .tiles
+            .positions_except(visible, reconciled.as_ref())
+            .collect();
         self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn);
         // Record the world as it stands *after* the snapshot: taking one grows
         // what the seat has explored, which is itself part of the stamp the
@@ -1742,12 +1742,8 @@ impl Game {
                 known.bits.insert(index);
             }
         }
-        let mut unseen = TileBits::with_capacity(tiles.len());
-        for index in visible.iter().filter(|index| !known.bits.contains(*index)) {
-            unseen.insert(index);
-        }
-        union.extend(tiles.positions(&unseen));
-        known.bits.union_with(&unseen);
+        union.extend(tiles.positions_except(visible, Some(&known.bits)));
+        known.bits.union_with(visible);
         known.len = union.len();
     }
 
@@ -1842,7 +1838,7 @@ impl Game {
         &mut self,
         pid: usize,
         visible: &TileBits,
-        fresh: &BTreeSet<Pos>,
+        fresh: &[Pos],
         mark_all_seen: bool,
     ) {
         // The tiles of `fresh` the seat has not explored, in `fresh`'s own
@@ -1882,10 +1878,7 @@ impl Game {
             // Read the sight bits through the grid: the answers the tile set
             // `tiles_of(visible)` would give, without building that set on
             // every refresh.
-            let visible = &GridSight {
-                grid: &self.map.tiles,
-                bits: visible,
-            };
+            let visible = &GridSight::new(&self.map.tiles, visible);
             let explored = &self.players[pid].explored;
             let remembered_cities = &self.players[pid].remembered_cities;
             let mut cities: Vec<RememberedCity> = self
@@ -1918,11 +1911,11 @@ impl Game {
             // On that first refresh the tiles kept as current are not in
             // `fresh`, so everything in sight is marked.
             if mark_all_seen {
-                for position in grid.positions(visible.bits) {
+                for position in grid.positions_except(visible.bits, None) {
                     player.remembered_tiles.mark_seen(position, turn);
                 }
             } else {
-                for position in fresh.iter() {
+                for position in fresh {
                     player.remembered_tiles.mark_seen(*position, turn);
                 }
             }
@@ -2446,9 +2439,14 @@ impl Game {
     }
 }
 
-/// What a city memory asks of a sight set: whether one tile is in it.
+/// Whether a tile is visible, by position or during a scan in map order.
 pub(crate) trait SightSet {
     fn sees_tile(&self, pos: Pos) -> bool;
+
+    #[inline]
+    fn sees_index(&self, _index: usize, pos: Pos) -> bool {
+        self.sees_tile(pos)
+    }
 }
 
 impl SightSet for BTreeSet<Pos> {
@@ -2466,12 +2464,33 @@ pub(crate) struct GridSight<'a> {
     bits: &'a TileBits,
 }
 
+impl<'a> GridSight<'a> {
+    pub(super) fn new(grid: &'a crate::world::TileGrid, bits: &'a TileBits) -> Self {
+        Self { grid, bits }
+    }
+}
+
 impl SightSet for GridSight<'_> {
     #[inline]
     fn sees_tile(&self, pos: Pos) -> bool {
         self.grid
             .index_of(pos)
+            // Hand-built maps can hold a tile outside their rectangle. It
+            // has a place in the ordered vector but no coordinate slot.
+            .or_else(|| {
+                self.grid
+                    .values()
+                    .as_slice()
+                    .binary_search_by_key(&pos, |t| t.pos)
+                    .ok()
+            })
             .is_some_and(|index| self.bits.contains(index))
+    }
+
+    #[inline]
+    fn sees_index(&self, index: usize, pos: Pos) -> bool {
+        debug_assert_eq!(self.grid.values().as_slice()[index].pos, pos);
+        self.bits.contains(index)
     }
 }
 

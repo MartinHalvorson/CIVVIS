@@ -162,6 +162,47 @@ fn an_open_escape_keeps_a_survivable_engagement_available() {
 }
 
 #[test]
+fn the_final_replay_still_checks_a_unit_with_no_proposed_order() {
+    let mut g = field();
+    let ordered = g.spawn_unit("warrior", 0, at(5, 7));
+    let idle = g.spawn_unit("horseman", 0, at(10, 7));
+    g.units.get_mut(&idle).unwrap().hp = 15;
+    g.spawn_unit("warrior", 1, at(11, 7));
+    let mut ai = policy();
+    assert!(ai.unit_reply_is_safe(&g, 0, ordered));
+    assert!(!ai.unit_reply_is_safe(&g, 0, idle));
+    let fortify = Action::Fortify { unit: ordered };
+    let plan = [fortify.clone(), Action::EndTurn];
+    let kept = ai.preserve_unit_actions(&g, 0, &plan);
+    assert_eq!(kept.first(), Some(&fortify));
+    assert_eq!(kept.last(), Some(&Action::EndTurn));
+    assert!(ai.battle_planner_recovering.contains(&idle));
+    assert!(kept
+        .iter()
+        .any(|action| actors(action).any(|uid| uid == idle)));
+    for order in kept {
+        g.apply(0, &order).expect("the preserved orders are legal");
+    }
+}
+
+#[test]
+fn a_block_on_either_actor_holds_the_swap_and_keeps_unrelated_orders() {
+    let swap = Action::Swap {
+        unit: 11,
+        other: 15,
+    };
+    let hold = Action::Fortify { unit: 7 };
+    assert_eq!(actors(&swap).collect::<Vec<_>>(), vec![11, 15]);
+    for uid in [11, 15] {
+        let blocked = BTreeSet::from([uid]);
+        assert!(!keep_order(&swap, &blocked));
+        assert!(keep_order(&hold, &blocked));
+        assert!(!keep_order(&Action::EndTurn, &blocked));
+    }
+    assert!(keep_order(&swap, &BTreeSet::new()));
+}
+
+#[test]
 fn rejected_attack_becomes_a_retreat_and_preserves_the_unit() {
     let mut g = field();
     let ours = g.spawn_unit("horseman", 0, at(10, 7));
