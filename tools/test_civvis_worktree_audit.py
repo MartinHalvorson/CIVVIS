@@ -418,6 +418,72 @@ class ARescueNamesNobody(unittest.TestCase):
             self.assertEqual(audit.public_bytes("x.sh", b"as it is\n"), b"as it is\n")
 
 
+class TheStrandedChainIsTheRemotes(unittest.TestCase):
+    """Each rescue of loose files is a child of the one before it, and the ref
+    is pushed with `--force`. The parent has to be what the remote holds: a
+    clone that chains onto its own last push puts that push back."""
+
+    LABEL = "shared-label"
+
+    def a_second_clone(self, tmp: Path) -> Path:
+        other = tmp / "other"
+        run("git", "clone", "-q", str(tmp / "origin.git"), str(other))
+        run("git", "-C", str(other), "config", "user.email", "t@example.com")
+        run("git", "-C", str(other), "config", "user.name", "t")
+        return other
+
+    def rescue(self, repo: Path, home: Path, name: str, text: str):
+        home.mkdir(exist_ok=True)
+        (home / name).write_text(text)
+        saved = audit.rescue_loose(str(repo), str(home), [str(home / name)], self.LABEL)
+        self.assertTrue(saved, f"{name} was not rescued")
+        return saved
+
+    def chain(self, tmp: Path) -> list[str]:
+        return run("git", "-C", str(tmp / "origin.git"), "rev-list",
+                   f"refs/civvis/wip/stranded/{self.LABEL}").stdout.split()
+
+    def test_two_clones_with_one_label_add_to_one_chain(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            other = self.a_second_clone(tmp)
+            first = self.rescue(repo, tmp / "home-a", "civvis-a.txt", "from the first clone\n")
+            second = self.rescue(other, tmp / "home-b", "civvis-b.txt", "from the second clone\n")
+            third = self.rescue(repo, tmp / "home-a", "civvis-c.txt", "the first clone again\n")
+            # Before: the second clone had never seen the ref, so its rescue
+            # was a root commit and its push dropped the first clone's.
+            self.assertEqual(self.chain(tmp), [third, second, first])
+            shown = run("git", "-C", str(tmp / "origin.git"), "show",
+                        f"{first}:civvis-a.txt").stdout
+            self.assertEqual(shown, "from the first clone\n")
+
+    def test_a_chain_replaced_on_the_remote_is_not_put_back(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            origin = str(tmp / "origin.git")
+            before = self.rescue(repo, tmp / "home-a", "civvis-a.txt", "one\n")
+            # The remote's chain is written again (same tree, another message).
+            tree = run("git", "-C", origin, "rev-parse", f"{before}^{{tree}}").stdout.strip()
+            again = subprocess.run(
+                ["git", "-C", origin, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                 "commit-tree", tree, "-m", "the same files, said another way"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            run("git", "-C", origin, "update-ref",
+                f"refs/civvis/wip/stranded/{self.LABEL}", again)
+            after = self.rescue(repo, tmp / "home-a", "civvis-b.txt", "two\n")
+            self.assertEqual(self.chain(tmp), [after, again])
+
+    def test_a_ref_the_remote_does_not_hold_yet_is_still_started(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            self.assertFalse(audit.fetch_wip(str(repo), f"stranded/{self.LABEL}"))
+            first = self.rescue(repo, tmp / "home-a", "civvis-a.txt", "one\n")
+            self.assertEqual(self.chain(tmp), [first])
+
+
 class ASettledPullRequestShortensTheClock(unittest.TestCase):
     """The merged/closed-PR fast path, and every way it must decline.
 

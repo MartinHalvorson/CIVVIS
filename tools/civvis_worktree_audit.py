@@ -473,6 +473,29 @@ def push_wip(tree_path: str, sha: str, branch: str) -> bool:
     return True
 
 
+def fetch_wip(repo: str, branch: str) -> bool:
+    """Bring `refs/civvis/wip/<branch>` here as the remote holds it now.
+
+    Nothing under refs/civvis/ is fetched by the default refspec, so the local
+    ref is only this clone's memory of its own last push. The stranded ref is
+    a CHAIN, each rescue a child of the one before, and it is pushed with
+    `--force`: chained onto that memory, a clone puts back whatever it pushed
+    last. Two clones that share a label (one machine, two accounts) replace
+    each other's whole chain on every rescue, and a chain that was rewritten
+    on the remote on 2026-12-12 to take a home directory out of 298 commit
+    messages would have come back with the next rescue from the clone that
+    wrote it.
+
+    A fetch that fails (the ref does not exist yet, no network) leaves the
+    local ref as it was, which is what every rescue did before.
+    """
+    ref = f"refs/civvis/wip/{public_branch(branch)}"
+    return subprocess.run(
+        ["git", "-C", repo, "-c", "gc.auto=0", "fetch", "-q", "--no-tags",
+         "origin", f"+{ref}:{ref}"],
+        capture_output=True, text=True).returncode == 0
+
+
 def preserve_head(tree_path: str, head: str, branch: str) -> str | None:
     """Put a clean worktree's local-only HEAD on the remote, as-is.
 
@@ -658,6 +681,8 @@ def rescue_loose(repo: str, scan_root: str, paths: list[str], label: str) -> str
         if not tree:
             return None
         ref = f"refs/civvis/wip/stranded/{label}"
+        # The parent is what the REMOTE holds, not what this clone last pushed.
+        fetch_wip(repo, f"stranded/{label}")
         parent = git("rev-parse", "--verify", "--quiet", ref, repo=repo)
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         msg = (f"stranded loose files on {label} at {stamp}\n\n"
