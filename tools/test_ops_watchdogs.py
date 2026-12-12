@@ -354,6 +354,40 @@ class WatchdogWiringTest(unittest.TestCase):
                   {"kind": "ai_phase_stall", "turn": 117, "waited": 30.4}]
         self.assertEqual(watchdog_state.ai_phase_stall(events), (117, 30.4))
 
+    def test_busy_core_and_turn_handoffs_get_the_harness_window(self) -> None:
+        # A nonzero home seat distinguishes it from a hard-coded player 0.
+        for busy, active in ((True, [0]), (False, []), (False, [3])):
+            with self.subTest(busy=busy, active=active):
+                start = {"kind": "turn", "turn": 117, "local_player": 3}
+                report = {"kind": "ai_phase_stall", "turn": 117, "waited": 30.4,
+                          "core_busy": busy, "active_players": active,
+                          "utc": "1970-01-01T00:01:40.000Z"}
+                events = [start, report]
+                check = watchdog_state.ai_phase_stall
+                self.assertIsNone(check(iter(events), now=100))
+                self.assertIsNone(check(events, now=159.99))
+                self.assertEqual(check(events, now=160), (117, 30.4))
+                repeated = dict(report, utc="1970-01-01T00:02:30.000Z")
+                self.assertEqual(check(events + [repeated], now=160), (117, 30.4))
+                self.assertIsNone(check(events + [{"kind": "turn", "turn": 118}], now=160))
+
+    def test_idle_rival_and_unconfirmed_handoffs_are_still_reported(self) -> None:
+        report = {"kind": "ai_phase_stall", "turn": 117, "waited": 30.4,
+                  "core_busy": False, "active_players": [0],
+                  "utc": "1970-01-01T00:01:40Z"}
+        for turn, seat, active in ((117, 3, [0]), (117, 0, [0, 1]), (116, 0, [0]),
+                                   (117, None, [0]), (117, 0, [False]), (117, 0, None)):
+            with self.subTest(turn=turn, seat=seat, active=active):
+                events = [{"kind": "turn", "turn": turn, "local_player": seat},
+                          dict(report, active_players=active)]
+                self.assertEqual(watchdog_state.ai_phase_stall(events, now=105), (117, 30.4))
+
+    def test_a_bad_or_future_receipt_cannot_delay_recovery(self) -> None:
+        for utc in (None, "bad", "1970-01-01T00:01:41Z"):
+            report = {"kind": "ai_phase_stall", "turn": 1, "waited": 34.4,
+                      "core_busy": True, "active_players": [2], "utc": utc}
+            self.assertEqual(watchdog_state.ai_phase_stall([report], now=100), (1, 34.4))
+
     def test_a_later_turn_or_the_end_resolves_an_ai_phase_stall(self) -> None:
         stalled = [{"kind": "turn", "turn": 117},
                    {"kind": "ai_phase_stall", "turn": 117, "waited": 31}]

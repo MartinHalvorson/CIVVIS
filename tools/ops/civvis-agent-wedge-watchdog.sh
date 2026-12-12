@@ -596,8 +596,9 @@ PY_STOPPED
 
   # The mod names an AI phase that never handed the turn back (`ai_phase_stall`,
   # 30 s after our turn ended): G84 t117 sat two minutes with the game core
-  # idle before the unit-blocker rule above happened to fire. Act on the
-  # mod's own verdict now instead of waiting out the silence clocks below.
+  # idle before the unit-blocker rule above happened to fire. The reader
+  # gives a busy core or a handoff the harness's minute to advance. An
+  # idle rival still gets a restart before the silence clocks below.
   stall_signal=""
   if [[ -f "$STATE_READER" ]]; then
     stall_signal=$(python3 "$STATE_READER" --ai-stall "$RUNS/$tag/events.jsonl" 2>/dev/null || true)
