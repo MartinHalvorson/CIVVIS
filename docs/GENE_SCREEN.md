@@ -942,6 +942,27 @@ python3 tools/gene_quantity_contrast.py rows.jsonl --metric techs \
 python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test
 ```
 
+Some switches only matter alongside another strategy. To compare their
+effects, name one unversioned gene and the prerequisites it needs. For
+example, test the early Science lead on seats assigned Score with either
+Science drive version and the response to a rival launch.
+
+```sh
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test \
+  --genes science-drive-leads-beside-the-lane --target score \
+  --requires science-drive-answers-the-launch \
+  --requires science-victory-drive,science-victory-drive-2
+```
+
+Each `--requires` group needs at least one enabled tag on the same seat.
+The report compares the gene's effect among seats meeting every group
+with its effect among the remaining seats. The interaction subtracts
+the second difference from the first. Its error combines contributions
+from the same game before squaring, since seats share opponents and a map.
+An absent arm gives no comparison. A binary cell with a single outcome
+leaves the interaction error unresolved. Use independent draws and choose
+the conditions before reading outcomes. An enabled switch may never fire.
+
 For independent draws the difference is the mean with the gene enabled
 minus the mean with it disabled, in the original units. Standard errors
 group seats by game. For wins, `--self-test` also prints percentage points

@@ -1270,6 +1270,9 @@ impl AdvancedAi {
         /// Opt-in gene `war-learns-the-castle`; see
         /// `advanced/war_learns_the_castle.rs`.
         war_learns_the_castle => enable_war_learns_the_castle, disable_war_learns_the_castle;
+        /// Opt-in gene `war-in-hand-buys-the-gun-resource`; see
+        /// `advanced/war_in_hand_buys_the_gun_resource.rs`.
+        war_in_hand_buys_the_gun_resource => enable_war_in_hand_buys_the_gun_resource, disable_war_in_hand_buys_the_gun_resource;
     }
 
     toggles! {

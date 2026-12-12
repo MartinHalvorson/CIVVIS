@@ -254,6 +254,73 @@ class IndependentDraws(unittest.TestCase):
         games[0][1] = ("1", 0.25)
         self.assertEqual(contrast.independent_contrast(games, 0), (0.5, 0.0, 12, 6))
 
+    def test_shared_game_shock_cancels_in_the_interaction(self):
+        # In each game alpha gains i plus three with beta, i without it.
+        # Both marginal errors are positive. Their difference is exact.
+        games = [
+            [("11", i + 3), ("01", 0), ("10", i), ("00", 0)]
+            for i in range(1, 7)
+        ]
+        (met, missing), gap = contrast.conditional_contrast(games, 0, [[1]])
+        self.assertEqual(met[:2], (6, 12))
+        self.assertEqual(missing[:2], (6, 12))
+        self.assertEqual(met[2][0], 6.5)
+        self.assertEqual(missing[2][0], 3.5)
+        self.assertGreater(met[2][1], 0)
+        self.assertEqual(met[2][1], missing[2][1])
+        self.assertEqual(gap, (3.0, 0.0))
+
+    def test_game_with_only_one_group_still_contributes_to_joint_error(self):
+        games = [[("11", i), ("01", 0)] for i in range(1, 7)]
+        games.extend([[("10", 2 * i), ("00", 0)] for i in range(1, 7)])
+        (met, missing), (delta, se) = contrast.conditional_contrast(games, 0, [[1]])
+        self.assertEqual(met[2], contrast.independent_contrast(games[:6], 0))
+        self.assertEqual(missing[2], contrast.independent_contrast(games[6:], 0))
+        self.assertEqual(delta, -3.5)
+        self.assertAlmostEqual(se, math.sqrt((17.5 + 70) / 36 * 12 / 11))
+
+    def test_one_version_from_each_required_group_on_the_same_seat(self):
+        header = dict(self.header, genes=["alpha", "beta", "beta-2", "gamma"],
+                      families=[["beta", "beta-2"]], screened=["alpha", "beta", "beta-2", "gamma"],
+                      prior=[0.25, 0.25, 0.25, 0.75])
+        games = [
+            dict(kind="game", seed=i, seat=j, genome=bits, techs=10 + plus,
+                 player_target="score" if j < 5 else "culture", victories_off=["diplomatic"])
+            for i in range(6)
+            for j, (bits, plus) in enumerate([
+                ("1101", 4), ("0011", 0), ("1100", 1), ("0001", 0), ("1001", 1), ("0011", 80),
+            ])
+        ]
+        path = self.write(header, *games[:10], dict(header, start_seed=2), *games[10:])
+        output = io.StringIO()
+        with redirect_stdout(output):
+            contrast.main([str(path), "--genes", "alpha", "--requires", "beta,beta-2",
+                           "--requires", "gamma", "--target", "score", "--mask", "diplomatic"])
+        text = output.getvalue()
+        self.assertIn("6 games · 12 seats · 6 on · 6 off · +4.000000", text)
+        self.assertIn("6 games · 18 seats · 12 on · 6 off · +1.000000", text)
+        self.assertIn("Interaction (met minus missing) · +3.000000 · SE 0.000000", text)
+
+    def test_absent_arms_and_binary_cells_do_not_invent_interaction_precision(self):
+        games = [[("11", 1), ("01", 0), ("10", i % 2), ("00", 1 - i % 2)] for i in range(6)]
+        _, gap = contrast.conditional_contrast(games, 0, [[1]])
+        self.assertEqual(gap, (1.0, math.inf))
+        groups, gap = contrast.conditional_contrast([g[:3] for g in games], 0, [[1]])
+        self.assertEqual(groups[1], (6, 6, None))
+        self.assertIsNone(gap)
+        _, gap = contrast.conditional_contrast(games[:3], 0, [[1]])
+        self.assertTrue(math.isinf(gap[1]))
+
+    def test_reject_unknown_gates_and_ambiguous_treatment_groups(self):
+        path = self.write(dict(self.header, families=[["beta", "gamma"]]), *self.seats())
+        for gene, requires, reason in [
+            ("alpha", "wrong", "unknown prerequisite"), ("alpha", "beta,", "unknown prerequisite"),
+            ("alpha,beta", "gamma", "one screened"), ("gamma", "alpha", "one screened"),
+            ("alpha", "alpha", "own prerequisite"), ("beta", "alpha", "unversioned"),
+        ]:
+            with self.subTest(gene=gene, requires=requires), self.assertRaisesRegex(SystemExit, reason):
+                contrast.main([str(path), "--genes", gene, "--requires", requires])
+
     def test_a_repeated_seat_is_not_another_observation(self):
         path = self.write(self.header, *self.seats())
         with self.assertRaisesRegex(SystemExit, "duplicate"):

@@ -1458,6 +1458,10 @@ impl AdvancedAi {
         if self.reserve_wonder_clearance(g, pid, uid, target) {
             return None;
         }
+        // The walk standard remembers the site this detour is about to
+        // replace. Nothing while no reader is on. See
+        // `advanced/settler_walk_standard.rs`.
+        self.note_settler_plan_site(uid, target);
         let until = g.turn + g.standard_duration(SETTLER_THREAT_DETOUR_TURNS);
         let previous = self.settler_threat_deferrals.insert(target, until);
         let avoid = self.settler_avoid.get(&uid).map(|(position, _)| *position);
@@ -1538,8 +1542,14 @@ impl AdvancedAi {
                 return true;
             }
             let kept = self.settle_value(g, pid, target);
-            kept <= 0.0
-                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR
+            // The site being left is one link of the walk, and its worth is
+            // read with today's hostiles on it. The walk standard is the
+            // whole walk: under half the best site this Settler has been
+            // sent to, the alternate is refused too. See
+            // `advanced/settler_walk_standard.rs`.
+            (kept <= 0.0
+                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR)
+                && self.detour_alternate_clears_walk_standard(g, pid, uid, target, *candidate)
         });
         let Some(fallback) = fallback else {
             match previous {
