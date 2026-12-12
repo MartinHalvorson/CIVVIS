@@ -2394,9 +2394,9 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("native: \"Size of the running game server\","));
     assert!(EMBEDDED_INDEX.contains("commit.slice(0, 7)"));
     assert!(EMBEDDED_INDEX.contains("id=\"buildmark-commit\""));
-    assert!(EMBEDDED_INDEX.contains(
-        "https://civvis.ai/github/commit/${encodeURIComponent(commit)}"
-    ));
+    assert!(
+        EMBEDDED_INDEX.contains("https://civvis.ai/github/commit/${encodeURIComponent(commit)}")
+    );
     assert!(EMBEDDED_INDEX.contains("View commit ${shortCommit} on GitHub"));
     // The age is one unit at one decimal ("1.5h", "2.3d"), never a
     // two-unit chain — the marker has to stay one short line.
