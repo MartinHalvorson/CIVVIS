@@ -8,7 +8,10 @@ did not, a tech reading would be a number from a tool nobody has checked.
 
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+import io
 import json
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -186,6 +189,93 @@ class AppendedGenes(unittest.TestCase):
             )
             with self.assertRaises(SystemExit):
                 contrast.read([path])
+
+
+class IndependentDraws(unittest.TestCase):
+    header = {"kind": "header", "design": "independent", "genes": GENES,
+              "screened": ["alpha", "beta"], "prior": [0.25, 0.75, 0.0]}
+
+    @staticmethod
+    def seats():
+        # Both seats see the same map shock, 4 * seed. Only the difference
+        # within the game contributes to the uncertainty in this fixture.
+        return [
+            {"kind": "game", "seed": seed, "seat": seat, "genome": ("101", "000")[seat],
+             "techs": 40 + 4 * seed + (seed if seat == 0 else 0),
+             "player_target": "score" if seed % 2 else "religion",
+             "victory": "science", "victories_off": ["diplomatic"] if seed % 2 else [],
+             "win": seat == 0, "victory_portfolio": {"trace": [seed]}}
+            for seed in range(1, 7) for seat in range(2)
+        ]
+
+    def write(self, *records):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "seats.jsonl"
+        path.write_text("\n".join(json.dumps(row) for row in records) + "\n")
+        return path
+
+    def test_interleaved_workers_and_seats_use_game_clustered_errors(self):
+        rows = self.seats()
+        path = self.write(self.header, *rows[::2], dict(self.header, start_seed=9),
+                          {"kind": "rival"}, *rows[1::2])
+        genes, measured = contrast.read([path], metric="techs")
+        self.assertEqual(genes, GENES)
+        self.assertNotIn("victory_portfolio", measured[0])
+        games = contrast.independent_games(measured, "techs")
+        delta, se, on, off = contrast.independent_contrast(games, 0)
+        self.assertEqual((delta, on, off), (3.5, 6, 6))
+        self.assertAlmostEqual(se, math.sqrt(3.5 / 6))
+        self.assertIsNone(contrast.independent_contrast(games, 1))
+
+    def test_lobby_filters_use_assigned_target_and_dealt_mask(self):
+        path = self.write(self.header, *self.seats())
+        _, measured = contrast.read([path], metric="techs")
+        games = contrast.independent_games(measured, "techs", target="religious", mask="none")
+        self.assertEqual(len(games), 3)
+        # Fewer than 12 seats leaves the effect visible without a fitted error.
+        self.assertEqual(contrast.independent_contrast(games, 0), (4, math.inf, 3, 3))
+        with self.assertRaisesRegex(SystemExit, "no measured"):
+            contrast.independent_games(measured, "techs", target="science")
+        output = io.StringIO()
+        with redirect_stdout(output):
+            contrast.main([str(path), "--metric", "win", "--self-test",
+                           "--mask", "diplomatic", "--target", "score"])
+        self.assertIn("3 games · 6 measured seats", output.getvalue())
+        self.assertIn("100.000", output.getvalue())
+        self.assertIn("alpha", output.getvalue())
+        self.assertNotIn("gamma", output.getvalue())
+
+    def test_cluster_variance_and_floor_allow_unequal_arm_sizes(self):
+        games = [[("1", 1.0), ("1", 0.0), ("0", 0.0)] for _ in range(6)]
+        self.assertEqual(contrast.independent_contrast(games, 0), (0.5, 0.25, 12, 6))
+        # A continuous metric with the same per-game means has no binary floor.
+        games[0][0] = ("1", 0.75)
+        games[0][1] = ("1", 0.25)
+        self.assertEqual(contrast.independent_contrast(games, 0), (0.5, 0.0, 12, 6))
+
+    def test_a_repeated_seat_is_not_another_observation(self):
+        path = self.write(self.header, *self.seats())
+        with self.assertRaisesRegex(SystemExit, "duplicate"):
+            contrast.main([str(path), str(path)])
+
+    def test_inconsistent_or_unusable_observations_are_refused(self):
+        a, b = self.seats()[:2]
+        for change in [{"victories_off": []}, {"genome": "01"}, {"genome": "1x1"},
+                       {"techs": None}, {"techs": float("nan")}]:
+            with self.subTest(change=change):
+                path = self.write(self.header, a, dict(b, **change))
+                with self.assertRaises(SystemExit):
+                    contrast.main([str(path)])
+
+    def test_cannot_pool_different_designs_setups_or_draw_rates(self):
+        for change in [{"design": "foldover"}, {"prior": [0.5, 0.5, 0.0]},
+                       {"speed": "epic"}, {"genes": ["beta", "alpha", "gamma"]}]:
+            with self.subTest(change=change):
+                path = self.write(self.header, *self.seats(), dict(self.header, **change))
+                with self.assertRaises(SystemExit):
+                    contrast.read([path])
+
 
 if __name__ == "__main__":
     unittest.main()
