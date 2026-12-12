@@ -352,6 +352,14 @@ class TheVerdictIsNotOverstated(unittest.TestCase):
 
 
 class TheHostIsWatched(unittest.TestCase):
+    def test_tournament_workers_count_once_without_the_launcher_or_analyzer(self):
+        lines = ("  /tmp/bin/gene_screen --games 1 --quiet\n"
+                 "gene_screen --quiet --games 625 --jobs 1\n"
+                 "/tmp/gene_screen --analyze games.jsonl\n"
+                 "python3 tools/speed_ab.py --baseline /tmp/gene_screen --games 2\n")
+        with mock.patch.object(speed_ab.subprocess, "run", return_value=mock.Mock(stdout=lines)):
+            self.assertEqual(speed_ab.civvis_processes(), 2)
+
     def test_other_civvis_games_are_counted(self):
         lines = ("civvis simulate --seed 1\n"
                  "/usr/bin/python3 something_else.py\n"
@@ -1024,6 +1032,126 @@ class TheSiteWorkloadPlaysTheSitesWorld(unittest.TestCase):
                            "--workload", "site", "--record-ledger",
                            "--ledger-machine", "here"])
         self.assertIn("ledger holds the screen's shape", str(refused.exception))
+
+
+class TournamentWorkload(unittest.TestCase):
+    def setUp(self):
+        self.opts = dict(speed_ab.DEFAULTS, players=2, turns=250, workload="tournament")
+        self.seed = 8
+        self.header = {k: self.opts[k] for k in speed_ab.DEFAULTS if k != "shape"}
+        self.header.update(kind="header", design="independent", all_seats=True,
+                           randomize_civs=True, start_seed=self.seed, rivals="",
+                           genes=["g", "h"], prior=[0.25, 0.75],
+                           victories="science,culture,religious,diplomatic,domination,score",
+                           victory_mask="cycle:none,diplomatic,diplomatic+religious",
+                           victory_mask_games={"diplomatic+religious": 1},
+                           build=dict(genes_sha256="registry", binary_sha256="old"))
+        self.rows = [dict(kind="game", game=0, seed=self.seed, seat=i, genome="01",
+                          win=i == 1, winner=1, victory="culture", turn=198,
+                          player_target="religion", victories_off=["diplomatic", "religious"],
+                          score=12, cpu_secs=5.0, secs=6.0) for i in range(2)]
+
+    def write(self, path, rows):
+        path.write_text("".join(json.dumps(r) + "\n" for r in [self.header, *rows]),
+                        encoding="utf-8")
+
+    def read(self, rows):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "rows.jsonl"
+            self.write(path, rows)
+            return speed_ab.tournament_report(path, self.seed, self.opts)
+
+    def test_only_clocks_build_identity_and_row_order_can_vary(self):
+        first, turns = self.read(self.rows)
+        self.assertEqual(turns, 198)
+        self.header["build"].update(binary_sha256="new", commit="different",
+                                    commit_source="git", dirty=True)
+        self.rows[0].update(cpu_secs=4.0, secs=8.0)
+        self.assertEqual(self.read(self.rows[::-1])[0], first)
+        for change in [dict(score=13), dict(genome="10"), dict(player_target="science"),
+                       dict(extra_stat=1)]:
+            self.assertNotEqual(self.read([self.rows[0], dict(self.rows[1], **change)])[0], first)
+        self.header["prior"][0] = 0.05
+        self.assertNotEqual(self.read(self.rows)[0], first)
+        self.header["prior"][0] = 0.25
+        self.header["build"]["genes_sha256"] = "other"
+        self.assertNotEqual(self.read(self.rows)[0], first)
+
+    def test_all_masks_are_checked_even_if_both_builds_write_the_same_error(self):
+        for seed, mask in enumerate(["none", "diplomatic", "diplomatic+religious"], start=9):
+            self.seed = seed
+            self.header.update(start_seed=seed, victory_mask_games={mask: 1})
+            for row in self.rows:
+                row.update(seed=seed)
+                if mask == "none":
+                    row.pop("victories_off")
+                else:
+                    row.update(victories_off=mask.split("+"))
+            self.assertEqual(self.read(self.rows)[1], 198)
+            with self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
+                self.read([dict(row, victories_off=["score"]) for row in self.rows])
+
+    def test_missing_duplicate_inconsistent_and_invalid_seats_are_refused(self):
+        a, b = self.rows
+        bad = [[], [a], [b, b], [a, b, a]]
+        bad.extend([dict(a, **change), b] for change in [
+            dict(game=1), dict(seed=0), dict(kind="header"), dict(seat=3), dict(turn=196),
+            dict(win=True), dict(winner=0), dict(genome="xx"), dict(genome="0"),
+            dict(victory="score"), dict(score=float("nan"))])
+        bad.extend([dict(row, **change) for row in self.rows] for change in [
+            dict(turn=251), dict(turn=0), dict(victory="religious"), dict(victory="")])
+        for rows in bad:
+            with self.subTest(rows=rows), self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
+                self.read(rows)
+
+    def test_lobby_must_match_the_requested_world(self):
+        for key, wrong in dict(start_seed=3, turns=120, map="other", randomize_civs=False,
+                               all_seats=False, design="paired", rivals="fixed",
+                               victory_mask_games={"none": 1}, prior=[]).items():
+            with self.subTest(key=key), mock.patch.dict(self.header, {key: wrong}), \
+                    self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
+                self.read(self.rows)
+
+    def test_fresh_output_is_removed_even_after_bad_json(self):
+        paths = []
+
+        def worker(cmd, **kwargs):
+            for key, value in [("--games", "1"), ("--jobs", "1"), ("--start-seed", "8"),
+                               ("--turns", "250"), ("--victory-mask", self.header["victory_mask"])]:
+                self.assertEqual(cmd[cmd.index(key) + 1], value)
+            path = Path(cmd[cmd.index("--out") + 1])
+            self.assertFalse(path.exists())
+            paths.append(path)
+            if len(paths) == 1:
+                self.write(path, self.rows)
+            else:
+                path.write_text("{")
+            return mock.Mock(returncode=0, stdout="")
+
+        with mock.patch.object(speed_ab.subprocess, "run", worker):
+            binary = Path("gene_screen")
+            self.assertEqual(speed_ab.run_once(binary, self.seed, self.opts)[2], 198)
+            with self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
+                speed_ab.run_once(binary, self.seed, self.opts)
+        self.assertEqual(len(set(paths)), 2)
+        self.assertFalse(any(path.parent.exists() for path in paths))
+
+    def test_tournament_turn_limit_and_ledger_isolation(self):
+        args = ["--baseline", __file__, "--candidate", __file__, "--games", "1"]
+        tournament = args + ["--workload", "tournament"]
+        with mock.patch.object(speed_ab, "civvis_processes", return_value=0), \
+                mock.patch.object(speed_ab, "run_once", return_value=a_run(1.0, 10)) as play, \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            for argv, turns in [(args, 120), (tournament, 250), (tournament + ["--turns", "72"], 72)]:
+                self.assertEqual(speed_ab.main(argv), 0)
+                self.assertEqual(play.call_args[0][2]["turns"], turns)
+        for flags in [["--ledger-machine", "here"], ["--record-ledger"],
+                      ["--ledger-turns", "20"], ["--ledger-cpu", "1"]]:
+            with self.assertRaisesRegex(SystemExit, "ledger"):
+                speed_ab.main(tournament + flags)
+        with self.assertRaisesRegex(SystemExit, "shape flat"):
+            speed_ab.game_command(Path("gene_screen"), self.seed, dict(self.opts, shape="globe"),
+                                  rows=Path("out"))
 
 
 if __name__ == "__main__":

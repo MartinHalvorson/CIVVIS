@@ -1054,3 +1054,48 @@ and 1,485 ms.
 `fit_ab.js` and `fit_ab3.js` in the rig (`~/tools/civvis-web-perf` on the
 laptop) are the A/B: one page, the published and changed scheduling
 switched every 40 s.
+
+## The world turned slower on a slow computer (2026-12-11)
+
+The turn of the world (36 s a turn at the default speed, 61 px a second at
+the middle of a 350 px globe) was stepped by the time since the last frame,
+held to the fifty milliseconds every camera motion shares. On a computer
+whose frames come later than that, the turn got fifty milliseconds for each
+of them and lost the rest: the world turned slower the slower the frames
+came, and stood still through a turn's paint.
+
+On the 4 GB laptop, live at Max speed in one window (1528 x 828, DPR 1.25,
+lean), 49.7 s of play turned the world by 32.5 s. A frame over 50 ms lost
+its excess: 276 of 1,014 frames, 4.1 s to frames of 50-100 ms, 8.8 s to
+frames of 100-250 ms and 4.8 s to the 16 over 250 ms, a turn's paint each.
+
+The turn is a clock and not an ease, so it now takes the time the frame
+took, up to 250 ms (`worldSpinStep`); the camera's eases keep their fifty.
+A tab coming back from the background still turns by one step and no more.
+One page, the published step and the new one switched every 20 s
+(`spin_ab.js` in the rig):
+
+| 20 s blocks | published | changed |
+|---|---|---|
+| the world's turn, as a share of the clock | 0.605, 0.609, 0.641 | 0.991, 0.997, 0.960 |
+| frames a second | 17.4, 17.2, 19.5 | 22.2, 20.2, 16.1 |
+| frames over 250 ms | 3, 8, 11 | 3, 4, 8 |
+
+A computer that holds its frames under 50 ms is stepped exactly as before.
+What the ink shows between its own paints is the same on both: the ground
+is turned under it by the time since the ink was drawn, as it is on a
+computer with fast frames. `beta/frame_budget_test.py` (`WorldSpinPace`)
+runs the step in node and holds the camera's own step to fifty.
+
+What that window also showed, for whoever takes the laptop further: at
+Max speed the engine, not the page, sets the game's length there. The
+engine's thread was busy 99% of the time (1.9 s a round at turn 50-67 and
+2.2-5.3 s at turn 106-171, 17 seats), 89% of it in the AI's turn with no
+function over 3.4%. The page drew a turn in 0.2-0.4 s. Windows gave the
+engine's thread 78% of a processor, at normal priority under a page thread
+and a graphics process that are above it; held to the four fast cores at
+the higher priority it played 0.36 turns a second against 0.29. The
+laptop's four slow cores run the same loop 4 to 8 times slower than its
+four fast ones. And the page's own memory is what starves the laptop: with
+the game open the graphics process held 760-950 MB and the page's process
+395-490 MB, against 149 and 116 MB with a blank page in the same window.

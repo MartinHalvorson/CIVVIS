@@ -620,6 +620,17 @@ impl Game {
         }
     }
 
+    fn has_formation_infrastructure(&self, city: &City, naval: bool) -> bool {
+        if naval {
+            self.city_has_building_family(city, crate::name!("seaport"))
+        } else {
+            self.city_has_building_family(city, crate::name!("military_academy"))
+                || city.districts.iter().any(|(district, position)| {
+                    district == "ikanda" && self.district_is_active(city, district, *position)
+                })
+        }
+    }
+
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
         // An arena builds things that fight and nothing else. Stated once
         // here, at the gate every queue, every AI production choice and every
@@ -695,16 +706,7 @@ impl Game {
                 {
                     return false;
                 }
-                let infrastructure = if spec.domain.as_deref() == Some("sea") {
-                    self.city_has_building_family(city, crate::name!("seaport"))
-                } else {
-                    self.city_has_building_family(city, crate::name!("military_academy"))
-                        || city.districts.iter().any(|(district, position)| {
-                            district == "ikanda"
-                                && self.district_is_active(city, district, *position)
-                        })
-                };
-                if !infrastructure {
+                if !self.has_formation_infrastructure(city, spec.domain.as_deref() == Some("sea")) {
                     return false;
                 }
                 let committed = self.unit_resource_is_committed(cid, item);
@@ -731,10 +733,37 @@ impl Game {
                     Some(s) => s,
                     None => return false,
                 };
+                // The menu asks about the entire catalogue. Reject locked
+                // buildings and missing districts before searching all the
+                // buildings again for a replacement.
+                if spec.purchase_only
+                    || !self.unlocked(pid, &spec.tech, &spec.civic)
+                    || city.buildings.contains(building)
+                    || spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
+                {
+                    return false;
+                }
                 let congress_district = spec
                     .district
                     .map(|district| self.district_family(district))
                     .unwrap_or(crate::name!("city_center"));
+                if let Some(d) = &spec.district {
+                    if congress_district != "city_center"
+                        && !city.districts.iter().any(|(built, position)| {
+                            self.district_is_family(built, d)
+                                && self.district_is_active(city, built, *position)
+                                && !self.unit_ids_at(*position).iter().any(|unit| {
+                                    self.units[unit].owner != pid
+                                        && self.is_at_war(pid, self.units[unit].owner)
+                                })
+                        })
+                    {
+                        return false;
+                    }
+                }
                 if self.congress_effect_active(
                     "urban_development_treaty",
                     "B",
@@ -757,34 +786,17 @@ impl Game {
                             .then_some(society)
                     })
                 };
-                let society_building = society_for(spec).is_some_and(|society| {
-                    self.players[pid].secret_society.as_deref() == Some(society)
-                });
-                if city.buildings.contains(building)
-                    || !self.unlocked(pid, &spec.tech, &spec.civic)
-                    || (!spec.buildable && !society_building)
-                    || spec.purchase_only
+                if !spec.buildable
+                    && !society_for(spec).is_some_and(|society| {
+                        self.players[pid].secret_society.as_deref() == Some(society)
+                    })
                 {
                     return false;
                 }
-                if spec
-                    .unique_to
-                    .as_deref()
-                    .is_some_and(|civ| !self.owns_civ_unique(pid, civ))
-                    || self.rules.buildings.values().any(|candidate| {
-                        candidate.replaces == Some(*building)
-                            && (candidate
-                                .unique_to
-                                .as_deref()
-                                .is_some_and(|owner| self.owns_civ_unique(pid, owner))
-                                || society_for(candidate).is_some_and(|society| {
-                                    self.players[pid].secret_society.as_deref() == Some(society)
-                                }))
-                    })
-                    || !spec
-                        .requires
-                        .iter()
-                        .all(|required| self.city_has_building_family(city, *required))
+                if !spec
+                    .requires
+                    .iter()
+                    .all(|required| self.city_has_building_family(city, *required))
                     || (!spec.requires_any.is_empty()
                         && !spec
                             .requires_any
@@ -808,13 +820,8 @@ impl Game {
                         return false;
                     }
                 }
-                if spec.outer_defense > 0
-                    && (!spec
-                        .requires
-                        .iter()
-                        .all(|required| self.city_has_building_family(city, *required))
-                        || city.wall_hp < self.city_max_wall_hp(city))
-                {
+                // All required building families were checked above.
+                if spec.outer_defense > 0 && city.wall_hp < self.city_max_wall_hp(city) {
                     return false;
                 }
                 if spec
@@ -868,18 +875,16 @@ impl Game {
                         return false;
                     }
                 }
-                match &spec.district {
-                    None => true,
-                    Some(d) if self.district_family(*d) == "city_center" => true,
-                    Some(d) => city.districts.iter().any(|(built, position)| {
-                        self.district_is_family(built, d)
-                            && self.district_is_active(city, built, *position)
-                            && !self.unit_ids_at(*position).iter().any(|unit| {
-                                self.units[unit].owner != pid
-                                    && self.is_at_war(pid, self.units[unit].owner)
-                            })
-                    }),
-                }
+                !self.rules.buildings.values().any(|candidate| {
+                    candidate.replaces == Some(*building)
+                        && (candidate
+                            .unique_to
+                            .as_deref()
+                            .is_some_and(|owner| self.owns_civ_unique(pid, owner))
+                            || society_for(candidate).is_some_and(|society| {
+                                self.players[pid].secret_society.as_deref() == Some(society)
+                            }))
+                })
             }
             Item::District { district, pos } => {
                 let spec = match self.rules.districts.get(district) {
@@ -1129,10 +1134,20 @@ impl Game {
         // things.
         let _memo = self.query_memo();
         let mut items = Vec::new();
+        // Every formation needs one of these, even a paused order with
+        // resources already committed. Such an order can still qualify
+        // when a fresh single unit would fail its own check.
+        let formations = self.cities.get(&cid).is_some_and(|city| {
+            self.has_formation_infrastructure(city, false)
+                || self.has_formation_infrastructure(city, true)
+        });
         for name in self.rules.units.keys() {
             let it = Item::Unit { unit: *name };
             if self.can_produce(pid, cid, &it) {
                 items.push(it);
+            }
+            if !formations {
+                continue;
             }
             for formation in 1..=2 {
                 let formation_item = Item::Formation {
@@ -1260,6 +1275,10 @@ impl Game {
         items
     }
 }
+
+#[cfg(test)]
+#[path = "production_menu_tests.rs"]
+mod production_menu_tests;
 
 #[cfg(test)]
 #[path = "producible_repairs_tests.rs"]

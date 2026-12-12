@@ -2573,9 +2573,14 @@ impl AdvancedAi {
                 // `score-seat-founds-early`: a Score seat's Settler past its
                 // patience takes a safe site in reach first. `None` while the
                 // gene is off. See `advanced/score_seat_founds_early.rs`.
-                "settler" => self
-                    .score_seat_founds_early_step(g, pid, uid)
-                    .unwrap_or_else(|| self.advanced_settler_step(g, pid, uid)),
+                "settler" => {
+                    // The walk standard remembers the plan this Settler holds
+                    // before any rule replaces it. Nothing while no reader is
+                    // on. See `advanced/settler_walk_standard.rs`.
+                    self.note_settler_plan(uid);
+                    self.score_seat_founds_early_step(g, pid, uid)
+                        .unwrap_or_else(|| self.advanced_settler_step(g, pid, uid))
+                }
                 "builder" => self.advanced_builder_step(g, pid, uid, plan.strategy),
                 "military_engineer" => self
                     .forward_airfield_engineer_step(g, pid, uid, plan)
@@ -3277,6 +3282,8 @@ impl AdvancedAi {
         self.settler_relaxed_targets
             .retain(|uid, _| g.units.contains_key(uid));
         self.stalled_settler_floor
+            .retain(|uid, _| g.units.contains_key(uid));
+        self.settler_walk_plans
             .retain(|uid, _| g.units.contains_key(uid));
         self.builder_targets
             .retain(|uid, _| g.units.contains_key(uid));

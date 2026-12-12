@@ -1,0 +1,69 @@
+name: records-scrub-auto-6h
+
+# Every six hours, rewrites closed pull requests, closed issues and their
+# comments so that what a reader is shown names nobody.
+#
+# The check on personal information reads tracked files. A pull request's
+# title and description are not tracked files, and until this ran nothing
+# read them: on 2026-12-12 the check refused the description of 4,519 of the
+# 7,025 closed pull requests. `tools/public_records_scrub.py` puts each record
+# the check refuses through the rewrite the reports use, and links to this
+# repository's pages become the same pages under civvis.ai/github. A record
+# the check accepts is not touched, so after the first passes a run reads the
+# list, finds what closed since, and ends.
+#
+# It runs here, with this workflow's own token, because an edit made with
+# that token starts no workflow. Made by an account, every edit of a pull
+# request starts collaboration-policy and overwrite-guard, which listen for
+# `edited`, on pull requests that closed months ago.
+#
+# Open pull requests, open issues and the comments on them are left alone:
+# that text belongs to whoever is working there. They are reached the first
+# run after they close.
+#
+# A run edits at most 600 records. The token is allowed 1,000 requests an
+# hour for the whole repository and the other workflows live on the same
+# 1,000, so the first sweep takes eight runs. Run workflow counts and edits
+# nothing unless `dry_run` is unticked.
+#
+# What this cannot change: a pull request's branch name and author, the text
+# GitHub keeps in an edit's history, and the commit on `main` that carries
+# the same description.
+#
+# To switch it off: Actions -> records-scrub-auto-6h -> Disable workflow, or
+# `gh workflow disable records-scrub-auto-6h.yml`.
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Edit at most this many records"
+        default: "600"
+      dry_run:
+        description: "Count only, edit nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: records-scrub-auto-6h
+  cancel-in-progress: false
+
+jobs:
+  scrub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rewrite the records the check refuses
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT: ${{ inputs.limit || '600' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: python3 tools/public_records_scrub.py --limit "$LIMIT" $DRY_RUN
