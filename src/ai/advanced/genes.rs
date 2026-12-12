@@ -5604,6 +5604,17 @@ pub const GENES: &[Gene] = &[
     // behind Ancient Walls; the next tier is researched and raised before the
     // declaration. See `advanced/border_cities_wall_against_the_stronger.rs`.
     Gene { tag: "border-cities-wall-against-the-stronger-2", field: "border_cities_wall_against_the_stronger_2", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger_2, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger_2 },
+    // Live 12-11/12-12 (this host, 54 runs): majors at war took 80 of our
+    // Builders in 32 runs; France took 8 on one front in
+    // `civvis-t12-20261212T032623Z` (t151-185), each Builder stepping back
+    // and returning to the same job four turns later. Under
+    // `builders-work-through-raiders` the Builder's reach safety is off for
+    // every owner, not just the barbarians. Probe (6 games, live genome,
+    // seeds 99352300-05, 17 seats on / 19 off): units lost to majors 0.76 a
+    // seat on against 1.47 off, to barbarians 3.41 against 3.16; win 23.5%
+    // against 10.5% (z +1.16), share z +1.29. Armed in
+    // `deploy/live-force-on.txt`. See `advanced/builders_dodge_the_war_reach.rs`.
+    Gene { tag: "builders-dodge-the-war-reach", field: "builders_dodge_the_war_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_dodge_the_war_reach, disable: AdvancedAi::disable_builders_dodge_the_war_reach },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
