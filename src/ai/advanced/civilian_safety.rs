@@ -816,6 +816,16 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
+        self.flee_or_finish_builder(g, pid, uid, None)
+    }
+
+    pub(super) fn flee_or_finish_builder(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        last_job: Option<super::GrandStrategy>,
+    ) -> Option<bool> {
         if self.settler_escapes_falling_city(g, pid, uid) {
             return Some(true);
         }
@@ -837,6 +847,9 @@ impl AdvancedAi {
         // it safe without giving up the ground.
         if kind == "settler" && self.summon_guard_to(g, pid, uid, current) {
             return None;
+        }
+        if last_job.is_some_and(|strategy| self.finish_exposed_builder(g, pid, uid, strategy)) {
+            return Some(true);
         }
         let goal = self.civilian_goal(g, pid, uid);
         if self.live_settler_capture_lessons {

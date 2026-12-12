@@ -17,6 +17,7 @@ use crate::shared_sort::SharedSort;
 
 mod culture_ski_resorts;
 mod diagnostics;
+mod last_charge;
 mod native_strategic_repair;
 
 impl AdvancedAi {
@@ -450,16 +451,17 @@ impl AdvancedAi {
     }
 
     /// If a Builder is already in a visible Barbarian capture envelope, use
-    /// its turn to reach the safest legal neighbouring tile before considering
-    /// an improvement. A friendly city is an absolute refuge and breaks ties;
+    /// its turn to reach the safest legal neighbouring tile, unless it can
+    /// finish its last improvement here. A friendly city breaks ties;
     /// otherwise return toward the nearest own city. `Some(false)` is
     /// intentional: when every neighbour is still capturable, the Builder
-    /// must not fall through and spend a charge on the doomed tile.
+    /// must not spend a charge that leaves it on the doomed tile.
     fn builder_retreat_from_barbarian_capture(
         &mut self,
         g: &mut Game,
         pid: usize,
         uid: u32,
+        strategy: GrandStrategy,
     ) -> Option<bool> {
         if !self.builder_barbarian_safety {
             return None;
@@ -471,6 +473,9 @@ impl AdvancedAi {
             .builder_barbarian_capture_risk_with_threats(g, pid, uid, current, &visible, &threats);
         if current_risk <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT {
             return None;
+        }
+        if self.finish_exposed_builder(g, pid, uid, strategy) {
+            return Some(true);
         }
         self.builder_targets.remove(&uid);
         let retreat = g
@@ -580,13 +585,16 @@ impl AdvancedAi {
             return acted;
         }
         let current = g.units[&uid].pos;
-        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid) {
+        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid, strategy)
+        {
             return retreated;
         }
         // The native opt-in and the live capture lessons share the exact
-        // reach response: a builder inside it leaves before it takes a job.
+        // reach response. Only the native opt-in can also finish the last
+        // charge here. The host-only lessons keep their existing retreat.
         if self.builder_reach_safety_on() {
-            if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
+            let last_job = self.civilian_out_of_reach.then_some(strategy);
+            if let Some(acted) = self.flee_or_finish_builder(g, pid, uid, last_job) {
                 return acted;
             }
         }
