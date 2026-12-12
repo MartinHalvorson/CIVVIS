@@ -311,11 +311,41 @@ impl Game {
         }
     }
 
+    /// An empire's cities ask after many more unique bonuses than there
+    /// are city-states playing. In a read-only query, scan the seats once
+    /// to rule out names that cannot be present. Names can share a bit,
+    /// so a hit always goes through the exact name and eligibility checks.
+    fn may_have_city_state(&self, name: &str) -> bool {
+        let bit = |name: &str| {
+            let first = name.as_bytes().first().copied().unwrap_or_default();
+            1_u64.wrapping_shl((u32::from(first) << 2) ^ name.len() as u32)
+        };
+        let held = &self.query_memo.city_state_names;
+        let names = match held.get() {
+            Some(names) => names,
+            // A single question outside a guard needs only the exact walk.
+            None if self.query_memo.yields.borrow().is_none() => return true,
+            None => {
+                let names = self
+                    .players
+                    .iter()
+                    .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
+                    .fold(0, |bits, seat| bits | bit(&seat.civ));
+                held.set(Some(names));
+                names
+            }
+        };
+        names & bit(name) != 0
+    }
+
     /// A civilization receives a city-state's unique bonus either by being
     /// its direct Suzerain or through a Level 3 Economic Alliance with that
     /// direct Suzerain. Sharing is deliberately non-transitive: a partner's
     /// own Economic Alliance cannot relay the bonus through a third empire.
     pub(super) fn grants_city_state_unique_bonus(&self, pid: usize, city_state: &str) -> bool {
+        if !self.may_have_city_state(city_state) {
+            return false;
+        }
         let mut minors = self
             .players
             .iter()
