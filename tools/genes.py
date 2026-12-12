@@ -1376,7 +1376,7 @@ RANKING_HEADING = [
     "- Total recorded win rate when gene is off",
     "- [Sort key] Difference between the previous 2 cols",
     "- Estimated change to compute cost when gene is \"on\"",
-    "- Estimated change to time cost when gene is \"off\"",
+    "- Estimated change to time cost when gene is \"on\"",
     "",
 ]
 
@@ -3125,6 +3125,7 @@ def measurements_from_source(data: dict, name: str, shape: str) -> dict[str, dic
             "source": name,
             "source_seats": source_total_seats,
             "players": int(data.get("profile", {}).get("players", 0) or 0),
+            "cost_clock": data.get("cost_clock"),
             "compute_cost_pct": gene.get("compute_cost_pct"),
             "compute_cost_se_pct": gene.get("compute_cost_se_pct"),
             "time_cost_pct": gene.get("time_cost_pct"),
@@ -3174,15 +3175,16 @@ def load_display_sources(ledger: dict) -> tuple[dict[str, list[dict]], dict[str,
     table totals and rankings while the deployment ledger stays byte-for-byte
     tied to its own sources.
     """
-    history, newest_src = load_sources(ledger)
-    authoritative = {str(src["path"]) for src in ledger["sources"]}
-    for batch in load_reporting_batches(ledger):
-        meta = batch["meta"]
-        if str(meta["path"]) in authoritative:
-            continue
+    # The table presents the fixed slots newest first. History readers walk
+    # backwards for the latest measurement. Put a shared source in its fixed
+    # slot so even an authoritative Last Batch remains last in the history.
+    batches = load_reporting_batches(ledger)
+    fixed = {str(batch["meta"]["path"]) for batch in batches}
+    earlier = [src for src in ledger["sources"] if str(src["path"]) not in fixed]
+    history, _ = load_sources({**ledger, "sources": earlier})
+    for batch in reversed(batches):
         for tag, row in batch["rows"].items():
             history.setdefault(tag, []).append(row)
-            newest_src[tag] = row["source"]
     history = {tag: current_player_evidence(rows) for tag, rows in history.items()}
     newest_src = {tag: rows[-1]["source"] for tag, rows in history.items() if rows}
     return history, newest_src
@@ -3899,16 +3901,15 @@ def render_parts(ledger: dict) -> tuple[str, str]:
         "axis at 250 turns shows its evidence. **P(>0) does not decide a default**; "
         + posterior_authority,
         "",
-        "**Cost.** Positive is slower; negative is faster. *cost (compute)* is the "
-        "on/off percent change in wall seconds per completed turn, while *cost (time)* "
-        "is the percent change in whole-game wall seconds and therefore includes games "
-        "that end earlier or later. Each cell is the newest estimate ± one standard "
-        "error. The screen derives both from paired log-ratios on the same maps, fits every "
-        "randomized gene together with an arm-order intercept, and keeps one timing per game "
-        "pair; all-seats signs are summed so the answer is the incremental cost of enabling "
-        "one major's genome. This reuses the screen's existing `secs` and `turn` rows — no "
-        "hot-path timers and no extra profiling games. A dash means the source analysis "
-        "predates the estimator and is unknown, never zero.",
+        "**Cost.** Positive is slower and negative is faster. Each cell gives the newest "
+        "available estimate ± one standard error for enabling one major seat. "
+        "*cost (compute)* measures the percent change in seconds per completed turn. "
+        "*cost (time)* measures the change in whole-game seconds, including games that "
+        "end earlier or later. Independent screens fit log times against the number of "
+        "seats using each gene, with one observation per game and HC1 robust errors. "
+        "They use CPU seconds when available for every timed game and wall seconds "
+        "otherwise. See `cost_clock` in the source report and [Cost](docs/GENE_SCREEN.md#cost) "
+        "for details. A dash means no usable measurement.",
         "",
         "Regenerate with `python3 tools/genes.py write` after every "
         "screen enters the ledger; `tools/test_genes.py` fails when this "
