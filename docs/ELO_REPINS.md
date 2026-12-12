@@ -2392,6 +2392,40 @@ The engine before this change measures **18,921 decisions /
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
 
+## v58 (2026-12-12) — count Tourism from eligible sources
+
+The shared game used to add 15% of every city's Culture to its Tourism.
+Ordinary Culture counts toward domestic tourists. Great Works, Wonders,
+parks and eligible improvements have their own Tourism rules. The change
+removes the extra amount from the empire total and the tile breakdown.
+No live observation, controller setting or anchor profile changed.
+
+I replayed the five profiles with just the Tourism change and hashed the
+serialized actions again. The old run reproduced **18,229 decisions /
+`0x5d64_96d0_4dbf_f564`**. The corrected run gave **18,296 decisions /
+`0xe30d_69f3_2190_79bc`**. In profile order the first 620, 1,783, 2,317,
+2,117 and 1,602 actions matched. Every first difference involved an Open
+Borders trade, which changes Tourism pressure. The duel, for instance,
+switched from offering to requesting access. This records a change to
+the economy shared by all controllers. It says nothing about win rates.
+
+## v59 (2026-12-12) — respect the Monopolies and Corporations setting
+
+The five profiles use standard Gathering Storm. The host loads the
+Monopolies and Corporations rules only when that mode is enabled.
+Granting those bonuses in ordinary games changed Gold balances, Tourism
+and Era Score. The shared rules now consult the mode before paying bonuses,
+awarding moments or offering the associated improvements and projects.
+
+I replayed the five profiles with just the mode correction and hashed
+their serialized actions. The reference reproduced **18,296 decisions /
+`0xe30d_69f3_2190_79bc`**. The corrected engine gave **17,934 decisions /
+`0xe4d9_1880_8f43_0d36`**. In profile order the first 365, 778, 793,
+1,577 and 680 actions matched. The first differences were two Builder
+purchases, a Trader purchase and two Monument purchases. In each case
+the corrected seat moved a unit instead. The profiles and legacy planner
+are unchanged. This measures a rules change and gives no win estimate.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

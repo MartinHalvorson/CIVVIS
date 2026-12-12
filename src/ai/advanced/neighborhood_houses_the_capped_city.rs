@@ -4,7 +4,12 @@
 //! claim puts a Neighborhood at the head of its queue, on its legal site that
 //! houses the most (2 to 6 by the tile's Appeal), over an idle queue or a
 //! deferrable head, when it finishes within
-//! [`CAPPED_NEIGHBORHOOD_MAX_STANDARD`] standard turns. One claim a turn, for
+//! [`CAPPED_NEIGHBORHOOD_MAX_STANDARD`] standard turns. A fresh, housing-only
+//! site must also bring the next citizen forward inside that window, before
+//! the turn limit or a visible Science finish. Continuing past a result
+//! keeps the growth window but drops the old deadlines. A Mbanza and Public Transport
+//! can supply food themselves. They, paid sites and placed work keep the claim
+//! through changes in food and working tiles. One claim a turn, for
 //! the most capped city, and no more than one Neighborhood in flight per
 //! [`NEIGHBORHOOD_CITIES_PER_CLAIM`] cities, so a war's production is not
 //! spent on housing all at once. A threatened or freshly attacked city keeps
@@ -31,7 +36,7 @@
 
 use super::*;
 
-/// The longest the claimed Neighborhood may take, in standard turns.
+/// The build limit and the horizon for the next citizen, in Standard turns.
 pub(crate) const CAPPED_NEIGHBORHOOD_MAX_STANDARD: u32 = 40;
 
 /// The smallest city the claim builds for.
@@ -58,6 +63,60 @@ impl AdvancedAi {
     fn is_neighborhood(g: &Game, item: &Item) -> bool {
         matches!(item, Item::District { district, .. }
             if g.district_family(*district) == crate::name!("neighborhood"))
+    }
+
+    /// Only reserve fresh housing if it buys at least one earlier working
+    /// turn. Reassess after growth if the city will grow during the build.
+    fn neighborhood_advances_growth(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        food: f64,
+        gain: f64,
+        build: f64,
+    ) -> bool {
+        let city = &g.cities[&cid];
+        if food <= 2.0 * city.pop as f64 || !build.is_finite() || build < 0.0 {
+            return false;
+        }
+        let housing = g.city_housing(city);
+        let amenities = g.city_amenity_surplus(city);
+        let current = g.city_growth_surplus(pid, cid, food, housing, amenities);
+        let improved = g.city_growth_surplus(pid, cid, food, housing + gain, amenities);
+        let Some((without, with)) = granary_payback::growth_arrivals(
+            g.growth_cost(city.pop) - city.food,
+            current,
+            improved,
+            build.ceil().max(1.0),
+        ) else {
+            return false;
+        };
+        if with >= without || with > g.standard_duration(CAPPED_NEIGHBORHOOD_MAX_STANDARD) as f64 {
+            return false;
+        }
+        // A continued world has no original turn cap. A completed flight
+        // can stay on the board forever without ending another turn.
+        if g.played_on() {
+            return true;
+        }
+        if g.max_turns > 0 && with >= g.max_turns.saturating_sub(g.turn) as f64 {
+            return false;
+        }
+        if !g.victory_conditions.science {
+            return true;
+        }
+        // The support horizon covers met rivals. Our own launch also ends
+        // the time available to work the new citizen.
+        if g.players[pid]
+            .science_projects
+            .contains("exoplanet_expedition")
+        {
+            let remaining = g.science_victory_points_needed(pid) - g.science_victory_points(pid);
+            if with >= (remaining / g.exoplanet_speed(pid).max(1.0)).ceil() {
+                return false;
+            }
+        }
+        with < Self::science_support_horizon(g, pid)
     }
 
     /// The Neighborhood `cid` would claim: an unthreatened city of
@@ -134,12 +193,36 @@ impl AdvancedAi {
             district: neighborhood,
             pos,
         };
-        let production = g.city_yields(cid).production;
+        let yields = g.city_yields(cid);
+        let invested = g.item_invested_production(cid, &item);
+        let started = invested > 0.0
+            || city.queue.first() == Some(&item)
+            || g.map.tiles[&pos]
+                .district_foundation
+                .is_some_and(|f| f.district == neighborhood);
+        // Projecting today's food through the build only makes sense for
+        // plain housing. A Mbanza pays Food and Gold even in a stagnant city.
+        // Public Transport pays Gold on every site and can add Food and
+        // Production. Preserve the old quote and priority in both cases.
+        let needs_growth = !started
+            && neighborhood == crate::name!("neighborhood")
+            && g.policy_effect(pid, crate::name!("neighborhood_food")) == 0.0;
         let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-            let remaining =
-                g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
-            remaining.max(0.0) / production.max(0.5)
+            if !needs_growth {
+                let remaining = g.item_cost_for_city(pid, cid, &item) - invested;
+                return remaining.max(0.0) / yields.production.max(0.5);
+            }
+            let rate = yields.production * g.item_prod_mult(pid, cid, Some(&item));
+            if rate <= 0.0 {
+                return f64::INFINITY;
+            }
+            g.item_remaining_cost_for_city(pid, cid, &item) / rate
         });
+        if needs_growth
+            && !Self::neighborhood_advances_growth(g, pid, cid, yields.food, housing, turns)
+        {
+            return None;
+        }
         (turns <= g.standard_duration(CAPPED_NEIGHBORHOOD_MAX_STANDARD) as f64).then_some(
             CappedNeighborhood {
                 item,

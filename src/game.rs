@@ -765,7 +765,7 @@ pub const DIPLOMATIC_VICTORY_POINTS: i64 = 20;
 
 /// The New Frontier game modes CIVVIS models. Each is a lobby checkbox that
 /// is off in a stock Gathering Storm game and in every tournament lobby.
-pub const GAME_MODES: [&str; 2] = ["apocalypse", "secret_societies"];
+pub const GAME_MODES: [&str; 3] = ["apocalypse", "secret_societies", "monopolies"];
 
 /// The Exoplanet Expedition's trip on Standard speed, in light-years:
 /// `SCIENCE_VICTORY_POINTS_REQUIRED` in Expansion2_GlobalParameters.xml.
@@ -2185,7 +2185,8 @@ pub struct QueryCache {
     /// read only the board, so the answer is kept for the memo scope like
     /// `tile_yields`.
     district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
-    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, TraversalClass>>>,
+    /// Includes the domain check, so a repeated terrain query need only read the memo.
+    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
     /// Every unit currently flying a patrol, as `(owner, tile)`.
     ///
     /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
@@ -2269,6 +2270,9 @@ pub struct QueryCache {
     // count. Deciding whether a step crosses a hostile border asks it, so a
     // route search asks it of the same city-state at every tile it considers.
     suzerain: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Option<usize>>>>,
+    /// Names that might be living city-states. Used only to rule out a
+    /// unique bonus while the query guard holds the roster immutable.
+    city_state_names: std::cell::Cell<Option<u64>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -2688,6 +2692,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.housed_works.borrow_mut() = None;
             *self.game.query_memo.housed_pieces.borrow_mut() = None;
             *self.game.query_memo.suzerain.borrow_mut() = None;
+            self.game.query_memo.city_state_names.set(None);
             *self.game.query_memo.gw_slots.borrow_mut() = None;
             *self.game.query_memo.gw_housing.borrow_mut() = None;
             *self.game.query_memo.regional.borrow_mut() = None;
@@ -3011,16 +3016,14 @@ const MAX_REVERSE_FLOW_FIELDS: usize = 8;
 /// unit stopped by a zone of control keeps its unused movement for the blow
 /// (`do_attack`, `do_ranged`, `can_pay_melee_entry`).
 trait FloodArrival: Copy {
+    /// A movement path folds a zone of control into zero movement. An
+    /// approach keeps both answers, even when the step spent the last point.
+    const ZOC_EXHAUSTS_MOVEMENT: bool;
     /// The unit's own tile, before it has spent anything.
     fn start(moves: f64) -> Self;
     /// A neighbour reached with `rem` movement left, `zoc` telling whether
     /// arriving there entered an enemy zone of control.
     fn arrival(rem: f64, zoc: bool) -> Self;
-    /// Rebuild the answer from the score and stop bit kept by the dense flood
-    /// scratch. This is separate from [`Self::arrival`] because the `f64`
-    /// representation folds ZOC into a zero score while the approach flood
-    /// retains the score and stores ZOC as its stop bit.
-    fn recorded(remaining: f64, stopped: bool) -> Self;
     /// Movement kept here — the value the relaxation compares.
     fn remaining(self) -> f64;
     /// Whether the flood must not expand past this tile.
@@ -3076,6 +3079,8 @@ impl<V> MovementFloodOutput<V> for Vec<(Pos, V)> {
 }
 
 impl FloodArrival for f64 {
+    const ZOC_EXHAUSTS_MOVEMENT: bool = true;
+
     fn start(moves: f64) -> Self {
         moves
     }
@@ -3088,10 +3093,6 @@ impl FloodArrival for f64 {
         }
     }
 
-    fn recorded(remaining: f64, _stopped: bool) -> Self {
-        remaining
-    }
-
     fn remaining(self) -> f64 {
         self
     }
@@ -3102,16 +3103,14 @@ impl FloodArrival for f64 {
 }
 
 impl FloodArrival for (f64, bool) {
+    const ZOC_EXHAUSTS_MOVEMENT: bool = false;
+
     fn start(moves: f64) -> Self {
         (moves, false)
     }
 
     fn arrival(rem: f64, zoc: bool) -> Self {
         (rem, zoc)
-    }
-
-    fn recorded(remaining: f64, stopped: bool) -> Self {
-        (remaining, stopped)
     }
 
     fn remaining(self) -> f64 {
@@ -3175,9 +3174,9 @@ struct RouteScratch {
     /// reads. `movement_touched` is the only part reset between floods.
     movement_frontier: Vec<usize>,
     movement_touched: Vec<usize>,
-    movement_seen: Vec<bool>,
+    /// Negative infinity until reached. A spent arrival has a real score
+    /// of zero, and may still get a better route later in the same flood.
     movement_score: Vec<f64>,
-    movement_stopped: Vec<bool>,
     /// The formation and board stay fixed throughout one movement flood.
     /// An arrival can improve a tile repeatedly; its ZOC answer cannot.
     /// Reset with `movement_touched` before the next flood, even for another

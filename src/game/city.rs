@@ -3096,6 +3096,9 @@ impl Game {
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
