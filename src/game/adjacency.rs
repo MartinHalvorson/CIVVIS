@@ -595,6 +595,86 @@ mod tests {
         }
     }
 
+    #[test]
+    fn empty_adjacencies_disappear_but_fractional_sources_stay() {
+        let mut game = Game::new_full(2, 28, 18, 91_779, 200, 0, false);
+        let site = game
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|pos| game.nbrs(*pos).len() == 6)
+            .unwrap();
+        let ring = game.nbrs(site);
+        flatten(&mut game, &ring);
+        assert!(game
+            .district_adjacency_sources(crate::name!("campus"), site)
+            .is_empty());
+        for (pos, feature) in ring.into_iter().zip([
+            "reef",
+            "great_barrier_reef",
+            "pamukkale",
+            "geothermal_fissure",
+            "jungle",
+            "forest",
+        ]) {
+            game.map.tiles.get_mut(&pos).unwrap().feature = Some(Name::new(feature));
+        }
+        game.map.tiles.get_mut(&ring[5]).unwrap().resource = Some(crate::name!("iron"));
+
+        let mut sources = Vec::new();
+        let campus = game.district_adjacency(crate::name!("campus"), site, Some(&mut sources));
+        assert_eq!(campus.science, 8.0);
+        assert_eq!(sources.len(), 4);
+        let rainforest = sources.iter().find(|s| s.source == "rainforest").unwrap();
+        assert_eq!(rainforest.count, 1);
+        assert_eq!(rainforest.raw.science, 0.5);
+        assert_eq!(rainforest.yields.science, 0.0);
+        assert_eq!(
+            game.district_adjacency(crate::name!("holy_site"), site, None)
+                .faith,
+            5.0
+        );
+        assert_eq!(
+            game.district_adjacency(crate::name!("industrial_zone"), site, None)
+                .production,
+            1.0
+        );
+    }
+
+    #[test]
+    fn gaul_can_earn_a_family_bonus_when_the_general_district_count_is_zero() {
+        let (mut game, capital, center) = flattened_game();
+        game.players[0].civ = "Gaul".to_string();
+        let site = game
+            .wdisk(center, 2)
+            .into_iter()
+            .find(|p| game.wdist(center, *p) == 2)
+            .unwrap();
+        let ring = game.nbrs(site);
+        flatten(&mut game, &ring);
+        game.map.tiles.get_mut(&site).unwrap().owner_city = Some(capital);
+        game.map.tiles.get_mut(&ring[0]).unwrap().district = Some(crate::name!("government_plaza"));
+        let neighbors = std::array::from_fn(|i| ring.get(i).and_then(|pos| game.map.get(*pos)));
+        let assume = PlanAssumption::default();
+        let count = game.settlement_neighbor_district_count(site, &neighbors, &assume);
+        assert_eq!(count, 0);
+        let campus = crate::name!("campus");
+        let mut sources = Vec::new();
+        let paid = game.district_adjacency_with_neighbors(
+            campus,
+            site,
+            Some(&assume),
+            Some(&mut sources),
+            campus,
+            &neighbors,
+            Some(count),
+        );
+        assert_eq!(paid.science, 1.0);
+        assert_eq!(sources, game.district_adjacency_sources(campus, site));
+        assert_eq!(sources[0].source, "government_plaza");
+    }
+
     /// A foundation under construction already pays neighbouring plans: the
     /// calculator's whole point is seeing the cluster before it stands.
     #[test]

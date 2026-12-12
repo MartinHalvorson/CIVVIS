@@ -1,32 +1,17 @@
 #!/usr/bin/env python3
-"""Per-gene paired contrast on a recorded QUANTITY from a `gene_screen` run.
+"""Estimate how a screened gene changes a quantity recorded for each seat.
 
-`gene_screen --analyze` answers on two axes: the win rate and the score share.
-Both are terminal outcomes, and a treatment aimed at one economy has to move a
-whole game's result before either can see it — which is why every science
-treatment measured so far has come back `~` unresolved. `docs/eval/` records the
-same wall from the other direction for `ai_eval`, whose own note says to read
-the per-arm `tech` column rather than the victory rate.
+Current tournaments draw a separate genome for every seat. Report the
+on-minus-off difference in the metric's own units and cluster its standard
+error by game. The optional target and mask filters use lobby assignments.
+A final tech or city count also depends on how long a game lasted.
 
-Every `kind: "game"` row a screen writes already carries `techs`, `cities`,
-`score`, `faith` and `military`. This reads the same rows on any one of those
-axes, which is far more sensitive than a win: a gene that reliably buys two more
-technologies is visible long before the wins it might eventually buy are.
-
-**The estimator is the screen's own.** The foldover makes arm 1 the exact
-complement of arm 0, so the pair DIFFERENCE keeps main effects and cancels every
-two-factor term (`docs/GENE_SCREEN.md`). For a gene at sign x in {-1, +1} the
-marginal is `mean((y0 - y1) * x0) / 2`, and errors are clustered by game pair
-because an all-seats run puts every major seat of one game in the same cluster.
-
-Run with `--metric win` and it reproduces `gene_screen --analyze`'s win column to
-the printed precision — that is the check `--self-test` performs, and the reason
-a reading on `techs` from the same rows can be trusted.
+Old foldover files still use the original matched-seat estimator and scale.
+Their on-minus-off difference is twice the +/-1 coefficient.
 
     python3 tools/gene_quantity_contrast.py RUN.jsonl --metric techs
     python3 tools/gene_quantity_contrast.py RUN.jsonl --metric win --self-test
 """
-
 from __future__ import annotations
 
 import argparse
@@ -35,38 +20,39 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
+if __package__:
+    from .gene_report_targets import _mask_key, _target_name
+else:
+    from gene_report_targets import _mask_key, _target_name
+
 # `win` is a bool on the row; every other axis is already numeric.
 BOOL_METRICS = {"win", "alive", "founded_religion", "inquisition"}
 
 
-def read(paths):
-    """Return (gene names, game rows) from one or more screen JSONL files.
+def _records(path):
+    with Path(path).open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.strip():
+                yield json.loads(line)
 
-    ⚠ A long run's file can carry MORE THAN ONE header. `gene_screen` writes
-    one per window, so rebuilding the binary mid-run to add a gene makes every
-    later window announce a different list. The 83,000,000 run did exactly
-    that, and the first draft of this reader refused the whole file.
 
-    A row's signs are read against ITS OWN header, so a gene APPENDED to the
-    end is harmless: the genome string is positional and every earlier gene
-    keeps its index. Pooling is refused only when the shorter list is not a
-    prefix of the longer, which is a genuine reorder — position `i` means two
-    different genes and no care could line the matrix up.
+def read(paths, *, metric=None):
+    """Read repeated worker headers. The CLI keeps only the requested quantity.
 
-    ⭐ And that is what the 83,000,000 run turned out to be: the new gene was
-    inserted into the MIDDLE of the treatment table, beside its siblings, not
-    appended. The refusal was right, and the run had to be analysed as two
-    segments. **Append a gene at the END of the table if a screen is already
-    running against it**, or expect to split the file.
+    Legacy appended columns are read against each window's own names.
+    Independent draws must agree on columns and probabilities. Pooling a
+    different prior can make a change in the field look like a gene effect.
     """
     genes, rows = None, []
+    independent = profile = None
     for path in paths:
         current = None
-        for line in Path(path).read_text().splitlines():
-            if not line.strip():
-                continue
-            row = json.loads(line)
+        for row in _records(path):
             if row.get("kind") == "header":
+                now = row.get("design") == "independent"
+                if independent is not None and now != independent:
+                    raise SystemExit("cannot pool independent and paired designs")
+                independent = now
                 current = row["genes"]
                 shorter, longer = sorted((genes or [], current), key=len)
                 if genes is not None and longer[: len(shorter)] != shorter:
@@ -74,15 +60,31 @@ def read(paths):
                         "refusing to pool rows whose gene lists disagree on "
                         "order: position i would mean two different genes"
                     )
-                # Keep the longest list seen; it names every gene screened.
                 genes = longer
+                if independent:
+                    screened = frozenset(row.get("screened", current))
+                    if len(set(current)) != len(current) or not screened.issubset(current):
+                        raise SystemExit("invalid gene list or screened tags")
+                    # Workers can cover different seed windows of the same setup.
+                    draw = {k: v for k, v in row.items()
+                            if k not in {"start_seed", "build", "batch", "victory_mask_games"}}
+                    if profile is not None and draw != profile:
+                        raise SystemExit("cannot pool different independent draws or setups")
+                    profile = draw
             elif row.get("kind") == "game":
                 if current is None:
                     raise SystemExit("a game row before any header")
+                if metric is not None:
+                    # A full victory trace may occupy tens of kilobytes per seat.
+                    keys = ("seed", "arm", "pair", "seat", "genome",
+                            "player_target", "victories_off", metric)
+                    row = {key: row[key] for key in keys if key in row}
                 row["_genes"] = current
+                if independent:
+                    row["_screened"] = screened
                 rows.append(row)
     if genes is None:
-        raise SystemExit("no header row; is this a gene_screen --out file?")
+        raise SystemExit("no header row. Supply a gene_screen --out file")
     return genes, rows
 
 
@@ -129,22 +131,138 @@ def contrast(pairs, genes, metric, gene):
     return mean, se, (mean / se if se > 0 else 0.0), n
 
 
+def independent_games(rows, metric, *, target=None, mask=None):
+    """Keep the seats of each game together, even across input segments."""
+    games = defaultdict(list)
+    masks, seen = {}, set()
+    for row in rows:
+        key = row["seed"], row.get("arm", 0)
+        seat = key, row["seat"]
+        if seat in seen:
+            raise SystemExit(f"duplicate game seat {seat}")
+        seen.add(seat)
+        try:
+            dealt = _mask_key(row)
+        except ValueError as error:
+            raise SystemExit(f"invalid victory mask in game {key}") from error
+        if masks.setdefault(key, dealt) != dealt:
+            raise SystemExit(f"inconsistent victory masks for game {key}")
+        if mask is not None and mask != dealt:
+            continue
+        if target is not None and _target_name(row.get("player_target")) != target:
+            continue
+        genome = row["genome"]
+        if len(genome) != len(row["_genes"]) or genome.strip("01"):
+            raise SystemExit(f"invalid genome on seat {seat}")
+        number = row.get(metric)
+        if not isinstance(number, (int, float)) or not math.isfinite(number):
+            raise SystemExit(f"missing or nonnumeric {metric!r} on seat {seat}")
+        games[key].append((genome, float(number)))
+    if not games:
+        raise SystemExit("no measured seats match the requested filters")
+    return list(games.values())
+
+
+def independent_contrast(games, column):
+    """The screen's unadjusted slope and clustered sandwich error, on minus off.
+
+    In the two-group regression, a seat contributes its residual divided
+    by its own arm's seat count, with a minus sign for the off arm. Sum
+    within games before squaring so shared outcomes keep their covariance.
+    """
+    cells = []
+    n_on = n_off = 0
+    sum_on = sum_off = 0.0
+    binary = True
+    for game in games:
+        on = off = 0
+        y_on = y_off = 0.0
+        for genome, outcome in game:
+            if genome[column] == "1":
+                on += 1
+                y_on += outcome
+            else:
+                off += 1
+                y_off += outcome
+            binary = binary and outcome in (0.0, 1.0)
+        n_on += on
+        n_off += off
+        sum_on += y_on
+        sum_off += y_off
+        cells.append((on, off, y_on, y_off))
+    if not n_on or not n_off:
+        return None
+    a, b = sum_on / n_on, sum_off / n_off
+    count = len(cells)
+    # gene_screen requires ten spare rows beyond the intercept and slope.
+    if n_on + n_off < 12 or count < 2:
+        return a - b, math.inf, n_on, n_off
+    variance = math.fsum(
+        ((y_on - on * a) / n_on - (y_off - off * b) / n_off) ** 2
+        for on, off, y_on, y_off in cells
+    ) * count / (count - 1)
+    if binary and (not sum_on or not sum_off):
+        # Match GeneColumn::empty_arm_floor when one arm saw no events.
+        floor = (a * (1 - a) / n_on + b * (1 - b) / n_off) * (n_on + n_off) / count
+        variance = max(variance, floor)
+    return a - b, math.sqrt(variance), n_on, n_off
+
+
+def report_independent(args, genes, rows, wanted):
+    games = independent_games(rows, args.metric, target=args.target, mask=args.mask)
+    selected = set(wanted) & rows[0]["_screened"]
+    results = []
+    for column, gene in enumerate(genes):
+        if gene not in selected:
+            continue
+        fit = independent_contrast(games, column)
+        if fit is not None:
+            delta, se, on, off = fit
+            z = delta / se if se > 0 and math.isfinite(se) else 0.0
+            results.append((z, gene, delta, se, on, off))
+    width = max(32, max(map(len, selected), default=0))
+    game_label = "game" if len(games) == 1 else "games"
+    print(f"{len(games)} {game_label} · {sum(map(len, games))} measured seats · "
+          f"{args.metric} · on minus off · clustered by game")
+    head = f"{'gene':<{width}}{'difference':>14}{'se':>12}{'z':>9}{'on':>9}{'off':>9}"
+    points = args.self_test and args.metric == "win"
+    print(head + ("   win Δpp    se pp" if points else ""))
+    for z, gene, delta, se, on, off in sorted(results, key=lambda x: -x[0]):
+        line = f"{gene:<{width}} {delta:>13.6f}{se:>12.6f}{z:>9.2f}{on:>9}{off:>9}"
+        if points:
+            line += f"{100 * delta:>10.3f}{100 * se:>9.3f}"
+        print(line)
+    if not results:
+        print("(no requested screened gene varied in these rows)")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("run", nargs="+", help="gene_screen --out JSONL file(s)")
     ap.add_argument("--metric", default="techs")
+    ap.add_argument("--target", type=_target_name,
+                    help="assigned player target for an independent screen, e.g. score")
+    ap.add_argument("--mask",
+                    help="victories disabled in an independent game, e.g. none or diplomatic+religious")
     ap.add_argument("--genes", help="comma-separated; default every screened gene")
     ap.add_argument(
         "--self-test",
         action="store_true",
-        help="also print the on-minus-off difference, which on --metric win is "
-        "what gene_screen --analyze prints",
+        help="for independent win rows show the screen's percentage points too. "
+        "For paired runs show twice the signed coefficient",
     )
     args = ap.parse_args(argv)
 
-    genes, rows = read(args.run)
+    genes, rows = read(args.run, metric=args.metric)
+    if not rows:
+        raise SystemExit("no measured game rows")
+    wanted = [tag.strip() for tag in args.genes.split(",")] if args.genes else genes
+    if "_screened" in rows[0]:
+        return report_independent(args, genes, rows, wanted)
+    if args.target is not None or args.mask is not None:
+        ap.error("--target and --mask require independent draws")
     pairs = seat_pairs(rows)
-    wanted = args.genes.split(",") if args.genes else genes
     # A gene held at baseline all run has no sign to read; skip it silently.
     varying = [
         g

@@ -1670,8 +1670,13 @@ impl AdvancedAi {
                                     .is_some_and(|city| city.owner == deal.from)
                         })
                             // `air-surge-2`: the wing's own front, as for our
-                            // own offers. See `air_surge_holds_front`.
-                            || self.air_surge_holds_front(g, pid, deal.from)
+                            // own offers, unless it has stalled
+                            // (`stalled-surge-takes-the-peace`). See
+                            // `air_surge_holds_front`.
+                            || (self.air_surge_holds_front(g, pid, deal.from)
+                                && self
+                                    .stalled_surge_front(g, pid, deal.from, plan)
+                                    .is_none())
                             // `no-peace-with-a-launcher`: see
                             // `advanced/launcher_war.rs`.
                             || self.launcher_keeps_the_war(g, pid, deal.from)
@@ -1927,7 +1932,12 @@ impl AdvancedAi {
         for other in &rivals {
             // `air-surge-2`: the Domination wing's own front. See
             // `AdvancedAi::air_surge_holds_front`.
-            let air_front = self.air_surge_holds_front(g, pid, *other);
+            // `stalled-surge-takes-the-peace`: a surge war that has stalled
+            // is no longer the wing's front, and is itself a peace clause.
+            // `None` with the gene off. See
+            // `advanced/stalled_surge_takes_the_peace.rs`.
+            let stalled_surge = self.stalled_surge_front(g, pid, *other, plan);
+            let air_front = self.air_surge_holds_front(g, pid, *other) && stalled_surge.is_none();
             let appointed_objective = air_front
                 || self.war_plan.as_ref().is_some_and(|war| {
                     war.phase == WarPhase::Exploit && war.target_player == *other
@@ -2089,7 +2099,8 @@ impl AdvancedAi {
                     || science_defensive_peace
                     || unchosen_peace.is_some()
                     || score_take_peace
-                    || home_front_truce.is_some())
+                    || home_front_truce.is_some()
+                    || stalled_surge.is_some())
             {
                 // `peace-waits-for-the-host-minimum`: no offer to a war
                 // declared on us before the host signs any; the bridge's
@@ -2210,6 +2221,11 @@ impl AdvancedAi {
                         format!(
                             "a local capturer threatens {} while a second war is open",
                             g.cities[&city].name
+                        )
+                    } else if let Some(age) = stalled_surge {
+                        format!(
+                            "stalled-surge-takes-the-peace: the air surge declared this war {age} turns ago and the campaign has not advanced in {} turns",
+                            g.turn.saturating_sub(self.last_campaign_progress)
                         )
                     } else if outmatched {
                         policy_peace
