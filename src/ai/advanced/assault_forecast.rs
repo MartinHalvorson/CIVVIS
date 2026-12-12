@@ -86,6 +86,7 @@ use super::battle_solver::model::{
     NO_TILE, NO_UNIT, OURS, SUPPORT_RAM, SUPPORT_TOWER, THEIRS,
 };
 use super::AdvancedAi;
+use crate::fast_map::FastMap;
 use crate::game::{Game, Item};
 use crate::name::Name;
 use crate::rules::UnitSpec;
@@ -506,8 +507,10 @@ fn routes_in(
     center: Pos,
     wanted: &[Pos],
     reach: i32,
-) -> BTreeMap<Pos, (u32, Pos)> {
-    let mut best: BTreeMap<Pos, (u32, Pos)> = BTreeMap::new();
+) -> FastMap<Pos, (u32, Pos)> {
+    // Only the heap orders the walk. The callers look up their own tiles.
+    let mut best = FastMap::default();
+    let step_cost = g.battle_step_costs(rep);
     let mut heap: BinaryHeap<Reverse<(u32, Pos)>> = BinaryHeap::new();
     for edge in g.wring(center, GROUND_RADIUS) {
         if g.map.get(edge).is_some() {
@@ -528,15 +531,21 @@ fn routes_in(
             break;
         }
         for from in g.nbrs(at) {
+            // Each edge costs at least one twelfth after rounding below.
+            // Equal arrivals keep their first entry tile.
+            let previous = best.get(&from).map(|&(distance, _)| distance);
+            if previous.is_some_and(|old| old <= cost + 1) {
+                continue;
+            }
             let distance = g.wdist(from, center);
             if distance <= GROUND_RADIUS || distance > reach {
                 continue;
             }
-            let Some(step) = g.battle_step_cost(rep, from, at) else {
+            let Some(step) = step_cost(from, at) else {
                 continue;
             };
             let next = cost + (step * f64::from(MP)).round().max(1.0) as u32;
-            if best.get(&from).is_none_or(|(old, _)| next < *old) {
+            if previous.is_none_or(|old| next < old) {
                 best.insert(from, (next, origin));
                 heap.push(Reverse((next, from)));
             }
@@ -787,12 +796,13 @@ fn pose(
     let mut edge = vec![IMPASSABLE; classes_n * tiles * 6];
     let mut standable = vec![vec![false; tiles]; classes_n];
     for (c, (_, _, rep)) in classes.iter().enumerate() {
+        let step_cost = g.battle_step_costs(*rep);
         for (t, pos) in ground.iter().enumerate() {
             for (d, &k) in nbrs[t].iter().enumerate() {
                 if k == NO_TILE || blocked[k as usize] {
                     continue;
                 }
-                if let Some(cost) = g.battle_step_cost(*rep, *pos, ground[k as usize]) {
+                if let Some(cost) = step_cost(*pos, ground[k as usize]) {
                     edge[(c * tiles + t) * 6 + d] = (cost * f64::from(MP)).round().max(1.0) as u16;
                     standable[c][k as usize] = true;
                 }
