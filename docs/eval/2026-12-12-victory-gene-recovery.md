@@ -166,6 +166,14 @@ lists therefore return **15 and 20** missing fields. The additional
 change in each lane is the swap from `pass-picket-2` to `pass-picket`.
 The individual challengers change the same fields on both builds.
 
+At `b85bbe9d4c`, the standard-mode check has 354 defaults. The two
+controls report 887 and 883 treatments, with 892 and 888 fields on.
+Each added five fields and lost one relative to the primary control.
+One addition is `declaration-needs-the-edge`. Both versions are now on.
+This brings the number of missing fields back down to **14 and 19**.
+The list differs from the earlier 14 and 19 by one substitution.
+The two single changes still switch exactly one field apiece.
+
 ### Which rules actually left the code?
 
 Reading all 893 revisions of the gene registry on the first-parent
@@ -516,6 +524,36 @@ They are `culture-faith-site-per-theater-3`,
 host and on the partial return, just the first on the short host,
 and all three withdrawn on the starting deployment. Keep those
 checks on the same 48 maps and outside selection.
+
+#### Which policy brought the Faith back?
+
+**Keep the Holy Site policy.** On the short list, just
+`culture-faith-site-per-theater-3` recovered the Faith economy and
+much of the earlier touring. All three later builds have the three
+Faith fields on. Reinstating the November cuts on an old host
+would miss this source of Faith.
+
+| All victories available, 48 maps | Faith per turn t150 | Targeted Tourism by t155 | Wins by Culture |
+|---|---:|---:|---:|
+| Short list | 76.07 | 7 | 1 |
+| Short plus Site version three | 127.92 | 18 | 2 |
+| Short plus all three | 124.79 | 19 | 2 |
+| Short plus November returns | 74.49 | 11 | 0 |
+| Short plus November returns and all three | 117.07 | 16 | 2 |
+| Starting deployment minus all three | 58.83 | 21 | 1 |
+| Starting deployment | 113.73 | 22 | 3 |
+
+The Faith column uses the same 42 maps with a t150 reading in
+all seven runs. The other columns use every map. With just the
+Site rule on the short list, 14 maps gained early targeted Tourism
+and three lost it. Mean visitor progress gained 5.60 points
+[+1.40, +9.79] in 48 decisions. Adding the other two policies on
+top of that yielded six earlier touring successes and five losses,
+with one Culture win gained and one lost. The larger Faith budget
+also has a smaller effect on early touring on the full deployment.
+Adding all three there gained six early touring successes and lost
+five. The biggest increase in wins in any of these direct comparisons
+was two gains with no losses (p = 0.50).
 
 ### The December losing streak
 
@@ -1299,6 +1337,27 @@ in T11. The older window can influence the *approach* to six slots
 even with the newer priorities restored. To test their interaction,
 repeat the discovery maps with the newer pair off, both with and
 without the window. Keep those two additional lists out of selection.
+
+### Do those orders persist after the deployment changes?
+
+On both `52c42b5353` and `6de84ad3c1`, all 26 changes from withholding
+the Campus rule recurred on the same boards. So did all 25 changes
+from the civic window. Each retained the same order types and the
+same construction or research labels in the difference. The 101
+control repeats per build all agreed.
+
+On the primary build, the Science change affected 25 production
+decisions. Across the affected boards, it removed 17 instructions
+to build a Campus and added one. The added orders included three
+Granaries, three Builders and a Settler. These are instructions.
+A city can continue its old queue without a new instruction. A
+board can also include several cities.
+
+The broader changes in the resolved lists affected decisions on
+114 of 260 Science boards and 84 of 145 Culture boards on this build.
+Only 16 and 52, respectively, changed city, research or policy
+decisions. Counting all order changes can overstate how often the
+seat changes its development plans.
 
 ## How much can one map matter?
 
