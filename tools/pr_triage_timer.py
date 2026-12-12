@@ -49,7 +49,9 @@ def compose(pulls, now, repo):
         title = title.replace("\n", " ").replace("[", "&#91;").replace("]", "&#93;")
         state = "Draft" if pull["draft"] else "Ready"
         due = (opened + DEADLINE).strftime("%b %d %H:%M UTC")
-        destination.append(f"| [#{number}](https://github.com/{repo}/pull/{number}) | {title} | {state} | {due} |")
+        # Under `SOURCE_URL`: the queue is a public issue, and the
+        # repository's own address spells its owner.
+        destination.append(f"| [#{number}]({_common.SOURCE_URL}/pull/{number}) | {title} | {state} | {due} |")
 
     lines = [MARKER, "Review starts at **2 hours** and is overdue at **6 hours** from opening. "
              "The queue refreshes every 30 minutes. Ship useful work through its normal checks. "
@@ -72,7 +74,7 @@ def update(repo, body, actionable):
         if not actionable:
             return
         issue = api(base, method="POST", data={"title": TITLE, "body": body})
-        print(issue["html_url"])
+        print(_common.source_link(issue["html_url"]))
         return
     desired_state = "open" if actionable else "closed"
     changes = {}
@@ -82,7 +84,7 @@ def update(repo, body, actionable):
         changes["state"] = desired_state
     if changes:
         api(f"{base}/{existing['number']}", method="PATCH", data=changes)
-    print(existing["html_url"])
+    print(_common.source_link(existing["html_url"]))
 
 
 def main():
