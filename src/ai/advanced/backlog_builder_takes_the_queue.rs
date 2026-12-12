@@ -399,8 +399,48 @@ impl AdvancedAi {
         screen >= 2
     }
 
-    /// Select the original claim without changing queues. `exclude` supports
-    /// the parallel-job forecast; `None` preserves the original ranking.
+    /// Whole turns to the next completion, including work already paid.
+    /// Compare the host's own quotes when it supplied a menu, and the same
+    /// city's modeled production in self-play. A missing quote cannot win.
+    fn backlog_completion_turns(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> Option<f64> {
+        let turns = if g.host_buildable.is_empty() {
+            self.production_build_turns(g, pid, cid, item)
+        } else {
+            g.host_production_turns(cid, item)?
+        };
+        (turns.is_finite() && turns > 0.0).then(|| turns.ceil())
+    }
+
+    /// `culture-theater-buildings-pass-the-claims`: finish a paid Amphitheater
+    /// in parallel when another eligible city can deliver the Builder by the
+    /// same turn. At t67 of 20261211T003041Z Athens had 59/75 Production and
+    /// two turns left. Its fresh four-turn Builder also took four turns in
+    /// an idle city. The stronger native exception above still applies even
+    /// when no other city can help.
+    fn backlog_can_share_amphitheater_queue(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+    ) -> bool {
+        let Some(item @ Item::Building { building }) = g.cities[&cid].queue.first() else {
+            return false;
+        };
+        if !g.building_is_family(*building, crate::name!("amphitheater"))
+            || g.item_invested_production(cid, item) <= 0.0
+        {
+            return false;
+        }
+        self.backlog_completion_turns(g, pid, cid, item)
+            .is_some_and(|turns| {
+                turns <= g.standard_duration(12) as f64
+                    && self.culture_theater_building_opens(g, pid, cid, plan, turns)
+            })
+    }
+
+    /// Select the claim without changing queues. `exclude` supports the
+    /// parallel-job forecast and applies to both possible producers.
     pub(super) fn backlog_builder_claim_candidate(
         &self,
         g: &Game,
@@ -432,6 +472,10 @@ impl AdvancedAi {
         // and nothing below can write to the board while it lives.
         let _memo = g.query_memo();
         let mut best: Option<(f64, u32, Item)> = None;
+        let culture = self.culture_theater_buildings_pass_the_claims
+            && !self.lane_lost
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let mut alternate = None;
         for cid in g.player_city_ids(pid) {
             // `rear-cities-grow-through-the-war-hold`: under the war's hold,
             // only a rear city. Always open while the gene is off.
@@ -478,6 +522,21 @@ impl AdvancedAi {
                     continue;
                 }
             }
+            // Use only queues the Builder already qualified for. Never
+            // interrupt another paid job to save this one.
+            if culture
+                && g.cities[&cid]
+                    .queue
+                    .first()
+                    .is_none_or(|item| g.item_invested_production(cid, item) <= 0.0)
+            {
+                if let Some(eta) = self.backlog_completion_turns(g, pid, cid, &builder) {
+                    let candidate = (eta, turns, cid);
+                    if alternate.is_none_or(|old| candidate < old) {
+                        alternate = Some(candidate);
+                    }
+                }
+            }
             if best
                 .as_ref()
                 .is_none_or(|(old, old_city, _)| (turns, cid) < (*old, *old_city))
@@ -485,7 +544,22 @@ impl AdvancedAi {
                 best = Some((turns, cid, builder));
             }
         }
-        best
+        let (turns, cid, builder) = best?;
+        if let Some((eta, other_turns, other)) = alternate {
+            if other != cid
+                && self.backlog_can_share_amphitheater_queue(g, pid, cid, plan)
+                && self
+                    .backlog_completion_turns(g, pid, cid, &builder)
+                    .is_some_and(|deadline| eta <= deadline)
+            {
+                think!(self.journal(), Economy, Detail,
+                    "{} keeps its Amphitheater", g.cities[&cid].name;
+                    "culture-theater-buildings-pass-the-claims: {} can train the Builder in {eta:.0} turns without delaying it",
+                    g.cities[&other].name);
+                return Some((other_turns, other, builder));
+            }
+        }
+        Some((turns, cid, builder))
     }
 
     pub(super) fn claim_backlog_builder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
