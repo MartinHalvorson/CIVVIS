@@ -24,6 +24,16 @@ in, at the game's height; Chrome's own default put it under the game, where a
 background application's window cannot be seen. After that the window is the
 operator's to move, and a replaced tab keeps its window where it was.
 
+The page of a live game ("Mode: Firaxis Civ VI Testing" on its turn plate)
+shows the player standings and the victory tracker whatever the browser last
+chose. The viewer keeps its Display choices per address, so panels closed once
+on `127.0.0.1:8610` stayed closed for every game after, and the window beside
+the game showed a map and nothing about who was winning. The live page opens
+both once, when its live status first answers, without replacing the saved
+choice; either still closes for the rest of that page's life.
+`?display=dedicated` remains the stricter layout for a window that is opened
+with it.
+
 The follower reads this setting on each browser action, including the final
 AppleScript dispatch. No restart is needed to change intent. Only `managed`
 enables automation; a missing, invalid or unreadable file means manual control.

@@ -1244,6 +1244,92 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         self.assertIn("victory fit checks passed", done.stdout)
 
 
+LIVE_STANDINGS_SCENARIOS = r"""
+const applied = [], refits = [], reframed = [], writes = [], boxes = {};
+const document = {querySelector: selector => (boxes[selector] = boxes[selector] || {checked: false})};
+const localStorage = {getItem: () => null, setItem: key => writes.push(key)};
+let OVERLAY_VISIBILITY = {};
+const applyOverlayVisibility = () => applied.push({...OVERLAY_VISIBILITY});
+const currentMapFocusWorld = () => "the empire on screen";
+const refitMapAreaToChrome = () => refits.push(1);
+const reframeCurrentMapFocus = focus => reframed.push(focus);
+__BLOCK__
+const page = saved => {
+  applied.length = refits.length = reframed.length = writes.length = 0;
+  for (const key of Object.keys(boxes)) delete boxes[key];
+  OVERLAY_VISIBILITY = {players: true, victory: true, minimap: true, controls: true, lenses: true, ...saved};
+  liveStandingsShown = false;
+};
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+
+// A browser that once closed both panels on this address: a live game opens
+// them, puts the map back around them, and leaves everything else alone.
+page({players: false, victory: false, minimap: false});
+showLiveStandings();
+check(OVERLAY_VISIBILITY.players && OVERLAY_VISIBILITY.victory, "the standings and the tracker are shown");
+check(OVERLAY_VISIBILITY.minimap === false, "the minimap stays as it was chosen");
+check(applied.length === 1 && applied[0].players && applied[0].victory, "the page is told once, with both");
+check(refits.length === 1 && reframed.length === 1 && reframed[0] === "the empire on screen",
+  "the map is fitted around the panels and keeps what it was looking at");
+check(boxes['[data-overlay="players"]'].checked && boxes['[data-overlay="victory"]'].checked,
+  "the Display menu agrees");
+check(!writes.length, "the saved choice is not replaced: wrote " + writes.join(", "));
+
+// Closed by hand afterwards, a panel stays closed for the rest of this page.
+OVERLAY_VISIBILITY.players = false;
+showLiveStandings();
+check(OVERLAY_VISIBILITY.players === false && applied.length === 1, "a later status opened it again");
+
+// Only the one that was hidden is touched.
+page({victory: false});
+showLiveStandings();
+check(OVERLAY_VISIBILITY.victory && Object.keys(boxes).length === 1, "only the tracker was hidden");
+
+// Nothing hidden, nothing done: no refit of a map nobody moved.
+page({});
+showLiveStandings();
+check(!applied.length && !refits.length && !reframed.length, "an untouched browser is left alone");
+console.log("live standings checks passed");
+"""
+
+
+def live_standings_block() -> str:
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    shown = standings[standings.index("let liveStandingsShown = false;"):]
+    return shown[:shown.index("\n}\n") + 3]
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALiveGameShowsItsStandings(unittest.TestCase):
+    """Operator, 2026-12-11: "please show player hud and victory tracker by
+    default in testing mode". The window beside a live game on the M4 Max
+    showed a map alone: the overlay choice is kept per address, and one saved
+    there long before had closed both panels for every game since."""
+
+    def test_a_saved_choice_does_not_hide_them_beside_a_live_game(self):
+        done = subprocess.run(
+            [NODE, "-e", LIVE_STANDINGS_SCENARIOS.replace("__BLOCK__", live_standings_block())],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("live standings checks passed", done.stdout)
+
+
+class TheLiveStatusShowsTheStandings(unittest.TestCase):
+    def test_the_live_status_asks_for_them(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        adopt = source[source.index("function adoptLivePause(status) {"):]
+        self.assertIn("if (livePause.available) showLiveStandings();", adopt[:adopt.index("\n}\n")])
+
+    def test_it_never_writes_the_saved_choice(self):
+        # `setOverlayVisibility` is how a person's click is kept; a default
+        # that went through it would replace the choice of every other page
+        # on the address.
+        block = live_standings_block()
+        self.assertNotIn("setOverlayVisibility", block)
+        self.assertNotIn("localStorage", block)
+
+
 VICTORY_ROAD_TURNS_SCENARIOS = r"""
 __BLOCK__
 const victoryMetric = (player, road) => player.victories[road] || {progress:0};
