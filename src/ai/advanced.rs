@@ -18248,26 +18248,11 @@ impl AdvancedAi {
             return 0.0;
         }
         let half = g.policy_effect(city.owner, "campus_building_science_pct") / 2.0;
-        let mut pct = 0.0;
-        if city.pop >= 15 {
-            pct += half;
-        }
-        let campus_adjacency_science = g
-            .city_district_family_position(city, campus)
-            .map(|position| {
-                let placed = g.map.tiles[&position].district.unwrap_or(campus);
-                let mut adjacency = Yields::default();
-                for source in g.district_adjacency_sources(placed, position) {
-                    if source.source != "adjacency_bonus" {
-                        adjacency.add(source.yields);
-                    }
-                }
-                adjacency.science
-            })
-            .unwrap_or(0.0);
-        if campus_adjacency_science >= 4.0 {
-            pct += half;
-        }
+        let pct = if half == 0.0 {
+            0.0
+        } else {
+            half * f64::from(g.building_policy_halves(city, campus))
+        };
         let powered = if g.city_is_powered(city) {
             spec.effects.get("powered_science").copied().unwrap_or(0.0)
         } else {

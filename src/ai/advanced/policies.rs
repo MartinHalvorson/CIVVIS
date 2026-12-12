@@ -19,6 +19,10 @@ use crate::shared_sort::SharedSort;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 
+#[cfg(test)]
+#[path = "policies/rationalism_tests.rs"]
+mod rationalism_tests;
+
 impl AdvancedAi {
     /// Whether God-King's Faith is what stands between this empire and its
     /// pantheon. See `expansion_pantheon`. True while the empire has no
@@ -672,9 +676,8 @@ impl AdvancedAi {
         // while `civvis-20260802T220818Z` had Rationalism and Natural
         // Philosophy in and reached 60.9 science against the other's 12.3.
         //
-        // Both cards multiply Campus buildings, so the empire must own a Campus
-        // for them to mean anything — that gate is the whole precondition, and
-        // it is why this cannot fire in a seat these cards would be wasted in.
+        // Natural Philosophy doubles adjacency. Rationalism needs a building
+        // in a qualifying city. Check that before protecting its slot below.
         // Inserted after the lane's own leading cards rather than in front of
         // them: a Religion empire keeps its opening, and picks these up with a
         // slot it would otherwise fill from the tail of its list.
@@ -947,8 +950,29 @@ impl AdvancedAi {
         let culture_defense_cards = self.culture_defense_cards(g, pid);
         desired.retain(|card| !culture_defense_cards.contains(card));
         desired.splice(0..0, culture_defense_cards.iter().copied());
-        let unproductive_economic_cards =
+        let mut unproductive_economic_cards =
             self.domination_productive_policy_fallbacks(g, pid, &mut desired);
+        // A plan can otherwise override the base deck's measured yields and
+        // spend a policy window on zero Science. Domination already prices
+        // these cards above. Leave the untargeted evaluation seats unchanged.
+        let defer_rationalism = desired.contains(&"rationalism")
+            && g.rules.policies.get("rationalism").is_some_and(|policy| {
+                policy
+                    .civic
+                    .is_none_or(|civic| g.players[pid].civics.contains(&civic))
+            })
+            && self
+                .active_victory_target(g)
+                .is_some_and(|target| target != VictoryTarget::Domination)
+            && !city_ids
+                .iter()
+                .any(|cid| g.city_qualifies_for_rationalism(&g.cities[cid]));
+        if defer_rationalism {
+            desired.retain(|card| *card != "rationalism");
+            unproductive_economic_cards.insert("rationalism".to_string());
+            think!(self.journal(), Policies, Detail, "Rationalism waits";
+                   "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
+        }
         let craftsmen_production = if desired.contains(&"logistics") {
             self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
         } else {
@@ -1626,6 +1650,33 @@ impl AdvancedAi {
                 // the old card back before trying another candidate so policy
                 // reassessment can never silently empty a government.
                 let _ = g.apply(pid, &Action::SlotPolicy { policy: current });
+            }
+        }
+        // Dropping a Dark Age card after the base deck has run can leave a
+        // vacancy (Constantinople, t130, Collectivism). Complete a deck one
+        // card short. With multiple vacancies the base assignment still has
+        // work to do. Filling those one at a time would change the deck on
+        // every repeated strategic pass over an unchanged board.
+        if defer_rationalism && available.contains(&crate::name!("rationalism")) {
+            let slots = g.gov_slots(pid);
+            let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+            if g.players[pid].policies.len() as i64 + 1 == capacity {
+                for candidate in crate::ai::policy_deck::POLICY_PRIORITY
+                    .into_iter()
+                    .chain(["rationalism"])
+                {
+                    let policy = Name::new(candidate);
+                    if available.contains(&policy)
+                        && g.rules.policies[policy].slot == "economic"
+                        && !g.players[pid].policies.contains(&policy)
+                        && g.apply(pid, &Action::SlotPolicy { policy }).is_ok()
+                    {
+                        think!(self.journal(), Policies, Decision,
+                               "Slotted {} in an open economic seat", plain(candidate);
+                               "The plan left a vacancy and Rationalism has no current Science recipient.");
+                        break;
+                    }
+                }
             }
         }
         for (current, card) in solvency_kept {

@@ -1065,6 +1065,7 @@ fn rationalism_pays_in_halves_not_a_flat_double() {
             .policies
             .insert(crate::name!("natural_philosophy"));
         assert!(game.district_yields(crate::name!("campus"), site).science >= 4.0);
+        assert!(!game.city_qualifies_for_rationalism(&game.cities[&city]));
         let with_both = game.city_yields(city).science;
         game.players[0]
             .policies
@@ -1083,6 +1084,7 @@ fn rationalism_pays_in_halves_not_a_flat_double() {
     // Fifteen Population pays one half of the card, and exactly half:
     // doubling the card's rating doubles what that half is worth.
     game.cities.get_mut(&city).unwrap().pop = 15;
+    assert!(game.city_qualifies_for_rationalism(&game.cities[&city]));
     let with_card = game.city_yields(city).science;
     game.players[0].policies.clear();
     let without = game.city_yields(city).science;

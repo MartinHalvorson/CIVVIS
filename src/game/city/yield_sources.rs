@@ -10,6 +10,41 @@
 use super::*;
 
 impl Game {
+    /// Gathering Storm pays a building multiplier once for population and
+    /// once for the district's own adjacency. Use the placed district (e.g.
+    /// Seowon) and exclude the doubling granted by Natural Philosophy.
+    pub(crate) fn building_policy_halves(&self, city: &City, family: Name) -> u8 {
+        let population = u8::from(city.pop >= 15);
+        let Some(position) = self.city_district_family_position(city, family) else {
+            return population;
+        };
+        let placed = self.map.tiles[&position].district.unwrap_or(family);
+        let mut adjacency = Yields::default();
+        for source in self.district_adjacency_sources(placed, position) {
+            if source.source != "adjacency_bonus" {
+                adjacency.add(source.yields);
+            }
+        }
+        let base = match family.as_str() {
+            "campus" => adjacency.science,
+            "commercial_hub" => adjacency.gold,
+            "theater_square" => adjacency.culture,
+            "holy_site" => adjacency.faith,
+            _ => return 0,
+        };
+        population + u8::from(base >= 4.0)
+    }
+
+    /// A Campus by itself has no building yield for Rationalism to multiply.
+    pub(crate) fn city_qualifies_for_rationalism(&self, city: &City) -> bool {
+        let campus = crate::name!("campus");
+        city.buildings.iter().any(|building| {
+            self.rules.buildings[building].district == Some(campus)
+                && !city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, building)
+        }) && self.building_policy_halves(city, campus) > 0
+    }
+
     /// What `city`'s buildings pay it, skipping any that are pillaged or whose
     /// district is not active.
     pub(super) fn add_building_yields(&self, city: &City, ys: &mut Yields) {
@@ -109,35 +144,12 @@ impl Game {
                 };
                 if yield_of != usize::MAX {
                     let half = self.policy_effect(city.owner, key) / 2.0;
-                    let mut pct = 0.0;
-                    if city.pop >= 15 {
-                        pct += half;
-                    }
-                    // No policy bonus can be earned on this district without
-                    // the card. Avoid assembling its individual sources then.
-                    if half != 0.0
-                        && self
-                            .city_district_family_position(city, family)
-                            .map(|position| {
-                                let placed = self.map.tiles[&position].district.unwrap_or(family);
-                                let mut adjacency = Yields::default();
-                                for source in self.district_adjacency_sources(placed, position) {
-                                    if source.source != "adjacency_bonus" {
-                                        adjacency.add(source.yields);
-                                    }
-                                }
-                                match yield_of {
-                                    0 => adjacency.science,
-                                    1 => adjacency.gold,
-                                    2 => adjacency.culture,
-                                    _ => adjacency.faith,
-                                }
-                            })
-                            .unwrap_or(0.0)
-                            >= 4.0
-                    {
-                        pct += half;
-                    }
+                    // Skip assembling the district's sources without the card.
+                    let pct = if half == 0.0 {
+                        0.0
+                    } else {
+                        half * f64::from(self.building_policy_halves(city, family))
+                    };
                     let multiplier = 1.0 + pct / 100.0;
                     match yield_of {
                         0 => yields.science *= multiplier,
