@@ -307,7 +307,7 @@ impl Default for Weights {
 
 /// The rollout engine: one state plus the scratch space to play it.
 pub struct Sim<'b> {
-    pub b: &'b Board,
+    b: &'b Board,
     pub s: State,
     w: Weights,
     seed: u64,
@@ -323,6 +323,11 @@ pub struct Sim<'b> {
     queue: Vec<u16>,
     reach: Vec<(u16, u16)>,
     order: Vec<u16>,
+    plan_order: Vec<(usize, Line)>,
+    melee_priority: Vec<f32>,
+    /// The board's costs are immutable across resets. A hand-built
+    /// board can have free edges, even though extracted boards do not.
+    cheapest_edge: u16,
     /// Draws made by each unit so far: its own stream of dice.
     draws: Vec<u32>,
     /// Scratch for `act_as_host`: each unit of ours in reach, the stand it
@@ -348,6 +353,9 @@ impl<'b> Sim<'b> {
             queue: Vec::with_capacity(b.tiles),
             reach: Vec::with_capacity(b.tiles),
             order: Vec::with_capacity(s.units.len()),
+            plan_order: Vec::new(),
+            melee_priority: Vec::new(),
+            cheapest_edge: b.edge.iter().copied().min().unwrap_or(IMPASSABLE),
             draws: vec![0; s.units.len()],
             host_targets: Vec::new(),
         }
@@ -700,11 +708,17 @@ impl<'b> Sim<'b> {
         }
         self.queue.push(start);
         let ignores = unit.has(F_IGNORES_ZOC);
+        let mut improved_stop = false;
         let mut head = 0;
         while head < self.queue.len() {
             let tile = self.queue[head];
             head += 1;
             let have = self.left[tile as usize];
+            // Keep the queue position. Another route may improve a tile
+            // before this visit, which can affect first-discovery order.
+            if have < self.cheapest_edge {
+                continue;
+            }
             if tile != start && self.in_zoc(unit.side, tile, ignores) {
                 continue;
             }
@@ -717,6 +731,11 @@ impl<'b> Sim<'b> {
                 if cost == IMPASSABLE || cost > have {
                     continue;
                 }
+                let kept = have - cost;
+                let fresh = self.seen[next as usize] != self.stamp;
+                if !fresh && self.left[next as usize] >= kept {
+                    continue;
+                }
                 let at = self.s.occ[next as usize];
                 if at != NO_UNIT && self.s.units[at as usize].side != unit.side {
                     continue;
@@ -725,20 +744,23 @@ impl<'b> Sim<'b> {
                 if city != NO_CITY && self.s.city_side[city as usize] != unit.side {
                     continue;
                 }
-                let kept = have - cost;
-                let fresh = self.seen[next as usize] != self.stamp;
-                if fresh || self.left[next as usize] < kept {
-                    if fresh && at == NO_UNIT {
+                if at == NO_UNIT {
+                    if fresh {
                         self.reach.push((next, kept));
-                    } else if at == NO_UNIT {
-                        if let Some(slot) = self.reach.iter_mut().find(|r| r.0 == next) {
-                            slot.1 = kept;
-                        }
+                    } else {
+                        improved_stop = true;
                     }
-                    self.seen[next as usize] = self.stamp;
-                    self.left[next as usize] = kept;
-                    self.queue.push(next);
                 }
+                self.seen[next as usize] = self.stamp;
+                self.left[next as usize] = kept;
+                self.queue.push(next);
+            }
+        }
+        // The queue reads left, and only the caller reads reach. Publish
+        // final budgets in first-discovery order once all routes are in.
+        if improved_stop {
+            for (tile, kept) in &mut self.reach {
+                *kept = self.left[*tile as usize];
             }
         }
     }
@@ -854,6 +876,15 @@ impl<'b> Sim<'b> {
         }
         if me.side == THEIRS && self.w.host_enemy {
             self.act_as_host(i);
+            return;
+        }
+        // The scripted enemy sometimes stands. Its flood and target
+        // comparisons use mean damage and consume no draws. This is the
+        // same first roll even when there is nothing in reach.
+        if me.side == THEIRS
+            && self.w.enemy_aggression < 1.0
+            && (self.roll(i) - 0.8) / 0.4 >= self.w.enemy_aggression
+        {
             return;
         }
         self.flood(i);
@@ -1033,34 +1064,22 @@ impl<'b> Sim<'b> {
                 }
             }
         }
-        // The host AI does not press every chance it has, so a modelled enemy
-        // sometimes stands. A plan that only works if the enemy obligingly
-        // walks into it reads worse on those rollouts, as it should.
-        let stands = side == THEIRS
-            && self.w.enemy_aggression < 1.0
-            && (self.roll(i) - 0.8) / 0.4 >= self.w.enemy_aggression;
-        if stands {
-            best = None;
-        }
         if let Some((stand, aim)) = best {
             if !low || matches!(aim, Aim::Unit(_)) {
                 self.play_line(i, Line { tile: stand, aim });
                 return;
             }
         }
-        if stands {
-            return;
-        }
         // A soldier in reach of a fight it would lose does not walk into it:
         // it gets out, as a wounded one does.
         if best.is_none() && contact && !holds {
             low = true;
         }
-        if me.mp == 0 || (holds && !low) {
+        if holds && !low {
             return;
         }
         // Nothing to strike: move.
-        let (near, dist) = self.enemy_near(side, me.tile);
+        let (near, _) = self.enemy_near(side, me.tile);
         if near == NO_TILE && !self.marches_on(side, low || breaking) {
             return;
         }
@@ -1073,8 +1092,8 @@ impl<'b> Sim<'b> {
         let mut pick_score = f32::MIN;
         for k in 0..self.reach.len() {
             let (t, _) = self.reach[k];
-            let enemy_gap = self.enemy_near(side, t).1 as f32;
             let score = if low || breaking {
+                let enemy_gap = self.enemy_near(side, t).1 as f32;
                 enemy_gap * 3.0
                     + self.b.heal[t as usize][side as usize] as f32 * 0.1
                     + self.b.defense[t as usize] * 0.1
@@ -1088,7 +1107,6 @@ impl<'b> Sim<'b> {
                 pick = t;
             }
         }
-        let _ = dist;
         if pick != me.tile {
             self.play_line(
                 i,
@@ -1495,14 +1513,15 @@ impl<'b> Sim<'b> {
     /// One side's whole scripted turn: shooters first, then the line.
     pub fn side_turn(&mut self, side: u8, posture: Posture) {
         self.order.clear();
-        for (i, unit) in self.s.units.iter().enumerate() {
-            if unit.alive() && unit.side == side {
-                self.order.push(i as u16);
+        // Both groups already occur in ascending unit index. Finish the
+        // list before acting so every unit is classified on the same state.
+        for shooter in [true, false] {
+            for (i, unit) in self.s.units.iter().enumerate() {
+                if unit.alive() && unit.side == side && unit.shoots() == shooter {
+                    self.order.push(i as u16);
+                }
             }
         }
-        let units = &self.s.units;
-        self.order
-            .sort_by_key_shared(|i| (!units[*i as usize].shoots(), *i));
         for k in 0..self.order.len() {
             let i = self.order[k] as usize;
             self.act(i, posture);
@@ -1514,20 +1533,27 @@ impl<'b> Sim<'b> {
     pub fn play_plan(&mut self, plan: &[(usize, Line)]) {
         // The heaviest melee blows go last: each blow that lands first adds a
         // flanker for the ones behind it.
-        let mut ordered: Vec<(usize, Line)> = plan.to_vec();
-        ordered.sort_by_shared(|a, b| {
-            let n = self.b.n;
-            let strength = |i: usize| {
-                (0..n)
-                    .map(|j| self.b.melee_att[i * n + j])
-                    .fold(0.0f32, f32::max)
-            };
-            strength(a.0).total_cmp(&strength(b.0))
-        });
-        let plan = &ordered;
+        let mut ordered = std::mem::take(&mut self.plan_order);
+        ordered.clear();
+        ordered.extend_from_slice(plan);
+        if plan.len() > 1 {
+            // Compare the immutable board's strongest matchup for each
+            // unit. A reset changes the position but never this table.
+            if self.melee_priority.is_empty() {
+                self.melee_priority = self
+                    .b
+                    .melee_att
+                    .chunks_exact(self.b.n)
+                    .map(|row| row.iter().copied().fold(0.0f32, f32::max))
+                    .collect();
+            }
+            // Stable ties keep the planner's input order.
+            let priority = &self.melee_priority;
+            ordered.sort_by_shared(|a, b| priority[a.0].total_cmp(&priority[b.0]));
+        }
         for pass in 0..3 {
-            for (i, line) in plan {
-                let unit = self.s.units[*i];
+            for &(i, line) in &ordered {
+                let unit = self.s.units[i];
                 let wanted = match pass {
                     0 => unit.shoots() && line.aim != Aim::None,
                     1 => !unit.shoots() && line.aim != Aim::None,
@@ -1536,14 +1562,15 @@ impl<'b> Sim<'b> {
                 if !wanted || !unit.alive() {
                     continue;
                 }
-                let played = self.play_line(*i, *line);
+                let played = self.play_line(i, line);
                 if !played && pass < 2 {
                     // Its target fell to an earlier blow: a real turn
                     // re-plans here, so the rollout does too.
-                    self.act(*i, Posture::Press);
+                    self.act(i, Posture::Press);
                 }
             }
         }
+        self.plan_order = ordered;
     }
 
     /// Play `plan` this turn, then `horizon` rounds of reply and follow-up.
@@ -1638,3 +1665,6 @@ impl<'b> Sim<'b> {
         }
     }
 }
+
+#[cfg(test)]
+mod rollout_tests;
