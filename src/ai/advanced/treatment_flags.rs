@@ -597,6 +597,9 @@ impl AdvancedAi {
         /// Opt-in gene `first-pad-calls-the-builders`; see
         /// `advanced/chop_feeds_the_long_build.rs`.
         first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
+        /// Opt-in gene `faith-war-yields-at-our-walls`; see
+        /// `advanced/faith_war_yields_at_our_walls.rs`.
+        faith_war_yields_at_our_walls => enable_faith_war_yields_at_our_walls, disable_faith_war_yields_at_our_walls;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -1237,6 +1240,9 @@ impl AdvancedAi {
         /// Opt-in gene `wounded-walks-home-to-heal`; see
         /// `advanced/wounded_walks_home_to_heal.rs`.
         wounded_walks_home_to_heal => enable_wounded_walks_home_to_heal, disable_wounded_walks_home_to_heal;
+        /// Opt-in gene `war-learns-the-castle`; see
+        /// `advanced/war_learns_the_castle.rs`.
+        war_learns_the_castle => enable_war_learns_the_castle, disable_war_learns_the_castle;
     }
 
     toggles! {

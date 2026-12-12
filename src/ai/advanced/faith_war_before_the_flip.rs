@@ -851,6 +851,11 @@ impl AdvancedAi {
     /// falling or the one-war rule reads the last window as a rout
     /// (`own_flip_keeps`). A quiet own-flip war can also stop vetoing peace
     /// against a publicly armed founder whose faith cannot win on our flip.
+    ///
+    /// `faith-war-yields-at-our-walls` ends those three keeps (not the
+    /// match-point one) once the rival holds a city we founded or its land
+    /// soldier stands at a city of ours hit within two turns
+    /// (`faith_war_at_our_walls`).
     pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
         let Some(war) = self
             .faith_war_before_the_flip_war
@@ -869,7 +874,10 @@ impl AdvancedAi {
                 || self.faith_war_small_world_keeps(g, pid, rival).is_some()
                 || self.own_flip_keeps(g, pid, rival).is_some())
                 && !Self::our_cities_falling(g, pid)
-                && !self.armed_rival_outweighs_quiet_faith_war(g, pid, war))
+                && !self.armed_rival_outweighs_quiet_faith_war(g, pid, war)
+                // `faith-war-yields-at-our-walls`: not once its army has
+                // reached our cities.
+                && !self.faith_war_yields(g, pid, rival))
     }
 
     /// A peace veto for an inactive religious front is not worth an observed

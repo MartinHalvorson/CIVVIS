@@ -8355,6 +8355,14 @@ pub struct AdvancedAi {
     /// city (the first Spaceport until one stands, then the running launch).
     /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
     first_pad_calls_the_builders: bool,
+    /// `faith-war-yields-at-our-walls`: a faith war is no longer kept on a
+    /// converting city, the small-world or the own-flip reading once the
+    /// rival's army has reached our cities. See
+    /// `advanced/faith_war_yields_at_our_walls.rs`. Opt-in.
+    faith_war_yields_at_our_walls: bool,
+    /// `faith-war-yields-at-our-walls`: the turn and the rivals whose release
+    /// was journalled that turn.
+    faith_war_yield_memo: RefCell<(u32, BTreeSet<usize>)>,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -12093,6 +12101,11 @@ pub struct AdvancedAi {
     /// faster heal beats waiting. See
     /// `advanced/wounded_walks_home_to_heal.rs`. Off by default.
     wounded_walks_home_to_heal: bool,
+    /// `war-learns-the-castle`: at war with a major fielding at least our
+    /// power, research the next wall tier for the capital or a front city
+    /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
+    /// Opt-in.
+    war_learns_the_castle: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12557,6 +12570,8 @@ mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
+/// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
+mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;
@@ -12653,6 +12668,8 @@ mod faith_war_at_match_point;
 mod faith_war_before_the_flip;
 /// `faith-war-is-no-front`: see `advanced/faith_war_is_no_front.rs`.
 mod faith_war_is_no_front;
+/// `faith-war-yields-at-our-walls`: see `advanced/faith_war_yields_at_our_walls.rs`.
+mod faith_war_yields_at_our_walls;
 /// `faithless-seat-holds-its-faith-strikes`: see
 /// `advanced/faithless_seat_holds_its_faith_strikes.rs`.
 mod faithless_seat_holds_its_faith_strikes;
