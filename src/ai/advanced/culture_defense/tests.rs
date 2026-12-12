@@ -3,8 +3,12 @@ use crate::ai::advanced::GrandStrategy;
 use crate::game::Item;
 
 fn board() -> (Game, u32, StrategicPlan) {
+    board_with_majors(2)
+}
+
+fn board_with_majors(majors: usize) -> (Game, u32, StrategicPlan) {
     let mut g = Game::new_full(
-        2,
+        majors,
         24,
         16,
         crate::rng::fixture_seed("CULTURERESERVE", 91_821),
@@ -58,6 +62,102 @@ fn board() -> (Game, u32, StrategicPlan) {
 fn queued_theater(g: &Game, cid: u32) -> bool {
     matches!(g.cities[&cid].queue.first(), Some(Item::District { district, .. })
         if g.district_family(*district) == "theater_square")
+}
+
+fn two_sides_ahead() -> (Game, u32, StrategicPlan) {
+    let (mut g, cid, plan) = board_with_majors(3);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    for (pid, count) in [29, 40, 70].into_iter().enumerate() {
+        std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(pid)
+            .or_default()
+            .domestic_tourists = Some(count);
+    }
+    (g, cid, plan)
+}
+
+#[test]
+fn only_two_known_living_opposing_sides_beyond_the_margin_release_the_queue() {
+    let (g, _, _) = two_sides_ahead();
+    assert!(!AdvancedAi::can_raise_culture_target(&g, 0));
+    let mut near = g.clone();
+    std::sync::Arc::make_mut(&mut near.observed_public_empire_stats)
+        .get_mut(&0)
+        .unwrap()
+        .domestic_tourists = Some(30);
+    assert!(AdvancedAi::can_raise_culture_target(&near, 0));
+    let mut unknown = g.clone();
+    unknown.players[0].met.remove(&2);
+    assert!(AdvancedAi::can_raise_culture_target(&unknown, 0));
+    let mut dead = g.clone();
+    dead.players[2].alive = false;
+    assert!(AdvancedAi::can_raise_culture_target(&dead, 0));
+    let mut minor = g.clone();
+    minor.players[2].is_minor = true;
+    assert!(AdvancedAi::can_raise_culture_target(&minor, 0));
+    let mut team = g.clone();
+    team.players[1].team = Some(1);
+    team.players[2].team = Some(1);
+    assert!(AdvancedAi::can_raise_culture_target(&team, 0));
+    team.players[1].team = None;
+    team.players[0].team = Some(1);
+    assert!(AdvancedAi::can_raise_culture_target(&team, 0));
+    team.victory_conditions.culture = false;
+    assert!(!AdvancedAi::can_raise_culture_target(&team, 0));
+}
+
+#[test]
+fn version_two_releases_only_a_new_defensive_theater() {
+    let (g, cid, mut plan) = two_sides_ahead();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.base.w.city_target = 1.0;
+    ai.enable_culture_defense_theater();
+    let mut first = g.clone();
+    ai.reserve_culture_defense_theater(&mut first, 0, &plan);
+    assert!(queued_theater(&first, cid), "version one keeps the claim");
+
+    // Live play can force both, while a tournament deals only one.
+    ai.enable_culture_defense_theater_2();
+    let mut both = g.clone();
+    ai.reserve_culture_defense_theater(&mut both, 0, &plan);
+    assert!(both.cities[&cid].queue.is_empty());
+    ai.disable_culture_defense_theater();
+    let mut second = g.clone();
+    ai.reserve_culture_defense_theater(&mut second, 0, &plan);
+    assert!(second.cities[&cid].queue.is_empty());
+
+    let item = first.cities[&cid].queue[0].clone();
+    assert!(first.pause_city_production(cid));
+    ai.reserve_culture_defense_theater(&mut first, 0, &plan);
+    assert!(queued_theater(&first, cid), "the slot is already spent");
+    let mut paid = g.clone();
+    paid.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&item), 8.0);
+    ai.reserve_culture_defense_theater(&mut paid, 0, &plan);
+    assert!(queued_theater(&paid, cid), "resume recorded work");
+
+    let mut lab = g.clone();
+    lab.players[0].techs.insert(crate::name!("writing"));
+    ai.enable_campus_buildings_first();
+    ai.reserve_culture_defense_theater(&mut lab, 0, &plan);
+    assert!(matches!(
+        lab.cities[&cid].queue.first(),
+        Some(Item::Building { building }) if building == "library"
+    ));
+    ai.disable_campus_buildings_first();
+    let mut culture = g.clone();
+    ai.victory_target = Some(VictoryTarget::Culture);
+    ai.reserve_culture_defense_theater(&mut culture, 0, &plan);
+    assert!(queued_theater(&culture, cid), "the assigned Culture lane");
+    ai.victory_target = None;
+    plan.strategy = GrandStrategy::Culture;
+    let mut adaptive = g;
+    ai.reserve_culture_defense_theater(&mut adaptive, 0, &plan);
+    assert!(queued_theater(&adaptive, cid), "the adaptive Culture plan");
 }
 
 #[test]

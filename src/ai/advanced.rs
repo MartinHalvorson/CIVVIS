@@ -6332,8 +6332,9 @@ pub struct AdvancedAi {
     /// ahead of the Harbor. Opt-in gene `culture-defense-theater`; see
     /// `BasicAi::culture_defense_theater`.
     culture_defense_theater: bool,
-    /// `culture-defense-theater-2`: version 1, but the reservation leaves a
-    /// housing-bound city whose next housing is a Granary to the governor.
+    /// `culture-defense-theater-2`: leave the governor a housing-bound
+    /// city's Granary and fresh defensive Theaters when two other sides
+    /// already set a Culture victory target well beyond our domestic count.
     /// See `reserve_culture_defense_theater`.
     culture_defense_theater_2: bool,
     /// `domination-specializes-earlier`: an assigned Domination lane's
