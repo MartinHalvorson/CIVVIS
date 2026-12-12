@@ -308,6 +308,10 @@ impl Game {
         if specialty_districts >= 3 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_3_districts"));
         }
+        let legacy = self.policy_effect(city.owner, crate::name!("housing_at_1_district"));
+        if legacy != 0.0 && self.city_earns_republican_legacy(city) {
+            s.civics += legacy;
+        }
         if governor_active {
             s.civics += self.policy_effect(city.owner, crate::name!("governor_housing"));
         }
