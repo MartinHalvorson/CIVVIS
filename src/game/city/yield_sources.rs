@@ -27,13 +27,13 @@ impl Game {
             } else {
                 building.yields
             };
-            let built_era = city.building_eras.get(b).copied().unwrap_or(self.world_era);
-            yields.faith += building
+            if let Some(per_era) = building
                 .effects
-                .get("faith_per_era_since_built")
-                .copied()
-                .unwrap_or(0.0)
-                * self.world_era.saturating_sub(built_era) as f64;
+                .get_name(crate::name!("faith_per_era_since_built"))
+            {
+                let built_era = city.building_eras.get(b).copied().unwrap_or(self.world_era);
+                yields.faith += per_era * self.world_era.saturating_sub(built_era) as f64;
+            }
             if city.loyalty >= 100.0 - f64::EPSILON {
                 yields.culture += building
                     .effects
@@ -52,7 +52,15 @@ impl Game {
                 yields.faith *= multiplier;
             }
             yields.add(self.district_building_yields(city, b));
-            if building.regional_range <= 0 && self.city_is_powered(city) {
+            // Only powered_* effects enter add_powered_building_yields.
+            // Most buildings can skip the city's supply and demand query.
+            if building.regional_range <= 0
+                && building
+                    .effects
+                    .keys()
+                    .any(|key| key.starts_with("powered_"))
+                && self.city_is_powered(city)
+            {
                 Self::add_powered_building_yields(building, &mut yields);
             }
             for (family, counter) in [
@@ -105,25 +113,28 @@ impl Game {
                     if city.pop >= 15 {
                         pct += half;
                     }
-                    if self
-                        .city_district_family_position(city, family)
-                        .map(|position| {
-                            let placed = self.map.tiles[&position].district.unwrap_or(family);
-                            let mut adjacency = Yields::default();
-                            for source in self.district_adjacency_sources(placed, position) {
-                                if source.source != "adjacency_bonus" {
-                                    adjacency.add(source.yields);
+                    // No policy bonus can be earned on this district without
+                    // the card. Avoid assembling its individual sources then.
+                    if half != 0.0
+                        && self
+                            .city_district_family_position(city, family)
+                            .map(|position| {
+                                let placed = self.map.tiles[&position].district.unwrap_or(family);
+                                let mut adjacency = Yields::default();
+                                for source in self.district_adjacency_sources(placed, position) {
+                                    if source.source != "adjacency_bonus" {
+                                        adjacency.add(source.yields);
+                                    }
                                 }
-                            }
-                            match yield_of {
-                                0 => adjacency.science,
-                                1 => adjacency.gold,
-                                2 => adjacency.culture,
-                                _ => adjacency.faith,
-                            }
-                        })
-                        .unwrap_or(0.0)
-                        >= 4.0
+                                match yield_of {
+                                    0 => adjacency.science,
+                                    1 => adjacency.gold,
+                                    2 => adjacency.culture,
+                                    _ => adjacency.faith,
+                                }
+                            })
+                            .unwrap_or(0.0)
+                            >= 4.0
                     {
                         pct += half;
                     }
@@ -136,55 +147,7 @@ impl Game {
                     }
                 }
             }
-            if let Some(district) = building.district {
-                if let Some(position) = self.city_district_family_position(city, district) {
-                    let placed = self.map.tiles[&position].district.unwrap_or(district);
-                    let mut adjacency = self.district_yields(Name::new(placed.as_str()), position);
-                    let base = self.rules.districts[placed].yields;
-                    adjacency.food -= base.food;
-                    adjacency.production -= base.production;
-                    adjacency.gold -= base.gold;
-                    adjacency.science -= base.science;
-                    adjacency.culture -= base.culture;
-                    adjacency.faith -= base.faith;
-                    yields.production += building
-                        .effects
-                        .get("production_equal_harbor_adjacency")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * adjacency.gold;
-                    yields.production += building
-                        .effects
-                        .get("production_equal_industrial_adjacency")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * adjacency.production;
-                    yields.faith += building
-                        .effects
-                        .get("faith_equal_campus_adjacency")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * adjacency.science;
-                    yields.science += building
-                        .effects
-                        .get("science_equal_harbor_adjacency")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * adjacency.gold;
-                    yields.gold += building
-                        .effects
-                        .get("gold_equal_campus_adjacency")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * adjacency.science;
-                    yields.culture += building
-                        .effects
-                        .get("culture_equal_commercial_adjacency")
-                        .copied()
-                        .unwrap_or(0.0)
-                        * adjacency.gold;
-                }
-            }
+            self.add_building_adjacency(city, building, &mut yields);
             if self.players[city.owner].civ == "Vietnam" {
                 if let Some(family) = building.district {
                     let family = self.district_family(Name::new(&family));
@@ -231,37 +194,84 @@ impl Game {
                     self.policy_effect(city.owner, crate::name!("late_building_culture"));
                 yields.gold += self.policy_effect(city.owner, crate::name!("late_building_gold"));
             }
-            yields.science += building
+            // Only a building with this effect needs the city's tile count.
+            if let Some(per_tile) = building
                 .effects
-                .get("coastal_or_lake_tile_science")
-                .copied()
-                .unwrap_or(0.0)
-                * city
-                    .owned_tiles
-                    .iter()
-                    .filter(|position| {
-                        matches!(self.map.tiles[position].terrain.as_str(), "coast" | "lake")
-                    })
-                    .count() as f64;
+                .get_name(crate::name!("coastal_or_lake_tile_science"))
+            {
+                yields.science += per_tile
+                    * city
+                        .owned_tiles
+                        .iter()
+                        .filter(|position| {
+                            matches!(self.map.tiles[position].terrain.as_str(), "coast" | "lake")
+                        })
+                        .count() as f64;
+            }
             yields.culture += building
                 .effects
                 .get("culture_per_population")
                 .copied()
                 .unwrap_or(0.0)
                 * city.pop as f64;
-            if self.players[city.owner]
-                .techs
-                .contains(&crate::name!("electricity"))
+            if let Some(culture) = building
+                .effects
+                .get_name(crate::name!("electricity_culture"))
             {
-                yields.culture += building
-                    .effects
-                    .get("electricity_culture")
-                    .copied()
-                    .unwrap_or(0.0);
+                if self.players[city.owner]
+                    .techs
+                    .contains(&crate::name!("electricity"))
+                {
+                    yields.culture += culture;
+                }
             }
             yields.add(self.building_modifier_yields(city, b));
             ys.add(yields);
         }
+    }
+
+    /// Check the building's own effects before locating the district or
+    /// deriving its yields. Take the placed district's base out exactly as
+    /// for the original payout, including when it replaces the usual one.
+    fn add_building_adjacency(
+        &self,
+        city: &City,
+        building: &crate::rules::BuildingSpec,
+        yields: &mut Yields,
+    ) {
+        let Some(family) = building.district else {
+            return;
+        };
+        let amount = |key| building.effects.get_name(key).unwrap_or(0.0);
+        let harbor_production = amount(crate::name!("production_equal_harbor_adjacency"));
+        let industrial_production = amount(crate::name!("production_equal_industrial_adjacency"));
+        let campus_faith = amount(crate::name!("faith_equal_campus_adjacency"));
+        let harbor_science = amount(crate::name!("science_equal_harbor_adjacency"));
+        let campus_gold = amount(crate::name!("gold_equal_campus_adjacency"));
+        let commercial_culture = amount(crate::name!("culture_equal_commercial_adjacency"));
+        if harbor_production == 0.0
+            && industrial_production == 0.0
+            && campus_faith == 0.0
+            && harbor_science == 0.0
+            && campus_gold == 0.0
+            && commercial_culture == 0.0
+        {
+            return;
+        }
+        let Some(position) = self.city_district_family_position(city, family) else {
+            return;
+        };
+        let placed = self.map.tiles[&position].district.unwrap_or(family);
+        let paid = self.district_yields(placed, position);
+        let base = self.rules.districts[placed].yields;
+        let gold = paid.gold - base.gold;
+        let science = paid.science - base.science;
+        yields.production += harbor_production * gold;
+        yields.production += industrial_production * (paid.production - base.production);
+        yields.faith += campus_faith * science;
+        yields.science += harbor_science * gold;
+        yields.gold += campus_gold * science;
+        yields.culture += commercial_culture * gold;
     }
 
     /// What the trade routes `cid` sends pay it.
@@ -549,3 +559,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
