@@ -172,6 +172,27 @@ impl AdvancedAi {
         frontier.len()
     }
 
+    /// Whether a Religion seat's own claim keeps `head` at the head of this
+    /// queue: the founder's Shrine or Temple, its replacement Holy Site, the
+    /// Prophet race's Shrine, or the Holy Site a Prophet waits on. Those
+    /// claims run earlier in the same turn and the governor keeps them, so
+    /// the eye takes another queue or waits behind them
+    /// (`faith_economy_survives_the_full_turn_and_production_hint`: a one-city
+    /// founder lost its Shrine to the Scout).
+    fn faith_claim_keeps(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        head: &Item,
+    ) -> bool {
+        self.religion_seat_faith_building_reserved(g, pid, cid, plan, head)
+            || self.religion_seat_recovery_site_reserved(g, pid, cid, plan, head)
+            || self.race_shrine_committed(g, pid, cid, head)
+            || self.prophet_site_committed(g, pid, cid, head)
+    }
+
     /// The claim: an empire with no land eye takes one from a working queue.
     /// See the module. Exact no-op with the repair off.
     pub(super) fn claim_queue_for_the_missing_land_eye(
@@ -201,10 +222,10 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| {
                 Self::land_eye_city_is_safe(g, plan, *cid)
-                    && g.cities[cid]
-                        .queue
-                        .first()
-                        .is_none_or(|head| Self::queue_claim_may_displace(g, head))
+                    && g.cities[cid].queue.first().is_none_or(|head| {
+                        Self::queue_claim_may_displace(g, head)
+                            && !self.faith_claim_keeps(g, pid, *cid, plan, head)
+                    })
                     && self.queue_claim_open(g, LAND_EYE_CLAIM, *cid)
             })
             .filter_map(|cid| {

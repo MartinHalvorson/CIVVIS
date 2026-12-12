@@ -246,6 +246,42 @@ fn the_claim_spares_soldiers_and_settlers_and_waits_out_its_gap() {
     assert_eq!(g.players[0].counters["land_eye_claims"], 2);
 }
 
+/// A founder's Shrine is the Religion seat's own claim, made earlier in the
+/// same turn. The eye leaves it and a Science seat on the same board does not.
+#[test]
+fn a_religion_seats_faith_building_keeps_its_queue() {
+    let (mut g, ours) = board();
+    let plan = plan(&g);
+    let shrine = Item::Building {
+        building: name!("shrine"),
+    };
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[0].techs.insert(name!("astrology"));
+    for cid in &ours {
+        crate::game::install_test_district(&mut g, *cid, "holy_site");
+        let city = g.cities.get_mut(cid).unwrap();
+        city.pressure.insert("Buddhism".into(), 500.0);
+        city.queue = vec![shrine.clone()];
+    }
+    let mut founder = AdvancedAi::targeting(VictoryTarget::Religion);
+    founder.skip_opening_book();
+    founder.enable_recon_replacement();
+    founder.enable_religion_seat_builds_holy_sites();
+    assert!(
+        founder.religion_seat_faith_building_reserved(&g, 0, ours[0], &plan, &shrine),
+        "fixture: the founder's claim keeps this Shrine"
+    );
+    founder.claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
+    assert_eq!(
+        scout_heads(&g, &ours),
+        0,
+        "every queue holds the founder's Shrine"
+    );
+
+    seat().claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
+    assert_eq!(scout_heads(&g, &ours), 1, "no claim keeps a Science seat's");
+}
+
 /// The capital holds a Scout at its head while one Scout stands: the second
 /// eye of a three-city empire, which the governor prices at -2,000.
 fn second_eye() -> (Game, StrategicPlan, u32) {
