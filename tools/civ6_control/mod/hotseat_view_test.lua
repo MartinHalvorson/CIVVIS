@@ -294,19 +294,93 @@ do
 	fire("UnitVisibilityChanged", 1, 8, HIDDEN)
 	assert(did.shipped.unitVis[#did.shipped.unitVis] == "1:8=0", "hiding is never held back")
 	fire("UnitVisibilityChanged", 1, 404, VISIBLE)
-	assert(did.shipped.unitVis[#did.shipped.unitVis] == "1:404=2", "a unit the game no longer has: as told")
+	assert(did.shipped.unitVis[#did.shipped.unitVis] == "1:404=0", "no flash from a removed unit")
 	-- Seat 1 selecting its own units: nothing of the person's.
 	fire("UnitSelectionChanged", 1, 8, 6, 6, 0, true, true)
 	assert(#did.shipped.selected == 0)
 	fire("UnitSelectionChanged", 0, 1, 5, 5, 0, true, true)
 	assert(table.concat(did.shipped.selected, " ") == "0:1")
 	local _, passed, lowered, dropped = env.ExposedMembers.CivvisView.counts.UnitFlagManager()
-	assert(passed == 1 and lowered == 2 and dropped == 1, passed .. " " .. lowered .. " " .. dropped)
+	assert(passed == 1 and lowered == 3 and dropped == 1, passed .. " " .. lowered .. " " .. dropped)
 	-- A handler taken off is off (the shipped shutdown).
 	env.Events.UnitVisibilityChanged.Remove(env.OnUnitVisibilityChanged)
 	local n = #did.shipped.unitVis
 	fire("UnitVisibilityChanged", 1, 8, VISIBLE)
 	assert(#did.shipped.unitVis == n)
+end
+-- A temporary observer can report HIDDEN, then VISIBLE for a flag the
+-- person sees throughout. UnitFlag.SetHide starts a new fade on each edge.
+-- The ordinary event still reaches the handler to update position and stacks.
+do
+	local env, world, did, fire, view = game("UnitFlagManager", { pid = 0 })
+	world.units[1] = { [7] = { 6, 6 } }
+	world.seen[0] = { ["6,6"] = true, ["7,6"] = true }
+	view(0)
+	local seen = did.shipped
+	env.GetUnitFlag = function(owner, id)
+		local state = seen.flags[owner .. ":" .. id]
+		if state then return { m_eVisibility = state, m_IsCurrentlyVisible = state == VISIBLE } end
+	end
+	local fades = 0
+	local function send(state, want)
+		local before, n = seen.flags["1:7"], #seen.unitVis
+		fire("UnitVisibilityChanged", 1, 7, state)
+		assert(#seen.unitVis == n + 1, "position update was lost")
+		local after = seen.flags["1:7"]
+		if before ~= after then fades = fades + 1 end
+		assert(after == want, "reported " .. state .. " expected " .. want .. " got " .. tostring(after))
+	end
+	send(VISIBLE, VISIBLE)
+	world.pid = 2
+	fire("LocalPlayerChanged", 2, 0)
+	for i = 1, 14 do
+		world.units[1][7][1] = 6 + i % 2
+		send(i % 2 == 0 and HIDDEN or REVEALED, VISIBLE)
+		send(VISIBLE, VISIBLE)
+	end
+	assert(fades == 1, "the initial appearance is the only fade")
+	assert(select(5, env.ExposedMembers.CivvisView.counts.UnitFlagManager()) == 14)
+	world.units[1][7][1] = 8
+	send(HIDDEN, HIDDEN)
+	world.units[1][7][1] = 6
+	send(HIDDEN, HIDDEN) -- Never bring back a hidden flag on a hide.
+	send(VISIBLE, VISIBLE)
+	world.units[1][7].stealth = true
+	send(REVEALED, HIDDEN)
+	world.units[1][7].stealth = false
+	send(VISIBLE, VISIBLE)
+	local real = env.UnitManager.GetUnit
+	for _, method in ipairs({ "IsDead", "IsDelayedDeath" }) do
+		env.UnitManager.GetUnit = function(...)
+			local unit = real(...)
+			unit[method] = function() return true end
+			return unit
+		end
+		send(HIDDEN, HIDDEN)
+		env.UnitManager.GetUnit = real
+		send(VISIBLE, VISIBLE)
+	end
+	local vis = env.PlayersVisibility
+	env.PlayersVisibility = { [0] = { IsVisible = function() return true end } }
+	send(HIDDEN, HIDDEN)
+	env.PlayersVisibility = vis
+	send(VISIBLE, VISIBLE)
+	env.PlayersVisibility = { [0] = { IsVisible = function() return true end,
+		IsUnitVisible = function() error("unavailable") end } }
+	send(HIDDEN, HIDDEN)
+	send(VISIBLE, HIDDEN)
+	env.PlayersVisibility = vis
+	send(VISIBLE, VISIBLE)
+	env.UnitManager.GetUnit = function() return nil end
+	send(HIDDEN, HIDDEN)
+	env.UnitManager.GetUnit = real
+	send(VISIBLE, VISIBLE)
+	world.pid = 0
+	send(HIDDEN, HIDDEN) -- Their own turn uses the shipped visibility.
+	send(VISIBLE, VISIBLE)
+	view(nil)
+	world.pid = 1
+	send(HIDDEN, HIDDEN) -- No hold either.
 end
 do
 	local env, world, did, fire, view = game("CityBannerManager", { pid = 0 })
