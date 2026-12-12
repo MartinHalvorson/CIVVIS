@@ -44,4 +44,4 @@ python3 docs/eval/2026-11-06-spies-price-science.verify.py \
   docs/eval/2026-11-06-spies-price-science.native-queries.tar.xz
 ```
 
-Archive SHA256: `e40b19803ba1ab730204f9492cb1fe21614fe8dcd200f3bfa4a0406ed5bca786` (2,507,196 bytes). The firing card includes all twelve repeated pairs, including unchanged cases. No firing waiver is requested. The operator's native-seat restriction remains in force; no native harness or lock waiter was queued or launched.
+Archive SHA256: `ad5117b69331086fc2834e66479f06ec1879f82e9ca4a6f1235d886a83fe1c40` (2,507,196 bytes). The firing card includes all twelve repeated pairs, including unchanged cases. No firing waiver is requested. The operator's native-seat restriction remains in force; no native harness or lock waiter was queued or launched.

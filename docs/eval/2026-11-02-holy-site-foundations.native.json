@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "archive": "2026-11-02-holy-site-foundations.native.tar.xz",
-  "archive_bytes": 144372,
-  "archive_sha256": "5d3c0d5a6e3af292ea5cb9ea536d22f9aaa0128fe73b3cb379e5a364a27da042",
+  "archive_bytes": 163428,
+  "archive_sha256": "47deb08923ac4677ee23fb5456d3a6cf29e2535be6d10f779f9621ba5c497888",
   "members_verified": 64,
   "proof": {
     "created_utc": "2026-11-02T21:22:07.400107+00:00",
-    "source_events": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T203602Z/events.jsonl",
+    "source_events": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T203602Z/events.jsonl",
     "source_events_sha256": "c5a0a5c3fc2cef855b327af810608d19eb793222d469fc2e002502987a914c1c",
     "selected_states": [
       {
@@ -98,11 +98,11 @@
     "source_base": "e2db9d09da3321fd88656df4187767a16bdf8d7e",
     "binaries": {
       "before": {
-        "path": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261102T203602Z/civvis_orders",
+        "path": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261102T203602Z/civvis_orders",
         "sha256": "bdb0125b67b2d2936a1937e251738ef4a5ceeb0b80dce94a4b668dc9c7bc19ea"
       },
       "after": {
-        "path": "/Users/martbot-mbp-m5-max-128/civvis-holy-site-foundations-8756/target/ci/civvis_orders",
+        "path": "/Users/civvis/civvis-holy-site-foundations-8756/target/ci/civvis_orders",
         "sha256": "115b58726cef7bcc67877ed6bbade570a1b7879e0edbcf30e3b04f50ff824a1d"
       }
     },

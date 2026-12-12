@@ -124,7 +124,7 @@ const env = {
 window.githubCalls = [];
 window.githubReply = {
   status: 201,
-  body: { html_url: "https://github.com/MartinHalvorson/CIVVIS/issues/999", number: 999 },
+  body: { html_url: "https://civvis.ai/github/issues/999", number: 999 },
 };
 const realFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (resource, init) => {
@@ -312,7 +312,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-worker-"))
-    shutil.copy(here / "_worker.js", stage / "_worker.js")
+    # As publish.sh stages it: the repository's `owner/name` written over the
+    # placeholder. A made-up one, so that nothing here names the real owner.
+    (stage / "_worker.js").write_text(
+        (here / "_worker.js").read_text(encoding="utf-8").replace(
+            "__CIVVIS_REPOSITORY__", "someone/civvis"),
+        encoding="utf-8",
+    )
     (stage / "index.html").write_text(HARNESS, encoding="utf-8")
 
     port = free_port()
@@ -385,6 +391,25 @@ def main(argv: list[str] | None = None) -> int:
         off = hit(path="/", env={"ROOT_REDIRECT": "off"})
         check(problems, "ROOT_REDIRECT=off still serves the site",
               off["status"] == 200 and off["body"].strip() == "asset:/")
+
+        print("==> civvis.ai/github forwards to the repository, which no page names")
+        for asked, expected in (
+            ("/github", "https://github.com/someone/civvis"),
+            ("/github/issues/new/choose", "https://github.com/someone/civvis/issues/new/choose"),
+            ("/github/blob/main/docs/ELO.md", "https://github.com/someone/civvis/blob/main/docs/ELO.md"),
+            ("/github.git/info/refs?service=git-upload-pack",
+             "https://github.com/someone/civvis.git/info/refs?service=git-upload-pack"),
+        ):
+            forward = hit(path=asked)
+            check(problems, f"{asked} forwards to the same path of the repository",
+                  forward["status"] == 302 and forward["location"] == expected,
+                  f"got {forward['status']} {forward['location']!r}")
+        check(problems, "an address that only starts like it is not forwarded",
+              hit(path="/githubber")["location"] is None)
+        source = (here / "_worker.js").read_text(encoding="utf-8")
+        check(problems, "the handler in the tree names no repository owner",
+              'const REPOSITORY = "__CIVVIS_REPOSITORY__";' in source
+              and not re.search(r"github\.com/(?!\$\{REPOSITORY\})[A-Za-z0-9-]+/CIVVIS", source))
 
         print("==> a page's preload list is not left for the edge to send ahead of the next build's page")
         # Pages writes a page's `Link` header from the preload links in its
@@ -1012,7 +1037,7 @@ def main(argv: list[str] | None = None) -> int:
         call = dev.evaluate("githubCalls[0]") or {}
         payload = call.get("payload") or {}
         check(problems, "the issue lands on the CIVVIS repository",
-              call.get("url") == "https://api.github.com/repos/MartinHalvorson/CIVVIS/issues"
+              call.get("url") == "https://api.github.com/repos/someone/civvis/issues"
               and call.get("method") == "POST",
               f"got {call.get('method')!r} {call.get('url')!r}")
         check(problems, "the token rides in the Authorization header",

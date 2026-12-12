@@ -1,6 +1,6 @@
 # The ladder proxy from Prince to Immortal: where the Science seat stops winning, and three levers that do nothing there
 
-_2026-09-29 · `claude-opus55-0926` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-29 · `claude-opus55-0926` on `m4-air` · simulator rounds, no native games_
 
 Follow-up to `docs/eval/2026-09-26-ladder-proxy-immortal.md`. Same instrument
 (`examples/ladder_proxy.rs`, private, not committed) and shape: 4 majors, Tiny

@@ -8,6 +8,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _common  # noqa: E402
 
 
 TITLE = "Pull request triage timer"
@@ -83,7 +87,7 @@ def update(repo, body, actionable):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "MartinHalvorson/CIVVIS"))
+    parser.add_argument("--repo", default=_common.repository_slug())
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     pulls = api(f"repos/{args.repo}/pulls?state=open&per_page=100", paginate=True)

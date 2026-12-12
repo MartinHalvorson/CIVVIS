@@ -10,11 +10,11 @@
   "aa_mismatched_frames": 83,
   "aa_passed": false,
   "ab_run": false,
-  "registration_sha256": "b00c10a83c4b36554153434bc2ffa52545293bf392ae38d2d40ed63d01a86354",
+  "registration_sha256": "1d7b84e1fa7f0e24f02f8fbcea400b2a7580200cfd66025137f917c9bf3289f3",
   "archive": {
     "file": "2026-10-16-native-road-rollout.provenance.json.gz",
-    "bytes": 77820,
-    "sha256": "1d680cb9bda6d4d93a3d164d9358f6d7ee7a6ac45d1647ceafc2c1174111b3ff"
+    "bytes": 77817,
+    "sha256": "c9112fb954ce5354167c1de9ffb1751008eac4685873310259dce79040e2fbdd"
   },
   "cohort": [
     {

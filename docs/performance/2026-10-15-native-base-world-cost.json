@@ -314,8 +314,8 @@
   "scope": "CI child user-plus-system CPU on one fixed historical 41-request Native protocol trace. No Native host execution, release speed, overall game speed, or strength claim.",
   "artifacts": {
     "2026-10-15-native-base-world-cost.input.events.jsonl.gz": {
-      "bytes": 7149917,
-      "sha256": "54c741b3ed20750b6d48be4b7857aa8c41ed8e58c0a30759d70be82538abf08c"
+      "bytes": 6772745,
+      "sha256": "a96c25a91ee358f7892d1daa9fa3de3b22f512971145843bd638ba595b34c54c"
     },
     "2026-10-15-native-base-world-cost.shared.patch.gz": {
       "bytes": 2558,
@@ -326,28 +326,28 @@
       "sha256": "c2b32d162c5a62411c46be108caa4de820b2a2adc981df4a44490b9ff64e8037"
     },
     "2026-10-15-native-base-world-cost.shared.runs.jsonl.gz": {
-      "bytes": 27855,
-      "sha256": "8acfc0f32b2e40983e7a5c5a034119dab5a1c3c8944a7cd413ab3c7e4837fa38"
+      "bytes": 26742,
+      "sha256": "8919abb8283cc513363da958b4064b663f7464f1b815cf85f0266a9b98aae842"
     },
     "2026-10-15-native-base-world-cost.isolated.runs.jsonl.gz": {
-      "bytes": 28304,
-      "sha256": "129a28a1d3a91b18c6ed7e01eb6a7296d1eb162cc6d682432b13d46a79ca4342"
+      "bytes": 26874,
+      "sha256": "46b14dfcd155df43325d8f987f76062c9bef22d492423478f4195ee0ca66a3ac"
     },
     "2026-10-15-native-base-world-cost.protocol.json.gz": {
       "bytes": 41553,
       "sha256": "9ec5f5b788fd9dc3be62f55a75cfd568cad6ed010a198c25306f12885c9f25f0"
     },
     "2026-10-15-native-base-world-cost.responses.jsonl.gz": {
-      "bytes": 4162201,
-      "sha256": "8ea441f745fed3a4fd3ab358dd83d45b1a0104aef8c56d59fc7bae598addf9e2"
+      "bytes": 3891388,
+      "sha256": "8d3a61f2c8fc34d66702f18f5edc06ff26a33ab4604250259e08cc8169c0e282"
     },
     "2026-10-15-native-base-world-cost.capture-indexes.json.gz": {
       "bytes": 3196,
       "sha256": "d4be4eab3096b434fc856002abca13d3d2828a60e809ad2129d6e6b6e51c9566"
     },
     "2026-10-15-native-base-world-cost.provenance.json.gz": {
-      "bytes": 217353,
-      "sha256": "63bb7a1c41906638cd94c7cc3acb33a66accdd59794f2b9b4a23e2ea2a307a80"
+      "bytes": 215805,
+      "sha256": "135a7c9d65717b6cda3a3e76990d32f6599aaceb0a962d0f618878e0342e27d4"
     }
   }
 }

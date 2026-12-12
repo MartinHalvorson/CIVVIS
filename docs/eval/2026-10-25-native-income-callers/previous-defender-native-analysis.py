@@ -1,8 +1,8 @@
 from pathlib import Path
 import collections,gzip,hashlib,json,sys
-sys.path.insert(0,'/Users/martbot-mbp-m5-max-128/civvis-main-managed/tools')
+sys.path.insert(0,'/Users/civvis/civvis-main-managed/tools')
 from civ6_decision_trace import captured_input
-ROOT=Path('/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/defenders-skip-recon')
+ROOT=Path('/Users/civvis/civvis-tactics-results/2026-10-25/defenders-skip-recon')
 index=json.loads((ROOT/'native-delivery/observer.json').read_text())
 assert len(index['attempts'])==8 and all(x.get('archive_complete') for x in index['attempts'])
 report={'scope':'First8nativeattemptstemsfromconfirmeddefenderdelivery, everyrecordretained,no replacements. Observational mixedsource cohort, not a paired causal win-rate comparison. Verification receipts establish recorded host verification, not tactical worth. Quote cases use exactsinglecapturedread whenavailable; changing/missing inputs stay unresolved.','merge_commit':index['merged_commit'],'first_confirmed_delivery':index['first_confirmed_delivery'],'index_sha256':hashlib.sha256((ROOT/'native-delivery/observer.json').read_bytes()).hexdigest(),'runs':[]}

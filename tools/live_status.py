@@ -111,8 +111,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+import _common  # noqa: E402
 
-RAW_URL = "https://raw.githubusercontent.com/MartinHalvorson/CIVVIS/ledger/results.jsonl"
+#: The ledger branch's record, straight from GitHub. The repository is asked
+#: for, not written (`_common.repository_slug`): its owner is an account, and
+#: an account's name is a person's.
+RAW_URL = f"https://raw.githubusercontent.com/{_common.repository_slug()}/ledger/results.jsonl"
 LEDGER_BRANCH = "ledger"
 RESULTS = "results.jsonl"
 TRACKING_REF = "refs/remotes/origin/ledger"

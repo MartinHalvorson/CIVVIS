@@ -21,7 +21,7 @@ The complete unchanged-production local baseline on `2e6a0f898` executes all
 new assignment assertions fail, exit 101. All 525 registered source, test,
 data and Cargo hashes remain unchanged. These failures occur before the
 positive cases' physical arrival and shot assertions. Independent baseline
-[CI 37913319750](https://github.com/MartinHalvorson/CIVVIS/actions/runs/37913319750)
+[CI 37913319750](https://civvis.ai/github/actions/runs/37913319750)
 reproduces all three failures and passes 27 scheduled existing siege controls;
 fail-fast leaves later controls unscheduled. Neither baseline has a fixture
 error. Production changes only after complete local baseline proof.
@@ -39,13 +39,13 @@ remain unchanged. Both unchanged spectator timing fixtures pass. The full
 log and receipt retain the exact six target summaries and source manifest.
 
 Independent main-integrated
-[CI 37919444139](https://github.com/MartinHalvorson/CIVVIS/actions/runs/37919444139)
+[CI 37919444139](https://civvis.ai/github/actions/runs/37919444139)
 passes all 4,746 Rust cases, all 53 siege cases and all 35 preservation controls,
 with 50 existing skips and four documentation ignores. The subsequent
 71/21/22 overlapping regression controls and provenance/fidelity stages pass.
 Quality, policy, overwrite, mod and publication checks also pass.
 
-Paired [cost run 37919444017](https://github.com/MartinHalvorson/CIVVIS/actions/runs/37919444017)
+Paired [cost run 37919444017](https://civvis.ai/github/actions/runs/37919444017)
 passes the +8% budget. Its +0.28% median over five pairs is inside the ±1% noise
 floor; IQR is 0.64pp and resolution is ±0.43%. This establishes neither a speed
 gain nor a slowdown. No engine mechanic changes require an engine soak.

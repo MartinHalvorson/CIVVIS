@@ -311,8 +311,8 @@
   },
   "archive": {
     "path": "docs/eval/2026-11-03-anvil-assignment.raw.tar.xz",
-    "bytes": 4741352,
-    "sha256": "525c1678935ea8d7a1592f288afe788e0f585734839ebc41721b290212380b0d",
+    "bytes": 5127296,
+    "sha256": "8956332efc0cecc7eb426e370bb32f1fc4054c5fa95e42a7602cc289582554d9",
     "members": 379,
     "manifest": "SHA256SUMS.json"
   },
@@ -355,6 +355,6 @@
   "integration_supplement": {
     "path": "docs/eval/2026-11-03-anvil-assignment.integration.json",
     "source_commit": "19a717d6ecd6b6715274d6e269e3564ed4443335",
-    "archive_sha256": "7e3ef338b3aa7b5d7282b563557f4692fc9439fc0f79daf19fbf5855f300c63d"
+    "archive_sha256": "0c64b0ff40daee177544527a288e4af671b8db56e96a755a7b98142b30ff2945"
   }
 }

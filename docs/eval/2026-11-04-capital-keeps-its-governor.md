@@ -119,7 +119,7 @@ production and expansion.
 Fresh extraction re-verifies all 167 manifest file hashes, source exports and
 the independent positive/negative corpus checks (verifier exit zero). The
 3,242,756-byte archive SHA256 is
-`6e5a42bf8368647443f963f1e9492ca94b1f7554d4664a2bb368de49d53e114c`.
+`dd8fa09285358a834c728e623326eb9d8a3d860bc441c70c3219b0aa0d5ec949`.
 `tools/gene_fires.py --max 0` passes: 769 genes, 733 shown to fire,
 36 existing waivers, zero unproven; no new waiver. Evaluation inventory and
 gene-ledger/ranking consistency checks pass.
@@ -162,6 +162,6 @@ inputs, reused original controls/reference, fresh per-arm queries, source
 exports, verifiers, timeout data and validation logs. Fresh extraction verifies
 all 166 manifest files and reruns the independent verifier successfully.
 Archive size: 3,235,644 bytes; SHA256:
-`e3c3691fbf75ff4306fc1e8a8fe85808d43cb95d217318ecc7e884ff05f32209`.
+`25719e33e49e2c8c37de2c99ac89ea9b28c6e48a8309a8ddaafc232fb3f24376`.
 The `.post-merge.json` records the full results and source hashes. The original
 archive remains unchanged. Default OFF, no native ON or strength claim.

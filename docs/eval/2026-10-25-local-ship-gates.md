@@ -33,6 +33,6 @@ seconds, with both tracked tool files unchanged. The evidence archive
 the initial fixture error, corrected two-failure RED, the 16-case focused and
 183-case complete passes, source receipts, validator script and actual GitHub
 merge/cost timestamps. It is 8,407 bytes, SHA-256
-`560a107d91531010b2b08af5b8c2d4064b3e50ec84083f17679a695614fbbfc6`;
+`2dcfec0635a10fc6475c876642b62a24244dc89043c2669131a61e2a0b15fac0`;
 all ten decompressed entry digests match. The real cost job completed at
 10:17:18Z, after the 10:11:49Z merge, as recorded by the GitHub API receipt.

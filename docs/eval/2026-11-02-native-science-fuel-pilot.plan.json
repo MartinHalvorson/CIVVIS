@@ -53,7 +53,7 @@
   },
   "power_readback": {
     "run": "civvis-20261102T185013Z",
-    "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T185013Z/events.jsonl",
+    "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T185013Z/events.jsonl",
     "line": 88,
     "turn": 1,
     "frame": 1,

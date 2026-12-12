@@ -580,7 +580,7 @@ class TheHeadlessGame(unittest.TestCase):
         self.assertIn('["sequential", "A seat at a time, one thread", "a seat at a time", ""]', self.SCRIPT)
         self.assertIn('["simultaneous", "Every seat at once, a thread a seat", "every seat at once", "is-second"]', self.SCRIPT)
         for link in ("data/performance/headless_benchmark.json", "docs/HEADLESS_BENCHMARK.md", "docs/GAMES_PER_MINUTE.md"):
-            self.assertIn(f'href="https://github.com/MartinHalvorson/CIVVIS/blob/main/{link}"', self.SECTION)
+            self.assertIn(f'href="https://civvis.ai/github/blob/main/{link}"', self.SECTION)
 
     def test_no_figure_is_written_into_the_page(self):
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", self.SECTION, flags=re.S)))
@@ -668,7 +668,7 @@ class ThePath(unittest.TestCase):
         self.assertIn("y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);", self.SCRIPT)
         self.assertIn('showTip(event, day(r.taken) + (r.build ? " · build " + r.build : ""), [', self.SCRIPT)
         for link in ("data/performance/path_steps.json", "docs/PATH_STEPS.md", "docs/CORE_STATE.md"):
-            self.assertIn(f'href="https://github.com/MartinHalvorson/CIVVIS/blob/main/{link}"', self.SECTION)
+            self.assertIn(f'href="https://civvis.ai/github/blob/main/{link}"', self.SECTION)
 
     def test_no_figure_is_written_into_the_page(self):
         text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", self.SECTION, flags=re.S)))

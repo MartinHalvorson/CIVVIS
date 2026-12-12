@@ -4,7 +4,7 @@
   {
    "comparable_turns": 148,
    "compared_turns": 148,
-   "events": "/private/tmp/claude-501/-Users-martbot-mbp-m5-max-128/1fed1a61-675f-4925-8b9f-261a33340ce9/scratchpad/runs/civvis-20260826T184456Z/events.jsonl",
+   "events": "/private/tmp/claude-501/-Users-civvis/1fed1a61-675f-4925-8b9f-261a33340ce9/scratchpad/runs/civvis-20260826T184456Z/events.jsonl",
    "first_turn": 1,
    "frames": 302,
    "last_turn": 150,
@@ -571,7 +571,7 @@
   {
    "comparable_turns": 249,
    "compared_turns": 249,
-   "events": "/Users/martin/civvis-civ6-runs/control/civvis-20260819T035349Z/events.jsonl",
+   "events": "/Users/civvis/civvis-civ6-runs/control/civvis-20260819T035349Z/events.jsonl",
    "first_turn": 1,
    "frames": 251,
    "last_turn": 251,
@@ -1136,7 +1136,7 @@
   {
    "comparable_turns": 249,
    "compared_turns": 249,
-   "events": "/Users/martin/civvis-civ6-runs/control/civvis-20260819T081800Z/events.jsonl",
+   "events": "/Users/civvis/civvis-civ6-runs/control/civvis-20260819T081800Z/events.jsonl",
    "first_turn": 1,
    "frames": 251,
    "last_turn": 251,
@@ -1701,7 +1701,7 @@
   {
    "comparable_turns": 249,
    "compared_turns": 249,
-   "events": "/Users/martin/civvis-civ6-runs/control/civvis-20260818T155500Z/events.jsonl",
+   "events": "/Users/civvis/civvis-civ6-runs/control/civvis-20260818T155500Z/events.jsonl",
    "first_turn": 1,
    "frames": 251,
    "last_turn": 251,

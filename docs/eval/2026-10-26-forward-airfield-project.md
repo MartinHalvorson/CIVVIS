@@ -102,13 +102,13 @@ lowercase enum value and counts one Domination win per arm. It does not change
 any game, action trace or original result.
 
 Implementation controls and exact unoptimized adapter: 43 byte-verified members,
-14,081,456 bytes, SHA-256 `9c4e487e06a3f66cf506b08b14bde0cc65f84523d6f6300db305962a8957b001`.
+14,081,456 bytes, SHA-256 `b8900382e83bbabde1f54738fc5c30baf28f9f09e3ca7e8fa6bcbe10f5da1a9c`.
 
 One-shot proposals, diagnostics and direct-Aerodrome census: 1,758 byte-verified members,
-1,063,688 bytes, SHA-256 `6b3488be3d9c14184c74cf94ad05df9a210f9a0db76f1faf941b810051637b11`.
+1,063,688 bytes, SHA-256 `88af3ea3e0dce0e5f875019f9f2f6082de86a7d5c6059076ad918fd825dcab9a`.
 
 All original and matched model worlds, binaries and analysis: 167 byte-verified members,
-12,459,068 bytes, SHA-256 `5d772d8aff42ed03ac50087a1dbfdf62a8cbc85c9a2658479dcb09843a43ba14`.
+12,459,068 bytes, SHA-256 `0ed7bf84e9d719689b92da1b8a71becf8bbe9f06ab515d785ed5f40e70d21459`.
 
 
 ## Production-path activation and persistence regressions
@@ -203,12 +203,12 @@ results. The archive suffixes below share prefix
 
 | Suffix | Members | Bytes | SHA-256 |
 | --- | ---: | ---: | --- |
-| `.native-serve.tar.xz` | 1726 | 893476 | `a61d35e885d1080b47a167b331e9fcaddfe2b7c5a04856579ee9616ece23b712` |
-| `.persistence-baselines.tar.xz` | 10 | 47704 | `9c2f944572c3472b80b378e2ad2976659326e8d72a531e2b866004779133cad3` |
-| `.native-positions.tar.xz` | 1795 | 6479288 | `58f095e0ec4edb8daf888c25ddea528347d85e89c253e566cffafef5e5864b67` |
-| `.positions-model.tar.xz` | 161 | 12464616 | `5dcbf26328e55b156059686321877f6e03f3b57210401465c91f782767b00778` |
-| `.positions-implementation.tar.xz` | 17 | 13171344 | `0e989c1c92562388302bac9fb032c4dc6356c3da5ffa339574a614f49ffad6c3` |
-| `.native-handoff.tar.xz` | 1711 | 6457028 | `d58de254f27f9e0241a411c158165c2012b2582d2edafd3ed29773a2e40ab5fb` |
-| `.handoff-implementation.tar.xz` | 21 | 645788 | `27e1ec5ed6f5ca30bb9c731805c5f67d1a7bd65a71a58b67fd3402bd8919d9d4` |
-| `.handoff-model.tar.xz` | 161 | 12210104 | `b079d810450f43b0e9ce0768ab2e0624d692dce0fe7b347a9ef48253736f7acc` |
-| `.handoff-verification.tar.xz` | 9 | 156644 | `ac37d4886025a410dcc0f66ec888f8b3e4337e5b2f7d22f2aabfbf3bcab92c8e` |
+| `.native-serve.tar.xz` | 1726 | 893476 | `37eefa9db0d66d7e30cf158ad8030400ec5217be3ba1b68b8356740a315872be` |
+| `.persistence-baselines.tar.xz` | 10 | 47704 | `91b02a8641f30a6a2ce9c151f21236fee7266b1066f435585c8348290029e460` |
+| `.native-positions.tar.xz` | 1795 | 6479288 | `4b4b3fcfdba58bc8bc09914976c4ddc894bf1e07c4945620d3f3a5a9cdda84ff` |
+| `.positions-model.tar.xz` | 161 | 12464616 | `c1330c4de369b31d8694b3ccfa81c90f8dca3fc2f9248c1069710c54c74dd9b5` |
+| `.positions-implementation.tar.xz` | 17 | 13171344 | `563a0d2ab7155f428dedb571eab301f819b320189cf3f7bd137aae8145315c2a` |
+| `.native-handoff.tar.xz` | 1711 | 6457028 | `d3950a69592c1d19e2bbcea6152ba6714526d06ff3985bb71a290543df5271c2` |
+| `.handoff-implementation.tar.xz` | 21 | 645788 | `ea96d927578636eba5766137b96ed9b7ee61c6f04e1a38ae9aa4034a1a233207` |
+| `.handoff-model.tar.xz` | 161 | 12210104 | `2d3976ece2d1060ee200441e906639db93c1deef049c5d6ff41be08e537de652` |
+| `.handoff-verification.tar.xz` | 9 | 156644 | `042c4702380f1b20ae41d34890b6d66d58bd030138bbf8eff5ed2f5b1b2d9fb9` |

@@ -5,7 +5,7 @@
 machine's home directory outright. That is invisible on the machine it was
 written on and total everywhere else, and on 2026-08-17 it cost the project
 14.3 hours of Civilization VI attempts: `civvis-game-supervisor.sh` carried
-`REPO=/Users/martin/CIVVIS`, so on this host it reached `cd "$REPO"`, logged
+`REPO=/Users/civvis/CIVVIS`, so on this host it reached `cd "$REPO"`, logged
 "no tree at ...", slept, and did that forever. It could never be installed as a
 service, so the ladder loop was hand-started from a terminal session instead —
 and when that session ended, so did the loop, with nothing watching.
@@ -49,7 +49,7 @@ MANAGED = {
 
 # ⚠ THIS WAS FIFTEEN SCRIPTS AND 55 HARDCODED PATHS, AND IT IS EMPTY NOW.
 # `tools/ops/` was written on one machine and named that machine's home
-# directory outright — every one of them `/Users/martin`, a single mechanical
+# directory outright — every one of them `/Users/civvis`, a single mechanical
 # substitution that nobody had made. The ratchet below held the debt from
 # growing while the supervisor was fixed; the debt is paid, and an empty table
 # is what "the class is gone rather than the instance" looks like.
@@ -66,7 +66,7 @@ LEGACY_DEBT: dict[str, int] = {}
 # file nothing invokes — "a home copy is a dead ladder".
 #
 # ⚠⚠ IT WAS NOT THEORETICAL. On 2026-08-18 the sweep above emptied LEGACY_DEBT
-# by mechanically replacing `/Users/martin` with `$HOME` across `tools/ops/`.
+# by mechanically replacing `/Users/civvis` with `$HOME` across `tools/ops/`.
 # Not one home copy was re-synced. Five days later `civvis-sync.sh` was still
 # logging SCRIPT DRIFT on eleven of them every fifteen minutes, and for those
 # five days `civvis-keeper.sh` — itself one of the eleven — was calling

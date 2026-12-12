@@ -72,7 +72,7 @@ Neither assignment execution nor that return acknowledgment was observed here.
 The archive `2026-11-05-pingala-launch.earned.native-queries.tar.xz` contains raw
 replies, all prior queries, input bytes, actual snapshot indices, build bindings,
 runners and derived pairs. SHA256:
-`3bafd7c13c76a441e356efcb25e21722222aa269066256f48d2adaac87a54c67`.
+`1a6d58cc4e204d4e923b018d723da09397c4ae49894204caeb09e204119ea204`.
 The portable auditor reconstructs every registered read from those raw bytes,
 checks repeats/one-bit controls and ownership requests, and binds pair records
 back to raw replies:

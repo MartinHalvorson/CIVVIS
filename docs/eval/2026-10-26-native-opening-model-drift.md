@@ -8,7 +8,7 @@ This narrows the search for the cohort’s early Production deficit: these snaps
 
 Use exactly the prior opening census’s eighty cases at frame-zero turns 10, 20, 30, 40 and 50, preserving all eighty-three actual captured reads. The selection, protocol, reader and six semantic controls were published before queries at `206fdfeb203e4c43148da474f13c35c39b251dab`. Reconstructed prefix lengths and SHA-256 hashes must match the census before each query. No later events are added. All three same-frame alternate reads produce identical comparison objects, including the case whose same-turn plot availability differs.
 
-The frozen actual Native adapter is built from `0b66913516fce803117c153c7125ba6c2144c613`, SHA-256 `85d5a904f8df01055d13775e5285fe41737a7a02d96abe61dfe3105ab0f53a09`. Each command uses a fresh disposable mirror and passive `--dump-mirror`; it returns before AI planning. No Native orders are generated or issued.
+The frozen actual Native adapter is built from `0b66913516fce803117c153c7125ba6c2144c613`, SHA-256 `9541b47f83f9b6ef70ba1c2547f7670bc8af15dd17667ca486e63ea897049673`. Each command uses a fresh disposable mirror and passive `--dump-mirror`; it returns before AI planning. No Native orders are generated or issued.
 
 Compare `city.yields` from the captured host state against diagnostic `model_yields`, not the corrected `yields` display. The model already includes host-derived per-plot corrections and imported worked-tile choices. Therefore this is a snapshot consistency check after those imports, not an independent reconstruction of every terrain rule or a test of citizen optimization. The diagnostic twins and correction subtraction are visible in `src/bin/civvis_orders.rs:10200–10246` at the frozen source revision.
 
@@ -41,4 +41,4 @@ The evidence archive retains all stdout/stderr, commands, comparison objects, se
 
 No gameplay, runtime policy, trial assignment, default or ledger changes follow from this audit.
 
-The sealed archive has **265 verified members, 118,480 bytes**, SHA-256 `98e4e6f1f0758be93c63f146f5f883713ca7b138cb3b1a3ab621395325a683ea`.
+The sealed archive has **265 verified members, 118,480 bytes**, SHA-256 `3e484192d253bd87dc5628cae9696d21c8826d3e6a1739ef0f903bb3155867af`.

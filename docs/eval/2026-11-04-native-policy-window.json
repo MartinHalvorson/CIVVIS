@@ -3333,8 +3333,8 @@
   },
   "raw_native": {
     "path": "2026-11-04-native-policy-window.native-before.jsonl.gz",
-    "sha256_gzip": "8f9ed25262e60614db0acb11a26ee61a71c7ae233696d2e83b913ee4d1a9e529",
-    "sha256_uncompressed": "464ed4958fb514ae322f028edc6469fe00a663b7c870be0c28f16b4e8770c719",
+    "sha256_gzip": "f9e48b40a05c3327b66fec57d7ff9e2dbc7a4d45fc52af51ffcb2472eff57a54",
+    "sha256_uncompressed": "08f6c7766977dd73465da90b0af9adf964d05f554bfe2ce084ddb70271013c11",
     "bytes_uncompressed": 2111852
   },
   "scope": "Frozen native history queries. Metadata consumes schema:state.policy_change at1/0. First order change17/1 removes pending duplicate; paid40 deck removed; newly free42 deck added. Verification-log changes reflect issued-query bookkeeping against original host outcomes, not a continued candidate world. No strength claim.",

@@ -5,8 +5,8 @@ from pathlib import Path
 parser=argparse.ArgumentParser()
 parser.add_argument('--merged-commit',required=True)
 parser.add_argument('--merged-at',required=True)
-parser.add_argument('--repo',type=Path,default=Path('/Users/martbot-mbp-m5-max-128/civvis-main-managed'))
-parser.add_argument('--runs-root',type=Path,default=Path('/Users/martbot-mbp-m5-max-128/civvis-civ6-runs'))
+parser.add_argument('--repo',type=Path,default=Path('/Users/civvis/civvis-main-managed'))
+parser.add_argument('--runs-root',type=Path,default=Path('/Users/civvis/civvis-civ6-runs'))
 parser.add_argument('--out',type=Path,required=True)
 args=parser.parse_args()
 REPO=args.repo

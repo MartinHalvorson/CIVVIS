@@ -2926,14 +2926,24 @@ def parse_start_output(output: str) -> tuple[Path, int]:
 
 
 def computer_name() -> str:
-    try:
-        result = subprocess.run(["scutil", "--get", "ComputerName"], text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    """This machine's fleet ID, for a publication's `Computer:` line.
+
+    Not the device's own name and not its host name: a Mac is named after
+    whoever set it up, and this line is copied into a public commit on `main`
+    (`docs/MACHINES.md`). The ID is the one `civvis_collab.py start` records.
+    """
+    for where in (Path(__file__).resolve().parent, Path.cwd()):
+        try:
+            result = subprocess.run(["git", "-C", str(where), "config", "--get", "civvis.machine"],
+                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    check=False)
+        except OSError:
+            continue
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.strip()
-    except OSError:
-        pass
-    return os.uname().nodename
+    # No ID on record: a digest of the host name is this machine's own and says
+    # nothing about whose it is.
+    return "host-" + hashlib.sha256(os.uname().nodename.encode("utf-8")).hexdigest()[:10]
 
 
 def check_quiet(worktree: Path, number: int, *, timeout_seconds: float = INITIAL_CHECK_TIMEOUT_SECONDS) -> None:

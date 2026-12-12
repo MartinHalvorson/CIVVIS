@@ -9,7 +9,7 @@
 #
 # (2) exists because of what this was written after: `follow.py` -- 460 lines of the
 # tooling that drives the mirror window -- had been running for days out of
-# /Users/martin/civvis-civ6-mirror, a directory with NO .git. No `git status`
+# /Users/civvis/civvis-civ6-mirror, a directory with NO .git. No `git status`
 # anywhere on this machine could see it, because git had never heard of the
 # directory at all. `git hash-object` + `git cat-file -e` can see it: if the object
 # store has never held a file's contents, that file exists nowhere but this disk.
@@ -41,13 +41,13 @@
 
 set -u
 
-REPO=/Users/martin/CIVVIS
-LOG=/Users/martin/civvis-sync.log
+REPO=$HOME/CIVVIS
+LOG=$HOME/civvis-sync.log
 # Checkouts that are meant to sit at the origin/main tip. Agent worktrees are not
 # in this list and must never be.
-TIP_CHECKOUTS=(/Users/martin/CIVVIS /Users/martin/civvis-spectator-src)
+TIP_CHECKOUTS=($HOME/CIVVIS $HOME/civvis-spectator-src)
 # Directories that hold copies of repo files but are not checkouts at all.
-UNTRACKED_COPIES=(/Users/martin/civvis-civ6-mirror /Users/martin/civvis-settler-harness)
+UNTRACKED_COPIES=($HOME/civvis-civ6-mirror $HOME/civvis-settler-harness)
 
 problems=0
 
@@ -257,7 +257,7 @@ rm -f /tmp/civvis-sync-branches.$$ /tmp/civvis-sync-prs.$$
 #
 # Reported, never overwritten. These are live operational scripts and a sweep
 # that rewrites one mid-run is a much worse failure than a stale copy.
-for home in /Users/martin/civvis-*.sh; do
+for home in $HOME/civvis-*.sh; do
   [[ -f $home ]] || continue
   name=${home:t}
   [[ $name == civvis-sync.sh ]] && continue        # a shim by design; see the header

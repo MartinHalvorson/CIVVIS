@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Check Martin's requirement that every published turn boundary shows a frame.
+"""Check the operator's requirement that every published turn boundary shows a frame.
 
 At Blitz and slower, every player's completed turn is owed a frame; Lightning
 publishes once per round. Each frame must carry the whole updated boundary —
 HUD, player stats, victory tracker, map, minimap, units, sidebars, controls, and
 every other turn-bound surface — from the same snapshot. The server holds a
 published boundary until an active viewer acknowledges painting the exact
-snapshot it was handed. This checks that Martin's simulation requirement is
+snapshot it was handed. This checks that the operator's simulation requirement is
 actually being kept.
 
 Two modes:

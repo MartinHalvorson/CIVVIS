@@ -9,7 +9,7 @@ import pr_triage_timer as timer
 
 class PullRequestTimerTests(unittest.TestCase):
     now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
-    repo = "MartinHalvorson/CIVVIS"
+    repo = "someone/CIVVIS"
 
     def pull(self, number, age, draft=False):
         return {"number": number, "title": f"PR {number}", "draft": draft,

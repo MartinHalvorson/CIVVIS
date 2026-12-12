@@ -109,7 +109,7 @@ VERIFICATION_OPTIONS = {
     },
     "GraphicsOptions.txt": {
         # ⚠ THESE TWO DO NOT HOLD ON A GPU THE GAME DOES NOT KNOW, as on the
-        # `martbot-mbp-m5-max-128` seat ("Device ID: 1007"). Startup.log there says
+        # `mbp-m5-max-128` seat ("Device ID: 1007"). Startup.log there says
         # "Successfully determined Graphics Performance Level. Default graphics
         # settings to medium/medium." at each boot, and the game writes the
         # file back with both at 1. So every play log repeats

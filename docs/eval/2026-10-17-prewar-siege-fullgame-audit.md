@@ -53,6 +53,6 @@ The frozen runner compiles with `cargo build --release --offline --locked`. Its 
 
 The adjacent registration and result JSON files expose the complete plan and all eight outcomes. The content-addressed gzip provenance archive retains the original and corrected runners, failed and successful builds, tests, commands, compiler environment, exact executable, runtime patch/source, raw outcomes, complete applied actions and verification scripts. Decode each blob's base64 `data`, verify its SHA-256 and byte count, then restore files by the archive's `files` mapping. Recreate `frozen-source` from the recorded base plus `pending-policy.patch` before building the restored runner. Its included force file must remain at the recorded relative path.
 
-Archive readback verifies all 47 files and 45 unique contents. The compressed archive is 10,323,874 bytes with SHA-256 `96158c87643b823a4712eb611dcb2dcb2624e9dd9ba36390b738ef4efcc5977f`.
+Archive readback verifies all 47 files and 45 unique contents. The compressed archive is 10,323,874 bytes with SHA-256 `c8177abf996ae0b8acbdfca5a9b584b40cd599234d829ff3d5f9265f4047f5a1`.
 
 Run the restored `run_cohort.py` only into a fresh directory with no result/log files. It launches all four registered pairs using the fixed seeds above. Existing output files are deliberately not overwritten. The local study root is `civvis-tactics-results/2026-10-17/prewar-siege-fullgame-audit`; operational CI and merge receipts recorded after archiving are not retroactively called preregistered experimental evidence.

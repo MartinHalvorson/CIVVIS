@@ -1212,7 +1212,7 @@ class Processors(unittest.TestCase):
                 {"read": "2026-11-01", "single_thread": 9999, "multithread": 9999, "samples": 3, "page": "https://charts.example/ours"},
                 {"read": "2026-11-23", "single_thread": 4000, "multithread": 40000, "samples": 200, "margin": "low", "page": "https://charts.example/ours"},
             ]},
-            {"key": "wide", "name": "Wide", "cores": 64, "threads": 128, "fleet": "martbot-9985", "scores": [
+            {"key": "wide", "name": "Wide", "cores": 64, "threads": 128, "fleet": "threadripper-9985", "scores": [
                 {"read": "2026-11-22", "single_thread": 3200, "multithread": 100000, "samples": 4, "margin": "high", "page": "https://elsewhere.example/wide"},
             ]},
             {"key": "quick", "name": "Quick", "cores": 12, "threads": 12, "chip": "Quick Chip", "scores": [
@@ -1264,7 +1264,7 @@ class Processors(unittest.TestCase):
             "sum": "8 games a minute × 100,000 ÷ 40,000",
         })
         self.assertEqual((wide["times"], wide["times_sum"], wide["taken"]), ("6,000x", "20 games a minute × 60 × 5 h", "2026-11-22"))
-        self.assertEqual((wide["single_thread"], wide["multithread"], wide["samples"], wide["margin"], wide["fleet"]), ("3,200", "100,000", 4, "high", "martbot-9985"))
+        self.assertEqual((wide["single_thread"], wide["multithread"], wide["samples"], wide["margin"], wide["fleet"]), ("3,200", "100,000", 4, "high", "threadripper-9985"))
         # A page that is not the website's own is not linked.
         self.assertNotIn("page", wide)
         # A slower many-core processor plays one game slower and more games.

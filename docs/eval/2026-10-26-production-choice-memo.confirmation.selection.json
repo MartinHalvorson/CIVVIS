@@ -1,7 +1,7 @@
 {
   "scope": "Confirmation: same fixed42available/6unavailable and501genome, five interleaved control/comparison pairs percase/round. Preserve first full benchmark and all failures; no newgame selection or strength claim.",
   "source": "c871172d49375da2e635f2a4c001712a690ebc21",
-  "genome_file": "/Users/martbot-mbp-m5-max-128/civvis-production-choice-memo-4d0f/docs/eval/2026-10-26-production-choice-memo.genome.json",
+  "genome_file": "/Users/machine-mbp-m5-max-128/civvis-production-choice-memo-4d0f/docs/eval/2026-10-26-production-choice-memo.genome.json",
   "genome_sha256": "e37bf2c65c20c1e6a5147d5c37b8e10c0aea435baf8ee1fe3fea9f4546a6a0d6",
   "cases": [
     {
@@ -522,6 +522,6 @@
   "repetitions": 5,
   "arm_order": "Alternate by round and case; same-binary controls use baseline in both labelled arms.",
   "interleave_phases": true,
-  "original_selection_sha256": "bf1a57508f56c508543c5966047606bc5d81b2711d7728801d9921690a0bbc12",
+  "original_selection_sha256": "da9f9ca6a61c29258ea98ec80e96ab99059eb3480c5cbdb4092c9520b45c53bb",
   "first_summary_sha256": "e75f61e4d92e484e2afd6fc026b172d049a60ab18fedf2db07b3c309b9e7b281"
 }

@@ -5035,7 +5035,7 @@
         "world_era": 2
       },
       "original_reply": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
+        "binary": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
         "binary_on_disk_sha256": "09dd439648e21b81c6aace37b3acb2bac14de2b9ca7c2bcb44da7043d89ad5a5",
         "decision": {
           "city_ids": {
@@ -5381,7 +5381,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
+          "directory": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -5391,7 +5391,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
+          "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
         },
         "orders": [
           {
@@ -10386,7 +10386,7 @@
         "world_era": 2
       },
       "original_reply": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
+        "binary": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
         "binary_on_disk_sha256": "09dd439648e21b81c6aace37b3acb2bac14de2b9ca7c2bcb44da7043d89ad5a5",
         "decision": {
           "city_ids": {
@@ -10554,7 +10554,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
+          "directory": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -10564,7 +10564,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
+          "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
         },
         "orders": [
           {
@@ -14887,7 +14887,7 @@
         "world_era": 2
       },
       "original_reply": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
+        "binary": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
         "binary_on_disk_sha256": "09dd439648e21b81c6aace37b3acb2bac14de2b9ca7c2bcb44da7043d89ad5a5",
         "decision": {
           "city_ids": {
@@ -15055,7 +15055,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
+          "directory": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -15065,7 +15065,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
+          "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
         },
         "orders": [
           {
@@ -19388,7 +19388,7 @@
         "world_era": 2
       },
       "original_reply": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
+        "binary": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
         "binary_on_disk_sha256": "09dd439648e21b81c6aace37b3acb2bac14de2b9ca7c2bcb44da7043d89ad5a5",
         "decision": {
           "city_ids": {
@@ -19544,7 +19544,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
+          "directory": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -19554,7 +19554,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
+          "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
         },
         "orders": [
           {
@@ -23984,7 +23984,7 @@
         "world_era": 2
       },
       "original_reply": {
-        "binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
+        "binary": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261105T012131Z/civvis_orders",
         "binary_on_disk_sha256": "09dd439648e21b81c6aace37b3acb2bac14de2b9ca7c2bcb44da7043d89ad5a5",
         "decision": {
           "city_ids": {
@@ -24368,7 +24368,7 @@
         "input_capture": {
           "archive": "bytes.bin",
           "complete": true,
-          "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
+          "directory": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/input-captures/process-buge1bcm/reads",
           "error": null,
           "index": "snapshots.jsonl",
           "reads": [
@@ -24378,7 +24378,7 @@
             }
           ],
           "schema": 1,
-          "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
+          "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261105T012131Z/events.jsonl"
         },
         "orders": [
           {

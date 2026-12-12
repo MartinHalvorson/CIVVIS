@@ -1,6 +1,6 @@
 # The ladder proxy: where the seat loses to a handicapped field, and the defects it found
 
-_2026-09-24 · `claude-opus55-0923` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-24 · `claude-opus55-0923` on `m4-air` · simulator rounds, no native games_
 
 ## What was asked
 

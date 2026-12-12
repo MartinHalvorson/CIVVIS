@@ -33,7 +33,7 @@
       "serialized_world_equal": true
     }
   ],
-  "durable_raw_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/coverage/diagnostic",
+  "durable_raw_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/coverage/diagnostic",
   "raw_sha256": {
     "civvis-production-growth-coverage-deity-61006900-control-actions.json": "e111bd2f080a01fe541d87c35da29905d45ccabe51cebba710ef6583dbbf06cb",
     "civvis-production-growth-coverage-deity-61006900-control-final.json": "397946ee7e4386d110143329751e119dfba738ef756094523f3e829159416704",

@@ -78,6 +78,24 @@ jobs:
       #
       # 647 tests, ~17s. Adding a suite now costs nothing and forgetting to
       # register one is no longer possible.
+      # `tools/test_no_personal_information.py` holds a pull request to the
+      # rules for the files it changes, not for the whole tree: a violation
+      # that reached `main` through another pull request would otherwise fail
+      # every pull request in the repository at once. The checkout is the
+      # merge commit, whose first parent is `main` as it was merged with; one
+      # more shallow fetch makes the two comparable. If the fetch fails the
+      # list is not written, and the check answers for the whole tree.
+      - name: List what this pull request changes
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 1p)"
+          if [ -n "$base" ] && git fetch --no-tags --depth=1 origin "$base"; then
+            git diff --name-only -z --diff-filter=d "$base" HEAD > "$RUNNER_TEMP/changed-files"
+            echo "CIVVIS_CHANGED_FILES=$RUNNER_TEMP/changed-files" >> "$GITHUB_ENV"
+            echo "this pull request changes $(tr -cd '\0' < "$RUNNER_TEMP/changed-files" | wc -c | tr -d ' ') files"
+          else
+            echo "::warning::could not fetch the base commit; the personal-information check answers for the whole tree"
+          fi
       - name: Test the repository tooling
         run: python3 -m unittest discover -s tools -p 'test_*.py'
       - name: Check generated evaluation status

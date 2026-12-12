@@ -87,7 +87,7 @@ late-game trade rule improved early research. The gene remains default off.
 The artifact is
 `docs/gene_screens/fires/2026-09-14-science-trade-production.json`; raw rows
 are retained at
-`/Users/martbot/civvis-runs/2026-09-14-science-trade-production/rows.jsonl`.
+`/Users/civvis/civvis-runs/2026-09-14-science-trade-production/rows.jsonl`.
 The binary was built from `a72b8bc8f6dd7a14d9b0eff12e187b039af70f6e`, with
 SHA-256 `1931f46ebcd5cf8bc8a891ca2e7a0425256d8dbf20e0ba9e44237291c3823b93`.
 Its source is explicitly stamped because a later test-only commit made the

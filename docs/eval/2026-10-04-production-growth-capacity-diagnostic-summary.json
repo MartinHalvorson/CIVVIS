@@ -313,7 +313,7 @@
       "identical_city_snapshots": true
     }
   ],
-  "durable_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/capacity/diagnostic",
+  "durable_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/capacity/diagnostic",
   "sha256": {
     "civvis-production-growth-capacity-deity-61007100-candidate-actions.json": "03843cd221b5ae6fa5130b5b1d6bcc3fa567519ce7415ac5e1f08bcb8505d896",
     "civvis-production-growth-capacity-deity-61007100-candidate-cities.jsonl": "a70a4aac690a7e20f55c992c5abe23fe071084a2fdf4864d7e890fc6c9262d2c",

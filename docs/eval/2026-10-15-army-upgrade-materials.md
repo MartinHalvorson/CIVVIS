@@ -58,7 +58,7 @@ both intended assertions (five controls passed, two failed); both regressions
 and all seven transport controls pass after the repair.
 
 The complete local command
-`CARGO_TARGET_DIR=/Users/martbot-mbp-m5-max-128/civvis-safe-muster-detour-2a33/target cargo test --profile ci --locked -j4 -- --test-threads=1`
+`CARGO_TARGET_DIR=/Users/civvis/civvis-safe-muster-detour-2a33/target cargo test --profile ci --locked -j4 -- --test-threads=1`
 passed all 5,937 Rust tests on `2041debaf`, with 51 existing test skips and
 four ignored documentation examples. The prior four-thread local run had
 5,599 passes and one unrelated spectator arrival timing failure (315 ms

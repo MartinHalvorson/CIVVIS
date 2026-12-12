@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 13 boards from four live T8 benchmark games of 2026-11-26 (Lv 8 Deity 6p, Online, Byzantium Religion seats) that logged 'Grand strategy: conquest | Tagma timing is live' after founding and took 0 cities by t150 (civvis-t8-20261126T101919Z t31 t56 t99 t141, -T120405Z t43 t74 t100, -T140214Z t26 t50 t80, -T144622Z t33 t63 t112). Each board is the run's events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one frozen ci-profile civvis_orders --resumed built from the branch with the run's own requested genome (why.log line 1 forced); the on arm adds --with tagma-timing-needs-the-edge. 13 of 13 complete; the off arms carry 12 'Tagma timing is live' lines, the on arms 2 (101919Z t141 at power 1572 and 140214Z t80 at 511, which clear the bar); the other 11 on arms read expansion/religion/recovery with one 'tagma-timing-needs-the-edge:' journal line each (11 on, 0 off); orders differ on 3.",
  "archive": {
   "path": "docs/eval/2026-11-26-tagma-timing-needs-the-edge.native-queries.tar.xz",
-  "sha256": "df96e0d501c3d93b5df2419174e38c2a25dac00899ee0e00de79acdba66dc7f0"
+  "sha256": "7b29d20ad1bda8b6a7e79b56381d9dc980f7fe18f8ba67b4329cf0a9403fc9f8"
  },
  "members": [
   "native-queries-01/0000/result.json",

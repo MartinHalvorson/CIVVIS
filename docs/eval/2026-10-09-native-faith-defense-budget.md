@@ -14,7 +14,7 @@ This is an isolated native controller experiment. The source module belongs to t
 
 - Parent candidate: `cce830c6cb1c1fe0ced6ffb386296534355837eb` (lake identity plus merged Campus fix).
 - Candidate revision: `41bae96dea386e3cdfcdafa5e18b0a0a7a43e32e`.
-- Candidate snapshot: `/Users/martbot-mbp-m5-max-128/civvis-pins/native-lakes-campus-faith-cce830c6c`.
+- Candidate snapshot: `/Users/civvis/civvis-pins/native-lakes-campus-faith-cce830c6c`.
 - Patch SHA-256: `1fc4792b4eeaebda667a0b73e901aca8c476f89d06cc27c4232d0cfc4e012650`.
 - Game policy and force-on list: unchanged.
 

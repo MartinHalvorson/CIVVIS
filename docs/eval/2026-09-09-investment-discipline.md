@@ -9,7 +9,7 @@ version-two hypotheses so the regular evaluator can compare the families.
 ## Evidence and scope
 
 On 2026-09-08, `python3 tools/civ6_run_report.py --aggregate
-/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control` reported 23 retained run
+/Users/civvis/civvis-civ6-runs/control` reported 23 retained run
 directories, seven terminal losses and sixteen without terminal events. These
 are retained segments, not an independent-game win-rate denominator. Four
 reached turn 200: all four had a Spaceport and a launch, none led the field in

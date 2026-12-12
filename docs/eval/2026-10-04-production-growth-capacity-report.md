@@ -96,7 +96,7 @@ strength samples. No prospective numeric screen was applied to the consumed
 diagnostic results.
 
 Raw setup, city, action and final-world artifacts are preserved at
-`/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/capacity/diagnostic`.
+`/Users/civvis/civvis-production-evidence/2026-10-04/capacity/diagnostic`.
 The diagnostic summary includes all 64 raw file hashes, every final outcome,
 action counts, and current-control equivalence to previous live replays. Frozen
 executables and dependency snapshots are preserved in the adjacent `artifacts`

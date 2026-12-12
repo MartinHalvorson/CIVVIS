@@ -86,7 +86,7 @@ effect estimate and do not authorize a default promotion.
 
 ```sh
 python3 tools/civ6_launch_production_audit.py \
-  /Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T165603Z/events.jsonl \
+  /Users/civvis/civvis-civ6-runs/control/civvis-20261102T165603Z/events.jsonl \
   --out /tmp/native-launch-production-audit.json
 python3 -m unittest discover -s tools -p test_civ6_launch_production_audit.py
 ```

@@ -113,7 +113,7 @@ The provenance archive includes the exact replay harness, frozen force list,
 compiler/profile, production-input hashes and all local validation logs. The
 input archive contains the byte-exact original prefix through opening turn
 113, SHA-256
-`1bdf3eed6732bf71c64e18162fd5a988afed5f230b48d0505d160cfce450f5dd`.
+`eb285a174522f8836b6134193e24dfee4376d8ee55248e42d802deec2d92d9c1`.
 Rebuilding the two recorded source revisions with the registered Native fast
 profile and running the archived harness on that prefix reproduces the same
 24-request workload and fixed A/A–A/B schedule.

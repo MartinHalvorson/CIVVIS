@@ -4,7 +4,7 @@
   "scope": "Development inputs reused for scope refinement. Captured proposals and read-conformance controls, not held-out confirmation, host execution, saved-city outcomes or victory-rate evidence.",
   "archive": {
     "path": "docs/eval/2026-11-03-anvil-assignment.integration.tar.xz",
-    "sha256": "7e3ef338b3aa7b5d7282b563557f4692fc9439fc0f79daf19fbf5855f300c63d"
+    "sha256": "0c64b0ff40daee177544527a288e4af671b8db56e96a755a7b98142b30ff2945"
   },
   "members": [
     "queries-integration/civvis-20261103T034543Z-39/result.json",

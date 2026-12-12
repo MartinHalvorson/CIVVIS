@@ -558,7 +558,7 @@ class SetupHandOverTest(unittest.TestCase):
         self.assertIn("memory free now: 3.2 GB", said)
         self.assertIn("`civ6-hotseat.sh --stop --quit-game`, then the same command again", said)
         self.assertIn("still loading", advice(text("Loading, Please Wait..."))[0])
-        self.assertIn("bring Civ VI to the front", advice(text("martin@air ~ %"))[0])
+        self.assertIn("bring Civ VI to the front", advice(text("ada@air ~ %"))[0])
         self.assertIn("window was not found", advice([], bounds=None)[0])
         said, read = advice(left, active=True)
         self.assertFalse(read, "not read while someone is at the keyboard")
@@ -3858,7 +3858,7 @@ class StartGameTest(unittest.TestCase):
 
     def test_another_page_is_not_a_started_game_until_start_game_was_pressed(self) -> None:
         # A Terminal in front of the staging room reads as that Terminal.
-        answer, clicks, _ = self.start([text("martin@air ~ %")] * 4, attempts=3)
+        answer, clicks, _ = self.start([text("ada@air ~ %")] * 4, attempts=3)
         self.assertFalse(answer)
         self.assertEqual(clicks, [])
         # ...and a room still up after every press is not started either.

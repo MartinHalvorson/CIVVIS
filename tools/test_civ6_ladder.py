@@ -4885,3 +4885,40 @@ class OneParseServesEveryScan(unittest.TestCase):
             handle.write(b'{"kind": "turn", "ctx": "agent", "score": 1, "rival_best": 2, "x": "\xff"}\n')
         self.assertEqual(civ6_ladder.final_standing(self.path), (1, 2))
         self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))
+
+
+class TheLedgerIsGivenNoHomeDirectory(unittest.TestCase):
+    """The ledger branch is public: a record's paths lose whose directory they sat in."""
+
+    def test_every_home_directory_is_written_as_a_tilde(self):
+        for given, written in (
+            (b'{"path": "/Users' b'/ada/civvis-civ6-runs/control/t/orders.sqlite"}',
+             b'{"path": "~/civvis-civ6-runs/control/t/orders.sqlite"}'),
+            (b'/home' b'/ada/runs/t', b'~/runs/t'),
+            (b'"C:\\\\Users' b'\\\\ada\\\\Documents\\\\My Games"', b'"~\\\\Documents\\\\My Games"'),
+            (b'"home": "/Users' b'/ada"', b'"home": "~"'),
+        ):
+            self.assertEqual(civ6_ladder.impersonal(given), written)
+
+    def test_what_is_nobodys_and_what_is_not_a_directory_is_left(self):
+        for kept in (b'/Users/Shared/CIVVIS/civvis-config.sqlite', b'C:/Users/Public/CIVVIS',
+                     b'https://civvis.ai/home/assets/app.js', b'"turn": 12, "kind": "tiles"'):
+            self.assertEqual(civ6_ladder.impersonal(kept), kept)
+
+    def test_a_published_run_carries_no_home_directory(self):
+        import gzip
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp) / "civvis-20261211T000000Z"
+            run.mkdir()
+            where = "/Users" "/ada/civvis-civ6-runs/control/civvis-20261211T000000Z"
+            (run / "events.jsonl").write_text(
+                json.dumps({"kind": "orders_channel", "attached": True, "path": where + "/orders.sqlite"}) + "\n")
+            summary = {"tag": run.name, "diagnostic": {"input_manifest": where + "/native-diagnostic-input/manifest.json"}}
+            entries = dict(civ6_ladder._archive_entries(run, summary))
+            summary_path, events_path = civ6_ladder.ledger_run_paths(run.name)
+            self.assertNotIn(b"ada", entries[summary_path])
+            self.assertIn(b'"~/civvis-civ6-runs/control/', entries[summary_path])
+            events = gzip.decompress(entries[events_path])
+            self.assertNotIn(b"ada", events)
+            self.assertEqual(json.loads(events)["path"],
+                             "~/civvis-civ6-runs/control/civvis-20261211T000000Z/orders.sqlite")

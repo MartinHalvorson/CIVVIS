@@ -1,6 +1,6 @@
 # A Domination seat that goes to war with city-states
 
-_2026-09-27 · `claude-opus55-0927-5d` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-27 · `claude-opus55-0927-5d` on `m4-air` · simulator rounds, no native games_
 
 The native King Domination record (four majors, Gran Colombia, Tiny 60×38
 Pangaea, Online) holds no Domination win: the seat's first war on a major

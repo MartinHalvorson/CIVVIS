@@ -1,6 +1,6 @@
 # The Science seat walks its research by price and by name, and never asks what a node is worth
 
-_2026-09-26 · `claude-opus55-0926-5d` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-26 · `claude-opus55-0926-5d` on `m4-air` · simulator rounds, no native games_
 
 Follow-up to `docs/eval/2026-09-26-ladder-proxy-immortal.md`, same instrument
 (`examples/ladder_proxy.rs`, private, not committed) and shape: 4 majors, Tiny

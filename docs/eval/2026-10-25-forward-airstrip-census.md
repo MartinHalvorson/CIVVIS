@@ -54,9 +54,9 @@ changed by this audit.
 The final archive preserves 31 byte-verified members, including
 both filters/reports, original witnesses, relocation control, source identities,
 primary searches and controls: **152,156 bytes**, SHA-256
-`8426a2038fed0bf2283e782144df4d4859b6dd124d32a47812fd6edfe881e75d`. The original sixteen-member archive remains
+`665ac89b16bff4a1bd7ca478c6715da1d875009a8d39aaaeadd234652008df9e`. The original sixteen-member archive remains
 separate (65,848 bytes, SHA-256
-`03f9c932e716f74e6853dd1e716ee9a5ddc4cf3fb50fc86bda3e624fef8811eb`).
+`e04a6c3e6872e47490fd3e49c2b569c567ce7c3eebeb4b036985899bbedbc50a`).
 
 To reproduce, run the companion tests and census script with `--control` and
 `--air-state` pointing to the restored fixed runs and final sixteen-start

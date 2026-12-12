@@ -16,13 +16,13 @@
     "compile_time": [
       "Finished `ci` profile [optimized] target(s) in 19m 36s"
     ],
-    "log": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/validation/civvis-production-growth-ledger-full-tests.txt",
+    "log": "/Users/civvis/civvis-production-evidence/2026-10-04/ledger/validation/civvis-production-growth-ledger-full-tests.txt",
     "sha256": "312f81ae3293fcd3ce2f502b31b231141dd38b048fd222490b7966b8046c5ea5"
   },
   "quality": {
     "command": "python3 tools/rust_quality.py --base origin/main --head HEAD",
     "exit_code": 0,
-    "log": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/validation/civvis-production-growth-ledger-quality.txt",
+    "log": "/Users/civvis/civvis-production-evidence/2026-10-04/ledger/validation/civvis-production-growth-ledger-quality.txt",
     "sha256": "635b9142a334c257556d8b84f1c6227d40ec1f3c8af27869ca5336d9b605ecb1"
   },
   "focused": {

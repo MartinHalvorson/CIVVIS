@@ -691,7 +691,7 @@ class Scoreboard(unittest.TestCase):
             + [{**g, "cheat": 1} for g in self.games("siege", 4, 20, 30, rivals=1, table="duel")]
             + self.games("siege", 4, 10, 30, rivals=1, table="duel")
             + [{**g, "person": "dev", "closer": "holy", "handover": 54} for g in self.games("holy", 4, 9, 30, table="off")]
-            + [{**g, "person": "martin"} for g in self.games("holy", 4, 9, 30, table="off")],
+            + [{**g, "person": "ada"} for g in self.games("holy", 4, 9, 30, table="off")],
             key=lambda g: g["at"])
         board = elo_page.scoreboard(elo_page.verified(games, self.NAMES), self.NAMES)
         self.assertEqual([c["key"] for c in board["columns"]], list(elo_page.SCOREBOARD))
@@ -726,7 +726,7 @@ class Scoreboard(unittest.TestCase):
         # A person rated has a row; and a centaur, a person an agent closed a
         # game out for, is named for the person, the Online turn they handed
         # over at and the agent (operator 2026-12-09: "dev-54-holyroller").
-        self.assertEqual((rows["person", "martin", 0]["name"], rows["person", "martin", 0]["elo"]["continents6_no_diplo"]["wins"]), ("Martin", 9))
+        self.assertEqual((rows["person", "ada", 0]["name"], rows["person", "ada", 0]["elo"]["continents6_no_diplo"]["wins"]), ("Ada", 9))
         centaur = rows["centaur", "dev-54-holy", 0]
         self.assertEqual((centaur["name"], centaur["note"], centaur["person"], centaur["turn"], centaur["closer"],
                           centaur["elo"]["continents6_no_diplo"]["games"]),

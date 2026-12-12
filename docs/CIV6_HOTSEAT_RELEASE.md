@@ -82,7 +82,7 @@ The question a player asks first, so the answer with its evidence:
 
 1. Download `civvis-hotseat-macos-arm64.zip` or `civvis-hotseat-windows-x86_64.zip`
    from the `hotseat` release:
-   `https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
+   `https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
    (and `...-windows-x86_64.zip`).
 2. Unzip it (macOS does when you double-click the zip). On macOS move
    `CIVVIS.app` to your Applications folder.
@@ -106,7 +106,7 @@ The question a player asks first, so the answer with its evidence:
    line (civvis.ai/battle-civvis-ai-in-civ-6/, `beta/battle.html`):
 
    ```
-   curl -L https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
+   curl -L https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
    ```
 4. The window says whether it found Civilization VI. Press **Play**.
 
@@ -1064,7 +1064,7 @@ decider and all.
   builds without LTO to stay fast) and puts both archives, under fixed names,
   on the GitHub Release tagged `hotseat`, so the download's address never
   changes:
-  `https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
+  `https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
   (and `...-windows-x86_64.zip`). It is a prerelease and never "latest":
   civvis.ai/download resolves `releases/latest/download/<asset>` for the
   engine, and a hot seat release that became latest would break those links.

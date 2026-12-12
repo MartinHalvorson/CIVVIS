@@ -112,7 +112,7 @@ baseline `fa08a1fa99ebd7a4cf8b3dce97356b37edc6eae6e47f6caaf89210dfa1147dc5`;
 candidate `0f29eed8341ebce15bb57ab391a6f6c49e0a7512bbfc30348e912f9f47bdae2d`.
 Artifacts, discarded-guard prototype, fail-first and final logs, native evidence,
 read-only order exports and audit reports persist at
-`/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-03/air-host-refusals-pr3876/`.
+`/Users/civvis/civvis-tactics-results/2026-10-03/air-host-refusals-pr3876/`.
 
 The overall goal remains active and unproven. The subsequent
 `civvis-20261003T090618Z` runtime `88cfccb1c7007904bffc0f478433476fc31f73f4`

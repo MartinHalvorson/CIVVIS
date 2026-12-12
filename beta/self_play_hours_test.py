@@ -134,8 +134,8 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(record)), record)
 
     def test_an_hour_stands_once_per_machine_and_only_the_newest_are_kept(self):
-        twice = [line("2026-11-24T20:00:00Z", 80), line("2026-11-24T20:00:00Z", 999), line("2026-11-24T20:00:00Z", 300, host="martbot-9985")]
-        self.assertEqual([(read["host"], read["games"]) for read in self_play_hours.record(twice)["hours"]], [("martbot-9985", 300), ("mbp-m5-max-128", 80)])
+        twice = [line("2026-11-24T20:00:00Z", 80), line("2026-11-24T20:00:00Z", 999), line("2026-11-24T20:00:00Z", 300, host="threadripper-9985")]
+        self.assertEqual([(read["host"], read["games"]) for read in self_play_hours.record(twice)["hours"]], [("mbp-m5-max-128", 80), ("threadripper-9985", 300)])
         many = [line(f"2026-{month:02d}-{day:02d}T{hour:02d}:00:00Z") for month in (9, 10, 11) for day in range(1, 29) for hour in (2, 8, 14, 20, 23)]
         kept = self_play_hours.record(many)["hours"]
         self.assertEqual((len(kept), kept[-1]["taken"]), (self_play_hours.KEEP, "2026-11-28T23:00:00Z"))

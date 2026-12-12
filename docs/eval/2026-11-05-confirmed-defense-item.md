@@ -21,7 +21,7 @@ capital accumulated damage and had no completed Walls before its loss.
 The original25/0 record has canonical SHA256
 `47ddc1ea686e254392990291eb64f5e3a2d6c98ae5f8bf3c0179375c87b9948c`.
 All18 actual reads are identical, with input SHA256
-`0f6804643755d1127b92e9c2f6215a4136ad58ecd37f1b74b1ac300413bce971`.
+`5c3ab8ae42f11ea493b8274a446dadc68379f74a616ac11fad97fa7ac1653553`.
 Two cold original-source queries reproduced the Slinger order and the same
 full reply, with17 identical actual reads each. They did not deliver orders
 to Civilization VI and cannot recreate the original private planner.
@@ -70,8 +70,8 @@ removals in these queries. Different source versions and original private
 planner histories still prevent an isolated-source causal strength inference.
 
 The portable raw archive `2026-11-05-confirmed-defense-item.candidate.native.tar.xz`
-is230288 bytes, SHA256
-`8b56ac3bbb68deb0e9eb82866dd9548b26b57a4d9c5252db57b2e19d3dd89eeb`.
+is258712 bytes, SHA256
+`84ec6fd74c1b2e23bf60a8eadc4b30df1109164f8ac15f9c8b8110d405476739`.
 It includes the original18 actual native reads and all68 proposal reads, full
 replies, raw genome/command logs, build/source receipt and standalone verifier.
 The extracted verifier passed. Executables are identified by receipts and are

@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "archive": "2026-11-02-first-launch-exposure.raw.tar.xz",
-  "archive_bytes": 507700,
-  "archive_sha256": "2e01edb7f92e2cf160605de15fe5160651e8dcf5528a8cc702a939227f9fb755",
+  "archive_bytes": 460692,
+  "archive_sha256": "1d7a074a4c460e2e8c6c91a376119586c103edb7fc8bc2457652d58adc85285e",
   "members_verified": 28,
   "proof": {
     "created_utc": "2026-11-02T21:48:39.960890+00:00",

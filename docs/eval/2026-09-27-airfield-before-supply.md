@@ -3,7 +3,7 @@
 Status: **WITHHELD**. The pilot did not satisfy its registered promotion rule.
 The final PR contains this evaluation report only; deployed policy is unchanged.
 The experimental implementation remains available in checkpoint
-[`a0a14a9e1`](https://github.com/MartinHalvorson/CIVVIS/commit/a0a14a9e1ca7e145ef0a4724b95b4891caae16b2)
+[`a0a14a9e1`](https://civvis.ai/github/commit/a0a14a9e1ca7e145ef0a4724b95b4891caae16b2)
 and the frozen candidate patch/binaries.
 
 ## Native trigger

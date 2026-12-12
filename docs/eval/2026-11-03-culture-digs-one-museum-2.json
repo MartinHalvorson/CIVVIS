@@ -21,8 +21,8 @@
   ],
   "archive": {
     "path": "docs/eval/2026-11-03-culture-digs-one-museum-2.raw.tar.xz",
-    "bytes": 3400860,
-    "sha256": "35502739ae57bfbabd89ba54d8df0135fc483f18009eb36bc250c2f49a14f9ff",
+    "bytes": 1460372,
+    "sha256": "e041c373382bafc6a9a752971f20060df4120ee63d7a7df2d4173cc6f5ad073d",
     "members": 97,
     "manifest": "SHA256SUMS.json"
   }
