@@ -316,7 +316,28 @@ pub struct TileGrid {
     /// The most recent writes, each with the chain value just after it, and
     /// `None` for a route that opened the whole map. See
     /// [`TileGrid::writes_since`]. Shared until written, like `tiles`.
-    writes: std::sync::Arc<Vec<(u64, Option<Pos>)>>,
+    writes: std::sync::Arc<TileWrites>,
+}
+
+type TileWrites = Vec<(u64, Option<Pos>)>;
+
+/// Identifies one read of the indexed neighbors and their tile contents.
+/// Every tile write goes through `note_write` and `Arc::make_mut` on the
+/// write log. That invalidates weak pointers even for two branches making
+/// different edits to exactly the same plot at exactly the same epoch.
+/// The log is small and this never forces a copy of the tile vector.
+#[derive(Default)]
+pub(crate) struct NeighborStamp {
+    writes: std::sync::Weak<TileWrites>,
+    indices: std::sync::Weak<Vec<NeighborIndices>>,
+}
+
+impl NeighborStamp {
+    pub(crate) fn matches(&self, map: &WorldMap) -> bool {
+        self.writes.as_ptr() == std::sync::Arc::as_ptr(&map.tiles.writes)
+            && map.neighbors_indexed()
+            && self.indices.as_ptr() == std::sync::Arc::as_ptr(&map.adjacency_indices)
+    }
 }
 
 const EMPTY_SLOT: u32 = u32::MAX;
@@ -1128,9 +1149,7 @@ impl WorldMap {
     /// The tiles that share an edge with this one, and are on the map.
     #[inline]
     pub fn neighbors(&self, pos: Pos) -> hex::Neighbors {
-        if self.adjacency_topology == self.topology
-            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
-        {
+        if self.neighbors_indexed() {
             if let Some(index) = self.tiles.index_of(pos) {
                 return self.adjacency[index];
             }
@@ -1148,14 +1167,24 @@ impl WorldMap {
         out
     }
 
+    fn neighbors_indexed(&self) -> bool {
+        self.adjacency_topology == self.topology
+            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
+    }
+
+    pub(crate) fn neighbor_stamp(&self) -> Option<NeighborStamp> {
+        self.neighbors_indexed().then(|| NeighborStamp {
+            writes: std::sync::Arc::downgrade(&self.tiles.writes),
+            indices: std::sync::Arc::downgrade(&self.adjacency_indices),
+        })
+    }
+
     /// In-map neighbors for a tile already addressed in tile-vector order.
     /// The normal path is a shared cache; the fallback keeps hand-built maps
     /// correct if their public topology or tile grid was replaced directly.
     #[inline]
     pub(crate) fn neighbor_indices(&self, index: usize) -> NeighborIndices {
-        if self.adjacency_topology == self.topology
-            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &self.tiles.slot)
-        {
+        if self.neighbors_indexed() {
             if let Some(neighbors) = self.adjacency_indices.get(index) {
                 return *neighbors;
             }

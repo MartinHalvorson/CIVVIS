@@ -31,6 +31,7 @@ mod production;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
+pub(super) mod yield_neighbors;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
@@ -325,29 +326,10 @@ impl Game {
         &self,
         pos: Pos,
         tile: &crate::world::Tile,
-        mut visit: impl FnMut(&crate::world::Tile),
+        visit_line: impl FnMut(&crate::world::Tile),
     ) -> Yields {
         let mut yields = self.rules.worked_tile_yields(tile);
-        let mut adjacent = |neighbor: &crate::world::Tile| {
-            if let Some(spec) = neighbor
-                .feature
-                .and_then(|feature| self.rules.features.get_interned(feature))
-            {
-                yields.add(spec.adjacent_yields);
-            }
-            visit(neighbor);
-        };
-        if let Some(index) = self.map.tiles.index_of(pos) {
-            let tiles = self.map.tiles.values().as_slice();
-            for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                adjacent(&tiles[neighbor as usize]);
-            }
-        } else {
-            // A projection can supply a center outside the stored grid.
-            for neighbor in self.nbrs(pos) {
-                adjacent(&self.map.tiles[&neighbor]);
-            }
-        }
+        self.add_neighbor_yields(pos, &mut yields, visit_line);
         yields.faith += tile.disaster_faith;
         // What a storm's silt left behind. Gathering Storm's disasters are a
         // trade, not a pure loss: the ground they wreck comes back richer.
@@ -388,8 +370,7 @@ impl Game {
         let nazca_line = crate::name!("nazca_line");
         let mut lines = 0;
         let mut yields = self.paying_tile_yields(pos, tile, |neighbor| {
-            if neighbor.improvement == Some(nazca_line)
-                && !neighbor.pillaged
+            if !neighbor.pillaged
                 && !tile.pillaged
                 && neighbor
                     .owner_city

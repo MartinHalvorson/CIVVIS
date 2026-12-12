@@ -2175,6 +2175,9 @@ pub struct QueryCache {
     /// query can change — so the answer is kept for the memo scope, exactly
     /// like `appeal`.
     tile_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<Pos, Yields>>>,
+    /// Negative answers about adjacent plots can survive a change of city
+    /// policy or player. Each read checks the map and rules first.
+    yield_neighbors: std::cell::RefCell<city::yield_neighbors::YieldNeighbors>,
     /// `district_yields` per standing district. One city-yield derivation
     /// asks each of its districts three times — the citizen strategy, the
     /// citizen plan's fixed food, then the sum — and a district's yields
