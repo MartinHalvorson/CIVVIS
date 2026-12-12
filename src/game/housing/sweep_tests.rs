@@ -3,6 +3,102 @@
 //! own facts are read before its distance, and the owner's civics once.
 use super::*;
 
+fn capital() -> (Game, u32) {
+    let mut game = Game::new_full(2, 28, 18, 71_333, 300, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    let id = game.found_city_for(0, game.units[&settler].pos, None);
+    game.remove_unit(settler);
+    (game, id)
+}
+
+#[test]
+fn a_projection_with_the_same_id_neither_primes_nor_reads_the_stored_city() {
+    let (mut game, id) = capital();
+    std::sync::Arc::make_mut(&mut game.observed_city_housing_adjustments).insert(id, 3.0);
+    let city = &game.cities[&id];
+    let mut projection = city.clone();
+    projection.buildings.push(crate::name!("granary"));
+    let original = game.city_housing_sources(city);
+    let improved = game.city_housing_sources(&projection);
+    assert!(improved.buildings > original.buildings);
+    let _scope = game.query_memo();
+    assert_eq!(game.city_housing_sources(&projection), improved);
+    assert!(game
+        .query_memo
+        .housing
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .is_empty());
+    assert_eq!(game.city_housing_sources(city), original);
+    assert_eq!(
+        game.query_memo.housing.borrow().as_ref().unwrap()[&id],
+        original
+    );
+    assert_eq!(game.city_housing(&projection), improved.total() + 3.0);
+    assert_eq!(game.city_housing(city), original.total() + 3.0);
+}
+
+#[test]
+fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
+    let (mut game, id) = capital();
+    let before = game.city_housing(&game.cities[&id]);
+    {
+        let _outer = game.query_memo();
+        {
+            let _nested = game.query_memo();
+            assert_eq!(game.city_housing(&game.cities[&id]), before);
+        }
+        assert_eq!(game.query_memo.housing.borrow().as_ref().unwrap().len(), 1);
+        let mut branch = game.clone();
+        branch
+            .cities
+            .get_mut(&id)
+            .unwrap()
+            .buildings
+            .push(crate::name!("granary"));
+        let _scope = branch.query_memo();
+        assert!(branch.city_housing(&branch.cities[&id]) > before);
+        assert_eq!(game.city_housing(&game.cities[&id]), before);
+    }
+    assert!(game.query_memo.housing.borrow().is_none());
+    game.cities
+        .get_mut(&id)
+        .unwrap()
+        .buildings
+        .push(crate::name!("granary"));
+    let after = game.city_housing(&game.cities[&id]);
+    assert!(after > before);
+    let _scope = game.query_memo();
+    assert_eq!(game.city_housing(&game.cities[&id]), after);
+}
+
+#[test]
+fn tracing_a_cached_housing_total_still_records_policy_effects() {
+    let (game, id) = capital();
+    let oracle = game.clone();
+    let _actual_scope = game.query_memo();
+    let _oracle_scope = oracle.query_memo();
+    let primed = game.city_housing_sources(&game.cities[&id]);
+    let expected_trace = oracle.trace_policy_reads(0);
+    assert_eq!(
+        oracle.city_housing_sources_uncached(&oracle.cities[&id]),
+        primed
+    );
+    let expected = expected_trace.finish();
+    let trace = game.trace_policy_reads(0);
+    assert_eq!(game.city_housing_sources(&game.cities[&id]), primed);
+    let reads = trace.finish();
+    assert!(expected.effects.contains("city_housing"));
+    assert_eq!(reads.effects, expected.effects);
+    assert_eq!(reads.cards, expected.cards);
+    assert_eq!(reads.opaque, expected.opaque);
+}
+
 /// The sweep as it stood: distance first, then pillage, then the improvement,
 /// the civics read again at every improved plot.
 fn improvements_oracle(game: &Game, city: &City) -> f64 {
