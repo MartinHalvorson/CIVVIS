@@ -411,10 +411,25 @@ fn a_detour_alternate_under_the_walk_standard_is_refused() {
     let link =
         (kept * SETTLER_DETOUR_VALUE_FLOOR).max(target_worth * SETTLER_WALK_DEADLINE_VALUE_SHARE);
 
+    // Every other site whose approach a hostile covers is set aside for this
+    // Settler, as a dead-site timer sets one aside in play. The detour asks
+    // the ranking a bounded number of times, and with the good alternates
+    // retired a dozen threatened sites outrank every modest safe one, which
+    // ends the search with nothing offered. A set-aside site still counts
+    // toward the walk standard.
+    let mut retired: Vec<Pos> = game
+        .wdisk(home, 12)
+        .into_iter()
+        .filter(|pos| {
+            *pos != target
+                && probe.base.valid_settle_site(&game, 0, *pos)
+                && probe.settler_target_has_visible_route_threat(&game, 0, settler, *pos)
+        })
+        .collect();
+
     // Retire alternates until the one the ranking offers clears the link
     // and not the walk. The search reads the ranking with the gene off, so
     // an alternate under the link is retired too instead of ending it.
-    let mut retired: Vec<Pos> = Vec::new();
     let mut offered: Vec<(Pos, f64)> = Vec::new();
     let mut poor = None;
     for _ in 0..240 {
