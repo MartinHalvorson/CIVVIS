@@ -1294,8 +1294,8 @@ impl ExpansionCensus {
 }
 
 /// A concrete game-ending objective. Unlike `GrandStrategy`, which may
-/// temporarily become Expansion or Recovery, this remains fixed for the
-/// lifetime of a deliberately targeted AI.
+/// temporarily become Expansion or Recovery, this stays put until the AI
+/// explicitly hands it over or finds the lobby disabled that victory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VictoryTarget {
@@ -2018,6 +2018,41 @@ impl Clone for LaneProgressCache {
     }
 }
 
+/// Inputs common to the shortlist and the full site forecast. Spending
+/// gold or gaining a suzerainty need not write any tile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SettlementInputs {
+    pid: usize,
+    speed: crate::setup::GameSpeed,
+    topology: crate::world::Topology,
+    granary: Option<Option<bool>>,
+    mohenjo_daro: bool,
+    can_annex: bool,
+    coastal: bool,
+    coastal_resources: bool,
+    fresh_water: bool,
+    nusantara: bool,
+    tundra: bool,
+}
+
+/// Two decision views can write different terrain to the same positions.
+/// Save shared snapshots so both stages can check the actual ground.
+#[derive(Clone)]
+struct SettlementGround {
+    inputs: SettlementInputs,
+    civ: String,
+    rules: Arc<crate::rules::Rules>,
+    tiles: crate::world::TileGrid,
+    observed_water: Arc<BTreeMap<Pos, bool>>,
+    explored: Option<crate::explored_set::ExploredSet>,
+}
+
+#[derive(Clone, Default)]
+struct SettlementPrefilterMemo {
+    ground: Option<SettlementGround>,
+    scores: crate::fast_map::FastMap<Pos, f64>,
+}
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2028,26 +2063,17 @@ impl Clone for LaneProgressCache {
 /// every value whose inputs provably did not move; see
 /// `SettlementAtlas::restart` in `advanced/settlement_value.rs`. Between
 /// restarts it answers exactly as it always did.
-/// A seat's prefilter score per plot
-/// (`settlement_prefilter_score_with_water_science_wonder`) and the key of
-/// everything those scores read (`AdvancedAi::settlement_prefilter_key`).
-#[derive(Clone, Default)]
-struct SettlementPrefilterMemo {
-    key: Option<(usize, u64)>,
-    scores: crate::fast_map::FastMap<Pos, f64>,
-}
-
 #[derive(Default)]
 struct SettlementAtlas {
     turn: Option<u32>,
     map_epoch: u64,
-    pid: usize,
-    /// Each value with the key (`AdvancedAi::settlement_atlas_key`) it was
-    /// derived under.
-    values: BTreeMap<Pos, (f64, u64)>,
+    /// Changes each time the atlas accepts a new view. A scan borrowing
+    /// one immutable board can reuse its validation until the next restart.
+    revision: u64,
+    values: BTreeMap<Pos, f64>,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
-    ground: Option<crate::world::TileGrid>,
+    ground: Option<SettlementGround>,
     cities: Vec<(u32, Pos, usize)>,
 }
 
@@ -2066,8 +2092,24 @@ impl SettlementAtlas {
         self.turn = None;
     }
 
-    fn matches(&self, g: &Game, pid: usize) -> bool {
-        self.turn == Some(g.turn) && self.map_epoch == g.map.tiles.epoch() && self.pid == pid
+    fn matches(
+        &self,
+        g: &Game,
+        inputs: SettlementInputs,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> bool {
+        self.turn == Some(g.turn)
+            && self.map_epoch == g.map.tiles.epoch()
+            && self
+                .ground
+                .as_ref()
+                .is_some_and(|ground| ground.unchanged(g, inputs, explored))
+            && self.cities.len() == g.cities.len()
+            && self
+                .cities
+                .iter()
+                .copied()
+                .eq(g.cities.values().map(|c| (c.id, c.pos, c.owner)))
     }
 }
 
@@ -5830,6 +5872,11 @@ pub struct AdvancedAi {
     /// next wall tier before the declaration. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Opt-in.
     border_cities_wall_against_the_stronger_2: bool,
+    /// `builders-dodge-the-war-reach`: a Builder keeps out of the reach of
+    /// every owner at war with us but the barbarians, while
+    /// `builders-work-through-raiders` keeps it working through raiders. See
+    /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
+    builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -6443,6 +6490,12 @@ pub struct AdvancedAi {
     /// original target kept — the deferral is rolled back exactly as the
     /// no-safe-alternate path already does, so the site stays in the ranking
     /// and the settler waits out a blocker whose clock is the shorter one.
+    ///
+    /// The deferred site is one link of the walk and is priced with today's
+    /// hostiles on it, so a chain of detours passed each link and still
+    /// walked a Settler from a site worth 183.9 to a snow tile (2026-12-12).
+    /// The fallback must also clear half the walk standard. See
+    /// `advanced/settler_walk_standard.rs`.
     ///
     /// Opt-in gene `detour-keeps-the-site-worth`.
     detour_keeps_the_site_worth: bool,
@@ -7425,6 +7478,10 @@ pub struct AdvancedAi {
     /// `declared-capture-is-the-objective`: the held city. `None` with the
     /// gene off.
     declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
+    /// `capture-scar-deepens-on-the-ground`: a Settler capture on ground that
+    /// took Settlers before scars it twice as long per earlier capture. See
+    /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
+    capture_scar_deepens_on_the_ground: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -10663,6 +10720,12 @@ pub struct AdvancedAi {
     /// reads it. Frozen at the takeover so the gene's own pick never becomes
     /// its floor. See `advanced/stalled_settler_site.rs`.
     stalled_settler_floor: BTreeMap<u32, Option<f64>>,
+    /// Every site each Settler has been sent to: the plan it held as a turn
+    /// began and the plan a threat detour replaced. The walk standard reads
+    /// the best of them that can still take a city. Empty unless a fast
+    /// founding or `detour-keeps-the-site-worth` is on. See
+    /// `advanced/settler_walk_standard.rs`.
+    settler_walk_plans: BTreeMap<u32, BTreeSet<Pos>>,
     /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
     /// near site `stalled-settler-takes-a-safe-site` named while it stays
     /// legal, instead of re-picking every turn, and founds on a legal tile
@@ -11596,6 +11659,13 @@ pub struct AdvancedAi {
     /// a city that can build it in time is enough. See
     /// `advanced/diplo_statue_harbor.rs`. Opt-in.
     statue_civic_beside_the_harbor: bool,
+    /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
+    /// game. Empty with the gene off; like the scars it survives a remap.
+    settler_capture_ground: Vec<Pos>,
+    /// `stalled-surge-takes-the-peace`: a bomber surge's declared war that
+    /// has stalled loses the wing's peace exemption and offers peace. See
+    /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
+    stalled_surge_takes_the_peace: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12135,6 +12205,11 @@ pub struct AdvancedAi {
     /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
     /// Opt-in.
     war_learns_the_castle: bool,
+    /// `war-in-hand-buys-the-gun-resource`: the Niter or Oil purchase and the
+    /// deposit buy run for a campaign whose target we are at war with under
+    /// any victory target, not only Domination. See
+    /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
+    war_in_hand_buys_the_gun_resource: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12602,6 +12677,9 @@ mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
+/// `war-in-hand-buys-the-gun-resource`: see
+/// `advanced/war_in_hand_buys_the_gun_resource.rs`.
+mod war_in_hand_buys_the_gun_resource;
 /// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
 mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
@@ -12663,6 +12741,9 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
+/// `stalled-surge-takes-the-peace`: see
+/// `advanced/stalled_surge_takes_the_peace.rs`.
+mod stalled_surge_takes_the_peace;
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
@@ -12793,6 +12874,7 @@ mod foreign_site_open_border;
 
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
+mod capture_scar_deepens_on_the_ground;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
@@ -12969,6 +13051,9 @@ mod boost_planner;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
+/// `builders-dodge-the-war-reach`: see
+/// `advanced/builders_dodge_the_war_reach.rs`.
+mod builders_dodge_the_war_reach;
 /// `chop-feeds-the-long-build`: a Builder clears a forest into a district, a
 /// wonder or a space-race project. See `advanced/chop_feeds_the_long_build.rs`.
 mod chop_feeds_the_long_build;
@@ -13922,6 +14007,10 @@ mod settler_target_floor;
 /// An opening Settler that has walked too long founds within reach. One
 /// opt-in gene; see `advanced/settler_walk_deadline.rs`.
 mod settler_walk_deadline;
+/// The best site a Settler has been sent to that can still take a city: the
+/// bar its fast foundings and threat detours are judged by. See
+/// `advanced/settler_walk_standard.rs`.
+mod settler_walk_standard;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -14419,6 +14508,7 @@ impl AdvancedAi {
         self.settler_stranded_at.clear();
         self.settler_relaxed_targets.clear();
         self.stalled_settler_floor.clear();
+        self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
         self.settler_closest.clear();
@@ -14601,6 +14691,10 @@ impl AdvancedAi {
             .stalled_settler_floor
             .iter()
             .filter_map(|(uid, floor)| map.get(uid).map(|new| (*new, *floor)))
+            .collect();
+        self.settler_walk_plans = std::mem::take(&mut self.settler_walk_plans)
+            .into_iter()
+            .filter_map(|(uid, sites)| map.get(&uid).map(|new| (*new, sites)))
             .collect();
         self.stalled_settler_locks = self
             .stalled_settler_locks
@@ -15205,6 +15299,21 @@ impl AdvancedAi {
                 // played on to its last civilization has no other lane.
                 || (*target == VictoryTarget::Domination && g.plays_to_the_last_civ())
         })
+    }
+
+    /// An assigned victory can be off in the lobby. Checking only the
+    /// active target still leaves the stored assignment in the way of
+    /// adaptive choices, e.g. a Diplomatic seat still refuses fossil power.
+    /// An explicit counter-campaign has a rival to stop even if our own
+    /// victory of that kind is unavailable.
+    fn release_disabled_target(&mut self, g: &Game) {
+        if self.victory_planning
+            && self.victory_target.is_some()
+            && self.forced_target_player.is_none()
+            && self.active_victory_target(g).is_none()
+        {
+            self.adapt();
+        }
     }
 
     /// The seats the Domination lane's economy genes serve: the Domination
@@ -28898,6 +29007,7 @@ impl AdvancedAi {
         // Stamp the context once, for every layer. Nothing below repeats the
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
+        self.release_disabled_target(g);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
         // the board as the frame opens and from the frame's own declarations
         // as it closes. See `advanced/unchosen_war_peace.rs`.

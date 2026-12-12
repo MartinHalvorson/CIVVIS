@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -61,6 +62,29 @@ class PushGuardTests(unittest.TestCase):
         error, calls = self.validate(f"refs/heads/{BRANCH}")
         self.assertIsNone(error)
         self.assertEqual(calls, [])
+
+    def test_a_new_branch_that_spells_a_name_is_rejected_and_an_old_one_is_not(self):
+        import test_no_personal_information as rules
+
+        named = f"refs/heads/agent/mbp-m5-max-128/claude-{rules.GIVEN}-61/task-20261212T060632Z-7ca9"
+        error, _ = self.validate(named)
+        self.assertEqual(error, guard.NAMED_BRANCH)
+        self.assertFalse(list(rules.findings(guard.NAMED_BRANCH.encode())))
+        # The same branch already on the remote has a pull request to finish.
+        error, _ = self.validate(named, remote_sha=OLD)
+        self.assertIsNone(error)
+
+    def test_a_hook_that_cannot_read_the_rules_refuses_nothing(self):
+        import test_no_personal_information as rules
+
+        named = f"agent/mbp-m5-max-128/claude-{rules.GIVEN}-61/task-20261212T060632Z-7ca9"
+        self.assertTrue(guard.names_somebody(named))
+        self.assertFalse(guard.names_somebody(BRANCH))
+        with mock.patch.object(guard.subprocess, "run", side_effect=OSError("no git")):
+            self.assertFalse(guard.names_somebody(named))
+        nowhere = mock.Mock(stdout="/nonexistent/worktree\n")
+        with mock.patch.object(guard.subprocess, "run", return_value=nowhere):
+            self.assertFalse(guard.names_somebody(named))
 
     def test_malformed_new_branch_is_rejected(self):
         error, _ = self.validate("refs/heads/feature/shared")
@@ -129,6 +153,15 @@ class IdentityTests(unittest.TestCase):
         # but never main's older commits, which a shallow clone lists as unpushed.
         self.assertEqual(guard.personal_mailbox_notes([mine], {FLEET}), [])
         self.assertEqual(guard.personal_mailbox_notes([commit()], {FLEET, MINE}), [])
+
+    def test_a_noreply_address_that_spells_a_name_is_told_as_a_mailbox_is(self):
+        import test_no_personal_information as rules
+
+        named = f"12+{rules.GIVEN}{rules.FAMILY}@users.noreply.github.com"
+        mine = commit(author=named, committer=named)
+        self.assertEqual(len(guard.personal_mailbox_notes([mine, commit()], {named, FLEET})), 1)
+        self.assertEqual(guard.personal_mailbox_notes([commit()], {FLEET}), [])
+        self.assertFalse(list(rules.findings(guard.PERSONAL_MAILBOX_FIX.encode())))
 
     def test_fleet_and_configured_identities_pass(self):
         message = ("subject\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n"

@@ -347,6 +347,14 @@ class ARescueNamesNobody(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assertEqual(audit.public_branch(branch), branch)
 
+    def test_an_agent_id_that_spells_a_name_is_swapped_as_well(self):
+        old = f"agent/mbp-m5-max-128/claude-{self.rules.GIVEN}-61/no-wonder-on-a-reef-20261212T060632Z-7ca9"
+        shown = audit.public_branch(old)
+        self.assertEqual(len(shown), len(old))
+        self.assertFalse(self.refused(shown), shown)
+        self.assertTrue(shown.startswith("agent/mbp-m5-max-128/claude-"))
+        self.assertTrue(shown.endswith("-61/no-wonder-on-a-reef-20261212T060632Z-7ca9"))
+
     def test_a_table_that_cannot_be_read_costs_the_name_never_the_rescue(self):
         import civvis_collab
 

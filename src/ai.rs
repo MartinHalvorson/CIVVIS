@@ -127,6 +127,12 @@ const EXPLORE_FAILED_BEARING_MIN_DISTANCE: i32 = 3;
 /// `explore_last`'s record: (goal, tile, same-tile turns, last turn, closest
 /// distance to the goal, turns without coming closer).
 type ExploreProgress = (Pos, Pos, u32, u32, i32, u32);
+/// What the wonder sweep remembers about one natural-wonder tile: the fewest
+/// unseen tiles its radius-two pocket has held, how many turns an explorer
+/// has been sent at it since it first held that few, the last such turn, and
+/// whether the stall was journaled. See `wonder_ring_stalled` in
+/// `advanced/wonder_sites.rs`.
+type WonderRingWatch = (usize, u32, u32, bool);
 
 /// Consecutive turns the same issued step must be seen untaken before
 /// `live-move-refusal-break` bars it. One refused turn is a report, not a
@@ -1275,7 +1281,7 @@ struct SafeHealingTargetCache {
 /// so each envelope carries a key over its own neighbourhood instead.
 struct EnemyEnvelope {
     reach: std::sync::Arc<EnvelopeReach>,
-    sensitive: std::sync::Arc<crate::fast_map::FastSet<Pos>>,
+    sensitive: EnvelopeReach,
     /// The disk a written tile must fall inside to be able to change this
     /// envelope: centred on the unit, out to its farthest flood tile plus its
     /// attack range. `None` when its flood was empty (a unit locked in place
@@ -2711,6 +2717,9 @@ pub struct BasicAi {
     /// Per unit: exploration goals proved unreachable, with the turn each
     /// expires. See `explore_dead_targets`.
     explore_dead: RefCell<HashMap<u32, HashMap<Pos, u32>>>,
+    /// Per natural-wonder tile an explorer has been sent at, how the sweep of
+    /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
+    wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
     /// Hold an exploration goal until it is reached, revealed, written off or
     /// `EXPLORE_COMMIT_TURNS` old; choose it from twice the fog lookahead,
     /// farthest from home among the most revealing; keep out of the ground
@@ -4587,6 +4596,7 @@ impl BasicAi {
             charted_fog_goal: false,
             explore_last: RefCell::new(HashMap::new()),
             explore_dead: RefCell::new(HashMap::new()),
+            wonder_ring_watch: RefCell::new(HashMap::new()),
             explore_commit: false,
             wonder_ring_recon: false,
             opening_defense_preempts: 0,

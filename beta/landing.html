@@ -311,7 +311,7 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     seven pages under it, and the reader picks one. Charts/ itself still
+     eight pages under it, and the reader picks one. Charts/ itself still
      opens the folder's first page: Civ Analytics since 2026-12-10, when
      Civ AI Interpretability went under ELO Rankings (operator: "lets move
      civ ai interpreability under elo rankings in the list"), and Civ AI
@@ -435,6 +435,48 @@
 
   .intro { max-width: 860px; margin: 18px 0 22px; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
   .intro a { color: var(--accent); }
+
+  /* The page's first part, over the ELO Leaderboard: how many games were
+     played this week (operator, 2026-12-11: "top of home add:
+     CIVVIS->Firaxis Civ 6 Testing games and the count (for the week) and to
+     the right of that add CIVVIS self-play games count for the week ...
+     having these on the top of home is good for tracking"). Two figures side
+     by side, the testing games at the left and the self-play games at the
+     right, one under the other on a phone. A figure is its name, its
+     count for the last seven days, which way that went against the seven
+     days before, and at its right the count through the last eight weeks
+     as a line that ends in a dot, today. The figure opens its chart on
+     General (`beta/general.html`), which draws the same record
+     (`beta/general_page.py`, the `general-data` slot) through time. Each
+     kind has the colour it has there, blue for the testing games and orange
+     for self-play, on its dots alone: a number is never written in it. */
+  .home-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0 0 26px; }
+  .home-games[hidden], .games-tile[hidden] { display: none; }
+  @media (max-width: 639px) { .home-games { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+  .games-tile {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 14px;
+    min-width: 0; padding: 12px 14px 11px; border: 1px solid var(--border); border-radius: 4px;
+    background: var(--panel); color: var(--text); text-decoration: none;
+  }
+  .games-tile:hover, .games-tile:focus-visible { border-color: var(--accent); }
+  .games-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .games-tile.is-firaxis { --c: #3987e5; }
+  .games-tile.is-self-play { --c: #d95926; }
+  .games-tile-label { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1.35; }
+  .games-swatch { align-self: center; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+  /* The count is the tile's one large number, in the type's own digit
+     widths: a figure standing alone is not a column. */
+  .games-tile-value { margin-top: 4px; color: #fff; font-size: 32px; font-weight: 700; line-height: 1.1; }
+  .games-tile-value small { margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
+  .games-tile-more { grid-column: 1; margin-top: 3px; color: var(--faint); font-size: 12px; line-height: 1.4; }
+  /* More games than the week before, or fewer: the arrow says which and is
+     the only thing coloured; the words beside it say it too. */
+  .games-up, .games-down { margin-right: 4px; font-size: 10px; }
+  .games-up { color: #45c486; }
+  .games-down { color: #e5786f; }
+  .games-tile-spark { grid-column: 2; grid-row: 2 / span 2; display: block; overflow: visible; }
+  .games-tile-spark path { fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+  .games-tile-spark circle { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
 
   /* Over the videos, the Firaxis Civ 6 AI
      benchmark: CIVVIS's win rate against the game's own AI at each level,
@@ -629,7 +671,7 @@
          row across the top of the page (operator, 2026-11-24: "try putting
          the vertical menu from home... civ across the top instad"), where
          until then they stood in a column to the left of the title. Charts/
-         is a folder and drops down like one to its seven pages ("charts/ can
+         is a folder and drops down like one to its eight pages ("charts/ can
          drop down folder style and the user can pick the right chart"). The
          page on screen is ringed in white: this is Home, a page of its own.
          Every link is lane-relative (this page lives at <lane>/home/), so
@@ -647,6 +689,7 @@
           <a class="site-link sub-link" href="../charts/civvis-performance/" title="How fast the simulator plays: the fastest game on video and how long a self-play game takes.">CIVVIS Performance</a>
           <a class="site-link sub-link" href="../charts/unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
           <a class="site-link sub-link" href="../charts/project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
+          <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: the testing games inside Civilization VI and the CIVVIS self-play games.">General</a>
         </div>
       </div>
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
@@ -743,7 +786,39 @@
       in progress. Lots still to polish.
     </p>
 
-    <!-- The ELO Leaderboard, the page's first part (operator, 2026-11-27:
+    <!-- How many games were played this week, the page's first part
+         (operator, 2026-12-11: "top of home add: CIVVIS->Firaxis Civ 6
+         Testing games and the count (for the week) and to the right of that
+         add CIVVIS self-play games count for the week. Add the live charts
+         for these over time a new chart/General. but having these on the
+         top of home is good for tracking"). At the left the testing games,
+         a CIVVIS AI agent inside Civilization VI against the game's own AI:
+         every finished game on the run ledger, a game once. At the right
+         the self-play games, CIVVIS against itself in the simulator: the
+         games of the self-play tournaments Tournaments lists. Each is the
+         count of the seven days of 24 hours to the moment the site was
+         published, so a week in which nothing was played reads as none, and
+         each opens its chart on General, the same record through time. The
+         record is the page's `general-data` slot (`beta/general_page.py`);
+         a figure whose kind could not be read stays hidden, and with
+         neither the section does. -->
+    <section class="home-games" id="games" aria-label="Games played in the last 7 days" hidden>
+      <a class="games-tile is-firaxis" id="games-firaxis" href="../charts/general/#firaxis" title="Finished games of a CIVVIS AI agent inside Civilization VI against the game&#8217;s own AI, in the 7 days to the site&#8217;s last publish. Opens them over time." hidden>
+        <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS &#8594; Firaxis Civ 6 testing games</span>
+        <span class="games-tile-value"><span data-games-week></span><small data-games-span>last 7 days</small></span>
+        <span class="games-tile-more" data-games-more></span>
+        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
+      </a>
+      <a class="games-tile is-self-play" id="games-self-play" href="../charts/general/#self-play" title="Games CIVVIS played against itself in the simulator, in its self-play tournaments, in the 7 days to the site&#8217;s last publish. Opens them over time." hidden>
+        <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>CIVVIS self-play games</span>
+        <span class="games-tile-value"><span data-games-week></span><small data-games-span>last 7 days</small></span>
+        <span class="games-tile-more" data-games-more></span>
+        <svg class="games-tile-spark" data-games-spark width="124" height="38" viewBox="0 0 124 38" aria-hidden="true"></svg>
+      </a>
+    </section>
+
+    <!-- The ELO Leaderboard, the page's first part until the week's two
+         counts were put over it on 2026-12-11 (operator, 2026-11-27:
          "put the elo chart at the top of home/ too, above the benchmarks"):
          its head, the title and at the right the page with the ratings over
          time, and under it the scoreboard, Home's one Elo table. ELO
@@ -875,7 +950,7 @@
             <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
               <thead>
                 <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -887,7 +962,7 @@
             <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
               <thead>
                 <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -899,7 +974,7 @@
             <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
               <thead>
                 <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -911,7 +986,7 @@
             <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
               <thead>
                 <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
-                <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="all">All</th></tr>
+                <tr><th scope="col" data-days="2"><span class="res-wide">Last </span>2 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th><th scope="col" data-days="all">All</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -1032,6 +1107,73 @@
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
   </footer>
 
+  <!-- The week's two counts: `beta/publish.sh` fills this slot with the
+       General page's own record (`beta/general_page.py`), and the script
+       below writes its two figures into the tiles at the top of the page. -->
+  <script type="application/json" id="general-data">null</script>
+  <script>
+  // The two figures at the top of the page: for each kind of game the
+  // record holds, its count for the last `span` days (`week`), which way
+  // that went against the `span` days before (`prior`), and the count
+  // through the last eight weeks as a line. The line is General's own: at
+  // each day the games of the `span` days to it, added up from the games of
+  // each day (`daily`), and at its end, today, the week's figure itself. A
+  // kind the record does not hold keeps its tile hidden, and with no tile
+  // the section stays hidden.
+  (() => {
+    let GAMES = null;
+    try { GAMES = JSON.parse(document.getElementById("general-data").textContent); } catch (_) {}
+    const section = document.getElementById("games");
+    if (!section || !GAMES || typeof GAMES !== "object") return;
+    const SVG = "http://www.w3.org/2000/svg";
+    const span = Number.isInteger(GAMES.span) && GAMES.span > 0 ? GAMES.span : 7;
+    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const count = (n) => (Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
+    // The days the line reads back over.
+    const TREND = 56;
+    let shown = 0;
+    for (const [key, id] of [["firaxis", "games-firaxis"], ["self_play", "games-self-play"]]) {
+      const part = GAMES[key], tile = document.getElementById(id);
+      if (!tile || !part || !Number.isFinite(part.week)) continue;
+      const week = count(part.week), moved = week - count(part.prior);
+      tile.querySelector("[data-games-week]").textContent = fmt(week);
+      tile.querySelector("[data-games-span]").textContent = "last " + span + " days";
+      const more = tile.querySelector("[data-games-more]");
+      more.replaceChildren();
+      if (moved) {
+        const arrow = document.createElement("span");
+        arrow.className = moved > 0 ? "games-up" : "games-down";
+        arrow.textContent = moved > 0 ? "\u25B2" : "\u25BC";
+        more.append(arrow, fmt(Math.abs(moved)) + (moved > 0 ? " more" : " fewer") + " than the " + span + " days before");
+      } else {
+        more.textContent = "the same as the " + span + " days before";
+      }
+      const spark = tile.querySelector("[data-games-spark]"), daily = Array.isArray(part.daily) ? part.daily.map(count) : [];
+      const rolling = [];
+      let sum = 0;
+      daily.forEach((games, at) => { sum += games - (at >= span ? daily[at - span] : 0); rolling.push(sum); });
+      if (rolling.length) rolling[rolling.length - 1] = week;
+      const trend = rolling.slice(-TREND);
+      spark.replaceChildren();
+      if (trend.length > 1) {
+        const W = 124, H = 38, PAD = 6, top = Math.max(1, ...trend);
+        const x = (at) => PAD + (W - 2 * PAD) * at / (trend.length - 1), y = (games) => H - PAD - (H - 2 * PAD) * games / top;
+        const path = document.createElementNS(SVG, "path");
+        path.setAttribute("d", "M" + trend.map((games, at) => x(at).toFixed(1) + "," + y(games).toFixed(1)).join("L"));
+        const dot = document.createElementNS(SVG, "circle");
+        dot.setAttribute("cx", x(trend.length - 1).toFixed(1));
+        dot.setAttribute("cy", y(trend[trend.length - 1]).toFixed(1));
+        dot.setAttribute("r", "4");
+        spark.append(path, dot);
+      } else {
+        spark.style.display = "none";
+      }
+      tile.hidden = false;
+      shown += 1;
+    }
+    if (shown) section.hidden = false;
+  })();
+  </script>
   <script type="application/json" id="home-videos">null</script>
   <script type="application/json" id="home-benchmark">null</script>
   <script>

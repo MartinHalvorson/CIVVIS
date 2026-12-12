@@ -3,7 +3,7 @@
 
 ⚠⚠ **THE DEPLOYED GENOME HAS A COMPUTE BILL AND NOTHING WAS READING IT.**
 `gene_screen` has priced the runtime cost of every gene since the timing
-estimator landed — `compute_cost_pct`, the percent change in wall seconds per
+estimator landed — `compute_cost_pct`, the percent change in seconds per
 completed turn per enabled major seat — and `GENE_HEURISTIC_RANKING.md` prints
 it in a column. Nothing adds it up, nothing compares it to the win it buys, and
 nothing notices when it moves. The genome went 30 to 33 to 76 to 83 over three
@@ -124,6 +124,7 @@ def newest_cost(rows: List[dict]) -> Optional[dict]:
                     "compute_cost_se_pct": float(se),
                     "time_cost_pct": (None if row.get(TIME) is None
                                       else float(row[TIME])),
+                    "cost_clock": row.get("cost_clock"),
                     "source": row.get("source")}
     return None
 
@@ -151,6 +152,7 @@ def bill(ledger: dict) -> dict:
             "win_diff_pp": None if win is None else round(float(win), 6),
             "resolved": bool(entry) and resolved(entry["compute_cost_pct"],
                                                  entry["compute_cost_se_pct"]),
+            "cost_clock": None if entry is None else entry["cost_clock"],
             "source": None if entry is None else entry["source"],
         }
         row["cost_per_point"] = cost_per_point(row)
@@ -161,7 +163,8 @@ def bill(ledger: dict) -> dict:
         "what": (
             "The deployed genome's per-gene compute cost, from the screens "
             "docs/gene_ledger.json draws on. compute_cost_pct is the percent "
-            "change in wall seconds per completed turn per enabled major seat "
+            "change in seconds per completed turn per enabled major seat. "
+            "cost_clock is the source report's clock (cpu or wall) when recorded "
             "(docs/GENE_SCREEN.md). Regenerate with `python3 "
             "tools/genome_cost.py write`; `check` fails when this file and the "
             "ledger disagree, so the bill cannot move without the diff showing "
@@ -190,9 +193,8 @@ def cost_per_point(row: dict) -> Optional[float]:
     below zero makes the ratio meaningless rather than large — dividing by a
     win of +0.01pp reports a gene as infinitely expensive when what is actually
     true is that its win is unresolved — so those return `None` and the table
-    prints a dash. The threshold is the promotion rule's own: `docs/GENE_SCREEN.md`
-    promotes on a Diff of at least 0.85pp, so a win below that is not a win this
-    ratio is entitled to divide by.
+    prints a dash. Keep the historical 0.85pp cutoff for comparable ratios.
+    Current deployment uses the batch readings in the ledger.
     """
     cost, win = row.get("compute_cost_pct"), row.get("win_diff_pp")
     if not row.get("resolved") or cost is None or win is None:
@@ -202,7 +204,7 @@ def cost_per_point(row: dict) -> Optional[float]:
     return round(cost / win, 2)
 
 
-#: `docs/GENE_SCREEN.md` / #2458: a gene is promoted on a Diff of at least this.
+#: Historical promotion cutoff from #2458, retained for cost comparisons.
 PROMOTION_DIFF_PP = 0.85
 
 
@@ -213,25 +215,17 @@ DEAR_PCT = 0.5
 
 
 def dear_and_under_the_bar(reading: dict) -> List[dict]:
-    """Deployed genes that cost real time and do not clear the promotion bar.
+    """Deployed genes with a positive cost and a win below the historical bar.
 
-    ⭐ THE READING THIS FILE EXISTS TO PRODUCE. `docs/GENE_SCREEN.md` promotes
-    on a pooled *Diff* of at least 0.85pp (#2458). A gene already deployed is
-    not re-judged against that bar — the retained-selection policy carries the
-    recorded genome forward — so a gene can sit in the genome at several
-    percent of every turn on a win the rule would not promote it for today,
-    and nothing anywhere says so.
-
-    This is not a verdict. Several of these are operator pins, and an operator
-    pin is a decision, not an oversight. It is the list a human should be shown
-    before the next one is added.
+    The pooled win difference here is a historical comparison. Deployment
+    uses the batch readings in the ledger and can differ from this list.
     """
     return [row for row in reading["genes"]
             if row["resolved"] and (row["compute_cost_pct"] or 0) >= DEAR_PCT
             and (row["win_diff_pp"] is None or row["win_diff_pp"] < PROMOTION_DIFF_PP)]
 
 
-def render(reading: dict, out=print) -> None:
+def render(reading: dict, out=print, *, all_rows: Optional[List[dict]] = None) -> None:
     out("deployed genes: %d   priced: %d   resolved beyond 1 s.e.: %d"
         % (reading["deployed_genes"], reading["priced"],
            reading["resolved_beyond_one_se"]))
@@ -239,30 +233,32 @@ def render(reading: dict, out=print) -> None:
         "not a total; marginal costs do not compose"
         % (reading["summed_cost_pct"], reading["summed_positive_cost_pct"]))
     out("")
-    out("%-44s %10s %9s %10s  %s" % ("gene", "cost", "win", "cost/point", "source"))
-    for row in reading["genes"]:
+    out("%-44s %10s %9s %10s  %-7s %s"
+        % ("gene", "cost", "win", "cost/point", "clock", "source"))
+    table = reading["genes"] if all_rows is None else all_rows
+    for row in table:
         if row["compute_cost_pct"] is None:
-            out("%-44s %10s %9s %10s  %s" % (row["tag"], "–", "–", "–", "unpriced"))
+            out("%-44s %10s %9s %10s  %-7s %s"
+                % (row["tag"], "–", "–", "–", "–", "unpriced"))
             continue
         ratio = row["cost_per_point"]
-        out("%-44s %+9.2f%% %+8.2f %10s  %s%s"
+        out("%-44s %+9.2f%% %+8.2f %10s  %-7s %s%s"
             % (row["tag"], row["compute_cost_pct"], row["win_diff_pp"] or 0.0,
                ("–" if ratio is None else "%.1f" % ratio),
-               (row["source"] or "")[:34],
+               row.get("cost_clock") or "unknown", row["source"] or "",
                "" if row["resolved"] else "   (inside 1 s.e.)"))
 
     under = dear_and_under_the_bar(reading)
     if under:
         out("")
-        out("%d deployed genes cost >= %.1f%%/turn and do NOT clear the %.2fpp "
-            "promotion bar, %+.2f%% between them:"
+        out("%d deployed genes cost >= %.1f%%/turn and fall below the historical "
+            "%.2fpp win cutoff, %+.2f%% in summed marginal costs"
             % (len(under), DEAR_PCT, PROMOTION_DIFF_PP,
                sum(row["compute_cost_pct"] for row in under)))
         for row in under:
             out("    %+6.2f%% for %+.2fpp   %s"
                 % (row["compute_cost_pct"], row["win_diff_pp"] or 0.0, row["tag"]))
-        out("  (a deployed gene is not re-judged against the bar; several of "
-            "these are operator pins, which are decisions rather than oversights)")
+        out("  The ledger uses batch readings to select defaults. This list is diagnostic.")
 
 
 def record(ledger: Optional[dict] = None) -> dict:
@@ -324,7 +320,7 @@ def main(argv=None) -> int:
                 row["tag"] = ("* " if tag in deployed else "  ") + tag
                 rows.append(row)
             rows.sort(key=lambda one: -one["compute_cost_pct"])
-            render(dict(reading, genes=rows), out=print)
+            render(reading, out=print, all_rows=rows)
             print("\n* = in the deployed genome")
         else:
             render(reading)

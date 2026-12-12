@@ -40,6 +40,38 @@ def is_zero_sha(value: str) -> bool:
     return bool(value) and not value.strip("0")
 
 
+#: What a push is told when it would put a person's name in a new branch's name.
+NAMED_BRANCH = (
+    "a branch name is public and permanent, and this new one spells a name that "
+    "tools/test_no_personal_information.py refuses; start the task with "
+    "`python3 tools/civvis_collab.py start` from a current checkout (it writes "
+    "neutral IDs), or rename the branch with `git branch -m <new-name>`"
+)
+
+
+def names_somebody(text: str) -> bool:
+    """Does the check on tracked files refuse `text`?
+
+    This hook is a copy in `.git/hooks`, so it reads the rules from the
+    worktree the push comes from (`tools/test_no_personal_information.py`).
+    A worktree cut before the rules existed has none, and then nothing is
+    refused here: the hook must never stop a push because it could not look.
+    """
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True).stdout.strip()
+        tools = os.path.join(top, "tools")
+        if not top or not os.path.isfile(os.path.join(tools, "test_no_personal_information.py")):
+            return False
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import test_no_personal_information as rules
+
+        return any(True for _ in rules.findings(text.encode("utf-8")))
+    except Exception:  # noqa: BLE001 - see the docstring
+        return False
+
+
 def validate_push_update(
     local_ref: str,
     local_sha: str,
@@ -71,7 +103,9 @@ def validate_push_update(
         )
 
     if is_zero_sha(remote_sha):
-        return None
+        # Only a NEW name is refused. A branch that is already on the remote
+        # under such a name has an open pull request to finish.
+        return NAMED_BRANCH if names_somebody(branch) else None
     if not is_ancestor(remote_sha, local_sha):
         return "non-fast-forward task-branch pushes are forbidden; never force-push"
     return None
@@ -128,10 +162,12 @@ PERSONAL_MAILBOX_RE = re.compile(
     re.IGNORECASE,
 )
 PERSONAL_MAILBOX_FIX = (
-    "note: a commit's addresses are public for good once pushed, and this clone "
-    "commits as a personal mailbox. Commit as your GitHub account's noreply address instead: "
-    "`git config user.email \"$(gh api user --jq '\"\\(.id)+\\(.login)@users.noreply.github.com\"')\"` "
-    "(`civvis_collab.py start` does this for a clone that needs it), then "
+    "note: a commit's name and addresses are public for good once pushed, and this "
+    "clone commits under one that names somebody (a personal mailbox, or an account "
+    "named after a person, whose noreply address spells the name too). Commit as the "
+    "fleet account instead: `python3 tools/civvis_collab.py start` does this for a "
+    "clone that needs it, and by hand it is `git config user.name` and `git config "
+    "user.email` set to FLEET_IDENTITY in tools/commit_identity.py; then "
     "re-author what is not pushed yet: `git commit --amend --no-edit "
     "--reset-author` for the last commit, `git rebase -r --exec 'git commit "
     "--amend --no-edit --reset-author' <base>` for several."
@@ -264,13 +300,15 @@ def identity_errors(commits: Iterable[Commit], allowed: Iterable[str]) -> List[s
 
 def personal_mailbox_notes(commits: Iterable[Commit], mine: Iterable[str]) -> List[str]:
     """Commits this clone made under its own configured address, where that
-    address is a personal mailbox.
+    address is a personal mailbox or spells a name the check refuses (an
+    account named after a person has a noreply address that does).
 
     A note, not a refusal. Only this clone's own address is looked for, because
     a shallow clone can list main's older commits as unpushed, thousands of
     which carry a mailbox, and refusing those would stop every push from it.
     """
-    mailboxes = {address.lower() for address in mine if PERSONAL_MAILBOX_RE.search(address)}
+    mailboxes = {address.lower() for address in mine
+                 if PERSONAL_MAILBOX_RE.search(address) or names_somebody(address)}
     if not mailboxes:
         return []
     return [
