@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read live science pace and group retained runs without counting resumes as games.
+"""Read live science and culture pace and group retained runs without counting resumes as games.
 
 Usage: python3 tools/civ6_race_audit.py RUN_DIR [RUN_DIR ...] --out report.json
 Reads events.jsonl[.gz] and summary.json. Never starts or changes a game.
@@ -12,11 +12,15 @@ import argparse
 import gzip
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
-TECHS = ("WRITING", "EDUCATION", "INDUSTRIALIZATION", "CHEMISTRY", "ROCKETRY",
+TECHS = ("WRITING", "EDUCATION", "INDUSTRIALIZATION", "FLIGHT", "RADIO",
+         "COMPUTERS", "CHEMISTRY", "ROCKETRY",
          "SATELLITES", "NANOTECHNOLOGY", "SMART_MATERIALS", "OFFWORLD_MISSION")
+CIVICS = ("DRAMA_POETRY", "HUMANISM", "IDEOLOGY", "CONSERVATION", "COLD_WAR",
+          "CULTURAL_HERITAGE", "SOCIAL_MEDIA")
 PROJECTS = ("LAUNCH_EARTH_SATELLITE", "LAUNCH_MOON_LANDING", "LAUNCH_MARS_BASE",
             "LAUNCH_EXOPLANET_EXPEDITION")
 CHECKPOINTS = (30, 60, 100, 150, 180, 200)
@@ -39,6 +43,58 @@ def event_path(run: Path) -> Path | None:
                  if (run / name).is_file()), None)
 
 
+def nonnegative(value):
+    if type(value) is int and value >= 0:
+        return value
+    if type(value) is float and value >= 0 and math.isfinite(value):
+        return value
+    return None
+
+
+def culture_progress(state: dict) -> dict:
+    # WorldRankings uses the highest rival team's domestic total plus one.
+    # A reconstruction using just the rivals we have met can understate the gap.
+    visitors = nonnegative(state.get("foreign_tourists"))
+    required = nonnegative(state.get("culture_tourists_required")) or None
+    return {"foreign_tourists": visitors, "culture_tourists_required": required,
+            "visitors_short": max(0, required - visitors)
+            if required is not None and visitors is not None else None,
+            "tourism_per_turn": nonnegative(state.get("tourism_per_turn")),
+            "faith": nonnegative(state.get("faith")),
+            "faith_per_turn": nonnegative(state.get("faith_per_turn"))}
+
+
+def standing_on_offer(unit: dict) -> bool:
+    # SelectedUnit_Expansion2.lua:65-70 supplies the band's own highlights.
+    # A band can knowingly pass one to seek a better performance level.
+    name, plots = unit.get("rock_band_name"), unit.get("concert_plots")
+    x, y = unit.get("x"), unit.get("y")
+    return bool(isinstance(name, str) and name and not name.startswith("LOC_")
+                and unit.get("promotions") and nonnegative(unit.get("moves"))
+                and type(x) is int and type(y) is int and isinstance(plots, list)
+                and any(isinstance(p, dict) and p.get("x") == x and p.get("y") == y
+                        for p in plots))
+
+
+def band_totals(band_turns: dict, concerts: dict, offers: set) -> dict:
+    """Count distinct sightings before a first performance, including unfinished trips."""
+    first_show = {}
+    for turn, unit in concerts:
+        first_show[unit] = min(turn, first_show.get(unit, turn))
+    waits = [sum(t < first_show.get(unit, math.inf) for t in turns)
+             for unit, turns in band_turns.items()]
+    yields = [value for value in concerts.values() if value is not None]
+    return {"bands_observed": len(band_turns),
+            "bands_observed_without_concert": len(band_turns.keys() - first_show.keys()),
+            "band_turns_before_first_concert": sum(waits),
+            "longest_observed_wait": max(waits, default=None),
+            "band_turns_on_offered_venue": len(offers),
+            "band_turns_on_offer_without_concert": len(offers - concerts.keys()),
+            "concerts_observed": len(concerts), "bands_performed": len(first_show),
+            "concert_tourism_readings": len(yields),
+            "concert_tourism_observed": sum(yields) if yields else None}
+
+
 def race_totals(path: Path, *, rows=None) -> dict | None:
     first = last = None
     milestones, checkpoints, city_history = {}, {}, {}
@@ -48,13 +104,27 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
     observed_turns = set()
     idle = set()
     economy = {}
+    band_turns, concerts = {}, {}
+    offers = set()
+    at_cold_war = latest = None
     observations = events(path) if rows is None else rows
     for state in observations:
         turn = state.get("turn")
-        if state.get("kind") != "state" or type(turn) is not int:
+        if type(turn) is not int or turn < 0:
             continue
         if last is not None and turn < last:
             continue  # never merge a stale frame into the forward chronology
+        if state.get("kind") == "rock_band_concert":
+            # CivvisOnRockBandConcert only emits local results, even for a
+            # retiring band. Ignore requests, timeouts and releases.
+            unit, owner = state.get("unit"), state.get("owner")
+            if type(unit) is int and unit >= 0 and type(owner) is int and owner >= 0:
+                key = (turn, unit)
+                if concerts.get(key) is None:
+                    concerts[key] = nonnegative(state.get("tourism"))
+            continue
+        if state.get("kind") != "state":
+            continue
         if first is None:
             first = turn
         last = turn
@@ -80,6 +150,23 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
         for tech in TECHS:
             if "TECH_" + tech in (state.get("techs") or []):
                 mark(tech.lower())
+        for civic in CIVICS:
+            if "CIVIC_" + civic in (state.get("civics") or []):
+                mark(civic.lower())
+        progress = culture_progress(state)
+        latest = {"observed_turn": turn, **progress}
+        if "cold_war" in milestones and at_cold_war is None:
+            at_cold_war = latest
+        if latest["foreign_tourists"]:
+            mark("first_visitor")
+        for unit in state.get("units") or []:
+            if isinstance(unit, dict) and unit.get("kind") == "UNIT_ROCK_BAND":
+                uid = unit.get("id")
+                if type(uid) is int and uid >= 0:
+                    mark("rock_band")
+                    band_turns.setdefault(uid, set()).add(turn)
+                    if standing_on_offer(unit):
+                        offers.add((turn, uid))
         for project in PROJECTS:
             if "PROJECT_" + project in (state.get("science_projects") or []):
                 mark(project.lower())
@@ -89,7 +176,7 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
         cities = state.get("cities")
         if not isinstance(cities, list):
             continue
-        campuses = pads = libraries = 0
+        campuses = pads = libraries = theaters = amphitheaters = 0
         for city in cities:
             cid = str(city.get("id"))
             history = city_history.setdefault(cid, {"first_observed_turn": turn})
@@ -105,6 +192,15 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
                     pads += 1
                     mark("spaceport")
                     history.setdefault("spaceport_observed_turn", turn)
+                if kind in ("DISTRICT_THEATER", "DISTRICT_ACROPOLIS"):
+                    theaters += 1
+                    mark("theater")
+                    history.setdefault("theater_observed_turn", turn)
+                    if ("BUILDING_AMPHITHEATER" in (city.get("buildings") or [])
+                            and "BUILDING_AMPHITHEATER" not in (city.get("pillaged_buildings") or [])):
+                        amphitheaters += 1
+                        mark("amphitheater")
+                        history.setdefault("amphitheater_observed_turn", turn)
             if "BUILDING_LIBRARY" in (city.get("buildings") or []):
                 libraries += 1
                 mark("library")
@@ -118,6 +214,8 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
                 "cities": len(cities), "campuses": campuses, "libraries": libraries,
                 "operational_spaceports": pads, "science": state.get("science"),
                 "culture": state.get("culture"),
+                "theaters": theaters, "amphitheaters": amphitheaters,
+                **progress,
                 "gold": state.get("gold"), "gold_per_turn": state.get("gold_per_turn"),
                 "military": state.get("military"),
                 "production": (state.get("public_stats") or {}).get("production"),
@@ -129,7 +227,12 @@ def race_totals(path: Path, *, rows=None) -> dict | None:
             }
     if first is None:
         return None
+    if concerts:
+        debut = min(turn for turn, _ in concerts)
+        milestones["concert"] = {"observed_turn": debut, "present_at_first_frame": debut == first}
     return {"first_turn": first, "last_turn": last,
+            "culture_race": {"at_cold_war": at_cold_war, "latest": latest,
+                             **band_totals(band_turns, concerts, offers)},
             "observed_turns": len(observed_turns),
             "missing_turns": last - first + 1 - len(observed_turns),
             "milestones": milestones, "checkpoints": checkpoints,
