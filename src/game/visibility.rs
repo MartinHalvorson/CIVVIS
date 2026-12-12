@@ -2391,6 +2391,11 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
+        self.unit_detected_by(unit, viewer)
+    }
+
+    /// The same detection check for a caller walking this board's roster.
+    pub(crate) fn unit_detected_by(&self, unit: &Unit, viewer: usize) -> bool {
         if unit.owner == viewer {
             return true;
         }
