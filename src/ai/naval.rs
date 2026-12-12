@@ -216,6 +216,16 @@ impl BasicAi {
     }
 
     pub(super) fn recon_is_the_missing_arm(&self, g: &Game, pid: usize) -> bool {
+        self.recon_arm_is_short(g, pid, None)
+    }
+
+    /// [`Self::recon_is_the_missing_arm`], asked on behalf of the city whose
+    /// queue already holds the replacement: with `holding`, a recon unit
+    /// queued there or in a later city is not yet an eye. One queue then
+    /// reads "still short" for each eye the arm lacks, lowest city first, so
+    /// the eye it holds is the one being rebuilt and no more are held than
+    /// are missing. See `advanced/land_eye_keeps_its_queue.rs`.
+    pub(super) fn recon_arm_is_short(&self, g: &Game, pid: usize, holding: Option<u32>) -> bool {
         if !self.recon_replacement || self.minor || self.barb {
             return false;
         }
@@ -235,6 +245,7 @@ impl BasicAi {
         let queued_recon = g
             .player_city_ids(pid)
             .into_iter()
+            .filter(|cid| holding.is_none_or(|held| *cid < held))
             .filter(|cid| {
                 g.cities[cid].queue.iter().any(|item| {
                     matches!(item, Item::Unit { unit }

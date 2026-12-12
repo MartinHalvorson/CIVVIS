@@ -12949,6 +12949,10 @@ mod duel_lead_keeps_the_offensive;
 mod duel_scout_charts_the_rival;
 /// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
 mod duel_war_learns_the_castle;
+/// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
+/// an empire with none takes one from a working queue. No gene of its own; see
+/// `advanced/land_eye_keeps_its_queue.rs`.
+mod land_eye_keeps_its_queue;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -23254,9 +23258,13 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.naval_eye_holds(g, pid, cid, plan, item));
             // The early land eye must survive its first zero-investment
             // frame. Siege and economic recovery retain their precedence.
+            // `recon-replacement`: so must the eye it rebuilds, while the arm
+            // is still short and the unit is close. See
+            // `advanced/land_eye_keeps_its_queue.rs`.
             let land_eye_commitment = !economic_recovery
                 && committed.as_ref().is_some_and(|(_, item)| {
                     self.first_capital_land_recon_holds(g, pid, cid, plan, item)
+                        || self.missing_land_eye_holds(g, pid, cid, plan, item)
                 });
             // `space-people-call-the-projects`: the called district project
             // finishes while its person stays on offer.
@@ -29961,6 +29969,10 @@ impl AdvancedAi {
             // Scout as a weak Warrior. Same claim discipline as the naval eye:
             // one idle, safe queue, only while `recon_is_the_missing_arm`.
             self.reserve_idle_land_recon(g, pid, &plan);
+            // And when no queue fell idle for it: an empire with no land eye
+            // at all takes one from a working queue. Same repair; see
+            // `advanced/land_eye_keeps_its_queue.rs`.
+            self.claim_queue_for_the_missing_land_eye(g, pid, &plan);
             if (self.governor_in_recovery && plan.strategy == GrandStrategy::Recovery)
                 || dispatch_target.is_some()
                 || adaptive_expansion_dispatch
