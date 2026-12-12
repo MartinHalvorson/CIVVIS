@@ -6231,6 +6231,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "contested_land"
                 | "diplo_allies_every_friend"
                 | "edge_unit"
+                | "elimination-yields-to-a-launch-2"
                 | "eoe"
                 | "faith_strike"
                 | "heretic_hunt"
@@ -6239,6 +6240,8 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "player"
                 | "raid_prize"
                 | "research_alliance"
+                | "siege-promotions"
+                | "siege-road"
         )
     });
     namespaced
@@ -6252,9 +6255,12 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "denial_spy_posts"
                 | "denial_wars"
                 | "denunciations_withheld"
+                | "duel_scout_claims"
+                | "edge_raid_wars"
                 | "every_pad_disrupts"
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
+                | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
                 | "racer_cover_posts"
@@ -6268,11 +6274,15 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "score_wonder_rear_turns"
                 | "score_wonder_starts"
                 | "sea_scout_claims"
+                | "seen_foundation_preparation"
+                | "seen_pad_disrupts"
+                | "seen_pad_posts"
                 | "sources_before_disrupt"
                 | "space_person_project_claims"
                 | "spy_steals"
                 | "steal_spies_trained"
                 | "wounded_ships_sailed_on"
+                | "wounded_walked_home"
         )
 }
 
