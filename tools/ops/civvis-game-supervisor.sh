@@ -1281,11 +1281,10 @@ while true; do
       # ⚠⚠ A HOST THAT BUILDS SLOWER THAN MAIN MOVES NEVER LAUNCHED. The
       # rebuild below was written for a 46-87 s build. On 2026-12-12 this Mac
       # shared its cores with dozens of other compiles: the boundary builds
-      # took 10m31s, then 34m14s, then more than 100 minutes (still compiling
-      # when this was written), while main took 30 merges in three hours, one
-      # every six minutes. Each finished build was thrown away for the next:
-      # with the intent `running`, the lane's last turn was at 06:36Z and
-      # 2 h 50 min later it had not started another game.
+      # took 10m31s, then 34m14s, then 1h49m10s, while main took 30 merges in
+      # three hours, one every six minutes. Each finished build was thrown
+      # away for the next: with the intent `running`, the lane's last turn was
+      # at 06:36Z and at 09:32Z it began a fourth build instead of a game.
       #
       # The head this cycle built WAS origin/main when the cycle fetched it,
       # and the game is filed under that revision (`CIVVIS_COMMIT`). Its age is

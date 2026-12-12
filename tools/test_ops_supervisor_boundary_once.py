@@ -141,9 +141,9 @@ class HeadRecheckTest(unittest.TestCase):
         self.assertNotIn("launch", out)
 
     def test_a_build_that_outlasted_the_limit_launches_the_head_it_built(self) -> None:
-        # 2026-12-12: 10m31s, 34m14s and 100+ minute builds against a main
-        # that moved every six minutes; no game for 2 h 50 min and counting.
-        for since_fetch in (300, 631, 2054):
+        # 2026-12-12: builds of 10m31s, 34m14s and 1h49m10s against a main
+        # that moved every six minutes; three builds thrown away, no game.
+        for since_fetch in (300, 631, 2054, 6550):
             out = self._recheck(since_fetch=since_fetch, origin=NEWER)
             self.assertEqual(out[0], "fetch", since_fetch)
             self.assertIn(f"during a {since_fetch}s boundary; launching {HEAD[:7]}", out[1])
