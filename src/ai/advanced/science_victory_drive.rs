@@ -926,7 +926,7 @@ impl AdvancedAi {
 
     /// Earliest observable flight deadline; unmet rivals never supply private
     /// progress. Missing launch evidence leaves the configured turn limit.
-    fn science_support_horizon(g: &Game, pid: usize) -> f64 {
+    pub(super) fn science_support_horizon(g: &Game, pid: usize) -> f64 {
         let limit = if g.max_turns == 0 {
             f64::INFINITY
         } else {

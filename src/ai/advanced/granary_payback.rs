@@ -17,7 +17,12 @@ const GRANARY_MIN_GROWTH_SAVING: f64 = 2.0;
 /// Current-yield forecast, stopping at the first citizen. If the city would
 /// grow during construction its population and yields change, so leave that
 /// near-term growth alone and reassess after it happens.
-fn growth_arrivals(need: f64, current: f64, improved: f64, build: f64) -> Option<(f64, f64)> {
+pub(super) fn growth_arrivals(
+    need: f64,
+    current: f64,
+    improved: f64,
+    build: f64,
+) -> Option<(f64, f64)> {
     if !need.is_finite()
         || !current.is_finite()
         || !improved.is_finite()

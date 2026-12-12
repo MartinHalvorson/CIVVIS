@@ -80,6 +80,112 @@ fn warrior() -> Item {
     }
 }
 
+/// A fresh, one-turn site with exactly 36 food left in the growth bank,
+/// neither a housing cushion nor an amenity penalty.
+fn fresh_site(surplus: f64) -> (Game, u32) {
+    use std::sync::Arc;
+    let (mut g, cid) = capped_city().expect("a legal Neighborhood");
+    let pop = g.cities[&cid].pop;
+    let need = g.growth_cost(pop);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.production_progress.clear();
+    city.food = need - 36.0;
+    let housing = g.city_housing(&g.cities[&cid]);
+    Arc::make_mut(&mut g.observed_city_housing_adjustments).insert(cid, pop as f64 - housing);
+    let amenities = g.city_amenity_surplus(&g.cities[&cid]);
+    Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(cid, -amenities);
+    let yields = g.city_yields(cid);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            food: 2.0 * pop as f64 + surplus - yields.food,
+            production: 1200.0 - yields.production,
+            ..Default::default()
+        },
+    );
+    (g, cid)
+}
+
+#[test]
+fn a_new_neighborhood_must_advance_growth_in_time() {
+    let ai = armed();
+    for (surplus, claimable) in [(-1.0, false), (0.0, false), (0.25, false), (6.0, true)] {
+        let (mut g, cid) = fresh_site(surplus);
+        let plan = ai.assess(&g, 0);
+        g.cities.get_mut(&cid).unwrap().queue = vec![warrior()];
+        let claim = ai.capped_neighborhood_item(&g, 0, cid, &plan);
+        assert_eq!(claim.is_some(), claimable, "food surplus {surplus}");
+        ai.claim_capped_neighborhood(&mut g, 0, &plan);
+        assert_eq!(
+            head(&g, cid),
+            Some(claim.map_or_else(warrior, |claim| claim.item)),
+            "only timely growth displaces the current order"
+        );
+    }
+}
+
+#[test]
+fn a_citizen_due_during_construction_or_at_the_deadline_cannot_repay_a_claim() {
+    let ai = armed();
+    let (mut g, cid) = fresh_site(6.0);
+    let plan = ai.assess(&g, 0);
+    let eligible = |g: &Game| ai.capped_neighborhood_item(g, 0, cid, &plan).is_some();
+    assert!(eligible(&g));
+    let old_food = g.cities[&cid].food;
+    g.cities.get_mut(&cid).unwrap().food = old_food + 35.5;
+    assert!(
+        !eligible(&g),
+        "the existing food bank grows before the site finishes"
+    );
+    g.cities.get_mut(&cid).unwrap().food = old_food;
+    g.max_turns = g.turn + 2;
+    assert!(!eligible(&g), "there is no time left to work the citizen");
+    g.max_turns = 0;
+    assert!(eligible(&g), "an unlimited game still admits useful growth");
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    g.players[0].exoplanet_distance = g.science_victory_points_needed(0) - 1.0;
+    assert!(!eligible(&g), "the seat's own expedition arrives first");
+    g.victory_conditions.science = false;
+    assert!(eligible(&g), "a disabled result cannot end the game");
+}
+
+#[test]
+fn an_investment_or_foundation_survives_a_change_in_food() {
+    let ai = armed();
+    let (mut g, cid) = fresh_site(6.0);
+    let plan = ai.assess(&g, 0);
+    let item = ai.capped_neighborhood_item(&g, 0, cid, &plan).unwrap().item;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .get_mut(&cid)
+        .unwrap()
+        .food -= 6.0;
+    assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_none());
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&item), 1.0);
+    assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_some());
+    g.cities.get_mut(&cid).unwrap().production_progress.clear();
+    g.apply(
+        0,
+        &Action::Produce {
+            city: cid,
+            item: item.clone(),
+        },
+    )
+    .unwrap();
+    let Item::District { pos, .. } = item else {
+        unreachable!()
+    };
+    assert!(g.map.tiles[&pos].district_foundation.is_some());
+    assert!(g.pause_city_production(cid));
+    assert_eq!(g.item_invested_production(cid, &item), 0.0);
+    assert!(ai.capped_neighborhood_item(&g, 0, cid, &plan).is_some());
+}
+
 #[test]
 fn a_capped_city_claims_its_best_housing_neighborhood() {
     let (game, city) = capped_city().expect("fixture: a legal Neighborhood site");
