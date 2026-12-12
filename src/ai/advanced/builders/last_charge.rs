@@ -22,9 +22,10 @@ impl AdvancedAi {
         let pos = builder.pos;
         let tile = &g.map.tiles[&pos];
         if tile.improvement.is_some()
-            || !tile
+            || tile
                 .owner_city
-                .is_some_and(|cid| g.cities[&cid].owner == pid)
+                .and_then(|cid| g.cities.get(&cid))
+                .is_none_or(|city| city.owner != pid)
         {
             return false;
         }

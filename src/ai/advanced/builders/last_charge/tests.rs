@@ -95,6 +95,16 @@ fn a_refusal_or_a_pillaged_improvement_keeps_the_escape() {
 }
 
 #[test]
+fn a_remembered_tile_without_its_city_grants_no_permission_to_build() {
+    let (mut g, builder, job) = exposed(1);
+    g.map.tiles.get_mut(&job).unwrap().owner_city = Some(u32::MAX);
+    let mut ai = cautious(true, true);
+    assert!(!ai.finish_exposed_builder(&mut g, 0, builder, GrandStrategy::Expansion));
+    assert_eq!(g.units[&builder].charges, 1);
+    assert!(g.map.tiles[&job].improvement.is_none());
+}
+
+#[test]
 fn the_host_lessons_alone_still_flee_and_a_spent_worker_cannot_build() {
     let (mut g, builder, job) = exposed(1);
     let mut ai = cautious(false, false);
