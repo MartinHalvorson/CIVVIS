@@ -19,8 +19,8 @@
 //! Religious Victory off), 400 games: cities lost read at r -0.77 against the
 //! seat's score share, and the games that lost three or more cities lost
 //! 28.4 units to majors against 4.5, from the same walls, production, cities
-//! and military at t50 and t100. Journals of seven Deity-proxy games: 231 of
-//! 378 heal rotations walked out a unit at 50 hp or more, 58 of 77 in the
+//! and military at t50 and t100. Journals of seven Deity-proxy games: 232 of
+//! 383 heal rotations walked out a unit at 50 hp or more, 58 of 77 in the
 //! warriest game. In seed 2026121290262 (Mali) Maya declared at t110 with 1.4
 //! times our power. That turn six full-health soldiers "rotate out to heal |
 //! 100 hp, danger 100 where it stood" (88 hp for one swordsman). The Defend

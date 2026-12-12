@@ -6127,7 +6127,7 @@ pub const GENES: &[Gene] = &[
     // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
     Gene { tag: "duel-capital-ring-holds-the-one-blow", field: "duel_capital_ring_holds_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_ring_holds_the_one_blow, disable: AdvancedAi::disable_duel_capital_ring_holds_the_one_blow },
     // Deity proxy 12-12 (400 games, rivals declaring at live odds): cities
-    // lost track score share at r -0.77. In seven journals 231 of 378 heal
+    // lost track score share at r -0.77. In seven journals 232 of 383 heal
     // rotations walked out a soldier at 50 hp or more; at Walata t110 six
     // full-health soldiers rotated out "to heal" at danger 100, the Defend
     // force placed one of seven, and the city fell by t111. The duel
