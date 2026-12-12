@@ -9729,6 +9729,11 @@ pub struct AdvancedAi {
     /// `declaration-needs-a-capture`: that war is fought for the pad. See
     /// `advanced/launcher_war/raids_without_a_capture.rs`. Opt-in.
     launcher_war_raids_without_a_capture: bool,
+    /// `outgunned-peace-learns-the-upgrade`: at peace, while a met major whose
+    /// city stands within ten tiles of ours fields twice our power, research
+    /// takes the standing army's upgrade the wartime modernization would. See
+    /// `advanced/outgunned_peace_learns_the_upgrade.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -11689,6 +11694,11 @@ pub struct AdvancedAi {
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
     stalled_surge_takes_the_peace: bool,
+    /// `surge-arm-yields-to-the-capture`: while the air surge arms its wing,
+    /// a Domination seat's ground war on its target is not held once the
+    /// ground corps forecasts a capture. See
+    /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
+    surge_arm_yields_to_the_capture: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12653,6 +12663,9 @@ mod religion_lane_outlasts_the_denial;
 /// `religion-lane-spreads-from-founding`: see `advanced/religion_lane_spreads.rs`.
 mod religion_lane_spreads;
 mod religion_majorities;
+/// `surge-arm-yields-to-the-capture`: see
+/// `advanced/surge_arm_yields_to_the_capture.rs`.
+mod surge_arm_yields_to_the_capture;
 /// A short, defender-only declaration shock. See
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;
@@ -13213,6 +13226,9 @@ mod outgrown_army_holds_the_claims;
 /// also reaches a neighbour we cannot see within ten tiles. See
 /// `advanced/outgrown_army_holds_the_claims_2.rs`.
 mod outgrown_army_holds_the_claims_2;
+/// `outgunned-peace-learns-the-upgrade`: see
+/// `advanced/outgunned_peace_learns_the_upgrade.rs`.
+mod outgunned_peace_learns_the_upgrade;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
