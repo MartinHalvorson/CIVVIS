@@ -268,6 +268,62 @@ fn a_specialist_placed_by_hand_takes_its_slot() {
     assert_eq!(game.city_citizen_plan(city), before);
 }
 
+#[test]
+fn tile_and_specialist_placements_share_the_population_and_only_active_slots() {
+    let (mut game, city, site) = campus_city();
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("university"));
+    game.board_written();
+    let field = game.city_citizen_plan(city).worked_tiles[0];
+    game.players[0]
+        .citizen_locks
+        .entry(city)
+        .or_default()
+        .insert(field);
+    game.players[0]
+        .specialist_locks
+        .entry(city)
+        .or_default()
+        .insert("campus".to_string(), 2);
+    game.board_written();
+
+    // Even a complete value tie and a strong preference for food must
+    // leave both specialist placements and the worked field intact.
+    for weights in [
+        None,
+        Some(Yields::default()),
+        Some(Yields {
+            food: 10.0,
+            ..Yields::default()
+        }),
+    ] {
+        let plan = game.city_citizen_plan_weighted(city, weights);
+        assert_eq!(plan.specialists, ["campus", "campus"]);
+        assert_eq!(plan.worked_tiles, [field]);
+    }
+
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .pillaged_buildings
+        .insert(crate::name!("university"));
+    game.board_written();
+    let plan = game.city_citizen_plan(city);
+    assert_eq!(plan.specialists, ["campus"]);
+    assert_eq!(plan.worked_tiles.len(), 2);
+    assert!(plan.worked_tiles.contains(&field));
+
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    game.board_written();
+    let plan = game.city_citizen_plan(city);
+    assert!(plan.specialists.is_empty());
+    assert_eq!(plan.worked_tiles.len(), 3);
+    assert!(plan.worked_tiles.contains(&field));
+}
+
 /// An agent rebuilds every city directive on the turns it plays. A focus a
 /// person set used to live there and was erased by handing the seat to
 /// auto-play; it is the seat's own now.
