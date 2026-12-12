@@ -554,18 +554,18 @@ impl AdvancedAi {
         if self.battlefront_frame.is_none() || positions.is_empty() {
             return;
         }
-        let mut key = None;
+        let explored = self.settlement_explored(g, pid);
+        // Spending gold or gaining a suzerainty need not write a tile.
+        let key = Self::settlement_atlas_key(g, pid);
         let misses = {
             let mut atlas = self.settlement_atlas.borrow_mut();
-            if !atlas.matches(g, pid) {
-                let fresh_key = Self::settlement_atlas_key(g, pid);
-                atlas.restart(g, pid, fresh_key);
-                key = Some(fresh_key);
+            if !atlas.matches(g, pid, key, explored) {
+                atlas.restart(g, pid, key, explored);
                 if settlement_atlas_audit() {
                     let kept: Vec<(Pos, f64)> = atlas
                         .values
                         .iter()
-                        .map(|(pos, (value, _))| (*pos, *value))
+                        .map(|(&pos, &value)| (pos, value))
                         .collect();
                     drop(atlas);
                     self.audit_settlement_atlas(g, pid, &kept);
@@ -581,15 +581,22 @@ impl AdvancedAi {
         if misses.is_empty() {
             return;
         }
-        let key = key.unwrap_or_else(|| Self::settlement_atlas_key(g, pid));
         let values = self.settlement_static_values_uncached(g, pid, &misses);
         let mut atlas = self.settlement_atlas.borrow_mut();
-        if !atlas.matches(g, pid) {
-            atlas.restart(g, pid, key);
+        if !atlas.matches(g, pid, key, explored) {
+            atlas.restart(g, pid, key, explored);
         }
-        atlas
-            .values
-            .extend(values.into_iter().map(|(pos, value)| (pos, (value, key))));
+        atlas.values.extend(values);
+    }
+
+    /// Only the third-ring science check reads the explored set directly.
+    fn settlement_explored<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+    ) -> Option<&'a crate::explored_set::ExploredSet> {
+        self.wonder_adjacent_sites_on()
+            .then_some(&g.players[pid].explored)
     }
 
     /// Cheap reasons to drop the shortlist. The write chain records the
@@ -636,27 +643,19 @@ impl AdvancedAi {
         pid: usize,
     ) -> std::cell::RefMut<'_, SettlementPrefilterMemo> {
         let key = (pid, self.settlement_prefilter_key(g, pid));
-        // Only the third-ring science check reads the explored set directly.
-        let explored = self
-            .wonder_adjacent_sites_on()
-            .then_some(&g.players[pid].explored);
+        let explored = self.settlement_explored(g, pid);
         let mut memo = self.settlement_prefilter.borrow_mut();
-        let same = memo.frame.as_ref().is_some_and(|held| {
-            held.key == key
-                && held.observed_water == g.observed_fresh_water
-                && held.explored.as_ref() == explored
-                && (held.ground.shares_tiles_with(&g.map.tiles) || held.ground == g.map.tiles)
-        });
+        let same = memo.key == Some(key)
+            && memo.ground.as_ref().is_some_and(|held| {
+                held.same_observations(g, explored)
+                    && (held.tiles.shares_tiles_with(&g.map.tiles) || held.tiles == g.map.tiles)
+            });
         if !same {
+            memo.key = Some(key);
             memo.scores.clear();
         }
         // A rebuilt but equal view can share its allocation on the next step.
-        memo.frame = Some(SettlementPrefilterFrame {
-            key,
-            ground: g.map.tiles.clone(),
-            observed_water: Arc::clone(&g.observed_fresh_water),
-            explored: explored.cloned(),
-        });
+        memo.ground = Some(SettlementGround::new(g, explored));
         memo
     }
 
@@ -728,7 +727,7 @@ impl AdvancedAi {
             .borrow()
             .values
             .get(&pos)
-            .map(|(value, _)| *value)
+            .copied()
             .unwrap_or_else(|| self.settlement_static_value_uncached(g, pid, pos))
     }
 
@@ -1374,7 +1373,13 @@ impl SettlementAtlas {
     /// the same and nothing in reach changed: the ground compared tile for
     /// tile against the ground of the last restart, and the cities as
     /// `(id, position, owner)`. Anything else is derived afresh, as before.
-    fn restart(&mut self, g: &Game, pid: usize, key: u64) {
+    fn restart(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        key: u64,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) {
         let mut cities: Vec<(u32, Pos, usize)> = g
             .cities
             .values()
@@ -1383,7 +1388,14 @@ impl SettlementAtlas {
         cities.sort_unstable();
         let forget = SETTLEMENT_ATLAS_TEST.with(|test| test.get().forget);
         let changed = match &self.ground {
-            Some(ground) if self.pid == pid && !forget => g.map.tiles.differing_positions(ground),
+            Some(ground)
+                if self.pid == pid
+                    && self.water_key == key
+                    && !forget
+                    && ground.same_observations(g, explored) =>
+            {
+                g.map.tiles.differing_positions(&ground.tiles)
+            }
             _ => None,
         };
         match changed {
@@ -1415,16 +1427,15 @@ impl SettlementAtlas {
                         moved.extend(g.wdisk(city.1, SETTLEMENT_ATLAS_CITY_REACH));
                     }
                 }
-                self.values.retain(|pos, (_, derived_under)| {
-                    *derived_under == key && !moved.contains(pos)
-                });
+                self.values.retain(|pos, _| !moved.contains(pos));
             }
             None => self.values.clear(),
         }
         self.turn = Some(g.turn);
         self.map_epoch = g.map.tiles.epoch();
         self.pid = pid;
-        self.ground = Some(g.map.tiles.clone());
+        self.water_key = key;
+        self.ground = Some(SettlementGround::new(g, explored));
         self.cities = cities;
     }
 }

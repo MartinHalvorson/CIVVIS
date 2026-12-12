@@ -2018,20 +2018,39 @@ impl Clone for LaneProgressCache {
     }
 }
 
-/// A global shortlist can outlive a decision view. Two views may write
-/// different terrain to the same positions, even with the same write chain.
-/// Keep the shared snapshots so the next scan can check the actual ground.
+/// Both stages of site ranking can outlive a decision view. Two views may
+/// write different terrain to the same positions, even with the same write
+/// chain. Keep the shared snapshots to check the actual ground and any
+/// separate observations that can change its value.
 #[derive(Clone)]
-struct SettlementPrefilterFrame {
-    key: (usize, u64),
-    ground: crate::world::TileGrid,
+struct SettlementGround {
+    tiles: crate::world::TileGrid,
     observed_water: Arc<BTreeMap<Pos, bool>>,
     explored: Option<crate::explored_set::ExploredSet>,
 }
 
+impl SettlementGround {
+    fn new(g: &Game, explored: Option<&crate::explored_set::ExploredSet>) -> Self {
+        Self {
+            tiles: g.map.tiles.clone(),
+            observed_water: Arc::clone(&g.observed_fresh_water),
+            explored: explored.cloned(),
+        }
+    }
+
+    fn same_observations(
+        &self,
+        g: &Game,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> bool {
+        self.observed_water == g.observed_fresh_water && self.explored.as_ref() == explored
+    }
+}
+
 #[derive(Clone, Default)]
 struct SettlementPrefilterMemo {
-    frame: Option<SettlementPrefilterFrame>,
+    key: Option<(usize, u64)>,
+    ground: Option<SettlementGround>,
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
 
@@ -2050,12 +2069,12 @@ struct SettlementAtlas {
     turn: Option<u32>,
     map_epoch: u64,
     pid: usize,
-    /// Each value with the key (`AdvancedAi::settlement_atlas_key`) it was
-    /// derived under.
-    values: BTreeMap<Pos, (f64, u64)>,
+    /// Every value was derived with this granary and water access.
+    water_key: u64,
+    values: BTreeMap<Pos, f64>,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
-    ground: Option<crate::world::TileGrid>,
+    ground: Option<SettlementGround>,
     cities: Vec<(u32, Pos, usize)>,
 }
 
@@ -2074,8 +2093,21 @@ impl SettlementAtlas {
         self.turn = None;
     }
 
-    fn matches(&self, g: &Game, pid: usize) -> bool {
-        self.turn == Some(g.turn) && self.map_epoch == g.map.tiles.epoch() && self.pid == pid
+    fn matches(
+        &self,
+        g: &Game,
+        pid: usize,
+        water_key: u64,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> bool {
+        self.turn == Some(g.turn)
+            && self.map_epoch == g.map.tiles.epoch()
+            && self.pid == pid
+            && self.water_key == water_key
+            && self.ground.as_ref().is_some_and(|ground| {
+                ground.tiles.shares_tiles_with(&g.map.tiles)
+                    && ground.same_observations(g, explored)
+            })
     }
 }
 
