@@ -17972,14 +17972,15 @@ fn the_map_area_is_a_rectangle_the_viewer_can_set() {
     // Every place a panel or an overlay moves refits a fitted area.
     assert_eq!(
         EMBEDDED_INDEX.matches("refitMapAreaToChrome();").count(),
-        9,
+        10,
         "a fitted map area follows the standings, the overlay switches, \
              both HUD layout paths, a HUD section fold, the two the Civ 6 \
              arrangement adds — taking that arrangement up or putting it \
              down, and opening or closing the rankings report behind it — \
-             and the build tag lifting the minimap it stands under: nine \
-             call sites; a tenth means a new one belongs in this count, an \
-             eighth means one was dropped"
+             the build tag lifting the minimap it stands under, and a live \
+             game opening its standings and victory tracker \
+             (`showLiveStandings`): ten call sites; an eleventh means a new \
+             one belongs in this count, a ninth means one was dropped"
     );
 }
 
