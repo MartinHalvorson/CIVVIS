@@ -145,6 +145,8 @@ mod host_tactics_tests;
 #[cfg(test)]
 #[path = "gene_screen/one_upgrade_lifts_every_city_tests.rs"]
 mod one_upgrade_lifts_every_city_tests;
+#[path = "gene_screen/replay.rs"]
+mod replay;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/unit_ledger.rs"]
@@ -4785,10 +4787,10 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
 struct CostEstimate {
     /// Games with usable seconds and turn counts behind the fit.
     games: usize,
-    /// Change in wall seconds per completed game turn, per enabled major seat.
+    /// Change in seconds per completed game turn, per enabled major seat.
     compute_log_delta: f64,
     compute_log_se: f64,
-    /// Change in whole-game wall seconds, per enabled major seat.
+    /// Change in whole-game seconds, per enabled major seat.
     time_log_delta: f64,
     time_log_se: f64,
 }
@@ -4901,6 +4903,23 @@ impl CostClock {
         }
     }
 
+    fn unit(self) -> &'static str {
+        match self {
+            CostClock::Cpu => "CPU seconds",
+            CostClock::Wall => "wall seconds",
+        }
+    }
+
+    fn method(self) -> serde_json::Value {
+        let unit = self.unit();
+        serde_json::json!({
+            "unit": "percent change per enabled major seat; positive is slower",
+            "compute": format!("log of {unit} per completed turn, per game"),
+            "time": format!("log of whole-game {unit}, per game"),
+            "fit": "OLS on how many seats had each screened gene on, with an intercept; one observation per game with HC1 robust errors",
+        })
+    }
+
     /// The row's seconds on this clock, when it has a usable timing at all.
     fn seconds(self, row: &Row) -> Option<f64> {
         let usable = |seconds: f64| seconds.is_finite() && seconds > 0.0;
@@ -4986,10 +5005,13 @@ fn thread_cpu_seconds() -> Option<f64> {
 /// reaches the same victory in more or fewer turns. Both are read on one
 /// clock, [`cost_clock`]: the game thread's CPU seconds when every timed game
 /// carries them, else wall seconds.
-fn estimate_costs(header: &Header, rows: &[Row]) -> BTreeMap<String, CostEstimate> {
+fn estimate_costs(
+    header: &Header,
+    rows: &[Row],
+    clock: CostClock,
+) -> BTreeMap<String, CostEstimate> {
     let seats = Seats::of(header, rows);
     let width = seats.columns.len();
-    let clock = cost_clock(rows);
     // key -> (count of seats with each gene on, compute log, time log)
     let mut games: BTreeMap<GameKey, (Vec<f64>, f64, f64)> = BTreeMap::new();
     for ((row, signs), key) in seats.rows.iter().zip(&seats.signs).zip(&seats.clusters) {
@@ -5424,6 +5446,7 @@ fn print_interactions(
 /// while the printed table ranks its own copy by effect.
 struct ScreenAnalysis {
     estimates: Estimates,
+    clock: CostClock,
     costs: BTreeMap<String, CostEstimate>,
     tranches: Vec<WinTable>,
     families: Vec<FamilyEstimate>,
@@ -5431,9 +5454,11 @@ struct ScreenAnalysis {
 
 impl ScreenAnalysis {
     fn new(header: &Header, rows: &[Row]) -> Self {
+        let clock = cost_clock(rows);
         Self {
             estimates: estimate(header, rows),
-            costs: estimate_costs(header, rows),
+            clock,
+            costs: estimate_costs(header, rows, clock),
             tranches: reproducibility_tranches(
                 header,
                 rows,
@@ -5448,6 +5473,7 @@ impl ScreenAnalysis {
 fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
     let ScreenAnalysis {
         estimates,
+        clock,
         costs,
         tranches,
         families,
@@ -5892,8 +5918,9 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
          this size, NOT no effect. Each 20k cell is that window's win Δpp / clustered z; on% minus \
          off% is the win Δ. shareΔ is the score-share Δ in points; adjΔpp is the OLS win Δ over \
          every screened gene at once. Cost cells are percent change per enabled major seat ± one \
-         standard error: compute is wall seconds per completed turn, time is whole-game wall \
-         seconds, and positive is slower."
+         standard error. Compute is {unit} per completed turn, time is whole-game {unit}, \
+         and positive is slower.",
+        unit = clock.unit()
     );
     unit_ledger::print(&genes);
     edge_ledger::print(&genes, rows);
@@ -6150,6 +6177,7 @@ fn median_se(values: impl Iterator<Item = f64>) -> f64 {
 fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
     let ScreenAnalysis {
         estimates,
+        clock,
         costs,
         tranches,
         families,
@@ -6263,7 +6291,7 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "seats": estimates.seats,
         "games": estimates.games,
         // Which timing `compute_cost_pct` and `time_cost_pct` were fitted on.
-        "cost_clock": cost_clock(rows).name(),
+        "cost_clock": clock.name(),
         "endings": ending_census(rows),
         "drift": drift_meter(rows).map(|meter| meter.json()),
         "victory_masks": mask_report(header, rows).map(|report| report.json()),
@@ -6316,12 +6344,7 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
                 })
             })
             .collect::<Vec<_>>(),
-        "cost_method": {
-            "unit": "percent change per enabled major seat; positive is slower",
-            "compute": "log of wall seconds per completed turn, per game",
-            "time": "log of whole-game wall seconds, per game",
-            "fit": "OLS on how many seats had each screened gene on, with an intercept; one observation per game with HC1 robust errors",
-        },
+        "cost_method": clock.method(),
         "genes": genes,
     });
     std::fs::write(
@@ -8207,6 +8230,8 @@ fn usage() -> ! {
          tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
          measured-seat reasoning (strategy, war, diplomacy and research decisions) to <out>.journal.<seed>.txt\n       \
+         [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
+         Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          the same games the slow way: [--no-kept-yields] derives every city yield a planning view is asked \
          for instead of keeping it between the plan's passes; [--audit-kept-yields] keeps them, derives every \
          reused one again and panics on a difference; neither changes a row\n       \
@@ -8242,6 +8267,13 @@ fn main() {
         );
         std::process::exit(2);
     }
+    let games_to_play = number(&args, "--games", 200).max(1) as usize;
+    let replay_game = present(&args, "--replay-game").then(|| {
+        replay::index(&args, games_to_play).unwrap_or_else(|error| {
+            eprintln!("gene_screen: {error}");
+            std::process::exit(2);
+        })
+    });
     let mut genes = gene_table();
     // `--live-genome`: price genes against the genome the live seat plays.
     // The live seat forces some 300 tags beside the ledger's defaults, and a
@@ -8394,7 +8426,6 @@ fn main() {
         }
     }
 
-    let games_to_play = number(&args, "--games", 200).max(1) as usize;
     let start_seed = number(&args, "--start-seed", 26_081_900) as u64;
     // ⭐ PRE-REGISTER THE SIZE. A single-session batch declares it by playing
     // it, so `--games` is the default target and no operator has to remember a
@@ -8904,10 +8935,13 @@ fn main() {
     }
     let probabilities = on_probabilities(&genes, &screened, p_on, p_default_on, &families);
 
-    let out_path =
-        text(&args, "--out").unwrap_or_else(|| format!("gene_screen-{start_seed}.jsonl"));
+    let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
+        Some(game) => format!("gene_screen-replay-{start_seed}-{game}.json"),
+        None => format!("gene_screen-{start_seed}.jsonl"),
+    });
     let append = present(&args, "--append");
-    if !append
+    if replay_game.is_none()
+        && !append
         && std::fs::metadata(&out_path)
             .map(|meta| meta.len() > 0)
             .unwrap_or(false)
@@ -8919,6 +8953,7 @@ fn main() {
     }
     let mut out = std::fs::OpenOptions::new()
         .create(true)
+        .create_new(replay_game.is_some())
         .append(true)
         .open(&out_path)
         .unwrap_or_else(|error| {
@@ -9087,12 +9122,14 @@ fn main() {
     println!("{}", mask_line(&header));
     println!("{}", difficulty_line(&header));
     println!("{}", rivals_line(&header));
-    writeln!(
-        out,
-        "{}",
-        serde_json::to_string(&header).expect("header serializes")
-    )
-    .expect("write header");
+    if replay_game.is_none() {
+        writeln!(
+            out,
+            "{}",
+            serde_json::to_string(&header).expect("header serializes")
+        )
+        .expect("write header");
+    }
 
     let profile = Profile {
         target_mix,
@@ -9132,6 +9169,41 @@ fn main() {
         journal_seeds,
         journal_base: out_path.clone(),
     };
+    let uniform: Vec<f64> = probabilities
+        .iter()
+        .zip(&screened)
+        .map(|(&p, &s)| if s { 0.5 } else { p })
+        .collect();
+    // The game index controls the draw and rival seats as well as the map seed.
+    let play = |game: usize| {
+        let seed = start_seed + game as u64;
+        let genomes: Vec<Vec<bool>> = (0..players)
+            .map(|seat| {
+                // ⭐ A `random` rival plays every screened gene at one
+                // half — the draw's own machinery, a flat prior.
+                if rivals
+                    && !faithful
+                    && !oldguard
+                    && rival_kind(seed) == "random"
+                    && rival_offset(players, game, rival_chairs, seat).is_some()
+                {
+                    draw_genome(start_seed, game, players, seat, &uniform, &families)
+                } else {
+                    draw_genome(start_seed, game, players, seat, probabilities, &families)
+                }
+            })
+            .collect();
+        play_game(&profile, &genes, game, seed, &genomes)
+    };
+    if let Some(game) = replay_game {
+        let seed = start_seed + game as u64;
+        println!("replaying game {game} of {games_to_play}, seed {seed}");
+        let rows = play(game);
+        replay::write(&mut out, &header, games_to_play, game, &rows).expect("write replay");
+        out.flush().expect("flush replay");
+        println!("diagnostic replay written to {out_path}");
+        return;
+    }
     println!(
         "gene screen: {games_to_play} games ({} measured seats of {} chairs, every drawn seat its own genome, on at p={p_on} / {p_default_on} default-on) · {} of {} genes screened · {players}p {width}x{height} {} · {} · {turns} turns · {city_states} city-states · {} civs · seeds {start_seed}..{} · {jobs} jobs · rows → {out_path}",
         games_to_play * drawn,
@@ -9147,34 +9219,10 @@ fn main() {
     let started = Instant::now();
     let done = std::sync::atomic::AtomicUsize::new(0);
     let out = std::sync::Mutex::new(out);
-    let uniform: Vec<f64> = probabilities
-        .iter()
-        .zip(&screened)
-        .map(|(&p, &s)| if s { 0.5 } else { p })
-        .collect();
     let played: Vec<Vec<Row>> = civvis::parallel::map_reporting(
         games_to_play,
         jobs,
-        |game| {
-            let seed = start_seed + game as u64;
-            let genomes: Vec<Vec<bool>> = (0..players)
-                .map(|seat| {
-                    // ⭐ A `random` rival plays every screened gene at one
-                    // half — the draw's own machinery, a flat prior.
-                    if rivals
-                        && !faithful
-                        && !oldguard
-                        && rival_kind(seed) == "random"
-                        && rival_offset(players, game, rival_chairs, seat).is_some()
-                    {
-                        draw_genome(start_seed, game, players, seat, &uniform, &families)
-                    } else {
-                        draw_genome(start_seed, game, players, seat, probabilities, &families)
-                    }
-                })
-                .collect();
-            play_game(&profile, &genes, game, seed, &genomes)
-        },
+        play,
         |_game, game_rows| {
             let mut out = out.lock().expect("row writer");
             for row in game_rows {
@@ -9591,6 +9639,24 @@ mod tests {
             rival_mix: String::new(),
             rival_target: String::new(),
         }
+    }
+
+    #[test]
+    fn a_replay_preserves_the_batch_draw_without_becoming_a_screen_row() {
+        let header = test_header(&["sample"]);
+        let mut row = test_row(17, 0, "1", true);
+        row.seed = header.start_seed + 17;
+        let mut bytes = Vec::new();
+        replay::write(&mut bytes, &header, 625, 17, &[row]).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["kind"], "gene_screen_replay");
+        assert_eq!(doc["batch_games"], 625);
+        assert_eq!(doc["game"], 17);
+        assert_eq!(doc["seed"], doc["rows"][0]["seed"]);
+        assert_eq!(doc["header"]["start_seed"], header.start_seed);
+        assert_eq!(doc["rows"][0]["genome"], "1");
+        assert!(serde_json::from_slice::<Row>(&bytes).is_err());
+        assert!(serde_json::from_slice::<Header>(&bytes).is_err());
     }
 
     /// A synthetic screen: `games` games of three seats over `k` genes, every
@@ -10330,7 +10396,7 @@ mod tests {
             // +10% compute per enabled seat on gene 0; gene 1 costs nothing.
             row.secs = 50.0 * 1.10f64.powf(n);
         }
-        let costs = estimate_costs(&header, &rows);
+        let costs = estimate_costs(&header, &rows, cost_clock(&rows));
         let g0 = costs.get("g0").expect("gene 0 priced");
         assert!(
             (g0.compute_pct() - 10.0).abs() < 0.05,
@@ -10369,8 +10435,17 @@ mod tests {
             row.cpu_secs = Some(cpu);
             row.secs = cpu + stopped;
         }
-        assert_eq!(cost_clock(&rows), CostClock::Cpu);
-        let costs = estimate_costs(&header, &rows);
+        let cpu = ScreenAnalysis::new(&header, &rows);
+        assert_eq!(cpu.clock, CostClock::Cpu);
+        assert_eq!(
+            cpu.clock.method()["compute"],
+            "log of CPU seconds per completed turn, per game"
+        );
+        assert_eq!(
+            cpu.clock.method()["time"],
+            "log of whole-game CPU seconds, per game"
+        );
+        let costs = cpu.costs;
         let g0 = costs.get("g0").expect("gene 0 priced");
         assert!(
             (g0.compute_pct() - 10.0).abs() < 0.05,
@@ -10380,8 +10455,17 @@ mod tests {
         // The same rows on the wall clock: the stopped games make the gene
         // look cheap.
         rows[0].cpu_secs = None;
-        assert_eq!(cost_clock(&rows), CostClock::Wall);
-        let wall = estimate_costs(&header, &rows);
+        let mixed = ScreenAnalysis::new(&header, &rows);
+        assert_eq!(mixed.clock, CostClock::Wall);
+        assert_eq!(
+            mixed.clock.method()["compute"],
+            "log of wall seconds per completed turn, per game"
+        );
+        assert_eq!(
+            mixed.clock.method()["time"],
+            "log of whole-game wall seconds, per game"
+        );
+        let wall = mixed.costs;
         assert!(
             wall["g0"].compute_pct() < 5.0,
             "{}",
@@ -10422,7 +10506,7 @@ mod tests {
     fn rows_without_timings_publish_no_cost() {
         let (header, rows) = synthetic(2, 50, |bits, _| (bits[0], 0.3));
         assert!(
-            estimate_costs(&header, &rows).is_empty(),
+            estimate_costs(&header, &rows, cost_clock(&rows)).is_empty(),
             "secs are 0.0 in test rows"
         );
     }
