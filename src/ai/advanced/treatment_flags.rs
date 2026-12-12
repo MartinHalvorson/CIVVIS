@@ -235,7 +235,7 @@ impl AdvancedAi {
         /// `advanced/domination_governors.rs`.
         domination_seat_appoints_pingala_first => enable_domination_seat_appoints_pingala_first, disable_domination_seat_appoints_pingala_first;
         /// Open with Pingala on an expanding Science seat.
-        science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;
+        science_pingala_after_provision => enable_science_pingala_after_provision, disable_science_pingala_after_provision;
         /// Opt-in gene `corps-comes-home-alive`; see
         /// `advanced/apostle_army.rs`.
         corps_comes_home_alive => enable_corps_comes_home_alive, disable_corps_comes_home_alive;

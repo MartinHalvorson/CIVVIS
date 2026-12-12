@@ -1886,6 +1886,25 @@ impl AdvancedAi {
             .map(|promotion| (*promotion).to_string())
     }
 
+    /// Keep the population saved by Provision, then use the next two
+    /// titles for Pingala and Researcher before finishing Magnus's tree.
+    /// A change of plan to Recovery still takes priority.
+    fn pingala_after_provision(&self, g: &Game, pid: usize, strategy: GrandStrategy) -> bool {
+        if !self.science_pingala_after_provision
+            || !matches!(strategy, GrandStrategy::Expansion | GrandStrategy::Science)
+            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+        {
+            return false;
+        }
+        let roster = &g.players[pid].governor_roster;
+        roster.get("magnus").is_some_and(|magnus| {
+            magnus.promotions.len() == 1 && magnus.promotions.contains("provision")
+        }) && match roster.get("pingala") {
+            None => roster.len() == 1 && g.player_city_ids(pid).len() >= 2,
+            Some(pingala) => roster.len() == 2 && pingala.promotions.is_empty(),
+        }
+    }
+
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
@@ -1912,7 +1931,11 @@ impl AdvancedAi {
                 .min_by_key(|(name, state)| (state.assigned_turn, name.as_str()))
                 .map(|(name, _)| *name)
                 .unwrap_or_else(|| Name::new(priority[0]));
-            let primary = primary_name.as_str();
+            let primary = if self.pingala_after_provision(g, pid, plan.strategy) {
+                "pingala"
+            } else {
+                primary_name.as_str()
+            };
             if !g.players[pid].governor_roster.contains_key(primary) {
                 if let Some(city) = self.best_governor_city(g, pid, primary, plan) {
                     if g.apply(
