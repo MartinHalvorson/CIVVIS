@@ -546,6 +546,17 @@ pub fn ledger_held_live_treatments() -> Vec<&'static str> {
         .collect()
 }
 
+/// The force list is queried once per gene. A scan wins for small arms,
+/// but the live bundle has hundreds of names. Index membership only. The
+/// actual restores still walk the caller's slice in its original order.
+fn requested_treatment<'a>(forced_on: &'a [&'a str]) -> impl Fn(&str) -> bool + 'a {
+    let index = (forced_on.len() >= 16).then(|| forced_on.iter().copied().collect::<FastSet<_>>());
+    move |tag| match &index {
+        Some(tags) => tags.contains(tag),
+        None => forced_on.contains(&tag),
+    }
+}
+
 /// The two parts of the live seat's genome. Production rows are already
 /// present in `AdvancedAi::new` and are not live treatments. Include them
 /// while resolving versions (an opt-in can clear a production row), then
@@ -553,7 +564,7 @@ pub fn ledger_held_live_treatments() -> Vec<&'static str> {
 pub fn deployment_genes_with_forced_live(
     forced_on: &[&str],
 ) -> (Vec<&'static str>, Vec<&'static str>) {
-    let forced: FastSet<_> = forced_on.iter().copied().collect();
+    let requested = requested_treatment(forced_on);
     let genes = super::GENES;
     let tags = genes
         .iter()
@@ -562,7 +573,7 @@ pub fn deployment_genes_with_forced_live(
         .chain(genes.iter().filter(|gene| gene.opt_in()))
         .filter(|gene| {
             ledger_default_on(gene.tag) != Some(false)
-                || (!gene.production() && forced.contains(gene.tag))
+                || (!gene.production() && requested(gene.tag))
         })
         .map(|gene| gene.tag)
         .collect();
@@ -606,6 +617,7 @@ impl AdvancedAi {
     /// than becoming a back door around the ledger.
     pub fn apply_gene_ledger_with_forced_live(&mut self, forced_on: &[&str]) -> GeneLedgerApplied {
         let mut applied = GeneLedgerApplied::default();
+        let requested = requested_treatment(forced_on);
         // What the bundle had on — every live gene and the production genes —
         // the ledger may hold off; what it had off — the opt-ins — the ledger
         // may turn on.
@@ -614,7 +626,7 @@ impl AdvancedAi {
             .filter(|gene| gene.live() || gene.production())
         {
             let tag = gene.tag;
-            if ledger_held_live_treatment(tag) && forced_on.contains(&tag) {
+            if requested(tag) && ledger_held_live_treatment(tag) {
                 applied.forced.push(tag);
             } else if ledger_default_on(tag) == Some(false) {
                 (gene.disable)(self);
@@ -625,7 +637,7 @@ impl AdvancedAi {
             if ledger_default_on(gene.tag) == Some(true) {
                 (gene.enable)(self);
                 applied.enabled.push(gene.tag);
-            } else if ledger_held_opt_in(gene.tag) && forced_on.contains(&gene.tag) {
+            } else if requested(gene.tag) && ledger_held_opt_in(gene.tag) {
                 // The one route an arena-priced gene has to the live board
                 // before the whole-game screen answers. See
                 // `ledger_held_opt_in`.
@@ -649,7 +661,7 @@ impl AdvancedAi {
             if !(ledger_held_live_treatment(tag) || ledger_held_opt_in(tag)) {
                 continue;
             }
-            if let Some(gene) = super::GENES.iter().find(|gene| gene.tag == tag) {
+            if let Some(gene) = super::gene(tag) {
                 (gene.enable)(self);
             }
         }
