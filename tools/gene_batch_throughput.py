@@ -212,7 +212,7 @@ def main(argv=None):
               f"{run['effective_cores']:7.2f} {t['cpu_per_game']:11.3f} {t['turns_per_game']:11.1f} "
               f"{t['unit_turns_per_turn']:11.1f} {t['cpu_ms_per_unit_turn']:17.4f}")
         if run["legacy_counters"]:
-            print(f"  Includes {run['legacy_counters']} reported turn counts one above the limit.")
+            print(f"  Reported turn counts one above the limit included in totals  {run['legacy_counters']}")
         if "factors_from_previous" in run:
             f = run["factors_from_previous"]
             print(f"  Throughput vs previous  {math.prod(f.values()):.4f}x = "

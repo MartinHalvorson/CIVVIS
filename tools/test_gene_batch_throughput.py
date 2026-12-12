@@ -186,6 +186,9 @@ class Throughput(unittest.TestCase):
         run = self.read(include_legacy_counter=True)
         self.assertEqual(run["legacy_counters"], 1)
         self.assertEqual(run["total"]["turns"], 401)
+        with redirect_stdout(io.StringIO()) as table:
+            report.main(["--include-legacy-counter", str(self.path)])
+        self.assertIn("one above the limit included in totals  1", table.getvalue())
         for row in self.records[-2:]:
             row["turn"] += 1
         with self.assertRaisesRegex(ValueError, "turn"):
