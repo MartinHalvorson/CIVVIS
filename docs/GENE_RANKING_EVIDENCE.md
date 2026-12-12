@@ -188,6 +188,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
 | `byzantium-plays-its-lane` | off (unmeasured) | Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
+| `every-launch-holds-the-pad` | off (unmeasured) | Opt-in gene `every-launch-holds-the-pad`; see `advanced/every_launch_holds_the_pad.rs`. | 1 \| 1 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
 | `founding-waits-out-the-raiders` | off (unmeasured) | Opt-in gene `founding-waits-out-the-raiders`; see `advanced/founding_waits_out_the_raiders.rs`. | 1 \| 1 |
 | `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |

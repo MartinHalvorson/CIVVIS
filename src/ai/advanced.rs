@@ -8382,6 +8382,11 @@ pub struct AdvancedAi {
     /// `faith-war-yields-at-our-walls`: the turn and the rivals whose release
     /// was journalled that turn.
     faith_war_yield_memo: RefCell<(u32, BTreeSet<usize>)>,
+    /// `every-launch-holds-the-pad`: once a pad stands, the best pad city
+    /// keeps our next unlanded launch at its head after every ordinary
+    /// claim and the air surge's hold. See
+    /// `advanced/every_launch_holds_the_pad.rs`. Off by default.
+    every_launch_holds_the_pad: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -13277,6 +13282,8 @@ mod early_settler_floor;
 /// carries its upkeep. One opt-in gene; see
 /// `advanced/endgame_army_takes_the_queue.rs`.
 mod endgame_army_takes_the_queue;
+/// `every-launch-holds-the-pad`: see `advanced/every_launch_holds_the_pad.rs`.
+mod every_launch_holds_the_pad;
 /// `expansion-scales-with-difficulty`: the measured 4-6 city opening band
 /// was read off a King-level field, and every rung above King hands the
 /// rivals a percentage of every yield and free Settlers. The city target,
@@ -30023,6 +30030,11 @@ impl AdvancedAi {
         // defence handoffs below. Exact no-op while the gene is off. See
         // `advanced/air_surge_holds_its_queue.rs`.
         self.claim_air_surge_holds_its_queue(g, pid, &plan);
+        // `every-launch-holds-the-pad`: the best pad city keeps our next
+        // unlanded launch at its head, after the air surge's hold and before
+        // the defence handoffs below, which keep the last word. Exact no-op
+        // while the gene is off. See `advanced/every_launch_holds_the_pad.rs`.
+        self.claim_every_launch_holds_the_pad(g, pid, &plan);
         // `score-seat-sprints-to-the-tally`: inside the tally window every
         // queue takes what scores most a Production and finishes in time,
         // after every ordinary writer and the pad holds, before the defence

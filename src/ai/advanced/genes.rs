@@ -6479,6 +6479,13 @@ pub const GENES: &[Gene] = &[
     // stands at a city of ours just hit. See
     // `advanced/faith_war_yields_at_our_walls.rs`.
     Gene { tag: "faith-war-yields-at-our-walls", field: "faith_war_yields_at_our_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_yields_at_our_walls, disable: AdvancedAi::disable_faith_war_yields_at_our_walls },
+    // Live T11 Lv 8 12-11 (`spaceport-build-dragged`, 3 of 40 games): after
+    // the Satellite the only pad city built Field Cannons, the air surge's
+    // Aerodrome, a denial Spy, Anti-Air and Modern Armor between launches;
+    // the Moon Landing landed ~10 turns late. The best pad city keeps our
+    // next unlanded launch at its head after the air surge's hold. See
+    // `advanced/every_launch_holds_the_pad.rs`.
+    Gene { tag: "every-launch-holds-the-pad", field: "every_launch_holds_the_pad", kind: Kind::OptIn, enable: AdvancedAi::enable_every_launch_holds_the_pad, disable: AdvancedAi::disable_every_launch_holds_the_pad },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the

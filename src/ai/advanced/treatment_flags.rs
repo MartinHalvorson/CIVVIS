@@ -609,6 +609,9 @@ impl AdvancedAi {
         /// Opt-in gene `faith-war-yields-at-our-walls`; see
         /// `advanced/faith_war_yields_at_our_walls.rs`.
         faith_war_yields_at_our_walls => enable_faith_war_yields_at_our_walls, disable_faith_war_yields_at_our_walls;
+        /// Opt-in gene `every-launch-holds-the-pad`; see
+        /// `advanced/every_launch_holds_the_pad.rs`.
+        every_launch_holds_the_pad => enable_every_launch_holds_the_pad, disable_every_launch_holds_the_pad;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
