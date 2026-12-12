@@ -10519,6 +10519,11 @@ pub struct AdvancedAi {
     /// Retainers garrison walk before the reserve's hold. See
     /// `advanced/reserve_garrisons_the_short_cities.rs`. Opt-in.
     reserve_garrisons_the_short_cities: bool,
+    /// `retainers-leads-an-amenity-crisis`: Retainers leads the policy
+    /// portfolio while it would repair three or more cities short of
+    /// Amenities. See `advanced/retainers_leads_an_amenity_crisis.rs`.
+    /// Opt-in.
+    retainers_leads_an_amenity_crisis: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12742,6 +12747,9 @@ mod religion_race_expands;
 mod religious_seat_dedicates_to_the_evangelists;
 /// `reserve-garrisons-the-short-cities`: see `advanced/reserve_garrisons_the_short_cities.rs`.
 mod reserve_garrisons_the_short_cities;
+/// `retainers-leads-an-amenity-crisis`: see
+/// `advanced/retainers_leads_an_amenity_crisis.rs`.
+mod retainers_leads_an_amenity_crisis;
 /// `rival-launch-outranks-the-army-upgrade`: see
 /// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
 mod rival_launch_outranks_the_army_upgrade;
