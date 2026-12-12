@@ -81,6 +81,7 @@ POLL_S = 3.0
 START_FREE_BYTES = 40 * 1024 ** 3
 STOP_FREE_BYTES = 10 * 1024 ** 3
 #: A game the ladder's own timeouts have not ended by now is not being played.
+#: The keeper stops a recording at this, and so does the recorder's guard.
 MAX_RECORDING_S = 3 * 3600.0
 #: How long a game with no result waits for the reload that continues it. The
 #: seven `-contN` runs on this host on 2026-12-11 all began within two minutes.
@@ -292,23 +293,54 @@ def recording_area(area: str):
     return 0, top, int(desktop[0]), height
 
 
-def start_recorder(path: Path, area):
-    # `-V` is the recorder's own limit. The keeper stops it long before, but a
-    # recorder that outlives a killed keeper must not film until the disk is full.
-    command = [SCREENCAPTURE, "-v", "-x", "-V", str(int(MAX_RECORDING_S))]
+#: Ends a recorder nobody is left to end: its keeper was killed outright, or it
+#: has filmed for the limit. Interrupted, the recorder still writes its film, and
+#: the next keeper settles it like any other. Without this a recorder that
+#: outlived its keeper would film at 18 GB an hour until the disk was full.
+GUARD = """
+keeper=$1; recorder=$2; limit=$3; nap=$4; waited=0
+while kill -0 "$keeper" 2>/dev/null && kill -0 "$recorder" 2>/dev/null && [ "$waited" -lt "$limit" ]; do
+  sleep "$nap"; waited=$((waited + nap))
+done
+kill -INT "$recorder" 2>/dev/null
+"""
+GUARD_NAP_S = 5
+
+
+def start_recorder(path: Path, area, keeper=None):
+    """Film `area` to `path` until interrupted, watched by a guard for `keeper`.
+
+    ⚠ NOT `-V <seconds>`, which looks like the limit this wants. Measured on
+    2026-12-11: given `-V`, `screencapture -v` ignores the interrupt, so the
+    only way to stop it early is to terminate it, and a terminated recorder
+    leaves no film. The first game this keeper recorded was a Science win, and
+    that is how its film was lost.
+    """
+    command = [SCREENCAPTURE, "-v", "-x"]
     if area:
         command += ["-R", ",".join(str(value) for value in area)]
-    return subprocess.Popen(command + [str(path)], stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = subprocess.Popen(command + [str(path)], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        child.guard = subprocess.Popen(
+            ["/bin/sh", "-c", GUARD, "win-clips-guard", str(keeper or os.getpid()), str(child.pid),
+             str(int(MAX_RECORDING_S)), str(GUARD_NAP_S)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+    except OSError:
+        child.guard = None
+    return child
 
 
 def stop_recorder(child, wait: float = STOP_WAIT_S) -> bool:
     """Interrupt the recorder as Control-C would. True when it finished its film.
 
-    Measured 2026-12-11: `screencapture -v` films to a temporary file and puts
-    it at the path given only when it is interrupted (exit 0, a playable film).
-    Terminated instead, it exits 143 and leaves nothing.
+    Measured 2026-12-11: `screencapture -v` films through a system service and
+    the film appears at the path given only when the recorder is interrupted
+    (exit 0, a playable film, at once even after 75 seconds of a 3456-pixel
+    row). Terminated instead, it exits 143 and leaves nothing.
     """
+    finished = False
     for signum, patience in ((signal.SIGINT, wait), (signal.SIGTERM, 10.0), (signal.SIGKILL, 10.0)):
         if child.poll() is None:
             try:
@@ -319,8 +351,16 @@ def stop_recorder(child, wait: float = STOP_WAIT_S) -> bool:
             child.wait(timeout=patience)
         except subprocess.TimeoutExpired:
             continue
-        return signum == signal.SIGINT
-    return False
+        finished = signum == signal.SIGINT
+        break
+    guard = getattr(child, "guard", None)
+    if guard is not None and guard.poll() is None:
+        guard.terminate()
+        try:
+            guard.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            guard.kill()
+    return finished
 
 
 # ------------------------------------------------------------------- naming
@@ -442,8 +482,9 @@ class Keeper:
             size = recording["path"].stat().st_size
         except OSError:
             size = 0
+        how = f"{size / 1024 ** 2:.0f} MB" if size else "NO FILM WAS WRITTEN"
         self.say(f"stopped recording {recording['tag']}: {why} "
-                 f"({size / 1024 ** 2:.0f} MB{'' if finished else ', NOT finished cleanly'})")
+                 f"({how}{'' if finished else ', the recorder had to be ended'})")
         (self.staging / "recorder.pid").unlink(missing_ok=True)
 
     def _consider(self, rule, tag) -> None:
@@ -508,10 +549,12 @@ class Keeper:
                 if self.clock() - newest < CONTINUATION_GRACE_S:
                     continue  # a reload may yet continue it
                 self._discard(folder, base, "it ended with no result")
-            elif not clips or seat is None:
-                self._discard(folder, base, "nothing was recorded")
             elif not victory_state.local_victory(result):
                 self._discard(folder, base, "it was not won")
+            elif not clips or seat is None:
+                # Said apart from the rest: this is the one ending in which a
+                # win an operator may have wanted is gone.
+                self._discard(folder, base, "it was WON, and there is no film of it")
             elif rule is None:
                 self._discard(folder, base, "recording is off")
             else:

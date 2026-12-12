@@ -342,6 +342,24 @@ class AGameThatIsReloaded(KeeperCase):
         self.assertEqual(self.staged(), [first])
 
 
+class AWinWithNoFilm(KeeperCase):
+    def stop(self, film):
+        film.returncode = 143                   # ended without writing anything
+        return False
+
+    def test_it_is_said_plainly(self):
+        tag = "civvis-t11-20261212T053828Z"     # the Science win this keeper first lost
+        self.play(tag)
+        self.keeper.poll()
+        self.end(tag, "VICTORY_TECHNOLOGY")
+        self.keeper.poll()
+        self.assertEqual(self.on_desktop(), [])
+        self.assertTrue(any("NO FILM WAS WRITTEN, the recorder had to be ended" in line for line in self.said), self.said)
+        self.assertTrue(any("it was WON, and there is no film of it" in line for line in self.said), self.said)
+        row = json.loads((self.runs / "win-clips" / "win-clips.jsonl").read_text().splitlines()[-1])
+        self.assertFalse(row["kept"])
+
+
 class WhenTheDesktopRefuses(KeeperCase):
     def test_the_win_stays_staged_and_is_saved_when_it_can_be(self):
         self.desktop.write_text("not a folder")
@@ -413,7 +431,9 @@ class TheRecorderItself(unittest.TestCase):
 
     def test_it_films_an_area_until_interrupted(self):
         child, args = self.started((0, 33, 1728, 542))
-        self.assertEqual(args[:6], ["-v", "-x", "-V", str(int(win_clips.MAX_RECORDING_S)), "-R", "0,33,1728,542"])
+        self.assertEqual(args[:4], ["-v", "-x", "-R", "0,33,1728,542"])
+        # Given `-V`, the real recorder ignores the interrupt and its film is lost.
+        self.assertNotIn("-V", args)
         self.assertFalse(self.film.exists())
         self.assertTrue(win_clips.stop_recorder(child))
         self.assertEqual(self.film.read_text(), "film\n")
@@ -430,6 +450,30 @@ class TheRecorderItself(unittest.TestCase):
         self.assertIsNotNone(child.poll())
         self.assertFalse(self.film.exists())
 
+
+    def test_a_recorder_whose_keeper_is_killed_ends_itself_and_keeps_its_film(self):
+        keeper = subprocess.Popen(["/bin/sh", "-c", "sleep 30"])
+        self.addCleanup(lambda: keeper.poll() is None and keeper.kill())
+        with mock.patch.object(win_clips, "SCREENCAPTURE", str(self.recorder)), \
+                mock.patch.object(win_clips, "GUARD_NAP_S", 1):
+            child = win_clips.start_recorder(self.film, None, keeper=keeper.pid)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        deadline = time.time() + 10
+        while not Path(str(self.film) + ".args").exists() and time.time() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.5)
+        self.assertIsNone(child.poll(), "the recorder films while its keeper lives")
+        keeper.kill()
+        keeper.wait()
+        child.wait(timeout=15)
+        self.assertEqual(self.film.read_text(), "film\n")
+        child.guard.wait(timeout=10)
+
+    def test_the_guard_is_gone_when_the_recorder_is_stopped(self):
+        child, _ = self.started(None)
+        self.assertIsNone(child.guard.poll())
+        self.assertTrue(win_clips.stop_recorder(child))
+        self.assertIsNotNone(child.guard.poll())
 
     def test_a_recorder_left_by_a_killed_keeper_is_ended_by_the_next(self):
         # Killed outright, a keeper cannot interrupt its recorder. The next one
