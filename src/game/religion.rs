@@ -884,19 +884,42 @@ impl Game {
         defender: u32,
         at: Pos,
     ) -> Option<(f64, f64, i32)> {
+        let att = self.theological_attack_strength(uid, defender)?;
+        self.theological_exchange_preview_given_attack(uid, att, defender, at)
+    }
+
+    /// The attacker's half of
+    /// [`Self::theological_exchange_preview_with_defender_at`]: its effective
+    /// strength against `defender`'s faith. Nothing in it depends on where
+    /// the defender stands, so a caller weighing one defender on many tiles
+    /// reads it once. `None` exactly when the preview is.
+    pub(crate) fn theological_attack_strength(&self, uid: u32, defender: u32) -> Option<f64> {
         let attacker = self.units.get(&uid)?;
-        let attacker_religion = attacker.religion.clone()?;
-        let mut probe = self.units.get(&defender)?.clone();
-        let defender_religion = probe.religion.clone()?;
+        let attacker_religion = attacker.religion.as_deref()?;
+        let defender_religion = self.units.get(&defender)?.religion.as_deref()?;
         if defender_religion == attacker_religion {
             return None;
         }
-        probe.pos = at;
-        let att = effective_strength(
+        Some(effective_strength(
             self.theological_strength(attacker)
-                + self.religious_alliance_combat_bonus(attacker.owner, &defender_religion),
+                + self.religious_alliance_combat_bonus(attacker.owner, defender_religion),
             attacker.hp,
-        );
+        ))
+    }
+
+    /// [`Self::theological_exchange_preview_with_defender_at`] with the
+    /// attacker's half already read ([`Self::theological_attack_strength`]
+    /// on this same board): the defender's half, read on `at`.
+    pub(crate) fn theological_exchange_preview_given_attack(
+        &self,
+        uid: u32,
+        att: f64,
+        defender: u32,
+        at: Pos,
+    ) -> Option<(f64, f64, i32)> {
+        let attacker_religion = self.units.get(&uid)?.religion.clone()?;
+        let mut probe = self.units.get(&defender)?.clone();
+        probe.pos = at;
         let def = effective_strength(
             self.theological_strength(&probe)
                 + self.religious_alliance_combat_bonus(probe.owner, &attacker_religion),

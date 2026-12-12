@@ -70,6 +70,15 @@ pub(super) struct TheologicalThreat {
     /// `corps-comes-home-alive`: the blows of every rival in reach are
     /// counted together. See [`AdvancedAi::every_blow_kills`].
     every_blow: bool,
+    /// The rival's half of the exchange (`Game::theological_attack_strength`)
+    /// against the unit the threat was read for, `against`, read the first
+    /// time a tile is weighed and kept for the rest: it does not depend on
+    /// the tile, and a step can weigh a dozen tiles or more. Threats are read
+    /// far more often than any tile is weighed against them, so it is not
+    /// read up front. Every caller weighs its tiles on the board it read the
+    /// threats on, before it moves anything.
+    attack: std::cell::OnceCell<Option<f64>>,
+    against: u32,
 }
 
 /// A rival Apostle's blow at the 75th percentile, over the blow the model
@@ -149,6 +158,8 @@ impl AdvancedAi {
                     strike_from,
                     lethal_only,
                     every_blow: self.corps_comes_home_alive,
+                    attack: std::cell::OnceCell::new(),
+                    against: uid,
                 }
             })
             .collect()
@@ -156,17 +167,31 @@ impl AdvancedAi {
 
     /// The rival's mean blow at `ours` standing on `at` kills it, or deals
     /// more than the rival takes back. With `lethal_only`, only the kill.
-    fn rival_wins_the_exchange(
+    fn rival_wins_the_exchange(g: &Game, threat: &TheologicalThreat, ours: u32, at: Pos) -> bool {
+        Self::threat_exchange_at(g, threat, ours, at).is_some_and(
+            |(dealt, received, defender_hp)| {
+                dealt >= f64::from(defender_hp) || (!threat.lethal_only && dealt > received)
+            },
+        )
+    }
+
+    /// `Game::theological_exchange_preview_with_defender_at` for the threat's
+    /// rival and `ours` on `at`, with the rival's half the threat carries when
+    /// `ours` is the unit it was read for.
+    fn threat_exchange_at(
         g: &Game,
-        rival: u32,
+        threat: &TheologicalThreat,
         ours: u32,
         at: Pos,
-        lethal_only: bool,
-    ) -> bool {
-        g.theological_exchange_preview_with_defender_at(rival, ours, at)
-            .is_some_and(|(dealt, received, defender_hp)| {
-                dealt >= f64::from(defender_hp) || (!lethal_only && dealt > received)
-            })
+    ) -> Option<(f64, f64, i32)> {
+        if threat.against == ours {
+            let attack = *threat
+                .attack
+                .get_or_init(|| g.theological_attack_strength(threat.rival, ours));
+            g.theological_exchange_preview_given_attack(threat.rival, attack?, ours, at)
+        } else {
+            g.theological_exchange_preview_with_defender_at(threat.rival, ours, at)
+        }
     }
 
     fn theological_threat_reaches(
@@ -179,7 +204,7 @@ impl AdvancedAi {
             .strike_from
             .iter()
             .any(|from| *from != position && game.wdist(*from, position) <= 1)
-            && Self::rival_wins_the_exchange(game, threat.rival, ours, position, threat.lethal_only)
+            && Self::rival_wins_the_exchange(game, threat, ours, position)
     }
 
     fn theological_tile_is_safe(
@@ -216,9 +241,7 @@ impl AdvancedAi {
                     .iter()
                     .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + REACH_MARGIN)
             })
-            .filter_map(|threat| {
-                g.theological_exchange_preview_with_defender_at(threat.rival, ours, pos)
-            })
+            .filter_map(|threat| Self::threat_exchange_at(g, threat, ours, pos))
             .map(|(dealt, _, _)| dealt * BLOW_AT_THE_QUARTILE)
             .collect();
         blows.sort_by_shared(|a, b| b.total_cmp(a));
