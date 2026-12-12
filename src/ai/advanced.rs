@@ -8864,6 +8864,16 @@ pub struct AdvancedAi {
     /// stands at a city whose Defend row is short. See
     /// `advanced/home_war_calls_off_the_camp.rs`. Opt-in.
     home_war_calls_off_the_camp: bool,
+    /// `holdable-land-outwaits-the-queue`: once the holdable-land Settler
+    /// claim has been refused only by its cities' queue holds for
+    /// [`holdable_land_outwaits_the_queue::HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS`]
+    /// standard turns at peace, a city's queue head gives way unless it is a
+    /// wonder, Walls, the empire's first Campus or nearly built. See
+    /// `advanced/holdable_land_outwaits_the_queue.rs`. Off by default.
+    holdable_land_outwaits_the_queue: bool,
+    /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
+    /// of queue-held refusals began. Kept only with the gene on.
+    holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -13679,6 +13689,7 @@ mod group_steps_read_the_field;
 /// `holdable-land-keeps-settling`: a mid-game Settler floor for land we can
 /// very likely hold. See `advanced/holdable_land_keeps_settling.rs`.
 mod holdable_land_keeps_settling;
+mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
