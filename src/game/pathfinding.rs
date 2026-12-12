@@ -923,9 +923,9 @@ impl Game {
                 // is a real check on every one of the ~3,200 tests and costs
                 // nothing in `release`.
                 debug_assert!(
-                    score <= rem,
-                    "movement arrival at {n:?} kept {score} of the {rem} it \
-                     came from: a step granted movement, which makes the \
+                    score <= paid && paid <= rem,
+                    "movement arrival at {n:?} kept {score} with {paid} left \
+                     from {rem}: a step granted movement, which makes the \
                      unimprovable-arrival skip above unsound"
                 );
                 if !scratch.movement_seen[index] || score > scratch.movement_score[index] {
