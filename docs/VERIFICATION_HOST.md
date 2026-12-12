@@ -194,8 +194,11 @@ CIVVIS film uses (`tools/recording/youtube_master.swift`):
   tree) and written beside the recording.
 - The title band above them and, below, the turn-by-turn scoreboard and
   call-outs of `tools/recording/civvis_video_story.py`.
-- Real time and every turn. It ends where the harness journals
-  `victory_presentation_complete`, the end of the victory film.
+- Real time and every turn. It begins a second before the game's `seat`
+  record, which is where turn 1 begins, and ends where the harness journals
+  `victory_presentation_complete`, the end of the victory film. The
+  scoreboard closes on the victory, also when the game is won in the change
+  of turn.
 - A game reloaded as `<tag>-contN` is one master: its recordings are joined
   and what lies between the runs is cut.
 - The master is checked for its size, frame rate, codec and length before it
@@ -219,8 +222,13 @@ never lost to a renderer.
 - `AREA` is optional: `row` (the default) films the game's window and what is
   beside it at the same height, which is where the mirror's Chrome window is
   put; `game` films the game's window alone; `screen` the whole display.
-- The recording runs from the moment the seat loads until the harness lets go
-  of the game after the victory film.
+- The recording runs until the harness lets go of the game after the victory
+  film. It starts when the game's journal does, two to three seconds before
+  turn 1, on the level the harness was asked to play (`--difficulty` on its
+  command line); the game's own `seat` record then confirms the level, and a
+  recording of a game that turns out to be at another level is dropped. A
+  game whose asked level cannot be read is recorded from its seat record, a
+  turn or two in.
 - It costs disk while a game is in play: about 5 MB a second for the game's
   row of a 3456-pixel display, so 4.5 GB for a 15-minute game, gone again
   when a game that is not kept ends. Nothing is recorded with under 40 GB

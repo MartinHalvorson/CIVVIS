@@ -74,6 +74,7 @@ class WhatTheJournalsSay(unittest.TestCase):
         timeline = master.gather(self.control, ["game"], story)
         facts = timeline["game"]
         self.assertEqual([turn for turn, _ in facts["turns"]], [1, 2])
+        self.assertAlmostEqual(facts["seat"], master.instant(utc(-5)), places=3)
         self.assertAlmostEqual(facts["turns"][1][1], master.instant(utc(9)), places=3)
         self.assertAlmostEqual(facts["won"], master.instant(utc(20)), places=3)
         self.assertAlmostEqual(facts["presented"], master.instant(utc(55)), places=3)
@@ -104,9 +105,9 @@ def part(tag="game", duration=900.0, started=START, **more):
                  "area": [0, 33, 1728, 542], "pictures": [[0, 61, 864, 514], [864, 120, 864, 455]]}, **more)
 
 
-def run_of(last=None, won=None, presented=None, turns=()):
+def run_of(last=None, won=None, presented=None, turns=(), seat=None):
     at = lambda seconds: None if seconds is None else START + master.FILM_LATENCY_S + seconds  # noqa: E731
-    return {"last": at(last), "won": at(won), "presented": at(presented),
+    return {"last": at(last), "won": at(won), "presented": at(presented), "seat": at(seat),
             "turns": [[turn, at(seconds)] for turn, seconds in turns]}
 
 
@@ -118,6 +119,28 @@ class WhichSecondsAreTheGame(unittest.TestCase):
         self.assertEqual((cut["start"], cut["end"], cut["cuts"]), (0.0, 853.0, []))
         self.assertEqual(cut["seconds"], 853.0)
         self.assertEqual(cut["windows"][0]["trimmed"], 47.0)
+
+    def test_the_master_begins_with_the_game(self):
+        # The recorder was running 2.6 s before the seat record, which is where turn 1 begins.
+        cut = master.plan([part(duration=900.0)], {"game": run_of(last=860, won=810, presented=852, seat=2.6)})
+        self.assertEqual((cut["start"], cut["end"], cut["seconds"]), (1.6, 853.0, 851.4))
+        self.assertEqual(cut["windows"][0]["from"], 1.6)
+
+    def test_a_recording_begun_after_the_seat_is_shown_from_its_start(self):
+        cut = master.plan([part(duration=900.0)], {"game": run_of(last=860, seat=-1.9)})
+        self.assertEqual((cut["start"], cut["windows"][0]["from"]), (0.0, 0.0))
+        cut = master.plan([part(duration=900.0)], {"game": run_of(last=860, seat=0.4)})
+        self.assertEqual(cut["start"], 0.0, "less than the lead before the seat: from the first frame")
+
+    def test_each_run_of_a_reloaded_game_begins_with_its_seat(self):
+        second = START + 700
+        parts = [part("game", 600.0), part("game-cont1", 500.0, started=second)]
+        timeline = {"game": run_of(last=540, seat=2.5),
+                    "game-cont1": {"last": second + 480, "seat": second + master.FILM_LATENCY_S + 3.0, "turns": []}}
+        cut = master.plan(parts, timeline)
+        self.assertEqual(cut["start"], 1.5)
+        self.assertEqual(cut["cuts"], [[541.0, 602.0]])
+        self.assertEqual([window["master"] for window in cut["windows"]], [0.0, 539.5])
 
     def test_a_film_that_was_never_shown_ends_at_the_last_event(self):
         cut = master.plan([part(duration=900.0)], {"game": run_of(last=860, won=810)})
@@ -185,6 +208,30 @@ class WhereEachTurnIsInTheMaster(unittest.TestCase):
                     "game-cont1": {"last": second + 480, "turns": [[58, second + master.FILM_LATENCY_S + 5.0]]}}
         cut = master.plan(parts, timeline)
         self.assertEqual(master.turn_offsets(cut, parts, timeline), {58: 546.0})
+
+    def test_turns_count_from_where_the_master_begins(self):
+        parts = [part(duration=100.0)]
+        timeline = {"game": run_of(last=90, seat=2.6, turns=[(1, 2.9), (2, 5.4)])}
+        cut = master.plan(parts, timeline)
+        self.assertEqual(master.turn_offsets(cut, parts, timeline), {1: 1.3, 2: 3.8})
+
+    def test_a_win_in_the_change_of_turn_closes_the_scoreboard(self):
+        # Netherlands, 2026-12-12: won on turn 162 with no turn event after 161.
+        parts = [part(duration=500.0)]
+        timeline = {"game": run_of(last=470, won=455.0, presented=466, turns=[(160, 440.0), (161, 448.0)])}
+        cut = master.plan(parts, timeline)
+        self.assertEqual(master.turn_offsets(cut, parts, timeline, 162), {160: 440.0, 161: 448.0, 162: 455.0})
+        self.assertEqual(master.turn_offsets(cut, parts, timeline), {160: 440.0, 161: 448.0})
+
+    def test_a_final_turn_that_has_its_own_start_keeps_it(self):
+        parts = [part(duration=500.0)]
+        timeline = {"game": run_of(last=470, won=455.0, turns=[(161, 448.0), (162, 452.0)])}
+        self.assertEqual(master.turn_offsets(master.plan(parts, timeline), parts, timeline, 162)[162], 452.0)
+
+    def test_a_victory_outside_the_recording_closes_nothing(self):
+        parts = [part(duration=400.0)]
+        timeline = {"game": run_of(last=470, won=455.0, turns=[(161, 390.0)])}
+        self.assertEqual(master.turn_offsets(master.plan(parts, timeline), parts, timeline, 162), {161: 390.0})
 
     def test_a_film_with_no_known_start_places_no_turn(self):
         parts = [part(started=None)]
@@ -400,6 +447,16 @@ class OneMaster(unittest.TestCase):
                                         "DESCRIPTION\n"), note)
         self.assertIn("Real time, every turn.", note)
         self.assertIn(f"Made from the screen recording of {self.BASE}.", note)
+
+    def test_a_recording_begun_before_the_seat_is_cut_to_the_game(self):
+        studio = self.a_win()
+        journal = self.control / self.BASE / "events.jsonl"
+        journal.write_text(json.dumps({"kind": "seat", "utc": utc(2.6)}) + "\n" + journal.read_text())
+        studio.rendered = dict(studio.rendered, duration=851.4)
+        receipt = self.make(studio)
+        self.assertEqual((studio.value("--start"), studio.value("--dur")), ("1.60", "851.40"))
+        self.assertEqual(receipt["cut"]["seconds"], 851.4)
+        self.assertTrue(any("1.6 s before it and 47.0 s after it are left off" in line for line in self.said), self.said)
 
     def test_the_scoreboard_follows_the_turns_in_the_film(self):
         studio = self.a_win()
