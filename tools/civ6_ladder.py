@@ -2901,10 +2901,11 @@ def decider_genome(why_log: Path) -> dict | None:
                     "strength_bound": record.get("strength_bound"),
                     # The played treatment lists (`civvis_orders.rs`, the
                     # `genome` line): what the ledger left on plus any forced
-                    # row, what it held off, and what `--with` restored. None
-                    # on a decider that predates the lists. `civ6_play` lifts
-                    # these three onto `summary["genome_treatments"]`.
+                    # row, the separate production flags, what the ledger
+                    # held off and what `--with` restored. None when the
+                    # decider predates a list.
                     "treatments": record.get("treatments"),
+                    "production_on": record.get("production_on"),
                     "ledger_withheld": record.get("ledger_withheld"),
                     "forced": record.get("forced"),
                 }
@@ -3494,13 +3495,81 @@ LEDGER_IDENTITY = {
 #: `civvis-verify` had stacked up 7 to 48 minutes old, each
 #: `git-remote-https` busy-waiting at 100% of a core on a stalled transfer,
 #: beside live games. A failed fetch already raises `RuntimeError`, and the
-#: `publish-results` backfill writes any run a failed publish missed.
+#: next publish writes any run a failed one missed (`LEDGER_CATCH_UP_LIMIT`).
 LEDGER_FETCH_TIMEOUT_S = 600.0
 
 #: Abort a ledger fetch whose transfer stays under 1 KB/s for a minute
 #: (`http.lowSpeedLimit` / `http.lowSpeedTime`): a stalled connection ends
 #: with an error instead of spinning.
 LEDGER_FETCH_LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60")
+
+#: ⚠ A HOST THAT HAS NEVER FETCHED THE LEDGER COULD NEVER PUBLISH. The bound
+#: above sized a fetch that only adds what is new since the last one. A first
+#: fetch is the whole branch: about 34 GB on 2026-12-12 (`gh api repos/...`
+#: `size`). On mbp-m4-max-128-1, whose clone held no ledger ref, every
+#: `publish-run` from 02:02Z (the bound's merge) to 13:00Z was killed at 600 s
+#: after 1.3-5.7 GB, so not one of its runs reached the branch, and each kill
+#: left its partial pack behind: 64 `objects/pack/tmp_pack_*`, 190 GB. A fetch
+#: into a clone with no tracking ref for the branch gets this bound instead;
+#: the low-speed abort still ends a stalled one within a minute.
+#:
+#: Twelve hours, not four: the same host's first full fetch, run by hand at
+#: 13:05Z beside the live games, moved 1.7 MB/s (0.82 GB at 13:12:47, 0.93 GB
+#: at 13:13:53), five and a half hours for the branch. The lock below keeps
+#: one such download per clone, and the low-speed abort is what ends a dead
+#: one, so a long bound costs nothing while the download is still moving.
+#:
+#: ★★ ...AND THE SERVER ENDS IT AT AN HOUR. That fetch died at 3,625 s,
+#: 14:06:18Z, after 8.08 GB: "unexpected disconnect while reading sideband
+#: packet", "early EOF". GitHub closes the transfer, so no bound of ours lets a
+#: 34 GB first fetch finish on a line under about 9.5 MB/s. Hence
+#: [`LEDGER_FIRST_FETCH_FILTER`]: the bound stays for a server that ignores it.
+LEDGER_FIRST_FETCH_TIMEOUT_S = 12 * 3600.0
+
+#: ★★ A FIRST FETCH TAKES THE BRANCH WITHOUT ITS BLOBS. The 34 GB is the tip
+#: tree itself (13,155 blobs, nearly all `runs/*/events.jsonl.gz`;
+#: `gh api .../git/trees/ledger?recursive=1`), so a shallow fetch saves
+#: nothing. A publish reads none of them: the tip's trees for `read-tree`,
+#: `results.jsonl`, and the summary of any run that has no result line yet
+#: (`add_branch_results`). Measured from mbp-m4-max-128-1 at 14:07:57Z: the
+#: whole branch with `--filter=blob:none` is 26,479 objects, 3.9 MiB, in 3.5 s.
+#: Git (2.25+) then marks the remote a promisor, so any blob a reader asks for
+#: is fetched on demand, and objects already in the clone are untouched.
+LEDGER_FIRST_FETCH_FILTER = "--filter=blob:none"
+
+#: ★★ ...THROUGH A REMOTE OF ITS OWN. A filtered fetch records the filter as
+#: its remote's default (`remote.<name>.partialclonefilter`), and so does every
+#: on-demand fetch of a missing blob afterwards: unsetting it after the fetch
+#: does not hold (the first `git show` of `results.jsonl` writes it back,
+#: git 2.54). On `origin` that would make every later `git fetch origin main`
+#: in every worktree of the clone blobless. So the first fetch, and every
+#: ledger fetch after it, goes through this remote: the same URL, no fetch
+#: refspec of its own, and `skipFetchAll`, so nothing but `ledger_tip` fetches
+#: from it. The tracking ref stays `refs/remotes/<remote>/ledger`, and a clone
+#: whose ledger came whole (no such remote) fetches from `<remote>` as before.
+LEDGER_PROMISOR_SUFFIX = "-ledger"
+
+#: ★★ ...SO THE TREE IS WRITTEN WITHOUT ASKING FOR EVERY BLOB. `git
+#: write-tree` checks that each blob its index names exists, and in a clone
+#: whose ledger came blobless that check fetches every missing one, one at a
+#: time: the whole 34 GB again, through the back door. Every entry is either
+#: the tip's own (the server holds it) or a blob this publish just wrote with
+#: `hash-object -w`, so the check proves nothing here; `push` sends only what
+#: the tip lacks and reads none of the rest.
+LEDGER_WRITE_TREE = ("--missing-ok",)
+
+#: One ledger fetch at a time per clone: a directory in the clone's common git
+#: dir holding the fetching process's pid. A first fetch runs for an hour, and
+#: a live host finishes a game every 15-30 minutes; without this each game's
+#: publish started its own copy of the same download, the stacking the bound
+#: above was written for. A publish that finds it held by a live process fails
+#: at once (the next publish writes the run, `LEDGER_CATCH_UP_LIMIT`); one
+#: held by a dead process is taken over.
+LEDGER_FETCH_LOCK = "civvis-ledger-fetch.lock"
+
+#: The files `git index-pack` writes while a fetch is in flight, in
+#: `objects/pack`. A killed fetch leaves them; nothing ever reads them again.
+TMP_PACK_PREFIXES = ("tmp_pack_", "tmp_idx_", "tmp_rev_")
 
 
 def _run_bounded(argv: list[str], *, env: dict, stdin: bytes | None,
@@ -3559,9 +3628,129 @@ def ledger_tip(repo: Path, remote: str = "origin",
                   env=env, timeout=LEDGER_FETCH_TIMEOUT_S)
     if not listed:
         return None
-    _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q", remote,
-         f"+refs/heads/{branch}:{tracking}", env=env, timeout=LEDGER_FETCH_TIMEOUT_S)
+    first = _git(repo, "rev-parse", "-q", "--verify", tracking, env=env, check=False) == ""
+    timeout = LEDGER_FIRST_FETCH_TIMEOUT_S if first else LEDGER_FETCH_TIMEOUT_S
+    pack_dir = _git_dir_path(repo, "--git-path", "objects/pack", env=env)
+    with _ledger_fetch_lock(repo, env):
+        before = _tmp_packs(pack_dir)
+        source = _ledger_fetch_remote(repo, remote, first, env)
+        try:
+            _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q",
+                 *((LEDGER_FIRST_FETCH_FILTER,) if source != remote and first else ()),
+                 source, f"+refs/heads/{branch}:{tracking}", env=env, timeout=timeout)
+        except RuntimeError:
+            _remove_abandoned_tmp_packs(pack_dir, before)
+            raise
     return _git(repo, "rev-parse", tracking, env=env)
+
+
+def _ledger_fetch_remote(repo: Path, remote: str, first: bool,
+                         env: dict | None = None) -> str:
+    """The remote the ledger is fetched through (`LEDGER_PROMISOR_SUFFIX`):
+    the clone's own ledger remote if it has one, a new one for a first fetch
+    when `remote` is a named remote, else `remote` itself."""
+    name = f"{remote}{LEDGER_PROMISOR_SUFFIX}"
+    if _git(repo, "config", "--get", f"remote.{name}.url", env=env, check=False):
+        return name
+    if not first:
+        return remote
+    url = _git(repo, "config", "--get", f"remote.{remote}.url", env=env, check=False)
+    if not url:
+        return remote
+    _git(repo, "config", f"remote.{name}.url", url, env=env)
+    _git(repo, "config", f"remote.{name}.skipFetchAll", "true", env=env)
+    return name
+
+
+def _git_dir_path(repo: Path, *query: str, env: dict | None = None) -> Path:
+    """A `git rev-parse` path (`--git-common-dir`, `--git-path X`) made
+    absolute: git answers relative to the directory it ran in, `repo`, and
+    `--path-format=absolute` needs git 2.31."""
+    path = Path(_git(repo, "rev-parse", *query, env=env))
+    return path if path.is_absolute() else Path(repo) / path
+
+
+class _ledger_fetch_lock:
+    """`LEDGER_FETCH_LOCK` for the clone `repo` belongs to, for one fetch."""
+
+    def __init__(self, repo: Path, env: dict | None):
+        self.path = _git_dir_path(repo, "--git-common-dir", env=env) / LEDGER_FETCH_LOCK
+
+    def _holder(self) -> int | None:
+        try:
+            pid = int((self.path / "pid").read_text().strip())
+        except (OSError, ValueError):
+            return None
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except PermissionError:
+            return pid
+        return pid
+
+    def __enter__(self):
+        for _ in range(2):
+            try:
+                self.path.mkdir()
+            except FileExistsError:
+                holder = self._holder()
+                if holder is not None and holder != os.getpid():
+                    raise RuntimeError(
+                        f"another ledger fetch is in flight (pid {holder}, {self.path}); "
+                        "the next publish writes this run") from None
+                import shutil
+                shutil.rmtree(self.path, ignore_errors=True)
+                continue
+            (self.path / "pid").write_text(f"{os.getpid()}\n")
+            return self
+        raise RuntimeError(f"could not take the ledger fetch lock {self.path}")
+
+    def __exit__(self, *_exc):
+        import shutil
+        shutil.rmtree(self.path, ignore_errors=True)
+        return False
+
+
+def _tmp_packs(pack_dir: Path) -> set[str]:
+    try:
+        return {entry.name for entry in pack_dir.iterdir()
+                if entry.name.startswith(TMP_PACK_PREFIXES)}
+    except OSError:
+        return set()
+
+
+def _file_is_open(path: Path) -> bool:
+    """Whether any process holds `path` open (`lsof`). True when that cannot
+    be told, so a file is only ever removed when it is known to be closed."""
+    import shutil
+    import subprocess
+    lsof = shutil.which("lsof") or ("/usr/sbin/lsof" if os.path.exists("/usr/sbin/lsof") else None)
+    if lsof is None:
+        return True
+    try:
+        result = subprocess.run([lsof, "-t", "--", str(path)], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    # lsof exits 1 with no output when nothing has the file open.
+    return result.returncode == 0 or bool(result.stdout.strip())
+
+
+def _remove_abandoned_tmp_packs(pack_dir: Path, before: set[str]) -> list[str]:
+    """Remove what a failed fetch left in `pack_dir`: the temporary files that
+    appeared while it ran and that no process still has open (another git
+    command's own transfer keeps its file open, and is left alone)."""
+    removed = []
+    for name in sorted(_tmp_packs(pack_dir) - before):
+        path = pack_dir / name
+        if _file_is_open(path):
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        removed.append(name)
+    return removed
 
 
 def ledger_has_run(repo: Path, tip: str | None, tag: str,
@@ -3866,7 +4055,7 @@ def _ledger_commit(repo: Path, tip: str | None, entries: list[tuple[str, bytes]]
             sha = _git(repo, "hash-object", "-w", "--stdin", env=env, stdin=blob)
             _git(repo, "update-index", "--add", "--cacheinfo",
                  f"100644,{sha},{path}", env=index_env)
-        tree = _git(repo, "write-tree", env=index_env)
+        tree = _git(repo, "write-tree", *LEDGER_WRITE_TREE, env=index_env)
     finally:
         try:
             index.unlink()
@@ -4059,7 +4248,7 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
                 sha = _git(repo, "hash-object", "-w", "--stdin", env=env, stdin=blob)
                 _git(repo, "update-index", "--add", "--cacheinfo",
                      f"100644,{sha},{path}", env=index_env)
-            tree = _git(repo, "write-tree", env=index_env)
+            tree = _git(repo, "write-tree", *LEDGER_WRITE_TREE, env=index_env)
         finally:
             try:
                 index.unlink()
@@ -4077,6 +4266,72 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
         return "published"
     raise RuntimeError(f"ledger push did not land after {attempts} attempts: "
                        f"{last_error}")
+
+
+#: ★ A FAILED PUBLISH IS RETRIED BY THE NEXT ONE. A run reaches the ledger
+#: only through the publish `civ6_play.publish_run_in_background` starts when
+#: it ends, and nothing retried one that failed: `publish-results` rebuilds
+#: the results file, never a run's own files. From 2026-12-11 18:19Z to
+#: 2026-12-12 14:16Z every publish on mbp-m4-max-128-1 failed (its first
+#: ledger fetch, #7153/#7156/#7164), and 65 finished runs sat on that one host,
+#: in no fleet count, until they were written by hand. So once its own run is
+#: out, a publish writes up to this many earlier runs of the same runs
+#: directory that the branch lacks, oldest first, and a backlog drains over a
+#: few games. A run counts only if a publish was started for it (it has a
+#: `LEDGER_PUBLISH_LOG`), so nothing that was never meant for the ledger goes.
+LEDGER_CATCH_UP_LIMIT = 10
+
+#: Where `civ6_play.publish_run_in_background` logs a run's publish, beside it.
+LEDGER_PUBLISH_LOG = "ledger-publish.log"
+
+
+def pending_runs(runs_dir: Path, repo: Path, tip: str | None,
+                 env: dict | None = None) -> list[str]:
+    """The runs under `runs_dir` that a publish was started for and the branch
+    at `tip` does not have, oldest first (`LEDGER_CATCH_UP_LIMIT`)."""
+    on_branch = set()
+    if tip:
+        # One listing for every tag; nothing is read.
+        on_branch = set(_git(repo, "ls-tree", "--name-only", f"{tip}:runs",
+                             env=env, check=False).splitlines())
+    return [summary.parent.name for summary in summaries_under(Path(runs_dir))
+            if summary.parent.name not in on_branch
+            and (summary.parent / LEDGER_PUBLISH_LOG).is_file()]
+
+
+def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
+                    branch: str = LEDGER_BRANCH, repo: Path | None = None,
+                    env: dict | None = None,
+                    limit: int = LEDGER_CATCH_UP_LIMIT) -> list[tuple[str, str]]:
+    """Publish up to `limit` of `pending_runs`, as `(tag, outcome)`, and note
+    each outcome in that run's own publish log.
+
+    Stops at the first failure: what stopped one (no network, another
+    publish holding the fetch lock) stops the next, and the next publish
+    starts again from the oldest."""
+    runs_dir = Path(runs_dir or RUNS_DEFAULT)
+    repo = Path(repo or REPO)
+    tip = ledger_tip(repo, remote, branch, env=env)
+    done: list[tuple[str, str]] = []
+    for tag in pending_runs(runs_dir, repo, tip, env=env)[:max(0, limit)]:
+        try:
+            outcome = publish_run(tag, runs_dir, remote=remote, branch=branch,
+                                  repo=repo, env=env)
+        except Exception as exc:  # noqa: BLE001 - noted, and retried next time
+            _note_publish(runs_dir / tag, f"catch-up publish failed: {exc!r}")
+            done.append((tag, f"failed: {exc}"))
+            break
+        _note_publish(runs_dir / tag, f"{outcome} (caught up by a later publish)")
+        done.append((tag, outcome))
+    return done
+
+
+def _note_publish(run_dir: Path, line: str) -> None:
+    try:
+        with open(run_dir / LEDGER_PUBLISH_LOG, "a") as log:
+            log.write(f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {line}\n")
+    except OSError:
+        pass
 
 
 def summaries_under(runs_dir: Path) -> list[Path]:
@@ -4956,6 +5211,16 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("tag")
     pub.add_argument("--remote", default="origin")
     pub.add_argument("--branch", default=LEDGER_BRANCH)
+    pub.add_argument("--catch-up", type=int, default=LEDGER_CATCH_UP_LIMIT,
+                     help="then publish up to this many earlier runs a failed "
+                          "publish left off the branch (0: none)")
+    pen = sub.add_parser(
+        "publish-pending",
+        help="publish the runs here a failed publish left off the `ledger` "
+             "branch, oldest first")
+    pen.add_argument("--remote", default="origin")
+    pen.add_argument("--branch", default=LEDGER_BRANCH)
+    pen.add_argument("--limit", type=int, default=LEDGER_CATCH_UP_LIMIT)
     res = sub.add_parser(
         "publish-results",
         help="rebuild the `ledger` branch's results.jsonl (one line per "
@@ -4994,8 +5259,18 @@ def main(argv: list[str] | None = None) -> int:
         return next_rung(ledger)
     if args.command == "publish-run":
         print(publish_run(args.tag, args.runs, remote=args.remote,
-                          branch=args.branch))
+                          branch=args.branch), flush=True)
+        if args.catch_up > 0:
+            for tag, outcome in publish_pending(args.runs, remote=args.remote,
+                                                branch=args.branch, limit=args.catch_up):
+                print(f"caught up {tag}: {outcome}", flush=True)
         return 0
+    if args.command == "publish-pending":
+        done = publish_pending(args.runs, remote=args.remote, branch=args.branch,
+                               limit=args.limit)
+        for tag, outcome in done:
+            print(f"{tag}: {outcome}")
+        return 1 if any(outcome.startswith("failed") for _, outcome in done) else 0
     if args.command == "publish-results":
         print(publish_results(ledger, remote=args.remote, branch=args.branch))
         return 0
