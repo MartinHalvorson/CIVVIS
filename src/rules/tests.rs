@@ -368,9 +368,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Gathering Storm's ObsoletePolicies retires Ilkum at Serfdom and
+    // both Serfdom and Bastions at Public Works.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:84fdbede148abeb9"
+        "fnv1a64:f81e7cfa23b98aff"
     );
 }
 
