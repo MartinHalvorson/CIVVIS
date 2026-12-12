@@ -451,27 +451,37 @@ class NextHeadPrebuildTest(unittest.TestCase):
     # -- the boundary build ------------------------------------------------------
 
     def _head_build(self, pin: str, stamp: bool, adopt: bool, cargo_ok: bool = True,
-                    resume: bool = False) -> list[str]:
+                    resume: bool = False, stop_during: bool = False) -> list[str]:
         block = _between("  # >>> head build\n", "  # <<< head build\n")
         script = "\n".join([
             "set -u",
             "exec 3>&1",
             f"PIN={pin}", f"HEAD_REVISION={'a' * 40}", f"HEAD_SHA={'a' * 7}", "REPO=/r", "SUP=/dev/null",
+            f"SUPERVISOR_LOCK={self.root}",
             'say() { print -r -- "say $*" }',
             "sleep() { print \"sleep $1\" }",
+            _between("# >>> stop request\n", "# <<< stop request\n"),
             f"build_stamp_matches() {{ {'return 0' if stamp else 'return 1'} }}",
             f"adopt_prebuilt() {{ print adopt; {'return 0' if adopt else 'return 1'} }}",
             f"finish_interrupted_prebuild() {{ {'print resume; return 0' if resume else 'return 1'} }}",
             "write_build_stamp() { print stamp-written; return 0 }",
             "prebuild_stop() { print prebuild-stopped }",
             'note_build_seconds() { print "timed" }',
-            f"cargo() {{ print -u3 cargo; {'return 0' if cargo_ok else 'return 1'} }}",
+            # What the supervisor says of itself while the build runs, and a
+            # stop taken as cargo returns: what the trap does at that moment.
+            'marked() { [[ -f $BOUNDARY_BUILD_FILE && "$(<$BOUNDARY_BUILD_FILE)" == "$$" ]] }',
+            "cargo() { print -u3 cargo; if marked; then : > $SUPERVISOR_LOCK/marked-during-cargo; fi; "
+            f"{'stop_requested; ' if stop_during else ''}"
+            f"{'return 0' if cargo_ok else 'return 1'} }}",
             "for _ in 1; do",
             block,
             'print "args ${CLIMB_BUILD_ARGS[*]:-none}"',
             "done",
+            "if marked; then print still-marked; fi",
         ])
         done = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True)
+        self.assertFalse((self.root / "boundary-build").exists(),
+                         "the marker never outlives the boundary build")
         return done.stdout.splitlines()
 
     def test_head_binaries_already_vouched_for_skip_cargo(self) -> None:
@@ -503,6 +513,102 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertIn("sleep 120", out)
         self.assertNotIn("stamp-written", out)
         self.assertNotIn("timed", out, "a failed build is not a measurement")
+
+    # -- the supervisor says when it is building --------------------------------
+
+    def test_the_boundary_build_is_marked_for_exactly_as_long_as_it_runs(self) -> None:
+        out = self._head_build("head", stamp=False, adopt=False)
+        self.assertTrue((self.root / "marked-during-cargo").exists(),
+                        "the marker names this supervisor while cargo runs")
+        self.assertNotIn("still-marked", out)
+
+    def test_a_failed_build_takes_its_marker_down_before_the_retry_wait(self) -> None:
+        out = self._head_build("head", stamp=False, adopt=False, cargo_ok=False)
+        self.assertIn("sleep 120", out)
+        self.assertNotIn("still-marked", out)
+
+    def test_a_head_that_needs_no_build_is_never_marked(self) -> None:
+        for stamp, adopt in ((True, False), (False, True)):
+            self._head_build("head", stamp=stamp, adopt=adopt)
+            self.assertFalse((self.root / "marked-during-cargo").exists())
+
+    def test_finishing_the_prebuild_is_marked_too(self) -> None:
+        source = SUPERVISOR.read_text(encoding="utf-8")
+        block = source[source.index("  # >>> head build\n"):source.index("  # <<< head build\n")]
+        self.assertLess(block.index("boundary_build_begins"),
+                        block.index("finish_interrupted_prebuild"))
+        self.assertLess(block.index("finish_interrupted_prebuild"),
+                        block.index('boundary_build_ends "the $HEAD_SHA prebuild is finished and adopted"'))
+
+    def test_the_marker_lives_in_the_lock_so_it_cannot_outlast_the_supervisor(self) -> None:
+        source = SUPERVISOR.read_text(encoding="utf-8")
+        self.assertIn("BOUNDARY_BUILD_FILE=$SUPERVISOR_LOCK/boundary-build", source)
+        self.assertIn('rm -rf -- "$SUPERVISOR_LOCK"', source)
+        watchdog = (SUPERVISOR.parent / "ladder_watchdog.py").read_text(encoding="utf-8")
+        self.assertIn('BOUNDARY_BUILD_MARKER = "boundary-build"', watchdog)
+
+    # -- a stop request during the boundary build ------------------------------
+
+    def test_a_stop_during_the_build_is_honoured_once_the_build_is_stamped(self) -> None:
+        out = self._head_build("head", stamp=False, adopt=False, stop_during=True)
+        self.assertEqual(out[:5], ["adopt", "prebuild-stopped", "cargo", "timed", "stamp-written"])
+        self.assertEqual(len(out), 6, out)
+        self.assertEqual(out[5], "say a stop was requested during the boundary build; the aaaaaaa "
+                                 "build is finished and stamped, exiting before the launch")
+
+    def test_a_stop_during_a_build_that_fails_exits_without_the_retry_wait(self) -> None:
+        out = self._head_build("head", stamp=False, adopt=False, cargo_ok=False, stop_during=True)
+        self.assertEqual(out[:3], ["adopt", "prebuild-stopped", "cargo"])
+        self.assertEqual(out[3:], ["say a stop was requested during the boundary build; the aaaaaaa "
+                                   "build failed, exiting before the launch"])
+
+    def test_a_stop_at_any_other_moment_exits_at_once(self) -> None:
+        block = _between("# >>> stop request\n", "# <<< stop request\n")
+        done = subprocess.run(["zsh", "-c", f"set -u\nSUPERVISOR_LOCK={self.root}\n" + block + textwrap.dedent("""\
+            HEAD_BUILD_RUNNING=1
+            stop_requested
+            print "building: stop=$STOP_AFTER_HEAD_BUILD"
+            HEAD_BUILD_RUNNING=0
+            stop_requested
+            print not-reached
+            """)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), ["building: stop=1"])
+
+    def test_a_real_term_while_cargo_runs_still_stamps_the_build(self) -> None:
+        cargo = self.root / "bin" / "cargo"
+        cargo.write_text("#!/bin/sh\necho compiling\nsleep 2\nexit 0\n", encoding="utf-8")
+        script = "\n".join([
+            "set -u",
+            f"SUPERVISOR_LOCK={self.root}",
+            _between("# >>> stop request\n", "# <<< stop request\n"),
+            f"PIN=head HEAD_REVISION={'a' * 40} HEAD_SHA={'a' * 7} REPO=/r SUP=/dev/stdout",
+            'say() { print -r -- "say $*" }',
+            "build_stamp_matches() { return 1 }",
+            "adopt_prebuilt() { return 1 }",
+            "finish_interrupted_prebuild() { return 1 }",
+            "write_build_stamp() { print stamp-written; return 0 }",
+            "prebuild_stop() { : }",
+            "note_build_seconds() { : }",
+            "for _ in 1; do",
+            _between("  # >>> head build\n", "  # <<< head build\n"),
+            "print launched",
+            "done",
+        ])
+        shell = subprocess.Popen(["zsh", "-c", script], stdout=subprocess.PIPE, text=True,
+                                 env=self.env)
+        try:
+            self.assertEqual(shell.stdout.readline().strip(), "compiling")
+            shell.terminate()                       # SIGTERM, as the watchdog sends
+            out, _ = shell.communicate(timeout=30)
+        finally:
+            if shell.poll() is None:
+                shell.kill()
+        self.assertEqual(shell.returncode, 0)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], "stamp-written")
+        self.assertIn("exiting before the launch", lines[1])
+        self.assertNotIn("launched", lines)
 
     def test_a_prebuild_in_flight_is_waited_on_no_longer_than_a_boundary_build(self) -> None:
         source = SUPERVISOR.read_text(encoding="utf-8")

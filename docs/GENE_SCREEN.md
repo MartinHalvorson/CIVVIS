@@ -1047,6 +1047,45 @@ raise final technology counts. Check the speed-adjusted `techs_150` as
 well. It uses the final count if the game ended before that mark. Confirm
 subgroup findings on fresh seeds before changing deployment.
 
+### Checking deployment choices on fresh games
+
+Save the gene ledger immediately before a deployment update and the ledger
+that contains it. Choose the evaluation batch before reading its results.
+Use the complete frozen rows from the next independent tournament, including
+all seats. For a squash merge whose revision is in `UPDATE`, run
+
+```sh
+git show "$UPDATE^:docs/gene_ledger.json" > before.json
+git show "$UPDATE:docs/gene_ledger.json" > after.json
+python3 tools/gene_deployment_holdout.py --before before.json --after after.json \
+    rows-deadline-cutoff.jsonl > holdout.json
+```
+
+The reader also accepts multiple worker files and gzip. It uses the
+continuous scheduler's increasing seed reservations. Each evaluation range
+must begin beyond the training windows recorded in both ledgers, including
+the unused end of a partial batch. Supply the full archive. A seed check
+alone cannot detect selection based on results or prove that a setting was
+chosen without looking at the evaluation data.
+
+Each changed setting gets one vote. A version switch counts once. Its
+control is the previous version, and a choice of no version means every
+member of the family was off. Other versions belong to neither group.
+Each comparison needs both choices to be possible and observed in at least
+two distinct games each.
+
+Read `average.win_pp.change` as the average change in win percentage points
+per choice, new minus old. `share_pp` uses score share. `turns` and
+`cpu_ms_per_turn` describe the game containing each draw. CPU is omitted
+if any game lacks a positive CPU measurement. Errors combine all seats
+and decisions within a map before counting independent maps. The 95%
+intervals are normal approximations and are omitted at zero estimated
+variance. Treat small samples and individual rows as exploratory.
+
+This measures the marginal direction of the changes among randomized
+profiles. Adding the effects cannot predict the performance of the complete
+deployment. Test that separately on matched maps with fixed opponents.
+
 ## Per-civilization effects — `--by-civ <tag>`
 
 `--analyze … --by-civ war-economy` prints one gene's contrast split by the
