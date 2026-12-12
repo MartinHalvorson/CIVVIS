@@ -5615,6 +5615,13 @@ pub const GENES: &[Gene] = &[
     // against 10.5% (z +1.16), share z +1.29. Armed in
     // `deploy/live-force-on.txt`. See `advanced/builders_dodge_the_war_reach.rs`.
     Gene { tag: "builders-dodge-the-war-reach", field: "builders_dodge_the_war_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_dodge_the_war_reach, disable: AdvancedAi::disable_builders_dodge_the_war_reach },
+    // `barbarian-front-keeps-the-settlers` (2026-12-12): at peace with every
+    // major, the holdable-land claim passed over cities "at the threatened
+    // city" on 266 of 1,530 declines in 66 of 97 live runs, every city but at
+    // most one on 130; Science 200228Z held 4 cities from t51 to t81 behind
+    // barbarian boards and met its first major at t100. See
+    // `advanced/barbarian_front_keeps_the_settlers.rs`.
+    Gene { tag: "barbarian-front-keeps-the-settlers", field: "barbarian_front_keeps_the_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_barbarian_front_keeps_the_settlers, disable: AdvancedAi::disable_barbarian_front_keeps_the_settlers },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.

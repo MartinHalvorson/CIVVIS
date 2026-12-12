@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `barbarian-front-keeps-the-settlers` | off (unmeasured) | Opt-in gene `barbarian-front-keeps-the-settlers`; see `advanced/barbarian_front_keeps_the_settlers.rs`. | 1 \| 1 |
 | `city-rings-hold-the-one-blow` | off (unmeasured) | Opt-in gene `city-rings-hold-the-one-blow`; see `advanced/city_rings_hold_the_one_blow.rs`. | 1 \| 1 |
 | `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
