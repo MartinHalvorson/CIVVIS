@@ -849,24 +849,35 @@ if NAME == "DiplomacyActionView" and type(DefaultHandlers) == "table" then
             dialogueCallback = handler.OnSelectionButtonClicked;
             return;
         end
-        -- A Domination seat trades capitals: its opening needs the nearest
-        -- rival capital charted, and a rival's closed borders keep a scout out
-        -- (live Macedon met a same-land rival at t30 and first saw its capital,
-        -- 24 tiles away, at t97). DiplomacySelections FIRST_MEET_NO_MANS answers
-        -- the greeting with CHOICE_POSITIVE LOC_DIPLO_CHOICE_NO_MANS_POSITIVE;
+        -- Every lane trades capitals on neutral ground. A rival we know only
+        -- by a unit is a rival we cannot plan against: the settle model, the
+        -- border walls, the pickets and the lead scout all read its CITIES.
+        -- 42 live games (12-10..12-12, 162 first meetings): where we took
+        -- their hospitality we knew a city of theirs a turn later (median, 49
+        -- meetings); where the exchange was declined the first city came 19.5
+        -- turns later and the capital 40 (34 meetings, the capital still
+        -- unseen at t140 in 11) -- a rival's borders close with Early Empire
+        -- and a capital three tiles inside them is seen from no border tile
+        -- (live Macedon met a same-land rival at t30 and first saw its
+        -- capital, 24 tiles away, at t97). The one exchange a Domination seat
+        -- took live (civvis-t12-20261212T022540Z, t35) charted the capital on
+        -- t36. DiplomacySelections FIRST_MEET_NO_MANS answers the greeting
+        -- with CHOICE_POSITIVE LOC_DIPLO_CHOICE_NO_MANS_POSITIVE;
         -- FIRST_MEET_NO_MANS_INFO_EXCHANGE then offers CHOICE_POSITIVE
         -- LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO ("Exchanging information on
-        -- our capitals"). Both are taken only with the baked `VictoryLane`; any
-        -- other lane, or none, keeps the capital private.
-        local shareCapital = cfg.VictoryLane == "domination";
+        -- our capitals"). What it costs is our capital's position, told to a
+        -- rival that has already met one of our units. Our own invitation
+        -- (NEAR_INITIATOR) shows them our city and shows us nothing, so it
+        -- still exits.
         for _, selection in ipairs(parsed.Selections or {}) do
             if not selection.IsDisabled then
                 -- Greeting their nearby scout reveals nothing; the follow-up
-                -- invitation is accepted. Our invitation always exits.
+                -- invitation is accepted, and so is the exchange on neutral
+                -- ground. Our invitation always exits.
                 local safePositive = selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT"
                     or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_RECIPIENT_POSITIVE"
-                    or (shareCapital and (selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE"
-                        or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"));
+                    or selection.Text == "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE"
+                    or selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO";
                 if selection.Key == "CHOICE_EXIT" and firstMeetChoice == nil then
                     firstMeetChoice, firstMeetText = selection.Key, selection.Text;
                 elseif selection.Key == "CHOICE_POSITIVE" and safePositive then

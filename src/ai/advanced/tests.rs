@@ -229,6 +229,7 @@ mod battle_planner_tests;
 mod battlefront_tests;
 mod civilian_safety_tests;
 mod diplomacy_tests;
+mod disabled_targets;
 mod district_planning_tests;
 mod early_archers_tests;
 mod objective_board_tests;
