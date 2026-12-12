@@ -3511,7 +3511,13 @@ LEDGER_FETCH_LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedT
 #: left its partial pack behind: 64 `objects/pack/tmp_pack_*`, 190 GB. A fetch
 #: into a clone with no tracking ref for the branch gets this bound instead;
 #: the low-speed abort still ends a stalled one within a minute.
-LEDGER_FIRST_FETCH_TIMEOUT_S = 4 * 3600.0
+#:
+#: Twelve hours, not four: the same host's first full fetch, run by hand at
+#: 13:05Z beside the live games, moved 1.7 MB/s (0.82 GB at 13:12:47, 0.93 GB
+#: at 13:13:53), five and a half hours for the branch. The lock below keeps
+#: one such download per clone, and the low-speed abort is what ends a dead
+#: one, so a long bound costs nothing while the download is still moving.
+LEDGER_FIRST_FETCH_TIMEOUT_S = 12 * 3600.0
 
 #: One ledger fetch at a time per clone: a directory in the clone's common git
 #: dir holding the fetching process's pid. A first fetch runs for an hour, and
