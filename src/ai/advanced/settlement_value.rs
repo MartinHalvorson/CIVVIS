@@ -129,6 +129,19 @@ impl AdvancedAi {
         self.settlement_growth_forecast_from_positions(g, pid, pos, &positions)
     }
 
+    /// Only the free center changes on founding. Keep the caller's tile
+    /// reader so the full forecast still sees nearby natural wonders.
+    fn founding_yields(
+        mut tile: crate::world::Tile,
+        read: impl FnOnce(&crate::world::Tile) -> Yields,
+    ) -> Yields {
+        Game::prepare_city_center(&mut tile);
+        let mut center = read(&tile);
+        center.food = center.food.max(2.0);
+        center.production = center.production.max(1.0);
+        center
+    }
+
     pub(super) fn settlement_growth_forecast_from_positions(
         &self,
         g: &Game,
@@ -136,9 +149,9 @@ impl AdvancedAi {
         pos: Pos,
         positions: &[Pos],
     ) -> SettlementGrowthForecast {
-        let mut center = self.site_work_yields(g, pos, &g.map.tiles[&pos]);
-        center.food = center.food.max(2.0);
-        center.production = center.production.max(1.0);
+        let tile = &g.map.tiles[&pos];
+        let mut center = Self::founding_yields(*tile, |t| self.site_work_yields(g, pos, t));
+        center.add(self.mother_russia_tile_yields(g, pid, tile));
 
         let mut candidates = Vec::new();
         for work in positions.iter().copied() {
@@ -380,12 +393,13 @@ impl AdvancedAi {
             + yields.faith * weights.faith
     }
 
+    pub(super) const PREFILTER_CENTER_WEIGHT: f64 = 1.5;
+
     /// Order a global candidate scan before invoking the full growth,
     /// adjacency, and safety model. This deliberately uses only local yields
     /// and resources, so it is cheap and cannot observe hidden state.
     pub(super) fn settlement_prefilter_score(g: &Game, pid: usize, pos: Pos) -> f64 {
-        let value_of = |tile: &crate::world::Tile, weight: f64| {
-            let yields = g.rules.tile_yields(tile);
+        let value_of = |tile: &crate::world::Tile, yields: Yields| {
             let resource = tile.resource.as_ref().map_or(0.0, |resource| {
                 match g.rules.resources[resource].class.as_str() {
                     "luxury" => 5.0,
@@ -393,16 +407,17 @@ impl AdvancedAi {
                     _ => 1.5,
                 }
             });
-            weight * (Self::settlement_yield_value(yields) + resource)
+            Self::settlement_yield_value(yields) + resource
         };
         let tile = &g.map.tiles[&pos];
-        let mut value = value_of(tile, 1.5);
+        let center = Self::founding_yields(*tile, |t| g.rules.tile_yields(t));
+        let mut value = Self::PREFILTER_CENTER_WEIGHT * value_of(tile, center);
         let (fresh, coastal) = g.city_site_water(pid, pos);
         for neighbor in g.nbrs(pos) {
             let Some(tile) = g.map.get(neighbor) else {
                 continue;
             };
-            value += value_of(tile, 1.0);
+            value += value_of(tile, g.rules.tile_yields(tile));
         }
         value
             + if fresh {
@@ -1622,6 +1637,8 @@ impl SettlementAtlas {
 
 #[cfg(test)]
 mod atlas_keeping_tests;
+#[cfg(test)]
+mod founding_yields_tests;
 #[cfg(test)]
 mod maya_ring_tests;
 #[cfg(test)]
