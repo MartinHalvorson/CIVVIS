@@ -2,6 +2,51 @@ use super::*;
 use crate::ai::{run_game, Ai};
 
 #[test]
+fn a_clean_opening_volley_leaves_a_refusal_only_seat_its_ordinary_orders() {
+    let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let found = game
+        .legal_actions(0)
+        .into_iter()
+        .find(|a| matches!(a, Action::FoundCity { .. }))
+        .unwrap();
+    game.apply(0, &found).unwrap();
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().queue.clear();
+    game.record_contact(0, 1);
+    game.at_war.insert((0, 1));
+    let target = game.spawn_unit("warrior", 1, (8, 6));
+    game.units.get_mut(&target).unwrap().hp = 1;
+    let archer = game.spawn_unit("archer", 0, (7, 6));
+    game.set_fog_memory(true);
+    let mut ai = AdvancedAi::new();
+    ai.enable_refusals_alone_reopen_the_turn();
+    let mut view = game.player_decision_view(0);
+    let mapped = view.units.keys().map(|id| (*id, i64::from(*id))).collect();
+    let opening = begin_player_turn(&mut ai.clone(), &mut view, 0, &mapped);
+    assert!(opening.execution.iter().any(|(id, _)| *id == target));
+
+    let start = game.log.len();
+    take_turn(&mut ai, &mut game, 0);
+    let orders: Vec<_> = game.log.since(start).map(|(_, a)| a).collect();
+    let shot = orders
+        .iter()
+        .position(|a| matches!(a, Action::Ranged { unit, .. } if *unit == archer))
+        .unwrap();
+    assert!(!game.units.contains_key(&target));
+    assert!(orders[shot + 1..]
+        .iter()
+        .any(|a| matches!(a, Action::Produce { city: id, .. } if *id == city)));
+    assert!(!game.cities[&city].queue.is_empty());
+    assert_eq!(refusal_count(&game, 0), 0);
+    assert!(!game.players[0].counters.contains_key("player:replans"));
+}
+
+#[test]
 fn a_finishing_batch_can_fire_more_shots_than_the_replan_budget() {
     let mut game = Game::new_full(2, 24, 16, 41, 20, 0, false);
     for tile in game.map.tiles.values_mut() {
