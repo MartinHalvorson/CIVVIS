@@ -5878,6 +5878,10 @@ pub struct AdvancedAi {
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
+    /// leaves a healthy land soldier within two of any city of ours on its
+    /// post. See `advanced/city_rings_hold_the_one_blow.rs`. Off by default.
+    city_rings_hold_the_one_blow: bool,
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
     /// or fields at least our power. See
@@ -12952,6 +12956,10 @@ mod diplo_statue_harbor;
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
 mod duel_capital_calls_the_garrisons_tests;
+/// `city-rings-hold-the-one-blow`: see the module.
+mod city_rings_hold_the_one_blow;
+#[cfg(test)]
+mod city_rings_hold_the_one_blow_tests;
 /// `duel-capital-ring-holds-the-one-blow`: see the module.
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
