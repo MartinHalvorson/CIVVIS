@@ -125,7 +125,7 @@ fn a_seowon_can_pay_for_rationalism_before_fifteen_population() {
     tile.district = Some(seowon);
     let city = g.cities.get_mut(&cid).unwrap();
     city.owned_tiles.push(distant);
-    city.districts.remove(&crate::name!("campus"));
+    city.districts.remove(crate::name!("campus"));
     city.districts.insert(seowon, distant);
     assert_eq!(
         g.building_policy_halves(&g.cities[&cid], crate::name!("campus")),

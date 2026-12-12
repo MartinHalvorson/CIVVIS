@@ -104,6 +104,7 @@ CAMPUS_BUILDINGS = {
                              "BUILDING_NAVIGATION_SCHOOL"}),
     "research_lab": frozenset({"BUILDING_RESEARCH_LAB"}),
 }
+RATIONALISM_TURNS = ("eligible", "no_recipient", "unknown")
 
 #: Policy cards and governor titles that feed the race, by the names the board
 #: exports. Read as "turns in the deck" / "turn first held".
@@ -261,6 +262,7 @@ def _city_row(city: dict) -> dict:
     started = [d.get("type") for d in city.get("districts") or []
                if isinstance(d, dict) and not d.get("complete")]
     buildings = set(city.get("buildings") or [])
+    active = buildings.difference(city.get("pillaged_buildings") or [])
     pop = city.get("pop") or 0
     housing = city.get("housing")
     return {
@@ -273,6 +275,11 @@ def _city_row(city: dict) -> dict:
         "science": _num((city.get("yields") or {}).get("science")) or 0.0,
         "districts": districts, "districts_started": started,
         "campus": any(d in CAMPUSES for d in districts),
+        "campus_building_active": (
+            any(d in CAMPUSES for d in districts)
+            and any(names & active for names in CAMPUS_BUILDINGS.values())
+            if isinstance(city.get("districts"), list) and isinstance(city.get("buildings"), list)
+            else None),
         "spaceport": SPACEPORT in districts,
         "spaceport_started": SPACEPORT in started,
         **{name: bool(spellings & buildings) for name, spellings in CAMPUS_BUILDINGS.items()},
@@ -291,6 +298,38 @@ def _city_row(city: dict) -> dict:
         "production_sources": science_sources(
             (city.get("yield_sources") or {}).get("production")),
     }
+
+
+def _rationalism_status(board: dict) -> str:
+    """Estimate eligibility on the opening board, not the amount of Science earned.
+
+    Gathering Storm tests the Campus's own +4. The Districts line of the
+    host's Science breakdown already includes the adjacency card. A city at
+    population 15 needs no attribution of that line to qualify.
+    """
+    doubled = any(p in board["policies"] for p in (
+        "POLICY_NATURAL_PHILOSOPHY", "POLICY_FIVE_YEAR_PLAN"))
+    unknown = not board["cities"]
+    for city in board["cities"]:
+        if city["campus_building_active"] is None:
+            unknown = True
+            continue
+        if not city["campus_building_active"]:
+            continue
+        if city["pop"] >= 15:
+            return "eligible"
+        sources = city["sources"]
+        adjacency = next((sources[key] for key in (
+            "Districts/Campus", "Districts/Seowon", "Districts/Observatory")
+            if key in sources), None)
+        if adjacency is not None and adjacency >= (8 if doubled else 4):
+            return "eligible"
+        # An English breakdown without a Districts line reports no adjacency.
+        # A missing breakdown or an unreadable Districts line proves nothing.
+        if not city["pop"] or (adjacency is None and (
+                "Population" not in sources or "Districts" in sources)):
+            unknown = True
+    return "unknown" if unknown else "no_recipient"
 
 
 def _rival_row(rival: dict) -> dict:
@@ -774,6 +813,8 @@ def reading(raw: dict, run: str | None = None) -> dict | None:
     }
 
     # --- what carries science besides Campuses -------------------------------
+    rationalism = Counter(_rationalism_status(b) for b in boards
+                          if "POLICY_RATIONALISM" in b["policies"])
     policies = {}
     for policy in SCIENCE_POLICIES:
         held = [b["turn"] for b in boards if policy in b["policies"]]
@@ -833,6 +874,7 @@ def reading(raw: dict, run: str | None = None) -> dict | None:
         "tech_costs": {t: raw["costs"].get(t) for t in tech_turn},
         "research": research, "production": production, "space": space,
         "policies": policies, "governments": governments, "pingala": pingala,
+        "rationalism_turns": {key: rationalism[key] for key in RATIONALISM_TURNS},
         "great_people": {k: sorted(v) for k, v in sorted(people.items())},
         "recruits": Counter(klass for _t, klass in raw["recruits"]),
         "purchases": dict(sorted(purchases.items())),
@@ -869,6 +911,8 @@ def batch(readings: list[dict]) -> dict:
         "lost_to_rival_science": len(raced),
         "stretches": {}, "turns_lost": {}, "marks": {}, "production_share": {},
         "launch_turns_after_ready": {}, "policies": {}, "research": {},
+        "rationalism_turns": {key: sum(r["rationalism_turns"][key] for r in readings)
+                              for key in RATIONALISM_TURNS},
     }
     for key in ("research", "launches", "flight", "landing"):
         out["stretches"][key] = {"ours": _median(r["ours"].get(key) for r in readings),
@@ -951,6 +995,12 @@ def _short(name: str | None) -> str:
     return (name or "?").split("_", 1)[-1].replace("LAUNCH_", "").lower()
 
 
+def _rationalism_line(counts: dict) -> str:
+    return (f"  Rationalism held for {sum(counts.values())} observed turns"
+            f" ({counts['eligible']} with a likely recipient,"
+            f" {counts['no_recipient']} with none apparent, {counts['unknown']} unknown)")
+
+
 def timeline(r: dict) -> str:
     """One game's reading as text."""
     lines = []
@@ -1030,6 +1080,8 @@ def timeline(r: dict) -> str:
     held = [f"{_short(p)} {v['turns_held']}/{v['turns_available']}"
             for p, v in r["policies"].items()]
     lines.append("  cards (turns held / turns available): " + ", ".join(held))
+    if any(r["rationalism_turns"].values()):
+        lines.append(_rationalism_line(r["rationalism_turns"]))
     lines.append("  governments: " + ", ".join(f"t{t} {_short(g)}" for t, g in r["governments"]))
     if r["pingala"]:
         p = r["pingala"]
@@ -1089,6 +1141,8 @@ def batch_text(b: dict) -> str:
     for policy, row in b["policies"].items():
         lines.append(f"  {_short(policy):<28} {row['games_held']}/{row['games_available']}  "
                      f"{100 * row['held_share_of_available_turns']:.0f}%")
+    if any(b["rationalism_turns"].values()):
+        lines.append(_rationalism_line(b["rationalism_turns"]))
     return "\n".join(lines)
 
 

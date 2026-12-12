@@ -457,6 +457,45 @@ class Launches(unittest.TestCase):
 
 
 class Cards(unittest.TestCase):
+    def test_rationalism_needs_an_active_building_in_the_qualifying_city(self):
+        card = "POLICY_RATIONALISM"
+        library = "BUILDING_LIBRARY"
+        campus = dict(districts=["DISTRICT_CAMPUS"], buildings=[library])
+        small = city(**campus, sources="+4 from Population\n+3 from Districts\n +3 from Campus")
+        tall = city(**campus, pop=15)
+        pillaged = city(**campus, pop=15)
+        pillaged["districts"][0]["pillaged"] = True
+        r = read([SEAT, board(1, available=[card]),
+                  board(2, policies=[card], cities=[small, city(2, pop=15)]),
+                  board(2, policies=[card], cities=[tall], frame=1),
+                  board(3, policies=[card], cities=[tall]),
+                  board(4, policies=[card], cities=[pillaged]),
+                  board(5, policies=[card], cities=[dict(tall, pillaged_buildings=[library])]),
+                  board(6, policies=[card], cities=[city(**campus)]),
+                  board(7, policies=[card], cities=[]),
+                  board(8, policies=[card], cities=[city(**campus), dict(tall, id=2)])])
+        self.assertEqual(r["rationalism_turns"], {"eligible": 2, "no_recipient": 3, "unknown": 2})
+        self.assertEqual(sum(r["rationalism_turns"].values()), r["policies"][card]["turns_held"])
+        self.assertIn("3 with none apparent", science_race.timeline(r))
+
+    def test_rationalism_unwinds_the_held_adjacency_card_and_pools_turns(self):
+        def turn(t, district, building, label, adjacency, extra=()):
+            sources = f"+4 from Population\n+{adjacency} from Districts\n +{adjacency} from {label}"
+            c = city(districts=[district], buildings=[building], sources=sources)
+            return board(t, policies=["POLICY_RATIONALISM", *extra], cities=[c])
+
+        seowon = ("DISTRICT_SEOWON", "BUILDING_LIBRARY", "Seowon")
+        maya = ("DISTRICT_OBSERVATORY", "BUILDING_UNIVERSITY", "Observatory")
+        a = read([SEAT, turn(1, *seowon, 4),
+                  turn(2, *seowon, 6, ["POLICY_NATURAL_PHILOSOPHY"]),
+                  turn(3, *maya, 8, ["POLICY_FIVE_YEAR_PLAN"])])
+        b = read([SEAT, turn(1, *maya, 4, ["POLICY_FIVE_YEAR_PLAN"])])
+        self.assertEqual(a["rationalism_turns"], {"eligible": 2, "no_recipient": 1, "unknown": 0})
+        totals = science_race.batch([a, b])
+        self.assertEqual(totals["rationalism_turns"],
+                         {"eligible": 2, "no_recipient": 2, "unknown": 0})
+        self.assertIn("Rationalism held for 4 observed turns", science_race.batch_text(totals))
+
     def test_turns_a_card_was_held_of_the_turns_it_could_be(self):
         card = "POLICY_RATIONALISM"
         pingala = {"type": "GOVERNOR_THE_EDUCATOR", "city": 1, "established": True,
