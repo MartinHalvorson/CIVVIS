@@ -158,13 +158,13 @@ This gives little reason to return to the original. Keep the pinned
 versions when repeating a comparison. A new plan created against
 today's deployment can answer a different question.
 
-The final comparison uses `6de84ad3c1` (#7189). It includes both host
+The primary comparison uses `6de84ad3c1` (#7189). It includes both host
 changes above and `retainers-leads-an-amenity-crisis`. It still has 350
 defaults. The Science and Culture controls now report 883 and 879
 treatments, with the same five extra production fields. The resolved
 lists therefore return **15 and 20** missing fields. The additional
 change in each lane is the swap from `pass-picket-2` to `pass-picket`.
-The individual challengers change the same fields on both later builds.
+The individual challengers change the same fields on both builds.
 
 ### Which rules actually left the code?
 
@@ -779,13 +779,14 @@ by any route. Retain early eliminations.
 | Direct restoration at `52c42b5353` | 121290000 | 128 | Original and resolved returns plus the revised Culture card policy, outside selection |
 | Earlier build at `52c42b5353` | 121300000 | 288 | First 288 independent seeds, for comparison across builds only |
 | Independent check at `6de84ad3c1` | 121300000 | 2,560 | One individual challenger in each lane plus a secondary resolved return in each lane |
+| Standard mode at `b85bbe9d4c` | 121300000 | 288 | Repeat the same choices after #7194 on the first 288 maps |
 
 The first update, `52c42b5353`, includes the correction to self-play
 turns after the opening volley (#7077), a change to release the wildcard
 slot once a blocked Great Person is fully funded (#7117) and the forced
 version reporting change (#7083). Discovery predates the funding change.
 
-**Why two builds on the same seeds?** Before reading any of the reserved
+**Why repeat the same seeds?** Before reading any of the reserved
 outcomes, #7189 removed an automatic Tourism payment worth 15% of city
 Culture. It had let ordinary civic yield attract visitors even without
 a qualifying source. This directly changes the Culture race. Move the
@@ -795,6 +796,14 @@ control maps and test the same candidates there too. The fully resolved
 return on each build depends on which fields are still missing. The
 difference between builds includes other changes to play and deployment.
 Those 288 maps never add independent observations.
+
+A second change, #7194, removed Gold, Tourism and other benefits of
+Monopolies and Corporations from standard games. The live games run
+without that optional mode. Repeat the first 288 maps on this revision
+as a further check on transfer. Keep the original build and threshold
+for the primary tests. The later check includes the deployment changes
+from #7187. For example, a change in win counts between these two builds
+cannot be assigned to Monopoly income alone.
 
 The registration used two-sided exact McNemar tests of first **assigned**
 wins for the independent check, with a threshold of 0.025 per lane. A gain
@@ -896,16 +905,17 @@ check. Some unpriced families changed their preferred version and
 displaced existing selections. Exclude those maps from the probability
 comparisons. Use 189 further maps, nine blocks of 21 starting at 121810003.
 
+Keep every originally selected policy in the second experiment. For
+each newly selected family, assign its additional probability to
+each version in proportion to the increase in
+that version's marginal probability. Use the original draw to do this
+without advancing the random stream for any unrelated family. Check the
+result one seat at a time.
+
 For a final scoring check, remove only the 15% addition from city
 Culture as in #7189. Use the same 192 maps and seat genomes as the
 other scoring checks on `342f7659d8`. This isolates a change in how
 the simulator counts visitors. No Firaxis result uses that formula.
-
-Hold every original on-bit fixed for the second experiment. For a newly selected family, assign its
-additional probability to each version in proportion to the increase in
-that version's marginal probability. Use the original draw to do this
-without advancing the random stream for any unrelated family. Check the
-result one seat at a time.
 
 ## Repeating the November experiment
 
@@ -1025,6 +1035,23 @@ within-world policy effects on each seed. The breakdown depends on
 the order of the changes. It includes the entire starting state
 such as the hidden technology tree and the state of the random
 generator.
+
+### Does the change of starting worlds matter on the other 48 seeds?
+
+| Engine, starting worlds, background fields | Wins before → after → add 18 | Cut, turns | Add 18 to short list, turns |
+|---|---:|---:|---:|
+| November, November, November | 5 → 2 → 0 | +1.71 | +1.23 |
+| December, saved November, November | 5 → 4 → 4 | +2.56 | +0.42 |
+| December, December, November | 4 → 3 → 2 | −7.71 | +4.79 |
+| December, December, December | 4 → 3 → 2 | −7.21 | +4.69 |
+
+The change of starting worlds again accounted for the largest shift
+in the cut estimate, **−10.27** turns [−17.42, −3.12]. The change to
+later play contributed +0.85 [−5.45, +7.16] and the six fields +0.50
+[−0.57, +1.57]. Switching to December starts moved the estimate for
+adding 18 back by +4.38 turns [−2.26, +11.01]. That part was less
+consistent. Across all four rows, returning the 18 failed to increase
+the number of wins on these 48 maps.
 
 ### What did the 18 do on the deployed background?
 
