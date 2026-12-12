@@ -79,6 +79,25 @@
 //!
 //! A goal held from before and the wonder ring are not touched. Off, nothing
 //! here runs.
+//!
+//! ## A charting hull
+//!
+//! Rules 1, 2 and 4 also read a ship while a lane's charting gene keeps the
+//! contact gap open ([`BasicAi::lane_charting_gap`]: `denial-charts-the-racer`,
+//! `domination-charts-every-capital`, `congress-seat-charts-the-rivals`). Its
+//! charted walk is over charted water it may enter, with the same shut borders
+//! and other seats' cities left out.
+//!
+//! Those genes float a hull to find the cities of the rival about to win, and
+//! the hull then aimed at fog across land, ice or a shut border. Live Immortal
+//! civvis-t12-20261212T035320Z: from t138 to t153 a Caravel went back and
+//! forth between civ6 (43, 29) and (43, 24), then (43, 27) and (44, 32), and
+//! from t154 to t186 kept to about six tiles; Rome, met by t140, had 13 to 15
+//! cities, we knew none of them until t190, and Rome won on Science. Over 48
+//! live games of 2026-12-11/12 ships gave up on 714 goals, 705 of them with no
+//! open charted water leading beside them, and in 481 of those the same ship
+//! had other fog its charted water did reach. The other third keep the old
+//! candidates.
 
 use super::*;
 
@@ -109,20 +128,25 @@ impl BasicAi {
     /// The fog tiles beside charted land `uid` can walk to, each with the
     /// steps of the shortest such walk onto it.
     ///
-    /// `None` when the rule does not apply: the flag is off, the unit is a
-    /// ship or stands on water, or its charted walk touches no fog the unit
-    /// could enter.
+    /// For a ship while a lane charts the rivals
+    /// ([`BasicAi::lane_charting_gap`]), the same over charted water.
+    ///
+    /// `None` when the rule does not apply: the flag is off, a land unit
+    /// stands on water, no lane charts for a ship, or the charted walk touches
+    /// no fog the unit could enter.
     pub(super) fn charted_fog_frontier(
         &self,
         g: &Game,
         pid: usize,
         uid: u32,
     ) -> Option<HashMap<Pos, i32>> {
-        if !self.charted_fog_goal {
-            return None;
-        }
         let unit = g.units.get(&uid)?;
-        if g.rules.units[unit.kind].domain.as_deref() == Some("sea") {
+        let ship = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
+        if !(if ship {
+            self.lane_charting_gap
+        } else {
+            self.charted_fog_goal
+        }) {
             return None;
         }
         let class = g.unit_traversal(uid)?;
@@ -146,15 +170,17 @@ impl BasicAi {
             explored.contains(&pos)
                 && g.map
                     .get(pos)
-                    .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
+                    .is_some_and(|tile| !g.rules.is_unknown(tile) && g.rules.is_water(tile) == ship)
                 && g.class_can_enter(class, pos)
                 && open(pos)
         };
         let origin = unit.pos;
-        if !g
-            .map
-            .get(origin)
-            .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
+        // A ship may also start in port, on the land tile of a coastal city.
+        if !ship
+            && !g
+                .map
+                .get(origin)
+                .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
         {
             return None;
         }

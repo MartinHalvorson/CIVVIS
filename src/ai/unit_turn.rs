@@ -1824,9 +1824,10 @@ impl BasicAi {
                     .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
                 && !threatened(*pos)
         };
-        let charted = if island_home.is_none() {
+        let charted = if island_home.is_none() || self.lane_charting_gap {
             // With every such tile retired, held by another explorer or
-            // under threat, the old candidates stand.
+            // under threat, the old candidates stand. A hull on the long
+            // landfall search reads it only while a lane charts the rivals.
             self.charted_fog_frontier(g, pid, uid)
                 .filter(|frontier| frontier.keys().any(&open))
         } else {
@@ -1927,7 +1928,8 @@ impl BasicAi {
             candidates.into_iter().max_by_key(|target| {
                 (
                     self.island_landfall_value(g, pid, uid, *target, home_landmass),
-                    Self::frontier_reveal_value(g, pid, uid, *target),
+                    Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
+                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target),
                     home.map_or(0, |home| g.wdist(home, *target)),
                     std::cmp::Reverse(g.wdist(origin, *target)),
                     std::cmp::Reverse(*target),
