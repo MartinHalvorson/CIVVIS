@@ -73,6 +73,7 @@ pub struct Solution {
     pub plan: Vec<(usize, Line)>,
     pub posture: Posture,
     pub forecast: Forecast,
+    /// Rollouts executed, counting a reused sample only once.
     pub rollouts: u32,
     /// The score of each posture's best turn, in search order.
     pub by_posture: Vec<(Posture, f32)>,
@@ -96,32 +97,26 @@ struct Searcher<'b> {
 }
 
 impl<'b> Searcher<'b> {
-    /// Each sample's score, in sample order, for a paired comparison.
+    /// Extend an exact prefix for this plan and posture to the requested
+    /// sample count. Sample k always resets the initial board and uses
+    /// seed + k, independently of which other plans have been scored.
     fn sample_scores(
         &mut self,
         plan: &[(usize, Line)],
         posture: Posture,
         samples: u32,
+        mut scores: Vec<f32>,
     ) -> Vec<f32> {
-        let mut scores = Vec::with_capacity(samples as usize);
-        for k in 0..samples {
+        scores.truncate(samples as usize);
+        let first = scores.len() as u32;
+        scores.reserve((samples - first) as usize);
+        for k in first..samples {
             self.sim.reset(self.init, self.seed.wrapping_add(k as u64));
             self.sim.rollout(plan, posture, self.budget.horizon);
             scores.push(self.sim.score());
         }
-        self.used += samples;
+        self.used += samples - first;
         scores
-    }
-
-    fn eval(&mut self, plan: &[(usize, Line)], posture: Posture, samples: u32) -> f32 {
-        let mut total = 0.0f32;
-        for k in 0..samples {
-            self.sim.reset(self.init, self.seed.wrapping_add(k as u64));
-            self.sim.rollout(plan, posture, self.budget.horizon);
-            total += self.sim.score();
-        }
-        self.used += samples;
-        total / samples.max(1) as f32
     }
 
     /// Expected blows each tile could take next turn, from every enemy's
@@ -410,11 +405,13 @@ impl<'b> Searcher<'b> {
         seed: Vec<usize>,
         posture: Posture,
         budget: u32,
-    ) -> Vec<usize> {
+    ) -> (Vec<usize>, f32) {
         let stop_at = self.used + budget;
         let coarse = self.budget.coarse;
         let mut picks = seed.clone();
-        let mut best = self.sample_scores(&Self::plan_of(choices, &picks), posture, coarse);
+        let seeded =
+            self.sample_scores(&Self::plan_of(choices, &picks), posture, coarse, Vec::new());
+        let mut best = seeded.clone();
         for _ in 0..self.budget.passes {
             let mut improved = false;
             for u in 0..choices.len() {
@@ -424,8 +421,12 @@ impl<'b> Searcher<'b> {
                     }
                     let keep = picks[u];
                     picks[u] = k;
-                    let scores =
-                        self.sample_scores(&Self::plan_of(choices, &picks), posture, coarse);
+                    let scores = self.sample_scores(
+                        &Self::plan_of(choices, &picks),
+                        posture,
+                        coarse,
+                        Vec::new(),
+                    );
                     if paired_gain(&scores, &best) {
                         best = scores;
                         improved = true;
@@ -438,15 +439,19 @@ impl<'b> Searcher<'b> {
                 break;
             }
         }
+        // Compare a changed turn with the original on the fine sample.
+        // Whichever wins, its score is already the one for the final.
+        let fine = self.budget.fine;
+        let finished = self.sample_scores(&Self::plan_of(choices, &picks), posture, fine, best);
+        let score = mean(&finished);
         if picks != seed {
-            let fine = self.budget.fine;
-            let finished = self.sample_scores(&Self::plan_of(choices, &picks), posture, fine);
-            let seeded = self.sample_scores(&Self::plan_of(choices, &seed), posture, fine);
-            if mean(&finished) < mean(&seeded) {
-                return seed;
+            let seeded = self.sample_scores(&Self::plan_of(choices, &seed), posture, fine, seeded);
+            let seed_score = mean(&seeded);
+            if score < seed_score {
+                return (seed, seed_score);
             }
         }
-        picks
+        (picks, score)
     }
 
     fn forecast(&mut self, plan: &[(usize, Line)], posture: Posture, samples: u32) -> Forecast {
@@ -518,7 +523,12 @@ impl<'b> Searcher<'b> {
 }
 
 fn mean(scores: &[f32]) -> f32 {
-    scores.iter().sum::<f32>() / scores.len().max(1) as f32
+    // Preserve the finalist evaluation's order of addition and initial +0.
+    let mut total = 0.0f32;
+    for &score in scores {
+        total += score;
+    }
+    total / scores.len().max(1) as f32
 }
 
 /// Whether `scores` beats `best` on the same dice by more than the noise of
@@ -601,16 +611,11 @@ pub fn solve(
         Objective::Hold(_) => &[Posture::Hold, Posture::Press, Posture::Withdraw],
     };
     let share = budget.rollouts / postures.len() as u32;
-    let mut finalists: Vec<(Posture, Vec<usize>)> = Vec::new();
-    for &posture in postures {
-        let seed_picks = searcher.seed_turn(&choices, posture);
-        let picks = searcher.improve(&choices, seed_picks, posture, share);
-        finalists.push((posture, picks));
-    }
     let mut by_posture = Vec::new();
     let mut winner: Option<(f32, Posture, Vec<usize>)> = None;
-    for (posture, picks) in finalists {
-        let score = searcher.eval(&Searcher::plan_of(&choices, &picks), posture, budget.fine);
+    for &posture in postures {
+        let seed_picks = searcher.seed_turn(&choices, posture);
+        let (picks, score) = searcher.improve(&choices, seed_picks, posture, share);
         by_posture.push((posture, score));
         if winner.as_ref().is_none_or(|(s, _, _)| score > *s) {
             winner = Some((score, posture, picks));
@@ -771,6 +776,51 @@ pub(super) mod tests {
         let aimed: Vec<Aim> = solution.plan.iter().map(|(_, l)| l.aim).collect();
         assert!(aimed.contains(&Aim::Unit(2)), "{:?}", solution.plan);
         assert!(solution.forecast.killed >= 0.9, "{:?}", solution.forecast);
+    }
+
+    #[test]
+    fn reused_scores_match_fresh_rollouts_and_leave_the_forecast_independent() {
+        let units = vec![
+            archer(9 * 16 + 3, OURS, 100),
+            archer(5 * 16 + 3, THEIRS, 100),
+            soldier(8 * 16 + 4, OURS, 100),
+            soldier(6 * 16 + 4, THEIRS, 100),
+        ];
+        let mut b = plain_board(16, 16, &units, 10);
+        fill_strengths(&mut b, &[(30.0, 28.0); 4]);
+        let s = State::new(&b, units, vec![]);
+        let seed = u64::MAX - 2;
+        for (passes, coarse, fine) in [(0, 6, 40), (2, 6, 40), (2, 6, 4), (0, 4, 4)] {
+            let budget = Budget {
+                passes,
+                coarse,
+                fine,
+                ..Budget::DEFAULT
+            };
+            let weights = Weights::default();
+            let solution = solve(&b, &s, Objective::Field, budget, weights, seed);
+            let replay = |offset| {
+                let mut sim = Sim::new(&b, &s, weights, Objective::Field);
+                let mut total = 0.0f32;
+                for k in 0..fine {
+                    sim.reset(&s, seed.wrapping_add(offset + u64::from(k)));
+                    sim.rollout(&solution.plan, solution.posture, budget.horizon);
+                    total += sim.score();
+                }
+                total / fine as f32
+            };
+            let (_, score) = solution
+                .by_posture
+                .iter()
+                .find(|(p, _)| *p == solution.posture)
+                .unwrap();
+            assert_eq!(score.to_bits(), replay(0).to_bits());
+            assert_eq!(solution.forecast.value.to_bits(), replay(10_000).to_bits());
+            if passes == 0 {
+                // One plan per posture, plus a separate forecast for the winner.
+                assert_eq!(solution.rollouts, 3 * coarse.max(fine) + fine);
+            }
+        }
     }
 
     #[test]
