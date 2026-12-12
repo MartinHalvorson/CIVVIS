@@ -40,6 +40,10 @@ HEAD_FETCH_GRACE_S=${CIVVIS_HEAD_FETCH_GRACE_S:-21600}
 # How long the boundary may have spent since its own fetch of `origin/main`
 # before the launch fetches again. See "head recheck" below.
 HEAD_RECHECK_AFTER_S=${CIVVIS_HEAD_RECHECK_AFTER_S:-15}
+# A boundary that took this long between its fetch and its recheck launches the
+# head it built even when origin/main has moved; 0 always rebuilds. See "head
+# recheck".
+HEAD_CHASE_LIMIT_S=${CIVVIS_HEAD_CHASE_LIMIT_S:-300}
 # ⚠⚠ THE TREE THIS SUPERVISOR PLAYS FROM IS DERIVED, NOT TYPED. It used to read
 # `REPO=/Users/civvis/CIVVIS`, which is a path that exists on exactly one
 # machine in the fleet. Everywhere else the supervisor reached `cd "$REPO"`,
@@ -1242,7 +1246,8 @@ while true; do
   # A clean release build can take minutes.  Main may advance while it runs,
   # so the checkout that was fresh before the build is not necessarily fresh
   # when the UI begins a new game.  Re-fetch at this boundary: when it moved,
-  # leave this built-but-stale binary unused and rebuild the new exact head.
+  # leave this built-but-stale binary unused and rebuild the new exact head,
+  # unless the boundary has already run past HEAD_CHASE_LIMIT_S (below).
   #
   # ★ ONLY WHEN TIME HAS PASSED SINCE THE FETCH ABOVE. Since the next-head
   # prebuild, most boundaries build nothing: the stamp already vouches for the
@@ -1273,8 +1278,29 @@ while true; do
       continue
     fi
     if [[ "$HEAD_REVISION" != "$ORIGIN_MAIN_AFTER_BUILD" ]]; then
-      say "origin/main advanced from ${HEAD_REVISION:0:7} to ${ORIGIN_MAIN_AFTER_BUILD:0:7} during fresh build; rebuilding exact head before launch"
-      continue
+      # ⚠⚠ A HOST THAT BUILDS SLOWER THAN MAIN MOVES NEVER LAUNCHED. The
+      # rebuild below was written for a 46-87 s build. On 2026-12-12 this Mac
+      # shared its cores with dozens of other compiles: the boundary builds
+      # took 10m31s, then 34m14s, then more than 100 minutes (still compiling
+      # when this was written), while main took 30 merges in three hours, one
+      # every six minutes. Each finished build was thrown away for the next:
+      # with the intent `running`, the lane's last turn was at 06:36Z and
+      # 2 h 50 min later it had not started another game.
+      #
+      # The head this cycle built WAS origin/main when the cycle fetched it,
+      # and the game is filed under that revision (`CIVVIS_COMMIT`). Its age is
+      # the length of one build, where a dropped network is already allowed
+      # HEAD_FETCH_GRACE_S. So a boundary that has run past HEAD_CHASE_LIMIT_S
+      # launches what it built; a quick one still rebuilds, because there a
+      # rebuild costs a minute and does catch main. An unknown fetch moment
+      # counts as quick.
+      BOUNDARY_S=$(( SECONDS - ${HEAD_FETCHED_AT:-$SECONDS} ))
+      if (( HEAD_CHASE_LIMIT_S > 0 && BOUNDARY_S >= HEAD_CHASE_LIMIT_S )); then
+        say "origin/main advanced from ${HEAD_REVISION:0:7} to ${ORIGIN_MAIN_AFTER_BUILD:0:7} during a ${BOUNDARY_S}s boundary; launching ${HEAD_REVISION:0:7}, the origin/main this cycle fetched and built (a rebuild is only chased under ${HEAD_CHASE_LIMIT_S}s)"
+      else
+        say "origin/main advanced from ${HEAD_REVISION:0:7} to ${ORIGIN_MAIN_AFTER_BUILD:0:7} during fresh build; rebuilding exact head before launch"
+        continue
+      fi
     fi
   fi
   # <<< head recheck

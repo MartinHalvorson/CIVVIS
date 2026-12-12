@@ -99,7 +99,8 @@ class HeadRecheckTest(unittest.TestCase):
     own fetch, which is what a build or a wait on a prebuild costs."""
 
     def _recheck(self, *, since_fetch: int, pin: str = "head", fetch_ok: bool = True,
-                 origin: str = HEAD, fetched: bool = True) -> list[str]:
+                 origin: str = HEAD, fetched: bool = True,
+                 chase_limit: int = 300) -> list[str]:
         block = _between("  # >>> head recheck\n", "  # <<< head recheck\n")
         fetch_status = 0 if fetch_ok else 1
         script = "\n".join([
@@ -107,6 +108,7 @@ class HeadRecheckTest(unittest.TestCase):
             "exec 3>&1",
             f"PIN={pin}", f"HEAD_REVISION={HEAD}", "SUP=/dev/null",
             "HEAD_RECHECK_AFTER_S=15",
+            f"HEAD_CHASE_LIMIT_S={chase_limit}",
             'say() { print -r -- "say $*" }',
             'sleep() { print -r -- "sleep $1" }',
             # Every `git fetch` is reported on fd 3; `rev-parse` answers origin.
@@ -138,6 +140,34 @@ class HeadRecheckTest(unittest.TestCase):
         self.assertIn("during fresh build; rebuilding exact head before launch", out[1])
         self.assertNotIn("launch", out)
 
+    def test_a_build_that_outlasted_the_limit_launches_the_head_it_built(self) -> None:
+        # 2026-12-12: 10m31s, 34m14s and 100+ minute builds against a main
+        # that moved every six minutes; no game for 2 h 50 min and counting.
+        for since_fetch in (300, 631, 2054):
+            out = self._recheck(since_fetch=since_fetch, origin=NEWER)
+            self.assertEqual(out[0], "fetch", since_fetch)
+            self.assertIn(f"during a {since_fetch}s boundary; launching {HEAD[:7]}", out[1])
+            self.assertNotIn("rebuilding", out[1])
+            self.assertEqual(out[-1], "launch", since_fetch)
+
+    def test_a_quick_build_still_chases_main(self) -> None:
+        out = self._recheck(since_fetch=299, origin=NEWER)
+        self.assertIn("during fresh build; rebuilding exact head before launch", out[1])
+        self.assertNotIn("launch", out)
+
+    def test_a_limit_of_zero_always_rebuilds(self) -> None:
+        out = self._recheck(since_fetch=7200, origin=NEWER, chase_limit=0)
+        self.assertIn("during fresh build; rebuilding exact head before launch", out[1])
+        self.assertNotIn("launch", out)
+
+    def test_a_slow_build_of_an_unmoved_head_says_nothing_new(self) -> None:
+        self.assertEqual(self._recheck(since_fetch=2054), ["fetch", "launch"])
+
+    def test_an_unknown_fetch_moment_never_counts_as_a_slow_build(self) -> None:
+        out = self._recheck(since_fetch=0, origin=NEWER, fetched=False)
+        self.assertIn("during fresh build; rebuilding exact head before launch", out[1])
+        self.assertNotIn("launch", out)
+
     def test_a_recheck_that_cannot_reach_github_launches_the_verified_head(self) -> None:
         out = self._recheck(since_fetch=90, fetch_ok=False)
         self.assertEqual(out[0], "fetch")
@@ -163,6 +193,7 @@ class HeadRecheckTest(unittest.TestCase):
         self.assertLess(fetch, moment)
         self.assertLess(moment, checkout)
         self.assertIn("HEAD_RECHECK_AFTER_S=${CIVVIS_HEAD_RECHECK_AFTER_S:-15}", source)
+        self.assertIn("HEAD_CHASE_LIMIT_S=${CIVVIS_HEAD_CHASE_LIMIT_S:-300}", source)
         # The recheck still follows the boundary build it exists for.
         self.assertLess(source.index("  # <<< head build\n"),
                         source.index("  # >>> head recheck\n"))
