@@ -512,7 +512,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for SpecMap<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_bytes, Name, SpecMap};
+    use super::{same_bytes, Name, SpecMap, EMPTY_INDEX};
 
     #[test]
     fn keeps_entries_in_key_order() {
