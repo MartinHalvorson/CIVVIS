@@ -4164,6 +4164,9 @@ mod city_roster {
         /// of the roster for the reason `vision` is one: it travels with the
         /// cities it describes through any assignment or swap.
         memory: std::cell::Cell<Option<u64>>,
+        /// City identity, owner and location for the AI's reach queries.
+        /// Lives with the roster so even a whole-roster swap is safe.
+        envelope: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4180,6 +4183,7 @@ mod city_roster {
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
+            *self.envelope.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4213,6 +4217,18 @@ mod city_roster {
             }
             let stamp = fold(&self.map);
             self.memory.set(Some(stamp));
+            stamp
+        }
+
+        /// One fold until any city can change, including through a mutable
+        /// iterator. A speculative branch starts with its parent's answer.
+        #[inline]
+        pub(crate) fn envelope_stamp(&self, fold: impl FnOnce() -> u64) -> u64 {
+            if let Some(stamp) = self.envelope.get() {
+                return stamp;
+            }
+            let stamp = fold();
+            self.envelope.set(Some(stamp));
             stamp
         }
 
@@ -4269,6 +4285,7 @@ mod city_roster {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
+                envelope: std::cell::Cell::new(self.envelope.get()),
                 generation: self.generation,
             }
         }
@@ -4297,6 +4314,7 @@ mod city_roster {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
+                envelope: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
