@@ -3987,6 +3987,7 @@ fn island_colony_game() -> (Game, Pos, Pos) {
 #[test]
 fn product_search_concentrates_culture_multipliers_without_cycling() {
     let mut game = Game::new_full(1, 20, 14, 92_101, 120, 0, false);
+    game.game_modes.insert("monopolies".to_owned());
     let settler = game
         .player_unit_ids(0)
         .into_iter()
