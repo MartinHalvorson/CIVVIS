@@ -208,6 +208,7 @@ if [[ ! -r "$INTENTFILE" || "$(<"$INTENTFILE")" != (running|terminal) ]]; then
 fi
 
 typeset -A policy
+typeset -a unclaimed per_game
 policy=(
   CIVVIS_CAPTURE_FREE         0
   CIVVIS_CAPTURE_DECIDER_INPUTS 0
@@ -287,7 +288,9 @@ if [[ -f "$POLICY" ]]; then
           || refuse "$POLICY:$lineno CIVVIS_CONTROL='$value' must be terminal or unattended"
         continue ;;
       *)
-        say "ignoring unknown policy key '$key' at $POLICY:$lineno (honoured: CIVVIS_HEAD_REPO CIVVIS_DIFFICULTY CIVVIS_LEADER CIVVIS_VICTORY CIVVIS_MAP CIVVIS_MAP_SIZE CIVVIS_SPEED CIVVIS_CAPTURE_FREE CIVVIS_PLAY_ATTEMPTS CIVVIS_RESTART_BELOW_LEADER_RATIO CIVVIS_SCREEN_GENE CIVVIS_DEAL_SESSIONS CIVVIS_PLAY_TIMEOUT CIVVIS_PLAY_TIMEOUT_CEILING CIVVIS_BUILD_MODE CIVVIS_CAPTURE_DECIDER_INPUTS)"
+        # Judged below, once the game tree is known: this launcher is not the
+        # file's only reader.
+        unclaimed+=("$lineno:$key")
         continue ;;
     esac
     policy[$key]=$value
@@ -332,6 +335,24 @@ if [[ "$pin" != head ]]; then
   [[ "$pinned_origin" =~ '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[A-Za-z0-9-]+/CIVVIS(\.git)?/?$' ]] \
     || refuse "origin of pinned tree '$pin' is '${pinned_origin:-<none>}', not the GitHub CIVVIS"
 fi
+
+# ★ ASK THE TREE WHO READS A KEY, DO NOT KEEP A LIST. The game tree reads this
+# same file itself at every game (`civ6_play.read_policy_value`, the climb's
+# `SEAT_KEYS`, `policy_value`), and for every one of those keys this launcher
+# used to log "ignoring unknown policy key": nine such lines a launch on
+# 2026-12-11 for keys that were dealing every game. A key is unknown only when
+# no tool in the tree names it either.
+per_game=()
+for entry in $unclaimed; do
+  lineno=${entry%%:*} key=${entry#*:}
+  if grep -rqF --include='*.py' --exclude='test_*' -- "\"$key\"" "$GAME_REPO/tools/" 2>/dev/null; then
+    per_game+=("$key")
+  else
+    say "ignoring unknown policy key '$key' at $POLICY:$lineno; nothing in $GAME_REPO/tools reads it either (honoured: CIVVIS_HEAD_REPO CIVVIS_DIFFICULTY CIVVIS_LEADER CIVVIS_VICTORY CIVVIS_MAP CIVVIS_MAP_SIZE CIVVIS_SPEED CIVVIS_CAPTURE_FREE CIVVIS_PLAY_ATTEMPTS CIVVIS_RESTART_BELOW_LEADER_RATIO CIVVIS_SCREEN_GENE CIVVIS_DEAL_SESSIONS CIVVIS_PLAY_TIMEOUT CIVVIS_PLAY_TIMEOUT_CEILING CIVVIS_BUILD_MODE CIVVIS_CAPTURE_DECIDER_INPUTS)"
+  fi
+done
+(( ${#per_game} )) \
+  && say "policy keys this launcher leaves to the game tree, which reads them at every game: ${per_game[*]}"
 
 # ★ ASK THE TREE, DO NOT KEEP A LIST. A map, size or speed the Create Game panel
 # cannot be driven to has no rendered label to click and no legal read-back, so it

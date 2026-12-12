@@ -40,6 +40,38 @@ version will use the one version."* That is the whole design:
 | estimate | seats-on minus seats-off, per gene, with every error **clustered by game** (the seats of one game share a winner) |
 | adjusted | the same Δ from one regression of the seat outcome on every screened gene at once, so a gene is not credited with its neighbours' chance imbalance |
 
+The full six-seat tournament samples five costly, default-off single-version
+genes at **5%** each. Eight disjoint published batches with CPU timing
+(31,705 games through December 11, 2026) estimated the following per enabled
+seat for the first two. The table pools reports by inverse variance.
+
+| Gene | CPU time per turn | Win rate |
+|---|---:|---:|
+| `unit-preservation` | +7.01% ± 0.13% SE | −1.15 pp ± 0.19 pp SE |
+| `battle-solver` | +4.11% ± 0.12% SE | −0.35 pp ± 0.20 pp SE |
+
+The other three joined on December 11, 2026. The analyzer's read of batch
+20261211T171649Z-2658 (41,556 seats, errors clustered by game) priced them, and
+a seat-level contrast over the seven local batches from 51bd to 0d0b (128,706
+seats) checked the sign batch by batch:
+
+| Gene | CPU time per turn | Win rate (2658, adjusted) | z | Batches below zero |
+|---|---:|---:|---:|---:|
+| `land-grab-outlasts-the-opening` | +1.21% ± 0.26% SE | −1.3 pp ± 0.4 pp SE | −3.18 | 7 of 7 |
+| `every-lane-fights-the-conversion` | +0.96% ± 0.24% SE | −1.1 pp ± 0.4 pp SE | −2.20 | 4 of 7 |
+| `friendship-spares-the-target` | +0.97% ± 0.24% SE | −0.7 pp ± 0.4 pp SE | −1.73 | 7 of 7 |
+
+Each fails the operator's gene rule (Δ below −0.2 pp or P(Δ>0) below 20%),
+and none has a later version. At 25% each was on about 1.5 seats a game, so
+the three together cost about 4% of game CPU. At 5% they cost under 1%.
+
+A 10,000-game batch still draws about 3,000 treated seats for each gene.
+Pass `--p-on 0.25` to reproduce the uniform default-off draw for a control.
+Targeted screens, explicit draw rates, and live-genome probes use their
+requested rates. A gene that ships on or joins a version family uses the
+ordinary deployment or family rate. Each segment records its actual rates
+in the header's `prior` array.
+
 The standing cadence this implies:
 
 1. **Screen** the full genome after each batch of landed treatments — a
@@ -2650,6 +2682,95 @@ diplomatic+science×1 · domination+religious×1 · domination+science×1 ·
 religious+science×1` — every lane open 6 / closed 4, and the analysis read
 `standard`. Ten games price nothing; the split is a reading for a batch of
 thousands.
+
+### ⭐ An explicit cycle: `--victory-mask cycle:MASK,MASK,...` (2026-12-11)
+
+`rotate:N` can only close every N-subset at equal shares, so it closes
+Science, the lane the live seat races, as often as Diplomatic. `cycle:` names
+the masks instead. The game on `seed` plays entry `seed % count`. Each entry is
+the lanes it closes, joined with `+`, and `none` closes nothing. A repeated
+entry weights its mask. The intended use mirrors Home's three 6P Elo columns,
+which are the live Lv 8 testing kinds:
+
+```
+gene_screen --victory-mask cycle:none,diplomatic,diplomatic+religious ...
+```
+
+That is a third of the games with every lane open, a third with no
+Diplomatic, and a third with no Diplomatic or Religious. Why, read from the
+continuous batch of 2026-12-11 (20,340 seats, all lanes open in every game):
+
+- A Diplomatic victory ended 28.5% of the games, and a Diplomatic-lane seat
+  won 32.5% against 16.7% by symmetry. The live 6P testing kinds turn
+  Diplomatic off in two of three columns, and the 12-08 improve arm plays only
+  the no-Diplomatic, no-Religious kind. So more than a quarter of the screen's
+  selection pressure went to a race those games never hold.
+- Genes that act only with Diplomatic off (`army-edge-raids-the-neighbour`,
+  the closing-ballot and statue-road reads, and others) never fired:
+  `raid_wars` was 0 on every row. The screen could not price them at all.
+
+A seat whose drawn target is closed in its game plays as an unassigned seat
+(`active_victory_target` filters by the game's conditions), as it would live.
+A cycle must have at least two entries, every lane must be open in at least
+one entry, and no entry may leave only score open. So every lane stays live
+across the batch, and a cycling batch keeps **the standard shape**, exactly
+as a rotation does. `victory_mask` is provenance, not a field leg
+(`DEPLOYMENT_FIELD` in `tools/genes.py`), so a cycling batch pools with the
+ledger and raises no `field_drift`. The header records the cycle's id with
+each mask's lanes sorted (`cycle:none,diplomatic,diplomatic+religious`).
+`victory_mask_games` pre-registers the games per mask, and every row carries
+its own `victories_off`, so `--analyze`'s *Victory masks* section reads a
+cycling batch the same way it reads a rotation. The continuous batch decides
+the mask per batch, never mid-batch, because a batch's segments must share a
+header.
+
+### Who wins, by the lane a seat was dealt: `endings.by_target` (2026-12-11)
+
+Every `--analyze --json` report records, under `endings`, each dealt
+lane's seats, wins, win share and the victories those wins came by
+(`by_target`). The lane is the one `--target-mix` dealt the seat, and
+`civvis` is the unassigned seat that picks its own. Once a victory mask
+closed a lane in some game, the report also records the same figures within
+each mask (`by_mask_target`). The Tournaments page shows the newest report's
+table ("Who wins, by the lane a seat was dealt", `beta/self_play_page.py`).
+
+Over the 125,000 seats of the 12-08 to 12-11 batches, against 16.7% by
+symmetry, the lanes won:
+
+| Lane | Win share | Note |
+|---|---:|---|
+| Diplomatic | 33.4% | |
+| Unassigned | 22.1% | 652 of its wins Diplomatic |
+| Science | 19.7% | |
+| Culture | 14.2% | |
+| Domination | 10.9% | every win by Science |
+| Religious | 10.6% | |
+| Score | 6.0% | |
+
+So a gene's pooled verdict mostly reflects the lanes that already win.
+
+### Each gene within each mask: `genes_by_mask` and `--analyze --mask KEY` (2026-12-11)
+
+A masked batch's `genes` table pools its masks, and they are different games.
+With Diplomatic and Religious Victory closed, the live Lv 8 six-player kind,
+Science ended 244 of the first 291 games of batch `20261211T212733Z-0d0b`. The
+runner-up held four or more space projects in half of them, and the winner's
+median lead was 6 techs. With every lane open, Science ends about half of the
+games. A gene that pays only where the live seat plays can read flat in the
+pool.
+
+- The `--json` report carries `genes_by_mask`: per mask key (`none`,
+  `diplomatic`, `diplomatic+religious`), that mask's `games`, `seats`,
+  `overall_win`, and per gene `n_on`, `n_off`, `win_delta_pp`, `win_se_pp` and
+  `win_z`. Each is the same cluster-aware contrast as `genes`, run on that
+  mask's games alone. It is `null` for a batch no mask touched.
+- `--analyze ROWS --mask diplomatic+religious` keeps only the games that
+  closed exactly those lanes, so every table (the gene table, `--by-civ`,
+  `--denial`) reads that kind of game alone.
+
+With the three-mask cycle, a third of each batch is the live kind. At 10,000
+games a batch, a gene on in 75% of seats resolves about ±1 pp inside one mask
+per batch.
 
 ## ⭐ The majors' rung: `--difficulty` and `--difficulty-rotate` (2026-08-25)
 

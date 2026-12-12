@@ -982,6 +982,39 @@ def _write_mod(target: Path, config: dict) -> None:
     (target / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True))
 
 
+#: What a Finder that never answers almost always is. Said in the error because
+#: the unattended run cannot see the screen and the person reading the ledger can.
+FINDER_SILENT = ("Finder did not answer within {seconds:g} s; a macOS consent "
+                 "prompt is probably waiting unanswered on this Mac's screen")
+
+#: The one remedy measured for a refused bundle write. Live 2026-12-11 a
+#: Terminal that was refused both ways for five launches wrote normally, with
+#: no other change, once it had been quit and reopened.
+BUNDLE_WRITE_HELP = ("Allow the app hosting this run (Terminal) under System "
+                     "Settings > Privacy & Security > App Management and "
+                     "Automation > Finder, then quit and reopen it")
+
+
+def _finder(script: str, timeout: float, failed: str) -> None:
+    """Run one Finder script; a refusal OR a Finder that never answers raises.
+
+    `subprocess.TimeoutExpired` carries the whole script in its message, so a
+    timeout used to reach the ladder as two hundred characters of path and
+    AppleScript with the reason cut off the end (live 2026-12-11, five rows
+    ending "directly or th").
+    """
+    try:
+        result = subprocess.run(
+            ["osascript", "-e", script], capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as silent:
+        raise PermissionError(
+            f"{failed}: {FINDER_SILENT.format(seconds=timeout)}") from silent
+    if result.returncode:
+        detail = " ".join((result.stderr or result.stdout).split())
+        raise PermissionError(f"{failed}: {detail}")
+
+
 def _finder_replace(source: Path, target: Path) -> None:
     """Replace the protected DLC copy through Finder when TCC blocks shell I/O."""
     script = f'''tell application "Finder"
@@ -1001,12 +1034,7 @@ def _finder_replace(source: Path, target: Path) -> None:
         duplicate sourceItem to targetFolder
     end repeat
 end tell'''
-    result = subprocess.run(
-        ["osascript", "-e", script], capture_output=True, text=True, timeout=60,
-    )
-    if result.returncode:
-        detail = (result.stderr or result.stdout).strip()
-        raise PermissionError(f"Finder could not install {target}: {detail}")
+    _finder(script, 60, f"Finder could not install {target.name}")
 
 
 def _finder_delete(path: Path) -> None:
@@ -1014,12 +1042,7 @@ def _finder_delete(path: Path) -> None:
     set targetItem to POSIX file {json.dumps(str(path))} as alias
     delete targetItem
 end tell'''
-    result = subprocess.run(
-        ["osascript", "-e", script], capture_output=True, text=True, timeout=30,
-    )
-    if result.returncode:
-        detail = (result.stderr or result.stdout).strip()
-        raise PermissionError(f"Finder could not remove {path}: {detail}")
+    _finder(script, 30, f"Finder could not remove {path}")
 
 
 def _finder_put_file(source: Path, target: Path) -> None:
@@ -1037,12 +1060,7 @@ def _finder_put_file(source: Path, target: Path) -> None:
     end if
     duplicate (POSIX file {json.dumps(str(source))} as alias) to (POSIX file {json.dumps(str(target.parent))} as alias)
 end tell'''
-    result = subprocess.run(
-        ["osascript", "-e", script], capture_output=True, text=True, timeout=30,
-    )
-    if result.returncode:
-        detail = (result.stderr or result.stdout).strip()
-        raise PermissionError(f"Finder could not write {target}: {detail}")
+    _finder(script, 30, f"Finder could not write {target}")
 
 
 def clear_run_tag() -> bool:
@@ -1149,8 +1167,12 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
             _finder_replace(staging, target)
         except Exception as fallback_error:
             _drop_empty(target)
+            # One line, the reason first and the long path last: the ladder
+            # keeps the first two hundred characters of a blocked launch.
+            reason = " ".join(str(fallback_error).split())
             raise PermissionError(
-                f"cannot install {target} directly or through Finder: {fallback_error}"
+                f"cannot install the control mod directly or through Finder: "
+                f"{reason}. {BUNDLE_WRITE_HELP}. Target: {target}"
             ) from direct_error
         finally:
             shutil.rmtree(staging, ignore_errors=True)

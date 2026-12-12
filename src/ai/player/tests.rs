@@ -214,6 +214,35 @@ fn all_six_observed_players_finish_a_native_game() {
     }
 }
 
+/// A production seat writes its notes (raids, campaigns, commitments) on the
+/// view it plans on; the board keeps them. Before the board adopted them
+/// every note but the executor's own `player:*` tallies was dropped with the
+/// view, and every self-play row read 0 for them.
+#[test]
+fn a_seats_notes_outlive_the_view_it_planned_on() {
+    let mut game = Game::new_full(4, 32, 20, 4_242, 60, 0, false);
+    let mut ais: Vec<AdvancedAi> = (0..game.players.len())
+        .map(|_| {
+            let mut ai = AdvancedAi::new();
+            ai.enable_engine_repairs();
+            ai
+        })
+        .collect();
+    assert!(ais[0].uses_player_observation());
+    while game.winner.is_none() && game.turn <= 60 {
+        let pid = game.current;
+        ais[pid].take_turn(&mut game, pid);
+    }
+    let planned: Vec<String> = (0..4)
+        .flat_map(|pid| game.players[pid].counters.notes().keys().cloned())
+        .filter(|key| !key.starts_with("player:"))
+        .collect();
+    assert!(
+        !planned.is_empty(),
+        "no seat kept a note it planned in 60 turns"
+    );
+}
+
 /// What a fog-honest seat leaves on an empty queue at the end of its own
 /// turn is lost: the engine processes a seat's cities in its next
 /// `begin_turn`, and `process_city_with_upkeep` adds Production only to a
@@ -289,4 +318,89 @@ fn fog_honest_seats_lose_almost_no_production_to_refused_orders() {
          Idle city-turns: {idle_turns:?}",
         100.0 * share
     );
+}
+
+/// A production seat's view is its private planning world
+/// (`PlanningRole::Seat`), so the plan's closing `EndTurn` only moves the
+/// cursor. Everything the frame reads back from the view — the actions it
+/// logged, the seat's notes, its governor settings, the turn and seat the
+/// close leaves — is written before that close, so a view closed as a played
+/// world (the whole next-seat upkeep, the monopoly census and every seat's
+/// sight) plans exactly the same frame.
+#[test]
+fn a_planning_copy_closed_as_a_seat_plans_the_same_frame() {
+    use crate::game::PlanningRole;
+    for seed in [41, 73, 191] {
+        let mut game = Game::new_full(3, 28, 18, seed, 60, 0, false);
+        let mut ais: Vec<AdvancedAi> = (0..game.players.len())
+            .map(|_| {
+                let mut ai = AdvancedAi::new();
+                ai.enable_engine_repairs();
+                ai
+            })
+            .collect();
+        while game.winner.is_none() && game.turn <= 30 {
+            let pid = game.current;
+            ais[pid].take_turn(&mut game, pid);
+        }
+        let pid = game.current;
+        let mut played = game.player_decision_view(pid);
+        let mut seat = played.clone();
+        seat.set_planning_role(PlanningRole::Seat);
+        let mapped = played
+            .units
+            .keys()
+            .map(|id| (*id, i64::from(*id)))
+            .collect();
+        let mut first = AdvancedAi::new();
+        first.enable_engine_repairs();
+        let mut second = AdvancedAi::new();
+        second.enable_engine_repairs();
+        let (a, a_begin) = plan_frame(&mut first, &mut played, pid, &mapped);
+        let (b, b_begin) = plan_frame(&mut second, &mut seat, pid, &mapped);
+        assert_eq!(a_begin, b_begin, "seed {seed}");
+        let logged = |view: &Game, begin: usize| {
+            serde_json::to_value(view.log.since(begin).collect::<Vec<_>>()).unwrap()
+        };
+        assert_eq!(
+            logged(&played, a_begin),
+            logged(&seat, b_begin),
+            "seed {seed}"
+        );
+        assert!(
+            matches!(seat.log.since(b_begin).last(), Some((seat_id, Action::EndTurn)) if *seat_id == pid),
+            "seed {seed}: the plan did not close the turn"
+        );
+        assert_eq!(
+            serde_json::to_value(a.actions).unwrap(),
+            serde_json::to_value(b.actions).unwrap(),
+            "seed {seed}"
+        );
+        assert_eq!(
+            played.players[pid].counters.notes(),
+            seat.players[pid].counters.notes(),
+            "seed {seed}"
+        );
+        assert_eq!(
+            played.players[pid].citizen_food_bias.to_bits(),
+            seat.players[pid].citizen_food_bias.to_bits(),
+            "seed {seed}"
+        );
+        assert_eq!(
+            played.players[pid].city_directives, seat.players[pid].city_directives,
+            "seed {seed}"
+        );
+        assert_eq!(
+            (played.current, played.turn),
+            (seat.current, seat.turn),
+            "seed {seed}"
+        );
+        // Not vacuous: the played close did run a world turn the seat's
+        // close skipped, and the two copies differ for it.
+        assert_ne!(
+            serde_json::to_value(&played).unwrap(),
+            serde_json::to_value(&seat).unwrap(),
+            "seed {seed}: the two closes did the same work"
+        );
+    }
 }

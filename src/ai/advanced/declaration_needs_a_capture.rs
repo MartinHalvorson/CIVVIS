@@ -195,6 +195,11 @@ impl AdvancedAi {
         {
             return false;
         }
+        // `launcher-war-raids-without-a-capture`: a war on a space racer whose
+        // pad our soldiers reach is fought for the pad, not a city.
+        if self.pad_raid_waives_the_capture(g, pid, target) {
+            return false;
+        }
         let cached = {
             let memo = self.declaration_capture_memo.borrow();
             if memo.turn == g.turn {

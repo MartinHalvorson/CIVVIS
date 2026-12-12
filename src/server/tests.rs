@@ -6428,9 +6428,11 @@ fn browser_search_lights_every_matching_visible_tile() {
     assert!(EMBEDDED_INDEX.contains("syncMapSearchCivilizations(st);"));
     assert!(EMBEDDED_INDEX.contains("drawFlatMapSearchHighlights(tiles);"));
     assert!(EMBEDDED_INDEX.contains("drawPlanetMapSearchHighlights(cells);"));
-    assert!(EMBEDDED_INDEX.contains(
-        "TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));\n  syncMapSearchCivilizations(st);\n  syncMapSearchStatus();"
-    ));
+    let render = EMBEDDED_INDEX.split_once("function render(st,").unwrap().1;
+    let (before_search, _) = render
+        .split_once("syncMapSearchCivilizations(st);\n  syncMapSearchStatus();")
+        .expect("the map search filter and status must follow the incoming map");
+    assert!(before_search.contains("TMAP = nextTileIndex("));
     assert!(EMBEDDED_INDEX
         .contains("const selected = mapSearchCivId && select?.selectedOptions?.[0]?.textContent;"));
     let lens_setter = EMBEDDED_INDEX

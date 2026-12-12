@@ -2754,54 +2754,52 @@ def scheduler_is_running(state_root: Path) -> bool:
 
 
 def seal_deadline_cutoff(state_root: Path, state_pathname: Path, state: dict[str, Any], *,
-                         stopped_at: str | None = None) -> None:
+                         stopped_at: str | None = None, analyze: bool = True) -> None:
     """Turn a passed deadline into one auditable, validated partial screen.
 
     The raw header retains the intentionally enormous reservation.  The
     frozen snapshot therefore remains explicitly partial in its analyzer
     artefact, while its scheduler boundary and table sample size are the
-    actual validated games/seats played by the requested deadline.
+    actual validated games/seats played by the requested deadline. Passing
+    ``analyze=False`` leaves the sealed rows ready to hand off for analysis.
     """
     batch = state["current"]
     deadline = batch.get("deadline")
     if not isinstance(deadline, dict):
         raise SchedulerError("cannot seal a batch without a deadline")
-    if deadline.get("cutoff_at") is not None:
-        status = refresh_status(state_root, state)
-        if status["complete_games"] != batch["goal_completed_games"]:
-            raise SchedulerError("previous deadline cutoff no longer matches its frozen boundary")
+    if deadline.get("cutoff_at") is None:
+        raw_relative = checked_relative(batch.get("rows"), name="raw deadline rows")
+        raw_rows = state_path(state_root, raw_relative)
+        frozen_rows = batch_directory(state_root, batch) / "rows-deadline-cutoff.jsonl"
+        status, dropped_records = snapshot_complete_prefix(raw_rows, frozen_rows)
+        complete_games = positive_int(status.get("complete_games"), name="deadline completed games")
+        original_goal = positive_int(batch.get("goal_completed_games"), name="deadline original goal")
+        if complete_games > original_goal:
+            raise SchedulerError("deadline snapshot exceeds its original completed-game goal")
+        frozen_relative = relative_to_state_root(state_root, frozen_rows)
+        batch["raw_rows"] = raw_relative
+        batch["rows"] = frozen_relative
+        batch["goal_completed_games"] = complete_games
+        state["goal_completed_games"] = complete_games
+        deadline.update({
+            "cutoff_at": stopped_at or utc_now(),
+            "original_goal_completed_games": original_goal,
+            "actual_completed_games": complete_games,
+            "raw_rows": raw_relative,
+            "raw_rows_sha256": sha256(raw_rows),
+            "frozen_rows": frozen_relative,
+            "dropped_trailing_records": dropped_records,
+        })
+        # The process stopped at this instant.  Do not let analysis or publication
+        # retry time make the rate look slower than the tournament itself.
+        batch.setdefault("completed_at", deadline["cutoff_at"])
+        refresh_status(state_root, state)
+        atomic_json(state_pathname, state)
+    elif refresh_status(state_root, state)["complete_games"] != batch["goal_completed_games"]:
+        raise SchedulerError("previous deadline cutoff no longer matches its frozen boundary")
+    if analyze:
         freeze_analysis(state_root, state, state_pathname=state_pathname)
         atomic_json(state_pathname, state)
-        return
-    raw_relative = checked_relative(batch.get("rows"), name="raw deadline rows")
-    raw_rows = state_path(state_root, raw_relative)
-    frozen_rows = batch_directory(state_root, batch) / "rows-deadline-cutoff.jsonl"
-    status, dropped_records = snapshot_complete_prefix(raw_rows, frozen_rows)
-    complete_games = positive_int(status.get("complete_games"), name="deadline completed games")
-    original_goal = positive_int(batch.get("goal_completed_games"), name="deadline original goal")
-    if complete_games > original_goal:
-        raise SchedulerError("deadline snapshot exceeds its original completed-game goal")
-    frozen_relative = relative_to_state_root(state_root, frozen_rows)
-    batch["raw_rows"] = raw_relative
-    batch["rows"] = frozen_relative
-    batch["goal_completed_games"] = complete_games
-    state["goal_completed_games"] = complete_games
-    deadline.update({
-        "cutoff_at": stopped_at or utc_now(),
-        "original_goal_completed_games": original_goal,
-        "actual_completed_games": complete_games,
-        "raw_rows": raw_relative,
-        "raw_rows_sha256": sha256(raw_rows),
-        "frozen_rows": frozen_relative,
-        "dropped_trailing_records": dropped_records,
-    })
-    # The process stopped at this instant.  Do not let analysis or publication
-    # retry time make the rate look slower than the tournament itself.
-    batch.setdefault("completed_at", deadline["cutoff_at"])
-    refresh_status(state_root, state)
-    atomic_json(state_pathname, state)
-    freeze_analysis(state_root, state, state_pathname=state_pathname)
-    atomic_json(state_pathname, state)
 
 
 def deadline_reporting_metadata(batch: dict[str, Any]) -> dict[str, Any] | None:
@@ -3444,14 +3442,13 @@ def check_ready_to_hand_off(batch: dict[str, Any]) -> None:
     """A batch is handed off complete and unanalysed, or frozen and unpublished.
 
     A complete batch is handed off before its analysis, which then runs in the
-    handed-off directory beside the next batch's games. A batch with a
-    deadline is analysed in place first: its cut and successor goal belong to
-    the daemon that holds the deadline.
+    handed-off directory beside the next batch's games. A deadline batch
+    must have its cutoff and successor goal sealed before its directory moves.
     """
     phase = batch["phase"]
     if phase == "running":
-        if batch.get("deadline") is not None:
-            raise SchedulerError("a batch with a deadline is analysed in place before its hand-off")
+        if batch_deadline(batch) is not None:
+            raise SchedulerError("a batch with an unsealed deadline cannot be handed off")
         if active_reservation(batch) is not None:
             raise SchedulerError("a batch with a live segment cannot be handed off")
         if batch.get("complete_games") != batch["goal_completed_games"]:
@@ -3661,11 +3658,27 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
-    if hand_off_in_progress(state_root, batch):
-        # Before anything re-counts this batch: its rows may have moved.
+
+    def hand_off() -> str:
         hand_off_publication(state_root, state_pathname, state)
         poll_publications(state_root, state_pathname, state, publications, force=True)
         return "handed_off"
+
+    def finish_completed() -> str:
+        if overlap and batch_deadline(batch) is None:
+            return hand_off()
+        freeze_analysis(state_root, state, state_pathname=state_pathname)
+        atomic_json(state_pathname, state)
+        return "frozen"
+
+    def finish_deadline(stopped_at: str | None = None) -> str:
+        seal_deadline_cutoff(state_root, state_pathname, state,
+                             stopped_at=stopped_at, analyze=not overlap)
+        return hand_off() if overlap else "frozen_deadline"
+
+    if hand_off_in_progress(state_root, batch):
+        # Before anything re-counts this batch: its rows may have moved.
+        return hand_off()
     if batch["phase"] == "running":
         adopt_cut_request(state_root, state_pathname, state)
     deadline = batch_deadline(batch)
@@ -3692,8 +3705,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
                     live["launch_state"] = "finished"
                     live["deadline_stopped_at"] = stopped_at
                     atomic_json(state_pathname, state)
-                    seal_deadline_cutoff(state_root, state_pathname, state, stopped_at=stopped_at)
-                    return "frozen_deadline"
+                    return finish_deadline(stopped_at)
                 if governor is not None:
                     # A child launched by a previous daemon is still ours to govern.
                     governor.govern(positive_int(
@@ -3712,20 +3724,15 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
         # This also recovers the narrow interruption after the deadline
         # signal: it snapshots the raw prefix before asking the normal reader
         # to parse a possible terminal half-row.
-        seal_deadline_cutoff(state_root, state_pathname, state)
-        return "frozen_deadline"
+        return finish_deadline()
     status = refresh_status(state_root, state)
     atomic_json(state_pathname, state)
     phase = batch["phase"]
     if phase == "running":
         if status["complete_games"] == batch["goal_completed_games"]:
-            if overlap and batch.get("deadline") is None:
-                hand_off_publication(state_root, state_pathname, state)
-                poll_publications(state_root, state_pathname, state, publications, force=True)
-                return "handed_off"
-            freeze_analysis(state_root, state, state_pathname=state_pathname)
-            atomic_json(state_pathname, state)
-            return "frozen"
+            return finish_completed()
+        if (batch.get("deadline") or {}).get("cutoff_at") is not None:
+            raise SchedulerError("previous deadline cutoff no longer matches its frozen boundary")
         source = ensure_source(state_root, state, repo, build_jobs=jobs, prebuilt=overlap,
                                speculative=speculate and not overlap)
         del source
@@ -3738,15 +3745,11 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
             publications=publications, prebuilder=prebuilder)
         atomic_json(state_pathname, state)
         if result.stopped_at_deadline:
-            seal_deadline_cutoff(
-                state_root, state_pathname, state, stopped_at=result.stopped_at)
-            return "frozen_deadline"
+            return finish_deadline(result.stopped_at)
         latest = refresh_status(state_root, state)
         atomic_json(state_pathname, state)
         if latest["complete_games"] == batch["goal_completed_games"]:
-            freeze_analysis(state_root, state, state_pathname=state_pathname)
-            atomic_json(state_pathname, state)
-            return "frozen"
+            return finish_completed()
         if result.returncode == 0:
             raise SchedulerError(
                 "gene_screen exited successfully before its pre-registered remaining games; "
@@ -3764,10 +3767,7 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
     if phase in {"frozen", "publishing"}:
         if overlap and phase == "frozen" \
                 and batch["publication"].get("stage", "not_started") == "not_started":
-            hand_off_publication(state_root, state_pathname, state)
-            if publications is not None:
-                poll_publications(state_root, state_pathname, state, publications, force=True)
-            return "handed_off"
+            return hand_off()
         if not publish:
             return "awaiting_publication"
         if not machine or not agent:

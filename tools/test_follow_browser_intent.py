@@ -19,6 +19,11 @@ class BrowserIntentTest(unittest.TestCase):
         patcher = mock.patch.object(follow, "BROWSER_INTENT", str(self.intent))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # No test here may probe the real game window or display; the ones
+        # that place a window say where the game is.
+        frame = mock.patch.object(follow, "frame_beside_game", return_value=None)
+        self.frame_beside_game = frame.start()
+        self.addCleanup(frame.stop)
         follow.forget_mirror_presence()
         self.addCleanup(follow.forget_mirror_presence)
 
@@ -92,6 +97,52 @@ class BrowserIntentTest(unittest.TestCase):
         self.assertIn("https://example.com/", logged)
         self.assertIn("no window opened", logged)
 
+    def restore_script(self) -> str:
+        with mock.patch.object(follow.subprocess, "run") as run, \
+             mock.patch.object(follow, "mirror_target_url", return_value="http://127.0.0.1:8610/"), \
+             mock.patch.object(follow, "log") as log:
+            run.side_effect = [
+                mock.Mock(returncode=0),
+                mock.Mock(returncode=0, stdout="https://example.com/", stderr=""),
+                mock.Mock(returncode=0, stdout="opened\n", stderr=""),
+            ]
+            self.assertEqual(follow.ensure_on_screen(2), 0)
+        self.logged = " ".join(str(call.args[0]) for call in log.call_args_list)
+        return run.call_args_list[2].args[0][2]
+
+    def test_a_restored_window_opens_beside_the_game_not_behind_it(self):
+        """Live 2026-12-11: Chrome put it at {0, 55, 864, 597}, under the game."""
+        self.intent.write_text("managed\n")
+        self.frame_beside_game.return_value = (864, 33, 1728, 575)
+        script = self.restore_script()
+        placed = "set bounds of window 1 to {864, 33, 1728, 575}"
+        self.assertIn(placed, script)
+        self.assertLess(script.index("make new window"), script.index(placed))
+        self.assertLess(script.index(placed), script.index("set URL of active tab"))
+        self.assertNotIn("activate", script)
+        self.assertIn("beside the game at (864, 33, 1728, 575)", self.logged)
+
+    def test_a_game_that_cannot_be_found_leaves_the_window_to_chrome(self):
+        self.intent.write_text("managed\n")
+        script = self.restore_script()
+        self.assertIn("make new window", script)
+        self.assertNotIn("set bounds", script)
+        self.assertIn("where Chrome puts it", self.logged)
+
+    def test_no_window_is_measured_until_one_is_about_to_open(self):
+        self.intent.write_text("managed\n")
+        with mock.patch.object(follow.subprocess, "run") as run:
+            run.side_effect = [mock.Mock(returncode=0),
+                               mock.Mock(returncode=0, stdout="https://example.com/", stderr="")]
+            self.assertEqual(follow.ensure_on_screen(0), 1)
+        self.frame_beside_game.assert_not_called()
+        self.intent.write_text("manual\n")
+        follow.forget_mirror_presence()
+        with mock.patch.object(follow.subprocess, "run") as run:
+            self.assertEqual(follow.ensure_on_screen(99), 0)
+            run.assert_not_called()
+        self.frame_beside_game.assert_not_called()
+
     def test_duplicate_single_tab_mirror_windows_are_closed_once_a_minute(self):
         self.intent.write_text("managed\n")
         follow._MIRROR_DEDUPED_AT = 0.0
@@ -154,6 +205,35 @@ class BrowserIntentTest(unittest.TestCase):
         self.assertFalse(follow.browser_management_enabled())
         self.intent.rmdir()
         self.assertFalse(follow.browser_management_enabled())
+
+
+
+class TheFreeHalfOfTheScreen(unittest.TestCase):
+    """`frame_beside_game` itself, over the game windows this fleet has had."""
+
+    def frame(self, game, desktop=(1728, 1117)):
+        from civ6_control import macos_window
+        with mock.patch.object(macos_window, "game_window", return_value=game), \
+             mock.patch.object(macos_window, "desktop_size", return_value=desktop), \
+             mock.patch.object(follow, "log"):
+            return follow.frame_beside_game()
+
+    def test_the_half_the_game_is_not_in_at_the_games_own_height(self):
+        # 2026-12-11, the climb's top-left park, and 2026-08-02's top-right one.
+        self.assertEqual(self.frame((0, 33, 864, 542)), (864, 33, 1728, 575))
+        self.assertEqual(self.frame((864, 46, 864, 528)), (0, 46, 864, 574))
+
+    def test_no_free_half_or_no_reading_is_no_frame(self):
+        self.assertIsNone(self.frame((0, 33, 1728, 1084)), "a game across the whole screen")
+        self.assertIsNone(self.frame(None), "no game window")
+        self.assertIsNone(self.frame((0, 33, 864, 542), desktop=None), "no display size")
+
+    def test_a_probe_that_raises_is_no_frame_and_is_logged(self):
+        from civ6_control import macos_window
+        with mock.patch.object(macos_window, "game_window", side_effect=OSError("no osascript")), \
+             mock.patch.object(follow, "log") as log:
+            self.assertIsNone(follow.frame_beside_game())
+        self.assertIn("no osascript", str(log.call_args.args[0]))
 
 
 if __name__ == "__main__":

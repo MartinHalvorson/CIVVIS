@@ -44,6 +44,52 @@ const pageScriptsRan = document.readyState === "loading"
   : Promise.resolve();
 
 const S = 36, SQ3 = Math.sqrt(3);
+// adoptTiles shares unchanged tile objects between snapshots. Compare the
+// actual arrays we are drawing: the patch on the wire can be relative to
+// an intermediate snapshot the viewer received but never drew.
+function sameTilePosition(a, b) {
+  return a.pos[0] === b.pos[0] && a.pos[1] === b.pos[1];
+}
+
+function nextTileIndex(index, before, tiles) {
+  if (before && before.length === tiles.length && index.size === tiles.length) {
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i], old = before[i];
+      if (tile === old) continue;
+      // A different roster of known tiles may have the same length.
+      if (!sameTilePosition(tile, old)) return fullTileIndex(tiles);
+      index.set(key(tile.pos), tile);
+    }
+    return index;
+  }
+  return fullTileIndex(tiles);
+}
+
+function fullTileIndex(tiles) {
+  const index = new Map();
+  for (const tile of tiles) index.set(key(tile.pos), tile);
+  return index;
+}
+
+function territoryChanges(before, tiles, now) {
+  const seized = [];
+  let byPosition = null;
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    let old = before[i];
+    if (tile === old) continue;
+    if (!old || !sameTilePosition(tile, old)) {
+      byPosition ||= fullTileIndex(before);
+      old = byPosition.get(key(tile.pos));
+      if (!old) continue; // Newly surveyed, not seized.
+    }
+    if (old.owner === tile.owner) continue;
+    const owner = tile.owner ?? old.owner;
+    if (owner != null) seized.push({pos:tile.pos, owner, t0:now});
+  }
+  return seized;
+}
+
 // Mountain ground is deliberately much darker than workable land: its broad,
 // grey-brown mass reads as a near-impassable wall before the peak symbol does.
 // Volcanoes keep the same terrain language, but sink another step toward fresh
@@ -139,6 +185,31 @@ function isVolcano(feature) {
   return !!(RULES && RULES.features && RULES.features[feature]
             && RULES.features[feature].volcano);
 }
+// Route state belongs to tiles, not to cities. This is also the condition the
+// game uses for a road movement discount: each side of the step must carry a
+// route before the edge is connected.
+function hasRoad(tile) {
+  return !!tile && tile.road > 0;
+}
+
+// The ground painters distinguish water from land. Terrain colours and
+// upright marks (forests, resources, etc.) have their own GPU updates. The
+// only features the lines layer sees are ice, soil and the volcano a soil
+// patch faces. Road tiers likewise share the same stroke.
+function planetGpuMapGroundFeature(feature) {
+  if (feature === "ice" || feature === "volcanic_soil") return feature;
+  return isVolcano(feature) ? "volcano" : "";
+}
+
+function planetGpuMapTerrainChanged(tile, old) {
+  return isWater(tile) !== isWater(old) ||
+    (tile.feature !== old.feature &&
+     planetGpuMapGroundFeature(tile.feature) !== planetGpuMapGroundFeature(old.feature)) ||
+    String(tile.river_edges ?? "") !== String(old.river_edges ?? "") ||
+    String(tile.cliff_edges ?? "") !== String(old.cliff_edges ?? "") ||
+    tile.fallout_until !== old.fallout_until;
+}
+
 // A footprint continues only through the same named Natural Wonder. This is
 // deliberately stricter than "another wonder": two different landmarks that
 // happen to touch still keep the line that distinguishes them, while every
