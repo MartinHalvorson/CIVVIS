@@ -31,6 +31,20 @@ CIVVIS_LUXURY_QUOTE_PROPOSALS=1
 # won by Science at turn 239).
 CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW=1
 
+# A refusal (REJECTED) of our peace, alliance or cash-bid ask that the leader
+# screen did not show as conversation, the deal screen still up when the
+# counter hold runs out, is declined with REJECTED before the session closes
+# (`CivvisTrade.onHoldExpired`). Unset, the bare close (`counter_not_sent`)
+# hung that rival's turn every time: 9 of 9 such peace and alliance asks of
+# 2026-11-15..16, 2 of 2 cash bids, and 2 of 2 of 2026-12-11..12
+# (civvis-t12-20261211T230945Z t59, civvis-t12-20261212T131144Z t70, the
+# second with the withdrawal above on: that one covers an ask closed
+# unanswered, not a refusal). Of the 166 refusals shown as conversation, none
+# hung. Each hang reloads the game and quarantines the rival for the rest of
+# it, so no peace can be asked again: those two seats stayed at war with that
+# rival for 158 and 124 turns (lost to a Science victory; won Diplomatic).
+CIVVIS_DEAL_COUNTER_REFUSE=1
+
 # The World Congress and Diplomatic Victory ballots: 31 of the fleet's 40 Lv 8
 # wins of 2026-12-05..11 were Diplomatic.
 CIVVIS_DV_JOIN_WINNER=1
