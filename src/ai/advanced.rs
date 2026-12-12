@@ -11680,6 +11680,11 @@ pub struct AdvancedAi {
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
     stalled_surge_takes_the_peace: bool,
+    /// `surge-arm-yields-to-the-capture`: while the air surge arms its wing,
+    /// a Domination seat's ground war on its target is not held once the
+    /// ground corps forecasts a capture. See
+    /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
+    surge_arm_yields_to_the_capture: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12641,6 +12646,9 @@ mod religion_lane_outlasts_the_denial;
 /// `religion-lane-spreads-from-founding`: see `advanced/religion_lane_spreads.rs`.
 mod religion_lane_spreads;
 mod religion_majorities;
+/// `surge-arm-yields-to-the-capture`: see
+/// `advanced/surge_arm_yields_to_the_capture.rs`.
+mod surge_arm_yields_to_the_capture;
 /// A short, defender-only declaration shock. See
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;

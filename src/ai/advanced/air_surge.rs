@@ -3096,6 +3096,12 @@ impl AdvancedAi {
         {
             return false;
         }
+        // `surge-arm-yields-to-the-capture`: an arming wing does not hold a
+        // ground war whose corps forecasts a capture. `false` with the gene
+        // off. See `advanced/surge_arm_yields_to_the_capture.rs`.
+        if self.surge_arm_yields_to_the_capture(g, pid, target, plan.phase) {
+            return false;
+        }
         if plan.phase != AirSurgePhase::Strike {
             // Denounce while the wing is being built, so the Formal War clock
             // and the buildout run together. The casus belli itself is never

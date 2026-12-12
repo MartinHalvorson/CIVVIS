@@ -189,6 +189,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
 | `spared-soldiers-come-to-every-city` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 1 |
 | `stalled-surge-takes-the-peace` | off (unmeasured) | Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`. | 1 \| 1 |
+| `surge-arm-yields-to-the-capture` | off (unmeasured) | `surge-arm-yields-to-the-capture`: an arming air surge yields the war to a ground capture that reads Go. | 1 \| 1 |
 | `war-in-hand-buys-the-gun-resource` | off (unmeasured) | Opt-in gene `war-in-hand-buys-the-gun-resource`; see `advanced/war_in_hand_buys_the_gun_resource.rs`. | 1 \| 1 |
 
 ## Removed from the code
