@@ -105,6 +105,10 @@ jobs:
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
         # from the ledger's clean, independently verifiable source commits.
+        # Without their blobs, as in collaboration-policy.yml: each commit's
+        # tree holds some 550 MB of evidence archives that HEAD no longer
+        # shares with it, and the check reads a few source files, which Git
+        # fetches on demand.
         run: |
           python3 - <<'PY'
           import json
@@ -128,7 +132,7 @@ jobs:
                   commits.add(commit)
           for commit in sorted(commits):
               subprocess.run(
-                  ["git", "fetch", "--no-tags", "--depth=1", "origin", commit],
+                  ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit],
                   check=True,
               )
           PY

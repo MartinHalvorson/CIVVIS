@@ -73,6 +73,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # This job asks ancestry questions and moves a tag: commits, never
+          # a file of an old revision. With every historical blob the checkout
+          # alone took 5 to 10 minutes of this job's ten (270-596 s over
+          # 2026-12-01..11) and ran out on 2026-12-12, cancelling a promotion
+          # before it had looked at anything. As quality.yml and
+          # overwrite-guard.yml do: full ancestry, blobs only for the tree
+          # that is checked out.
+          filter: blob:none
           fetch-depth: 0
       - name: Point site-stable at what /test serves
         id: move

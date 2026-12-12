@@ -39,6 +39,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Resolving a revision and moving a tag needs commits, not every
+          # historical blob: see to-prod-auto-6h.yml. The full fetch cancelled
+          # this job at its ten-minute limit on 2026-12-03.
+          filter: blob:none
           fetch-depth: 0
       - name: Point site-stable at the chosen revision
         run: |

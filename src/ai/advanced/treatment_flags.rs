@@ -197,6 +197,9 @@ impl AdvancedAi {
         /// or Bomber goes back to its city's head after the ordinary claims.
         /// See `advanced/air_surge_holds_its_queue.rs`.
         air_surge_holds_its_queue => enable_air_surge_holds_its_queue, disable_air_surge_holds_its_queue;
+        /// Opt-in gene `banked-settler-resumes`; see
+        /// `advanced/banked_settler_resumes.rs`.
+        banked_settler_resumes => enable_banked_settler_resumes, disable_banked_settler_resumes;
         /// Opt-in gene `border-cities-wall-against-the-stronger-2`; see
         /// `advanced/border_cities_wall_against_the_stronger.rs`.
         border_cities_wall_against_the_stronger_2 => enable_border_cities_wall_against_the_stronger_2, disable_border_cities_wall_against_the_stronger_2;
@@ -606,6 +609,9 @@ impl AdvancedAi {
         /// Opt-in gene `faith-war-yields-at-our-walls`; see
         /// `advanced/faith_war_yields_at_our_walls.rs`.
         faith_war_yields_at_our_walls => enable_faith_war_yields_at_our_walls, disable_faith_war_yields_at_our_walls;
+        /// Opt-in gene `every-launch-holds-the-pad`; see
+        /// `advanced/every_launch_holds_the_pad.rs`.
+        every_launch_holds_the_pad => enable_every_launch_holds_the_pad, disable_every_launch_holds_the_pad;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
