@@ -66,6 +66,7 @@ impl<'m> ReplyForecast<'m> {
             first,
             second,
             trials,
+            ..
         } = self;
         second.get_or_insert_with(|| match trials {
             Some(trials) => trials.borrow_mut().second_field(first, g),
