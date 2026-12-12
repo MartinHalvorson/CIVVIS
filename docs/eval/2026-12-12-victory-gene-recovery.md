@@ -98,6 +98,56 @@ changes 20 fields on and 12 off in Science, 25 on and 13 off in Culture.
 Some siblings also belonged to the cuts. This is a version swap on top of
 restoration. All three historical lists run on the same December game code.
 
+### Which fields are still missing on the newer build?
+
+Repeat the readback at `52c42b5353`, including #7083. This revision
+has 350 defaults and reports 881 Science and 877 Culture treatments.
+Every reported field is on in these two starting seats. Both also
+use five production fields. Counting the fields themselves, each
+seat gained 17 and lost two since the start of the investigation.
+One gain, `settler-brake-counts-the-wanderer`, restores a missing
+November policy. `every-pad-holds-its-queue` also returned on both
+seats through defaults during the study.
+
+Reconstruct each of the two historical seats on each build and
+compare their **field states** after applying all overrides. Both
+builds give the same set of losses in each lane.
+
+| Lane | Names missing from the post-cut header | Fields actually lost in both reconstructions | Back on starting control | Back on newer control | Still absent |
+|---|---:|---:|---:|---:|---:|
+| Science | 234 | 231 | 216 | 217 | 14 |
+| Culture | 240 | 237 | 217 | 218 | 19 |
+
+The denominator changed for three reasons. In both reconstructions
+`age-closer` and `builder-before-the-army-3` were already off in
+the earlier seat. `commercial-hub-and-traders` stayed on in both.
+These are replays of the historical lists. The original logs alone
+cannot recover every field of the running programs.
+
+This matters for the tests on the newer build.
+
+* **Repeat the original request** (`full`). One requested policy is
+  now on and the return of `industry-before-the-army-2` clears the
+  newer version three. The change enables 13 fields on Science and
+  18 on Culture. Each list clears three fields.
+* **Restore the actual missing switches** (`resolved`). Leave
+  `age-closer` alone. Recover `declaration-needs-the-edge` and
+  `denial-spies-fill-every-slot-2` too. This adds 14 and 19 fields
+  and drops `city-campaign-3`, `denial-spies-fill-every-slot-3` and
+  `industry-before-the-army-3`. All the originally lost fields
+  are then on.
+
+The order matters even with the same names. In the historical
+Science list the second declaration rule is set first, then
+the original. Both end up on. With those setters reversed, only
+the second remains. The [comparison tool](../../tools/victory_gene_recovery.py)
+preserves the historical order for this case. By default it checks
+that the two historical headers can be reproduced exactly. With
+`plan --resolve-current` it reports every difference and uses the
+new build's resolution. On this revision comparing headers alone
+gives one extra apparent loss per lane, the Commercial Hub policy.
+The separate field probe checks both sides.
+
 ## What the recent win rate measures
 
 Use the dashboard definitions from #6986 (`8de8568736`) on the same
@@ -491,8 +541,10 @@ points and version two +1.48. There is a reason to keep reconnaissance.
 There is little here to pick the original. The queue switch has the
 strongest positive version contrast, with adjusted p = 0.20. Version
 two responds to a single idle turn and can accept a last-resort civilian
-order. Version three waits for a persistent stall. That difference also
-matters on a bridge where every city may be required to select something.
+order. Version three waits for a persistent stall. The targeted Science
+seat [already has the delayed fallback](../../src/ai/advanced.rs) even
+with version three off. For Science the swap takes away the immediate
+response. A live bridge can also require every city to select something.
 
 ### Which victories ended the tournaments?
 
@@ -560,7 +612,16 @@ by any route. Retain early eliminations.
 | Historical | 121280000 | 48 | Before, host cut, both cuts on identical game code |
 | Early diagnostic | 121285000 | 24 | Stop after observing t125 with the original t250 horizon |
 | Discovery | 121288000 | 48 | Each challenger against the same starting live list |
+| Direct restoration on the later build | 121290000 | 128 | Original and resolved returns plus the revised Culture card policy, outside selection |
 | Independent check | 121300000 | Chosen before the run | One leading challenger per supported lane against its own control |
+
+Main advanced during the study. Use `52c42b5353` for the direct
+restoration and independent checks. It includes the correction to
+self-play turns after the opening volley (#7077), a change to release
+the wildcard slot once a blocked Great Person is fully funded (#7117)
+and the forced version reporting change (#7083). Recheck the fields
+in each seat. The discovery estimate for the Great Person policy
+predates that funding change.
 
 The registration used two-sided exact McNemar tests of first **assigned**
 wins for the independent check, with a threshold of 0.025 per lane. A gain
@@ -672,7 +733,7 @@ Both reconstructions are useful. They answer different questions.
 Rebuild `97a6dbd1acca1cc2eddc0295038c5f2c6dac1d64` and repeat the
 original comparison on seeds 61129001–61129020. Specify the oldguard
 rivals, space floor 62 and project cost 175% explicitly and read them
-back. The old binary's default field differs. These three cells reproduce
+back. The old binary's default field differs. All four cells reproduce
 the November win counts, landings and early Science.
 
 | Original 20 maps on November code | Wins | Landed by t250 | Median finish, capped | Science t100 |
@@ -680,6 +741,11 @@ the November win counts, landings and early Science.
 | Before, 738 reported | 4 | 19 | 208 | 116.7 |
 | After, 544 | 2 | 17 | 216 | 93.2 |
 | After plus 18 Science policies, 562 | 1 | 18 | 214 | 110.8 |
+| Defaults alone, 241 | 1 | 17 | 217.5 | 88.4 |
+
+The original defaults-only entry gave t217. That is the median for
+the 19 surviving seats. Keeping the eliminated seat at 251 gives
+217.5. The two middle values are 217 and 218.
 
 The cut cost 6.89 turns averaged over the 19 pairs without an elimination.
 Keep all 20 and the penalty is 8.25 turns [1.37, 15.13] with a t251 cap.
@@ -709,8 +775,24 @@ a short seat.** To measure their present value directly, withhold
 exactly those 18 fields from the full deployment. Compare each
 background with and without the group on each of the same seeds.
 
-Two checks explain why the same seeds and lists still leave open
-more than one explanation for that reversal.
+On the same 20 seeds, using the actual 767-tag pre-cut roster instead
+of the 738-tag reconstruction gives three wins before and five after.
+The cap still falls by 8.85 turns. On December's **full deployment**
+with all 18 fields on, the Science seat won six games. Without them
+it won four. Two gained and none lost give p = 0.50. All 20 flights
+landed on each side. The group added 2.20 Campuses by t75 and 6.04
+Science by t100. It cost 8.65 population and 31.49 Production at t100.
+Mean landing moved 3.70 turns later [−0.84, +8.24].
+
+On three of the five maps where returning the 18 flipped a win
+across these two comparisons, **the winning flight landed later**.
+For example, on seed 61129008 the deployment without the 18 landed
+at t187, one turn after another civilization won. With them it arrived
+at t188 and won. The other players respond to a different game. A
+fixed deadline alone cannot predict the result.
+
+Two checks help separate the causes of the timing reversal between
+the November and December engines.
 
 1. **The map changed.** All civilizations matched across versions on
    the original 20 and a second set of 48 seeds. None of the 68
@@ -907,6 +989,8 @@ and a board with Rocketry. For Culture look for a civic choice after
 Humanism but before Cold War, and a board with a Rock Band. Select at
 most one marker per turn, giving 260 Science and 145 Culture decisions.
 These include some of the same turns as the continuous replay.
+The 44 Science lists and 38 Culture lists include the respective
+controls. The 101 repeated control decisions all matched.
 
 * Restoring the missing live names changed concrete orders at 67 Science
   and 68 Culture decisions. The two missing names from the first review
@@ -914,6 +998,16 @@ These include some of the same turns as the continuous replay.
 * The Science list `clock` changed 28 research or civic choices across
   23 games. In Culture, the Great Person card switch changed 50 policy
   decks across 22 games.
+* Calling for Engineering with a single capped city changed 11 research
+  decisions in eight games. Nine switched to The Wheel, two to
+  Engineering. The Spaceport veto changed none. Protecting later
+  Spaceport builds changed two orders.
+* Withholding Campus version two changed 26 decisions in 18 Science
+  games and five decisions in five Culture games. Switching to the
+  original changed five and zero respectively.
+* In Culture, the Monument version change altered nine construction
+  decisions in eight games. Restoring the denial heist or the Culture
+  spending rule changed none of the 145 decisions sampled here.
 * **The earlier Cold War window changed 25 civic choices in 17 games.**
   All 25 were in Classical Republic, from t81 to t124, after Humanism
   and before Conservation or Cold War. The new choice was Mercantilism
@@ -928,3 +1022,27 @@ in T11. The older window can influence the *approach* to six slots
 even with the newer priorities restored. To test their interaction,
 repeat the discovery maps with the newer pair off, both with and
 without the window. Keep those two additional lists out of selection.
+
+## How much can one map matter?
+
+An unusual Science win on discovery seed 121288001 illustrates the
+problem. The control knew just 13 technologies when it started t61,
+researching Celestial Navigation. It claimed its fourth tribal village
+and gained Rocketry that turn. The [village reward](../../src/game/goody_huts.rs)
+can draw from [all unlearned technologies](../../src/game/boosts.rs).
+The discovery observer first saw Rocketry on t62 and a Spaceport
+on t96. Replaying the game with a before-and-after trace preserved
+every field of the original gameplay output.
+
+| Same starting map | First observed Rocketry | Landing | Science win |
+|---|---:|---:|---|
+| Starting deployment | 62 | 209 | Yes |
+| Restore all missing names | 143 | 203 | Yes |
+| Withdraw the recovered names | 149 | 225 | No |
+| Withhold the Campus policy alone | 138 | 194 | Yes |
+
+A shared seed fixes the start. Choices can change village access and
+random rewards. The two other winners reached Rocketry over 75 turns
+later and both landed earlier. Keep the map. The evidence includes
+the range of each comparison's win and pace difference when dropping
+any one map in turn.

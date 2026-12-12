@@ -9,6 +9,9 @@ The plan reconstructs reported treatments. Some setters clear another
 version's field even when both tags still appear in the report. Repeat
 --restore TAG to add a separate trial with one requested version per
 family, removing competing names from both the host and deployment lists.
+For snapshots from before the forced-version reporting change, use
+--resolve-current to compare the sets the supplied binary can seat.
+The report keeps the original losses and shows every discrepancy.
 
     python3 tools/victory_gene_recovery.py plan before.json after.json \
         --binary target/release/science_race --out arms
@@ -244,7 +247,7 @@ def replacements(current: list[str], defaults: set[str], requested: set[str]):
 
 
 def plan(binary: Path, output: Path, snapshots: dict[str, dict],
-         restore: tuple[str, ...] = ()) -> dict:
+         restore: tuple[str, ...] = (), *, resolve_current: bool = False) -> dict:
     """Write inputs for one offline comparison and check what the decider reports."""
     lane = snapshots["pre"]["victory_target"]
     if lane not in ("science", "culture") or any(
@@ -274,22 +277,32 @@ def plan(binary: Path, output: Path, snapshots: dict[str, dict],
     common = lane_force.parse((lane_force.LANE_FORCE_DIR.parent / "live-force-on.txt").read_text())
     current = common + lane_force.additions(lane_force.read(lane), common)[0]
     base = arm("base", current)
-    observed = {}
+    observed, recorded, differences = {}, {}, {}
     for name, summary in snapshots.items():
         expected = set(summary["genome_treatments"]["treatments"])
         found = arm(name, *historical(summary, defaults))
         if found != expected:
-            raise ValueError(f"{name} cannot be reconstructed on this build, "
-                             f"only in snapshot {sorted(expected - found)}, "
-                             f"only on build {sorted(found - expected)}")
+            if not resolve_current:
+                raise ValueError(f"{name} cannot be reconstructed on this build, "
+                                 f"only in snapshot {sorted(expected - found)}, "
+                                 f"only on build {sorted(found - expected)}. "
+                                 "Use --resolve-current to compare the build's resolved sets.")
+            differences[name] = dict(snapshot_only=sorted(expected - found),
+                                     build_only=sorted(found - expected))
+        recorded[name] = expected
         observed[name] = found
 
     dropped = observed["pre"] - observed["post"]
     missing = dropped - base
     # A tag explicitly requested but missing from the reported set can be
-    # shadowed by a later forced sibling. Let that older version win here.
+    # shadowed by a later forced sibling. If the old seat actually played
+    # both, replay its order. A setter can clear a sibling in one direction.
     shadowed = {lane_force.family(tag) for tag in current if tag in missing}
-    keep = [tag for tag in current if tag in missing or lane_force.family(tag) not in shadowed]
+    joint = shadowed & {lane_force.family(tag) for tag in dropped & base}
+    keep = [tag for tag in current if lane_force.family(tag) not in shadowed
+            or (tag in missing and lane_force.family(tag) not in joint)]
+    original, _ = historical(snapshots["pre"], defaults)
+    keep.extend(tag for tag in original if tag in dropped and lane_force.family(tag) in joint)
     full = arm("full", keep + sorted(missing - set(keep)))
     if dropped - full:
         raise ValueError(f"unrestored treatments {sorted(dropped - full)}")
@@ -300,6 +313,9 @@ def plan(binary: Path, output: Path, snapshots: dict[str, dict],
     report = dict(target=lane, hashes=resolved, dropped=sorted(dropped),
                   already_present=len(dropped & base), missing=sorted(missing),
                   displaced=sorted(base - full), fallback=sorted(withdraw - base))
+    if resolve_current:
+        report["resolution"] = dict(recorded_dropped=sorted(recorded["pre"] - recorded["post"]),
+                                    differences=differences)
     if restore:
         requested = set(restore)
         chosen = arm("selected", *replacements(current, defaults, requested))
@@ -324,6 +340,8 @@ def main() -> None:
     arms.add_argument("--middle", type=Path)
     arms.add_argument("--restore", action="append", default=[], metavar="TAG",
                       help="also test this version in place of siblings, repeatable")
+    arms.add_argument("--resolve-current", action="store_true",
+                      help="compare build-resolved sets and report deviations from the snapshots")
     arms.add_argument("--binary", type=Path, required=True)
     arms.add_argument("--out", type=Path, required=True, help="new offline directory")
     args = parser.parse_args()
@@ -331,7 +349,8 @@ def main() -> None:
         if args.operation == "plan":
             snapshots = {k: json.loads(path.read_bytes()) for k in ("pre", "middle", "post")
                          if (path := getattr(args, k))}
-            report = plan(args.binary, args.out, snapshots, tuple(args.restore))
+            report = plan(args.binary, args.out, snapshots, tuple(args.restore),
+                          resolve_current=args.resolve_current)
         else:
             report = compare(read(args.base), read(args.trial))
         print(json.dumps(report, indent=2, allow_nan=False))

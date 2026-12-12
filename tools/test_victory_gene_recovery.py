@@ -68,6 +68,8 @@ class PlanTest(unittest.TestCase):
             for t in tags("--with"):
                 if t in ("version", "version-2"):
                     active -= {"version", "version-2"}
+                if t == "one-way-2":
+                    active.discard("one-way")
                 active.add(t)
             active.difference_update(tags("--without"))
             return json.dumps(dict(active=sorted(active), treatments=len(active),
@@ -90,9 +92,37 @@ class PlanTest(unittest.TestCase):
             snapshots["pre"] = self.snapshot(["version", "version-2"])
             with self.assertRaisesRegex(ValueError, "cannot be reconstructed"):
                 study.plan(Path("race"), root / "conflict", snapshots)
+            # Earlier forced lists could report a version a later setter
+            # cleared. Opting in to resolution keeps both claims inspectable.
+            current = study.plan(Path("race"), root / "resolved", snapshots,
+                                 resolve_current=True)
+            self.assertEqual(current["dropped"], ["version-2"])
+            self.assertEqual(current["missing"], [])
+            self.assertEqual(current["fallback"], ["version"])
+            self.assertEqual(current["resolution"], {
+                "recorded_dropped": ["version", "version-2"],
+                "differences": {"pre": {"snapshot_only": ["version"], "build_only": []}},
+            })
             snapshots["pre"]["victory_target"] = "culture"
             with self.assertRaisesRegex(ValueError, "same Science or Culture"):
                 study.plan(Path("race"), root / "mixed", snapshots)
+            # Both fields were active in this order. The current host
+            # requests the same names in reverse and plays only version two.
+            (root / "live-force-on.txt").write_text("one-way,one-way-2\n")
+            order = ["one-way-2", "one-way"]
+            snapshots["pre"] = self.snapshot(["default", *order], order)
+            stacked = study.plan(Path("race"), root / "joint", snapshots)
+            self.assertEqual(stacked["missing"], ["one-way"])
+            self.assertEqual(stacked["hashes"]["full"], "default,one-way,one-way-2")
+            self.assertEqual(stacked["hashes"]["withdraw"], "default")
+
+    def test_current_resolution_still_requires_a_valid_arm(self):
+        refused = json.dumps(dict(active=[], treatments=0, hash="abc", refused=["with:unknown"]))
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(study.subprocess, "check_output", return_value=refused):
+            snapshots = dict(pre=self.snapshot(["unknown"]), post=self.snapshot(["known"]))
+            with self.assertRaisesRegex(ValueError, "unresolved arm"):
+                study.plan(Path("race"), Path(tmp) / "out", snapshots, resolve_current=True)
 
 
 class ComparisonTest(unittest.TestCase):
