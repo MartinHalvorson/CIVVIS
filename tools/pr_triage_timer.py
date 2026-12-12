@@ -63,7 +63,9 @@ def compose(pulls, now, repo):
             lines.extend(("| PR | Title | Review stage | Due |", "| --- | --- | --- | --- |", *rows))
         else:
             lines.append("None.")
-    return "\n".join(lines) + "\n", bool(overdue or due_soon)
+    # A title is quoted as its author wrote it; the queue is a public issue
+    # (`_common.public_text`).
+    return _common.public_text("\n".join(lines) + "\n"), bool(overdue or due_soon)
 
 
 def update(repo, body, actionable):
