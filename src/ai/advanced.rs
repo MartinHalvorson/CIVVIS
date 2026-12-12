@@ -1294,8 +1294,8 @@ impl ExpansionCensus {
 }
 
 /// A concrete game-ending objective. Unlike `GrandStrategy`, which may
-/// temporarily become Expansion or Recovery, this remains fixed for the
-/// lifetime of a deliberately targeted AI.
+/// temporarily become Expansion or Recovery, this stays put until the AI
+/// explicitly hands it over or finds the lobby disabled that victory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VictoryTarget {
@@ -11645,6 +11645,10 @@ pub struct AdvancedAi {
     /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
     /// game. Empty with the gene off; like the scars it survives a remap.
     settler_capture_ground: Vec<Pos>,
+    /// `stalled-surge-takes-the-peace`: a bomber surge's declared war that
+    /// has stalled loses the wing's peace exemption and offers peace. See
+    /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
+    stalled_surge_takes_the_peace: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12712,6 +12716,9 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
+/// `stalled-surge-takes-the-peace`: see
+/// `advanced/stalled_surge_takes_the_peace.rs`.
+mod stalled_surge_takes_the_peace;
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
@@ -15255,6 +15262,21 @@ impl AdvancedAi {
                 // played on to its last civilization has no other lane.
                 || (*target == VictoryTarget::Domination && g.plays_to_the_last_civ())
         })
+    }
+
+    /// An assigned victory can be off in the lobby. Checking only the
+    /// active target still leaves the stored assignment in the way of
+    /// adaptive choices, e.g. a Diplomatic seat still refuses fossil power.
+    /// An explicit counter-campaign has a rival to stop even if our own
+    /// victory of that kind is unavailable.
+    fn release_disabled_target(&mut self, g: &Game) {
+        if self.victory_planning
+            && self.victory_target.is_some()
+            && self.forced_target_player.is_none()
+            && self.active_victory_target(g).is_none()
+        {
+            self.adapt();
+        }
     }
 
     /// The seats the Domination lane's economy genes serve: the Domination
@@ -28948,6 +28970,7 @@ impl AdvancedAi {
         // Stamp the context once, for every layer. Nothing below repeats the
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
+        self.release_disabled_target(g);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
         // the board as the frame opens and from the frame's own declarations
         // as it closes. See `advanced/unchosen_war_peace.rs`.
