@@ -8,6 +8,66 @@
 use super::*;
 
 #[test]
+fn a_site_scan_matches_individual_scores_in_each_visibility_frame() {
+    let mut game = Game::new_full(3, 32, 18, 9_204, 250, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.hills = false;
+    }
+    let at = |col| crate::hex::offset_to_axial(col, 8);
+    game.found_city_for(0, at(7), None);
+    game.found_city_for(1, at(18), None);
+    game.at_war.insert((0, 1));
+    std::sync::Arc::make_mut(&mut game.observed_person_rivals).insert(2);
+    game.spawn_test_unit("warrior", 0, at(14));
+    game.spawn_test_unit("archer", 1, at(17));
+    game.spawn_test_unit("warrior", 2, at(13));
+    let water = crate::hex::offset_to_axial(15, 9);
+    game.map.tiles.get_mut(&water).unwrap().terrain = crate::name!("coast");
+    game.spawn_test_unit("galley", 1, water);
+    game.barb_camps.insert(at(16), 0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_person_units_threaten_civilians();
+    let mut visible = TileBits::with_capacity(game.map.tiles.len());
+    let mut last = None;
+    // Begin in fog, then reveal one source at a time on the same board.
+    for source in [
+        None,
+        Some(at(16)),
+        Some(at(18)),
+        Some(at(17)),
+        Some(at(13)),
+        Some(water),
+    ] {
+        if let Some(pos) = source {
+            visible.insert(game.map.tiles.index_of(pos).unwrap());
+        }
+        let score = ai.settlement_scan_scorer(&game, 0, &visible);
+        for pos in [at(15), at(11), at(24), at(12), at(15)] {
+            assert_eq!(
+                score(pos).to_bits(),
+                ai.settle_value_visible(&game, 0, pos, &visible).to_bits(),
+                "site {pos:?} after revealing {source:?}"
+            );
+        }
+        let coastal = score(at(15));
+        if let Some(previous) = last {
+            assert!(
+                coastal < previous,
+                "each source must affect the coastal site: {source:?}"
+            );
+        }
+        last = Some(coastal);
+    }
+}
+
+#[test]
 fn a_stalled_escort_is_released_and_the_settler_walks_itself() {
     // The measured shape: "Settler advancing with its escort | 9 tiles
     // remain" at the SAME distance turn after turn (run

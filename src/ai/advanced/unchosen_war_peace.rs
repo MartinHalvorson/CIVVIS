@@ -44,6 +44,43 @@
 //! where the rivals are this AI and their wars are more even, read
 //! −20.7 ± 13.0 pp wins (0 of 14 seats on) and −0.6 ± 1.3 pp score share.
 //!
+//! **A siege on paper is not kept against a stronger aggressor**
+//! (2026-12-12). The feasibility above reads our whole roster against the
+//! bill of one city and never the aggressor's field army, so it kept wars the
+//! seat was losing. Below [`UNCHOSEN_SIEGE_KEEP_RATIO`] of the aggressor's
+//! military power it no longer withholds the offer. Live, the 46 games from
+//! 2026-12-11T04:20Z to 12-12T05:05Z held 23 wars a major declared on us that
+//! reached this gate, 1,231 war turns of age 8 or more:
+//! - This term alone withheld the offer on 323 of them. Where both powers
+//!   were read, ours stood under 0.7 of the aggressor's on 91 (six wars), at
+//!   0.7-1.0 on 37, at 1.0-1.5 on 31 and at 1.5 or more on 160.
+//! - The 160 are the wars the term was written for: 88 of them fell in
+//!   three King games that were won, with nine cities taken.
+//! - 86 of the 91 fell in three wars, and in none did we take a city from
+//!   the aggressor. Deity civvis-t12-20261212T044137Z: Poland declared at
+//!   t183 at 3,987 power against our 535 and refused three offers by t204.
+//!   No offer went out on 22 turns between t199 and t232, at 0.16-0.31 of
+//!   its power ("whole-roster siege feasibility"), while two cities
+//!   revolted; Poland signed the next offer that reached it, at t237.
+//!   Immortal 20261212T041605Z: 50 turns against Kongo at 0.4-0.7 in a war
+//!   that ran from t51 to the end of the game (Kongo refused every offer it
+//!   answered, so there the offer is necessary, not sufficient). Emperor
+//!   20261211T190455Z: 14 turns against Rome.
+//!
+//! A war we out-gun, and every veto after this gate, is unchanged.
+//!
+//! **The host's minimum is read off the seat's own record on a live frame**
+//! (2026-12-12). A live frame's board is rebuilt from the export and holds no
+//! war record, so `Game::peace_available_at` finds no start; a blow of that
+//! frame opens one dated the current turn, and the war then reads as too
+//! young to settle. In the same 46 games that reading alone withheld the
+//! offer on 49 war turns of age 8 or more, in eight wars: in 044137Z on
+//! t221-t225, the five turns from the loss of Con Cuông, 38 to 42 turns into
+//! Poland's war. On a live frame the gate now asks the seat's own record,
+//! which the frame cannot reset: the war is too young under
+//! [`PEACE_HOST_MINIMUM_STANDARD`] standard turns of it. Off a live frame
+//! the simulator's record is exact and is read as before.
+//!
 //! **The offer.** It joins the peace gate's reasons, so every veto after it
 //! still holds (the launcher, the faith-war holdout, `faith-war-before-the-flip`,
 //! `prey-war-is-kept`), and it never asks a city: the point is to end the war.
@@ -73,6 +110,12 @@ use super::*;
 /// Observed war turns before the first offer: 0/74 white offers were taken
 /// at ages 0-7 and 31/44 at ages 8-11.
 pub(super) const UNCHOSEN_WAR_PEACE_AGE: u32 = 8;
+
+/// A siege that reads feasible keeps a war declared on us only while our
+/// military power is at least this share of the aggressor's: under it the
+/// term withheld the offer on 91 live war turns in six wars, and the three
+/// wars holding 86 of them took no city from the aggressor. See the module.
+pub(super) const UNCHOSEN_SIEGE_KEEP_RATIO: f64 = 0.7;
 
 /// A war this seat declared within this many turns of seeing it begin is
 /// ours: the host can take a frame or a turn to report a declaration.
@@ -142,6 +185,16 @@ impl AdvancedAi {
             return None;
         }
         let since = self.unchosen_war_since.get(&rival).copied();
+        // A siege on paper is not kept against a stronger aggressor: see the
+        // module and `UNCHOSEN_SIEGE_KEEP_RATIO`.
+        let ours = g.military_power(pid);
+        let theirs = g.military_power(rival);
+        let outgunned = ours < theirs * UNCHOSEN_SIEGE_KEEP_RATIO;
+        // A live frame's board holds no war record until a blow of the frame
+        // opens one at the current turn; the seat's own record is the clock
+        // there. See the module.
+        let host_frame = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let host_minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD);
         // Report the first binding predicate, in the same order as the gate.
         // A siege journal describes a different force from the whole-roster
         // feasibility test; it cannot establish why this offer was withheld.
@@ -150,13 +203,16 @@ impl AdvancedAi {
             Some(since) if g.turn.saturating_sub(since) < UNCHOSEN_WAR_PEACE_AGE => {
                 Some("observed war is younger than eight turns")
             }
-            _ if g.peace_available_at(pid, rival).is_some() => {
+            Some(since) if host_frame && g.turn.saturating_sub(since) < host_minimum => {
+                Some("host minimum war duration has not passed")
+            }
+            _ if !host_frame && g.peace_available_at(pid, rival).is_some() => {
                 Some("host minimum war duration has not passed")
             }
             _ if g.player_city_ids(pid).len() >= plan.desired_cities => {
                 Some("the empire holds the planned city count")
             }
-            _ if self.war_policy_siege_against(g, pid, rival).0 => {
+            _ if !outgunned && self.war_policy_siege_against(g, pid, rival).0 => {
                 Some("whole-roster siege feasibility")
             }
             _ if self.domination_siege_is_progressing(g, pid, rival, plan) => {
@@ -181,10 +237,17 @@ impl AdvancedAi {
             _ => None,
         };
         if self.journal().wants(crate::reasoning::Level::Detail) {
+            let reading = match blocked {
+                Some(blocked) => blocked.to_string(),
+                None if outgunned && self.war_policy_siege_against(g, pid, rival).0 => format!(
+                    "eligible: a siege reads feasible, but {ours:.0} power against their {theirs:.0} is under {UNCHOSEN_SIEGE_KEEP_RATIO} of it, so it does not keep the war; later diplomacy vetoes still apply"
+                ),
+                None => "eligible; later diplomacy vetoes still apply".to_string(),
+            };
             think!(self.journal(), Diplomacy, Detail,
                    "Early peace gate for {}", g.players[rival].civ;
                    "{}; observed declaration {:?}, turn {}, cities {}/{}",
-                   blocked.unwrap_or("eligible; later diplomacy vetoes still apply"),
+                   reading,
                    since, g.turn, g.player_city_ids(pid).len(), plan.desired_cities);
         }
         if blocked.is_none() {
