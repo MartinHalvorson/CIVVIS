@@ -1707,7 +1707,7 @@ impl Game {
     /// flooding and other rules. Subtracting a resource from the finished
     /// total can leave negative yields. Keep this out of the position cache.
     pub(crate) fn unrevealed_tile_yields(&self, tile: &crate::world::Tile) -> Yields {
-        let mut visible = tile.clone();
+        let mut visible = *tile;
         visible.resource = None;
         self.corrected_tile_yields(tile.pos, self.modeled_tile_yields_uncached(&visible))
     }
