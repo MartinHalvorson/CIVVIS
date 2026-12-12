@@ -107,7 +107,7 @@ fn visible_and_remembered_resources_both_require_discovery() {
         .unwrap();
     let uranium = crate::name!("uranium");
     game.map.tiles.get_mut(&seen).unwrap().resource = Some(uranium);
-    let mut tile = game.map.tiles[&remembered].clone();
+    let mut tile = game.map.tiles[&remembered];
     tile.resource = Some(uranium);
     let memory = RememberedTile {
         tile,
