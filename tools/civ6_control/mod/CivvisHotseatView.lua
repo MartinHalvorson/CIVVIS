@@ -293,6 +293,22 @@ local function loaded()
 end
 if not loaded() then pcall(function() include(NAME); end); end
 
+-- CIVVIS occupies human slots. UnitFlagManager.lua:377–382, 530–554,
+-- 1680–1710 and 1877–1888 therefore dim those rivals to 65% when they
+-- spend their moves and brighten them again on restoration. Only the
+-- person needs a readiness indicator. Leave actual visibility alone.
+if NAME == "UnitFlagManager" and type(UnitFlag) == "table" and type(UnitFlag.UpdateReadyState) == "function" then
+	local ready = UnitFlag.UpdateReadyState;
+	UnitFlag.UpdateReadyState = function(flag, ...)
+		local seat = viewSeat();
+		if seat ~= nil and flag.m_Player and type(flag.m_Player.GetID) == "function"
+				and flag.m_Player:GetID() ~= seat and type(flag.SetDim) == "function" then
+			return flag:SetDim(false);
+		end
+		return ready(flag, ...);
+	end;
+end
+
 -- What each layer is told again when the seat it draws changes, from that
 -- seat's own visibility (the shipped hotload paths, and what they leave out).
 local function eachUnit(visit)

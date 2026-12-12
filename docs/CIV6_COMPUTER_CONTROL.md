@@ -1034,6 +1034,9 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   A temporary observer's hide starts a fade in `UnitFlagManager.lua`.
   An already visible flag stays steady only when the person still sees
   the plot and the live unit. The usual position and stack updates run.
+  CIVVIS seats occupy Human slots, so `UnitFlagManager.lua` also dims
+  their flags on spending movement. While the view is held, only the
+  person's own flags show readiness that way.
   Each context reports when it is armed (`ExposedMembers.CivvisView.armed`).
   The cover keeps only armed layers on screen (`GLASS_VIEW`). If only the
   unit flags are armed in `BannerAndFlags`, it checks both children and

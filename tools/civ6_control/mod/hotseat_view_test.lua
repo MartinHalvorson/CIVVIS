@@ -121,6 +121,10 @@ local function game(name, opts)
 		local G = env
 		if file == name or file == "UnitFlagManager_BarbarianClansMode" then
 			if name == "UnitFlagManager" then
+				G.UnitFlag = {
+					UpdateReadyState = function(flag) flag:SetDim(not flag.ready) end,
+					SetDim = function(flag, dim) flag.dim = dim end,
+				}
 				G.CreateUnitFlag = function(owner, id) seen.flags[owner .. ":" .. id] = seen.flags[owner .. ":" .. id] or "made" end
 				G.OnUnitVisibilityChanged = function(owner, id, state)
 					seen.unitVis[#seen.unitVis + 1] = owner .. ":" .. id .. "=" .. tostring(state)
@@ -206,6 +210,32 @@ do
 	local env, world, did = game("UnitFlagManager", { modes = { GAMEMODE_BARBARIAN_CLANS = true } })
 	assert(table.concat(did.includes, " ") == "UnitFlagManager_BarbarianClansMode", table.concat(did.includes, " "))
 	assert(env.ExposedMembers.CivvisView.armed.UnitFlagManager == true)
+end
+
+-- The other human slots are also played by CIVVIS. Their movement resets
+-- and spending must not change a visible opponent's brightness.
+do
+	local env, world, _, _, view = game("UnitFlagManager", { pid = 0 })
+	local function flag(owner)
+		return setmetatable({ m_Player = env.Players[owner] }, { __index = env.UnitFlag })
+	end
+	local own, rival = flag(0), flag(1)
+	rival:UpdateReadyState()
+	assert(rival.dim, "no view held, use the game's own dimming")
+	view(0)
+	for _, playing in ipairs({ 0, 1, 2, 0 }) do
+		world.pid = playing
+		for _, moves in ipairs({ 0, 2, 1, 0 }) do
+			rival.ready, own.ready = moves > 0, moves > 0
+			rival:UpdateReadyState()
+			own:UpdateReadyState()
+			assert(rival.dim == false, "a rival's movement changed its brightness")
+			assert(own.dim == (moves == 0), "the person's movement marker was lost")
+		end
+	end
+	view(nil)
+	rival:UpdateReadyState()
+	assert(rival.dim, "releasing the view restores readiness")
 end
 
 -- 2. "The local player" is the held seat while one is named; the game's own
