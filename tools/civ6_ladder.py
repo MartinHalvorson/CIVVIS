@@ -3494,7 +3494,7 @@ LEDGER_IDENTITY = {
 #: `civvis-verify` had stacked up 7 to 48 minutes old, each
 #: `git-remote-https` busy-waiting at 100% of a core on a stalled transfer,
 #: beside live games. A failed fetch already raises `RuntimeError`, and the
-#: `publish-results` backfill writes any run a failed publish missed.
+#: next publish writes any run a failed one missed (`LEDGER_CATCH_UP_LIMIT`).
 LEDGER_FETCH_TIMEOUT_S = 600.0
 
 #: Abort a ledger fetch whose transfer stays under 1 KB/s for a minute
@@ -3562,8 +3562,8 @@ LEDGER_WRITE_TREE = ("--missing-ok",)
 #: a live host finishes a game every 15-30 minutes; without this each game's
 #: publish started its own copy of the same download, the stacking the bound
 #: above was written for. A publish that finds it held by a live process fails
-#: at once (the `publish-results` backfill writes the run later); one held by
-#: a dead process is taken over.
+#: at once (the next publish writes the run, `LEDGER_CATCH_UP_LIMIT`); one
+#: held by a dead process is taken over.
 LEDGER_FETCH_LOCK = "civvis-ledger-fetch.lock"
 
 #: The files `git index-pack` writes while a fetch is in flight, in
@@ -3697,7 +3697,7 @@ class _ledger_fetch_lock:
                 if holder is not None and holder != os.getpid():
                     raise RuntimeError(
                         f"another ledger fetch is in flight (pid {holder}, {self.path}); "
-                        "the publish-results backfill writes this run later") from None
+                        "the next publish writes this run") from None
                 import shutil
                 shutil.rmtree(self.path, ignore_errors=True)
                 continue
@@ -4265,6 +4265,72 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
         return "published"
     raise RuntimeError(f"ledger push did not land after {attempts} attempts: "
                        f"{last_error}")
+
+
+#: ★ A FAILED PUBLISH IS RETRIED BY THE NEXT ONE. A run reaches the ledger
+#: only through the publish `civ6_play.publish_run_in_background` starts when
+#: it ends, and nothing retried one that failed: `publish-results` rebuilds
+#: the results file, never a run's own files. From 2026-12-11 18:19Z to
+#: 2026-12-12 14:16Z every publish on mbp-m4-max-128-1 failed (its first
+#: ledger fetch, #7153/#7156/#7164), and 65 finished runs sat on that one host,
+#: in no fleet count, until they were written by hand. So once its own run is
+#: out, a publish writes up to this many earlier runs of the same runs
+#: directory that the branch lacks, oldest first, and a backlog drains over a
+#: few games. A run counts only if a publish was started for it (it has a
+#: `LEDGER_PUBLISH_LOG`), so nothing that was never meant for the ledger goes.
+LEDGER_CATCH_UP_LIMIT = 10
+
+#: Where `civ6_play.publish_run_in_background` logs a run's publish, beside it.
+LEDGER_PUBLISH_LOG = "ledger-publish.log"
+
+
+def pending_runs(runs_dir: Path, repo: Path, tip: str | None,
+                 env: dict | None = None) -> list[str]:
+    """The runs under `runs_dir` that a publish was started for and the branch
+    at `tip` does not have, oldest first (`LEDGER_CATCH_UP_LIMIT`)."""
+    on_branch = set()
+    if tip:
+        # One listing for every tag; nothing is read.
+        on_branch = set(_git(repo, "ls-tree", "--name-only", f"{tip}:runs",
+                             env=env, check=False).splitlines())
+    return [summary.parent.name for summary in summaries_under(Path(runs_dir))
+            if summary.parent.name not in on_branch
+            and (summary.parent / LEDGER_PUBLISH_LOG).is_file()]
+
+
+def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
+                    branch: str = LEDGER_BRANCH, repo: Path | None = None,
+                    env: dict | None = None,
+                    limit: int = LEDGER_CATCH_UP_LIMIT) -> list[tuple[str, str]]:
+    """Publish up to `limit` of `pending_runs`, as `(tag, outcome)`, and note
+    each outcome in that run's own publish log.
+
+    Stops at the first failure: what stopped one (no network, another
+    publish holding the fetch lock) stops the next, and the next publish
+    starts again from the oldest."""
+    runs_dir = Path(runs_dir or RUNS_DEFAULT)
+    repo = Path(repo or REPO)
+    tip = ledger_tip(repo, remote, branch, env=env)
+    done: list[tuple[str, str]] = []
+    for tag in pending_runs(runs_dir, repo, tip, env=env)[:max(0, limit)]:
+        try:
+            outcome = publish_run(tag, runs_dir, remote=remote, branch=branch,
+                                  repo=repo, env=env)
+        except Exception as exc:  # noqa: BLE001 - noted, and retried next time
+            _note_publish(runs_dir / tag, f"catch-up publish failed: {exc!r}")
+            done.append((tag, f"failed: {exc}"))
+            break
+        _note_publish(runs_dir / tag, f"{outcome} (caught up by a later publish)")
+        done.append((tag, outcome))
+    return done
+
+
+def _note_publish(run_dir: Path, line: str) -> None:
+    try:
+        with open(run_dir / LEDGER_PUBLISH_LOG, "a") as log:
+            log.write(f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ} {line}\n")
+    except OSError:
+        pass
 
 
 def summaries_under(runs_dir: Path) -> list[Path]:
@@ -5144,6 +5210,16 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("tag")
     pub.add_argument("--remote", default="origin")
     pub.add_argument("--branch", default=LEDGER_BRANCH)
+    pub.add_argument("--catch-up", type=int, default=LEDGER_CATCH_UP_LIMIT,
+                     help="then publish up to this many earlier runs a failed "
+                          "publish left off the branch (0: none)")
+    pen = sub.add_parser(
+        "publish-pending",
+        help="publish the runs here a failed publish left off the `ledger` "
+             "branch, oldest first")
+    pen.add_argument("--remote", default="origin")
+    pen.add_argument("--branch", default=LEDGER_BRANCH)
+    pen.add_argument("--limit", type=int, default=LEDGER_CATCH_UP_LIMIT)
     res = sub.add_parser(
         "publish-results",
         help="rebuild the `ledger` branch's results.jsonl (one line per "
@@ -5182,8 +5258,18 @@ def main(argv: list[str] | None = None) -> int:
         return next_rung(ledger)
     if args.command == "publish-run":
         print(publish_run(args.tag, args.runs, remote=args.remote,
-                          branch=args.branch))
+                          branch=args.branch), flush=True)
+        if args.catch_up > 0:
+            for tag, outcome in publish_pending(args.runs, remote=args.remote,
+                                                branch=args.branch, limit=args.catch_up):
+                print(f"caught up {tag}: {outcome}", flush=True)
         return 0
+    if args.command == "publish-pending":
+        done = publish_pending(args.runs, remote=args.remote, branch=args.branch,
+                               limit=args.limit)
+        for tag, outcome in done:
+            print(f"{tag}: {outcome}")
+        return 1 if any(outcome.startswith("failed") for _, outcome in done) else 0
     if args.command == "publish-results":
         print(publish_results(ledger, remote=args.remote, branch=args.branch))
         return 0
