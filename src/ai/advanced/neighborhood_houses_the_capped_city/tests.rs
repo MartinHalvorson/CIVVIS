@@ -113,6 +113,24 @@ fn a_new_neighborhood_must_advance_growth_in_time() {
         let (mut g, cid) = fresh_site(surplus);
         let plan = ai.assess(&g, 0);
         g.cities.get_mut(&cid).unwrap().queue = vec![warrior()];
+        // A current order that finishes this turn stays ahead of even a
+        // useful Neighborhood. Give the same Warrior two turns for the
+        // displacement check and use the actual district cost.
+        ai.claim_capped_neighborhood(&mut g, 0, &plan);
+        assert_eq!(head(&g, cid), Some(warrior()));
+        let rate = 0.75 * g.item_cost_for_city(0, cid, &warrior());
+        let delta = rate - g.city_yields(cid).production;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
+            .get_mut(&cid)
+            .unwrap()
+            .production += delta;
+        assert!(AdvancedAi::capped_aqueduct_may_defer(
+            &g,
+            0,
+            cid,
+            &warrior(),
+            false
+        ));
         let claim = ai.capped_neighborhood_item(&g, 0, cid, &plan);
         assert_eq!(claim.is_some(), claimable, "food surplus {surplus}");
         ai.claim_capped_neighborhood(&mut g, 0, &plan);
