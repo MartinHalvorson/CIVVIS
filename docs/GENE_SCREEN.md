@@ -709,10 +709,45 @@ the binary digest, then checks every seat's civilization, target, difficulty,
 victory settings and genome. A second flip on the same seed, a missing seat
 or another assignment change stops the comparison.
 
+Continuous tournament archives interleave workers. Each row's seed minus
+its game index identifies the worker, even when several headers arrive
+before the first game. Overlapping worker ranges in one file are rejected.
+
 Pass `--plan plan.json` to check every flip against a saved selection such
 as `{"gene":"science-drive-leads-beside-the-lane","seats":[[91000417,2]]}`.
 Each entry gives a map seed and zero-based seat. This also catches missing
 files when a wildcard matches only part of the plan.
+
+To plan a balanced comparison from a worker archive, pick the target,
+quota and sampling label before reading outcomes. For example, to ask
+whether Great Person cards help seats assigned Culture, run
+
+```sh
+python3 tools/gene_replay_plan.py --original workers.jsonl.gz \
+  --gene culture-deck-seats-the-great-person-cards --target culture \
+  --per-cell 30 --salt culture-1 > plan.json
+```
+
+With six seats and three victory masks, this selects 540 different maps.
+Each seat number contributes 30 maps under each mask. Omit `--target`
+to include every measured target. Require other settings on the same seat
+with `--requires a,b --requires c` for (a or b) and c. The flipped gene
+cannot be a prerequisite. The planner reads assignments and leaves all
+game results out of the selection.
+
+Each candidate gets the SHA-256 of the UTF-8 text `salt|seed|seat` using
+decimal numbers. The lowest hashes fill each quota, with at most one
+seat per map. A short cell can claim a shared map if another eligible map
+can replace it. An impossible quota fails. This sample gives every cell
+equal weight, so its average can differ from the entire tournament.
+
+For each `[seed, seat]` in `seats`, find the entry in `workers` with
+`start_seed <= seed < start_seed + games`. Keep that worker's binary,
+settings, `--start-seed` and `--games`. Use `seed - start_seed` for
+`--replay-game` and `seat:TAG` for `--replay-flip`. Then pass the plan,
+originals and completed flips to the comparison tool. It checks the saved
+digest against the screen settings and the original assignments of **all**
+seats on the selected maps.
 
 Each game contributes one on-minus-off difference for the selected seat,
 whichever value it drew first. The two-sided exact McNemar test counts games that

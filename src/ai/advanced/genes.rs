@@ -6126,6 +6126,14 @@ pub const GENES: &[Gene] = &[
     // game, so its healthy ring holds. Opt-in; see
     // `advanced/duel_capital_ring_holds_the_one_blow.rs`.
     Gene { tag: "duel-capital-ring-holds-the-one-blow", field: "duel_capital_ring_holds_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_capital_ring_holds_the_one_blow, disable: AdvancedAi::disable_duel_capital_ring_holds_the_one_blow },
+    // Deity proxy 12-12 (400 games, rivals declaring at live odds): cities
+    // lost track score share at r -0.77. In seven journals 232 of 383 heal
+    // rotations walked out a soldier at 50 hp or more; at Walata t110 six
+    // full-health soldiers rotated out "to heal" at danger 100, the Defend
+    // force placed one of seven, and the city fell by t111. The duel
+    // capital's ring rule, at every city of ours in any game. See
+    // `advanced/city_rings_hold_the_one_blow.rs`.
+    Gene { tag: "city-rings-hold-the-one-blow", field: "city_rings_hold_the_one_blow", kind: Kind::OptIn, enable: AdvancedAi::enable_city_rings_hold_the_one_blow, disable: AdvancedAi::disable_city_rings_hold_the_one_blow },
     // An assigned Diplomacy lane leading the Diplomatic Victory Points was
     // turned to "countering a rival close to winning, ahead of the lane" in
     // 3 of 40 reviewed T11 games (2026-12-06/07): a Science counter to a
