@@ -43,8 +43,8 @@ end
 check("FIRST_MEET_VISIT_RECIPIENT", "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT", "CHOICE_POSITIVE")
 check("FIRST_MEET_NEAR_RECIPIENT", "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_RECIPIENT_POSITIVE", "CHOICE_POSITIVE")
 check("FIRST_MEET_NEAR_INITIATOR", "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_INITIATOR_POSITIVE", "CHOICE_EXIT")
-check("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO", "CHOICE_EXIT")
-check("FIRST_MEET_NO_MANS", "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE", "CHOICE_EXIT")
+check("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO", "CHOICE_POSITIVE")
+check("FIRST_MEET_NO_MANS", "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE", "CHOICE_POSITIVE")
 check("FIRST_MEET_VISIT_RECIPIENT", "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT", "CHOICE_EXIT", true)
 check("FIRST_MEET_UNKNOWN", "UNKNOWN", "CHOICE_EXIT")
 statement("EMBASSY", "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT")
@@ -61,9 +61,12 @@ OnSelectConversationDiplomacyStatement = function(key) table.insert(sent, key) e
 endScreen(2)
 assert(#sent == before + 1 and sent[#sent] == "CHOICE_POSITIVE")
 assert(stockCalls == 10, "stock rendering must still run for every statement")
-print("first-contact privacy: 10 statement cases passed")
+print("first contact: 10 statement cases passed")
 
--- The capital exchange is a Domination-lane decision and nothing else's.
+-- The capital exchange is taken on every lane, and with no lane baked: a
+-- rival's cities are what the settle model, the border walls and the pickets
+-- read, and a declined exchange left its capital unseen for a median 40 turns
+-- (see the hook). Our own invitation shows us nothing and still exits.
 -- DiplomacySelections: FIRST_MEET_NO_MANS answers its greeting with
 -- CHOICE_POSITIVE LOC_DIPLO_CHOICE_NO_MANS_POSITIVE (CHOICE_EXIT closes the
 -- session, DiplomacyActionView.lua:496-497 -> :323, so the exchange is never
@@ -72,8 +75,8 @@ print("first-contact privacy: 10 statement cases passed")
 local function lastReport() return reports[#reports] end
 for _, other in ipairs({ "science", "culture", "religious", "diplomatic", "score", "civvis", "DOMINATION" }) do
     lane.VictoryLane = other
-    check("FIRST_MEET_NO_MANS", "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE", "CHOICE_EXIT")
-    check("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO", "CHOICE_EXIT")
+    check("FIRST_MEET_NO_MANS", "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE", "CHOICE_POSITIVE")
+    check("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO", "CHOICE_POSITIVE")
     check("FIRST_MEET_NEAR_INITIATOR", "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_INITIATOR_POSITIVE", "CHOICE_EXIT")
 end
 lane.VictoryLane = "domination"
@@ -107,8 +110,10 @@ endScreen(2)
 assert(sent[#sent] == "CHOICE_POSITIVE" and lastReport():find('"text":"LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"', 1, true),
     "the follow-up exchange must be accepted: " .. lastReport())
 lane.VictoryLane = nil
-check("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO", "CHOICE_EXIT")
-print("first-contact capital exchange: Domination accepts it, every other lane and no lane decline it")
+check("FIRST_MEET_NO_MANS", "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE", "CHOICE_POSITIVE")
+check("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO", "CHOICE_POSITIVE")
+check("FIRST_MEET_NEAR_INITIATOR", "LOC_DIPLO_CHOICE_FIRST_MEET_NEAR_INITIATOR_POSITIVE", "CHOICE_EXIT")
+print("first-contact capital exchange: every lane and no lane accept it; our own invitation still exits")
 
 -- Exercise the real update loop: decisions bypass the reading/retry timer,
 -- but cannot run through the native fade or a controller-owned deal hold.
@@ -149,7 +154,7 @@ update(0.01)
 assert(#sent == 2, "owned deal holds still take priority")
 sessionListener(1, false, 0)
 update(0.01)
-assert(#sent == 3 and sent[3] == "CHOICE_EXIT", "privacy exit is equally prompt")
+assert(#sent == 3 and sent[3] == "CHOICE_EXIT", "declining our own invitation is equally prompt")
 statement("EMBASSY", "UNKNOWN")
 update(0.01)
 assert(exits == 0 and #sent == 3, "other dialogues retain their normal timer")
@@ -160,19 +165,22 @@ statement("FIRST_MEET_VISIT_RECIPIENT", "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT")
 update(0.01)
 assert(#sent == beforeBackoff + 1 and sent[#sent] == "CHOICE_POSITIVE",
     "new hospitality bypasses a previous screen's retry back-off")
--- This config bakes no lane: the greeting and the exchange both exit.
+-- This config bakes no lane: the greeting and the exchange are both taken.
+local beforeExchange = #sent
 statement("FIRST_MEET_NO_MANS", "LOC_DIPLO_CHOICE_NO_MANS_POSITIVE")
 update(0.01)
-assert(sent[#sent] == "CHOICE_EXIT", "no lane signal keeps the capital private")
+assert(#sent == beforeExchange + 1 and sent[#sent] == "CHOICE_POSITIVE",
+    "no lane signal still greets on neutral ground")
 statement("FIRST_MEET_NO_MANS_INFO_EXCHANGE", "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO")
 update(0.01)
-assert(sent[#sent] == "CHOICE_EXIT", "no lane signal keeps the capital private")
-print("first-contact timing: fade, follow-up, duplicate, hold, privacy, ordinary-dialogue and back-off checks passed")
+assert(#sent == beforeExchange + 2 and sent[#sent] == "CHOICE_POSITIVE",
+    "no lane signal still trades capitals")
+print("first-contact timing: fade, follow-up, duplicate, hold, invitation, exchange, ordinary-dialogue and back-off checks passed")
 
 -- The real config path: install.py bakes the run's `VictoryLane` into every
 -- script's prelude (`CivvisControlConfig`), which this file reads as `cfg`.
 local logged = {}
-CivvisControlConfig = { DialogueSeconds = 2, Play = false, VictoryLane = "domination" }
+CivvisControlConfig = { DialogueSeconds = 2, Play = false, VictoryLane = "science" }
 Automation = { Log = function(line) table.insert(logged, line) end }
 ApplyStatement = function() end
 DefaultHandlers.ApplyStatement = ApplyStatement
@@ -189,7 +197,7 @@ update(0.01)
 statement("FIRST_MEET_VISIT_RECIPIENT", "LOC_DIPLO_CHOICE_FIRST_MEET_VISIT")
 update(0.01)
 assert(table.concat(sent, ",") == "CHOICE_POSITIVE,CHOICE_POSITIVE,CHOICE_EXIT,CHOICE_POSITIVE",
-    "Domination: greet, exchange capitals, keep our invitation closed, accept theirs: "
+    "Science: greet, exchange capitals, keep our invitation closed, accept theirs: "
     .. table.concat(sent, ","))
 local exchangeLine
 for _, line in ipairs(logged) do
@@ -201,4 +209,4 @@ end
 assert(exchangeLine and exchangeLine:find('"choice":"CHOICE_POSITIVE"', 1, true)
     and exchangeLine:find('"text":"LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"', 1, true),
     "events.jsonl must show the accepted exchange: " .. tostring(exchangeLine))
-print("first-contact capital exchange: the baked Domination lane reaches the update loop and its event")
+print("first-contact capital exchange: a baked Science lane reaches the update loop and its event")
