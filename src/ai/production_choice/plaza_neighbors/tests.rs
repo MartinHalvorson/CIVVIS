@@ -67,12 +67,13 @@ fn the_campus_gains_a_pair_and_the_plaza_even_when_the_plaza_yields_nothing() {
         }
         assert_eq!(pick(&g, cid), EAST);
         let gain = gains(&g, 0, plaza(), EAST);
-        let before = g.district_yields("campus", NEIGHBOR).science;
+        let campus = crate::name!("campus");
+        let before = g.district_yields(campus, NEIGHBOR).science;
         assert_eq!(gain.science, expected);
         let mut built = g.clone();
         built.map.tiles.get_mut(&EAST).unwrap().district = Some(plaza());
         assert_eq!(
-            built.district_yields("campus", NEIGHBOR).science - before,
+            built.district_yields(campus, NEIGHBOR).science - before,
             gain.science
         );
         assert!(g.map.tiles[&EAST].district.is_none());
