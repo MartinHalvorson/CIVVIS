@@ -27343,6 +27343,37 @@ CivvisBoard.adjacentPlots = function(x, y)
 	return result;
 end;
 
+-- A civilian inside one of our own city centres is not capturable: a raider has
+-- to take the city first, and no lone barbarian does that in a turn.  The
+-- reach tests below cannot see this (the BaseMoves fallback reads a city two
+-- tiles from a Swordsman as "reachable"), so the holds asked them anyway.  On
+-- live run 20261212T040643Z the brain sent a Settler into Bergen, one tile
+-- away, at t50 and again at t54; both legs were refused as capture legs and
+-- the Settler, held beside the city among three barbarians for seven turns,
+-- was captured at t54.  Our own city is shelter: a leg ending there is never
+-- held, an escape may end there, and a Settler standing in one is not exposed.
+-- The Builder hold's `onOwnCity` already reads its current tile this way; the
+-- same city list is read here, so a rival's city is never mistaken for ours.
+-- The city must also outlast the raiders' turn: a city centre is shelter only
+-- with at least half its garrison health left (a Swordsman takes 30-40 a
+-- blow), and a city whose health the host cannot read is not shelter.
+CivvisBoard.ownCityShelters = function(owner, x, y)
+	if type(owner) ~= "number" or owner < 0 or x == nil or y == nil then return false; end
+	local player = try(function() return Players[owner]; end, nil);
+	if player == nil then return false; end
+	local found = false;
+	eachCity(player, function(city)
+		if found then return; end
+		local cx = tonumber(try(function() return city:GetX(); end, nil));
+		local cy = tonumber(try(function() return city:GetY(); end, nil));
+		if cx == x and cy == y then found = true; end
+	end);
+	if not found then return false; end
+	local _, damage, maxDamage = cityDefence(x, y);
+	damage, maxDamage = tonumber(damage), tonumber(maxDamage);
+	return damage ~= nil and maxDamage ~= nil and maxDamage > 0 and damage * 2 <= maxDamage;
+end;
+
 -- When a visible hostile already covers a Settler's CURRENT tile, merely
 -- refusing its planned leg is not a safety action: the hostile phase still
 -- captures the stationary civilian.  Search the host's reachable movement plots
@@ -27352,7 +27383,7 @@ end;
 -- because scouts use their measured geometric floor, while combat units prefer
 -- their path query and then a BaseMoves fallback.
 CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wantY,
-		threats, threatReaches)
+		threats, threatReaches, shelterOwner)
 	local candidates = {};
 	local checked = { [fromX .. ":" .. fromY] = true };
 	local function consider(x, y)
@@ -27360,8 +27391,12 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 		if checked[key] then return; end
 		checked[key] = true;
 		if not CivvisBoard.reachesThisTurn(settler, x, y) then return; end
-		for _, threat in ipairs(threats) do
-			if threatReaches(threat, x, y) then return; end
+		-- Only a Settler caller names `shelterOwner`; the Builder hold keeps its
+		-- own naval-raider reading of a city doorway.
+		if not CivvisBoard.ownCityShelters(shelterOwner, x, y) then
+			for _, threat in ipairs(threats) do
+				if threatReaches(threat, x, y) then return; end
+			end
 		end
 		local distance = tonumber(try(function()
 			return Map.GetPlotDistance(x, y, wantX, wantY);
@@ -27715,6 +27750,7 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 						local sentX, sentY = wantX, wantY;
 						if type(capped) == "table" then sentX, sentY = capped.x, capped.y; end
 						if CivvisBoard.reachesThisTurn(settler, sentX, sentY)
+								and not CivvisBoard.ownCityShelters(pid, sentX, sentY)
 								and not guardedLeg(settlerId, fromX, fromY, sentX, sentY) then
 							for _, scout in ipairs(scouts) do
 								local distance = tonumber(try(function()
@@ -27750,7 +27786,8 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 		end
 		local currentThreat = false;
 		for _, scout in ipairs(scouts) do
-			if scoutReaches(scout, heldLeg.fromX, heldLeg.fromY) then
+			if not CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY)
+					and scoutReaches(scout, heldLeg.fromX, heldLeg.fromY) then
 				currentThreat = true;
 				break;
 			end
@@ -27758,7 +27795,7 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 		if currentThreat then
 			local escape = CivvisBoard.findSettlerCaptureEscape(
 				liveUnit(pid, settlerId), heldLeg.fromX, heldLeg.fromY,
-				heldLeg.wantX, heldLeg.wantY, scouts, scoutReaches);
+				heldLeg.wantX, heldLeg.wantY, scouts, scoutReaches, pid);
 			if escape ~= nil then
 				heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
 				emit("settler_capture_escape", {
@@ -27994,7 +28031,8 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 				if fromX ~= nil and fromY ~= nil and capped ~= false then
 					local sentX, sentY = wantX, wantY;
 					if type(capped) == "table" then sentX, sentY = capped.x, capped.y; end
-					if CivvisBoard.reachesThisTurn(settler, sentX, sentY) then
+					if CivvisBoard.reachesThisTurn(settler, sentX, sentY)
+							and not CivvisBoard.ownCityShelters(pid, sentX, sentY) then
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
 							if reaches then
@@ -28019,7 +28057,8 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	for settlerId, heldLeg in pairs(held) do
 		local currentThreat = false;
 		for _, threat in ipairs(threats) do
-			if threatReaches(threat, heldLeg.fromX, heldLeg.fromY) then
+			if not CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY)
+					and threatReaches(threat, heldLeg.fromX, heldLeg.fromY) then
 				currentThreat = true;
 				break;
 			end
@@ -28027,7 +28066,7 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 		if currentThreat then
 			local escape = CivvisBoard.findSettlerCaptureEscape(
 				liveUnit(pid, settlerId), heldLeg.fromX, heldLeg.fromY,
-				heldLeg.wantX, heldLeg.wantY, threats, threatReaches);
+				heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid);
 			if escape ~= nil then
 				heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
 				emit("settler_capture_escape", {
