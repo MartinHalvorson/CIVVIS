@@ -939,6 +939,46 @@ raise final technology counts. Check the speed-adjusted `techs_150` as
 well. It uses the final count if the game ended before that mark. Confirm
 subgroup findings on fresh seeds before changing deployment.
 
+### Checking a repair on the same maps
+
+For a change to the implementation of an existing tag, build the two
+revisions in separate clean worktrees. From each worktree, run this
+command with the same tag and a fresh block of seeds. Save the files as
+`before.jsonl` and `after.jsonl`.
+
+```sh
+cargo run --locked --profile ci --features developer-tools --bin gene_screen -- \
+  --genes refusals-alone-reopen-the-turn --p-on 0.5 --p-default-on 0.5 \
+  --start-seed 812130000 --games 96 --jobs 2 --out rows.jsonl
+python3 tools/gene_revision.py before.jsonl after.jsonl
+python3 tools/gene_revision.py before.jsonl after.jsonl --metric science --at-turn 100
+```
+
+Use one complete, independent, all-seat batch per file. Gzip files with
+the `.gz` suffix work too. The tool checks the registry, setup, background
+genome, assignments and seat draws. It rejects a game that changed when
+all its seats had the tag off. For a separate control, rerun each build
+with `--deployment-genome` in place of the gene and probability arguments,
+after checking that the deployment genome leaves the tag off.
+
+```sh
+python3 tools/gene_revision.py before-off.jsonl after-off.jsonl --expect-identical
+```
+
+Within each map, the estimate subtracts the mean of disabled seats from
+the mean of enabled seats. A map with `k` enabled seats among `n` has weight
+`k × (n − k) / n`, the within-map variance sum of the switch. The paired
+standard error uses the change on each map and treats maps as independent.
+Wins use percentage points. Other measurements keep their original units.
+A checkpoint needs a reading for every seat on both builds. Games that
+ended early may be missing, and the tool counts those omissions.
+
+An opponent's changed play also affects the seats with the gene off.
+Read the change as the competitive advantage in this field. Unchanged
+records leave open whether the decision ever came up. Use the regular
+screen on fresh seeds to test generalization, and the family table to
+compare separately registered versions.
+
 ## Per-civilization effects — `--by-civ <tag>`
 
 `--analyze … --by-civ war-economy` prints one gene's contrast split by the
