@@ -11650,6 +11650,10 @@ pub struct AdvancedAi {
     /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
     /// game. Empty with the gene off; like the scars it survives a remap.
     settler_capture_ground: Vec<Pos>,
+    /// `stalled-surge-takes-the-peace`: a bomber surge's declared war that
+    /// has stalled loses the wing's peace exemption and offers peace. See
+    /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
+    stalled_surge_takes_the_peace: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12717,6 +12721,9 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
+/// `stalled-surge-takes-the-peace`: see
+/// `advanced/stalled_surge_takes_the_peace.rs`.
+mod stalled_surge_takes_the_peace;
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;
