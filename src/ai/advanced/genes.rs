@@ -6869,6 +6869,12 @@ pub const GENES: &[Gene] = &[
     // our soldiers reach is fought for the pad, so the capture gate waives it.
     // Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
     Gene { tag: "launcher-war-raids-without-a-capture", field: "launcher_war_raids_without_a_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_launcher_war_raids_without_a_capture, disable: AdvancedAi::disable_launcher_war_raids_without_a_capture },
+    // Live Emperor duel 135429Z researched toward Advanced Flight while Rome
+    // fielded 3.6 to 4.2 times our power, and met its Line Infantry with
+    // Archers at the turn-97 declaration. At peace beside a neighbour of twice
+    // our power, research takes the standing army's upgrade. Opt-in; see
+    // `advanced/outgunned_peace_learns_the_upgrade.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade", field: "outgunned_peace_learns_the_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
@@ -7675,6 +7681,12 @@ pub const GENES: &[Gene] = &[
     // campaign progress in 12 offers peace and accepts it. See
     // `advanced/stalled_surge_takes_the_peace.rs`.
     Gene { tag: "stalled-surge-takes-the-peace", field: "stalled_surge_takes_the_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_surge_takes_the_peace, disable: AdvancedAi::disable_stalled_surge_takes_the_peace },
+    // Live Emperor duel 145918Z read a Go capture on Batavia at turn 165 and
+    // declared nothing to turn 251: the arming air surge spent every turn's
+    // war decision waiting for bombers it never held. An arming wing yields
+    // the war to a ground capture that reads Go. Opt-in; see
+    // `advanced/surge_arm_yields_to_the_capture.rs`.
+    Gene { tag: "surge-arm-yields-to-the-capture", field: "surge_arm_yields_to_the_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_surge_arm_yields_to_the_capture, disable: AdvancedAi::disable_surge_arm_yields_to_the_capture },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
