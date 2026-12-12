@@ -32,6 +32,31 @@ before every launch and holds the lane instead of orphaning another game. The
 marker stamps the boot it was written in: a restart clears it, and so does a
 later game that configures. It also allows one retry an hour, in case the host
 recovers by itself.
+
+★★★★★ AND A HOST TOO SLOW TO PLAY IS HELD THE SAME WAY, BY MEASUREMENT.
+
+2026-12-12: this Mac was left on a 30 W power adapter. Its battery fell from
+100% to 5% in 56 minutes under load (05:19Z to 06:15Z), then sat at 4-7% on
+that adapter for the rest of the day. macOS then stopped using the fast cores
+(five of six idle, the other thirteen at 100%, load average 150 to 245) and an
+ordinary thread got a tenth of a core. Nothing said so. What the lane showed
+instead, over seven hours:
+
+* release builds went from 10 minutes to 194 (and the supervisor rebuilt
+  forever, #7114, #7140, then lost a finished build to the ladder watchdog,
+  #7155);
+* the harness's screenshots took 2.6 s where they take 0.18 s, and setup took
+  26 minutes where it takes 46 seconds;
+* the one game that did launch had its first rival turn run past the mod's
+  30 s `ai_phase_stall` limit and was restarted at turn 1, recorded as a
+  `killed` Deity attempt.
+
+The last healthy games ran at a load average of 5 to 21 with no stall; the
+stalls began at 25 to 38. So before every launch the lane now measures what a
+game needs, the share of one core an ordinary thread gets (`core_share`), and
+holds below `SPEED_FLOOR`, naming the power adapter and the battery beside it
+(`power`). Nothing is recorded: the next cycle measures again, so games resume
+by themselves the moment the host can play.
 """
 
 from __future__ import annotations
@@ -57,6 +82,116 @@ RETRY_AFTER_S = 3600.0
 #: grant, not that LaunchServices is wedged. A restart does not fix these.
 PERMISSION_WORDS = ("assistive access", "-25211", "-1743", "not authorized",
                     "not allowed")
+
+
+#: The share of one core an ordinary thread must get for a game to be played.
+#: The rivals' turns took 8 s at the 99th percentile and 14 s at most across
+#: 3,906 phases (see `AiPhaseStallSeconds` in the control mod), and the mod
+#: calls one stalled at 30 s. At a third of a core the 99th percentile is
+#: 24 s. `CIVVIS_HOST_SPEED_FLOOR=0` turns the measurement off.
+SPEED_FLOOR = float(os.environ.get("CIVVIS_HOST_SPEED_FLOOR", "0.33"))
+
+#: How long one measurement spins, and how many are tried before holding. The
+#: best of them is what counts: one busy instant is not a slow host.
+SPEED_PROBE_S = 0.5
+SPEED_PROBES = 3
+
+#: An adapter under this many watts cannot carry a MacBook Pro under load: the
+#: battery makes up the difference until it is empty.
+SMALL_ADAPTER_W = 60
+
+
+def core_share(seconds: float = SPEED_PROBE_S, clock=time.monotonic,
+               cpu=time.process_time) -> float:
+    """The share of one core a busy loop in this process gets, 0.0 to about 1.0.
+
+    The process inherits the supervisor's priority, which is the game's, so
+    this is what one thread of the game would get right now.
+    """
+    began, used = clock(), cpu()
+    while clock() - began < seconds:
+        pass
+    wall = clock() - began
+    return (cpu() - used) / wall if wall > 0 else 1.0
+
+
+def power(runner=None) -> dict:
+    """What `pmset` says of the power this Mac runs on; empty where it cannot say.
+
+    `watts` is the adapter's rating, `source` is "AC Power" or "Battery Power",
+    `percent` the battery's charge and `state` what it is doing ("charging",
+    "discharging", "charged", ...).
+    """
+    runner = runner or subprocess.run
+
+    def said(*argv: str) -> str:
+        try:
+            return runner(list(argv), capture_output=True, text=True, timeout=5).stdout or ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    found: dict = {}
+    watts = re.search(r"Wattage\s*=\s*(\d+)\s*W", said("pmset", "-g", "ac"))
+    if watts:
+        found["watts"] = int(watts.group(1))
+    battery = said("pmset", "-g", "batt")
+    source = re.search(r"Now drawing from '([^']+)'", battery)
+    if source:
+        found["source"] = source.group(1)
+    charge = re.search(r"(\d+)%;\s*([^;]+);", battery)
+    if charge:
+        found["percent"] = int(charge.group(1))
+        found["state"] = charge.group(2).strip()
+    return found
+
+
+def describe_power(found: dict) -> str:
+    """One clause for the hold line, or "" when the host said nothing."""
+    parts = []
+    if found.get("source") == "Battery Power":
+        parts.append("on battery")
+    elif "watts" in found:
+        parts.append(f"on a {found['watts']} W adapter")
+    elif found.get("source"):
+        parts.append(f"on {found['source']}")
+    if "percent" in found:
+        parts.append(f"battery {found['percent']}% {found.get('state', '')}".rstrip())
+    return ", ".join(parts)
+
+
+def speed_remedy(found: dict) -> str:
+    """What makes this host fast again, judged from its power."""
+    if found.get("source") == "Battery Power":
+        return "plug this Mac in to the charger it shipped with"
+    if found.get("watts", SMALL_ADAPTER_W) < SMALL_ADAPTER_W:
+        return (f"a {found['watts']} W adapter cannot carry this Mac under load: plug "
+                "in the charger it shipped with")
+    return ("lower the load on this host (`uptime`, then what is running): the "
+            "game cannot get a core")
+
+
+def too_slow(floor: float | None = None, probes: int = SPEED_PROBES, share=core_share,
+             powered=power) -> str | None:
+    """Why this host cannot play a game right now, or None when it can.
+
+    The best of `probes` measurements must reach `floor`. Nothing is recorded:
+    a host that speeds up plays at the next cycle.
+    """
+    floor = SPEED_FLOOR if floor is None else floor
+    if floor <= 0:
+        return None
+    best = 0.0
+    for _ in range(max(1, probes)):
+        best = max(best, share())
+        if best >= floor:
+            return None
+    found = powered()
+    drawn = describe_power(found)
+    return (f"this host is too slow to play: an ordinary thread gets {best:.0%} of a "
+            f"core at best, and under {floor:.0%} the rivals' turns outlast the 30 s "
+            f"stall limit"
+            + (f". It is {drawn}" if drawn else "")
+            + f". Fix: {speed_remedy(found)}. Games resume by themselves once it is fixed.")
 
 
 def boot_time() -> int | None:
@@ -167,21 +302,32 @@ def main(argv: list[str] | None = None) -> int:
     action.add_argument("--hold", action="store_true",
                         help="print why the lane must wait; exit 0 to hold, 1 to launch")
     action.add_argument("--show", action="store_true",
-                        help="print the recorded fault, if any; exit 0 when there is one")
+                        help="print the recorded fault, or why the host is too slow to "
+                             "play; exit 0 when there is one")
+    action.add_argument("--speed", action="store_true",
+                        help="print the share of a core an ordinary thread gets and the "
+                             "power this Mac runs on; exit 0 when a game can be played")
     action.add_argument("--clear", action="store_true", help="remove the marker")
     args = parser.parse_args(argv)
     if args.hold:
-        reason = hold()
+        reason = hold() or too_slow()
         if reason is None:
             return 1
         print(reason)
         return 0
     if args.show:
         data = current()
-        if data is None:
+        reason = describe(data) if data is not None else too_slow()
+        if reason is None:
             return 1
-        print(describe(data))
+        print(reason)
         return 0
+    if args.speed:
+        best = max(core_share() for _ in range(SPEED_PROBES))
+        drawn = describe_power(power())
+        print(f"an ordinary thread gets {best:.0%} of a core (a game needs "
+              f"{SPEED_FLOOR:.0%})" + (f"; this Mac is {drawn}" if drawn else ""))
+        return 0 if SPEED_FLOOR <= 0 or best >= SPEED_FLOOR else 1
     print("cleared" if clear() else "no marker")
     return 0
 

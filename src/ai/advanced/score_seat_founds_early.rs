@@ -59,7 +59,9 @@
 //!   home corridor would turn it back toward the capital, it asks
 //!   `stalled_settler_site`: the best legal site within four tiles whose
 //!   ground and first step are out of every visible hostile's reach, that
-//!   clears half the worth of the site it was walking to, and that passes
+//!   clears half the worth of the best site it has been sent to that can
+//!   still take a city (the walk standard, never less than half the site it
+//!   is walking to; see `advanced/settler_walk_standard.rs`), and that passes
 //!   the founding guards (`settler_legal_sites_within`: the Loyalty verdict
 //!   and the revolt forecast, a rival's reserved site, capture scars).
 //! - It founds at once when that site is underfoot, otherwise it retargets
@@ -122,6 +124,7 @@ impl AdvancedAi {
         if !self.stalled_settler_floor.contains_key(&uid) {
             let floor = self.stalled_settler_plan_floor(g, pid, uid);
             self.stalled_settler_floor.insert(uid, floor);
+            self.journal_walk_standard_floor(g, pid, uid, "score-seat-founds-early");
         }
         let (site, worth) = self.stalled_settler_site(g, pid, uid)?;
         let here = g.units[&uid].pos;
