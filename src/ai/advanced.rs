@@ -12994,6 +12994,7 @@ mod culture_road_inspirations;
 mod culture_road_triggers;
 /// `culture-routes-reach-every-rival`: see `advanced/culture_routes.rs`.
 mod culture_routes;
+mod native_route_offers;
 /// `culture-seat-allies`: see `advanced/culture_seat_allies.rs`.
 mod culture_seat_allies;
 /// `heritage-tourism-takes-the-held-art`: Heritage Tourism first, and it may
@@ -27062,9 +27063,7 @@ impl AdvancedAi {
         // Every destination reads the same board; see `culture_route_bonus`,
         // which asks for the whole empire's Tourism per candidate.
         let _memo = g.query_memo();
-        g.cities
-            .values()
-            .filter(|city| g.can_establish_trade_route(pid, origin, city.id))
+        native_route_offers::destinations(g, pid, origin)
             .map(|city| {
                 (
                     self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),
