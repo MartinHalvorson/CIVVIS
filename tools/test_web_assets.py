@@ -273,6 +273,81 @@ class EveryScriptParses(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "no node on this host")
+class UnitsBetweenTurns(unittest.TestCase):
+    def test_other_empires_keep_the_same_ink_as_movement_resets(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        # Run the actual opacity assignment on the flat command map.
+        start = app.index("    cx.globalAlpha = unitAlpha *", app.index("function drawPlanetMap("))
+        paint = app[start:app.index("    const style = civ6UnitFlagStyle(u);", start)]
+        seat = app[app.index("function arrangementSeat()"):].split("\n}", 1)[0] + "\n}"
+        code = seat + """
+const assert = require("node:assert/strict");
+let SPEC = false, state = {player:0, current:1};
+function alpha(owner, moves_left, unitAlpha = 1) {
+  const u = {owner, moves_left}, cx = {};
+""" + paint + """
+  return cx.globalAlpha;
+}
+for (const current of [1, 2, 0]) {
+  state.current = current;
+  assert.deepEqual([0, 2, 1, 0].map(m => alpha(1, m)), [1, 1, 1, 1]);
+  assert.equal(alpha(1, 0, .45), .45);
+  assert.equal(alpha(0, 0), .62);
+  assert.equal(alpha(0, 1), 1);
+}
+SPEC = true;
+state.view_player = null;
+assert.equal(alpha(0, 0), 1);
+state.view_player = 2;
+assert.equal(alpha(0, 0), 1);
+assert.equal(alpha(2, 0), .62);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fog_ends_a_move_without_a_false_casualty(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = """
+const assert = require("node:assert/strict");
+const anim = {moves:new Map(), floats:[], sparks:[], deaths:[]};
+const key = p => p.join(","), worldXY = p => p;
+const queueSkyLaunches = () => {}, detonate = () => {}, territoryChanges = () => [];
+const unitMapPoint = ([x, y]) => ({x,y,lift:0}), cam = {x:0,y:0};
+let pendingStrike = null;
+"""
+        code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
+        code += app[app.index("function unitMoveDuration("):app.index("// Everything in flight:")]
+        code += app[app.index("function ledgerRouteBetween("):app.index("const easeIO =")]
+        code += """
+const unit = {id:41, pos:[1, 1], owner:1, hp:24, type:"scout"};
+const turn = units => ({units, view_player:0, player:0, current:1, map:{tiles:[]}});
+const a = turn([unit]), b = turn([{...unit, pos:[2,1]}]), fog = turn([]);
+animateDiff(a, b);
+assert(anim.moves.has(41));
+animateDiff(b, fog);
+assert.equal(anim.moves.size, 0);
+assert.equal(anim.deaths.length, 0);
+assert.equal(anim.floats.length, 0);
+animateDiff(fog, a);
+assert.equal(anim.moves.size, 0);
+const own = frame => ({...frame, view_player:1, player:1});
+animateDiff(own(a), own(fog));
+assert.equal(anim.deaths.length, 1, "the player's own losses remain visible");
+const watch = (frame, view_player) => ({...frame, view_player, spectate:true});
+animateDiff(watch(a, 2), watch(fog, 2));
+assert.equal(anim.deaths.length, 1, "watching a seat respects its fog");
+animateDiff(watch(a, null), watch(fog, null));
+assert.equal(anim.deaths.length, 2, "a full spectator sees casualties");
+const attacker = {id:9, owner:0, type:"warrior", pos:[0,1], hp:60};
+pendingStrike = {id:9, to:unit.pos};
+animateDiff(turn([unit, attacker]), turn([attacker]));
+assert.equal(anim.deaths.length, 3, "a direct strike still shows the result");
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(NODE, "no node on this host")
 class StandingsUpdates(unittest.TestCase):
     """Run the page's own standings code on a table whose boxes count reads."""
 

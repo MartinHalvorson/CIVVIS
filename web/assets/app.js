@@ -1456,9 +1456,15 @@ function animateDiff(prev, next) {
   }
   for (const pu of prev.units) {
     if (nextU.has(pu.id)) continue;
-    // Low-HP disappearance is the fog-safe signal that this was a casualty,
-    // rather than a unit simply leaving the observer's current sight.
-    if (unitHasHealth(pu) && pu.hp <= 55) {
+    // Only a drawn unit retires its own move on the flat map. A scout
+    // crossing into fog must not resume an old step when it returns.
+    anim.moves.delete(pu.id);
+    // An injured rival can simply leave sight. Keep the casualty effect
+    // for our own losses, direct strikes and the full spectator map.
+    const lossInView = (next.spectate && next.view_player == null) ||
+      pu.owner === (next.view_player ?? next.player) ||
+      (pendingStrike && key(pendingStrike.to) === key(pu.pos));
+    if (lossInView && unitHasHealth(pu) && pu.hp <= 55) {
       const [x, y] = worldXY(pu.pos);
       const deathAt = now;
       anim.deaths.push({ x, y, owner: pu.owner, type: pu.type,
@@ -26455,9 +26461,10 @@ function drawScene() {
     // singleton sizing and moving-unit behavior remain unchanged.
     const strategicTokenClip = !moving && !stack.stacked;
     if (strategicTokenClip) { cx.save(); hexPath(tileX, tileY); cx.clip(); }
-    // Spent units recede so the ones that can still act carry the eye.
+    // Dim spent units for the selected seat only. Every other army would
+    // otherwise brighten on turn start and dim again as it spent its moves.
     cx.globalAlpha = unitAlpha *
-      ((u.moves_left !== undefined && u.moves_left <= 0) ? 0.62 : 1);
+      (u.owner === arrangementSeat() && u.moves_left != null && u.moves_left <= 0 ? 0.62 : 1);
     const style = civ6UnitFlagStyle(u);
     const tokenInk = unitTokenInk(u.owner);
     cx.save();
