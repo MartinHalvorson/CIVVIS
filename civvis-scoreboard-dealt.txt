@@ -67,3 +67,4 @@ civvis-t12-20261212T031133Z -> science c6ndr DIFFICULTY_KING ai-plus
 civvis-t12-20261212T032732Z -> science c6nd DIFFICULTY_DEITY ai-plus
 civvis-t12-20261212T034732Z -> science c6ndr DIFFICULTY_IMMORTAL real-strategy
 civvis-t12-20261212T035320Z -> science c6ndr DIFFICULTY_IMMORTAL ai-plus
+civvis-t12-20261212T041605Z -> science c6ndr DIFFICULTY_DEITY ai-plus
