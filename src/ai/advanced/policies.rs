@@ -710,9 +710,10 @@ impl AdvancedAi {
                 .iter()
                 .filter(|cid| {
                     let city = &g.cities[cid];
-                    g.city_specialty_district_count(city) >= 2
+                    g.city_has_active_specialty_districts(city, 2)
                         && g.city_amenity_surplus(city) < self.liberalism_repair_bar(g, pid)
                 })
+                .take(2)
                 .count()
                 >= 2
         };
@@ -732,7 +733,7 @@ impl AdvancedAi {
         // Person points at zero. A held production card that boosts a queue
         // head this turn keeps its seat against them. See
         // `advanced/culture_great_person_cards.rs`.
-        let great_person_cards = self.culture_great_person_cards(g, &city_ids);
+        let great_person_cards = self.culture_great_person_cards(g, pid, &city_ids);
         let mut great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
         if !great_person_cards.is_empty() {
             desired.retain(|card| !great_person_cards.contains(card));

@@ -88,7 +88,7 @@ pub(super) const MEDINA_QUARTER_SPARES: [&str; 11] = [
 ];
 
 impl AdvancedAi {
-    /// Our cities that hold three specialty districts and are housing-limited
+    /// Our cities with three working specialty districts and limited housing
     /// without the card's own +2.
     pub(super) fn medina_quarter_qualifying_cities(g: &Game, pid: usize) -> usize {
         let held = g.players[pid]
@@ -99,7 +99,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| {
                 let city = &g.cities[*cid];
-                g.city_specialty_district_count(city) >= 3
+                g.city_has_active_specialty_districts(city, 3)
                     && g.city_housing(city) - own - (city.pop as f64) < MEDINA_QUARTER_HEADROOM
             })
             .count()
