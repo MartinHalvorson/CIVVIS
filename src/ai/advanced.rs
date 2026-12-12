@@ -2018,38 +2018,37 @@ impl Clone for LaneProgressCache {
     }
 }
 
-/// Both stages of site ranking can outlive a decision view. Two views may
-/// write different terrain to the same positions, even with the same write
-/// chain. Keep the shared snapshots to check the actual ground and any
-/// separate observations that can change its value.
+/// Inputs common to the shortlist and the full site forecast. Spending
+/// gold or gaining a suzerainty need not write any tile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SettlementInputs {
+    pid: usize,
+    speed: crate::setup::GameSpeed,
+    topology: crate::world::Topology,
+    granary: Option<Option<bool>>,
+    mohenjo_daro: bool,
+    can_annex: bool,
+    coastal: bool,
+    coastal_resources: bool,
+    fresh_water: bool,
+    nusantara: bool,
+    tundra: bool,
+}
+
+/// Two decision views can write different terrain to the same positions.
+/// Save shared snapshots so both stages can check the actual ground.
 #[derive(Clone)]
 struct SettlementGround {
+    inputs: SettlementInputs,
+    civ: String,
+    rules: Arc<crate::rules::Rules>,
     tiles: crate::world::TileGrid,
     observed_water: Arc<BTreeMap<Pos, bool>>,
     explored: Option<crate::explored_set::ExploredSet>,
 }
 
-impl SettlementGround {
-    fn new(g: &Game, explored: Option<&crate::explored_set::ExploredSet>) -> Self {
-        Self {
-            tiles: g.map.tiles.clone(),
-            observed_water: Arc::clone(&g.observed_fresh_water),
-            explored: explored.cloned(),
-        }
-    }
-
-    fn same_observations(
-        &self,
-        g: &Game,
-        explored: Option<&crate::explored_set::ExploredSet>,
-    ) -> bool {
-        self.observed_water == g.observed_fresh_water && self.explored.as_ref() == explored
-    }
-}
-
 #[derive(Clone, Default)]
 struct SettlementPrefilterMemo {
-    key: Option<(usize, u64)>,
     ground: Option<SettlementGround>,
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
@@ -2068,9 +2067,6 @@ struct SettlementPrefilterMemo {
 struct SettlementAtlas {
     turn: Option<u32>,
     map_epoch: u64,
-    pid: usize,
-    /// Every value was derived with this granary and water access.
-    water_key: u64,
     values: BTreeMap<Pos, f64>,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
@@ -2096,18 +2092,15 @@ impl SettlementAtlas {
     fn matches(
         &self,
         g: &Game,
-        pid: usize,
-        water_key: u64,
+        inputs: SettlementInputs,
         explored: Option<&crate::explored_set::ExploredSet>,
     ) -> bool {
         self.turn == Some(g.turn)
             && self.map_epoch == g.map.tiles.epoch()
-            && self.pid == pid
-            && self.water_key == water_key
-            && self.ground.as_ref().is_some_and(|ground| {
-                ground.tiles.shares_tiles_with(&g.map.tiles)
-                    && ground.same_observations(g, explored)
-            })
+            && self
+                .ground
+                .as_ref()
+                .is_some_and(|ground| ground.unchanged(g, inputs, explored))
     }
 }
 

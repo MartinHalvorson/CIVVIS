@@ -2625,7 +2625,7 @@ fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
 }
 
 #[test]
-fn settlement_prefilter_checks_which_plots_are_explored_for_third_ring_science() {
+fn settlement_scores_refresh_near_changed_exploration_and_keep_distant_sites() {
     let mut game = Game::new_full(1, 24, 16, 91_332_016, 250, 0, false);
     let mut ai = AdvancedAi::new();
     ai.enable_wonder_adjacent_sites_2();
@@ -2635,18 +2635,45 @@ fn settlement_prefilter_checks_which_plots_are_explored_for_third_ring_science()
         .find(|u| u.kind == "settler")
         .unwrap()
         .pos;
-    game.players[0].explored = [site].into_iter().collect();
+    let far = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&p| game.wdist(site, p) > 7)
+        .unwrap();
+    game.players[0].explored = [site, far].into_iter().collect();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: game.player_vision_frame(0),
+        units: Default::default(),
+    });
+    ai.settlement_atlas_values(&game, 0, &[site, far]);
     {
         let mut memo = ai.settlement_prefilter_memo(&game, 0);
         ai.kept_settlement_prefilter_score(&game, 0, site, &mut memo);
+        ai.kept_settlement_prefilter_score(&game, 0, far, &mut memo);
     }
     assert!(ai
         .settlement_prefilter_memo(&game, 0)
         .scores
         .contains_key(&site));
     let neighbor = game.nbrs(site).into_iter().next().unwrap();
-    game.players[0].explored = [neighbor].into_iter().collect();
-    assert!(ai.settlement_prefilter_memo(&game, 0).scores.is_empty());
+    game.players[0].explored = [neighbor, far].into_iter().collect();
+    {
+        let memo = ai.settlement_prefilter_memo(&game, 0);
+        assert!(!memo.scores.contains_key(&site));
+        assert!(memo.scores.contains_key(&far));
+    }
+    ai.settlement_atlas_values(&game, 0, &[far]);
+    assert!(!ai.settlement_atlas.borrow().values.contains_key(&site));
+    game.turn += 1;
+    game.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("grassland");
+    let mut memo = ai.settlement_prefilter_memo(&game, 0);
+    assert!(memo.scores.contains_key(&far));
+    assert_eq!(
+        ai.kept_settlement_prefilter_score(&game, 0, far, &mut memo),
+        ai.settlement_prefilter_score_with_water_science_wonder(&game, 0, far)
+    );
 }
 
 #[test]
