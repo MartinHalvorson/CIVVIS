@@ -24,11 +24,12 @@ impl AdvancedAi {
     pub(super) fn improvement_value(
         &self,
         g: &Game,
+        pid: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
     ) -> f64 {
-        self.improvement_value_with_appeal(g, pos, improvement, strategy, &OnceCell::new())
+        self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &OnceCell::new())
     }
 
     /// See `improvement_upgrades_count`: what `pid`'s researched techs and
@@ -67,6 +68,7 @@ impl AdvancedAi {
     pub(super) fn improvement_value_with_appeal(
         &self,
         g: &Game,
+        pid: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
@@ -85,12 +87,12 @@ impl AdvancedAi {
         };
         let mut yields = spec.yields;
         yields.gold += from_appeal("appeal_gold");
+        let owner = tile
+            .owner_city
+            .and_then(|city| g.cities.get(&city))
+            .map(|city| city.owner);
         if self.improvement_upgrades_count {
-            if let Some(owner) = tile
-                .owner_city
-                .and_then(|city| g.cities.get(&city))
-                .map(|city| city.owner)
-            {
+            if let Some(owner) = owner {
                 yields.add(Self::improvement_tree_yields(g, owner, improvement));
             }
         }
@@ -111,7 +113,7 @@ impl AdvancedAi {
         // `sweden-builds-open-air-museums`: the museum's Culture and Tourism,
         // which its spec does not carry. Zero with the gene off. See
         // `advanced/sweden_builds_open_air_museums.rs`.
-        value += self.open_air_museum_value(g, pos, improvement, strategy);
+        value += self.open_air_museum_value(g, pid, pos, improvement, strategy);
         if let Some(resource) = &tile.resource {
             // Only the improvement that actually works the resource connects
             // it. A Farm on an Iron hill was scoring the same premium as the
@@ -130,14 +132,21 @@ impl AdvancedAi {
                 _ => 4.0,
             };
         }
+        // A suzerain may improve a city-state deposit and a Nau may build
+        // abroad. Game::boost_progress counts only our own tiles. Pricing
+        // the owner's research here would also replace our commitments
+        // with theirs, even when inspecting an existing improvement.
+        let site_value = value + self.conversion_land_penalty(g, pos, improvement);
+        if owner != Some(pid) {
+            return site_value;
+        }
         // `eureka_chasing_builder`: the boost this improvement on this tile
         // earns. See `advanced/deity_habits.rs`.
         // `quest_boost`: the Envoy a city-state pays for the Eureka or
         // Inspiration this improvement completes — beside the research the
         // line above prices, and independent of it. See
         // `advanced/city_state_quests.rs`.
-        value
-            + self.conversion_land_penalty(g, pos, improvement)
+        site_value
             + self.builder_boost_premium(g, pos, improvement, value)
             // `boost-planner`: the deadlined side objective this Builder job
             // satisfies, as a share of the job's own value. Zero with the
@@ -245,7 +254,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> f64 {
         let spec = &g.rules.improvements[improvement];
-        let mut value = self.improvement_value(g, pos, improvement, strategy);
+        let mut value = self.improvement_value(g, pid, pos, improvement, strategy);
         value += spec
             .effects
             .get("foreign_route_gold")
@@ -418,13 +427,13 @@ impl AdvancedAi {
         // Priced on BOTH sides — a plantation already standing here is not an
         // upgrade to itself — see `advanced/first_luxury.rs`.
         let price = |improvement: &str| {
-            self.improvement_value_with_appeal(g, pos, improvement, strategy, &appeal)
+            self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &appeal)
                 + self.first_luxury_premium(g, pid, pos, improvement)
                 + self.growth_farm_premium(g, pid, pos, improvement)
                 + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
                 + self.worked_production_premium(g, pid, pos, improvement, strategy)
         };
-        // Pricing the current job also refreshes the boost planner's
+        // Pricing our own current job also refreshes the boost planner's
         // commitments. Keep that visit even when there is no replacement.
         let current_value = g.map.tiles[&pos]
             .improvement
