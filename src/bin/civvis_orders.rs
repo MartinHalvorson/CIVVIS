@@ -135,6 +135,8 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+#[path = "civvis_orders/renewable_surplus.rs"]
+mod renewable_surplus;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -6291,6 +6293,9 @@ fn decide(
             }
             Some("no_need") => {}
             Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
+        }
+        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders) {
+            note_bits.push(format!("renewable_surplus={resource}"));
         }
     }
     let sales = orders.iter().filter(|order| order.kind == "sell").count();
