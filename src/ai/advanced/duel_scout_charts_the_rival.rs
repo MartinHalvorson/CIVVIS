@@ -85,7 +85,7 @@ impl AdvancedAi {
     }
 
     /// Whether a land recon unit of ours stands on the board or is queued.
-    fn duel_land_recon_fielded(g: &Game, pid: usize) -> bool {
+    pub(super) fn duel_land_recon_fielded(g: &Game, pid: usize) -> bool {
         let land_recon = |unit: &str| {
             g.rules.units.get(unit).is_some_and(|spec| {
                 spec.class == "military"

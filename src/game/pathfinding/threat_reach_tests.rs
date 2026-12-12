@@ -3,6 +3,72 @@
 
 use super::*;
 
+/// Enumerate every one- and two-step walk in coordinates. The saved
+/// dependency list is in map order, independent of the order of discovery.
+fn check_region(game: &Game, start: Pos, reached: &[Pos]) {
+    let mut expected = std::collections::BTreeSet::new();
+    for center in std::iter::once(start).chain(reached.iter().copied()) {
+        expected.insert(center);
+        for adjacent in game.nbrs(center) {
+            expected.insert(adjacent);
+            expected.extend(game.nbrs(adjacent));
+        }
+    }
+    let ordered: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| expected.contains(pos))
+        .collect();
+    let actual = game.flood_region(start, reached.iter().copied());
+    assert_eq!(actual.as_ref(), ordered.as_slice(), "{start:?} {reached:?}");
+}
+
+#[test]
+fn dependency_region_covers_both_rings_across_seams_and_walls() {
+    use crate::world::WorldMap;
+
+    let mut game = Game::new_full(2, 20, 14, 91361, 250, 0, false);
+    for map in [
+        WorldMap::new(15, 13),
+        WorldMap::arena(15, 13),
+        WorldMap::mobius(15, 13),
+        WorldMap::globe(4),
+        WorldMap::solid(crate::sphere::Solid::Tetrahedron, 6),
+    ] {
+        game.map = map;
+        let tiles: Vec<_> = game.map.tiles.keys().copied().collect();
+        for &center in tiles.iter().step_by(17) {
+            let near: Vec<_> = game.nbrs(center).into_iter().collect();
+            for mask in 0..(1 << near.len()) {
+                let reached: Vec<_> = near
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, pos)| (mask & (1 << i) != 0).then_some(*pos))
+                    .collect();
+                check_region(&game, center, &reached);
+            }
+            let mut scattered: Vec<_> = tiles.iter().copied().step_by(19).collect();
+            scattered.extend([center, center]);
+            check_region(&game, center, &scattered);
+        }
+    }
+}
+
+#[test]
+fn dependency_region_handles_a_changed_topology_and_an_off_grid_start() {
+    let mut game = Game::new_full(2, 20, 14, 91362, 250, 0, false);
+    game.map = crate::world::WorldMap::new(15, 13);
+    game.map.topology = crate::world::Topology::Rectangle;
+    check_region(&game, (0, 0), &[(0, 1), (1, 1)]);
+    let outside = (-1, 0);
+    assert!(game.map.tiles.index_of(outside).is_none());
+    assert!(game.nbrs(outside).into_iter().any(|pos| pos == (0, 0)));
+    check_region(&game, outside, &[]);
+    check_region(&game, outside, &[(11, 6), (15, 0)]);
+}
+
 /// An all-plains map, an interior tile of it, and a tile at least seven
 /// steps away (a warrior's flood and its two-tile margin end at four).
 fn plains_game(seed: u64) -> (Game, Pos, Pos) {

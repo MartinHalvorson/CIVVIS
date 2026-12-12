@@ -419,15 +419,16 @@ class TournamentWinRates(unittest.TestCase):
 
     def test_the_tables_list_their_levels_in_every_window(self):
         self.assertEqual(research_page.RATE_LEVELS, [8, 7, 6, 5, 4])
-        # The last column is every game (operator 2026-12-11: "lets change
-        # last 30 days on our win rate tables to 'All'").
-        self.assertEqual(research_page.RATE_DAYS, [1, 3, 7, None])
+        # The last 2, 7 and 30 days and every game (operator 2026-12-11:
+        # "lets change last 30 days on our win rate tables to 'All'", then
+        # "lets change win rate table cols to 2 days, 7 days, 30 days, all").
+        self.assertEqual(research_page.RATE_DAYS, [2, 7, 30, None])
         self.assertEqual(research_page.RATE_TABLES, [("on", [8, 7, 6, 5, 4]), ("off", [8, 7, 6, 5, 4]), ("religion_off", [8, 7, 6]), ("duel", [8, 7, 6, 5, 4])])
         rates = research_page.win_rates(self.games())
         self.assertEqual(list(rates), ["to", "days", "games", "tables"])
         # Every window but All counts back from the newest tournament game in
         # either table, the Deity loss begun 11-22 04:00.
-        self.assertEqual((rates["to"], rates["days"]), ("2026-11-22 04:00Z", [1, 3, 7, None]))
+        self.assertEqual((rates["to"], rates["days"]), ("2026-11-22 04:00Z", [2, 7, 30, None]))
         self.assertEqual(list(rates["tables"]), ["on", "off", "religion_off", "duel"])
         cells = lambda table, level: [
             (w["days"], w["games"], w["wins"])
@@ -440,24 +441,27 @@ class TournamentWinRates(unittest.TestCase):
         # 2026-12-04: "80% Lv 8, 10% Lv 7, 10% Lv 6 for the levels").
         self.assertEqual([row["level"] for row in rates["tables"]["religion_off"]["levels"]], [8, 7, 6])
         # Diplomatic off: the ladder's and the benchmark's games are in the
-        # last day, the Deity elimination of 11-18 only in the last week.
-        # None of the games with the Religious victory off is among them.
-        self.assertEqual(cells("off", 8), [(1, 0, 0), (3, 0, 0), (7, 1, 0), (None, 1, 0)])
-        self.assertEqual(cells("off", 7), [(1, 1, 0), (3, 1, 0), (7, 1, 0), (None, 1, 0)])
+        # last two days, the Deity elimination of 11-18 only from the last
+        # week on. None of the games with the Religious victory off is among
+        # them.
+        self.assertEqual(cells("off", 8), [(2, 0, 0), (7, 1, 0), (30, 1, 0), (None, 1, 0)])
+        self.assertEqual(cells("off", 7), [(2, 1, 0), (7, 1, 0), (30, 1, 0), (None, 1, 0)])
         # A level nobody has played is still a row.
-        self.assertEqual(cells("off", 6), [(1, 0, 0), (3, 0, 0), (7, 0, 0), (None, 0, 0)])
-        self.assertEqual(cells("off", 5), [(1, 1, 0), (3, 1, 0), (7, 1, 0), (None, 1, 0)])
-        self.assertEqual(cells("off", 4), [(1, 2, 2), (3, 2, 2), (7, 2, 2), (None, 2, 2)])
-        # Diplomatic on: the newest game, then the game conceded on 11-19,
-        # then the win of 11-17; the loss of 10-20, a month back, only in All.
-        self.assertEqual(cells("on", 8), [(1, 1, 0), (3, 2, 0), (7, 3, 1), (None, 4, 1)])
+        self.assertEqual(cells("off", 6), [(2, 0, 0), (7, 0, 0), (30, 0, 0), (None, 0, 0)])
+        self.assertEqual(cells("off", 5), [(2, 1, 0), (7, 1, 0), (30, 1, 0), (None, 1, 0)])
+        self.assertEqual(cells("off", 4), [(2, 2, 2), (7, 2, 2), (30, 2, 2), (None, 2, 2)])
+        # Diplomatic on: the newest game in the last two days; the game
+        # conceded on 11-19 (two days and 18 hours back) and the win of
+        # 11-17 from the last week on; the loss of 10-20, more than 30 days
+        # back, only in All.
+        self.assertEqual(cells("on", 8), [(2, 1, 0), (7, 3, 1), (30, 3, 1), (None, 4, 1)])
         for level in (7, 6, 5, 4):
-            self.assertEqual(cells("on", level), [(1, 0, 0), (3, 0, 0), (7, 0, 0), (None, 0, 0)])
+            self.assertEqual(cells("on", level), [(2, 0, 0), (7, 0, 0), (30, 0, 0), (None, 0, 0)])
         # The Religious victory off as well: the Deity win and loss, in the
-        # last day, and the Immortal loss in its own row.
-        self.assertEqual(cells("religion_off", 8), [(1, 2, 1), (3, 2, 1), (7, 2, 1), (None, 2, 1)])
-        self.assertEqual(cells("religion_off", 7), [(1, 1, 0), (3, 1, 0), (7, 1, 0), (None, 1, 0)])
-        self.assertEqual(cells("religion_off", 6), [(1, 0, 0), (3, 0, 0), (7, 0, 0), (None, 0, 0)])
+        # last two days, and the Immortal loss in its own row.
+        self.assertEqual(cells("religion_off", 8), [(2, 2, 1), (7, 2, 1), (30, 2, 1), (None, 2, 1)])
+        self.assertEqual(cells("religion_off", 7), [(2, 1, 0), (7, 1, 0), (30, 1, 0), (None, 1, 0)])
+        self.assertEqual(cells("religion_off", 6), [(2, 0, 0), (7, 0, 0), (30, 0, 0), (None, 0, 0)])
         # A table's games, and the record's, are what the widest window,
         # All, holds: the 10-20 loss too.
         self.assertEqual(
@@ -565,11 +569,12 @@ class TournamentWinRates(unittest.TestCase):
         ago = lambda **back: newest - datetime.timedelta(**back)
         games = [
             (newest, 8, True, "off"),
-            (ago(hours=23, minutes=59), 8, False, "off"),
-            # A day to the second is outside the last day and inside the last 3.
-            (ago(days=1), 8, False, "off"),
-            (ago(days=2, hours=23), 8, True, "off"),
-            (ago(days=3), 8, False, "off"),
+            (ago(days=1, hours=23, minutes=59), 8, False, "off"),
+            # Two days to the second is outside the last two and inside the
+            # last 7, and so on at each edge.
+            (ago(days=2), 8, False, "off"),
+            (ago(days=6, hours=23), 8, True, "off"),
+            (ago(days=7), 8, False, "off"),
             (ago(days=29, hours=23), 8, False, "off"),
             (ago(days=30), 8, True, "off"),
             (ago(days=400), 8, False, "off"),
@@ -577,7 +582,7 @@ class TournamentWinRates(unittest.TestCase):
         deity = research_page.win_rates(games)["tables"]["off"]["levels"][0]
         self.assertEqual(deity["level"], 8)
         # All is every game, however far back.
-        self.assertEqual([(w["days"], w["games"], w["wins"]) for w in deity["windows"]], [(1, 2, 1), (3, 4, 2), (7, 5, 2), (None, 8, 3)])
+        self.assertEqual([(w["days"], w["games"], w["wins"]) for w in deity["windows"]], [(2, 2, 1), (7, 4, 2), (30, 6, 2), (None, 8, 3)])
 
     def test_the_record_holds_them_off_the_ledger_and_the_definitions(self):
         said = lambda on: {"seat": {"victories": {"diplomatic": on}}}
@@ -1681,9 +1686,11 @@ class Page(unittest.TestCase):
             table = block[block.index(f'<table class="rank-table res-rates" id="res-rates-{name}" aria-labelledby="res-title-rates-{name}">') :]
             table = table[: table.index("</table>")]
             # Over the columns: "Win rate (total games)". Under it a column
-            # per window, the last 1, 3 and 7 days and All, every game (the
-            # last 30 days until 2026-12-11), in the order the record lists
-            # a row's cells. No column of wins or of losses.
+            # per window, the last 2, 7 and 30 days and All, every game
+            # (operator 2026-12-11: "lets change win rate table cols to 2
+            # days, 7 days, 30 days, all"; until then the last 1, 3 and 7
+            # days and All), in the order the record lists a row's cells.
+            # No column of wins or of losses.
             self.assertIn('<th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th>', table)
             self.assertEqual(
                 [None if days == "all" else int(days) for days in re.findall(r'<th scope="col" data-days="(\d+|all)">', table)],
@@ -1691,10 +1698,11 @@ class Page(unittest.TestCase):
             )
             self.assertEqual(
                 re.findall(r'data-days="\d+"><span class="res-wide">Last </span>([^<]+)</th>', table),
-                ["1 day", "3 days", "7 days"],
+                ["2 days", "7 days", "30 days"],
             )
             self.assertIn('<th scope="col" data-days="all">All</th></tr>', table)
-            self.assertNotIn("30 days", table)
+            self.assertNotIn("1 day", table)
+            self.assertNotIn("3 days", table)
             self.assertEqual(len(re.findall(r"<th[ >]", table)), 2 + len(research_page.RATE_DAYS))
             for gone in ("Wins", "Losses", ">Games<"):
                 self.assertNotIn(gone, table)

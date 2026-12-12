@@ -1,0 +1,116 @@
+name: release-auto-daily
+
+# Once a day, releases the program from the commit civvis.ai is serving.
+#
+# civvis.ai/download links `releases/latest/download/<asset>`. A release was
+# cut only when somebody pushed a `v*` tag by hand (release.yml), and after
+# v0.6.1 on 2026-08-07 nobody did: the front page followed main every six
+# hours (to-prod-auto-6h) while the download page kept handing out August's
+# program, four months and some five thousand merges old. v0.7.0 was cut by
+# hand on 2026-12-09; this is so that never needs doing again.
+#
+# **What it releases is the commit `/` is serving, not the head of main.** The
+# download page is part of that site, so the page and the program it hands out
+# come from one commit, and that commit has already been on /test and been
+# promoted. When the newest vX.Y.Z release already holds it, the run ends in
+# seconds and builds nothing. It only moves forward: a front page serving
+# something the newest release's commit is not an ancestor of, or something not
+# on main, is left alone.
+#
+# The version: the newest vX.Y.Z tag with its last number raised by one
+# (v0.7.0, v0.7.1, ...). A person who wants a new minor or major version
+# pushes that tag by hand, as before, and the days after count on from it.
+#
+# The build is release.yml's, called with the tag and the commit: one code
+# path, no drift. Its `publish` creates the tag together with the release, so
+# a failed build leaves no tag behind and tomorrow's run tries the same version
+# again with whatever `/` serves then. A failed run is a red X on this
+# workflow, and the download page keeps the last good release meanwhile.
+#
+# Off switch, on its own (pushing a tag by hand keeps working):
+#
+#   Actions -> release-auto-daily -> Disable workflow
+#   gh workflow disable release-auto-daily.yml
+#
+# Run workflow, here, is "release what civvis.ai serves now".
+
+on:
+  schedule:
+    # 08:30 UTC (2:30 am Central). The 06:12 promotion has usually reached `/`
+    # by then (it takes about an hour and a half), so the morning's release is
+    # the morning's site.
+    - cron: "30 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-auto-daily
+  cancel-in-progress: false
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      go: ${{ steps.pick.outputs.go }}
+      tag: ${{ steps.pick.outputs.tag }}
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag and main's history: the newest release and its ancestry.
+          fetch-depth: 0
+      - name: Pick what civvis.ai serves and the next version
+        id: pick
+        run: |
+          set -euo pipefail
+          stay() {
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "releasing nothing: $1"
+            echo "### Released nothing: $1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          known() {
+            [[ "$1" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$1^{commit}" 2>/dev/null
+          }
+
+          # pages.dev rather than the custom domain, as to-prod-auto-6h reads
+          # it: a domain hiccup must not look like a site.
+          front="$(curl -fsS --max-time 10 "https://civvis.pages.dev/build.json" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' \
+            2>/dev/null || true)"
+          known "$front" || stay "could not read which commit civvis.ai serves"
+          git merge-base --is-ancestor "$front" origin/main \
+            || stay "civvis.ai serves ${front:0:9}, which is not on main"
+
+          latest="$(git tag --list 'v*' --sort=-v:refname \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          [ -n "$latest" ] || stay "there is no vX.Y.Z tag to count on from"
+          held="$(git rev-parse "$latest^{commit}")"
+          echo "civvis.ai serves $front; the newest release, $latest, holds $held"
+
+          [ "$held" != "$front" ] \
+            || stay "$latest already holds ${front:0:9}, the commit civvis.ai serves"
+          git merge-base --is-ancestor "$held" "$front" \
+            || stay "civvis.ai (${front:0:9}) does not contain $latest (${held:0:9}), and this only moves forward"
+
+          IFS=. read -r major minor patch <<< "${latest#v}"
+          next="v$major.$minor.$((patch + 1))"
+
+          echo "releasing $front as $next"
+          {
+            echo "go=true"
+            echo "tag=$next"
+            echo "sha=$front"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Releasing \`$front\` as $next (after $latest)" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: pick
+    if: ${{ needs.pick.outputs.go == 'true' }}
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.pick.outputs.tag }}
+      sha: ${{ needs.pick.outputs.sha }}

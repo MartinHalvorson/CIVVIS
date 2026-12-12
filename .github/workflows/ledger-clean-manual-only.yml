@@ -1,0 +1,64 @@
+name: ledger-clean-manual-only
+
+# Builds a copy of the run ledger whose logs name nobody, beside the ledger.
+#
+# The check on personal information reads the tracked files of `main`. The
+# `ledger` branch is a branch of its own, and until 2026-12-12 nothing read
+# it: every event log written before that day (6,600 of them, 35 GB) carries
+# one line, the path of the run's orders file, that spells the home directory
+# of the account the game ran under. Logs written since carry none.
+#
+# `tools/ledger_clean_copy.py copy` builds the same tree under
+# `refs/civvis/ledger-clean`, a ref no clone and no checkout fetches by
+# default: a file the check accepts is carried over as the blob it is, a file
+# it refuses goes through the rewrite the reports use and is stored the way
+# the ledger stores it. A part is at most 1.2 GB of logs and one commit,
+# pushed before the next one starts, so a run that is cut off loses one part
+# and Run workflow again goes on from what the ref already holds.
+#
+# It runs here because the transfer is 35 GB each way: inside the host's
+# network that is minutes, and from a home line it is most of a day.
+#
+# This never makes the copy the ledger. That replaces the history of a
+# branch, so it is one command somebody has to run on purpose, from a
+# checkout: `python3 tools/ledger_clean_copy.py swap --yes`. It copies what
+# arrived since and moves the branch with a lease on the tip it read, so a
+# run published in between is copied too and not overwritten. Until then the
+# copy changes nothing anybody reads; to discard it:
+# `git push origin :refs/civvis/ledger-clean`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: "Stop after this many parts (empty: as many as fit in the run)"
+        default: ""
+      chunk_mb:
+        description: "Megabytes of logs in a part"
+        default: "1200"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ledger-clean-manual-only
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy what the copy does not hold yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ inputs.parts }}
+          CHUNK_MB: ${{ inputs.chunk_mb || '1200' }}
+        run: python3 tools/ledger_clean_copy.py copy --chunk-mb "$CHUNK_MB" ${PARTS:+--parts "$PARTS"}
+      - name: How the copy stands against the ledger
+        if: always()
+        # Reports only: a copy that is not whole yet is what a first run leaves.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ledger_clean_copy.py check || true
