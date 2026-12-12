@@ -2456,6 +2456,12 @@ pub const GENES: &[Gene] = &[
     // and the Trader: live King turn 60 to 100, only 54-57% of cities older
     // than 20 turns held one and culture trailed 10.6 against 27.3. See
     // `BasicAi::monument_first`.
+    // 2026-12-12 (operator, playtesting): inside the opening book the
+    // capital's Monument follows its first build, and past the book a city
+    // with no Monument takes its idle queue for one and keeps it through
+    // the routine claims (`ai/monument_opens_the_city.rs`,
+    // `advanced/monument_first.rs`). The screens this row was measured on
+    // predate both.
     Gene { tag: "monument-first", field: "monument_first", kind: Kind::OptIn, enable: AdvancedAi::enable_monument_first, disable: AdvancedAi::disable_monument_first },
     Gene { tag: "shared-danger", field: "shared_danger", kind: Kind::OptIn, enable: AdvancedAi::enable_shared_danger, disable: AdvancedAi::disable_shared_danger },
     // V2 also gives the capital's Library the slot campus-before-harbor-2
@@ -5615,6 +5621,13 @@ pub const GENES: &[Gene] = &[
     // against 10.5% (z +1.16), share z +1.29. Armed in
     // `deploy/live-force-on.txt`. See `advanced/builders_dodge_the_war_reach.rs`.
     Gene { tag: "builders-dodge-the-war-reach", field: "builders_dodge_the_war_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_dodge_the_war_reach, disable: AdvancedAi::disable_builders_dodge_the_war_reach },
+    // `barbarian-front-keeps-the-settlers` (2026-12-12): at peace with every
+    // major, the holdable-land claim passed over cities "at the threatened
+    // city" on 266 of 1,530 declines in 66 of 97 live runs, every city but at
+    // most one on 130; Science 200228Z held 4 cities from t51 to t81 behind
+    // barbarian boards and met its first major at t100. See
+    // `advanced/barbarian_front_keeps_the_settlers.rs`.
+    Gene { tag: "barbarian-front-keeps-the-settlers", field: "barbarian_front_keeps_the_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_barbarian_front_keeps_the_settlers, disable: AdvancedAi::disable_barbarian_front_keeps_the_settlers },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
@@ -6622,6 +6635,12 @@ pub const GENES: &[Gene] = &[
     // walls can be taken. Opt-in; see
     // `advanced/hopeless_duel_plays_for_score.rs`.
     Gene { tag: "hopeless-duel-plays-for-score", field: "hopeless_duel_plays_for_score", kind: Kind::OptIn, enable: AdvancedAi::enable_hopeless_duel_plays_for_score, disable: AdvancedAi::disable_hopeless_duel_plays_for_score },
+    // 79 live games 2026-12-11/12: in 38 the holdable-land Settler claim was
+    // refused for 15 turns or more, every city passed over with "its queue
+    // keeps its item"; 19 ran 30 or more (173807Z, Deity Science: 5 cities
+    // against the leaders' 11-14 from t63 to t102). Opt-in; see
+    // `advanced/holdable_land_outwaits_the_queue.rs`.
+    Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel

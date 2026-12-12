@@ -5877,6 +5877,10 @@ pub struct AdvancedAi {
     /// `builders-work-through-raiders` keeps it working through raiders. See
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
+    /// `barbarian-front-keeps-the-settlers`: at peace with every major, the
+    /// `no-city-limit` front rule keeps only the threatened city's queue. See
+    /// `advanced/barbarian_front_keeps_the_settlers.rs`. Opt-in.
+    barbarian_front_keeps_the_settlers: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -8864,6 +8868,16 @@ pub struct AdvancedAi {
     /// stands at a city whose Defend row is short. See
     /// `advanced/home_war_calls_off_the_camp.rs`. Opt-in.
     home_war_calls_off_the_camp: bool,
+    /// `holdable-land-outwaits-the-queue`: once the holdable-land Settler
+    /// claim has been refused only by its cities' queue holds for
+    /// [`holdable_land_outwaits_the_queue::HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS`]
+    /// standard turns at peace, a city's queue head gives way unless it is a
+    /// wonder, Walls, the empire's first Campus or nearly built. See
+    /// `advanced/holdable_land_outwaits_the_queue.rs`. Off by default.
+    holdable_land_outwaits_the_queue: bool,
+    /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
+    /// of queue-held refusals began. Kept only with the gene on.
+    holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -12919,6 +12933,9 @@ mod foreign_site_open_border;
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
 mod capture_scar_deepens_on_the_ground;
+/// `monument-first`: a city with no Monument opens on one, and the routine
+/// claims leave it there. See `advanced/monument_first.rs`.
+mod monument_first;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
@@ -13679,6 +13696,7 @@ mod group_steps_read_the_field;
 /// `holdable-land-keeps-settling`: a mid-game Settler floor for land we can
 /// very likely hold. See `advanced/holdable_land_keeps_settling.rs`.
 mod holdable_land_keeps_settling;
+mod holdable_land_outwaits_the_queue;
 /// `founder-holds-the-holy-city`: a founder keeps its Holy City on its own
 /// faith. See `advanced/holy_city_guard.rs`.
 mod holy_city_guard;
@@ -13713,6 +13731,7 @@ mod nearly_built_keeps_its_queue;
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
 
+mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
@@ -23296,9 +23315,11 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.bound_granary_holds(g, pid, cid, plan, item));
             // `capital-monument-after-the-second-city`: the claimed Monument
             // finishes while the capital still wants it.
-            let capital_monument_commitment = committed
-                .as_ref()
-                .is_some_and(|(_, item)| self.capital_monument_holds(g, pid, cid, plan, item));
+            // `monument-first`: so does the Monument a city opened on.
+            let capital_monument_commitment = committed.as_ref().is_some_and(|(_, item)| {
+                self.capital_monument_holds(g, pid, cid, plan, item)
+                    || self.opening_monument_holds(g, pid, cid, plan, item)
+            });
             // `culture-seat-theater-first`: the claimed Theater Square finishes
             // while the Culture seat still wants it.
             let culture_theater_commitment = committed
@@ -24405,6 +24426,17 @@ impl AdvancedAi {
         // the next edge unit, in the opening book too. Exact no-op off the
         // rush.
         preview.claim_edge_rush_queue(&mut board, pid);
+        // `monument-first`: inside the opening book the main path plays the
+        // capital's queue from `BasicAi::cities`, which the hint never runs,
+        // so the Monument that follows the first build is asked here too.
+        // Exact no-op with the gene off, past the book, for any other city
+        // and on a queue a claim above has filled. See
+        // `advanced/monument_first.rs`.
+        if let Some(monument) =
+            preview.hint_opening_monument(&mut board, pid, city, in_reach_of_war)
+        {
+            return Some(monument);
+        }
         preview.advanced_production(&mut board, pid, &plan, false);
         // `hint-runs-the-claims`: the defensive writers that follow the
         // governors on the main path, in the same order, so the hint is never
