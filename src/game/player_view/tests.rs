@@ -373,6 +373,18 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
     for (game, seats) in [(&opening, 6), (&played, 4)] {
         for pid in 0..seats {
             let view = game.player_decision_view(pid);
+            // Compare every observed field, including remembered districts,
+            // foreign units, the city's yield corrections and hidden plots.
+            let reference = {
+                let _memo = game.query_memo();
+                game.decision_view_with_sight(pid, &game.player_visibility(pid))
+            };
+            assert!(
+                serde_json::to_value(&view).unwrap() == serde_json::to_value(&reference).unwrap(),
+                "ordered sight and the tile bits disagree for seat {pid} on turn {}",
+                game.turn
+            );
+            assert_eq!(frontier_reading(&view), frontier_reading(&reference));
             assert!(
                 view.map.tiles.values().any(|t| t.terrain == "unknown"),
                 "seat {pid} has nothing left to flood into"
@@ -436,6 +448,17 @@ fn the_frontier_table_agrees_on_a_grid_with_a_tile_outside_its_rectangle() {
     view.map = serde_json::from_value(saved).unwrap();
     assert_eq!(view.map.tiles.len(), game.map.tiles.len() + 1);
     assert!(view.map.tiles.index_of(stray).is_none());
+    let bits = TileBits::all(view.map.tiles.len());
+    let sight = GridSight::new(&view.map.tiles, &bits);
+    let positions: BTreeSet<_> = view.map.tiles.positions(&bits).collect();
+    assert!(positions.contains(&stray));
+    for (index, tile) in view.map.tiles.values().enumerate() {
+        assert_eq!(sight.sees_tile(tile.pos), positions.contains(&tile.pos));
+        assert_eq!(
+            sight.sees_index(index, tile.pos),
+            positions.contains(&tile.pos)
+        );
+    }
     let mut table = view.clone();
     let mut ordered_set = view.clone();
     table.grow_player_frontier(6);

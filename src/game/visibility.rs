@@ -173,15 +173,6 @@ impl Game {
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: &str) -> bool {
-        self.resource_visible_to_key(pid, res)
-    }
-
-    /// Map observations already carry interned resource names.
-    pub(super) fn resource_visible_to_key(
-        &self,
-        pid: usize,
-        res: impl crate::specmap::SpecKey,
-    ) -> bool {
         self.rules
             .resources
             .get(res)
@@ -1891,10 +1882,7 @@ impl Game {
             // Read the sight bits through the grid: the answers the tile set
             // `tiles_of(visible)` would give, without building that set on
             // every refresh.
-            let visible = &GridSight {
-                grid: &self.map.tiles,
-                bits: visible,
-            };
+            let visible = &GridSight::new(&self.map.tiles, visible);
             let explored = &self.players[pid].explored;
             let remembered_cities = &self.players[pid].remembered_cities;
             let mut cities: Vec<RememberedCity> = self
@@ -2455,9 +2443,14 @@ impl Game {
     }
 }
 
-/// What a city memory asks of a sight set: whether one tile is in it.
+/// Whether a tile is visible, by position or during a scan in map order.
 pub(crate) trait SightSet {
     fn sees_tile(&self, pos: Pos) -> bool;
+
+    #[inline]
+    fn sees_index(&self, _index: usize, pos: Pos) -> bool {
+        self.sees_tile(pos)
+    }
 }
 
 impl SightSet for BTreeSet<Pos> {
@@ -2475,12 +2468,33 @@ pub(crate) struct GridSight<'a> {
     bits: &'a TileBits,
 }
 
+impl<'a> GridSight<'a> {
+    pub(super) fn new(grid: &'a crate::world::TileGrid, bits: &'a TileBits) -> Self {
+        Self { grid, bits }
+    }
+}
+
 impl SightSet for GridSight<'_> {
     #[inline]
     fn sees_tile(&self, pos: Pos) -> bool {
         self.grid
             .index_of(pos)
+            // Hand-built maps can hold a tile outside their rectangle. It
+            // has a place in the ordered vector but no coordinate slot.
+            .or_else(|| {
+                self.grid
+                    .values()
+                    .as_slice()
+                    .binary_search_by_key(&pos, |t| t.pos)
+                    .ok()
+            })
             .is_some_and(|index| self.bits.contains(index))
+    }
+
+    #[inline]
+    fn sees_index(&self, index: usize, pos: Pos) -> bool {
+        debug_assert_eq!(self.grid.values().as_slice()[index].pos, pos);
+        self.bits.contains(index)
     }
 }
 
