@@ -22,10 +22,7 @@ impl Game {
     /// which is the only type whose bonus needs no matching building tier.
     pub fn cs_type<'a>(&'a self, civ: &str) -> &'a str {
         self.rules
-            .city_states
-            .roster
-            .iter()
-            .find(|seat| seat.name == civ)
+            .city_state_spec(civ)
             .map_or("trade", |seat| seat.kind.as_str())
     }
 
@@ -65,10 +62,7 @@ impl Game {
     /// no code path can act on a bonus that does not exist yet.
     pub fn cs_bonus<'a>(&'a self, civ: &str) -> Option<&'a str> {
         self.rules
-            .city_states
-            .roster
-            .iter()
-            .find(|seat| seat.name == civ)
+            .city_state_spec(civ)
             .filter(|seat| seat.implemented)
             .and_then(|seat| seat.bonus.as_deref())
     }

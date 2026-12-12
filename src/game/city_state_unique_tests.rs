@@ -979,6 +979,54 @@ fn every_shipped_city_state_has_its_shipped_type() {
 }
 
 #[test]
+fn type_and_bonus_agree_with_a_roster_walk_for_every_name_and_for_misses() {
+    let (game, _) = game_with_capitals(2, 14321);
+    let roster = &game.rules.city_states.roster;
+    assert!(!roster.is_empty());
+    for name in roster
+        .iter()
+        .map(|s| s.name.as_str())
+        .chain(["", "Unknown city-state", "kabul"])
+    {
+        let first = roster.iter().find(|s| s.name == name);
+        assert_eq!(
+            game.cs_type(name),
+            first.map_or("trade", |s| s.kind.as_str()),
+            "{name}"
+        );
+        assert_eq!(
+            game.cs_bonus(name),
+            first
+                .filter(|s| s.implemented)
+                .and_then(|s| s.bonus.as_deref()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_replacement_roster_uses_its_first_matching_seat_even_if_the_bonus_is_disabled() {
+    let (mut game, _) = game_with_capitals(2, 14322);
+    let mut values = Rules::shipped_values();
+    values.get_mut("city_states").unwrap()["roster"] = serde_json::json!([
+        {"name":"São Luís","type":"industrial","bonus":"first","implemented":false},
+        {"name":"São Luís","type":"scientific","bonus":"later","implemented":true},
+        {"name":"Kabul","type":"religious","bonus":"replacement","implemented":true},
+        {"name":"Modded","type":"additional","implemented":true}
+    ]);
+    game.rules = std::sync::Arc::new(Rules::from_values(values).unwrap());
+    assert_eq!(game.cs_type("São Luís"), "industrial");
+    assert_eq!(game.cs_bonus("São Luís"), None);
+    assert_eq!(game.cs_type("Sao Luis"), "trade");
+    assert_eq!(game.cs_type("Kabul"), "religious");
+    assert_eq!(game.cs_bonus("Kabul"), Some("replacement"));
+    assert_eq!(game.cs_type("Modded"), "additional");
+    assert_eq!(game.cs_bonus("Modded"), None);
+    assert_eq!(game.cs_type("Geneva"), "trade");
+    assert_eq!(game.cs_bonus("Geneva"), None);
+}
+
+#[test]
 fn the_roster_seats_the_shipped_forty_eight_before_any_other_name() {
     // Seating order is what decides which city-states an ordinary game meets.
     // The shipped forty-eight come first, so only the largest maps ever reach
