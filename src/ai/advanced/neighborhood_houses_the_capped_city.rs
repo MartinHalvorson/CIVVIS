@@ -6,7 +6,8 @@
 //! deferrable head, when it finishes within
 //! [`CAPPED_NEIGHBORHOOD_MAX_STANDARD`] standard turns. A fresh, housing-only
 //! site must also bring the next citizen forward inside that window, before
-//! the turn limit or a visible Science finish. A Mbanza and Public Transport
+//! the turn limit or a visible Science finish. Continuing past a result
+//! keeps the growth window but drops the old deadlines. A Mbanza and Public Transport
 //! can supply food themselves. They, paid sites and placed work keep the claim
 //! through changes in food and working tiles. One claim a turn, for
 //! the most capped city, and no more than one Neighborhood in flight per
@@ -90,10 +91,15 @@ impl AdvancedAi {
         ) else {
             return false;
         };
-        if with >= without
-            || with > g.standard_duration(CAPPED_NEIGHBORHOOD_MAX_STANDARD) as f64
-            || (g.max_turns > 0 && with >= g.max_turns.saturating_sub(g.turn) as f64)
-        {
+        if with >= without || with > g.standard_duration(CAPPED_NEIGHBORHOOD_MAX_STANDARD) as f64 {
+            return false;
+        }
+        // A continued world has no original turn cap. A completed flight
+        // can stay on the board forever without ending another turn.
+        if g.played_on() {
+            return true;
+        }
+        if g.max_turns > 0 && with >= g.max_turns.saturating_sub(g.turn) as f64 {
             return false;
         }
         if !g.victory_conditions.science {

@@ -220,6 +220,36 @@ fn a_citizen_due_during_construction_or_at_the_deadline_cannot_repay_a_claim() {
 }
 
 #[test]
+fn continuing_after_a_flight_keeps_the_growth_window_but_drops_expired_deadlines() {
+    let (mut g, cid) = fresh_site(6.0);
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    let eligible = |g: &Game| ai.capped_neighborhood_item(g, 0, cid, &plan).is_some();
+    assert!(eligible(&g));
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    g.players[0].exoplanet_distance = g.science_victory_points_needed(0);
+    assert!(!eligible(&g));
+    // Set only the continuation state, keeping the same yield snapshot.
+    g.decided = Some(crate::game::Decided {
+        winner: 0,
+        victory_type: "science".to_string(),
+        mercy_lanes: Vec::new(),
+        turn: g.turn,
+        mode: crate::game::PlayOnMode::Indefinite,
+    });
+    assert!(eligible(&g), "a completed flight is no longer a deadline");
+    g.max_turns = g.turn;
+    assert!(eligible(&g), "the original turn cap is also gone");
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .get_mut(&cid)
+        .unwrap()
+        .food -= 6.0;
+    assert!(!eligible(&g), "housing still has to help growth");
+}
+
+#[test]
 fn an_investment_or_foundation_survives_a_change_in_food() {
     let ai = armed();
     let (mut g, cid) = fresh_site(6.0);
