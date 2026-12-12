@@ -1871,9 +1871,9 @@ fn only_intact_lines_of_the_working_player_stack_on_an_intact_plot() {
     game.players[0]
         .techs
         .insert(crate::name!("mass_production"));
-    let mut forecast = game.map.tiles[&pos].clone();
+    let mut forecast = game.map.tiles[&pos];
     forecast.resource = Some(crate::name!("stone"));
-    let mut pillaged = forecast.clone();
+    let mut pillaged = forecast;
     pillaged.pillaged = true;
     let bare = game.player_tile_yields(0, pos, &forecast);
     let damaged = game.player_tile_yields(0, pos, &pillaged);
@@ -1909,7 +1909,7 @@ fn ground_features_keep_neighbor_order_at_a_seam_and_after_a_topology_change() {
     for topology in [Topology::Cylinder, Topology::Rectangle] {
         game.map.topology = topology;
         for pos in [(0, 9), (0, 0), (13, 17), (-1, 8)] {
-            let mut center = game.map.tiles[&(2, 2)].clone();
+            let mut center = game.map.tiles[&(2, 2)];
             center.feature = None;
             center.improvement = None;
             center.resource = None;
