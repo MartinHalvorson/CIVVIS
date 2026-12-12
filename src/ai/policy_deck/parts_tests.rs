@@ -88,6 +88,55 @@ fn a_garrison_a_flat_yield_and_a_queue_bonus_reach_different_stages() {
     }
 }
 
+#[test]
+fn a_luxury_shared_among_five_cities_is_priced_like_a_fresh_sweep() {
+    let mut game = empire();
+    let site = game
+        .map
+        .tiles
+        .iter()
+        .find_map(|(p, t)| {
+            (t.owner_city.is_none()
+                && game.rules.is_passable(t)
+                && !game.rules.is_water(t)
+                && game.cities.values().all(|c| game.wdist(c.pos, *p) >= 4))
+            .then_some(*p)
+        })
+        .unwrap();
+    game.found_city_for(0, site, None);
+    game.players[0].civ = "Rome".to_string();
+    for t in game.map.tiles.values_mut() {
+        t.resource = None;
+    }
+    game.map.tiles.get_mut(&site).unwrap().resource = Some(crate::name!("silk"));
+    assert_eq!(game.player_city_ids(0).len(), 5);
+    assert_eq!(game.empire_luxuries(0), 1);
+    let weights = Weights {
+        pol_growth: 1.0,
+        ..Weights::default()
+    };
+    let cards = ["retainers", "urban_planning", "insulae"].map(Name::new);
+    for incumbent in [false, true] {
+        game.players[0].policies.clear();
+        if incumbent {
+            game.players[0].policies.extend(cards);
+        }
+        game.board_written();
+        let parts = ReadingParts::new(&game, 0, &weights, true, true);
+        for card in cards {
+            let mut changed = game.clone();
+            if incumbent {
+                changed.players[0].policies.remove(&card);
+            } else {
+                changed.players[0].policies.insert(card);
+            }
+            let expected = empire_reading(&changed, 0, &weights, true, true);
+            let actual = parts.reading_with(&changed, 0, &weights, card, true, true);
+            assert_eq!(expected.to_bits(), actual.to_bits(), "{card}");
+        }
+    }
+}
+
 /// Every card scored by parts reads exactly as scored by whole sweeps, in
 /// every combination of the two empire-wide terms, and the unchanged
 /// reading is the same number.

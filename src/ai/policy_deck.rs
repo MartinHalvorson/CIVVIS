@@ -511,6 +511,7 @@ pub(super) fn policy_card_score(
 /// with no memo and no kept yields), each city under a scope of its own.
 pub(super) struct ReadingParts {
     cities: Vec<CityReading>,
+    amenities: crate::game::PolicyAmenities,
     empire: EmpireTerms,
     empire_reads: PolicyReadSet,
 }
@@ -594,6 +595,7 @@ impl ReadingParts {
         player_income: bool,
     ) -> Self {
         let probe = g.clone();
+        let amenities = crate::game::PolicyAmenities::read(&probe, pid);
         let cities = probe
             .player_city_ids(pid)
             .into_iter()
@@ -606,6 +608,7 @@ impl ReadingParts {
         };
         ReadingParts {
             cities,
+            amenities,
             empire,
             empire_reads: trace.finish(),
         }
@@ -643,7 +646,7 @@ impl ReadingParts {
         net_maintenance: bool,
         player_income: bool,
     ) -> f64 {
-        let _memo = g.query_memo();
+        let _memo = self.amenities.query(g, pid, card);
         let mut value = 0.0;
         for city in &self.cities {
             let (yields, growth) = city.with_card(g, pid, w, card);

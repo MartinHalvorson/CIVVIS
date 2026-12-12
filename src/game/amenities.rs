@@ -13,6 +13,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod policy;
+pub(crate) use policy::PolicyAmenities;
+
 #[cfg(test)]
 mod tests;
 
