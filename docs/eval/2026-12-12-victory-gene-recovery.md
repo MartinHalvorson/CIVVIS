@@ -98,7 +98,7 @@ changes 20 fields on and 12 off in Science, 25 on and 13 off in Culture.
 Some siblings also belonged to the cuts. This is a version swap on top of
 restoration. All three historical lists run on the same December game code.
 
-### Which fields are still missing on the newer build?
+### Which fields are still missing?
 
 Repeat the readback at `52c42b5353`, including #7083. This revision
 has 350 defaults and reports 881 Science and 877 Culture treatments.
@@ -110,13 +110,13 @@ November policy. `every-pad-holds-its-queue` also returned on both
 seats through defaults during the study.
 
 Reconstruct each of the two historical seats on each build and
-compare their **field states** after applying all overrides. Both
-builds give the same set of losses in each lane.
+compare their **field states** after applying all overrides. All three
+builds in the table give the same set of losses in each lane.
 
-| Lane | Names missing from the post-cut header | Fields actually lost in both reconstructions | Back on starting control | Back on newer control | Still absent |
-|---|---:|---:|---:|---:|---:|
-| Science | 234 | 231 | 216 | 217 | 14 |
-| Culture | 240 | 237 | 217 | 218 | 19 |
+| Lane | Names missing from the post-cut header | Fields actually lost in both reconstructions | Back at `342f7659d8` | Back at `52c42b5353` | Back at `6de84ad3c1` | Still absent at `6de84ad3c1` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Science | 234 | 231 | 216 | 217 | 216 | 15 |
+| Culture | 240 | 237 | 217 | 218 | 217 | 20 |
 
 The denominator changed for three reasons. In both reconstructions
 `age-closer` and `builder-before-the-army-3` were already off in
@@ -124,7 +124,7 @@ the earlier seat. `commercial-hub-and-traders` stayed on in both.
 These are replays of the historical lists. The original logs alone
 cannot recover every field of the running programs.
 
-This matters for the tests on the newer build.
+This matters for the direct tests at `52c42b5353`.
 
 * **Repeat the original request** (`full`). One requested policy is
   now on and the return of `industry-before-the-army-2` clears the
@@ -157,6 +157,14 @@ in the first 21 screens and +0.01 (SE 0.39) in the next three.
 This gives little reason to return to the original. Keep the pinned
 versions when repeating a comparison. A new plan created against
 today's deployment can answer a different question.
+
+The final comparison uses `6de84ad3c1` (#7189). It includes both host
+changes above and `retainers-leads-an-amenity-crisis`. It still has 350
+defaults. The Science and Culture controls now report 883 and 879
+treatments, with the same five extra production fields. The resolved
+lists therefore return **15 and 20** missing fields. The additional
+change in each lane is the swap from `pass-picket-2` to `pass-picket`.
+The individual challengers change the same fields on both later builds.
 
 ### Which rules actually left the code?
 
@@ -768,16 +776,25 @@ by any route. Retain early eliminations.
 | Historical | 121280000 | 48 | Before, host cut, both cuts on identical game code |
 | Early diagnostic | 121285000 | 24 | Stop after observing t125 with the original t250 horizon |
 | Discovery | 121288000 | 48 | Each challenger against the same starting live list |
-| Direct restoration on the later build | 121290000 | 128 | Original and resolved returns plus the revised Culture card policy, outside selection |
-| Independent check | 121300000 | Chosen before the run | One leading challenger per supported lane against its own control |
+| Direct restoration at `52c42b5353` | 121290000 | 128 | Original and resolved returns plus the revised Culture card policy, outside selection |
+| Earlier build at `52c42b5353` | 121300000 | 288 | First 288 independent seeds, for comparison across builds only |
+| Independent check at `6de84ad3c1` | 121300000 | 2,560 | One individual challenger in each lane plus a secondary resolved return in each lane |
 
-Main advanced during the study. Use `52c42b5353` for the direct
-restoration and independent checks. It includes the correction to
-self-play turns after the opening volley (#7077), a change to release
-the wildcard slot once a blocked Great Person is fully funded (#7117)
-and the forced version reporting change (#7083). Recheck the fields
-in each seat. The discovery estimate for the Great Person policy
-predates that funding change.
+The first update, `52c42b5353`, includes the correction to self-play
+turns after the opening volley (#7077), a change to release the wildcard
+slot once a blocked Great Person is fully funded (#7117) and the forced
+version reporting change (#7083). Discovery predates the funding change.
+
+**Why two builds on the same seeds?** Before reading any of the reserved
+outcomes, #7189 removed an automatic Tourism payment worth 15% of city
+Culture. It had let ordinary civic yield attract visitors even without
+a qualifying source. This directly changes the Culture race. Move the
+primary comparison to that revision, keep the same 2,560 seeds per lane
+and run every control again. On the earlier build, keep the 288 reserved
+control maps and test the same candidates there too. The fully resolved
+return on each build depends on which fields are still missing. The
+difference between builds includes other changes to play and deployment.
+Those 288 maps never add independent observations.
 
 The registration used two-sided exact McNemar tests of first **assigned**
 wins for the independent check, with a threshold of 0.025 per lane. A gain
@@ -788,6 +805,12 @@ continuous intervals use the paired mean ±1.96 standard errors. The
 binary difference intervals bound each discordant probability separately
 with a 97.5% Clopper–Pearson interval and combine the extremes. This is
 conservative even if no pair changed winners.
+
+At a planning value of 10% of maps changing assigned win status,
+2,560 pairs have 81.9% power to detect a two-point increase. For 5%
+discordance the power is 98.9% and for 15% it is 62.8%. This comes
+from enumerating possible discordant counts and the exact rejection
+rule before selection. It leaves smaller improvements hard to resolve.
 
 Three checks link these experiments. On five maps per lane the original
 release and the instrumented release agreed on every original JSON field
@@ -873,7 +896,12 @@ check. Some unpriced families changed their preferred version and
 displaced existing selections. Exclude those maps from the probability
 comparisons. Use 189 further maps, nine blocks of 21 starting at 121810003.
 
-Hold every original on-bit fixed. For a newly selected family, assign its
+For a final scoring check, remove only the 15% addition from city
+Culture as in #7189. Use the same 192 maps and seat genomes as the
+other scoring checks on `342f7659d8`. This isolates a change in how
+the simulator counts visitors. No Firaxis result uses that formula.
+
+Hold every original on-bit fixed for the second experiment. For a newly selected family, assign its
 additional probability to each version in proportion to the increase in
 that version's marginal probability. Use the original draw to do this
 without advancing the random stream for any unrelated family. Check the
@@ -1268,3 +1296,95 @@ random rewards. The two other winners reached Rocketry over 75 turns
 later and both landed earlier. Keep the map. The evidence includes
 the range of each comparison's win and pace difference when dropping
 any one map in turn.
+
+## What survived discovery?
+
+All 3,456 plays completed. The 35 Science challengers produced 20
+increases in target wins and 15 ties. The 33 eligible Culture challengers
+produced six increases, 12 ties and 15 declines. Two further Culture
+lists tested interactions. **No eligible comparison had an exact p
+below 0.25.** The exercise chooses candidates for independent tests.
+
+The apparent abundance of Science improvements depends heavily on the
+control's single win. Of 35 challengers, 28 retained it. Just one map,
+121288029, accounts for 14 of the 42 newly won Science results summed
+across lists. In Culture seed 121288025 accounts for 13 of the 36 gains.
+Do not pool the 48 maps across candidates to make larger samples.
+
+| Change from starting control | Science wins | Landing change, turns | Culture wins | Visitor progress change, points |
+|---|---:|---:|---:|---:|
+| Control | 1 | — | 4 | — |
+| Return missing November host names | 1 | +0.88 | 1 | −4.47 |
+| Withdraw recovered November names | 1 | −1.88 | 2 | −3.62 |
+| Return first review | 1 | 0.00 | 4 | +0.09 |
+| Return second review | 1 | +1.21 | 1 | −1.77 |
+| Return November 9 rotation | 2 | +1.90 | 2 | +2.20 |
+| Both reviews and lane, using fields | 3 | +0.23 | 2 | −4.38 |
+| Return eight positive estimates | 1 | −1.04 | 3 | −1.57 |
+| Complete the 42-name group | 2 | +2.96 | 3 | −3.64 |
+| Remove the remaining six of 42 | 3 | −0.52 | 6 | +1.30 |
+
+Faster flights have negative changes. Visitor progress is the percentage
+of the rival target reached by the first decision. This table gives a
+few policy groups. `paired/pilot/comparisons.csv` in the evidence gives
+all groups and counts, including the denominator for each progress
+estimate. Four Science and two Culture changes left every trajectory
+identical. Switching the idle queue fallback from two to three was among
+them on both lanes. Its encouraging tournament estimate has little
+backing from the specialized seat.
+
+### The Science candidate
+
+Withhold only **`campus-claims-the-free-slot-2`**, one November return
+already playing. It changes orders on real boards and had a negative
+direct win comparison against the family being off in both tournament
+samples. It was also the biggest improvement in mean flight time on the
+48 discovery maps. The original version won four games, as did four other
+lists. Their mean timing gains ranged from 0.27 to 1.52 turns.
+
+| Science | Starting control | Withhold the Campus rule |
+|---|---:|---:|
+| Cities at t100, paired on 46 | 7.80 | 8.74 |
+| Population at t100 | 46.89 | 53.52 |
+| Campuses at t100 | 5.98 | 5.65 |
+| Production at t100 | 120.62 | 141.08 |
+| Science at t100 | 94.83 | 99.10 |
+| Chemistry by t140, all 48 | 29 | 34 |
+| Rocketry by t150 | 23 | 31 |
+| Mean landing, cap 251 | 225.40 | 218.81 |
+| First Science wins | 1 | 3 |
+
+Without the priority, the seat spent less early capacity on Campuses.
+On 45 maps with all four t100 readings the rule cost 19.4 Production
+per turn with the other recovered policies present and 20.3 without
+them. Withhold the second early Campus rule too and the landing gain
+was similar at 6.5 turns. The single change is simpler to interpret.
+
+Only 0.38 of the 6.58 turns saved came by t200. At that mark all six
+control landings and five of the seven challenger landings came after
+the result. And in Culture removing this same rule took wins from four
+to one. These are reasons to check first wins and keep the comparison
+specific to Science.
+
+### The Culture candidate
+
+Return **`culture-cold-war-window`** from the November 9 rotation.
+It changed recorded decisions in 17 games. On the discovery maps
+it gained three Culture wins and lost one, moving from four to six.
+Both lists survived the first result in 46 of 48. The one list with
+seven wins, `returnDeterrence`, withdrew most of the recovered policies
+and survived in only 42 games.
+
+The window moved the count reaching Cold War by t145 **down** from
+18 to 16. Targeted Tourism by t155 rose from 18 to 23. On the 45
+shared t150 readings, Faith per turn went from 99.1 to 105.4 and
+Tourism from 207.4 to 232.2. Mean progress at the first result went
+from 30.9% to 32.9%. The older window can change the approach to
+touring even when fewer seats hit the civic deadline. With the two
+newer priorities removed, both versions won six games. That smaller
+test gives no reason to remove the newer pair.
+
+The earlier build's protocol locks both individual choices and the
+later build, sample size and test. The choice was recorded at 19:53 UTC
+on December 12, after checking the discovery counts and before reading
+any of the reserved outcomes.
