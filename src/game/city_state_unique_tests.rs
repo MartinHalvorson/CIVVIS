@@ -1316,6 +1316,80 @@ fn production_envoys_obey_unit_and_infrastructure_queues() {
 }
 
 #[test]
+fn kilwa_yields_match_separate_counts_for_mixed_types_and_a_projected_city() {
+    let (mut game, capitals) = game_with_capitals(2, 89_071);
+    let kinds = [
+        "scientific",
+        "cultural",
+        "trade",
+        "religious",
+        "industrial",
+        "militaristic",
+    ];
+    let groups: Vec<_> = kinds
+        .iter()
+        .map(|&kind| {
+            let names: Vec<_> = game
+                .rules
+                .city_states
+                .roster
+                .iter()
+                .filter(|state| state.kind == kind)
+                .take(3)
+                .map(|state| state.name.clone())
+                .collect();
+            assert_eq!(names.len(), 3);
+            names
+                .iter()
+                .map(|name| add_city_state(&mut game, name))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let host = capitals[0];
+    let key = crate::name!("kilwa_kisiwani");
+    let check = |game: &Game, city: &City| {
+        let mut expect = Yields {
+            food: 3.0,
+            production: 5.0,
+            gold: 1.0,
+            science: -6.0,
+            culture: 2.5,
+            faith: 4.0,
+        };
+        let mut actual = expect;
+        let old = |kind| game.kilwa_type_bonus_pct(city.owner, city, kind);
+        expect.science += old("scientific");
+        expect.culture += old("cultural");
+        expect.gold += old("trade");
+        expect.faith += old("religious");
+        game.add_kilwa_yield_pct(city, &mut actual);
+        assert_eq!(actual, expect);
+    };
+    for offset in 0..4 {
+        game.players[0].envoys.clear();
+        for (i, minors) in groups.iter().enumerate() {
+            for &minor in minors.iter().take((i + offset) % 4) {
+                make_suzerain(&mut game, 0, minor);
+            }
+        }
+        for built in [false, true] {
+            let city = game.cities.get_mut(&host).unwrap();
+            if built {
+                city.wonders.insert(key, city.pos);
+            } else {
+                city.wonders.remove(&key);
+            }
+            let _memo = game.query_memo();
+            check(&game, &game.cities[&host]);
+            let mut projected = game.cities[&host].clone();
+            projected.wonders.remove(&key);
+            check(&game, &projected);
+            check(&game, &game.cities[&capitals[1]]);
+        }
+    }
+}
+
+#[test]
 fn kilwa_scales_total_type_yields_and_matching_production_categories() {
     let (mut game, cities) = game_with_capitals(1, 89_010);
     let host = cities[0];
