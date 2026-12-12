@@ -8952,9 +8952,9 @@ pub struct AdvancedAi {
     /// `advanced/medina_quarter.rs`. Off by default.
     medina_quarter_houses_the_districts: bool,
     /// `neighborhood-houses-the-capped-city`: after Urbanization, the most
-    /// housing-capped city with no Aqueduct left to claim puts its
-    /// best-housing Neighborhood at the head of its queue, one in flight per
-    /// five cities. See `advanced/neighborhood_houses_the_capped_city.rs`.
+    /// housing-capped city with no Aqueduct left to claim reserves a new
+    /// Neighborhood when it advances the next citizen in time, one in flight
+    /// per five cities. See `advanced/neighborhood_houses_the_capped_city.rs`.
     /// Off by default.
     neighborhood_houses_the_capped_city: bool,
     /// `merchant-confederation-earns-its-slot`: the base deck's
