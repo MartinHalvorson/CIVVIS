@@ -688,6 +688,40 @@ choose games by their starting conditions before looking at results, orient
 each pair by the recorded on and off values, and count the game once. Keep
 both files out of the ledger.
 
+### Compare flipped seats with a tournament archive
+
+Choose one gene, the full list of games and one measured seat per game from
+their starting conditions. Record the selection before examining results.
+After checking unmodified replays against the archive, use the original
+worker rows as controls. Only the changed arm needs another simulation for
+each remaining game.
+
+```sh
+python3 tools/gene_replay_pairs.py --original batch.jsonl.gz flips/*.json
+```
+
+The command accepts concatenated workers in completion order. Each worker
+must have its own header, independent draws, all seats recorded and a batch
+size matching its seed range. A rotating rival is allowed. To use a separate
+worker file or an unmodified replay, repeat `--original`. Keep the original
+flags and build stamp. The tool matches the complete worker header including
+the binary digest, then checks every seat's civilization, target, difficulty,
+victory settings and genome. A second flip on the same seed, a missing seat
+or another assignment change stops the comparison.
+
+Pass `--plan plan.json` to check every flip against a saved selection such
+as `{"gene":"science-drive-leads-beside-the-lane","seats":[[91000417,2]]}`.
+Each entry gives a map seed and zero-based seat. This also catches missing
+files when a wildcard matches only part of the plan.
+
+Each game contributes one on-minus-off difference for the selected seat,
+whichever value it drew first. The two-sided exact McNemar test counts games that
+changed from loss to win and from win to loss. Score share is in percentage
+points and game length in turns, with paired standard errors across games.
+The report describes the selected draws. Choosing replays from surprising
+outcomes can bias the estimate. The tool leaves the archive untouched and
+does not compare timings from runs at different loads.
+
 ## Versioning a gene: `war-economy-2` beside `war-economy`
 
 *"For testing improvements to a gene we can use a versioning system … we would
