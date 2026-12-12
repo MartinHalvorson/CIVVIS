@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 7 boards from four T11 games of 2026-12-05 the reviewer flagged as great-scientist-left-idle after stranded-scientist-frees-the-queue was armed, each the run's own events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one ci-profile civvis_orders --resumed built from this PR (commit 8891363ca5) with the run's own forced genome (each --with, which already carries stranded-scientist-frees-the-queue) and victory target; the on arm adds --with stranded-scientist-passes-the-claim. 7 of 7 complete, 4 change orders. Mary Leakey on offer with the claim due (190633Z t143 points 491/480, 185601Z t125 1272/1225, 192041Z t144 509/480, 172005Z t174 485/480; each the turn the mod forfeited ENDTURN_BLOCKING_CLAIM_GREAT_PERSON and the host claimed her the next turn): the off arm sends no Great Person order, the on arm adds gp_pass GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY. Unchanged: 172005Z t164 and 181048Z t147 (the frame already shows Margaret Mead recruited, 50 points left) and the control 190633Z t150 (Erwin Schrodinger on offer).",
  "archive": {
   "path": "docs/eval/2026-12-05-stranded-scientist-passes-the-claim.native-queries.tar.xz",
-  "sha256": "2e8e1ce2659b0ee10d44d6c42d5da5a12ccc35f8f5937a89ce1df0dbe63c91aa"
+  "sha256": "f4d4b2faf16c6a964fc4412e5f70d1c30d207984df3528fff939156bc5a714cb"
  },
  "members": [
   "native-queries-01/0000/result.json",

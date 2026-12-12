@@ -97,3 +97,82 @@ fn rule_tallies_are_not_mistaken_for_notes() {
         assert!(!is_agent_note(key), "{key} is a rules tally");
     }
 }
+
+/// Every tally the stock agents write is a note. A production seat writes
+/// them on its planning view, and the board adopts only the notes
+/// (`Counters::adopt_notes`); a key on the rules side was dropped with the
+/// view, so its census column read 0 in every self-play row
+/// (`siege-promotions:walls`, `edge_raid_wars`, `seen_pad_posts` and eight
+/// more until 2026-12-12). This reads every `counters.entry("…")` and
+/// `counters.insert("…")` in the agents' code (tests excluded) and fails on a
+/// key `is_agent_note` does not claim. `ALLOWED` names writes that are rules
+/// tallies on a board the agent simulates, never its own notes.
+#[test]
+fn every_tally_the_agents_write_is_a_note() {
+    const ALLOWED: [&str; 2] = [
+        // `victory_conversion.rs`: a Great Work housed on a hypothetical board.
+        "great_work:",
+        // `assault_forecast/calibration.rs`: a scenario board's rules tally.
+        "strongest_unit_built",
+    ];
+    fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "tests") {
+                    walk(&path, files);
+                }
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && !path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("tests")
+            {
+                files.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ai");
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    let mut keys = 0;
+    let mut strays = Vec::new();
+    for path in files {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap_or_default();
+        let mut rest = text;
+        while let Some(at) = rest.find("counters") {
+            rest = &rest[at + "counters".len()..];
+            let call = rest.trim_start();
+            let Some(call) = call
+                .strip_prefix(".entry(")
+                .or_else(|| call.strip_prefix(".insert("))
+            else {
+                continue;
+            };
+            let call = call.trim_start();
+            let call = call.strip_prefix("format!(").unwrap_or(call);
+            let Some(call) = call.strip_prefix('"') else {
+                continue;
+            };
+            let key = &call[..call.find('"').unwrap_or(0)];
+            let key = key.split('{').next().unwrap_or_default();
+            keys += 1;
+            if !is_agent_note(key) && !is_agent_note(&format!("{key}x")) && !ALLOWED.contains(&key)
+            {
+                strays.push(format!("{}: {key}", path.display()));
+            }
+        }
+    }
+    assert!(keys > 40, "the scan found only {keys} written keys");
+    assert!(
+        strays.is_empty(),
+        "agent tallies on the rules side, lost with the planning view; \
+         add them to `is_agent_note`:\n{}",
+        strays.join("\n")
+    );
+}

@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 54 research choices (the run's events.jsonl cut after the turn's FIRST state frame, replayed at that turn) of seven T11 Lv 8 (Deity) games of 2026-12-05 with the Diplomatic victory on: every turn from 70 on, before the seat knew Cartography and while it had met fewer than five rivals, where the host asked for a new research choice, in civvis-t11-20261205T234131Z (12), 120625Z (7), 171031Z (7), 195125Z (11), 224849Z (7), and the first five of 075740Z and 135816Z. Both arms run one frozen ci-profile civvis_orders --resumed --explain built from the branch with the run's own requested genome (summary.json forced, each as --with, plus congress-seat-charts-the-rivals where the run predates it) and victory target; the on arm adds --with congress-cartography-outranks-the-plan. Orders differ on 3 of 54, each the research choice and each toward Cartography: 234131Z t111 Education to Cartography (live: Cartography chosen t119, known t128, last major met t161, lost on 19 points), 120625Z t80 Education to Buttress, 195125Z t100 Education to Cartography. The other 51 picks stand (the war's modernization goal at 234131Z t87-107, a step already on the way or Cartography itself, the Statue's road, a seat with no coastal city). A one-shot replay shows the choice on that frame, not the turn the seat meets a rival.",
   "archive": {
     "path": "docs/eval/2026-12-06-congress-cartography-outranks-the-plan.native-queries.tar.xz",
-    "sha256": "204ee8cec1e1f33702afc81dc2d634fb2abd7f04172afafd8fedf0c74fc949d5"
+    "sha256": "1aac23d43e4537458cd7d9cde388f7192799b85219870381d2a7c7208dc44d51"
   },
   "members": [
     "native-queries-cco/0000/result.json",

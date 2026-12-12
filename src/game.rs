@@ -688,6 +688,8 @@ mod gold_building_purchase_tests;
 
 #[cfg(test)]
 mod corporation_tests;
+#[cfg(test)]
+mod monopoly_census_tests;
 
 /// A natural wonder is permanent terrain in Civ VI. The generator draws a
 /// fixed number of them per map size, and nothing a player does afterwards
@@ -1798,6 +1800,23 @@ struct MonopolyContext {
     minors: Vec<Vec<usize>>,
     /// Each player's connected holdings, by resource.
     connected: Vec<crate::fast_map::FastMap<Name, i32>>,
+    /// Each player's luxuries held at 60% or more of the world's copies, in
+    /// ruleset order, as `(resource, world total, copies held)`: every term
+    /// of a Monopoly but the tech or civic that reveals the resource, which
+    /// is a fact about the player and is asked when the list is read.
+    held: Vec<Vec<(Name, i32, i32)>>,
+    /// The map and the city roster as the two walks read them, so the next
+    /// build can keep a walk whose inputs have not moved.
+    read: MonopolyInputs,
+}
+
+/// The tile grid's epoch and write chain, and the city roster's generation:
+/// every write to a tile moves the first two (`TileGrid::note_write`) and
+/// every mutable city accessor the third (`Cities::invalidate`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MonopolyInputs {
+    tiles: (u64, u64),
+    cities: u64,
 }
 
 /// Memoized answers to expensive read-only queries.
@@ -2293,6 +2312,11 @@ pub struct QueryCache {
     // ordinary movement/combat-free actions instead of walking a Ludicrous
     // map once per action.
     monopoly_context: std::cell::RefCell<Option<Arc<MonopolyContext>>>,
+    // The last census built, kept after an action clears `monopoly_context`.
+    // Most actions that clear it write neither a tile nor a city — a research
+    // or civic choice, a policy, a production change — so the next build
+    // checks what each walk read and keeps the walks that cannot differ.
+    monopoly_last: std::cell::RefCell<Option<Arc<MonopolyContext>>>,
     // A city production menu walks every unit, building, wonder, project and
     // district in the ruleset. Several city governors ask for that same menu
     // more than once before they commit an action (repairs, products, and
@@ -6231,6 +6255,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "contested_land"
                 | "diplo_allies_every_friend"
                 | "edge_unit"
+                | "elimination-yields-to-a-launch-2"
                 | "eoe"
                 | "faith_strike"
                 | "heretic_hunt"
@@ -6239,6 +6264,8 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "player"
                 | "raid_prize"
                 | "research_alliance"
+                | "siege-promotions"
+                | "siege-road"
         )
     });
     namespaced
@@ -6252,9 +6279,12 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "denial_spy_posts"
                 | "denial_wars"
                 | "denunciations_withheld"
+                | "duel_scout_claims"
+                | "edge_raid_wars"
                 | "every_pad_disrupts"
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
+                | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
                 | "racer_cover_posts"
@@ -6268,11 +6298,15 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "score_wonder_rear_turns"
                 | "score_wonder_starts"
                 | "sea_scout_claims"
+                | "seen_foundation_preparation"
+                | "seen_pad_disrupts"
+                | "seen_pad_posts"
                 | "sources_before_disrupt"
                 | "space_person_project_claims"
                 | "spy_steals"
                 | "steal_spies_trained"
                 | "wounded_ships_sailed_on"
+                | "wounded_walked_home"
         )
 }
 

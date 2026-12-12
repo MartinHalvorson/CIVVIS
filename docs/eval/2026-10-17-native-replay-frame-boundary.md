@@ -33,7 +33,7 @@ not a representative or outcome-blind game sample.
 - Frozen event history, recorded Native replies, flags, binary, and metadata are
   hash-guarded. The original source files also remain byte-identical.
 - Registration SHA-256:
-  `790c72d725c8aabab07dc76cf707bebd771c6b479896685ba0fb00e601e3aa49`.
+  `888de75d1d36cfa5eded9a321cd6479fd06d3268c502f1e151599f0d00436449`.
 
 `2026-10-17-native-replay-frame-boundary.registration.json` records the fixed
 workload, timing, input hashes, selection caveat, boundary plan, and strict gate.
@@ -123,7 +123,7 @@ are stored once by SHA-256 without dropping any file identity or bytes.
 Archive: `2026-10-17-native-replay-frame-boundary.provenance.json.gz`,
 **53 files, 40 unique contents, 16,299,914 bytes**. Every archived blob's SHA-256
 was read back and verified, including the original executable. Archive SHA-256:
-`87047d25e93798fe1af630f3c017161490623a57df0f9586296f09c69445217d`.
+`95a868e8f106297a51599a5667329f9de2181a2079476cb7d7ca23e3e6dfea5c`.
 
 ## Next decision
 

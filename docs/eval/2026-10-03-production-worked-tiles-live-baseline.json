@@ -1,6 +1,6 @@
 [
   {
-    "run": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261004T033533Z",
+    "run": "/Users/civvis/civvis-civ6-runs/control/civvis-20261004T033533Z",
     "checkpoints": [
       {
         "turn": 50,
@@ -171,7 +171,7 @@
     "missing_checkpoints": []
   },
   {
-    "run": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261004T025448Z",
+    "run": "/Users/civvis/civvis-civ6-runs/control/civvis-20261004T025448Z",
     "checkpoints": [
       {
         "turn": 50,
@@ -342,7 +342,7 @@
     "missing_checkpoints": []
   },
   {
-    "run": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261003T164758Z",
+    "run": "/Users/civvis/civvis-civ6-runs/control/civvis-20261003T164758Z",
     "checkpoints": [
       {
         "turn": 50,

@@ -42,7 +42,7 @@ SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta
 
 ADDRESS = "battle-civvis-ai-in-civ-6"
 URL = f"https://civvis.ai/{ADDRESS}/"
-RELEASE = "https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/"
+RELEASE = "https://civvis.ai/github/releases/download/hotseat/"
 STEAM_CIV6 = "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/"
 STEAM_STORM = "https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/"
 SYSTEMS = [("windows", "Windows"), ("mac", "Mac")]

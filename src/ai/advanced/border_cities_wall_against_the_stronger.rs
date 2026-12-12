@@ -29,6 +29,44 @@
 //! soldier within two turns keeps the queue; the head displaced keeps its
 //! progress. The claim runs beside the frontier and war-front wall claims,
 //! so the later defence handoffs keep the last word.
+//!
+//! **Version 2, `border-cities-wall-against-the-stronger-2`: the border
+//! climbs the tiers.** Version 1 stops at Ancient Walls, and so does every
+//! peace-time wall writer: `war-front-walls-climb-the-tiers` raises the next
+//! tier only once the war has begun, and `war-learns-the-castle` researches
+//! it only then. Against a stronger neighbour that has been hostile for many
+//! turns, the declaration comes too late for both:
+//! - `civvis-t11-20261211T232732Z` (Deity, Rome): India, 4 tiles from Rome,
+//!   was Unfriendly from t148 at 1.2-1.3x our power, 2.5x at t170. It
+//!   declared at t171, the turn Castles landed; Medieval Walls were ordered
+//!   in five cities (3-6 turns) and Rome (the capital, pop 12, Ancient Walls)
+//!   fell at t174, three more cities by t182.
+//! - `civvis-t11-20261211T222952Z` (Deity, Vietnam): the Cree, 8 tiles from
+//!   Thăng Long, were Unfriendly at 1.0-1.2x from t114 and Denounced us at
+//!   1.6x by t125. They declared at t129; the capital fell at t138 behind
+//!   Ancient Walls, Castles at t148.
+//! - Over the 6-player T11/T12 games of 12-05..11, 19 cities were stormed
+//!   from t70 before we knew Castles; 5 fell within 4 turns of the
+//!   declaration, against an attacker at 1.8-4.9x our power three turns
+//!   before it. Other hostile majors in both traced games stood 12-22 tiles
+//!   away.
+//!
+//! Version 2 carries version 1 and adds, for a city that already stands
+//! behind a tier with one above it (Ancient Walls → Medieval Walls,
+//! Medieval Walls → Renaissance Walls), the same border reading with one
+//! more condition: the stronger major is hostile to us (at war, or the host
+//! reads it Unfriendly or Denounced; unobserved, it has denounced us).
+//! - Research: the tier's unlock (Castles, Siege Tactics) becomes the
+//!   defensive walls goal when it is legal, inside the era window, and at
+//!   most [`BORDER_CLIMB_RESEARCH_TURNS`] away. It takes the next research
+//!   slot; it does not interrupt the current technology.
+//! - Production: once the tier is on the menu, the city claims it under
+//!   version 1's head rules and cap ([`BORDER_AT_ONCE`] tier builds at a time
+//!   at peace, none at war), when it builds within
+//!   [`BORDER_CLIMB_MAX_TURNS`]. A tier invested finishes.
+//!
+//! The capital is served first, then the city nearest the rival's city,
+//! then the larger. Journal: "border-cities-wall-against-the-stronger-2:".
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -38,6 +76,13 @@ pub(super) const BORDER_RATIO: f64 = 1.0;
 pub(super) const BORDER_MAX_WALL_TURNS: f64 = 12.0;
 pub(super) const BORDER_AT_ONCE: usize = 2;
 const BORDER_KEEP_TURNS: f64 = 2.0;
+
+/// Most turns of research version 2 spends on a wall tier's unlock.
+pub(super) const BORDER_CLIMB_RESEARCH_TURNS: f64 = 8.0;
+
+/// Most turns of production version 2 takes on for a wall tier, the cap
+/// `war-front-walls-climb-the-tiers` builds under.
+pub(super) const BORDER_CLIMB_MAX_TURNS: f64 = 8.0;
 
 /// One city that may start its border Walls this turn.
 struct BorderPick {
@@ -100,7 +145,10 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_border_cities_wall_against_the_stronger(&self, g: &mut Game, pid: usize) {
-        if !self.border_cities_wall_against_the_stronger {
+        // Version 2 carries version 1.
+        if !self.border_cities_wall_against_the_stronger
+            && !self.border_cities_wall_against_the_stronger_2
+        {
             return;
         }
         let walls = Item::Building {
@@ -187,5 +235,221 @@ impl AdvancedAi {
     }
 }
 
+impl AdvancedAi {
+    /// Whether `rival` is hostile to us: at war, the host reading it
+    /// Unfriendly or Denounced, or, with no host reading, a denouncement of
+    /// us that still stands.
+    pub(super) fn border_rival_hostile(g: &Game, pid: usize, rival: usize) -> bool {
+        if g.is_at_war(pid, rival) {
+            return true;
+        }
+        let Some(player) = g.players.get(rival) else {
+            return false;
+        };
+        match player
+            .observed_diplomatic_state
+            .get(&pid)
+            .map(String::as_str)
+        {
+            Some(state) => matches!(state, "UNFRIENDLY" | "DENOUNCED" | "WAR"),
+            None => player
+                .denounced_until
+                .get(&pid)
+                .is_some_and(|until| *until > g.turn),
+        }
+    }
+
+    /// The tier above the walls `cid` stands behind and its unlock: Ancient
+    /// Walls → Medieval Walls (Castles), Medieval Walls → Renaissance Walls
+    /// (Siege Tactics). `None` unwalled or at the top.
+    pub(super) fn border_climb_tier(g: &Game, cid: u32) -> Option<(Name, Name)> {
+        let city = g.cities.get(&cid)?;
+        match g.city_max_wall_hp(city) {
+            100 => Some((crate::name!("medieval_walls"), crate::name!("castles"))),
+            200 => Some((
+                crate::name!("renaissance_walls"),
+                crate::name!("siege_tactics"),
+            )),
+            _ => None,
+        }
+    }
+
+    /// `border-cities-wall-against-the-stronger-2`: the hostile stronger
+    /// major whose city stands nearest our walled city `cid` that has a tier
+    /// above it, with that distance and its power over ours. `None` with
+    /// the version off.
+    pub(super) fn border_climb_threat(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+    ) -> Option<(usize, i32, f64)> {
+        if !self.border_cities_wall_against_the_stronger_2 {
+            return None;
+        }
+        let city = g.cities.get(&cid)?;
+        if city.owner != pid || city.hp <= 0 {
+            return None;
+        }
+        Self::border_climb_tier(g, cid)?;
+        let ours = g.military_power(pid).max(1.0);
+        g.cities
+            .values()
+            .filter(|other| other.owner != pid)
+            .filter_map(|other| {
+                let distance = g.wdist(city.pos, other.pos);
+                (distance <= BORDER_TILES
+                    && Self::border_rival(g, pid, other.owner)
+                    && Self::border_rival_hostile(g, pid, other.owner))
+                .then(|| (other.owner, distance, g.military_power(other.owner) / ours))
+            })
+            .filter(|(_, _, ratio)| *ratio >= BORDER_RATIO)
+            .min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)))
+    }
+
+    /// Our threatened walled cities, capital first, then the nearest rival
+    /// city, then the larger, with their threat.
+    fn border_climb_cities(&self, g: &Game, pid: usize) -> Vec<(u32, usize, i32, f64)> {
+        let mut cities: Vec<_> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                self.border_climb_threat(g, pid, cid)
+                    .map(|(rival, distance, ratio)| (cid, rival, distance, ratio))
+            })
+            .collect();
+        cities.sort_by_key_shared(|(cid, _, distance, _)| {
+            let city = &g.cities[cid];
+            (!city.is_capital, *distance, -city.pop, *cid)
+        });
+        cities
+    }
+
+    /// `border-cities-wall-against-the-stronger-2`: the wall tier's unlock
+    /// for the first threatened city whose unlock is legal, in the era window
+    /// and at most [`BORDER_CLIMB_RESEARCH_TURNS`] away. `None` with the
+    /// version off. Read by `research.rs` as a defensive walls goal.
+    pub(super) fn border_climb_research(&self, g: &Game, pid: usize) -> Option<Name> {
+        if !self.border_cities_wall_against_the_stronger_2 {
+            return None;
+        }
+        let cities = self.border_climb_cities(g, pid);
+        if cities.is_empty() {
+            return None;
+        }
+        let window = BasicAi::era_window_techs(g, pid);
+        let science = Self::war_science_per_turn(g, pid);
+        cities.iter().find_map(|(cid, ..)| {
+            let (_, tech) = Self::border_climb_tier(g, *cid)?;
+            if g.players[pid].techs.contains(&tech)
+                || !window.contains(&tech)
+                || g.host_can_research(pid, tech) == Some(false)
+            {
+                return None;
+            }
+            let research = (Self::war_remaining_research_cost(g, pid, tech) / science)
+                .ceil()
+                .max(1.0);
+            (research <= BORDER_CLIMB_RESEARCH_TURNS
+                && f64::from(g.max_turns.saturating_sub(g.turn)) > research)
+                .then_some(tech)
+        })
+    }
+
+    /// The journal reason for [`Self::border_climb_research`]'s pick.
+    pub(super) fn border_climb_research_reason(
+        &self,
+        g: &Game,
+        pid: usize,
+        tech: Name,
+    ) -> Option<String> {
+        self.border_climb_cities(g, pid)
+            .into_iter()
+            .find(|(cid, ..)| Self::border_climb_tier(g, *cid).is_some_and(|(_, unlock)| unlock == tech))
+            .map(|(cid, rival, distance, ratio)| {
+                format!(
+                    "border-cities-wall-against-the-stronger-2: unlock {} for {}'s next wall tier; {} is hostile, fields {ratio:.1}x our power and has a city {distance} tiles away",
+                    crate::reasoning::plain(tech.as_str()),
+                    g.cities[&cid].name,
+                    g.players[rival].civ
+                )
+            })
+    }
+
+    /// `border-cities-wall-against-the-stronger-2`: each threatened city
+    /// whose next tier is on the menu claims it. Exact no-op with the
+    /// version off. See the module.
+    pub(super) fn claim_border_walls_climb(&self, g: &mut Game, pid: usize) {
+        if !self.border_cities_wall_against_the_stronger_2 {
+            return;
+        }
+        let tier_item = |g: &Game, cid: u32| -> Option<Item> {
+            let (family, _) = Self::border_climb_tier(g, cid)?;
+            BasicAi::civ_building(g, pid, cid, family.as_str())
+        };
+        let mut building = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| {
+                g.cities[cid]
+                    .queue
+                    .first()
+                    .is_some_and(|head| tier_item(g, *cid).as_ref() == Some(head))
+            })
+            .count();
+        for (cid, rival, distance, ratio) in self.border_climb_cities(g, pid) {
+            let Some(wall) = tier_item(g, cid) else {
+                continue;
+            };
+            let head = g.cities[&cid].queue.first().cloned();
+            if head.as_ref() == Some(&wall) {
+                continue;
+            }
+            let invested = g.item_invested_production(cid, &wall) > 0.0;
+            let turns = g
+                .host_production_turns(cid, &wall)
+                .filter(|turns| turns.is_finite() && *turns > 0.0)
+                .unwrap_or_else(|| {
+                    g.item_remaining_cost_for_city(pid, cid, &wall)
+                        / g.city_yields(cid).production.max(0.1)
+                });
+            if !invested && turns > BORDER_CLIMB_MAX_TURNS {
+                continue;
+            }
+            if head
+                .as_ref()
+                .is_some_and(|item| Self::border_head_keeps_the_queue(g, pid, cid, item))
+            {
+                continue;
+            }
+            let uncapped = invested || g.is_at_war(pid, rival);
+            if !uncapped && building >= BORDER_AT_ONCE {
+                continue;
+            }
+            if g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: wall.clone(),
+                },
+            )
+            .is_err()
+            {
+                continue;
+            }
+            building += 1;
+            think!(self.journal(), Military, Decision,
+                "{} raises its {} against {}", g.cities[&cid].name, Self::plain_item(&wall), g.players[rival].civ;
+                "border-cities-wall-against-the-stronger-2: {} is hostile, fields {ratio:.1}x our power and has a city {distance} tiles away; {turns:.1} turns{}",
+                g.players[rival].civ,
+                head.map_or(String::new(), |item| format!(
+                    "; {} keeps its progress", Self::plain_item(&item))));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod climb_tests;

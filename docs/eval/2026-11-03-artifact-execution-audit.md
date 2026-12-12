@@ -52,7 +52,7 @@ The [adjudication](2026-11-03-artifact-execution-audit.json) binds the three
 reports and source hashes. The [archive](2026-11-03-artifact-execution-audit.raw.tar.xz)
 contains all five input files for each closed run, reports, tool sources, logs,
 `reproduce.py` and the per-member manifest: 29 members, 2,819,196 bytes, SHA-256
-`fbc3c559cd2be4a1767a707788482b0f5aca630a4f7be6adee45503d366c41d2`.
+`5e3f8b2344a9283b67c86af532b93ec78310e06de22ea7cede62fd79c340b701`.
 Extraction followed by `python3 reproduce.py` regenerates all three complete
 reports exactly, including original line and whole-file hashes, without a game
 installation. Packaging verified every original input against its report hash

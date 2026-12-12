@@ -103,12 +103,12 @@
   },
   "prototype_ci": {
     "head": "2fdc5f04c",
-    "job_url": "https://github.com/MartinHalvorson/CIVVIS/actions/runs/37224025825/job/111499870866",
+    "job_url": "https://civvis.ai/github/actions/runs/37224025825/job/111499870866",
     "status": "completed",
     "conclusion": "success"
   },
   "runtime_policy_removed": true,
   "fresh_strength_samples": 0,
   "actual_Firaxis_verification": false,
-  "durable_validation": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/capacity/validation"
+  "durable_validation": "/Users/civvis/civvis-production-evidence/2026-10-04/capacity/validation"
 }

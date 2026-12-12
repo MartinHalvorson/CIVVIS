@@ -3,7 +3,7 @@
   "gene": "victory-portfolio",
   "sources": [
     {
-      "path": "/Users/martbot/civvis-runs/2026-09-14-victory-portfolio/mixed.jsonl",
+      "path": "/Users/civvis/civvis-runs/2026-09-14-victory-portfolio/mixed.jsonl",
       "sha256": "ba67956db470d73483c8063cbf2ed2273c996450cdfb4c2d01a663b174ea87f9",
       "measured_seats": 72,
       "headers": [

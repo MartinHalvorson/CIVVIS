@@ -200,6 +200,9 @@ impl AdvancedAi {
         /// Opt-in gene `banked-settler-resumes`; see
         /// `advanced/banked_settler_resumes.rs`.
         banked_settler_resumes => enable_banked_settler_resumes, disable_banked_settler_resumes;
+        /// Opt-in gene `border-cities-wall-against-the-stronger-2`; see
+        /// `advanced/border_cities_wall_against_the_stronger.rs`.
+        border_cities_wall_against_the_stronger_2 => enable_border_cities_wall_against_the_stronger_2, disable_border_cities_wall_against_the_stronger_2;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
@@ -600,6 +603,9 @@ impl AdvancedAi {
         /// Opt-in gene `first-pad-calls-the-builders`; see
         /// `advanced/chop_feeds_the_long_build.rs`.
         first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
+        /// Opt-in gene `founding-waits-out-the-raiders`; see
+        /// `advanced/founding_waits_out_the_raiders.rs`.
+        founding_waits_out_the_raiders => enable_founding_waits_out_the_raiders, disable_founding_waits_out_the_raiders;
         /// Opt-in gene `faith-war-yields-at-our-walls`; see
         /// `advanced/faith_war_yields_at_our_walls.rs`.
         faith_war_yields_at_our_walls => enable_faith_war_yields_at_our_walls, disable_faith_war_yields_at_our_walls;

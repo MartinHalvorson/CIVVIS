@@ -21,7 +21,7 @@
       "src/ai/advanced/treatment_flags.rs": "50919416bf0e4db1c99ef452878f8558b63b54eb010f3aaa6b53f49b6a6ee8b5",
       "src/ai/advanced/governor_dividends.rs": "c68787a6e114195f528b047c821108d997c6d71ca47b23a5d11cb04b4aa353d1",
       "src/ai/capital_keeps_its_governor/tests.rs": "e0f6fca9a035bc2f8abb00d5fc1633336c0e620627fe446ca48a7f2f503b9269",
-      "Cargo.toml": "b85c234acd866cadf94dc31e054d42a92ad7e26031590dbcd4e411696a4fdc72",
+      "Cargo.toml": "308a82448c94f9be45bcdd5f631adad7231abbf8396d71143a874f24f6c94b96",
       "Cargo.lock": "e69430762a4ef3fa82e44ff2776d64d420bdd3d7d9caa9f3ff7dbefc1632e57b"
     },
     "computer": "MacBook Pro",
@@ -703,14 +703,14 @@
       22,
       2
     ],
-    "old_capture_root": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-04/loyalty-donor-audit/post-merge-ff8661349/safe-capital-native-193444/qualification-capture-current",
-    "preserved_capture_root": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-04/loyalty-donor-audit/post-merge-ff8661349/safe-capital-native-193444/attempt-0-capture-current-timeout",
+    "old_capture_root": "/Users/civvis/civvis-tactics-results/2026-11-04/loyalty-donor-audit/post-merge-ff8661349/safe-capital-native-193444/qualification-capture-current",
+    "preserved_capture_root": "/Users/civvis/civvis-tactics-results/2026-11-04/loyalty-donor-audit/post-merge-ff8661349/safe-capital-native-193444/attempt-0-capture-current-timeout",
     "failure": "TimeoutError: decider reply deadline expired"
   },
   "archive": {
     "archive": "docs/eval/2026-11-04-capital-keeps-its-governor.post-merge.native.tar.xz",
-    "sha256": "e3c3691fbf75ff4306fc1e8a8fe85808d43cb95d217318ecc7e884ff05f32209",
-    "bytes": 3235644,
+    "sha256": "25719e33e49e2c8c37de2c99ac89ea9b28c6e48a8309a8ddaafc232fb3f24376",
+    "bytes": 3517372,
     "members": 167,
     "exact_duplicate_hardlinks": 72
   },
@@ -718,6 +718,6 @@
     "fresh_extraction": true,
     "manifest_file_hashes_verified": 166,
     "independent_verifier_exit": 0,
-    "archive_sha256": "e3c3691fbf75ff4306fc1e8a8fe85808d43cb95d217318ecc7e884ff05f32209"
+    "archive_sha256": "25719e33e49e2c8c37de2c99ac89ea9b28c6e48a8309a8ddaafc232fb3f24376"
   }
 }

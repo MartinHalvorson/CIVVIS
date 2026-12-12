@@ -36,7 +36,7 @@ Bootstrap installs two clone-wide safeguards:
    directory, so it covers every linked worktree in that clone. Besides where
    a push may go, it checks who every commit it sends credits, on any ref:
    authors, committers and `Co-authored-by:` must be martbot-1,
-   MartinHalvorson, claude or the clone's own configured identity.
+   the repository owner's account, claude or the clone's own configured identity.
 2. A per-user background service runs `civvis_collab.py refresh --scheduled`
    every five minutes through launchd, a systemd user timer, or Windows Task
    Scheduler. It fetches and prunes GitHub refs, force-updates the dedicated
@@ -88,8 +88,8 @@ the authoritative enforcement boundary.
 
 ## Identities and names
 
-Give each computer a stable, short machine ID such as `martin-mbp` or
-`render-win-02`. It must remain unique as the fleet grows. Give each active
+Give each computer a stable, short machine ID such as `mbp-m5-max-128` or
+`render-win-02`: what the box is, never whose it is (`docs/MACHINES.md`). It must remain unique as the fleet grows. Give each active
 agent/session a short ID such as `codex-47` or `claude-ui-3`.
 
 Branches use:
@@ -101,7 +101,7 @@ agent/<machine-id>/<agent-id>/<task>-<YYYYMMDDTHHMMSSZ>-<nonce>
 Example:
 
 ```text
-agent/martin-mbp/codex-47/mobile-cinema-20260723T210500Z-a31f
+agent/mbp-m5-max-128/codex-47/mobile-cinema-20260723T210500Z-a31f
 ```
 
 The nonce can be four or more random hexadecimal characters. A branch name is
@@ -116,13 +116,12 @@ on the last line:
 Computer: mbp-m5-max-128
 ```
 
-For now that value is simply the device's own name — `scutil --get ComputerName`
-on macOS, `hostname` elsewhere — not a curated identifier. It may therefore
-differ from the short `<machine-id>` in the branch name, and that is fine: the
-branch component is chosen once and stays stable for claims and ownership
-checks, while the trailer says which physical machine actually ran the work.
-When the fleet outgrows device names, replace the value with a stronger computer
-ID and keep the trailer where it is.
+That value is the machine's canonical ID from `docs/MACHINES.md`, the same one
+the branch name carries (`git config civvis.machine`). Until 2026-12-11 it was
+the device's own name (`scutil --get ComputerName`, `hostname`), and a device is
+named after its owner: those names went onto `main` with every squash merge. A
+commit message is public and permanent, so the trailer says what the box is and
+nothing about whose it is.
 
 The trailer does **not** reach `main` on its own. This repository squash-merges
 with `squash_merge_commit_message = PR_BODY`, so the commit that lands on `main`
@@ -148,7 +147,7 @@ creation:
 
 ```bash
 python3 tools/civvis_collab.py start mobile-cinema \
-  --machine martin-mbp --agent codex-47 \
+  --machine mbp-m5-max-128 --agent codex-47 \
   --path web/index.html --title "Improve the mobile cinema layout"
 ```
 
@@ -162,7 +161,7 @@ The manual equivalent is documented below for recovery and inspection.
 ```bash
 git fetch --prune origin
 git worktree add -b \
-  agent/martin-mbp/codex-47/mobile-cinema-20260723T210500Z-a31f \
+  agent/mbp-m5-max-128/codex-47/mobile-cinema-20260723T210500Z-a31f \
   ../civvis-mobile-cinema-a31f origin/main
 cd ../civvis-mobile-cinema-a31f
 git status --short --branch
@@ -172,7 +171,7 @@ Use equivalent PowerShell commands on Windows; the branch and worktree model is
 the same on every operating system. Before editing, inspect active ownership:
 
 ```bash
-gh pr list --repo MartinHalvorson/CIVVIS --state open \
+gh pr list --state open \
   --json number,isDraft,headRefName,title,url
 ```
 
@@ -211,7 +210,7 @@ git status --short --branch
 git diff --check
 git add -- path/to/file another/path
 git commit -m "Describe one coherent change" \
-  -m "Computer: $(scutil --get ComputerName 2>/dev/null || hostname)"
+  -m "Computer: $(git config civvis.machine)"
 git push
 ```
 
@@ -261,9 +260,9 @@ Only then may the new writer create its own worktree:
 ```bash
 git fetch origin
 git worktree add --track \
-  -b agent/martin-mbp/codex-47/mobile-cinema-20260723T210500Z-a31f \
+  -b agent/mbp-m5-max-128/codex-47/mobile-cinema-20260723T210500Z-a31f \
   ../civvis-mobile-cinema-handoff \
-  origin/agent/martin-mbp/codex-47/mobile-cinema-20260723T210500Z-a31f
+  origin/agent/mbp-m5-max-128/codex-47/mobile-cinema-20260723T210500Z-a31f
 ```
 
 On another clone, retaining the exact remote branch name keeps ordinary pushes

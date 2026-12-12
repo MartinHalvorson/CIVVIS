@@ -297,6 +297,7 @@ impl Game {
         // clears, and the yields `board_written` drops.
         self.query_memo.producible.borrow_mut().clear();
         self.query_memo.monopoly_context.borrow_mut().take();
+        self.query_memo.monopoly_last.borrow_mut().take();
         self.board_written();
         self.sync_war_log();
         Ok(swan)

@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 508 decision boards of 35 live Deity Science-lane games (civvis-t7-20261123T044353Z .. 20261128T141336Z, the games of findings/science-race.md that reached Rocketry): each run's events.jsonl cut right after the FIRST state frame of the turn (the frame the live decider answered with that turn's research, civic and production orders) before a road technology that finished without its Eureka was started, or a turn its Eureka was one building, unit or improvement short. Both arms run one frozen civvis_orders --resumed --explain --victory science built from the branch (hotseat-bundle, revision named in the archive's registration) with the game's own forced genome (summary.json forced, one --with each); the on arm adds --with science-road-earns-its-eurekas. Orders changed on 6 of 508 boards (research 6); the archive holds every changed board and 12 unchanged ones.",
   "archive": {
     "path": "docs/eval/2026-11-28-science-road-earns-its-eurekas.native-queries.tar.xz",
-    "sha256": "e1868c6cf09391f3edc19e5b7e7356a72f3f8c950950d11eac2554fd9d6460a9"
+    "sha256": "7e1083a21ff97bcd58a84afb5deeeb59952d832370e10d0662482f4c0ac37850"
   },
   "members": [
     "native-queries-01/earns/0000/result.json",

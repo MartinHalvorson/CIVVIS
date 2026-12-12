@@ -1,6 +1,6 @@
 {
   "since": "2026-11-01",
-  "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control",
+  "source": "/Users/civvis/civvis-civ6-runs/control",
   "ladder_sha256": "f646bee1c173a7f6e22288f4071976d58a152352ea04320b87eecfbdf37954c5",
   "model_tech_graph_sha256": "2f467ce9f38a156e272b134a04f5051ea7a9e5b79a2e7ae09afbf2a3eef1758f",
   "interpretation": "Selection times, not completion times or causal savings. Missing Satellites are censored. Other outcomes can include interruptions; inspect reason and victory_type.",

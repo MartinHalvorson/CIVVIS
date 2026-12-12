@@ -63,7 +63,7 @@ healing, movement, stacking, and legal-strike assertions.
 The original native run and live game remain untouched. Frozen binaries,
 actual dependency libraries, census source/results, and validation logs are
 retained outside Git at
-`/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-03/siege-support-pr3874/`.
+`/Users/civvis/civvis-tactics-results/2026-10-03/siege-support-pr3874/`.
 The original events SHA-256 is
 `ad52fdcadb7de9f90ddfd7167350c792408d691d537573ef7f77bf3fda901516`.
 

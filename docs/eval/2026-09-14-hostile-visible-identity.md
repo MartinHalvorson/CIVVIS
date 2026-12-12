@@ -41,13 +41,13 @@ The frozen executable was built from clean source
 Ordered gene-list SHA-256:
 `dc790bde269f21723795d967e1054e56cddad1fd0aedaead6d8cc639692e0478`.
 Raw records and the frozen executable are retained under
-`/Users/martbot/civvis-runs/2026-09-14-genes-three-hours/`.
+`/Users/civvis/civvis-runs/2026-09-14-genes-three-hours/`.
 
 Commands, from this task worktree (the binary path below is abbreviated):
 
 ```sh
-gene_screen-a89cbd47 --genes hostile-memory,hostile-memory-2,hostile-memory-3 --games 6 --start-seed 914357900 --jobs 2 --difficulty emperor --out /Users/martbot/civvis-runs/2026-09-14-genes-three-hours/hostile-identity/activation.jsonl
-gene_screen-a89cbd47 --analyze /Users/martbot/civvis-runs/2026-09-14-genes-three-hours/hostile-identity/activation.jsonl --json docs/gene_screens/fires/2026-09-14-hostile-visible-identity.json
+gene_screen-a89cbd47 --genes hostile-memory,hostile-memory-2,hostile-memory-3 --games 6 --start-seed 914357900 --jobs 2 --difficulty emperor --out /Users/civvis/civvis-runs/2026-09-14-genes-three-hours/hostile-identity/activation.jsonl
+gene_screen-a89cbd47 --analyze /Users/civvis/civvis-runs/2026-09-14-genes-three-hours/hostile-identity/activation.jsonl --json docs/gene_screens/fires/2026-09-14-hostile-visible-identity.json
 ```
 
 Three focused local regressions passed. `cargo test --profile ci --locked`

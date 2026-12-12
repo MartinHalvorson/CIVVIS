@@ -69,7 +69,7 @@ original Prophet-retirement and physical-reservation tests remain unchanged.
 
 All eleven focused cases passed, including the original Prophet and reservation
 regressions. Independent CI run
-[38346979042](https://github.com/MartinHalvorson/CIVVIS/actions/runs/38346979042)
+[38346979042](https://civvis.ai/github/actions/runs/38346979042)
 passed all 4,844 Rust tests, with 51 existing skips and four ignored documentation
 examples; all eight PR checks passed. The first complete local run executed all
 4,844 tests: 4,842 passed and two unchanged server timing tests failed. A first

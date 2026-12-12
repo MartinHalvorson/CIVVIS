@@ -10,13 +10,13 @@
     "profile": "ci inherits release, LTO false, codegen-units 16; identical external probe profiles, not repository CI profile",
     "native_verification": false,
     "baseline": {
-      "binary": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-17/conquest-foundation/normal-sweep/target-candidate/ci/conquest-readiness-probe",
+      "binary": "/Users/civvis/civvis-tactics-results/2026-10-17/conquest-foundation/normal-sweep/target-candidate/ci/conquest-readiness-probe",
       "binary_sha256": "d1924d71ac3b7a1bde12ea5f2ce226e653749d22e53bdbce6e5fc5784729cca8",
       "source": "git-tree:cb721b4ed4aeae53d8d4dd22d09abcb16b860ec0",
       "probe_source_sha256": "591aad70ed7a648d2de3401d14de19e2b17aa9dba3d82b4b6d69026140faf16a"
     },
     "candidate": {
-      "binary": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-17/conquest-readiness/target-probe-candidate/ci/conquest-readiness-candidate-probe",
+      "binary": "/Users/civvis/civvis-tactics-results/2026-10-17/conquest-readiness/target-probe-candidate/ci/conquest-readiness-candidate-probe",
       "binary_sha256": "feb62214b92852f58742738884ddc58d8c4cd60ead98e3e0dbab908f18174fdf",
       "source": "git-tree:0b71a88812a8e129fde80eb89f3e2634a1bd6c94",
       "probe_source_sha256": "2473747dbb737a4e499f3de1529d1ba51569ea08006e8d4ae95237fbbfdb6b11"

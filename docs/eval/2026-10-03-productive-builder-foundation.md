@@ -89,7 +89,7 @@ adjacent artifacts. None of their Builder premiums or reservations is retained.
 | Research detour alone | `f0c79ad09` | Twenty fresh pairs above | Retained; early gain with a smaller final change |
 
 The first worked/unworked routing experiment was rejected separately in
-[PR #3883](https://github.com/MartinHalvorson/CIVVIS/pull/3883) and
+[PR #3883](https://civvis.ai/github/pull/3883) and
 `2026-10-03-production-worked-tiles.md`. The idle reservations missed early
 jobs because the relevant improvement technology was absent. Increasing
 Builder bids could not improve tiles whose improvement was still illegal.

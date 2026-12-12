@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. Each board is a live Deity Science-lane run's events.jsonl (6p Continents, Online, 2026-11-23..25) cut after turn N+1 and replayed at N. Both arms run one frozen civvis_orders --resumed built by hotseat-bundle run 46207078010 from this branch at a713f8b9, with the run's own requested genome (summary.json forced, each as --with), victory target and civilization; the on arm adds --with science-campus-and-library-pass-the-claims. 24 boards of 14 games that played the pre-cut list (campus-claims-the-free-slot-2 and campus-and-library-before-the-claims forced): 14 where campus-claims-the-free-slot journalled a hold on a city's first Campus (the bound Granary claim, the backlog Builder claim, or a Builder/Granary head it may not defer), 6 where a standing Campus had no Library while its city built a Granary, Builder or Aqueduct, and 4 controls at t20 (no Campus legal). The gene's journal lines (campus-and-library-before-the-claims:) appear on 14 of 24 on arms and 0 off arms; the proposed orders differ on 13 (a first Campus, a Library or a University put first). On 044353Z t34 the line appears and near-done-work-finishes finishes a two-turn head first, so the orders do not differ that frame. The 4 controls are unchanged.",
   "archive": {
     "path": "docs/eval/2026-11-28-science-campus-and-library-pass-the-claims.native-queries.tar.xz",
-    "sha256": "dad98e664edf4507a658f56821974bcd7013bcd7a9b3b2159d9acc5bef8b6df6"
+    "sha256": "16fb6f788f4392ec8c19ccb36f35d15e9571b729218fd0b5ddb9ffb14310a0a9"
   },
   "members": [
     "native-queries-01/0000/result.json",

@@ -6630,7 +6630,7 @@ function updateBuildMarker(st = state) {
   }
   const shortCommit = commit.slice(0, 7);
   commitLink.textContent = shortCommit;
-  commitLink.href = `https://github.com/MartinHalvorson/CIVVIS/commit/${encodeURIComponent(commit)}`;
+  commitLink.href = `https://civvis.ai/github/commit/${encodeURIComponent(commit)}`;
   commitLink.setAttribute("aria-label", `View commit ${shortCommit} on GitHub`);
   const artifactSize = formatBuildSize(artifactBytes);
   const legacyWasm = Number.isSafeInteger(wasmBytes) && wasmBytes > 0;
@@ -7919,7 +7919,7 @@ function adoptTiles(st) {
   map.tiles = tiles;
   return st;
 }
-// Martin-requested simulation requirement: every published boundary is owed
+// Operator-requested simulation requirement: every published boundary is owed
 // one complete frame from one snapshot — updated HUD, victory tracker, map,
 // minimap, units, sidebars, controls, and everything else bound to that frame.
 // At 2 turns/s and slower, a boundary follows every player's turn; faster caps use
@@ -9278,7 +9278,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   openTurnIfNew();
   drawDiplomacy();
   // Everything above draws this same snapshot, so this turn has now had its
-  // Martin-required complete frame: updated HUD, victory tracker, map,
+  // Operator-required complete frame: updated HUD, victory tracker, map,
   // minimap, units, sidebars, controls, and every other turn-bound surface.
   // The reload paths return before here on purpose: a page on its way to a
   // successor world painted nothing, and must not claim it did.

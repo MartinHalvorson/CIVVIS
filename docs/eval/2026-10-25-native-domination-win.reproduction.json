@@ -1,10 +1,10 @@
 {
   "scope": "Verification from a restored packet, not another Native game or replay.",
   "report_bytes_identical": true,
-  "original_and_restored_report_sha256": "984a5fbc81021ef6bd526b28aa7c15be64a9e90056581f13c95a0db91381b9cb",
+  "original_and_restored_report_sha256": "3053df2b43bf0e69adc756e6dbadbdafa628222d2412d9f58e591153a4365817",
   "archive": {
     "bytes": 8755712,
-    "sha256": "b66838a8867ac47e5c05cd9d9a91ab906dbe9da936e13701e52433e508ebe0f0",
+    "sha256": "1d6a526222e8739065dc3a4e39b01f4ca67abf33fa2ed0afa3ca47fd402d393d",
     "members": 26,
     "all_member_bytes_verified": true,
     "all_original_raw_files_stable": true

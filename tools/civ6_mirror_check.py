@@ -195,7 +195,7 @@ def stale_rig_problems(process_lines, rig=RIG_BINARY):
     CHECKED ONLY THAT THE WORKER PROCESS EXISTS. Presence is not currency, and the
     difference cost a whole diagnosis.
 
-    Measured 2026-08-02. `/Users/martin/civvis-civ6-mirror/civvis` — a DEPLOYED
+    Measured 2026-08-02. `/Users/civvis/civvis-civ6-mirror/civvis` — a DEPLOYED
     binary, not a git checkout, that nothing rebuilds — was dated Aug 1 02:52 while
     the decider's binary was minutes old. `follow.py` stages into that rig and
     `civvis play --serve` renders it, so both the CIVVIS window and every check in

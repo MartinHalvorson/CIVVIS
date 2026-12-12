@@ -3,7 +3,7 @@
   "tag": "districts-protect-seowon-science",
   "archive": {
     "path": "docs/gene_screens/fires/districts-protect-seowon-science-restart-proposals.tar.gz",
-    "sha256": "d0d672a3bdea2742c69b4d3312ec32ee12d149aa4e0752c12ed236214ad63dcc"
+    "sha256": "860329e7742c7456277a930ef5613e1e3e9ae22c63ab485899e0274d434eeaaf"
   },
   "members": [
     "pair.json"

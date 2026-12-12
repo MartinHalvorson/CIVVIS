@@ -4,7 +4,7 @@
   "scope": "Five fixed captured reads plus stable controls. Two fresh choices change only Spaceport coordinates to offered non-lowland sites. Placed/pillaged/safe controls do not change. No execution or strength claim.",
   "archive": {
     "path": "docs/eval/2026-11-02-spaceport-above-the-sea.native.tar.xz",
-    "sha256": "3b974ab093a5cd4cd7fabfc617f618c9f35989282d816e0a2fd603152da08655"
+    "sha256": "146b8e17a3c4dc41d9664558e82b80c19028fa9a09bc34e668903af59a5b91e5"
   },
   "members": [
     "cases/civvis-20261102T171007Z-139-frame0/result.json",

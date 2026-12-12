@@ -31,7 +31,7 @@
       "src/ai/advanced/granary_claims_the_bound_queue.rs": "4f049936776816a957a9734fe5058056979bc4437cfc0a9ee64c9cb1dbd85b38"
     },
     "build_env": {
-      "CARGO_TARGET_DIR": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-11/codex-macedon-build-cache",
+      "CARGO_TARGET_DIR": "/Users/civvis/civvis-tactics-results/2026-11-11/codex-macedon-build-cache",
       "CARGO_PROFILE_CI_OPT_LEVEL": "0",
       "CARGO_BUILD_JOBS": "2"
     },
@@ -62,7 +62,7 @@
           "candidate": "38bee8553fb71edf1b49e704f27fd683cf54cf7423946b24bf8b733101e0fcb0"
         },
         "equal_requested_genomes": true,
-        "provenance": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-11/first-capital-idle-queue/civvis-20261111T152706Z/replay/provenance.json",
+        "provenance": "/Users/civvis/civvis-tactics-results/2026-11-11/first-capital-idle-queue/civvis-20261111T152706Z/replay/provenance.json",
         "incremental_vs_quota_only_changed_order_frames": 22
       },
       {
@@ -86,7 +86,7 @@
           "candidate": "38bee8553fb71edf1b49e704f27fd683cf54cf7423946b24bf8b733101e0fcb0"
         },
         "equal_requested_genomes": true,
-        "provenance": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-11-11/first-capital-idle-queue/civvis-20261111T161959Z/replay/provenance.json"
+        "provenance": "/Users/civvis/civvis-tactics-results/2026-11-11/first-capital-idle-queue/civvis-20261111T161959Z/replay/provenance.json"
       }
     ]
   },

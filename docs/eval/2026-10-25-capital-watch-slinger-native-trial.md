@@ -26,7 +26,7 @@ The qualifying unarmed run is **civvis-20261025T235225Z**, using the actual deli
 bytes match the receipt and the source descends from the merged feature. The
 first complete request at turn 1/frame 0 has one distinct captured prefix,
 **32,598 bytes**, SHA-256
-`a5e51126a5af478f2e73e27823944e1711af9c90d150d578e3333e0058bbfdc0`. All seventeen calls are retained.
+`e06692fc7aeaeed30d8eb2c7fb1f002fe2ee8610fc9eb5844a7ed9fc803daa6b`. All seventeen calls are retained.
 
 The actual profile has **499 treatments and 189 forced flags**. The existing
 capital-wall watch is on and this candidate is absent. The new giant-peace and
@@ -66,7 +66,7 @@ made from this ongoing small trial.
 
 The initial archive contains **21 byte-verified members** and
 **5,526,196 bytes**, SHA-256
-`cfe13a62244fc0c2bd51b9901b0a1e69f15458107b4d7230e9a3c58c1952bedf`. Files were read separately while the
+`40b4dc7e1237e7f4601e26bcace76090352c566760234d8c0a7dcf5266c4e0ed`. Files were read separately while the
 observer ran; the manifest records individual read times and hashes, so the
 checkpoint is not claimed to be an atomic cross-file snapshot. The companion
 main protocol and frozen source are inside the archive. No outcome result is
@@ -89,10 +89,10 @@ and a wrong trial/cohort. The existing auditor's three tests cover thirteen
 identity cases and pass again. Raw first-cohort events, decisions, immutable
 capture bytes/indexes and all non-image run files are retained: 15
 byte-verified members, 987,760 bytes, SHA-256
-`fd293173b756ff6ca12df02206112bcc2d9ec65fbe7d2f20de14f9a8122187de`. The accompanying 11-member
+`50be0ad869c764c5367e9fd7a29aed734eeb58729cd71246f75a61a2d3e48838`. The accompanying 11-member
 checkpoint preserves the exact partial census, controls and upgrade audit:
 196,032 bytes, SHA-256
-`323a38458b09bdccc7a461c6d331ba9aadf8b69cbb1e0eb35c0d8cfffa050d21`. Live files are non-atomic; later
+`749c36c829911416ee81dc48dacb0fcd4722b2f7a56ac4d04b898651c8ba38ea`. Live files are non-atomic; later
 collections use new outputs and do not overwrite this one. The remaining
 assigned/future starts continue under the original cutoff.
 
@@ -109,20 +109,20 @@ cohort or the initially uneven arms.
 
 All three use the actual delivered `45eb06d` adapter; the first complete
 decisions and terminal receipts agree on binary SHA-256
-`7d652a2c73c050660e1994848ee8e6afad6baca8316a0ae9bdc49d5089027e23`.
+`b0d9818a42b2704ecf6d762929f5480c33590d488ad33aced5cc44c78257d627`.
 That revision is a documentation descendant of the qualified feature revision;
 the played baseline excluding this candidate is unchanged in this collection.
 The actual adapter and provenance are retained in checkpoint 03. Historical
 loaded Lua identity remains unattested.
 
 Raw cohort 02 retains all 15 non-image files in 1,480,048 bytes,
-SHA-256 `77b08abd782d93ce11b0c3966f74d5afec5332fd7456be84fd0939a1ee049513`.
+SHA-256 `9cfb5d76a96648adf5b6ef3c25dc616deb7f234cf2629701ce1f75afc94927e0`.
 
 Raw cohort 03 retains all 15 non-image files in 1,597,780 bytes,
-SHA-256 `e646fd8b8fafb72871071be3c9a8fbcd4a2974c922f5bc26380e3b3a5333e642`.
+SHA-256 `e1efe48966b0c5b63eeb38b0c682785bb5754bda9b820b89680d99d5d8d8a493`.
 
 Checkpoint 03 retains 15 byte-verified members, 5,932,088 bytes,
-SHA-256 `33d77fca04897025935a51efa2833bebe54166934e3d685d10adc5191c8fb323`, including the dated non-atomic collection,
+SHA-256 `ed235bac96b80ad05fc1be07551fc72c8feb6da4d4c8ae3569cc4c377dc7a7d0`, including the dated non-atomic collection,
 observer state/log, both new upgrade audits and the actual delivered adapter.
 The remaining starts continue under the original sixteen-start cutoff.
 
@@ -137,13 +137,13 @@ zero observed candidate journal entries. The sixth OFF game remains incomplete
 in this snapshot. No endpoint, arm or failed start has been replaced.
 
 Raw cohort 04: 15 byte-verified non-image members, 1,500,816 bytes,
-SHA-256 `2d796345433c7e44639053831f82abc5118b99e8c1bc33af16ff8d649685b48f`.
+SHA-256 `ba0139579c8acdc14121fb468524e1e80cf9ce4fc72fc5cef4ceb4287af80968`.
 
 Raw cohort 05: 15 byte-verified non-image members, 818,348 bytes,
-SHA-256 `6d89f89d1bbbfc50b4ae1d4f21bc3ac42029eb5038f8c20daa7d084469defea3`.
+SHA-256 `a0c8ce12c664e78a6b2d60ee8df712681cdc2ac337ac5694e438463892fcfc17`.
 
 Checkpoint 04: 11 byte-verified members, 541,812 bytes,
-SHA-256 `1b4cf47e471b661e63bd73377611e72af4d0760e8af6c70bd852eaf1e2fc0762`. Earlier snapshots and every audit
+SHA-256 `4300a16093fe769f711bfa892005b4dc6caaae112df28b040aabe1675aa810d5`. Earlier snapshots and every audit
 remain retained; the original observer and exclusive cutoff are unchanged.
 
 ## Interim collection 05
@@ -166,13 +166,13 @@ actual adapter identities/provenance, the exact collection, audits and observer
 state/log. Loaded historical Lua identity remains unattested.
 
 Raw cohort 06: 16 byte-verified non-image files, 2,118,832 bytes,
-SHA-256 `044a1a60464500cf2cf55c003e3f81f9d9dd37773ecdac3ba2ce418baba44b24`.
+SHA-256 `aafd0f79a637e6db87b1efb574637732a3a3ee370c6bb1e33751162ab1566753`.
 
 Raw cohort 07: 15 byte-verified non-image files, 2,414,232 bytes,
-SHA-256 `0b22ca8d17efcb521c7632ba4004b0d9a95582568741cf7a792086a044ddcad6`.
+SHA-256 `8bb4c5d8446e8b927ec9390f0c32e81b6c1e6101f20aea3476e1fc4d9d191985`.
 
 Checkpoint 05: 14 byte-verified members, 6,198,416 bytes,
-SHA-256 `d5e0164b61235324d6c46bb94429ec90e5f7419aba9471c5a13f9c47ee00034f`. The packet preserves individual file-read
+SHA-256 `e547a4402286b582144a7dfd99939e81177f3f46e04f2353a5e297b3c5bff268`. The packet preserves individual file-read
 times and is not an atomic cross-file snapshot. The sixteen-start cutoff and
 lease identity remain unchanged; no default promotion or strength verdict.
 
@@ -185,7 +185,7 @@ candidate-specific turn-24 journal and the unique actual turn-24/frame-1
 decision: Slinger 262146 becomes Archer 589830 at (43,19), preserving XP 3,
 level 1, no promotions and formation 0. The 30-Gold native offer is unblocked.
 The one distinct actual input (1,638,241 bytes, SHA-256
-`6db5a11680db3532c3d88833ca76b45115e55931d11c6aa4f5c4ca4a04511ebf`)
+`e84212cc3f09dfd691328ace66155ee1efc48ad3314d369d4ad598dd9a94567b`)
 accounts for all seventeen calls, ends in the unique actual state, and the
 next unique state contains the exact successor. A later host verification
 receipt is retained as supporting evidence. This establishes execution of
@@ -201,13 +201,13 @@ that failed control is retained. The corrected OFF omits only its enabling
 bit, and readback confirms the exact candidate-excluded genome.
 
 Raw cohort 08: 16 byte-verified non-image members, 1,327,108 bytes,
-SHA-256 `ad349f2c16874271bc5885d267b1763076d7a5e13642aee769449916b67bc41b`.
+SHA-256 `43ad46775bbafc6cc19e1724a81b36901f03b47e0b5119305b93a5ebaad84a96`.
 
 Checkpoint 06: 12 byte-verified members, 5,463,260 bytes,
-SHA-256 `c14cbf5bfd94351028e6677af6547832f8137db61264ac24b32d973962ebf54c`.
+SHA-256 `55d56bcebe57b86dc04ba57ebcf7686f4e24e44d78011bb1dd9a5adcd76dd44e`.
 
 The query/control packet retains 26 verified members in 64,180
-bytes, SHA-256 `64ff95208785baeb56868dc0e267ad44a34680b6024950404f5759708f93f133`, including failed controls and
+bytes, SHA-256 `7fa7f80899d556298324f63f7885d7a608777cffb8577ff2412552d7c4538a2c`, including failed controls and
 all exact input copies. The cohort continues under its original cutoff.
 
 
@@ -235,7 +235,7 @@ The candidate-excluded genome changes at start 9: the newly shipped
 Start 9 reports source `cd06a0a3912f3b40e011c2eb1119a8700f3d22f9`; starts
 10–12 report documentation descendant `0a5e6ae0ce0524bbb0e1be52bea0312c98d835f0`.
 Those receipts identify actual adapter SHA-256
-`ce132b317cf1acaba786372445a14e0eb23cd9de9787b9a2bc8bae50f00d5c85`.
+`89317f95b2afacb8b2c3f6e3cfc4e66e170ef0f5d6adc95d507ed9e9c74b7ae1`.
 The source also includes the independently shipped aqueduct Recovery change.
 These source/profile groups are retained separately; this mixed cohort does
 not provide a controlled estimate of Slinger policy strength. Historical
@@ -246,22 +246,22 @@ continuation in separate raw archives under the same assigned stem. Every
 archive retains all non-image files and verifies every member after writing.
 
 Raw cohort 09: 15 members, 3,607,108 bytes,
-SHA-256 `6d2f51f7b799d2dc90b54113352999f529e39e96bd148aa02d55915c1dbb72f4`.
+SHA-256 `3f014a99f1b18248273aae2fe5b740106ecfc79e8ca1429c0f1682fb25a46615`.
 
 Raw cohort 10: 15 members, 1,603,696 bytes,
-SHA-256 `cf75e34786cd7d112b54152c6da2e7f1095e6c408b3cbbe4bd4a61e8e5964637`.
+SHA-256 `cad0ae5cae7c6da184ea512d4a546b3a9707ebafb5f6293950aa04143c2a499a`.
 
 Raw cohort 11: 17 members, 839,848 bytes,
-SHA-256 `8830a65e0cafe1e8b217c9851b9046d55df8ad7494552bc65aafcabd526ce8b6`.
+SHA-256 `6d0f299939070e91fd99bfb0e952f280213f91a536c43e8fc698b04e692fead5`.
 
 Raw cohort 11-cont1: 16 members, 1,341,364 bytes,
-SHA-256 `3a379b7b1281e30051caa925bcb6dd34d8b9b69c84a1dfd4e9a2ebbf71721d6f`.
+SHA-256 `548b5c32eeb79c8bf658f2fbd4b7f930f4b34760acfb309d95fdcfd0be14fe1d`.
 
 Raw cohort 12: 18 members, 586,836 bytes,
-SHA-256 `5ad29b052db39454ee911a5100f37286a91074a4466f559f520af5be37ec0c8f`.
+SHA-256 `58b1594a98354cf8892a08052616c9f2345ba50f10d92032e877e9f3075df8c0`.
 
 Checkpoint 07: 23 members, 6,549,468 bytes,
-SHA-256 `05ba9b085fa2a192c5321ac9e76f4e7bd2b3662122cfac91fbb086babb0a2a50`. It includes the actual adapter and provenance,
+SHA-256 `be3dc2748d0b2cdb49b3055ffdf58d8d689cd62d420196ba17de3b4f00f8b087`. It includes the actual adapter and provenance,
 all five upgrade audits, collection and individually read observer files.
 This live checkpoint is non-atomic. Earlier packets and negative results remain retained.
 
@@ -284,10 +284,10 @@ The source/profile group remains the Launcher-enabled baseline described
 above. No strength or promotion verdict follows.
 
 Raw cohort 13 retains all 19 non-image files, 2,259,328 bytes,
-SHA-256 `b66f2ecc4354e23b82549448580e9b2a265c811934cfe0638089f35b818bb03f`.
+SHA-256 `f56e8192f4b3e4ff6e8e4b4fcd03a49cd1a07c83b24081a0addd93b01e333528`.
 
 Checkpoint 08 retains 11 byte-verified members, 560,504 bytes,
-SHA-256 `5a6e79a991a5311dd413bf86cd9cae9e5197c58d6b9aa74a758f6b11c23c219f`. It preserves the full upgrade audit, individually
+SHA-256 `ca3d8a6153b1a7569fa62243516979ddd6e4d88189232656e496961b9c92447c`. It preserves the full upgrade audit, individually
 read collection/observer files and hash-verified references to the already
 archived actual adapter. Earlier packets and all failures remain retained.
 
@@ -338,7 +338,7 @@ captured input, 1,033,156 bytes, SHA-256
 It ends at the unique audited pre-state; the next unique Native state at
 turn 19/frame 1 contains the exact successor. A later verification receipt
 is supporting evidence. The new joined capsule is 12,107 bytes, SHA-256
-`cf4ed70fee6d789562a48a33691803eb2a19e7271dd7f43a3bf3fca361f4c9d8`.
+`2ef48172bb25c2b09b7bae4c93842b047961cdbac783186e4e05574b89f42dee`.
 The game later retires without a host outcome. Neither execution proves that
 an OFF historical controller would have omitted the upgrade or lost earlier.
 
@@ -368,20 +368,20 @@ and current-roster replacement semantics. Raw stdout/stderr and source hashes
 for the final controls are retained in the verification capsule.
 
 Raw cohort 14: 16 byte-verified non-image members, 1,571,500 bytes,
-SHA-256 `60921451232870a7c6211037f73be4a867186a429f17d21da79c8459a33b4f17`.
+SHA-256 `4457b18ebe67b2cdf7e51e598e6ddcba57ad558dff7dfc06e0261bca871bde9e`.
 
 Raw cohort 15: 18 byte-verified non-image members, 933,840 bytes,
-SHA-256 `483900bdeb1e5e9cddf7a631faa431a6876ebacc31ae8030c0e71804dd0634ec`.
+SHA-256 `0f227a2514909416a0e2deaa324f4ba2405e463115191f6b5867abd1ef92821a`.
 
 Raw cohort 16: 18 byte-verified non-image members, 1,665,312 bytes,
-SHA-256 `4d1180a442c7ba1fbb73795166c9e72003ae4236db7d596966c9b123a03788f6`.
+SHA-256 `3af91afe226688691d878c439b07b839611ddd573ae18bc3e9b6bdc422c6e9bb`.
 
 Final checkpoint 09: 29 byte-verified members, 6,481,436 bytes,
-SHA-256 `96f87fab6aec25a62f4348756abfb4ca1e85afa60b25fe6b6d32566017f25350`. It preserves the closed-state receipt, all final
+SHA-256 `fb3525e606779f9cef96cc3d8f3e8f7c68948c57a8e42dfb72ce320f176b0269`. It preserves the closed-state receipt, all final
 audits and newly completed raw cohorts, original-capital results, the joined
 execution and verified references to already archived actual adapters. Live
 files were individually read with manifests; no atomic cross-file snapshot
 is claimed. All earlier packets, negative controls and failures remain retained.
 
 Final control capsule: 723 bytes, SHA-256
-`38c9b774a337f59b1a4762f0d2bfbfc73da219563b4e3a2d8980f9eb6ddcf03b`.
+`2343a8e9953a20f331f18770766cf70936a03920de311493c3c31a3ce57279c4`.

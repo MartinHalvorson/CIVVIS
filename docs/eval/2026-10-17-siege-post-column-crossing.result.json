@@ -985,10 +985,10 @@
     "candidate/immortal": 0
   },
   "provenance": {
-    "byte_size": 3565892,
+    "byte_size": 3565874,
     "file_count": 81,
     "filename": "2026-10-17-siege-post-column-crossing.provenance.json.gz",
-    "sha256": "c376c79ef3b1f870576622ceb1d8e6fe7639ce977cb7dcb0e428812e90aafc5c"
+    "sha256": "9c61305967e993d5a2a3e3d32baf027f60f41cb8e9b068cbef97f7873c6ecfe6"
   },
   "registration_commit": "3ece4209a6d0000fdbb87eb4996c254c64840a6e",
   "schema": 1,

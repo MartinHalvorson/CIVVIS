@@ -31,11 +31,11 @@ The first 32 starts have the qualified **501-treatment / 191-forced** baseline a
 
 The final binding initially rejects its single-baseline assumption at the first 502-profile start. The failed source/log are retained. The corrected audit classifies every observed profile rather than changing or dropping games to force uniformity. This drift further limits causal interpretation.
 
-Actual adapter bytes also change, on a separate boundary: 31 attempts use SHA-256 `85d5a904f8df01055d13775e5285fe41737a7a02d96abe61dfe3105ab0f53a09`; 17 use `c8ccb291a976b42ae843a9dd7de25d7a96d07564a2a87dee194e7890a95fe8ab`. The first newer adapter start still has the 501 profile. Runtime source labels, actual bytes and profile groups therefore remain separate. Every runtime binary is read back against its recorded SHA; the newer bytes are sealed in the final archive. The common initial adapter was already sealed in activation evidence.
+Actual adapter bytes also change, on a separate boundary: 31 attempts use SHA-256 `9541b47f83f9b6ef70ba1c2547f7670bc8af15dd17667ca486e63ea897049673`; 17 use `b5c81d081f99f1b06356cdeff207a57b2a0f1bd59cf67e9464a241bce73d9d94`. The first newer adapter start still has the 501 profile. Runtime source labels, actual bytes and profile groups therefore remain separate. Every runtime binary is read back against its recorded SHA; the newer bytes are sealed in the final archive. The common initial adapter was already sealed in activation evidence.
 
 ## First-input delivery controls and retained qualification failures
 
-The qualification run is **civvis-20261026T063420Z**. Its actual frozen adapter is 25,741,888 bytes, SHA-256 `85d5a904f8df01055d13775e5285fe41737a7a02d96abe61dfe3105ab0f53a09`. The complete first request has **17 calls sharing one distinct prefix**, 30,725 bytes, SHA-256 `1964b6d19b95b35ae7eba68ec0c413549c84297318b4b0eeaef0087154d0361c`.
+The qualification run is **civvis-20261026T063420Z**. Its actual frozen adapter is 25,741,888 bytes, SHA-256 `9541b47f83f9b6ef70ba1c2547f7670bc8af15dd17667ca486e63ea897049673`. The complete first request has **17 calls sharing one distinct prefix**, 30,725 bytes, SHA-256 `422866941d4b6bdce98f712afad486ee009b8108c32e55e3d56f95f51c0daad0`.
 
 Disposable production-path OFF/ON/OFF-repeat queries all succeed. OFF and its repeat reproduce the actual whole played genome and opening orders. ON adds only the candidate while preserving all other fields and list positions; opening orders remain identical before Flight. The observer independently requalifies the identical actual binary, genome and first decision. This proves delivery controls, not historical controller replay or later activation. The baseline includes the independently forced nuclear launcher safeguards and excludes the completed Slinger, Wing-spotting and Culture-air-v2 candidates.
 
@@ -49,12 +49,12 @@ Five isolated observer lifecycle controls, six collector controls and five quali
 
 | Artifact suffix | Members | Bytes | SHA-256 |
 | --- | ---: | ---: | --- |
-| `.preregistration.tar.xz` | 23 | 30,936 | `d185bf74bda5834f75345a0d698bd7c13c792d69e6cfd7de0533d3e64f3bdb37` |
-| `.activation-01.tar.xz` | 67 | 5,461,924 | `c8e590bba427508badb3794e5785f3519d3aa5a699b35adf23eb63586949d867` |
-| `.cohort-01.tar.xz` | 19 | 218,292 | `ce57324be1b06421a600b965713834f86e2396a12a830ef21284816b6f7d5fcf` |
-| `.cohort-02.tar.xz` | 155 | 5,792,624 | `312351257e5ccbae477dcfd680045717ca382125406605c4e4fcf37c7bed65ac` |
-| `.cohort-03.tar.xz` | 294 | 10,117,916 | `4dcbd7f3ec4ed206c16af3060a7e2a8ca8d95ce812a3bdb1bb3c43ebd87dc862` |
-| `.cohort-04-final.tar.xz` | 306 | 14,961,832 | `cd30c623bfa8c0694b83e56be2f9b0b529b2948dde6dc722c3397a3c4396ce7f` |
+| `.preregistration.tar.xz` | 23 | 30,936 | `dbda2aea0fe7b962b9e925fc998b8ba7909e20475aff5c02533f2ace08d28379` |
+| `.activation-01.tar.xz` | 67 | 5,461,924 | `b2af7cd1e3ba3afd41a0c243d83460e4115858d23e1fc08edb62fe5fc800e469` |
+| `.cohort-01.tar.xz` | 19 | 218,292 | `5180b42d5acd616b47d9255d374d1f7e99cac4297c9f0e2f6a2cf32a247d8db3` |
+| `.cohort-02.tar.xz` | 155 | 5,792,624 | `9fc742341ed0bb0940c83bd74eee518885af4d491c5ba42028294731621a0d43` |
+| `.cohort-03.tar.xz` | 294 | 10,117,916 | `37ae5c503c7aeff3a2b83cf209ea9629a4d42ff235ee0a8962d5a682816ce752` |
+| `.cohort-04-final.tar.xz` | 306 | 14,961,832 | `5d3b0b76e5053a2ac8e285f9d824a367fe803423216380c80e37775684541832` |
 
 The final archive seals **all 18 newly stopped attempts** after the first 30, every non-image raw event/decision/journal/summary/runtime file, complete capture bytes/indexes and available SQLite companions. It also retains the actual newer adapter, both profile groups, final whole-genome and component/binary checks, capital census, construction witness, controls, closed assignment state, observer log and failed/corrected final binding source. No screenshots are duplicated. Every archived member is read back and checked against sealed byte counts and hashes.
 

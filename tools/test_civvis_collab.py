@@ -19,6 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civvis_collab as collab
 import civvis_push_guard as push_guard
 
+# No test may ask GitHub who is signed in, or reach its merge call. The address
+# a squash merge is authored with is "unknown" here, which is the plain merge
+# every older test describes; `MergeAuthorTests` sets it where it is the subject.
+collab._MERGE_AUTHOR_EMAIL = ""
+
 
 def pr(branch, body, *, number=9, draft=True):
     return {
@@ -1968,7 +1973,7 @@ class ShipTests(unittest.TestCase):
         self.assertEqual(
             collab.check_run_id(
                 {
-                    "detailsUrl": "https://github.com/MartinHalvorson/CIVVIS"
+                    "detailsUrl": "https://civvis.ai/github"
                     "/actions/runs/32086139697/job/95570795617"
                 }
             ),
@@ -2148,7 +2153,7 @@ class ComparisonUnavailableTests(unittest.TestCase):
                 patch.object(collab, "machine_registry", return_value=None), \
                 patch("builtins.print", side_effect=lambda *a, **k: printed.append(" ".join(str(x) for x in a))):
             code = collab.check_pr_action(
-                self.event(tmp), "token", "MartinHalvorson/CIVVIS")
+                self.event(tmp), "token", "someone/CIVVIS")
         return code, "\n".join(printed)
 
     def test_the_gate_passes_when_github_will_not_compare(self):
@@ -2210,25 +2215,167 @@ class MachineRegistryTests(unittest.TestCase):
 
     def test_collects_every_backticked_id_wherever_it_sits(self):
         registry = collab.machine_registry(self.registry_file(
-            "| `martin-desktop` | desktop | `old-name` |\n"
-            "- `mbp-martin`\n"
+            "| `win-desktop` | desktop | `old-name` |\n"
+            "- `old-mbp`\n"
             "Prose mentioning `mbp-m5-max-128` counts too.\n"
         ))
         self.assertEqual(
             registry,
-            {"martin-desktop", "old-name", "mbp-martin", "mbp-m5-max-128"},
+            {"win-desktop", "old-name", "old-mbp", "mbp-m5-max-128"},
         )
 
     def test_rejects_tokens_that_could_never_be_machine_ids(self):
         registry = collab.machine_registry(self.registry_file(
-            "`martin-desktop` but not `Not-Valid` nor `has_underscore`\n"
+            "`win-desktop` but not `Not-Valid` nor `has_underscore`\n"
         ))
-        self.assertEqual(registry, {"martin-desktop"})
+        self.assertEqual(registry, {"win-desktop"})
 
     def test_a_missing_registry_reads_as_none_not_empty(self):
         missing = Path(tempfile.mkdtemp(prefix="civvis-machines-")) / "no.md"
         self.assertIsNone(collab.machine_registry(missing))
         # None means "stay silent"; an empty set would notice every PR.
+
+    def test_a_retired_id_is_known_by_digest_and_never_by_name(self):
+        # The IDs retired on 2026-12-11 were built from a person's name, so
+        # the tree holds a digest of each and nothing else. Assembled here for
+        # the same reason: this file is public too.
+        fleet, given = "mart" "bot", "mar" "tin"
+        self.assertEqual(collab.retired_machine(f"{fleet}-mbp-m5-max-128"), "mbp-m5-max-128")
+        self.assertEqual(collab.retired_machine(f"{given}s-m4-air"), "m4-air")
+        self.assertEqual(collab.retired_machine(f"{fleet}-9985"), "threadripper-9985")
+        # One that fitted two machines stands for neither.
+        self.assertEqual(collab.retired_machine(f"{fleet}-mbp"), "")
+        # A canonical ID, and an ID nobody has heard of, were never retired.
+        for current in ("mbp-m5-max-128", "m4-air", "render-win-02"):
+            self.assertIsNone(collab.retired_machine(current))
+        registry = collab.machine_registry(Path(collab.__file__).resolve().parent.parent / "docs/MACHINES.md")
+        for canonical in set(collab.RETIRED_MACHINE_IDS.values()) - {""}:
+            self.assertIn(canonical, registry)
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        self.assertNotIn(fleet + "-mbp", source)
+        self.assertNotIn(given + "-", source)
+
+
+class RepositoryIsAskedForTests(unittest.TestCase):
+    """The repository's owner is an account's name, so it is read, not written."""
+
+    def test_a_workflow_is_told_and_a_clone_reads_its_origin(self):
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "someone/civvis"}):
+            self.assertEqual(collab.origin_repository(), "someone/civvis")
+        for url in ("https://github.com/someone/CIVVIS.git", "git@github.com:someone/CIVVIS.git",
+                    "ssh://git@github.com/someone/CIVVIS", "https://x-access-token:abc@github.com/someone/CIVVIS"):
+            self.assertEqual(collab._GITHUB_ORIGIN_RE.match(url).group("slug"), "someone/CIVVIS", url)
+        for url in ("https://example.com/someone/CIVVIS.git", "/tmp/somewhere", ""):
+            self.assertIsNone(collab._GITHUB_ORIGIN_RE.match(url), url)
+
+    def test_a_tree_that_is_no_clone_names_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            lone = Path(temporary) / "civvis_collab.py"
+            shutil.copyfile(Path(collab.__file__), lone)
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("GITHUB_REPOSITORY", "PYTHONPATH", "GIT_DIR")}
+            env["GIT_CEILING_DIRECTORIES"] = temporary
+            asked = subprocess.run(
+                (sys.executable, "-c",
+                 "import civvis_collab, sys; sys.stdout.write(repr(civvis_collab.REPOSITORY))"),
+                cwd=temporary, env=env, capture_output=True, text=True)
+            self.assertEqual(asked.stdout, "''", asked.stderr)
+
+    def test_the_tools_do_not_spell_an_owner(self):
+        tools = Path(collab.__file__).resolve().parent
+        for name in ("civvis_collab.py", "stranded_work_report.py", "pr_triage_timer.py",
+                     "live_status.py", "civvis_desktop_apps.py", "civvis_play_app.py"):
+            source = (tools / name).read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r"(?:github\.com[/:]|githubusercontent\.com/|/repos/)[A-Za-z0-9-]+/CIVVIS\b", source),
+                name)
+
+
+class ImpersonalIdentityTests(unittest.TestCase):
+    """A clone committing as a personal mailbox is moved to its account's
+    noreply address by `start`; any other clone is left as it is."""
+
+    def setUp(self):
+        self.addCleanup(setattr, collab, "_MERGE_AUTHOR_EMAIL", "")
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        subprocess.run(("git", "init", "-q", str(self.root)), check=True)
+
+    def configured(self) -> str:
+        return subprocess.run(
+            ("git", "-C", str(self.root), "config", "--local", "--get", "user.email"),
+            text=True, stdout=subprocess.PIPE, check=False,
+        ).stdout.strip()
+
+    def test_a_mailbox_becomes_the_accounts_noreply_address(self):
+        subprocess.run(("git", "-C", str(self.root), "config", "user.email", "someone@" "gmail.com"), check=True)
+        collab._MERGE_AUTHOR_EMAIL = "7+fleet@users.noreply.github.com"
+        self.assertEqual(collab.impersonal_identity(self.root), "7+fleet@users.noreply.github.com")
+        self.assertEqual(self.configured(), "7+fleet@users.noreply.github.com")
+
+    def test_a_mailbox_stays_when_github_cannot_be_asked_who_is_signed_in(self):
+        subprocess.run(("git", "-C", str(self.root), "config", "user.email", "someone@" "gmail.com"), check=True)
+        collab._MERGE_AUTHOR_EMAIL = ""
+        self.assertIsNone(collab.impersonal_identity(self.root))
+        self.assertEqual(self.configured(), "someone@" "gmail.com")
+
+    def test_any_other_address_is_left_alone(self):
+        subprocess.run(("git", "-C", str(self.root), "config", "user.email", "fleet@example.com"), check=True)
+        collab._MERGE_AUTHOR_EMAIL = "7+fleet@users.noreply.github.com"
+        self.assertIsNone(collab.impersonal_identity(self.root))
+        self.assertEqual(self.configured(), "fleet@example.com")
+
+
+class MergeAuthorTests(unittest.TestCase):
+    """A squash merge is authored with the account's noreply address."""
+
+    def setUp(self):
+        collab._MERGE_AUTHOR_EMAIL = None
+        self.addCleanup(setattr, collab, "_MERGE_AUTHOR_EMAIL", "")
+
+    def answer(self, stdout, returncode=0):
+        return subprocess.CompletedProcess((), returncode, stdout=stdout, stderr="")
+
+    def test_the_address_is_the_signed_in_accounts_noreply(self):
+        with patch.object(collab.subprocess, "run",
+                          return_value=self.answer("123+some-bot@users.noreply.github.com\n")) as run:
+            self.assertEqual(collab.merge_author_email(), "123+some-bot@users.noreply.github.com")
+            self.assertEqual(collab.merge_author_email(), "123+some-bot@users.noreply.github.com")
+        self.assertEqual(run.call_count, 1, "asked once, then remembered")
+
+    def test_no_answer_and_a_strange_answer_are_no_address(self):
+        for stdout, code in (("", 1), ("null+null@users.noreply.github.com\n", 0),
+                             ("someone@example.com\n", 0)):
+            collab._MERGE_AUTHOR_EMAIL = None
+            with patch.object(collab.subprocess, "run", return_value=self.answer(stdout, code)):
+                self.assertEqual(collab.merge_author_email(), "", stdout)
+
+    def test_the_merge_names_the_address_and_the_head_it_expects(self):
+        collab._MERGE_AUTHOR_EMAIL = "123+some-bot@users.noreply.github.com"
+        replies = [
+            self.answer("PR_node\n"),
+            self.answer(json.dumps({"data": {"mergePullRequest": {"pullRequest": {
+                "merged": True, "mergeCommit": {"oid": "f" * 40}}}}})),
+        ]
+        with patch.object(collab.subprocess, "run", side_effect=replies) as run:
+            self.assertEqual(collab.squash_merge_with_author(7, "a" * 40),
+                             {"merged": True, "sha": "f" * 40})
+        sent = run.call_args_list[1].args[0]
+        self.assertIn("email=123+some-bot@users.noreply.github.com", sent)
+        self.assertIn("oid=" + "a" * 40, sent)
+        self.assertIn("id=PR_node", sent)
+        self.assertIn("mergeMethod: SQUASH", " ".join(sent))
+
+    def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
+        collab._MERGE_AUTHOR_EMAIL = ""
+        with patch.object(collab.subprocess, "run") as run:
+            self.assertIsNone(collab.squash_merge_with_author(7, "a" * 40))
+        run.assert_not_called()
+        collab._MERGE_AUTHOR_EMAIL = "123+some-bot@users.noreply.github.com"
+        with patch.object(collab.subprocess, "run",
+                          side_effect=[self.answer("PR_node\n"), self.answer("", 1)]):
+            self.assertIsNone(collab.squash_merge_with_author(7, "a" * 40))
 
 
 class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):

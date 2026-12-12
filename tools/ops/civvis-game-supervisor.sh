@@ -41,7 +41,7 @@ HEAD_FETCH_GRACE_S=${CIVVIS_HEAD_FETCH_GRACE_S:-21600}
 # before the launch fetches again. See "head recheck" below.
 HEAD_RECHECK_AFTER_S=${CIVVIS_HEAD_RECHECK_AFTER_S:-15}
 # ⚠⚠ THE TREE THIS SUPERVISOR PLAYS FROM IS DERIVED, NOT TYPED. It used to read
-# `REPO=/Users/martin/CIVVIS`, which is a path that exists on exactly one
+# `REPO=/Users/civvis/CIVVIS`, which is a path that exists on exactly one
 # machine in the fleet. Everywhere else the supervisor reached `cd "$REPO"`,
 # logged "no tree at ...", slept 60s and did that forever — so on this host it
 # was never installable and the ladder loop was hand-started from a terminal

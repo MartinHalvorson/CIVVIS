@@ -3,7 +3,7 @@
   "tag": "paused-district-spares-the-launch",
   "archive": {
     "path": "docs/eval/2026-11-06-paused-district-spares-the-launch.native-queries.tar.xz",
-    "sha256": "cc94e4351a7a50203826ae9e9829d0df099814ae07e521a8bc40569d14911cc7"
+    "sha256": "c35fe5881974864f5292d9588b5082da14ce7ce709c6e23621c93a24a6e01ef5"
   },
   "members": [
     "activation-pairs/raw-action-pairs.json"

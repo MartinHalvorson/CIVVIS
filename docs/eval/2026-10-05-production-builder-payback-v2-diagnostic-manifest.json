@@ -5,11 +5,11 @@
   "library_build_exit": 0,
   "comparison": "same binary, only candidate opts into shared production Builder reservation",
   "binary": {
-    "path": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/civvis-production-builder-payback-paired-v2",
+    "path": "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/civvis-production-builder-payback-paired-v2",
     "sha256": "833f5585b1cf5e0bd4f699f42b9a2ced7023552ff09212a70526eb68ac0c3e8a"
   },
   "probe_source": {
-    "path": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/2026-10-05-production-builder-payback-paired-probe.rs",
+    "path": "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/2026-10-05-production-builder-payback-paired-probe.rs",
     "sha256": "1455206d3ca4fd072c7e530b711b16d927a9a7330df4fb04c0574feca1c97ac7",
     "observer_addition": "save focal decision views at turns25/50/75 before any diagnostic play"
   },
@@ -62,13 +62,13 @@
     "-C",
     "debug-assertions=on",
     "-L",
-    "dependency=/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/deps",
+    "dependency=/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/deps",
     "--extern",
-    "civvis=/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/deps/libcivvis-e26cdcfa7a10e4e6.rlib",
+    "civvis=/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/deps/libcivvis-e26cdcfa7a10e4e6.rlib",
     "--extern",
-    "serde_json=/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/deps/libserde_json-5d92e8a1d79db490.rlib",
-    "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/2026-10-05-production-builder-payback-paired-probe.rs",
+    "serde_json=/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/deps/libserde_json-5d92e8a1d79db490.rlib",
+    "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/2026-10-05-production-builder-payback-paired-probe.rs",
     "-o",
-    "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/payback/artifacts-v2/civvis-production-builder-payback-paired-v2"
+    "/Users/civvis/civvis-production-evidence/2026-10-04/payback/artifacts-v2/civvis-production-builder-payback-paired-v2"
   ]
 }

@@ -188,10 +188,12 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `amenity-stages-match-the-shortage` | off (unmeasured) | Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches. | 1 \| 1 |
 | `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
 | `banked-settler-resumes` | off (unmeasured) | Opt-in gene `banked-settler-resumes`; see `advanced/banked_settler_resumes.rs`. | 1 \| 1 |
+| `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
 | `byzantium-plays-its-lane` | off (unmeasured) | Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`. | 1 \| 1 |
 | `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
+| `founding-waits-out-the-raiders` | off (unmeasured) | Opt-in gene `founding-waits-out-the-raiders`; see `advanced/founding_waits_out_the_raiders.rs`. | 1 \| 1 |
 | `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
 | `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |
 | `napoleon-checks-the-report` | off (unmeasured) | Opt-in gene `napoleon-checks-the-report` (Napoleon's maxim LXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |

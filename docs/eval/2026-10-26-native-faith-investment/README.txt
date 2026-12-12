@@ -5,7 +5,7 @@ civvis-20261026T001624Z, lost to Culture at165. At its first turn100 state it
 has five cities and three completed Holy Sites, positive income7.71094,
 Science86.5781 and production76.4062. This known outcome was selected for a
 descriptive production-caller audit, not a strength comparison. Its source is
-45eb06d2bea6bde2462e092aac6d0ed778a2c367, frozen binary7d652a2c73c050660e1994848ee8e6afad6baca8316a0ae9bdc49d5089027e23.
+45eb06d2bea6bde2462e092aac6d0ed778a2c367, frozen binaryb0d9818a42b2704ecf6d762929f5480c33590d488ad33aced5cc44c78257d627.
 The actual archived force profile includes the separate Slinger trial; no
 effect is attributed to that candidate or the earlier recovery fixes.
 

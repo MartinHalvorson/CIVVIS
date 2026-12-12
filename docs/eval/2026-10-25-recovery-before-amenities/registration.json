@@ -104,12 +104,12 @@
           "model_gold_per_turn": -7.84375,
           "turn": 79
         },
-        "comparison_sha256": "878df96e46e28ce447f4575650ea784bf33b973dcdb388fe1e30e76152c21a48",
+        "comparison_sha256": "73a103738a206250e8ff91046f34e6e2266cff1803f9124b07064567ddc33622",
         "scope": "Ordinary helper is queried in a private probe but its result is not selected by the controller; identical whole-prefix planning/output controls preserve the actual EntertainmentComplex decision. No native counterfactual outcome."
       }
     },
     "first-change-interpretation.json": {
-      "sha256": "922add361aa91234f0160208113559f27e2c73ddbdf42c6dac17d9014ed4aef2",
+      "sha256": "b654f2fd5f37715e36eb680fdaee5592c17dfd6003bee20896ed3e34c3c939f4",
       "data": {
         "registered_first_difference_qualified": true,
         "two_comparisons": true,
@@ -124,7 +124,7 @@
         "income": -7.84375,
         "gold": 81.0,
         "limitation": "The narrow industrial recovery fix releases that reservation but the existing Amenity pass takes the queue next. It does not establish that income recovery or a Commercial Hub wins the full priority chain, and does not estimate native strength.",
-        "binary_preserved": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/producer-claims-keep-recovery/historical-backport-binary/civvis_orders"
+        "binary_preserved": "/Users/civvis/civvis-tactics-results/2026-10-25/producer-claims-keep-recovery/historical-backport-binary/civvis_orders"
       }
     }
   },

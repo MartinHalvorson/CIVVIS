@@ -35,7 +35,7 @@
         "victory_type": "VICTORY_TECHNOLOGY",
         "won": false
       },
-      "report_sha256": "1945fbf02dd17a36f1cdc718d1ff7b46218b304b9b70704c2e801992e3c33283"
+      "report_sha256": "0f894b6fa71cf8f24bcefa2de57dcb1c14c5f97b955b1fdf24eb696c3930f323"
     },
     {
       "run": "civvis-20261103T012701Z",
@@ -68,7 +68,7 @@
         "victory_type": "VICTORY_TECHNOLOGY",
         "won": false
       },
-      "report_sha256": "871f0041cec2ad33bd7c2ce65df2640552526304c0ee7e4ceddeee4e6e81faaf"
+      "report_sha256": "3e8cbd9356c1f818fdab9282d3924a9a9afe375dc867b0cb5e8c4836fd74795f"
     },
     {
       "run": "civvis-20261103T024543Z",
@@ -101,7 +101,7 @@
         "victory_type": "VICTORY_TECHNOLOGY",
         "won": false
       },
-      "report_sha256": "e35e9169873427284e2837a18f39815a0abbfccb0c01037f7d60635a55dd6d22"
+      "report_sha256": "ad41ffe794162170e8f35f2515706ef91f4e04f8ec34a5195cda422ce2c3b859"
     }
   ],
   "source_sha256": {
@@ -112,8 +112,8 @@
   "interpretation": "State frames are not independent games. All three had one startup frame with unknown work inventory; it stays unknown. The Museum-only late case has no Artifact-requiring physical person. Source program/profile changes are preserved in runtime/genome records and are not pooled as a treatment effect.",
   "archive": {
     "path": "docs/eval/2026-11-03-artifact-execution-audit.raw.tar.xz",
-    "bytes": 2819196,
-    "sha256": "fbc3c559cd2be4a1767a707788482b0f5aca630a4f7be6adee45503d366c41d2",
+    "bytes": 3354068,
+    "sha256": "5e3f8b2344a9283b67c86af532b93ec78310e06de22ea7cede62fd79c340b701",
     "members": 29
   }
 }

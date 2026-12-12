@@ -28,7 +28,7 @@ The current candidate adds the firing-position restriction before the joint plan
 
 Other units retain their commands as a multiset; their ordering and the emitted `DOOMED_BLOW_VETO` indication change (the OFF output has the indication and ON does not). These collateral differences are retained in the raw proof. The candidate forgoes the distant attack; no survival or net-strength benefit is established.
 
-The firing matrix binds source `7f6feedc8ae61b1bf21251473204a27c232a47e7`, executable SHA-256 `61a9b56d134044a73084e168668f7fb6f483c27a7e2734f653d8e72c436de770`, and archive SHA-256 `5be7c2dd30e89336ca3682368eba487e12bf87521273626b85c0ef14eec73590`. It uses an unoptimized offline executable, not a production-throughput attestation. Later source integrations require their own CI and are not silently relabeled this tested whole-source revision. No deployment genome, city-survival, native actuation or win-rate claim is made.
+The firing matrix binds source `7f6feedc8ae61b1bf21251473204a27c232a47e7`, executable SHA-256 `61a9b56d134044a73084e168668f7fb6f483c27a7e2734f653d8e72c436de770`, and archive SHA-256 `3d53f45f9992fe47188b92ea5fd4c4bf26f503abe77d594562a1de2e237b71f6`. It uses an unoptimized offline executable, not a production-throughput attestation. Later source integrations require their own CI and are not silently relabeled this tested whole-source revision. No deployment genome, city-survival, native actuation or win-rate claim is made.
 
 The two nonfiring matrices are retained in [negative v1](2026-11-05-defense-formation.negative-v1.tar.xz) and [negative v2](2026-11-05-defense-formation.negative-v2.tar.xz). Verify their raw registered reads, repeated payloads, effective one-bit genomes and pair records with:
 

@@ -60,6 +60,6 @@ No local Rust build or engine soak is warranted; the required independent CI
 checks run on the final pushed head.
 
 The byte-verified evidence archive has 33 members, 479,564 bytes,
-SHA-256 `2ce5c34452a3f0a5dbacbeec44380e4f3cf83671af2d8875526bc9be7718877a`.
+SHA-256 `663b1fb6751e290b4a104f226fa32805a0a6716e96977d550a5675add7531c3e`.
 A second complete census run reproduces the first report byte for byte.
 Before review, the branch integrated main `45eb06d2bea6bde2462e092aac6d0ed778a2c367`.

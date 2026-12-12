@@ -13,7 +13,7 @@ Why the measurement is needed
 This is a retrospective audit of the already-known Diplomatic loss at turn
 239 in civvis-20261026T014409Z. Selection was the predetermined first confirmed
 Aqueduct-correction delivery, not a newly chosen successful military game.
-Its executing frozen binary was ce132b317cf1acaba786372445a14e0eb23cd9de9787b9a2bc8bae50f00d5c85,
+Its executing frozen binary was 89317f95b2afacb8b2c3f6e3cfc4e66e170ef0f5d6adc95d507ed9e9c74b7ae1,
 from cd06a0a3912f3b40e011c2eb1119a8700f3d22f9. The original eight-segment cohort
 still includes continuations, stops, missing outcomes and source/profile drift;
 none are replaced, and overlapping cohorts are not independent replication.

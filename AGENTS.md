@@ -110,15 +110,28 @@ order, and read the same report on the next games to confirm it.
 - Make descriptive checkpoint commits and push them to the task branch. A push
   is the cross-machine backup and handoff mechanism; `git stash` is not.
 - Name the computer in every commit. End the message with a `Computer:` trailer
-  carrying this device's own name (`scutil --get ComputerName` on macOS,
-  `hostname` elsewhere), so `git log` alone says which machine in the fleet
-  produced a commit. The device name is deliberately the whole identifier for
-  now; a richer computer ID can replace the value later without moving it. Put
-  the same `- Computer:` line in the PR ownership block too — squash merge
-  writes the PR body onto `main` and throws the branch's own messages away.
+  carrying this machine's canonical ID from `docs/MACHINES.md` (the value of
+  `git config civvis.machine`), so `git log` alone says which machine in the
+  fleet produced a commit. Never the device's own name or its host name
+  (`scutil --get ComputerName`, `hostname`): those are named after a person,
+  and a commit message is public and permanent. Put the same `- Computer:`
+  line in the PR ownership block too — squash merge writes the PR body onto
+  `main` and throws the branch's own messages away.
+- Nothing personal goes in the tree, a branch name, a commit message or a PR:
+  no person's name, no account or machine name built from one, no home
+  directory (`~`, `$HOME` or the placeholder `/Users/civvis`), no personal
+  mailbox, and no GitHub address that spells this repository's owner (link
+  `https://civvis.ai/github/...`; a tool asks `_common.repository_slug()`).
+  `tools/test_no_personal_information.py` refuses all of it, inside archives
+  too. A recorded run is full of it (every log quotes its working directory,
+  and `tar` stamps every member with your user name), so before committing
+  evidence run `python3 tools/impersonal.py <the archives and the files that
+  cite them>`: it rewrites them in place without moving a byte, and carries
+  every SHA-256 they record of one another forward. Do not `sed` a capture:
+  it is read back by byte offset.
 - Commit only as yourself. The only accounts that may author, commit or
-  co-author CIVVIS work are martbot-1, MartinHalvorson and Claude
-  (`noreply@anthropic.com`). Never invent an identity (`-c user.email=d@d`,
+  co-author CIVVIS work are martbot-1, the repository owner's own account and
+  Claude (`noreply@anthropic.com`); `tools/commit_identity.py` holds the list. Never invent an identity (`-c user.email=d@d`,
   `GIT_AUTHOR_EMAIL=...`, a `Co-authored-by:` for anyone else): GitHub credits
   a commit to whoever owns its address, and the squash merge carries every
   commit's authors and trailers onto `main`. A placeholder in #5753 made an

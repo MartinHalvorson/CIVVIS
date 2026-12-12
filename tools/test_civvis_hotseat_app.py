@@ -185,7 +185,7 @@ class BundleInputsTest(unittest.TestCase):
         for kind in ("seat", "tiles", "tiles_done", "state"):
             self.assertIn(kind, kinds)
         self.assertEqual(kinds[-1], "state", "the board the worker answers is the last record")
-        for marker in ("/Users/", "/home/", "C:\\\\Users", "martin"):
+        for marker in ("/Users/", "/home/", "C:\\\\Users", "mar" "tin"):
             self.assertNotIn(marker, text)
 
     def test_the_bundle_ships_the_mod_without_its_test_files(self):

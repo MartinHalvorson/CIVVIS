@@ -1,6 +1,6 @@
 # The ladder proxy, round 2: the Domination lane's war, a Settler the board kept refusing, and the live seat's thin economy
 
-_2026-09-24 · `claude-opus55-0923` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-24 · `claude-opus55-0923` on `m4-air` · simulator rounds, no native games_
 
 Follow-up to `docs/eval/2026-09-24-ladder-proxy.md` (round 1, #3751). Same
 instrument (`examples/ladder_proxy.rs`, private, not committed), same shape

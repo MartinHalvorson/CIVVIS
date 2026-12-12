@@ -107,10 +107,28 @@ class IdentityTests(unittest.TestCase):
         # The hook runs from .git/hooks and cannot import commit_identity.
         self.assertEqual(set(guard.ACCOUNT_NOREPLY),
                          set(commit_identity.ACCOUNT_NOREPLY))
+        self.assertEqual(tuple(guard.ALLOWED_ACCOUNT_IDS), tuple(commit_identity.ALLOWED_ACCOUNT_IDS))
+        self.assertEqual(guard.ID_NOREPLY_RE.pattern, commit_identity.ID_NOREPLY_RE.pattern)
         self.assertEqual(guard.TRAILER_RE.pattern, commit_identity.TRAILER_RE.pattern)
         self.assertEqual(guard.TRAILER_RE.flags, commit_identity.TRAILER_RE.flags)
         self.assertIn(commit_identity.FLEET_IDENTITY["GIT_AUTHOR_EMAIL"],
                       guard.ACCOUNT_NOREPLY)
+
+    def test_the_owner_is_known_by_number_not_by_name(self):
+        numbered = "%d+any-login@users.noreply.github.com" % guard.ALLOWED_ACCOUNT_IDS[0]
+        self.assertEqual(self.errors(commit(author=numbered, committer=numbered)), [])
+        self.assertTrue(self.errors(commit(author="999+any-login@users.noreply.github.com")))
+
+    def test_a_clone_committing_as_a_personal_mailbox_is_told_not_refused(self):
+        mailbox = "someone@" "gmail.com"
+        mine = commit(author=mailbox, committer=mailbox)
+        # Its own address vouches for it, so the push is not refused...
+        self.assertEqual(guard.identity_errors([mine], self.allowed | {mailbox}), [])
+        # ...and the note names the commits made under it,
+        self.assertEqual(len(guard.personal_mailbox_notes([mine, commit()], {mailbox})), 1)
+        # but never main's older commits, which a shallow clone lists as unpushed.
+        self.assertEqual(guard.personal_mailbox_notes([mine], {FLEET}), [])
+        self.assertEqual(guard.personal_mailbox_notes([commit()], {FLEET, MINE}), [])
 
     def test_fleet_and_configured_identities_pass(self):
         message = ("subject\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n"

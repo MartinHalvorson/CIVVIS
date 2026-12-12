@@ -6,7 +6,7 @@
   "source_base": "2c6b39292af1cba6661b57d3878cc6401c9d75a4",
   "current_main_at_registration": "fc36519b5e5a62ca42cd2063f286ac08fe78a7e1",
   "source_scope": "Frozen historical pending-policy checkout, not current main or Native source. Includes one local unpublished test/registry-order commit. No modification of the pending writer worktree.",
-  "original_registration": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-13/native-movement-adoption/campaign-readiness-audit/paired-probe/registration.json",
+  "original_registration": "/Users/civvis/civvis-tactics-results/2026-10-13/native-movement-adoption/campaign-readiness-audit/paired-probe/registration.json",
   "policy": "prewar-siege-board",
   "pairs": {
     "immortal": [

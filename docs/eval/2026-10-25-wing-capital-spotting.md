@@ -36,7 +36,7 @@ conclusion follows from that debug build.
 The 27-member development archive preserves both baseline source snapshots,
 the frozen final candidate source, raw failed/passing logs and manifests:
 604,180 bytes, SHA-256
-`17148dea2d3fbc7a7e422d2192ea3fe1deb6bc4d911a3bc61c77ea4e90cfefcd`.
+`324353b6d51c43ec6061823380b498b52d8a53e2ac692b908e23780fbd5908d9`.
 All members were verified. The baseline claim is commit d56a31337; the initial
 10-test candidate log is retained development evidence rather than a separately
 frozen candidate tree. No default, ledger rating or native screen changes.
@@ -91,7 +91,7 @@ The 1,678-member native-query archive retains both complete passes, raw
 responses, manifests, exact genomes, selection and reconstruction scripts,
 frozen build metadata, the development no-op and initial CI failures.
 It is 1,217,304 bytes, SHA-256
-`9a16b131a148376d43772351e6765c7d8d998a68599f51c0e8b35d52aab08106`;
+`29730e65fb74e351addf785ee79cce90baa57baf4a659161b321c350c1793737`;
 all members were verified. Its native binary was compiled from f029965ed and
 has SHA-256
 `de35ca1cf7150ff7e6d798928e036673572a4d3f531e6575f724d29ae908d5ba`.
@@ -130,7 +130,7 @@ The 139-member whole-game archive preserves both original sampled batches,
 their analyses, all 16 matched games with full worlds/traces, the unchanged
 base gameplay source, instrument source, build failures and contracts. It is
 5,197,600 bytes, SHA-256
-`f294890dd8cb3a5a7b35a0388a260f8211a6bf222a752847f4f592cac2de7594`.
+`24ee02aebf3f8648d0d5d7b769e7dc98fae55d2a6c4b269bb25c9fd92ca81943`.
 Every member was verified. An analysis rerun outside the repository lacked
 live-ladder context; it is retained, and corrected repository-context analyses
 exactly match both originals. Neither sampled outcome statistics nor these
@@ -161,6 +161,6 @@ The verified 13-member integration archive contains full test output, failed
 GitHub quality output, scoped/global format results, metadata/control checks,
 frozen mechanism sources and the exact post-test diff. It is 189,604 bytes,
 SHA-256
-`f8ab35d1ff54cc917f55079fb86761e6cade5ee9cba1b3577176c8af1b72150c`.
+`c9ab75cecc72a174adb06c74934afffe0deb02c9a71f9b1c927c41319b08b797`.
 Final GitHub integration remains required; the candidate remains default-off
 and carries no verified Native execution or strength improvement.

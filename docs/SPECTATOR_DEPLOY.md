@@ -113,7 +113,7 @@ systemd unit or a `while` wrapper works the same way.
 
 ## One complete frame per published turn boundary
 
-**Martin-requested simulation requirement:** every turn the exhibition plays
+**Operator-requested simulation requirement:** every turn the exhibition plays
 must be shown in at least one complete frame before the simulation advances.
 At Max Speed caps of **2 turns/s and slower** (2, 1, 0.5, 0.25 and 0.1 turns/s;
 these were Blitz, Fast, Standard and Slow), “turn” here means each

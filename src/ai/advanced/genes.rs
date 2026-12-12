@@ -5597,6 +5597,13 @@ pub const GENES: &[Gene] = &[
     // Granary t42 -> Settler t45. An idle queue with Settler work banked takes
     // the Settler back first. See `advanced/banked_settler_resumes.rs`.
     Gene { tag: "banked-settler-resumes", field: "banked_settler_resumes", kind: Kind::OptIn, enable: AdvancedAi::enable_banked_settler_resumes, disable: AdvancedAi::disable_banked_settler_resumes },
+    // `border-cities-wall-against-the-stronger-2`: version 2 of
+    // `border-cities-wall-against-the-stronger` (which it carries). 12-11
+    // Deity: Rome (232732Z) and Thang Long (222952Z) fell 3 and 9 turns after
+    // a neighbour 4-8 tiles away, hostile for 15+ turns, declared, both
+    // behind Ancient Walls; the next tier is researched and raised before the
+    // declaration. See `advanced/border_cities_wall_against_the_stronger.rs`.
+    Gene { tag: "border-cities-wall-against-the-stronger-2", field: "border_cities_wall_against_the_stronger_2", kind: Kind::OptIn, enable: AdvancedAi::enable_border_cities_wall_against_the_stronger_2, disable: AdvancedAi::disable_border_cities_wall_against_the_stronger_2 },
     // ---- append: c-d ------------------------------------------------
     // `diplo-wonder-takes-skyscrapers`: while a city builds a wonder worth
     // Diplomatic Victory points, Skyscrapers leads the strategic policy pass.
@@ -6458,6 +6465,13 @@ pub const GENES: &[Gene] = &[
     // Builder with a charge now walks up to six tiles to clear into the
     // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
     Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
+    // Live Deity 12-05/08: five coastal cities were founded with barbarian
+    // Galleys one or two tiles away and every one fell within five turns,
+    // two of them twice on one tile. A ship cannot take a Settler on land;
+    // it can storm the city. A Settler waits up to four standard turns for
+    // the fleet, then retires the site. See
+    // `advanced/founding_waits_out_the_raiders.rs`.
+    Gene { tag: "founding-waits-out-the-raiders", field: "founding_waits_out_the_raiders", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_waits_out_the_raiders, disable: AdvancedAi::disable_founding_waits_out_the_raiders },
     // `faith-war-yields-at-our-walls`: live Deity 2026-12-11 060828Z kept a
     // faith war on Sweden 57 turns under `own-flip-faith-war-asks-no-power`
     // while its army took five of our six cities, the capital included. The

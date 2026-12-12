@@ -659,7 +659,7 @@ about. Vote-buying only pays at the margin, and the evaluator's own seating is
 exactly the margin.
 
 Pre-registration for the surviving arm:
-`/Users/martin/civvis-congress-counter-preregistration.md`, written before the
+`/Users/civvis/civvis-congress-counter-preregistration.md`, written before the
 run, predicting **wins null at 48–52%**. Both of its fires-check predictions
 held, the second more strongly than it was written.
 
@@ -690,7 +690,7 @@ because it is what a viewer sees rather than what an evaluator measures.
 
 `ai_eval advanced advanced_congress_counter --players 4 --city-states 6
 --width 60 --height 38 --pairs 120 --turns 400 --seed 990000`
-(`/Users/martin/eval-congress-counter-120.log`), 570 tiles per player against
+(`/Users/civvis/eval-congress-counter-120.log`), 570 tiles per player against
 the exhibition's 567, average 319.6 turns:
 
 | reading | value |
@@ -719,7 +719,7 @@ outrank one about to win a real one and take the alarm, routing the responder
 into `GrandStrategy::Diplomacy`.
 
 **Measured, and refuted.** 273 sampled firings, 12 maps, 4p 60×38, 6 CS
-(`congress_census`, `/Users/martin/congress-denial-lanes.log`):
+(`congress_census`, `/Users/civvis/congress-denial-lanes.log`):
 
 | counter asked for | share of firings | the named empire won |
 |---|---|---|
@@ -809,7 +809,7 @@ resolve".
 
 `ai_eval advanced advanced_congress_counter_hard --players 4 --city-states 6
 --width 60 --height 38 --pairs 120 --turns 400 --seed 991000`
-(`/Users/martin/eval-congress-counter-hard-120.log`), average 303.3 turns:
+(`/Users/civvis/eval-congress-counter-hard-120.log`), average 303.3 turns:
 
 | reading | value |
 |---|---|

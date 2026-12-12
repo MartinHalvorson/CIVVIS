@@ -37,7 +37,7 @@ their executable bit restored before local smoke tests. Live adoption remains
 a separate step: recheck the latest private publisher, preserve forcing and
 challenge settings, and verify the actual next attempt's source and binary.
 
-The first hosted run, [38676990169](https://github.com/MartinHalvorson/CIVVIS/actions/runs/38676990169),
+The first hosted run, [38676990169](https://civvis.ai/github/actions/runs/38676990169),
 completed successfully in 33 minutes 34 seconds. It built exact source
 `652c056a7f43590e7d4a9ec3b30849921954adc4` with Rust 1.97.1 and passed
 16 muster, 17 capital-recon and 11 existing open-city controls. The ordinary

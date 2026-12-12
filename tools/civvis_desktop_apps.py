@@ -28,7 +28,7 @@ import urllib.request
 from typing import Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 
-REPOSITORY_URL = "https://github.com/MartinHalvorson/CIVVIS"
+REPOSITORY_URL = "https://civvis.ai/github"
 # Where `beta/publish.sh` writes the viewer inside its --out directory. The
 # publisher emits one complete LANE per revision with the viewer at the lane
 # ROOT — "." rather than a subdirectory (it was `test/` when the publisher

@@ -4,7 +4,7 @@
   "input_boards_unchanged": true,
   "positive_cases": [
     {
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/builder-escort/diagnostic/civvis-production-builder-escort-paired-deity-61008702-control-view-t75.json",
+      "source": "/Users/civvis/civvis-production-evidence/2026-10-04/builder-escort/diagnostic/civvis-production-builder-escort-paired-deity-61008702-control-view-t75.json",
       "turn": 75,
       "after_worked": [
         [
@@ -113,7 +113,7 @@
       }
     },
     {
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/builder-escort/diagnostic/civvis-production-builder-escort-paired-deity-61008703-control-view-t25.json",
+      "source": "/Users/civvis/civvis-production-evidence/2026-10-04/builder-escort/diagnostic/civvis-production-builder-escort-paired-deity-61008703-control-view-t25.json",
       "turn": 25,
       "after_worked": [
         [

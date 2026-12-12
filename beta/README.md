@@ -932,7 +932,7 @@ TXT  "v=spf1 include:spf.efwd.registrar-servers.com ~all"
 Namecheap ties that service to *their* nameservers, so moving the zone stops it
 working even though Cloudflare's scan copies the records across faithfully — the
 records will be right and the service behind them will not answer. **Nothing is
-received at any `@civvis.ai` address** (checked with Martin, 2026-08-01), so
+received at any `@civvis.ai` address** (checked with the operator, 2026-08-01), so
 this costs nothing and the records can simply be dropped.
 
 If that ever changes, the replacement is **Cloudflare Email Routing** — free,

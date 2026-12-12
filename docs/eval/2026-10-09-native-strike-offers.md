@@ -57,7 +57,7 @@ exited zero with zero failures and four existing ignored examples.
 
 All 551 registered Rust/rules/build inputs are byte-identical to actual public
 trunk `4ac783905`; its independent CI run
-[37983720217](https://github.com/MartinHalvorson/CIVVIS/actions/runs/37983720217)
+[37983720217](https://civvis.ai/github/actions/runs/37983720217)
 passed all 4,834 Rust tests. The final emitter repair changes only Lua. This
 source comparison does not replace candidate CI or turn the local socket
 failures into passes. Engine crash soak is inapplicable to this diagnostics-only
@@ -81,7 +81,7 @@ Initial publication failed DNS resolution, and the connector rejected updating
 the PR under the former session's approval policy. On 2026-10-13, the normal Git
 push succeeded and published all seven implementation/evidence checkpoints
 through `2ab76d236`. Independent candidate run
-[38344566068](https://github.com/MartinHalvorson/CIVVIS/actions/runs/38344566068)
+[38344566068](https://civvis.ai/github/actions/runs/38344566068)
 passed all 4,835 Rust tests, with 51 existing skips and four ignored
 documentation examples. All eight independent PR checks passed, including
 the control-mod and paired-cost gates. The branch also merged current public

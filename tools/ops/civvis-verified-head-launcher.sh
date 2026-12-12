@@ -323,12 +323,16 @@ if [[ "$pin" != head ]]; then
     || refuse "pinned tree '$pin' has no resolvable Git HEAD"
   GAME_REPO=$pin
 fi
+# The owner is not spelled: an owner is an account, an account's name is a
+# person's, and this file is public (tools/test_no_personal_information.py).
+# What the check is for is a tree pointed at something that is not CIVVIS at
+# all, and the host and the repository's name say that.
 origin=$(git -C "$HEAD_REPO" remote get-url origin 2>/dev/null || true)
-[[ "$origin" =~ '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)MartinHalvorson/CIVVIS(\.git)?/?$' ]] \
+[[ "$origin" =~ '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[A-Za-z0-9-]+/CIVVIS(\.git)?/?$' ]] \
   || refuse "origin of configured head tree '$HEAD_REPO' is '${origin:-<none>}', not the GitHub CIVVIS"
 if [[ "$pin" != head ]]; then
   pinned_origin=$(git -C "$pin" remote get-url origin 2>/dev/null || true)
-  [[ "$pinned_origin" =~ '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)MartinHalvorson/CIVVIS(\.git)?/?$' ]] \
+  [[ "$pinned_origin" =~ '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[A-Za-z0-9-]+/CIVVIS(\.git)?/?$' ]] \
     || refuse "origin of pinned tree '$pin' is '${pinned_origin:-<none>}', not the GitHub CIVVIS"
 fi
 

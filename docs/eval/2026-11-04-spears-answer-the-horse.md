@@ -109,4 +109,4 @@ and event FIFOs are excluded. The archived README explains verification and
 host-path prerequisites. No strength screen or activation waiver is submitted.
 
 Archive: 2,977,612 bytes; SHA-256
-`2949e5ff7bba47100e3e99de935c0a6b11ab605634f4aa41794a365239e65b0f`.
+`20bde1d55558e10baf91018f20944b8bc67e8e36ffb5cb7dab0ec7be9893303d`.

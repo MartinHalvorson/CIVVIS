@@ -1362,9 +1362,9 @@
     "near-done-work-finishes",
     "founding-voyage"
   ],
-  "archive_sha256": "fbd291b00f1d284600b6c36231d60964202be7739469b09bdebdbcf0fffa9630",
+  "archive_sha256": "d123597e863fdf4984a47d4aebe5aafc099bfb2e8bbba97e91cafac4e495c7bf",
   "index_sha256": "49a0ff9a4502a18335f0251d1be48893610b316fcf7252e27f1458c19e490fbd",
-  "native_decisions_sha256": "538f5c41a1abb0dd4e8c2755c76a759a17bc68d40dc44df5195d4c1a233b3d13",
+  "native_decisions_sha256": "fd93e7046adc769be91bb3bbea397e8e9cb68fe0a7f571c2b3e556aad1d7baea",
   "original_reference_controls": {
     "repeats": 2,
     "requests_per_repeat": 3,

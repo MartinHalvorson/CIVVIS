@@ -68,7 +68,7 @@
       "final_bytes_equal": true
     }
   ],
-  "durable_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/ledger/diagnostic",
+  "durable_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/ledger/diagnostic",
   "sha256": {
     "civvis-production-growth-ledger-deity-61007100-cities.jsonl": "621f0adf10ed1afadc18d831d3f3dcce1583b0233178061751306c9417b82359",
     "civvis-production-growth-ledger-deity-61007100-diagnostic-actions.json": "af293d7e849ceef0b04168eb7ae4951c584e77c523900fb740ca0046c2f67915",

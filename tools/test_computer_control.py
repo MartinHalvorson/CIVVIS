@@ -345,7 +345,7 @@ class LayoutReportTest(unittest.TestCase):
 
         Drives `place_window` for real; only `_osascript` is faked.
         """
-        listing = ("Terminal\tmartbot \u2014 CIVVIS gaps and priorities\n"
+        listing = ("Terminal\tfleet \u2014 CIVVIS gaps and priorities\n"
                    "Google Chrome\tCIVVIS \u00b7 Civ VI Simulator\n")
         scripts = []
 

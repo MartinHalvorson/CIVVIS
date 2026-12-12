@@ -456,6 +456,9 @@ impl AdvancedAi {
         self.claim_walls_for_the_war_front(g, pid);
         // `war-front-walls-climb-the-tiers`: no-op with the gene off.
         self.claim_war_front_next_wall(g, pid);
+        // `border-cities-wall-against-the-stronger-2`: no-op with the version
+        // off.
+        self.claim_border_walls_climb(g, pid);
         // `raided-city-builds-its-walls`: no-op with the gene off.
         self.claim_raided_city_walls(g, pid);
         self.mobilize_surprise_defense_production(g, pid);

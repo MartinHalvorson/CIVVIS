@@ -41,7 +41,7 @@
       "name": "AMD Threadripper PRO 9985WX",
       "cores": 64,
       "threads": 128,
-      "fleet": "martbot-9985",
+      "fleet": "threadripper-9985",
       "scores": [
         {"read": "2026-11-23", "single_thread": 4486, "multithread": 150121, "samples": 74, "margin": "low", "page": "https://www.cpubenchmark.net/cpu.php?cpu=AMD+Ryzen+Threadripper+PRO+9985WX&id=6807"}
       ]

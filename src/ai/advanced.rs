@@ -5824,6 +5824,12 @@ pub struct AdvancedAi {
     /// the Settler back first. See `advanced/banked_settler_resumes.rs`.
     /// Opt-in.
     banked_settler_resumes: bool,
+    /// `border-cities-wall-against-the-stronger-2`: version 2 of
+    /// `border-cities-wall-against-the-stronger` (which it carries). A walled
+    /// city near a hostile stronger major's city researches and raises its
+    /// next wall tier before the declaration. See
+    /// `advanced/border_cities_wall_against_the_stronger.rs`. Opt-in.
+    border_cities_wall_against_the_stronger_2: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -8361,6 +8367,13 @@ pub struct AdvancedAi {
     /// city (the first Spaceport until one stands, then the running launch).
     /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
     first_pad_calls_the_builders: bool,
+    /// `founding-waits-out-the-raiders`: a Settler does not found a coastal
+    /// city while a barbarian warship stands at the doorstep. See
+    /// `advanced/founding_waits_out_the_raiders.rs`. Opt-in.
+    founding_waits_out_the_raiders: bool,
+    /// `founding-waits-out-the-raiders`: each held Settler's site and the turn
+    /// its wait began. Empty with the gene off.
+    founding_raider_holds: BTreeMap<u32, (Pos, u32)>,
     /// `faith-war-yields-at-our-walls`: a faith war is no longer kept on a
     /// converting city, the small-world or the own-flip reading once the
     /// rival's army has reached our cities. See
@@ -12481,6 +12494,9 @@ mod age_closer;
 mod domination_research_commitment;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
+/// `founding-waits-out-the-raiders`: see
+/// `advanced/founding_waits_out_the_raiders.rs`.
+mod founding_waits_out_the_raiders;
 /// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
 /// `free-shot-is-taken`; see `advanced/free_shot.rs`.
 mod free_shot;
@@ -14663,6 +14679,8 @@ impl AdvancedAi {
             exalted_goddess_guard_bought: BTreeMap::new(),
             first_ship_sails_from_open_water: false,
             faith_bank_raises_the_chapel: false,
+            founding_waits_out_the_raiders: false,
+            founding_raider_holds: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
@@ -30021,6 +30039,9 @@ impl AdvancedAi {
         // `war-front-walls-climb-the-tiers`: see
         // `advanced/war_front_walls_climb.rs`.
         self.claim_war_front_next_wall(g, pid);
+        // `border-cities-wall-against-the-stronger-2`: see
+        // `advanced/border_cities_wall_against_the_stronger.rs`.
+        self.claim_border_walls_climb(g, pid);
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);

@@ -47,7 +47,7 @@ Symlinks, never copies: a home copy of a tracked script is exactly what
    worktree of the first is fine.
 
    ```bash
-   git clone https://github.com/MartinHalvorson/CIVVIS.git ~/civvis-main
+   git clone https://civvis.ai/github.git ~/civvis-main
    git -C ~/civvis-main worktree add --detach ~/CIVVIS origin/main
    ```
 3. **The managed services.** `python3 ~/civvis-main/tools/civvis_collab.py

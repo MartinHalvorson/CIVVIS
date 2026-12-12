@@ -1,7 +1,7 @@
 {
   "scope": "Post-selected CPU exploration of the two highest single baseline readings. Not an independent speed, strength or Native test. Original four fixed samples and every baseline retained.",
-  "selection_sha256": "0e9c36df2813c6acdb973b08c75d1cc1cfc5c0d8a4513fe64149172749ab46f8",
-  "baseline_results_sha256": "eac8bacc5aa8c84e62f49ab1f921a79e7e2335f39b5583898d95f36d59753d69",
+  "selection_sha256": "894843d4727e57a284856ef945c8a3032298c6ff5971beb0541749d2f190e088",
+  "baseline_results_sha256": "f534c59b91558f8a40e2a31b9153c87f2ec4607e7cf9a44c9a0411ff4412d9f7",
   "indices": [
     43,
     20
@@ -10,5 +10,5 @@
   "sample_seconds": 1,
   "sample_interval_ms": 1,
   "per_process_timeout_seconds": 300,
-  "probe_sha256": "09d9616bfe8c1cfb4bb051be4149db29d054e38d5d64d6bb38cbd6d1e3f26dd8"
+  "probe_sha256": "83897d150642435c32d47dad5a295d3e2e0502d3e3bafee701c845a703b35e97"
 }

@@ -61,8 +61,8 @@
   "failed_fixture_delivery": "Initial isolated candidate fixture omitted CivvisControlAutoClose.lua; retained separately and corrected by copying all discovered production Lua helpers. Do not count that delivery failure as candidate behavior.",
   "archive": {
     "path": "docs/eval/2026-11-03-peace-refusal-counter.raw.tar.xz",
-    "bytes": 420272,
-    "sha256": "df6e39865090dee60d61f2ec89d6dd695c7b2cd9087e3c61b9df0f5c8675c215",
+    "bytes": 471692,
+    "sha256": "2ea3e39d473a9c8f7ff311cc8a19c1e43635ab1933adfd3dc2d0d2fa4a042cd4",
     "members": 154
   }
 }

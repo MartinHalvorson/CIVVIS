@@ -8,7 +8,7 @@
     "/tmp/civvis-prod-baseline-probe": "9d01241a3431780fdcd43aff3f2ce439178b6cbef93b0c802d097f0e6e5cec94",
     "/tmp/civvis-prod-candidate-probe": "dcd6a2ac1fa920b640b78fde6d83ca7a5779f43fcbdd18fc56e6e9b23a420f4b",
     "/tmp/civvis-prod-baseline-orders": "5a227dec272aef4c08450ebb6a84f77041926544fdfcb7ff9faecc991d4ecdbe",
-    "/Users/martbot-mbp-m5-max-128/civvis-production-worked-tiles-b5d2/target/ci/civvis_orders": "0d269fa49811eabf23a766527372944ac58fcdcd583696530994220e5da5823a"
+    "/Users/civvis/civvis-production-worked-tiles-b5d2/target/ci/civvis_orders": "0d269fa49811eabf23a766527372944ac58fcdcd583696530994220e5da5823a"
   },
   "development_seeds": [
     61003000,
@@ -59,7 +59,7 @@
     "2026-10-03-production-worked-tiles-control.csv": "30206a2e18ef4540e789a55b84b0aec7ed42764eb76db8d07189ab1b2fbf98c6",
     "2026-10-03-production-worked-tiles-confirmation-candidate.csv": "4713d0df6467e7cc632ee5dcf2d79d1a350c57b4be04bb84686f25f2810e2cd6",
     "2026-10-03-production-worked-tiles-probe.rs": "945f55241793ec57cfae27fa9fd3fe34b3715438646f4f40f81d3e13fd2dd6ab",
-    "2026-10-03-production-worked-tiles-live-baseline.json": "0dd24c85b55427858799e346fab13d39bd90530b2ed11799aa0c35e409274ae5",
+    "2026-10-03-production-worked-tiles-live-baseline.json": "faa7ee50ebc50320b4ed279dcf0d5603de88fea3f39d0108cef4fb2cbe6df75c",
     "2026-10-03-production-worked-tiles-confirmation-control.csv": "8dafa166fca3077a085e5b76ad8d55bb1ff61ff727cba3ef4e60013f3f3818d1",
     "2026-10-03-production-worked-tiles-candidate.csv": "53ad913cc7fbf1a1527db91ac92a9e6475eb21892d34a52305d5899c7b676139",
     "2026-10-03-production-worked-tiles-control.txt": "a35ed5912684994e1dee09a3604eb6b6187807debe606e8dee552f175645954c",

@@ -40,13 +40,13 @@ You play the first seat of a Hot Seat game in your own Civ 6; CIVVIS agents play
 
 **Setup: [civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)** (the setup steps live there only). In short: get Civ 6 and Gathering Storm on Steam, download CIVVIS, press Play. Mac (Apple silicon) is tested; Windows is built but not yet played. On Linux, CIVVIS itself runs (civvis.ai, or the engine from source) and Civ 6 has a Linux version, but the download that plays inside Civ 6 doesn't yet.
 
-The downloads are on the [`hotseat` release](https://github.com/MartinHalvorson/CIVVIS/releases/tag/hotseat). What has and hasn't been tested, and how it works: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
+The downloads are on the [`hotseat` release](https://civvis.ai/github/releases/tag/hotseat). What has and hasn't been tested, and how it works: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
 
 ## Watch
 
 Quick real-time demos of CIVVIS.ai: a full match in 14 seconds from the single player POV, then a self-play game in 14 seconds that ends in a Phoenicia culture win (4K on YouTube: [single player POV](https://www.youtube.com/watch?v=9c8m87e3rCg&list=PLPI7k77hCAR4), [self-play](https://www.youtube.com/watch?v=2K2mHKYZ9Rg&list=PLPI7k77hCAR4), or click the clip):
 
-[![CIVVIS.ai — a full Civ 6 match from the single player point of view, from a lone settler to an England culture victory on turn 154, then a four-civilization self-play game on a planet world that ends in a Phoenicia culture victory on turn 143](https://github.com/MartinHalvorson/CIVVIS/releases/download/media-exhibition/singleplayer-selfplay.avif)](https://www.youtube.com/watch?v=9c8m87e3rCg&list=PLPI7k77hCAR4)
+[![CIVVIS.ai — a full Civ 6 match from the single player point of view, from a lone settler to an England culture victory on turn 154, then a four-civilization self-play game on a planet world that ends in a Phoenicia culture victory on turn 143](https://civvis.ai/github/releases/download/media-exhibition/singleplayer-selfplay.avif)](https://www.youtube.com/watch?v=9c8m87e3rCg&list=PLPI7k77hCAR4)
 
 ## Licence and trademarks
 

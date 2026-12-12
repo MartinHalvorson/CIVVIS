@@ -1322,7 +1322,7 @@ def main():
     ap.add_argument("--interval", type=float, default=0.5)
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--dry-run", action="store_true", help="report only, never click")
-    ap.add_argument("--runs", default="/Users/martin/civvis-civ6-runs/control",
+    ap.add_argument("--runs", default=str(Path.home() / "civvis-civ6-runs" / "control"),
                     help="run directories; nothing is clicked until one records a turn")
     ap.add_argument("--cards", action="store_true",
                     help="also click completion cards (off: the mod closes those, "
