@@ -4017,6 +4017,19 @@ fn a_levelled_live_spy_promotes_from_the_host_menu() {
     );
 }
 
+#[test]
+fn the_monopolies_switch_crosses_even_when_victories_are_absent() {
+    let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
+    let seat: Seat = serde_json::from_str(r#"{"modes":["GAMEMODE_MONOPOLIES"]}"#).unwrap();
+    apply_seat_rules(&mut game, &seat);
+    assert!(game.game_mode("monopolies"));
+    for raw in [r#"{"modes":["GAMEMODE_HEROES"]}"#, r#"{"modes":[]}"#, "{}"] {
+        let seat: Seat = serde_json::from_str(raw).unwrap();
+        apply_seat_rules(&mut game, &seat);
+        assert!(!game.game_mode("monopolies"), "{raw}");
+    }
+}
+
 /// The host's victory checkboxes have crossed the wire in the seat event
 /// all along and were dropped: a live board always played the all-six
 /// default, so `victory_strategy_enabled` could authorise a lane the
@@ -4039,7 +4052,7 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
         victories: Some(victories),
         ..Seat::default()
     };
-    apply_seat_victories(&mut game, &seat);
+    apply_seat_rules(&mut game, &seat);
     assert!(!game.victory_conditions.domination, "conquest off crosses");
     assert!(!game.victory_conditions.culture);
     assert!(
@@ -4055,7 +4068,7 @@ fn the_seat_victory_checkboxes_reach_the_mirrored_game() {
 
     // An older mod sends no `victories` at all: the default stands whole.
     let mut untouched = crate::game::Game::new(2, 8, 8, 42, 250, 0);
-    apply_seat_victories(&mut untouched, &Seat::default());
+    apply_seat_rules(&mut untouched, &Seat::default());
     assert!(untouched.victory_conditions.domination);
 }
 
@@ -13968,7 +13981,7 @@ fn host_state_step_list_is_the_recorded_order() {
 /// The whole divergence between the two passes, named in one place.
 ///
 /// The only `apply_*` helper one pass calls and the other does not is
-/// `apply_seat_victories`, here as `seat_victories`: the host's enabled
+/// `apply_seat_rules`, here as `seat_victories`: the host's enabled
 /// victory conditions cannot change mid-game, so a sync never re-reads them.
 /// Everything else on these two lists is board setup the rebuild does once
 /// (`game_speed`, `difficulty`, `human_seat`, `map_script`, `max_turns`, the
