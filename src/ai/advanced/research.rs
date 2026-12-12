@@ -427,9 +427,15 @@ impl AdvancedAi {
             // edge unit's resource, then its own, while its window is open.
             // `None` with the gene off.
             let edge_unit_goal = self.edge_unit_research_goal(g, pid);
+            // `border-cities-wall-against-the-stronger-2`: a hostile stronger
+            // neighbour's city near our walled city asks for its next wall
+            // tier's unlock, after the Masonry goals. `None` with the version
+            // off. See `advanced/border_cities_wall_against_the_stronger.rs`.
+            let border_climb_goal = self.border_climb_research(g, pid);
             let defensive_walls_goal = self
                 .frontier_walls_research_goal(g, pid)
-                .or_else(|| self.defensive_walls_research_goal(g, pid, plan));
+                .or_else(|| self.defensive_walls_research_goal(g, pid, plan))
+                .or(border_climb_goal);
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
@@ -1249,6 +1255,11 @@ impl AdvancedAi {
                                     && stone_research_goal.as_deref() == Some(goal))
                             {
                                 format!("city-state before the first capital: the {step} step toward {}, which the stepping stone's force needs (the Battering Ram, then the unique melee line)", plain(goal))
+                            } else if let Some(reason) = border_climb_goal
+                                .filter(|tech| tech.as_str() == goal)
+                                .and_then(|tech| self.border_climb_research_reason(g, pid, tech))
+                            {
+                                reason
                             } else if defensive_walls_goal.as_deref() == Some(goal) {
                                 if let Some((city, rival, ratio)) =
                                     self.frontier_walls_research_threat(g, pid)
