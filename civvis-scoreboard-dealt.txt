@@ -58,3 +58,5 @@ civvis-t12-20261211T233720Z -> science c6ndr DIFFICULTY_KING real-strategy
 civvis-t12-20261212T000440Z -> science c6nd DIFFICULTY_DEITY
 civvis-t11-20261212T002226Z -> domination duel DIFFICULTY_KING real-strategy
 civvis-t12-20261212T004607Z -> science c6 DIFFICULTY_EMPEROR real-strategy
+civvis-t12-20261212T010543Z -> science c6nd DIFFICULTY_DEITY
+civvis-t11-20261212T012206Z -> science c6nd DIFFICULTY_EMPEROR real-strategy
