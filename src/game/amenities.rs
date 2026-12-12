@@ -597,6 +597,7 @@ impl Game {
         supply += government.amenity;
         if specialty_districts >= 1 {
             supply += government.district_city_amenity;
+            supply += self.policy_effect(city.owner, crate::name!("amenity_at_1_district"));
         }
         let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
             let o = &self.units[id];

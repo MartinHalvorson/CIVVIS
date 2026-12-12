@@ -511,6 +511,55 @@ fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
 }
 
 #[test]
+fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus() {
+    let seed = crate::rng::fixture_seed("MINORNAMES", 89_001);
+    let (mut game, _) = game_with_capitals(3, seed);
+    // Same first byte and length as Geneva, with a real delegation.
+    let other = add_city_state(&mut game, "Gxxxxx");
+    make_suzerain(&mut game, 0, other);
+    {
+        let _memo = game.query_memo();
+        assert!(!game.grants_city_state_unique_bonus(0, "Geneva"));
+        assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
+        assert!(game.query_memo.city_state_names.get().is_some());
+    }
+    assert_eq!(game.query_memo.city_state_names.get(), None);
+    let kabul = add_city_state(&mut game, "Kabul");
+    make_suzerain(&mut game, 1, kabul);
+    install_alliance(&mut game, 0, 1, "economic", 3);
+    let names: Vec<_> = game
+        .rules
+        .city_states
+        .roster
+        .iter()
+        .map(|seat| seat.name.as_str())
+        .chain(["Gxxxxx", "", "Québec"])
+        .collect();
+    let read = || {
+        names
+            .iter()
+            .map(|name| game.grants_city_state_unique_bonus(0, name))
+            .collect::<Vec<_>>()
+    };
+    let unguarded = read();
+    assert!(unguarded.contains(&true));
+    assert_eq!(game.query_memo.city_state_names.get(), None);
+    {
+        let _memo = game.query_memo();
+        assert!(game.grants_city_state_unique_bonus(0, "Kabul"));
+        {
+            let _nested = game.query_memo();
+            assert_eq!(read(), unguarded);
+        }
+        assert!(game.query_memo.city_state_names.get().is_some());
+        assert_eq!(game.clone().query_memo.city_state_names.get(), None);
+    }
+    game.players[kabul].alive = false;
+    let _memo = game.query_memo();
+    assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
+}
+
+#[test]
 fn economic_level_three_shares_unique_suzerain_bonuses_without_relays() {
     let (mut game, _) = game_with_capitals(3, 89_001);
     let geneva = add_city_state(&mut game, "Geneva");
@@ -1264,6 +1313,80 @@ fn production_envoys_obey_unit_and_infrastructure_queues() {
         unit: crate::name!("warrior"),
     }];
     assert_close(game.envoy_yields(0, &game.cities[&city]).production, 0.0);
+}
+
+#[test]
+fn kilwa_yields_match_separate_counts_for_mixed_types_and_a_projected_city() {
+    let (mut game, capitals) = game_with_capitals(2, 89_071);
+    let kinds = [
+        "scientific",
+        "cultural",
+        "trade",
+        "religious",
+        "industrial",
+        "militaristic",
+    ];
+    let groups: Vec<_> = kinds
+        .iter()
+        .map(|&kind| {
+            let names: Vec<_> = game
+                .rules
+                .city_states
+                .roster
+                .iter()
+                .filter(|state| state.kind == kind)
+                .take(3)
+                .map(|state| state.name.clone())
+                .collect();
+            assert_eq!(names.len(), 3);
+            names
+                .iter()
+                .map(|name| add_city_state(&mut game, name))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let host = capitals[0];
+    let key = crate::name!("kilwa_kisiwani");
+    let check = |game: &Game, city: &City| {
+        let mut expect = Yields {
+            food: 3.0,
+            production: 5.0,
+            gold: 1.0,
+            science: -6.0,
+            culture: 2.5,
+            faith: 4.0,
+        };
+        let mut actual = expect;
+        let old = |kind| game.kilwa_type_bonus_pct(city.owner, city, kind);
+        expect.science += old("scientific");
+        expect.culture += old("cultural");
+        expect.gold += old("trade");
+        expect.faith += old("religious");
+        game.add_kilwa_yield_pct(city, &mut actual);
+        assert_eq!(actual, expect);
+    };
+    for offset in 0..4 {
+        game.players[0].envoys.clear();
+        for (i, minors) in groups.iter().enumerate() {
+            for &minor in minors.iter().take((i + offset) % 4) {
+                make_suzerain(&mut game, 0, minor);
+            }
+        }
+        for built in [false, true] {
+            let city = game.cities.get_mut(&host).unwrap();
+            if built {
+                city.wonders.insert(key, city.pos);
+            } else {
+                city.wonders.remove(&key);
+            }
+            let _memo = game.query_memo();
+            check(&game, &game.cities[&host]);
+            let mut projected = game.cities[&host].clone();
+            projected.wonders.remove(&key);
+            check(&game, &projected);
+            check(&game, &game.cities[&capitals[1]]);
+        }
+    }
 }
 
 #[test]
