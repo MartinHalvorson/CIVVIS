@@ -241,14 +241,28 @@ impl BasicAi {
                 }
             });
         }
-        let struck = |position: Pos| struck_tiles.contains(&position);
+        let covered_or_struck =
+            |position: Pos| covered.contains(&position) || struck_tiles.contains(&position);
         let mut cities = crate::fast_map::FastSet::default();
         let mut friendly_tiles = crate::fast_map::FastSet::default();
         let mut neutral_tiles = crate::fast_map::FastSet::default();
+        // A planning view includes the entire fogged map. Most of it goes
+        // into this set. Route search only tests membership or sorts a copy.
+        neutral_tiles.reserve(g.map.tiles.len().saturating_sub(covered.len()));
         for position in g.map.tiles.keys().copied() {
             let Some(tile) = g.map.get(position) else {
                 continue;
             };
+            let city_here = g.city_at(position);
+            // Without a territory claim, a city centre or a district, this
+            // is neutral ground and cannot shelter a garrison. Avoid asking
+            // healing_location and defending_district_at for the same facts.
+            if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
+                if !covered_or_struck(position) {
+                    neutral_tiles.insert(position);
+                }
+                continue;
+            }
             let friendly_owner = tile
                 .owner_city
                 .and_then(|city| g.cities.get(&city))
@@ -257,9 +271,8 @@ impl BasicAi {
             if (friendly_owner && healing < 15) || (!friendly_owner && healing != 10) {
                 continue;
             }
-            let city_here = g.city_at(position);
             let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
-            if !garrisoned && (covered.contains(&position) || struck(position)) {
+            if !garrisoned && covered_or_struck(position) {
                 continue;
             }
             let city = city_here.is_some_and(|city| {
@@ -1564,10 +1577,42 @@ impl BasicAi {
     /// possible first contact by opening more of the frontier, rather than by
     /// knowing where a contact sits under fog.
     pub(super) fn frontier_reveal_value(g: &Game, pid: usize, uid: u32, target: Pos) -> usize {
-        g.wdisk(target, g.unit_sight(uid))
-            .into_iter()
-            .filter(|pos| !g.players[pid].explored.contains(pos))
-            .count()
+        g.map.disk_count(target, g.unit_sight(uid), |pos| {
+            !g.players[pid].explored.contains(&pos)
+        })
+    }
+
+    /// A contact ship needs its home landmass only while it can cross Ocean
+    /// and still lacks contacts. Island exploration also tests settlement room.
+    fn explorer_home_landmass(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        dry_only: bool,
+    ) -> Option<BTreeSet<Pos>> {
+        if dry_only
+            || !(self.island_exploration || self.contact_fleet)
+            || g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
+        {
+            return None;
+        }
+        let contact = self.contact_fleet
+            && Self::naval_recon_can_cross_ocean(g, pid)
+            && self.contact_gap_open(g, pid);
+        if !contact && !self.island_exploration {
+            return None;
+        }
+        let landmass = Self::capital_landmass(g, pid);
+        (!landmass.is_empty()
+            && (contact
+                || self.main_landmass_settlement_room(
+                    g,
+                    pid,
+                    &landmass,
+                    ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
+                ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT))
+            .then_some(landmass)
     }
 
     /// Known, usable foreign land a ship would be able to see after reaching
@@ -1581,14 +1626,11 @@ impl BasicAi {
         target: Pos,
         home_landmass: &BTreeSet<Pos>,
     ) -> usize {
-        g.wdisk(target, g.unit_sight(uid))
-            .into_iter()
-            .filter(|pos| {
-                !home_landmass.contains(pos)
-                    && g.players[pid].explored.contains(pos)
-                    && self.valid_settle_site(g, pid, *pos)
-            })
-            .count()
+        g.map.disk_count(target, g.unit_sight(uid), |pos| {
+            !home_landmass.contains(&pos)
+                && g.players[pid].explored.contains(&pos)
+                && self.valid_settle_site(g, pid, pos)
+        })
     }
 
     /// Ground another own explorer is already committed to; empty unless
@@ -1655,29 +1697,6 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
-        // `contact-fleet`: while the contact gap is open, a ship that can
-        // cross Ocean takes the same long look-ahead and foreign-landfall
-        // ranking as a full home continent. See `advanced/contact_fleet.rs`.
-        let island_home = if (self.island_exploration || self.contact_fleet)
-            && !dry_only
-            && g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea")
-        {
-            let landmass = Self::capital_landmass(g, pid);
-            (!landmass.is_empty()
-                && ((self.island_exploration
-                    && self.main_landmass_settlement_room(
-                        g,
-                        pid,
-                        &landmass,
-                        ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
-                    ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT)
-                    || (self.contact_fleet
-                        && Self::naval_recon_can_cross_ocean(g, pid)
-                        && self.contact_gap_open(g, pid))))
-            .then_some(landmass)
-        } else {
-            None
-        };
         let opening_wonder_recon = self.garrison_under_fire
             && g.player_city_ids(pid).len() <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
@@ -1741,6 +1760,9 @@ impl BasicAi {
                 self.explore_goal.borrow_mut().remove(&uid);
             }
         }
+        // A wonder or a held goal can send a ship on its way without a
+        // flood of the capital's continent.
+        let island_home = self.explorer_home_landmass(g, pid, uid, dry_only);
         let reserved = self.reserved_explore_goals(g, pid, uid);
         // See `EXPLORE_FAILED_BEARING_PENALTY`. Cylinder and arena only: a
         // globe's storage coordinates carry no bearing.
@@ -1770,6 +1792,9 @@ impl BasicAi {
             Vec::new()
         };
         let failed_bearing = |target: Pos| -> i32 {
+            if failed_bearings.is_empty() {
+                return 0;
+            }
             match unit_vector(target) {
                 Some(heading)
                     if failed_bearings
@@ -1814,10 +1839,11 @@ impl BasicAi {
         // Inside `settle-sooner`: only fog beside ground a charted walk
         // reaches is a candidate, nearer and outward first. `None` leaves
         // every line below as it was. See `charted_fog_goal.rs`.
+        let traversal = g.unit_traversal(uid);
         let open = |pos: &Pos| {
             !g.players[pid].explored.contains(pos)
                 && !dead.contains(pos)
-                && g.unit_can_traverse(uid, *pos)
+                && traversal.is_some_and(|class| g.class_can_enter(class, *pos))
                 && (!dry_only || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
                 && !reserved
                     .iter()
@@ -1851,18 +1877,14 @@ impl BasicAi {
                 break;
             }
             examined += ring.len();
-            let mut ring_candidates: Vec<Pos> = ring
-                .into_iter()
-                .filter(|pos| {
-                    open(pos)
-                        && charted
-                            .as_ref()
-                            .is_none_or(|frontier| frontier.contains_key(pos))
-                })
-                .collect();
-            if !ring_candidates.is_empty() {
+            candidates.extend(ring.into_iter().filter(|pos| {
+                charted
+                    .as_ref()
+                    .is_none_or(|frontier| frontier.contains_key(pos))
+                    && open(pos)
+            }));
+            if !candidates.is_empty() {
                 first_candidate_ring.get_or_insert(radius);
-                candidates.append(&mut ring_candidates);
             }
             let Some(first) = first_candidate_ring else {
                 radius += 1;
@@ -3409,3 +3431,6 @@ impl BasicAi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

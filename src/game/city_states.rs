@@ -64,13 +64,20 @@ impl Game {
     /// implements one. A declared-but-unimplemented bonus reads as `None` so
     /// no code path can act on a bonus that does not exist yet.
     pub fn cs_bonus<'a>(&'a self, civ: &str) -> Option<&'a str> {
-        self.rules
+        self.city_state_type_and_bonus(civ).map(|(_, bonus)| bonus)
+    }
+
+    /// Both fields must come from the first matching row, even when a mod
+    /// lists a city-state more than once.
+    fn city_state_type_and_bonus(&self, civ: &str) -> Option<(&str, &str)> {
+        let seat = self
+            .rules
             .city_states
             .roster
             .iter()
             .find(|seat| seat.name == civ)
-            .filter(|seat| seat.implemented)
-            .and_then(|seat| seat.bonus.as_deref())
+            .filter(|seat| seat.implemented)?;
+        Some((&seat.kind, seat.bonus.as_deref()?))
     }
 
     fn envoy_tier_building_count(&self, city: &City, kind: &str, tier: i32) -> usize {
@@ -333,11 +340,41 @@ impl Game {
         }
     }
 
+    /// An empire's cities ask after many more unique bonuses than there
+    /// are city-states playing. In a read-only query, scan the seats once
+    /// to rule out names that cannot be present. Names can share a bit,
+    /// so a hit always goes through the exact name and eligibility checks.
+    fn may_have_city_state(&self, name: &str) -> bool {
+        let bit = |name: &str| {
+            let first = name.as_bytes().first().copied().unwrap_or_default();
+            1_u64.wrapping_shl((u32::from(first) << 2) ^ name.len() as u32)
+        };
+        let held = &self.query_memo.city_state_names;
+        let names = match held.get() {
+            Some(names) => names,
+            // A single question outside a guard needs only the exact walk.
+            None if self.query_memo.yields.borrow().is_none() => return true,
+            None => {
+                let names = self
+                    .players
+                    .iter()
+                    .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
+                    .fold(0, |bits, seat| bits | bit(&seat.civ));
+                held.set(Some(names));
+                names
+            }
+        };
+        names & bit(name) != 0
+    }
+
     /// A civilization receives a city-state's unique bonus either by being
     /// its direct Suzerain or through a Level 3 Economic Alliance with that
     /// direct Suzerain. Sharing is deliberately non-transitive: a partner's
     /// own Economic Alliance cannot relay the bonus through a third empire.
     pub(super) fn grants_city_state_unique_bonus(&self, pid: usize, city_state: &str) -> bool {
+        if !self.may_have_city_state(city_state) {
+            return false;
+        }
         let mut minors = self
             .players
             .iter()
@@ -352,7 +389,13 @@ impl Game {
         // shipped roster first: about a third of this function's time was
         // `memcmp`. Neither test has a side effect, so asking the seats first
         // is the same answer.
-        if minors.peek().is_none() || self.cs_bonus(city_state).is_none() {
+        if minors.peek().is_none() {
+            return false;
+        }
+        let Some((kind, _)) = self.city_state_type_and_bonus(city_state) else {
+            return false;
+        };
+        if self.congress_effect_active("sovereignty", "B", kind) {
             return false;
         }
         // The Economic Alliance walk is only needed by the second arm, and the
@@ -362,9 +405,6 @@ impl Game {
         // never asked.
         let mut economic_partner: Option<Option<usize>> = None;
         for minor in minors {
-            if self.congress_effect_active("sovereignty", "B", self.cs_type(&minor.civ)) {
-                continue;
-            }
             let suzerain = self.suzerain_of(minor.id);
             if suzerain == Some(pid) {
                 return true;
@@ -827,6 +867,15 @@ impl Game {
 
     pub(super) fn envoy_yields(&self, pid: usize, city: &City) -> Yields {
         let mut yields = Yields::default();
+        // Amani can represent a seat even without a single stored Envoy.
+        // Only the owner of her post can have an adjusted delegation.
+        let represented = self
+            .established_governor_city(pid, crate::name!("amani"))
+            .and_then(|post| self.cities.get(&post))
+            .map(|post| post.owner);
+        if represented.is_none() && self.players[pid].envoys.is_empty() {
+            return yields;
+        }
         // A city-state at war with the seat suspends its type bonuses for the
         // war's length: Ostia's "+2 from Consulate" Culture (Caguana, three
         // Envoys) went to nothing on the turn Caguana's new Suzerain brought it
@@ -837,15 +886,15 @@ impl Game {
             .players
             .iter()
             .filter(|state| state.is_minor && !state.is_barbarian && state.alive)
-            .filter(|state| !self.is_at_war(pid, state.id))
         {
-            // A city-state the seat has no Envoy at pays nothing whatever its
-            // type is (`envoy_type_yields_for_count` returns nothing for a
-            // count of zero), and the type costs a read of the whole roster
-            // of city-states to learn. Counted first, it is read only for the
-            // city-states that can pay.
-            let envoys = self.envoys_at(pid, state.id);
-            if envoys <= 0 {
+            // Count first so a zero delegation needs neither a roster
+            // lookup nor a war check (which may need the Suzerain).
+            let envoys = if represented == Some(state.id) {
+                self.envoys_at(pid, state.id)
+            } else {
+                self.raw_envoys_at(pid, state.id)
+            };
+            if envoys <= 0 || self.is_at_war(pid, state.id) {
                 continue;
             }
             yields.add(self.envoy_type_yields_for_count(city, self.cs_type(&state.civ), envoys));
