@@ -5872,6 +5872,11 @@ pub struct AdvancedAi {
     /// next wall tier before the declaration. See
     /// `advanced/border_cities_wall_against_the_stronger.rs`. Opt-in.
     border_cities_wall_against_the_stronger_2: bool,
+    /// `builders-dodge-the-war-reach`: a Builder keeps out of the reach of
+    /// every owner at war with us but the barbarians, while
+    /// `builders-work-through-raiders` keeps it working through raiders. See
+    /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
+    builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -13034,6 +13039,9 @@ mod boost_planner;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
+/// `builders-dodge-the-war-reach`: see
+/// `advanced/builders_dodge_the_war_reach.rs`.
+mod builders_dodge_the_war_reach;
 /// `chop-feeds-the-long-build`: a Builder clears a forest into a district, a
 /// wonder or a space-race project. See `advanced/chop_feeds_the_long_build.rs`.
 mod chop_feeds_the_long_build;
