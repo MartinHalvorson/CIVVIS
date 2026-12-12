@@ -1430,9 +1430,9 @@ impl Game {
 
     /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
     fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
-        let flooded: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
+        let region = self.flood_region(start, best.iter().map(|(pos, _)| *pos));
         let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
-        let entry = self.kept_flood(uid, start, &stops, &flooded);
+        let entry = self.kept_flood(uid, &stops, region);
         self.keep_flood(uid, KeptFloodKind::Stops, entry);
         stops
     }
@@ -1498,7 +1498,8 @@ impl Game {
             return reach;
         }
         let reach = self.threat_reach_flood(uid, start);
-        let entry = self.kept_flood(uid, start, &reach, &reach);
+        let region = self.flood_region(start, reach.iter().copied());
+        let entry = self.kept_flood(uid, &reach, region);
         self.keep_flood(uid, KeptFloodKind::Threat, entry);
         reach
     }
@@ -1565,16 +1566,48 @@ impl Game {
         }
     }
 
-    /// What is kept of a flood of `uid` from `start` that reached `flooded`:
-    /// `answer` and every unit the flood read (see `KeptThreatReach`). `None`
-    /// for a unit not on the board.
-    fn kept_flood(
-        &self,
-        uid: u32,
-        start: Pos,
-        answer: &[Pos],
-        flooded: &[Pos],
-    ) -> Option<KeptThreatReach> {
+    /// The flood reads two rings around every tile it relaxed, including
+    /// tiles the mover cannot stop on. Only the first ring needs a worklist.
+    fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos> + Clone) -> Box<[Pos]> {
+        let tiles = &self.map.tiles;
+        let mut region = TileBits::with_capacity(tiles.len());
+        let reached = std::iter::once(start).chain(flooded);
+        for position in reached.clone() {
+            if let Some(index) = tiles.index_of(position) {
+                region.insert(index);
+            }
+        }
+        let mut edge = Vec::with_capacity(reached.size_hint().0);
+        let mut visit = |index| {
+            if !region.contains(index) {
+                region.insert(index);
+                edge.push(index);
+            }
+        };
+        for position in reached {
+            if let Some(index) = tiles.index_of(position) {
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    visit(neighbor as usize);
+                }
+            } else {
+                // A position outside a hand-built grid can still border it.
+                for neighbor in self.nbrs(position) {
+                    if let Some(index) = tiles.index_of(neighbor) {
+                        visit(index);
+                    }
+                }
+            }
+        }
+        for index in edge {
+            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                region.insert(neighbor as usize);
+            }
+        }
+        tiles.positions(&region).collect()
+    }
+
+    /// Keep the answer and every unit the flood read (see `KeptThreatReach`).
+    fn kept_flood(&self, uid: u32, answer: &[Pos], region: Box<[Pos]>) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
         let mut movers = vec![Arc::clone(mover)];
         if let Some(peer) = mover
@@ -1583,31 +1616,6 @@ impl Game {
         {
             movers.push(Arc::clone(peer));
         }
-        let tiles = &self.map.tiles;
-        let mut region = TileBits::with_capacity(tiles.len());
-        let mut ring: Vec<Pos> = std::iter::once(start)
-            .chain(flooded.iter().copied())
-            .collect();
-        for position in &ring {
-            if let Some(index) = tiles.index_of(*position) {
-                region.insert(index);
-            }
-        }
-        for _ in 0..2 {
-            let mut next = Vec::new();
-            for position in &ring {
-                for neighbor in self.nbrs(*position) {
-                    if let Some(index) = tiles.index_of(neighbor) {
-                        if !region.contains(index) {
-                            region.insert(index);
-                            next.push(neighbor);
-                        }
-                    }
-                }
-            }
-            ring = next;
-        }
-        let region: Box<[Pos]> = tiles.positions(&region).collect();
         let occupants = region
             .iter()
             .flat_map(|position| self.unit_ids_at(*position))
