@@ -295,6 +295,14 @@ class SchedulerError(RuntimeError):
     """The scheduler cannot prove it is safe to advance."""
 
 
+class CommandFailed(SchedulerError):
+    """A child exited unsuccessfully, with its exit status preserved."""
+
+    def __init__(self, message: str, returncode: int):
+        super().__init__(message)
+        self.returncode = returncode
+
+
 @dataclass(frozen=True)
 class SegmentResult:
     """How one owned ``gene_screen`` process ended."""
@@ -1606,7 +1614,8 @@ def run_checked(command: Iterable[str], *, cwd: Path, description: str,
         # "test failed" footer on stderr. Preserve both, even when both exist.
         detail = f"stdout:\n{result.stdout[-2000:]}\nstderr:\n{result.stderr[-2000:]}"
         location = f"; full log: {log_path}" if log_path is not None else ""
-        raise SchedulerError(f"{description} failed ({result.returncode}){location}: {detail}")
+        raise CommandFailed(f"{description} failed ({result.returncode}){location}: {detail}",
+                            result.returncode)
     if log_path is not None:
         print(f"{utc_now()} {description}: passed", flush=True)
     return result
@@ -3257,7 +3266,19 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
             "--path", "tools/test_genes.py",
             "--title", title,
         ]
-        result = run_checked(command, cwd=repo, description="create batch publication task")
+        try:
+            result = run_checked(command, cwd=repo, description="create batch publication task")
+        except CommandFailed as error:
+            from civvis_collab import StartSyncError
+
+            # A fetch racing another update of origin/ledger can fail before
+            # the launcher creates anything. Let the next attempt revalidate
+            # the frozen batch. Any ambiguous failure stays at "claiming".
+            if error.returncode == StartSyncError.exit_code:
+                batch["phase"] = "frozen"
+                batch["publication"] = {"stage": "not_started"}
+                atomic_json(state_pathname, state)
+            raise
         worktree, number = parse_start_output(result.stdout)
         claim = run_checked(
             ["gh", "pr", "view", str(number), "--json", "body"], cwd=worktree,

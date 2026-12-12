@@ -79,6 +79,26 @@ def repository_slug(root: Path | str | None = None) -> str:
     return slug_of_origin(git("config", "--get", "remote.origin.url", cwd=root or repo_root()))
 
 
+_GITHUB_PAGE = re.compile(
+    r"^https://github\.com/(?P<slug>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)(?P<rest>(?:[/?#].*)?)$"
+)
+
+
+def source_link(url: str | None, root: Path | str | None = None) -> str | None:
+    """`url` as a reader is shown it: a page of this repository on GitHub
+    becomes the same page under `SOURCE_URL`.
+
+    GitHub's API answers with `html_url`, which spells the repository's owner.
+    A report, a receipt or a log line that passes it on publishes the name
+    `repository_slug` exists to keep out of the tree: the tree stays clean and
+    what it writes does not. Any other address, and None, comes back as given.
+    """
+    match = _GITHUB_PAGE.match(url or "")
+    if not match or match.group("slug").lower() != repository_slug(root).lower():
+        return url
+    return SOURCE_URL + match.group("rest")
+
+
 def run(
     cmd,
     *,

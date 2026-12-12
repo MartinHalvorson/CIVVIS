@@ -27,6 +27,14 @@ class PullRequestTimerTests(unittest.TestCase):
         self.assertIn("pull/2) | PR 2 | Draft", soon)
         self.assertIn("pull/3) | PR 3 | Ready", overdue)
 
+    def test_the_queue_links_through_the_site_and_never_names_the_owner(self):
+        """The queue is a public issue. GitHub's own address for a pull
+        request spells the repository's owner; the site's forwards to it."""
+        body, _ = timer.compose([self.pull(3, timedelta(hours=6))], self.now, self.repo)
+        self.assertIn("[#3](https://civvis.ai/github/pull/3)", body)
+        self.assertNotIn("someone", body)
+        self.assertNotIn("github.com", body)
+
     def test_new_pr_does_not_create_an_issue(self):
         body, actionable = timer.compose([self.pull(1, timedelta(minutes=5))], self.now, self.repo)
         self.assertFalse(actionable)
