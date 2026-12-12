@@ -1,4 +1,4 @@
-//! Keep the order of luxury grants and the two district thresholds exact.
+//! Keep the order of luxury grants and the district thresholds exact.
 
 use super::*;
 
@@ -61,8 +61,7 @@ fn a_pillaged_mound_drops_out_of_the_city_cap() {
     }
 }
 
-#[test]
-fn a_pillaged_district_still_counts_for_liberalism_but_not_zen_meditation() {
+fn test_city() -> (Game, u32) {
     let mut game = Game::new_full(1, 24, 16, 91_332_500, 250, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -71,21 +70,34 @@ fn a_pillaged_district_still_counts_for_liberalism_but_not_zen_meditation() {
         .unwrap();
     let center = game.units[&settler].pos;
     let cid = game.found_city_for(0, center, None);
-    let sites = game.nbrs(center);
-    for (pos, district) in [
-        (sites[0], crate::name!("holy_site")),
-        (sites[1], crate::name!("campus")),
-    ] {
-        let tile = game.map.tiles.get_mut(&pos).unwrap();
-        tile.district = Some(district);
-        tile.improvement = None;
-        tile.pillaged = false;
-        game.cities
-            .get_mut(&cid)
-            .unwrap()
-            .districts
-            .insert(district, pos);
-    }
+    (game, cid)
+}
+
+#[test]
+fn classical_republic_needs_a_working_specialty_district_for_its_amenity() {
+    let (mut game, cid) = test_city();
+    game.players[0].government = Some("classical_republic".into());
+    let bonus = |g: &Game| {
+        let mut baseline = g.clone();
+        baseline.players[0].government = None;
+        g.city_local_amenities(&g.cities[&cid])
+            - baseline.city_local_amenities(&baseline.cities[&cid])
+    };
+    crate::game::install_test_district(&mut game, cid, "aqueduct");
+    assert_eq!(bonus(&game), 0);
+    let campus = crate::game::install_test_district(&mut game, cid, "campus");
+    assert_eq!(bonus(&game), 1);
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    assert_eq!(bonus(&game), 0);
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+    assert_eq!(bonus(&game), 1);
+}
+
+#[test]
+fn liberalism_zen_meditation_and_new_deal_require_functioning_specialty_districts() {
+    let (mut game, cid) = test_city();
+    crate::game::install_test_district(&mut game, cid, "holy_site");
+    let campus = crate::game::install_test_district(&mut game, cid, "campus");
     game.players[0].religion = Some("Test Faith".into());
     game.cities
         .get_mut(&cid)
@@ -100,8 +112,19 @@ fn a_pillaged_district_still_counts_for_liberalism_but_not_zen_meditation() {
         .religion_beliefs
         .push(crate::name!("zen_meditation"));
     assert_eq!(amenities(&game), before + 2);
-    game.map.tiles.get_mut(&sites[1]).unwrap().pillaged = true;
-    assert_eq!(amenities(&game), before + 1);
-    game.map.tiles.get_mut(&sites[1]).unwrap().pillaged = false;
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    assert_eq!(amenities(&game), before);
+    assert_eq!(game.city_specialty_district_count(&game.cities[&cid]), 2);
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
     assert_eq!(amenities(&game), before + 2);
+
+    game.players[0].policies.insert(crate::name!("new_deal"));
+    assert_eq!(amenities(&game), before + 2);
+    let third = crate::game::install_test_district(&mut game, cid, "industrial_zone");
+    assert_eq!(amenities(&game), before + 4);
+    game.map.tiles.get_mut(&third).unwrap().pillaged = true;
+    assert_eq!(amenities(&game), before + 2);
+    assert_eq!(game.city_specialty_district_count(&game.cities[&cid]), 3);
+    game.map.tiles.get_mut(&third).unwrap().pillaged = false;
+    assert_eq!(amenities(&game), before + 4);
 }

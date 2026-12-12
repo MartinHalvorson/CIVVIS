@@ -368,15 +368,13 @@ impl Game {
         } else {
             0.0
         };
-        // Policies count all specialty districts. The belief counts only
-        // active ones. Keep both totals while visiting the same districts.
+        // REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS counts functioning
+        // districts for Classical Republic, Liberalism, Zen Meditation and
+        // New Deal. A pillaged one still occupies its population slot.
         let mut specialty_districts = 0;
-        let mut active_specialty_districts = 0;
         for (district, position) in &city.districts {
-            let specialty = usize::from(self.rules.districts[district].specialty);
-            specialty_districts += specialty;
             if self.district_is_active(city, district, *position) {
-                active_specialty_districts += specialty;
+                specialty_districts += usize::from(self.rules.districts[district].specialty);
                 supply += self.district_amenity(district, *position);
                 let family = self.district_family(*district);
                 if matches!(family.as_str(), "canal" | "dam") {
@@ -557,7 +555,7 @@ impl Game {
         };
         supply += (mound_count as f64).min(mound_limit)
             * mound.effects.get("city_amenity").copied().unwrap_or(0.0);
-        if active_specialty_districts >= 2 {
+        if specialty_districts >= 2 {
             supply += self.city_religion_belief_effect(city, crate::name!("amenity_two_specialty"));
         }
         for (source_city, positions) in self.established_national_parks(city.owner) {
@@ -601,7 +599,7 @@ impl Game {
         }
         let government = self.gov_effects(city.owner);
         supply += government.amenity;
-        if !city.districts.is_empty() {
+        if specialty_districts >= 1 {
             supply += government.district_city_amenity;
         }
         let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
