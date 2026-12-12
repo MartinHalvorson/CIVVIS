@@ -7429,9 +7429,6 @@ pub struct AdvancedAi {
     /// took Settlers before scars it twice as long per earlier capture. See
     /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
     capture_scar_deepens_on_the_ground: bool,
-    /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
-    /// game. Empty with the gene off; like the scars it survives a remap.
-    settler_capture_ground: Vec<Pos>,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -11603,6 +11600,9 @@ pub struct AdvancedAi {
     /// a city that can build it in time is enough. See
     /// `advanced/diplo_statue_harbor.rs`. Opt-in.
     statue_civic_beside_the_harbor: bool,
+    /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
+    /// game. Empty with the gene off; like the scars it survives a remap.
+    settler_capture_ground: Vec<Pos>,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
