@@ -794,6 +794,10 @@ impl AdvancedAi {
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
         launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
+        /// `outgunned-peace-learns-the-upgrade`: research takes the standing
+        /// army's upgrade at peace beside a neighbour of twice our power.
+        /// Opt-in; see `advanced/outgunned_peace_learns_the_upgrade.rs`.
+        outgunned_peace_learns_the_upgrade => enable_outgunned_peace_learns_the_upgrade, disable_outgunned_peace_learns_the_upgrade;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.

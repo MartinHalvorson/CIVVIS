@@ -6863,6 +6863,12 @@ pub const GENES: &[Gene] = &[
     // our soldiers reach is fought for the pad, so the capture gate waives it.
     // Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
     Gene { tag: "launcher-war-raids-without-a-capture", field: "launcher_war_raids_without_a_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_launcher_war_raids_without_a_capture, disable: AdvancedAi::disable_launcher_war_raids_without_a_capture },
+    // Live Emperor duel 135429Z researched toward Advanced Flight while Rome
+    // fielded 3.6 to 4.2 times our power, and met its Line Infantry with
+    // Archers at the turn-97 declaration. At peace beside a neighbour of twice
+    // our power, research takes the standing army's upgrade. Opt-in; see
+    // `advanced/outgunned_peace_learns_the_upgrade.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade", field: "outgunned_peace_learns_the_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
