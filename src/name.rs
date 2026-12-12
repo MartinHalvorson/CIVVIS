@@ -13,10 +13,10 @@
 //! together holding about **forty percent** of the machine, spread thinly over
 //! hundreds of call sites with no single one worth fixing.
 //!
-//! A [`Name`] is a 32-bit index into a process-wide table of leaked strings. It
-//! is `Copy`, so copying game state copies plain data; equality is one integer
-//! compare; and a [`SpecMap`](crate::specmap::SpecMap) can answer a lookup by
-//! indexing an array instead of hashing.
+//! A [`Name`] stores a slot in a process-wide table of leaked strings.
+//! Both the name and an optional name take two bytes. Equality is one integer
+//! comparison, and a [`SpecMap`](crate::specmap::SpecMap) can answer a lookup
+//! by indexing an array with the slot number.
 //!
 //! **It still behaves like a string.** `Deref<Target = str>` means every read
 //! site — formatting, matching against a literal, passing to a `&str`
@@ -35,7 +35,8 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::num::NonZeroU16;
 use std::ops::Deref;
 use std::sync::{OnceLock, RwLock};
 
@@ -48,6 +49,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// silent second identity for the same text would break every equality test in
 /// the engine.
 const CAPACITY: usize = 1 << 15;
+const _: () = assert!(CAPACITY <= u16::MAX as usize);
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -76,7 +78,7 @@ impl Hasher for NameHasher {
     }
 }
 
-type Registry = HashMap<&'static str, u32, BuildHasherDefault<NameHasher>>;
+type Registry = HashMap<&'static str, Name, BuildHasherDefault<NameHasher>>;
 
 /// Read-write rather than exclusive: interning a name that already exists —
 /// which is what every lookup from borrowed text does — needs only a shared
@@ -96,8 +98,19 @@ fn head_of(text: &str) -> u64 {
 
 /// An interned ruleset identifier: a name by value, comparable in one
 /// instruction and copyable without touching the allocator.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Name(u32);
+///
+/// Store slot + 1 so that `Option<Name>` can use zero for an absent
+/// feature, resource, improvement, district or Wonder on every tile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Name(NonZeroU16);
+
+impl Hash for Name {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Keep the original zero-based u32 input to all game hashes.
+        self.id().hash(state);
+    }
+}
 
 impl Name {
     /// Intern `text`, returning the same `Name` every time for equal text.
@@ -107,16 +120,16 @@ impl Name {
     /// a `Name` it was given, or use [`name!`](macro@crate::name) for a literal,
     /// which interns once and then costs an atomic load.
     pub fn new(text: &str) -> Name {
-        if let Some(id) = registry()
+        if let Some(&name) = registry()
             .read()
             .expect("the name registry was poisoned")
             .get(text)
         {
-            return Name(*id);
+            return name;
         }
         let mut registry = registry().write().expect("the name registry was poisoned");
-        if let Some(id) = registry.get(text) {
-            return Name(*id);
+        if let Some(&name) = registry.get(text) {
+            return name;
         }
         let id = registry.len();
         assert!(
@@ -134,13 +147,14 @@ impl Name {
         SLOTS[id]
             .set(entry)
             .unwrap_or_else(|_| unreachable!("a name id is handed out once"));
-        registry.insert(leaked, id as u32);
-        Name(id as u32)
+        let name = Name(NonZeroU16::new((id + 1) as u16).expect("slot fits the name table"));
+        registry.insert(leaked, name);
+        name
     }
 
     #[inline]
     fn entry(self) -> &'static Entry {
-        SLOTS[self.0 as usize]
+        SLOTS[self.id() as usize]
             .get()
             .expect("a Name always names an interned slot")
     }
@@ -155,7 +169,7 @@ impl Name {
     /// it must never be serialized or compared for order.
     #[inline]
     pub fn id(self) -> u32 {
-        self.0
+        u32::from(self.0.get()) - 1
     }
 
     /// How many names have been interned so far — the exclusive upper bound on
@@ -352,6 +366,27 @@ macro_rules! name {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_names_fit_in_two_bytes_and_keep_the_original_slot_hash() {
+        use std::mem::size_of;
+        assert_eq!(size_of::<Name>(), 2);
+        assert_eq!(size_of::<Option<Name>>(), 2);
+
+        fn hash(value: impl Hash) -> u64 {
+            let mut state = NameHasher::default();
+            value.hash(&mut state);
+            state.finish()
+        }
+        for text in ["forest", "mine", "iron", "holy_site", "great_library"] {
+            let name = Name::new(text);
+            let slot = name.id();
+            assert_eq!(SLOTS[slot as usize].get().unwrap().text, text);
+            assert_eq!(hash(name), hash(slot));
+            assert_eq!(hash(Some(name)), hash(Some(slot)));
+        }
+        assert_eq!(hash(None::<Name>), hash(None::<u32>));
+    }
 
     #[test]
     fn equal_text_interns_to_one_name() {
