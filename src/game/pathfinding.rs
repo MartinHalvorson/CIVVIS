@@ -865,15 +865,24 @@ impl Game {
                 if scratch.movement_seen[index] && scratch.movement_score[index] >= rem {
                     continue;
                 }
-                if !passable(cur, n) {
-                    continue;
-                }
                 let destination = self.step_position(unit, n);
                 let cost = self.price_step(unit, &terms, source, destination);
-                if rem < cost && !fresh {
-                    continue; // MP paid up front (Civ 6)
+                // No route can improve this tile beyond the amount left
+                // after paying for this step. The allowance can only lower
+                // it and a zone of control can only stop or exhaust it.
+                // Test this before checking territory, units and patrols.
+                // A full turn can take an otherwise unaffordable step, but
+                // then it cannot strike or continue from the destination.
+                if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
+                    continue;
                 }
-                let new_rem = (rem - cost).max(0.0).min(allowance(destination));
+                let paid = (rem - cost).max(0.0);
+                if (scratch.movement_seen[index] && scratch.movement_score[index] >= paid)
+                    || !passable(cur, n)
+                {
+                    continue;
+                }
+                let new_rem = paid.min(allowance(destination));
                 // Entry may be reconsidered from several neighbors, especially
                 // when ZOC zeroes an earlier arrival. Only the remaining
                 // movement depends on the route: this predicate reads the
@@ -913,9 +922,9 @@ impl Game {
                 // is a real check on every one of the ~3,200 tests and costs
                 // nothing in `release`.
                 debug_assert!(
-                    score <= rem,
-                    "movement arrival at {n:?} kept {score} of the {rem} it \
-                     came from: a step granted movement, which makes the \
+                    score <= paid && paid <= rem,
+                    "movement arrival at {n:?} kept {score} with {paid} left \
+                     from {rem}: a step granted movement, which makes the \
                      unimprovable-arrival skip above unsound"
                 );
                 if !scratch.movement_seen[index] || score > scratch.movement_score[index] {
@@ -1117,9 +1126,8 @@ impl Game {
         self.approach_arrivals_with(uid, start, moves)
     }
 
-    /// [`Self::approach_arrivals`] for the turn this unit has not begun yet:
-    /// from where it stands, with its full movement and no memory of the
-    /// zone of control it ended its last turn in.
+    /// Append the fresh turn's [`Self::approach_arrivals`] with movement
+    /// left to strike. The caller supplies the unit's own stand first.
     ///
     /// ★★★ THE BOARD IS READ, NOT REWRITTEN. The one caller that wants this
     /// (`strike_reach_of`, an enemy's reach on its next turn) used to get it
@@ -1141,15 +1149,28 @@ impl Game {
     /// owner, place, formation and link. `strike_reach_tests` holds the two
     /// routes equal over every military unit of a played game, with the
     /// flags set every way round.
-    pub(crate) fn approach_arrivals_on_a_fresh_turn(&self, uid: u32) -> Vec<(Pos, f64)> {
+    pub(crate) fn approach_arrivals_on_a_fresh_turn(&self, uid: u32, stands: &mut Vec<(Pos, f64)>) {
         let Some((start, moves)) = self.fresh_turn_approach(uid) else {
-            return Vec::new();
+            return;
         };
-        self.approach_arrivals_with(uid, start, moves)
+        let _memo = self.query_memo();
+        self.relax_movement_into(
+            uid,
+            start,
+            moves,
+            self.neighbor_passer(uid, false),
+            |_, _| {},
+            &mut StrikeStands {
+                game: self,
+                uid,
+                start,
+                stands,
+            },
+        );
     }
 
-    /// [`Self::approach_arrivals_on_a_fresh_turn`], and every tile its flood
-    /// relaxed: the start, each arrival and each tile it only crossed. For a
+    /// All fresh-turn arrivals, including exhausted ones, and every tile
+    /// the flood relaxed, even those it only crossed. For a
     /// caller that must know how far out the answer read the board (see
     /// `unit_preservation`'s `TrialReach`).
     pub(crate) fn approach_arrivals_on_a_fresh_turn_with_flood(
@@ -2139,6 +2160,34 @@ impl Game {
         best
     }
 }
+
+/// Only strike forecasts can discard exhausted arrivals. Their caller uses
+/// the union of all targets, so an arrival discovered later with movement
+/// left can be appended in that later position. An approach stopped by a
+/// zone of control still keeps its remaining movement for a blow.
+struct StrikeStands<'a> {
+    game: &'a Game,
+    uid: u32,
+    start: Pos,
+    stands: &'a mut Vec<(Pos, f64)>,
+}
+
+impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
+    const NEEDS_MOVEMENT_LEFT: bool = true;
+
+    fn reserve_reached(&mut self, count: usize) {
+        self.stands.reserve(count.saturating_sub(1));
+    }
+
+    fn push_reached(&mut self, pos: Pos, (kept, _): (f64, bool)) {
+        if pos != self.start && kept > 0.0 && self.game.can_stop(self.uid, pos) {
+            self.stands.push((pos, kept));
+        }
+    }
+}
+
+#[cfg(test)]
+mod arrival_budget_tests;
 
 #[cfg(test)]
 mod kept_zones_tests;
