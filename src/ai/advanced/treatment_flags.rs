@@ -597,6 +597,9 @@ impl AdvancedAi {
         /// Opt-in gene `first-pad-calls-the-builders`; see
         /// `advanced/chop_feeds_the_long_build.rs`.
         first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
+        /// Opt-in gene `founding-waits-out-the-raiders`; see
+        /// `advanced/founding_waits_out_the_raiders.rs`.
+        founding_waits_out_the_raiders => enable_founding_waits_out_the_raiders, disable_founding_waits_out_the_raiders;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.

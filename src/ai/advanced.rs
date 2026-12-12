@@ -8355,6 +8355,13 @@ pub struct AdvancedAi {
     /// city (the first Spaceport until one stands, then the running launch).
     /// See `advanced/chop_feeds_the_long_build.rs`. Off by default.
     first_pad_calls_the_builders: bool,
+    /// `founding-waits-out-the-raiders`: a Settler does not found a coastal
+    /// city while a barbarian warship stands at the doorstep. See
+    /// `advanced/founding_waits_out_the_raiders.rs`. Opt-in.
+    founding_waits_out_the_raiders: bool,
+    /// `founding-waits-out-the-raiders`: each held Settler's site and the turn
+    /// its wait began. Empty with the gene off.
+    founding_raider_holds: BTreeMap<u32, (Pos, u32)>,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -12417,6 +12424,9 @@ mod age_closer;
 mod domination_research_commitment;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
+/// `founding-waits-out-the-raiders`: see
+/// `advanced/founding_waits_out_the_raiders.rs`.
+mod founding_waits_out_the_raiders;
 /// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
 /// `free-shot-is-taken`; see `advanced/free_shot.rs`.
 mod free_shot;
@@ -14591,6 +14601,8 @@ impl AdvancedAi {
             exalted_goddess_guard_bought: BTreeMap::new(),
             first_ship_sails_from_open_water: false,
             faith_bank_raises_the_chapel: false,
+            founding_waits_out_the_raiders: false,
+            founding_raider_holds: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
