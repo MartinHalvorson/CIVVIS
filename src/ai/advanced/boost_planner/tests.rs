@@ -71,6 +71,23 @@ fn boost_planner_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-planner", |ai| ai.boost_planner);
 }
 
+#[test]
+fn pricing_an_existing_farm_advances_the_plan_without_a_replacement() {
+    let mut game = capital_board(64_001);
+    let pos = improve(&mut game, "farm");
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = name!("plains");
+    tile.feature = None;
+    tile.resource = None;
+    assert!(game.valid_builder_improvements(0, pos).is_empty());
+    let ai = armed();
+    assert_eq!(ai.boost_planner_frame.borrow().stamp, None);
+    assert!(ai
+        .worthwhile_improvements(&game, 0, pos, GrandStrategy::Science)
+        .is_empty());
+    assert_eq!(ai.boost_planner_frame.borrow().stamp, Some((game.turn, 0)));
+}
+
 // ---- the horizon ----------------------------------------------------
 
 #[test]

@@ -964,7 +964,7 @@
   // not understand. Each miss costs a whole map where a patch would have
   // done, so a run of them ends the guessing for this visit.
   const READ_AHEAD_MISS_LIMIT = 3;
-  let ahead = null; // { have, think, answer: Promise } — the one frame asked for early
+  let ahead = null; // { have, think, tileSight, answer: Promise } — the one frame asked for early
   let aheadMispredicted = 0; // in a row
   // The world and the last thought in the state the page was most recently
   // handed, to tell from its next request whether it took that reasoning in.
@@ -985,7 +985,7 @@
 
   // Called with the state the page is about to be handed, and the thought its
   // request for that state named.
-  function readAhead(answer, askedThink) {
+  function readAhead(answer, askedThink, tileSight) {
     if (!answer || typeof answer !== "object") return;
     const cursor = answer.ai_reasoning ? answer.ai_reasoning.cursor : null;
     // Whether the page took in the reasoning it was handed last time. A page
@@ -1004,7 +1004,9 @@
     if (![answer.seed, answer.turn, answer.frame_sequence, cursor].every(Number.isSafeInteger)) return;
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
     const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
-    const reading = { have, think, answer: ask("GET", `/state?have=${have}&think=${think}`, "") };
+    const sight = tileSight ? "&sight=tiles" : "";
+    const reading = { have, think, tileSight,
+      answer: ask("GET", `/state?have=${have}&think=${think}${sight}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -1019,7 +1021,10 @@
     if (ahead === null) return null;
     const have = queryValue(target, "have");
     if (have === null) return null;
-    if (ahead.have === have && ahead.think === queryValue(target, "think")) {
+    // The first prediction follows an ordinary opening read. Its explicit
+    // sight lists work for any reader. A compact answer needs an opt-in.
+    if (ahead.have === have && ahead.think === queryValue(target, "think") &&
+        (!ahead.tileSight || queryValue(target, "sight") === "tiles")) {
       const reading = ahead;
       ahead = null;
       report.aheadHits++;
@@ -1587,7 +1592,7 @@
     // opens on — and so the one whose successor it will ask for next. The
     // planet's geometry is read through `/state` too and is neither.
     if (worldRead && (wantsNextTurn || /[?&]painted=/.test(target))) {
-      readAhead(answer, queryValue(target, "think"));
+      readAhead(answer, queryValue(target, "think"), queryValue(target, "sight") === "tiles");
     }
     // Playing on sets the engine's pause from its own request, so this clock
     // has to be told, or the resumed world is priced and held as a paused one.

@@ -1891,6 +1891,9 @@ pub struct EffectIndex {
     pub policies: SpecMap<()>,
     pub civs: SpecMap<()>,
     pub buildings: SpecMap<()>,
+    /// Effects with exactly one possible building in the loaded rules.
+    /// A replacement or mod that grants the same effect removes this shortcut.
+    pub sole_building: SpecMap<Name>,
     pub districts: SpecMap<()>,
     pub wonders: SpecMap<()>,
     pub beliefs: SpecMap<()>,
@@ -3266,6 +3269,15 @@ impl Rules {
     /// Index which effect keys each family of specs declares. See
     /// [`EffectIndex`] for why the collection paths ask this first.
     fn build_effect_index(&self) -> EffectIndex {
+        let mut sources = BTreeMap::new();
+        for (building, spec) in &self.buildings {
+            for (key, _) in spec.effects.iter_named() {
+                sources
+                    .entry(key)
+                    .and_modify(|only| *only = None)
+                    .or_insert(Some(*building));
+            }
+        }
         let beliefs = [
             &self.beliefs.pantheon,
             &self.beliefs.founder,
@@ -3277,6 +3289,10 @@ impl Rules {
             policies: effect_key_set(self.policies.values().flat_map(|spec| spec.effects.keys())),
             civs: effect_key_set(self.civs.values().flat_map(|spec| spec.effects.keys())),
             buildings: effect_key_set(self.buildings.values().flat_map(|spec| spec.effects.keys())),
+            sole_building: sources
+                .into_iter()
+                .filter_map(|(key, only)| only.map(|building| (key.to_string(), building)))
+                .collect(),
             districts: effect_key_set(self.districts.values().flat_map(|spec| spec.effects.keys())),
             wonders: effect_key_set(self.wonders.values().flat_map(|spec| spec.effects.keys())),
             beliefs: effect_key_set(
