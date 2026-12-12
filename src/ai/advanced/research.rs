@@ -293,6 +293,16 @@ impl AdvancedAi {
         let archers_switch = self.capital_archers_research_switch(g, pid);
         let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
         let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
+        // `war-learns-the-castle`: outside the duel, the next wall tier for
+        // the capital or a front city at war with a stronger major takes the
+        // duel goal's slot. `None` with the gene off. See
+        // `advanced/war_learns_the_castle.rs`.
+        let war_castle_goal = if duel_capital_walls_goal.is_none() {
+            self.war_castle_research(g, pid)
+        } else {
+            None
+        };
+        let duel_capital_walls_goal = duel_capital_walls_goal.or(war_castle_goal);
         if g.players[pid].research.is_none()
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
@@ -1314,6 +1324,8 @@ impl AdvancedAi {
                                     "old-techs-before-the-beeline: the {step} step toward {}, owed from an era the world has left",
                                     plain(goal)
                                 )
+                            } else if war_castle_goal.as_deref() == Some(goal) {
+                                "war-learns-the-castle: the next wall tier for the capital or a front city, at war with a major fielding at least our power".to_string()
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {
                                 let warning = if g.is_at_war(pid, 1) {
                                     "a visible gun has an escort"
