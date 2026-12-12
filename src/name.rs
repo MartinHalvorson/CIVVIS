@@ -59,7 +59,8 @@ struct Entry {
     head: u64,
 }
 
-static SLOTS: [OnceLock<Entry>; CAPACITY] = [const { OnceLock::new() }; CAPACITY];
+// Leave slot zero empty so reads can use the stored value directly.
+static SLOTS: [OnceLock<Entry>; CAPACITY + 1] = [const { OnceLock::new() }; CAPACITY + 1];
 
 /// The same multiply-shift hash `SpecMap` uses. The registry is read far more
 /// often than it is written — every `Name::new` on a borrowed string is a read
@@ -99,7 +100,7 @@ fn head_of(text: &str) -> u64 {
 /// An interned ruleset identifier: a name by value, comparable in one
 /// instruction and copyable without touching the allocator.
 ///
-/// Store slot + 1 so that `Option<Name>` can use zero for an absent
+/// Store id + 1 so that `Option<Name>` can use zero for an absent
 /// feature, resource, improvement, district or Wonder on every tile.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Name(NonZeroU16);
@@ -144,17 +145,17 @@ impl Name {
         };
         // Published before the id escapes the lock, so every later reader of
         // this slot sees a complete entry.
-        SLOTS[id]
+        let name = Name(NonZeroU16::new((id + 1) as u16).expect("slot fits the name table"));
+        SLOTS[name.slot()]
             .set(entry)
             .unwrap_or_else(|_| unreachable!("a name id is handed out once"));
-        let name = Name(NonZeroU16::new((id + 1) as u16).expect("slot fits the name table"));
         registry.insert(leaked, name);
         name
     }
 
     #[inline]
     fn entry(self) -> &'static Entry {
-        SLOTS[self.id() as usize]
+        SLOTS[self.slot()]
             .get()
             .expect("a Name always names an interned slot")
     }
@@ -164,7 +165,13 @@ impl Name {
         self.entry().text
     }
 
-    /// The table slot behind this name. Callers that keep their own
+    /// One-based index for tables that leave index zero unused.
+    #[inline]
+    pub(crate) fn slot(self) -> usize {
+        usize::from(self.0.get())
+    }
+
+    /// The zero-based id of this name. Callers that keep their own
     /// name-indexed tables use it; nothing about it is stable across runs, so
     /// it must never be serialized or compared for order.
     #[inline]
@@ -380,10 +387,11 @@ mod tests {
         }
         for text in ["forest", "mine", "iron", "holy_site", "great_library"] {
             let name = Name::new(text);
-            let slot = name.id();
-            assert_eq!(SLOTS[slot as usize].get().unwrap().text, text);
-            assert_eq!(hash(name), hash(slot));
-            assert_eq!(hash(Some(name)), hash(Some(slot)));
+            let id = name.id();
+            assert_eq!(name.slot(), id as usize + 1);
+            assert_eq!(SLOTS[name.slot()].get().unwrap().text, text);
+            assert_eq!(hash(name), hash(id));
+            assert_eq!(hash(Some(name)), hash(Some(id)));
         }
         assert_eq!(hash(None::<Name>), hash(None::<u32>));
     }
