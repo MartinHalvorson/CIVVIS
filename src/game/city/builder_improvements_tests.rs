@@ -12,6 +12,65 @@ fn filtered(game: &Game, pid: usize, pos: Pos) -> Vec<Name> {
         .collect()
 }
 
+#[test]
+fn improved_ground_keeps_the_industry_and_strategic_exceptions() {
+    let mut game = Game::new_full(2, 24, 16, 91_700, 200, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    let center = game.units[&settler].pos;
+    let city = game.found_city_for(0, center, None);
+    let sites: Vec<_> = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|&p| p != center)
+        .take(2)
+        .collect();
+    for pos in &sites {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = Some(crate::name!("silk"));
+        tile.improvement = Some(crate::name!("plantation"));
+        tile.pillaged = false;
+    }
+    let site = sites[0];
+    let industry = crate::name!("industry");
+    let mine = crate::name!("mine");
+    game.players[0].techs.insert(crate::name!("currency"));
+    assert_eq!(game.valid_builder_improvements(0, site), [industry]);
+    assert_eq!(
+        game.valid_improvements_among(0, site, Some(&[industry])),
+        [industry]
+    );
+    assert!(game
+        .valid_improvements_among(0, site, Some(&[mine]))
+        .is_empty());
+    assert!(game.valid_builder_improvements(1, site).is_empty());
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert!(game.valid_builder_improvements(0, site).is_empty());
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    std::sync::Arc::make_mut(&mut game.blocked_improvements)
+        .entry(site)
+        .or_default()
+        .insert(industry);
+    assert!(game.valid_builder_improvements(0, site).is_empty());
+
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("iron"));
+    tile.improvement = Some(crate::name!("farm"));
+    game.players[0].techs.insert(crate::name!("mining"));
+    assert!(game.valid_builder_improvements(0, site).is_empty());
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    assert_eq!(game.valid_builder_improvements(0, site), [mine]);
+    game.map.tiles.get_mut(&site).unwrap().improvement = Some(mine);
+    assert!(game.valid_builder_improvements(0, site).is_empty());
+}
+
 /// Two seats past Conservation with their land in alternating bands of
 /// Grassland and Mountain, so National Park rhombi stand all over it (the
 /// fixture of `parks/site_scan_tests.rs`), and every technology and civic
