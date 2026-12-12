@@ -677,7 +677,7 @@ impl Game {
                 &mut tourism,
                 &mut by_tile,
                 city.pos,
-                city.products.len().min(self.product_capacity(city)) as f64,
+                self.housed_products(city).len() as f64,
             );
             let (_, _, theming_tourism) = self.city_theming(
                 pid,

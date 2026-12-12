@@ -238,6 +238,80 @@ fn products_move_between_exact_slots_and_pillaged_hosts_stop_their_effects() {
 }
 
 #[test]
+fn an_empty_product_shelf_still_gets_the_local_industry_and_corporation() {
+    let (mut game, origin, positions) = industry_game();
+    let city = &game.cities[&origin];
+    assert!(game.housed_products(city).is_empty());
+    assert_eq!(game.city_product_yields(city), Yields::default());
+    assert_eq!(
+        game.city_resource_industry_effects(city),
+        ResourceIndustryEffects::default()
+    );
+    for (improvement, scale) in [
+        (crate::name!("industry"), 1.0),
+        (crate::name!("corporation"), 2.0),
+    ] {
+        let tile = game.map.tiles.get_mut(&positions[0]).unwrap();
+        tile.improvement = Some(improvement);
+        tile.pillaged = false;
+        let mut expected = ResourceIndustryEffects::default();
+        expected.add_scaled(game.rules.resources["silk"].industry_effects, scale);
+        assert_ne!(expected, ResourceIndustryEffects::default());
+        assert_eq!(
+            game.city_resource_industry_effects(&game.cities[&origin]),
+            expected
+        );
+        game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
+        assert_eq!(
+            game.city_resource_industry_effects(&game.cities[&origin]),
+            ResourceIndustryEffects::default()
+        );
+    }
+}
+
+#[test]
+fn housed_products_keep_the_same_prefix_as_hosts_and_districts_are_pillaged() {
+    let (mut game, origin, _) = industry_game();
+    let hub = install_test_district(&mut game, origin, "commercial_hub");
+    let harbor = install_test_district(&mut game, origin, "harbor");
+    let exchange = crate::name!("stock_exchange");
+    let port = crate::name!("seaport");
+    let city = game.cities.get_mut(&origin).unwrap();
+    city.buildings
+        .extend([crate::name!("monument"), exchange, port]);
+    let products = ["silk", "salt", "spices", "salt", "silk", "silk"].map(String::from);
+    for damage in 0..16 {
+        game.map.tiles.get_mut(&hub).unwrap().pillaged = damage & 1 != 0;
+        game.map.tiles.get_mut(&harbor).unwrap().pillaged = damage & 2 != 0;
+        let city = game.cities.get_mut(&origin).unwrap();
+        city.pillaged_buildings.clear();
+        if damage & 4 != 0 {
+            city.pillaged_buildings.insert(exchange);
+        }
+        if damage & 8 != 0 {
+            city.pillaged_buildings.insert(port);
+        }
+        let capacity = 3 * (usize::from(damage & 5 == 0) + usize::from(damage & 10 == 0));
+        for count in 0..=products.len() {
+            game.cities.get_mut(&origin).unwrap().products = products[..count].to_vec();
+            let city = &game.cities[&origin];
+            assert_eq!(game.product_capacity(city), capacity);
+            assert_eq!(game.housed_products(city), &products[..count.min(capacity)]);
+            let mut yields = Yields::default();
+            let mut effects = ResourceIndustryEffects::default();
+            for name in products.iter().take(count).take(capacity) {
+                let resource = &game.rules.resources[name.as_str()];
+                yields.add(resource.product_yields);
+                effects.add_scaled(resource.product_effects, 1.0);
+            }
+            assert_eq!(game.city_product_yields(city), yields);
+            assert_eq!(game.city_resource_industry_effects(city), effects);
+            assert_eq!(city.products, products[..count]);
+        }
+    }
+}
+
+#[test]
 fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     let mut game = Game::new_full(3, 24, 16, 91_701, 200, 0, false);
     for pid in 0..3 {
