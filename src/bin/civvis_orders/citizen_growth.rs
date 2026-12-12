@@ -92,6 +92,7 @@ pub(super) struct Choice {
 fn richer_unworked_food(
     snapshot: &mirror::Snapshot,
     city: &mirror::StateCity,
+    turn: u32,
     rescue_for: Option<i32>,
 ) -> bool {
     let Some(worked) = &city.worked else {
@@ -112,9 +113,8 @@ fn richer_unworked_food(
     let gain = (-city.food_surplus).max(1.0);
     hex::disk(center, 3).into_iter().any(|(q, r)| {
         let pos = hex::axial_to_offset(q, r);
-        snapshot.is_current(pos)
-            && !worked.iter().any(|plot| (plot.x, plot.y) == pos)
-            && snapshot.plot(pos).is_some_and(|plot| {
+        !worked.iter().any(|plot| (plot.x, plot.y) == pos)
+            && snapshot.plot_observed_since(pos, turn).is_some_and(|plot| {
                 plot.oc == Some(city.id)
                     && !plot.i
                     && !plot.p
@@ -224,9 +224,13 @@ pub(super) fn choices(
             && city.food_surplus.is_finite()
             && city.overall_growth_mult.is_finite()
             && city.overall_growth_mult > 0.0
-            && snapshot.turn == state.turn
+            && snapshot.turn <= state.turn
         {
-            let grow = state.turn <= 100
+            // A full sweep still gates growth. A starving city's own tiles
+            // also arrive in a turn-start delta between sweeps. This leaves
+            // snapshot.turn behind, so require the plot's own turn above.
+            let grow = snapshot.turn == state.turn
+                && state.turn <= 100
                 && (1..=if widened { WIDE_MAX_POP } else { 4 }).contains(&city.pop)
                 && headroom >= 2.0
                 && (city.food_surplus.abs() <= 1e-6
@@ -238,7 +242,12 @@ pub(super) fn choices(
                 && headroom >= 0.0
                 && imminent_loss(city);
             ((grow || rescue)
-                && richer_unworked_food(snapshot, city, rescue.then_some(state.seat.local_player)))
+                && richer_unworked_food(
+                    snapshot,
+                    city,
+                    state.turn,
+                    rescue.then_some(state.seat.local_player),
+                ))
             .then_some("FAVOR_FOOD")
         } else {
             None

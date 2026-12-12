@@ -50,6 +50,32 @@ fn a_verified_deficit_can_save_a_large_city_even_after_the_growth_window() {
 }
 
 #[test]
+fn only_a_current_alternative_can_rescue_a_city_between_full_map_sweeps() {
+    let mut board = land(json!({}));
+    let mut state = deficit();
+    state.turn += 1;
+    let mut delta: TilesChunk = serde_json::from_value(json!({
+        "turn":state.turn, "width":44, "height":26, "plots":[
+            {"x":13,"y":12,"oc":77,"o":2,"vis":true,"yl":[2,1,0,0,0,0]}
+        ]
+    }))
+    .unwrap();
+    board.merge_delta(&delta);
+    assert!(
+        choices(&board, &state, true).is_empty(),
+        "other city's refresh"
+    );
+    delta.plots[0].oc = Some(65536);
+    board.merge_delta(&delta);
+    assert!(board.turn < state.turn);
+    let choices_now = choices(&board, &state, true);
+    assert_eq!(choices_now.len(), 1);
+    assert_eq!(choices_now[0].verb, "FAVOR_FOOD");
+    state.turn += 1;
+    assert!(choices(&board, &state, true).is_empty(), "expired delta");
+}
+
+#[test]
 fn neither_the_minus_one_sentinel_nor_a_funded_deficit_loses_a_citizen() {
     let board = land(json!({}));
     for change in 0..12 {

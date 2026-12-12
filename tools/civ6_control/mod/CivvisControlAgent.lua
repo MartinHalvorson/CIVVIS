@@ -12710,6 +12710,28 @@ function CivvisTiles.readDeltaScalars(shared, plot, pid, x, y)
 	shared.visible = PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
 end
 
+-- An unchanged mark need not mean unchanged yields. Between full sweeps,
+-- the citizen governor needs a current alternative before it can avert a
+-- loss (Olympia, 064031Z t102 and t107). Refresh just that city's visible
+-- land at turn start. Never manufacture a new discovery on a replan frame.
+function CivvisTiles.foodShortfalls(player)
+	local refresh;
+	for _, city in player:GetCities():Members() do
+		local id = try(function()
+			local growth = city:GetGrowth();
+			local net = growth:GetFoodSurplus();
+			if net >= 0 or city:GetPopulation() <= 1 then return nil; end
+			local stored = growth:GetFood();
+			if stored >= 0 and stored + net < 0 then return city:GetID(); end
+		end, nil);
+		if id ~= nil then
+			refresh = refresh or {};
+			refresh[id] = true;
+		end
+	end
+	return refresh;
+end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -12722,6 +12744,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- (and on a frame) send the delta — see `CivvisTiles`.
 	local full = not deltaOnly and (turn <= 1 or turn % every == 0);
 	if not full and cfg.TileDelta == false then return 0; end
+	local shortfalls;
+	if not full and not deltaOnly and cfg.TileYields ~= false then
+		shortfalls = try(function() return CivvisTiles.foodShortfalls(player); end, nil);
+	end
 	local width = try(function() return Map.GetGridSize(); end, 0) or 0;
 	local height = 0;
 	pcall(function() width, height = Map.GetGridSize(); end);
@@ -12899,7 +12925,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 				local spentSite = mark ~= nil and knownSite ~= nil and shared.visible
 					and try(function() return plot:GetResourceType() == -1; end, false);
 				local changed = mark ~= nil and (full or known[key] ~= mark or spentSite);
-				if changed then
+				local refreshLand = shortfalls and mark ~= nil and not changed
+					and shared.owner == pid and shared.visible and shortfalls[shared.city]
+					and try(function() return plot:IsWater() == false; end, false);
+				if changed or refreshLand then
 					known[key] = mark;
 					local resource;
 					if not spentSite then resource = knownSite or visibleResourceName(player, plot); end
@@ -12910,7 +12939,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					end
 					if not full then fresh = fresh + 1; end
 					index = index + 1;
-					local water = try(function() return plot:IsWater(); end, false);
+					local water = not refreshLand and try(function() return plot:IsWater(); end, false);
 					chunk[index] = {
 						x = x, y = y,
 						-- The host's own six yields for this plot; see
