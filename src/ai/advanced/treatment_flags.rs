@@ -621,6 +621,9 @@ impl AdvancedAi {
         /// Opt-in gene `every-launch-holds-the-pad`; see
         /// `advanced/every_launch_holds_the_pad.rs`.
         every_launch_holds_the_pad => enable_every_launch_holds_the_pad, disable_every_launch_holds_the_pad;
+        /// Opt-in gene `edge-raid-spares-a-richer-neighbour`; see
+        /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
+        edge_raid_spares_a_richer_neighbour => enable_edge_raid_spares_a_richer_neighbour, disable_edge_raid_spares_a_richer_neighbour;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.

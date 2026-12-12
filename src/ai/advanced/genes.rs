@@ -6512,6 +6512,14 @@ pub const GENES: &[Gene] = &[
     // next unlanded launch at its head after the air surge's hold. See
     // `advanced/every_launch_holds_the_pad.rs`.
     Gene { tag: "every-launch-holds-the-pad", field: "every_launch_holds_the_pad", kind: Kind::OptIn, enable: AdvancedAi::enable_every_launch_holds_the_pad, disable: AdvancedAi::disable_every_launch_holds_the_pad },
+    // `edge-raid-spares-a-richer-neighbour` (2026-12-12): live T11/T12 runs of
+    // 12-10 to 12-12 opened the edge raid in 17 games; under 0.75 times the
+    // target's score 2 of 9 were won, at 0.75 or more 8 of 8. Our power
+    // against the target fell during 8 of 10 surprise raids opened under
+    // 0.75 times its score (3 of 24 above); King civvis-t12-20261212T000330Z
+    // raided the Maya at 2.1 times their power and 0.73 times their score
+    // and ended eliminated. See `advanced/edge_raid_spares_a_richer_neighbour.rs`.
+    Gene { tag: "edge-raid-spares-a-richer-neighbour", field: "edge_raid_spares_a_richer_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_edge_raid_spares_a_richer_neighbour, disable: AdvancedAi::disable_edge_raid_spares_a_richer_neighbour },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
