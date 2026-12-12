@@ -207,6 +207,9 @@ impl AdvancedAi {
         /// `advanced/builders_dodge_the_war_reach.rs`.
         builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `city-rings-hold-the-one-blow`; see
+        /// `advanced/city_rings_hold_the_one_blow.rs`.
+        city_rings_hold_the_one_blow => enable_city_rings_hold_the_one_blow, disable_city_rings_hold_the_one_blow;
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
         diplo_wonder_takes_skyscrapers => enable_diplo_wonder_takes_skyscrapers, disable_diplo_wonder_takes_skyscrapers;
