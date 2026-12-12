@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import gzip
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -47,16 +48,16 @@ def worker(header):
     return canonical({k: v for k, v in header.items() if k not in counts})
 
 
-def check_replay(doc):
-    h, game, seed = doc["header"], doc["game"], doc["seed"]
-    start, size, players = h["start_seed"], doc["batch_games"], h["players"]
+def check_worker(h):
+    start, players = h["start_seed"], h["players"]
     b = h["batch"]
+    size = b["target_games"]
     require(h["kind"] == "header" and h["all_seats"] is True and h["design"] == "independent"
             and not h["contested_field"], "expected an independent screen without pinned seats")
     for key in ("binary_sha256", "genes_sha256"):
         require(re.fullmatch("[a-f0-9]{64}", h["build"][key]), f"missing build identity {key}")
-    require(all(map(integer, (game, seed, start, size, players))) and players >= 2
-            and game < size and start + game == seed, "bad worker index or seed")
+    require(all(map(integer, (start, size, players))) and players >= 2 and size > 0,
+            "bad worker size or seed")
     rivals = h.get("rival_chairs", 0)
     require(integer(rivals) and rivals < players and bool(rivals) == bool(h["rivals"]),
             "bad rival count")
@@ -68,12 +69,38 @@ def check_replay(doc):
             and len(set(genes)) == len(genes) == len(h["prior"]), "bad gene columns")
 
 
-def seats(header, game, rows):
-    """Check the result once per game and keep only assignments and paired measures."""
+def check_replay(doc):
+    h, game, seed, size = doc["header"], doc["game"], doc["seed"], doc["batch_games"]
+    check_worker(h)
+    require(all(map(integer, (game, seed, size))) and size == h["batch"]["target_games"]
+            and game < size and h["start_seed"] + game == seed, "bad worker index or seed")
+
+
+def register(headers, h):
+    check_worker(h)
+    start, end = h["start_seed"], h["batch"]["seed_last"]
+    require(all(end < other or start > v["batch"]["seed_last"] for other, v in headers.items()),
+            "overlapping worker ranges")
+    headers[start] = h
+
+
+def owner_of(headers, row):
+    # The continuous scheduler writes as workers report. Several headers
+    # can precede the first map, and workers can finish in any order.
+    seed, game = row["seed"], row["game"]
+    require(integer(seed) and integer(game), "bad worker index or seed")
+    h = headers.get(seed - game)
+    require(h is not None and game < h["batch"]["target_games"],
+            f"no matching worker for seed {seed} and game {game}")
+    return h
+
+
+def assignments(header, game, rows):
+    """The planner can read this part of a game before any outcome is known."""
     n, width = header["players"], len(header["genes"])
     rival = {(game + i) % n for i in range(header.get("rival_chairs", 0))}
     seed = header["start_seed"] + game
-    result, roster = None, {}
+    roster = {}
     for r in rows:
         i, bits = r["seat"], r["genome"]
         require(integer(i) and i < n and i not in roster, f"invalid or duplicate seat {i}")
@@ -84,45 +111,70 @@ def seats(header, game, rows):
         require(isinstance(bits, str) and len(bits) == (0 if fixed else width)
                 and not set(bits) - {"0", "1"}, "invalid genome")
         require(r["civ"] and (r["player_target"] or i in rival), "missing civilization or target")
+        blocked = r.get("victories_off", [])
+        require(isinstance(blocked, list) and all(isinstance(s, str) for s in blocked),
+                "invalid victory mask")
+        assignment = (r["civ"], r["player_target"], tuple(blocked), r["difficulty"],
+                      r.get("rival_mix"), r.get("rival_target"))
+        roster[i] = (assignment, bits)
+    require(len(roster) == n, f"expected {n} distinct seats for seed {seed}")
+    require(len({(a[2], a[3]) for a, _ in roster.values()}) == 1,
+            "inconsistent seat results or settings")
+    return roster
+
+
+def draw_digest(header, roster):
+    """Bind a selected map to its original worker and every pregame assignment."""
+    data = [header["start_seed"], header["batch"]["target_games"],
+            [roster[i][:2] for i in sorted(roster)]]
+    return hashlib.sha256(canonical(data).encode()).hexdigest()
+
+
+def plan_digest(plan, config, draws):
+    settings = {k: v for k, v in plan.items() if k != "draws_sha256"}
+    selected = [[seed, draws[seed]] for seed, _ in settings["seats"]]
+    return hashlib.sha256(canonical([settings, config, selected]).encode()).hexdigest()
+
+
+def seats(header, game, rows):
+    """Check the result once per game and keep only assignments and paired measures."""
+    n = header["players"]
+    roster = assignments(header, game, rows)
+    result = None
+    for r in rows:
+        i = r["seat"]
         win, winner, turn = r["win"], r["winner"], r["turn"]
         require(winner is None or (integer(winner) and winner < n), "invalid winner")
         require(win is (i == winner) and integer(turn) and 0 < turn <= header["turns"],
                 "inconsistent win or turn")
         share = r["score_share"]
         require(type(share) in (float, int) and 0 <= share <= 1, "invalid score share")
-        blocked = r.get("victories_off", [])
-        require(isinstance(blocked, list) and all(isinstance(s, str) for s in blocked),
-                "invalid victory mask")
-        mask = tuple(blocked)
-        current = (winner, r["victory"], turn, mask, r["difficulty"])
+        current = (winner, r["victory"], turn)
         require(result is None or current == result, "inconsistent seat results or settings")
         result = current
-        assignment = (r["civ"], r["player_target"], mask, r["difficulty"],
-                      r.get("rival_mix"), r.get("rival_target"))
-        roster[i] = (assignment, bits, (win, share, turn))
-    require(len(roster) == n, f"expected {n} distinct seats for seed {seed}")
+        roster[i] += ((win, share, turn),)
     return roster
 
 
 def original_rows(paths, wanted):
     """Select by map seed, even when the file is in completion order."""
     for path in paths:
-        header = None
+        headers = {}
         with text_input(path) as source:
             for line in source:
                 r = json.loads(line)
                 if r["kind"] == "header":
-                    header = r
+                    register(headers, r)
                 elif r["kind"] == "gene_screen_replay" and "flip" not in r:
                     check_replay(r)
                     require(r["seed"] in wanted, "unpaired replay")
                     yield r["header"], r["seed"], r["rows"]
-                    header = None
+                    headers.clear()
                 else:
-                    require(header is not None and r["kind"] in ("game", "rival"),
+                    require(headers and r["kind"] in ("game", "rival"),
                             "expected original worker rows or an unmodified replay")
                     if r["seed"] in wanted:
-                        yield header, r["seed"], [r]
+                        yield owner_of(headers, r), r["seed"], [r]
 
 
 def check_selection(plan, tag, wanted):
@@ -166,7 +218,7 @@ def pairs(originals, flips, plan=None):
     if plan is not None:
         check_selection(plan, tag, wanted)
 
-    pending, complete = {}, {}
+    pending, complete, draws = {}, {}, {}
     for header, seed, rows in original_rows(originals, wanted):
         h, game, change, after = wanted[seed]
         require(seed not in complete, f"duplicate original for seed {seed}")
@@ -179,6 +231,8 @@ def pairs(originals, flips, plan=None):
         if len(selected) < h["players"]:
             continue
         before = seats(h, game, selected)
+        if plan is not None and ("selector" in plan or "draws_sha256" in plan):
+            draws[seed] = draw_digest(h, before)
         del pending[seed]
         seat, col = change["seat"], h["genes"].index(tag)
         for i, (assignment, bits, _) in before.items():
@@ -193,6 +247,9 @@ def pairs(originals, flips, plan=None):
         complete[seed] = (off, on, change["before"], target, "+".join(mask) or "none", difficulty)
     if len(complete) != len(wanted):
         raise ValueError(f"missing or incomplete original for seed {min(wanted.keys() - complete.keys())}")
+    if draws:
+        require(plan.get("draws_sha256") == plan_digest(plan, config, draws),
+                "selected draws or settings do not match the saved plan")
     return tag, json.loads(config)["build"]["binary_sha256"], [complete[s] for s in sorted(complete)]
 
 

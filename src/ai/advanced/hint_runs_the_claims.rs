@@ -149,6 +149,15 @@ impl AdvancedAi {
         if !war_holds && !first_capital_training {
             self.claim_capital_monument(g, pid, plan);
         }
+        // `monument-first`: every other city with no Monument takes its idle
+        // queue for one, after the floor's Settler and the backlog's first
+        // Builder and ahead of the routine claims below, which leave it at
+        // the head (`opening_monument_holds`). It stands aside under the
+        // war's and the outgrown army's holds, as the capital's claim does.
+        // Exact no-op while the gene is off. See `advanced/monument_first.rs`.
+        if !war_holds {
+            self.claim_opening_monuments(g, pid, plan);
+        }
         // `granary-claims-the-bound-queue`: a housing-bound city's Granary
         // ahead of the deterrent and the routine claims below; a due
         // Settler and the faith defence above keep their order. See

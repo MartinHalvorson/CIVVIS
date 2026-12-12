@@ -34,7 +34,7 @@ impl AdvancedAi {
                     if !g.rules.improvements[&improvement].builder_buildable {
                         continue;
                     }
-                    let intrinsic = self.improvement_value(g, pos, &improvement, strategy);
+                    let intrinsic = self.improvement_value(g, pid, pos, &improvement, strategy);
                     let luxury = self.first_luxury_premium(g, pid, pos, &improvement);
                     let growth = self.growth_farm_premium(g, pid, pos, &improvement);
                     let food = self.growing_city_food_premium(g, pid, pos, &improvement, strategy);
