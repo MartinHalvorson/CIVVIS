@@ -2,7 +2,7 @@
 
 ## Which switches actually changed?
 
-The control is main at `342f7659d859f774d910b0930709efd7103586d5`, the build
+The starting control is main at `342f7659d859f774d910b0930709efd7103586d5`, the build
 at the start of this investigation. A **live arm** here uses the deployment
 defaults, the checked-in host list and the additions for the assigned lane.
 The command-line decider resolves them together. A reported tag can still
@@ -20,7 +20,8 @@ Deity games with a recorded genome, every one of the 480 before November 13
 and 331 after the merge still reported the same 67 of those 68 names. Before,
 none needed a force. After, the host forced 62–67 per game. The remaining
 name, `strategic-wonders`, is a production switch outside this list. The
-earlier November 9 tournament rotation (#4805) did change live arms. Of its
+other 45 records in the window lack a genome. The earlier November 9
+tournament rotation (#4805) did change live arms. Of its
 55 demotions, 54 were reported on November 4–8 and 23–24 on November 13–21.
 
 The ledger captures the gap between the host change and #5994. The two
@@ -39,8 +40,17 @@ other changes, so the separate 68-tag test matters.
 Counts are the decider's treatment lists, after resolving forced versions.
 The losses are set differences. The post-cut lists also gained 11 and 3
 names respectively. Comparing the outer force lists alone gives 203 and
-210 losses. Every dropped name is still registered. On the control the
-Science seat reports 876 treatments and Culture 872.
+210 losses. Every dropped name is still registered. All 18 Science names
+singled out in the November study have their fields on in the starting
+Science seat. On the control the Science seat reports 876 treatments
+and Culture 872.
+
+The default list changed again during the experiment. After #7048,
+main at `d1c22dd1de` had 328 deployment defaults, up from 311.
+The live lists reported 882 and 878 names. Each added eight fields and
+lost two, including the return of the original Science victory drive in
+place of version two. The count of recovered fields in each November
+live difference stayed the same.
 
 * Of the first 68, 65 are on both lists. The production default
   `strategic-wonders` also runs, outside the reported live list. The two
@@ -91,10 +101,25 @@ restoration. All three historical lists run on the same December game code.
 ## What happened against Firaxis
 
 Ledger `7d682d80dcabce28d395ad43c11832cada64c123`, one finished game
-per `live_status.games` key. These are Deity, six majors, nine city-states,
-Small Continents, Online, 250 turns, no rival mods, own victory enabled
-and Diplomatic off. Science includes both settings of Religious. Culture
-here has Religious off. Wins count the assigned victory. The fixed-turn
+per `live_status.games` key. The broad check covers 1,389 six-player
+Deity games on Continents with these targets, from November 4 up to the
+December 12 snapshot. Of these, 1,344 have a summary. Keep Small,
+nine city-states, Online, 250 turns, no rival mods, assigned victory
+enabled and Diplomatic off. The resulting 466 games have 466 different
+map seeds. Wins in this study count the assigned victory.
+
+| All matching settings, including both Religious settings | November | December to date |
+|---|---:|---:|
+| Science | 3/199 | 6/92 |
+| Culture | 2/125 | 0/50 |
+
+Dropping concessions changes November to 3/165 and 2/110. December
+has none. The cutover falls inside November. These crude rates describe
+the scale of the problem, with little evidence of a persistent decline
+in Science wins or a precise Culture trend.
+
+For the narrower comparisons below, restrict to the specified periods
+and hosts. In Culture also require Religious off. The fixed-turn
 columns use games with a reading at that turn. The denominators after
 the means matter because losses can end a game before the mark.
 
@@ -174,6 +199,35 @@ against 2.67 and scored 5,602 Tourism per concert against 3,471. These
 ratios pool performances. Selecting winners also selects for lucky shows,
 survival and time to tour. It cannot put a value on any one policy.
 
+### A live comparison within the restored period
+
+The T11 label hides a second comparison. In these 111 games, 43 forced
+names moved together and **36 reported names** have exactly the same
+on/off pattern. Use `city-target-meets-the-map` to identify the group.
+All 53 seats in the larger group shared 42 reported policies present on
+at most six of the other 58 seats. Of those 58, 52 had none of the 42
+and six had six each. The starting control has six. This lets us test both
+completing the group (`ranked`) and removing the remainder (`noRanked`).
+The former adds 36 fields and also clears `opportunistic-war` in favor
+of its second version.
+
+| Within T11 | Group off | Group on |
+|---|---:|---:|
+| Science wins, all | 3/41 | 3/42 |
+| Science t100, within date and settings | 85.9 (31) | 66.6 (37) |
+| Technologies t150, same comparison | 46.2 (34) | 43.1 (33) |
+| Culture wins, all | 0/17 | 0/11 |
+| Concerts per game, within date and settings | 21.2 (15) | 3.0 (11) |
+
+Use the weighting in `tools/live_factor_ab.py` on the same day, lane and
+victory settings, initially allowing a single game on each side. The
+weights use the whole stratum, the means use the available readings.
+At the tool's usual minimum of three per side, the Science t100 gap is
+still −19.1 in four strata. Culture falls to a single stratum of 12
+games. The 42 policies include several never in the November cuts.
+These comparisons cannot separate any one member or other changes to
+the same live seats.
+
 ## What the randomized screens can tell us
 
 The 21 clean standard batches started after #5994 through the control
@@ -225,6 +279,30 @@ with −0.45 points on wins (SE 0.18). `city-target-meets-the-map`
 added 0.092 technologies (SE 0.013) with +0.17 points (SE 0.14).
 These are all-seat averages.
 
+### Version against version
+
+The family tables separately report head-to-head results and their
+game-clustered errors. Compare each missing version with its one active
+sibling, or the family-off cell when none is active. Deduplicate shared
+comparisons across lanes. The first 21 batches give a direct estimate
+for 18 of 19 November contrasts and 53 of 56 in the full search. None
+passes the 5% false discovery screen in either set. A tag with no
+reported direct comparison stays out of that test.
+
+| Proposed switch | Pooled points (SE) | Separate batch, points (SE) |
+|---|---:|---:|
+| Naval recon 2 to original | −0.11 (0.25) | +0.32 (0.48) |
+| Never an empty queue 2 to 3 | +0.58 (0.22) | +0.63 (0.48) |
+| Science victory drive 2 to original | +0.00 (0.14) | +0.43 (0.38) |
+
+Against the family-off group, the original naval policy scored +1.37
+points and version two +1.48. There is a reason to keep reconnaissance.
+There is little here to pick the original. The queue switch has the
+strongest positive version contrast, with adjusted p = 0.20. Version
+two responds to a single idle turn and can accept a last-resort civilian
+order. Version three waits for a persistent stall. That difference also
+matters on a bridge where every city may be required to select something.
+
 ### Which victories ended the tournaments?
 
 | Standard six-seat batches | Games | Science ended game | Culture ended game |
@@ -242,6 +320,19 @@ Culture came **after** an initial increase following the cut. #6574
 stopped awarding passive Tourism for turns before contact. #6608 added
 Inspiration progress to lifetime Culture, which increases domestic
 tourists. Other game and AI changes landed in the same period.
+
+The average domestic tourist count per seat at the end of a game went
+from 101.0 just after the cut to 115.9 with the contact rule and 161.5
+with Inspiration credit. Average visiting tourists went from 31.4 to
+29.0 to 33.0. These are final positions, affected by game length.
+
+Three later batches report both assigned and winning routes. They span
+14,536 games including #7048. When all victories were open, Science seats
+won by Science in 709/4,007 cases (17.7%) and Culture seats by Culture
+in 679/4,147 (16.4%). With Diplomatic and Religious both off the counts
+were 979/4,248 (23.0%) and 845/4,193 (20.2%). These are ratios of seats,
+with multiple seats per game. Mixing victory settings changes the
+answer even if the policy is unchanged.
 
 ## How to test a return
 
@@ -352,3 +443,65 @@ additional probability to each version in proportion to the increase in
 that version's marginal probability. Use the original draw to do this
 without advancing the random stream for any unrelated family. Check the
 result one seat at a time.
+
+## Replaying the historical lists
+
+### The early tech lead came with lower production
+
+On the 48 historical Science maps, the first and last lists each won
+three games. They agreed on two winning maps and each won one the
+other lost. Every first winner was a Science winner. All fixed-turn
+means below use the maps shared by all three lists. The timing rows
+include every game, assigning 251 to a missing milestone.
+
+| Science | Before | Host cut | Both cuts | Both minus before, paired 95% interval |
+|---|---:|---:|---:|---:|
+| First Science wins | 3 | 2 | 3 | 1 gained, 1 lost |
+| Campuses t100 | 6.06 | 4.48 | 3.65 | −2.98 to −1.85 |
+| Science t100 | 103.6 | 87.0 | 80.0 | −32.0 to −15.1 |
+| Technologies t150 (47) | 42.6 | 40.4 | 40.2 | −3.8 to −1.1 |
+| Boosted techs t150 (47) | 19.1 | 22.3 | 22.0 | +1.7 to +4.0 |
+| Production t150 (47) | 255.2 | 320.3 | 299.0 | +23.1 to +64.7 |
+| First Spaceport | 166.6 | 162.8 | 162.7 | −8.8 to +1.0 |
+| Expedition launch | 205.5 | 199.6 | 200.5 | −9.3 to −0.6 |
+| Landing, capped | 223.2 | 217.4 | 219.3 | −7.7 to −0.03 |
+| Landing minus first result | 35.2 | 36.8 | 34.9 | −6.4 to +5.7 |
+
+The early research regression reproduced. The host change accounted for
+16.6 of the 23.5 lost Science at t100. The later lists also had more
+production and more boosted techs. By t150 Science output was similar,
+230.5 against 225.7, and the post-cut seat launched sooner on average.
+It landed within the horizon on 46 maps versus 42 before. The rival
+clock moved too. Restoring the old list did little for the mean gap
+between the landing and the first result. The project timings include
+play-on, and the intervals are descriptive across many outcomes.
+
+One of the removed policies, `campus-claims-the-free-slot-2`, is back on
+all 83 T11 Science seats and all 28 Culture seats in the live tables.
+It has a large t150 research signal in the tournaments (z = 55.9) and
+a negative overall win estimate (−0.54 points, SE 0.18). This motivates
+a separate check with that policy withheld.
+
+### Culture lost population, with little change in early Culture
+
+The assigned seat won by Culture on **1, 2 and 2 of 48 maps**. The first
+and last lists won on different maps (two gains, one loss, exact p = 1).
+Rival Science won 46, 46 and 44 times. Two post-cut seats were eliminated
+before a result and count as losses. Including eliminations at a result,
+the totals were 0, 2 and 4. The visitor comparison includes only the 46
+maps with three results, so it misses two of the worst post-cut outcomes.
+
+| Shared maps | Before | Host cut | Both cuts | 95% interval, both minus before |
+|---|---:|---:|---:|---:|
+| Population t100 (47) | 46.6 | 43.4 | 41.7 | −8.4 to −1.3 |
+| Theater Squares t100 (47) | 5.68 | 5.91 | 5.83 | −0.46 to +0.76 |
+| Culture t100 (47) | 77.4 | 79.5 | 78.2 | −8.0 to +9.4 |
+| Culture t150 (45) | 190.3 | 207.4 | 194.3 | −21.4 to +29.4 |
+| Faith per turn t150 (45) | 104.6 | 111.5 | 96.9 | −21.7 to +6.4 |
+| Tourism t150 (45) | 142.4 | 181.3 | 167.3 | −8.1 to +57.9 |
+| Visitors as % of target at decision (46) | 23.6 | 30.2 | 29.3 | −2.1 to +13.5 |
+
+Culture was far from the visitor threshold when the average race ended.
+The earlier live group's stronger t150 Culture did not reproduce on these
+matched maps. Turning back the whole list also changes survival, population
+and rival timing. It gives a poor estimate of any one Culture policy.

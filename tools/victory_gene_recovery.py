@@ -58,6 +58,7 @@ def check(rows: dict[int, dict]) -> tuple[dict, dict]:
         raise ValueError(f"unresolved arm {arm['label']}")
     if lane not in ("science", "culture") or lane not in settings["victories"].split(","):
         raise ValueError(f"need Science or Culture and its victory enabled, got {lane}")
+    limit = int(settings["shape"].split()[-1])
     for seed, row in rows.items():
         if row["seed"] != seed:
             raise ValueError(f"seed key mismatch at {seed}")
@@ -67,9 +68,17 @@ def check(rows: dict[int, dict]) -> tuple[dict, dict]:
             raise ValueError(f"invalid seat at seed {seed}")
         # A draw or elimination may have no first winner.
         result = row["first_victory"] or {}
-        if (not result and not row["eliminated"]
-                and row["turn_end"] < int(row["shape"].split()[-1])):
+        if not result and not row["eliminated"] and row["turn_end"] < limit:
             raise ValueError(f"incomplete game at seed {seed}")
+        # A winner settles the win column, but a later landing still needs
+        # the rest of the race. A short run would look like a failed flight.
+        if (lane == "science" and row["play_on"] and row["finish"] is None
+                and not row["eliminated"] and row["turn_end"] < limit):
+            raise ValueError(f"incomplete play-on at seed {seed}")
+        decision = result["turn"] if result else row["turn_end"]
+        if (decision > row["turn_end"]
+                or any(t > decision for t in row.get("milestones", {}).values())):
+            raise ValueError(f"inconsistent decision timeline at seed {seed}")
         won = result.get("ours", False)
         if (row["won"] != won
                 or (result and (result["seat"] == row["seat"]) != won)
@@ -326,7 +335,7 @@ def main() -> None:
         else:
             report = compare(read(args.base), read(args.trial))
         print(json.dumps(report, indent=2, allow_nan=False))
-    except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+    except (IndexError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
 

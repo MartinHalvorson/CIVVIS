@@ -24,6 +24,7 @@ def row(seed=1, tag="A", lane="science", victory="science", ours=False):
                 shape="2p Continents 74x46 cs9 online 200", field={"name": "calibrated"},
                 difficulty="deity", barbarians="deity", victories="science,culture",
                 play_on=lane == "science", eliminated=False, finish=None,
+                turn_end=200 if lane == "science" else result["turn"],
                 first_victory=result, won=ours, won_science=ours and victory == "science",
                 won_culture=ours and victory == "culture",
                 marks={"100": [{}, mark], "150": [{}, copy.deepcopy(mark)]})
@@ -148,6 +149,26 @@ class ComparisonTest(unittest.TestCase):
             study.compare(rows(row()), rows(stopped))
         stopped["turn_end"] = 201
         self.assertEqual(study.compare(rows(row()), rows(stopped))["outcomes"]["won"]["trial"], 0)
+
+    def test_first_winner_does_not_make_an_aborted_flight_complete(self):
+        stopped = row(tag="B")
+        stopped["turn_end"] = 160
+        with self.assertRaisesRegex(ValueError, "incomplete play-on"):
+            study.compare(rows(row()), rows(stopped))
+        stopped["eliminated"] = True
+        report = study.compare(rows(row()), rows(stopped))
+        self.assertEqual(report["metrics"]["landing_capped"]["trial"], 201)
+
+    def test_no_milestones_after_first_decision_even_during_play_on(self):
+        late = row(tag="B")
+        late["milestones"] = {"rocketry": 149}
+        with self.assertRaisesRegex(ValueError, "decision timeline"):
+            study.compare(rows(row()), rows(late))
+        late["milestones"]["rocketry"] = 148
+        late["turn_end"] = 147
+        late["eliminated"] = True
+        with self.assertRaisesRegex(ValueError, "decision timeline"):
+            study.compare(rows(row()), rows(late))
 
     def test_discordance_and_paired_interval(self):
         self.assertEqual(study.sign_p(0, 0), 1)
