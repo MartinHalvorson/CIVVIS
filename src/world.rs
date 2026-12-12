@@ -1640,8 +1640,15 @@ impl TileBits {
 
     /// The set members in ascending index order.
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.words.iter().enumerate().flat_map(|(slot, word)| {
-            let mut bits = *word;
+        self.iter_except(None)
+    }
+
+    /// Repeated views usually cover much the same ground. Remove the
+    /// known bits a word at a time before visiting the remaining indices.
+    fn iter_except<'a>(&'a self, covered: Option<&'a Self>) -> impl Iterator<Item = usize> + 'a {
+        let skip = covered.map_or(&[][..], |set| set.words.as_slice());
+        self.words.iter().enumerate().flat_map(move |(slot, word)| {
+            let mut bits = word & !skip.get(slot).copied().unwrap_or(0);
             std::iter::from_fn(move || {
                 if bits == 0 {
                     return None;
@@ -1657,9 +1664,19 @@ impl TileBits {
 impl TileGrid {
     /// The positions in a bit set, in map order.
     pub fn positions(&self, bits: &TileBits) -> impl Iterator<Item = Pos> + '_ {
-        bits.iter()
-            .filter_map(|index| self.tiles.get(index).map(|tile| tile.pos))
+        self.positions_except(bits, None)
             .collect::<Vec<_>>()
             .into_iter()
+    }
+
+    /// Visit the positions in `bits` that are absent from `covered`, in
+    /// map order. The last word of `TileBits::all` can include padding.
+    pub(crate) fn positions_except<'a>(
+        &'a self,
+        bits: &'a TileBits,
+        covered: Option<&'a TileBits>,
+    ) -> impl Iterator<Item = Pos> + 'a {
+        bits.iter_except(covered)
+            .filter_map(|index| self.tiles.get(index).map(|tile| tile.pos))
     }
 }

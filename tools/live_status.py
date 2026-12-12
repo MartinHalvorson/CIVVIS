@@ -808,8 +808,8 @@ def clock_by_lane(at: list[dict], lanes: list[str], by_key: dict[str, dict]) -> 
     `clock_margin.lane_margin` off each game's summary.
 
     `carrying` counts the games whose summary has a reading for the lane;
-    `with_clock_margin` the summaries with any reading (the clock times the
-    religious, diplomatic and science lanes, so a culture seat's has none).
+    `with_clock_margin` the summaries with any reading. Older clocks may
+    predate the Culture lane, which also needs both native tourist counts.
     `margin`, `turns_short` and `progress` are quartiles over the games where
     each is defined (`n`): turns short and margin are None where the seat made
     no progress over the pace window, and progress is always defined."""
@@ -1216,8 +1216,8 @@ def summary_lines(f: dict) -> list[str]:
     for lane in clock["by_lane"]:
         carry = f"{lane['carrying']}/{lane['games']}"
         if not lane["carrying"]:
-            why = ("its summaries carry no reading for this lane (the clock times religious, diplomatic "
-                   "and science)" if lane["with_clock_margin"] else "no summary read carries clock_margin")
+            why = ("its summaries carry no reading for this lane" if lane["with_clock_margin"]
+                   else "no summary read carries clock_margin")
             out.append(f"    {lane['lane']:<14}{carry:>12}  {why}")
             continue
         margin, short = lane["margin"], lane["turns_short"]

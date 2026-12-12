@@ -5878,6 +5878,10 @@ pub struct AdvancedAi {
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
+    /// leaves a healthy land soldier within two of any city of ours on its
+    /// post. See `advanced/city_rings_hold_the_one_blow.rs`. Off by default.
+    city_rings_hold_the_one_blow: bool,
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
     /// or fields at least our power. See
@@ -7482,6 +7486,11 @@ pub struct AdvancedAi {
     /// took Settlers before scars it twice as long per earlier capture. See
     /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
     capture_scar_deepens_on_the_ground: bool,
+    /// `doomed-capture-reads-the-host`: a capture the host reads losing
+    /// `doomed_capture_reads_the_host::DOOMED_RATE` Loyalty a turn or worse is
+    /// razed under any plan and at any size. See
+    /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
+    doomed_capture_reads_the_host: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -11472,6 +11481,11 @@ pub struct AdvancedAi {
     /// two tiles out. Acts only through `anvil-spares-the-one-blow`. See
     /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
     spared_soldiers_come_to_the_capital: bool,
+    /// `spared-soldiers-come-to-every-city`: the capital's two-tile limit on
+    /// the Anvil's one-blow rewrite at every city of ours. Acts only through
+    /// `anvil-spares-the-one-blow`. See
+    /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
+    spared_soldiers_come_to_every_city: bool,
     /// `score-seat-sprints-to-the-tally-2`: version 2 of
     /// `score-seat-sprints-to-the-tally`. A Great Person is priced with its
     /// Historic Moment, each class goes to the currency that is idle and
@@ -12577,6 +12591,8 @@ mod treatment_flags;
 
 mod age_closer;
 mod domination_research_commitment;
+/// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
+mod doomed_capture_reads_the_host;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
 /// `founding-waits-out-the-raiders`: see
@@ -12938,6 +12954,10 @@ mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
 
+/// `city-rings-hold-the-one-blow`: see the module.
+mod city_rings_hold_the_one_blow;
+#[cfg(test)]
+mod city_rings_hold_the_one_blow_tests;
 /// `diplo-seat-allies-every-friend`: see
 /// `advanced/diplo_allies_every_friend.rs`.
 mod diplo_allies_every_friend;
@@ -12974,6 +12994,10 @@ mod duel_lead_keeps_the_offensive;
 mod duel_scout_charts_the_rival;
 /// `duel-war-learns-the-castle`: see `advanced/duel_war_learns_the_castle.rs`.
 mod duel_war_learns_the_castle;
+/// `recon-replacement`'s reach: the land eye it rebuilds keeps its queue, and
+/// an empire with none takes one from a working queue. No gene of its own; see
+/// `advanced/land_eye_keeps_its_queue.rs`.
+mod land_eye_keeps_its_queue;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -23291,9 +23315,13 @@ impl AdvancedAi {
                 .is_some_and(|(_, item)| self.naval_eye_holds(g, pid, cid, plan, item));
             // The early land eye must survive its first zero-investment
             // frame. Siege and economic recovery retain their precedence.
+            // `recon-replacement`: so must the eye it rebuilds, while the arm
+            // is still short and the unit is close. See
+            // `advanced/land_eye_keeps_its_queue.rs`.
             let land_eye_commitment = !economic_recovery
                 && committed.as_ref().is_some_and(|(_, item)| {
                     self.first_capital_land_recon_holds(g, pid, cid, plan, item)
+                        || self.missing_land_eye_holds(g, pid, cid, plan, item)
                 });
             // `space-people-call-the-projects`: the called district project
             // finishes while its person stays on offer.
@@ -28810,6 +28838,10 @@ impl AdvancedAi {
                     if hopeless_occupation {
                         value += 120.0 + -loyalty_delta * 8.0;
                     }
+                    // `doomed-capture-reads-the-host`: the host's own Loyalty
+                    // rate dooms the city under any plan. 0 with the gene
+                    // off.
+                    value += self.doomed_capture_raze_value(before, pid, city_id);
                 }
                 Action::LiberateCity { .. } => {
                     if strategy == GrandStrategy::Diplomacy {
@@ -29998,6 +30030,10 @@ impl AdvancedAi {
             // Scout as a weak Warrior. Same claim discipline as the naval eye:
             // one idle, safe queue, only while `recon_is_the_missing_arm`.
             self.reserve_idle_land_recon(g, pid, &plan);
+            // And when no queue fell idle for it: an empire with no land eye
+            // at all takes one from a working queue. Same repair; see
+            // `advanced/land_eye_keeps_its_queue.rs`.
+            self.claim_queue_for_the_missing_land_eye(g, pid, &plan);
             if (self.governor_in_recovery && plan.strategy == GrandStrategy::Recovery)
                 || dispatch_target.is_some()
                 || adaptive_expansion_dispatch
