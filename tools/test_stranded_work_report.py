@@ -121,6 +121,20 @@ class ARunThatNeverEndsIsStrandedWork(unittest.TestCase):
         self.assertIn("queued", rows[0])
         self.assertIn("16.2d", rows[0])
 
+    def test_a_run_is_linked_through_the_site_not_by_the_owners_address(self):
+        """The report is a public issue, and `html_url` spells the owner."""
+        slug = report._common.repository_slug() or "someone/CIVVIS"
+        row = self.run_row(html_url=f"https://github.com/{slug}/actions/runs/31116714949")
+        with mock.patch.object(report._common, "repository_slug", return_value=slug), \
+                self.payloads([row]):
+            rows = report.stuck_runs(self.NOW)
+        self.assertIn("(https://civvis.ai/github/actions/runs/31116714949)", rows[0])
+        self.assertNotIn("github.com", rows[0])
+
+    def test_a_branch_is_linked_through_the_site(self):
+        self.assertEqual(report.github_url("tree", "agent/m4-air/some task"),
+                         "https://civvis.ai/github/tree/agent/m4-air/some%20task")
+
     def test_a_run_inside_the_window_is_not_reported(self):
         fresh = self.run_row(run_started_at="2026-08-22T23:00:00Z")
         with self.payloads([fresh]):

@@ -254,7 +254,13 @@ async function fileReport(request, env, url, lane) {
   });
   if (!filed.ok) return answer(502, { error: "GitHub would not take the issue" });
   const issue = await filed.json();
-  return answer(201, { url: issue.html_url || "", number: issue.number });
+  // Not `issue.html_url`: that address spells the repository's owner, and
+  // this reply is shown to whoever filed the report. The same issue under
+  // /github, which `sourceAnswer` forwards.
+  return answer(201, {
+    url: issue.number ? new URL(`/github/issues/${issue.number}`, url).href : "",
+    number: issue.number,
+  });
 }
 
 // Every compressible file of the game page but the page itself. publish.sh
