@@ -2392,6 +2392,23 @@ The engine before this change measures **18,921 decisions /
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
 
+## v58 (2026-12-12) — count Tourism from eligible sources
+
+The shared game used to add 15% of every city's Culture to its Tourism.
+Ordinary Culture counts toward domestic tourists. Great Works, Wonders,
+parks and eligible improvements have their own Tourism rules. The change
+removes the extra amount from the empire total and the tile breakdown.
+No live observation, controller setting or anchor profile changed.
+
+I replayed the five profiles with just the Tourism change and hashed the
+serialized actions again. The old run reproduced **18,229 decisions /
+`0x5d64_96d0_4dbf_f564`**. The corrected run gave **18,296 decisions /
+`0xe30d_69f3_2190_79bc`**. In profile order the first 620, 1,783, 2,317,
+2,117 and 1,602 actions matched. Every first difference involved an Open
+Borders trade, which changes Tourism pressure. The duel, for instance,
+switched from offering to requesting access. This records a change to
+the economy shared by all controllers. It says nothing about win rates.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),
