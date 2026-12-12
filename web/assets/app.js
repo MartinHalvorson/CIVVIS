@@ -1274,6 +1274,7 @@ function sampleUnitMove(mv, now = performance.now()) {
   const from = mv.mapPoints[leg], to = mv.mapPoints[leg + 1];
   return {
     e, leg, local,
+    clearance: movingResourceClearance(mv, ee),
     x:from.x + (to.x - from.x) * local,
     y:from.y + (to.y - from.y) * local,
     lift:from.lift + (to.lift - from.lift) * local,
@@ -1402,7 +1403,6 @@ function animateDiff(prev, next) {
   if (!prev.units || !next.units) return;
   const prevU = new Map(prev.units.map(u => [u.id, u]));
   const nextU = new Map(next.units.map(u => [u.id, u]));
-  const cityKeys = new Set((next.cities || []).map(c => key(c.pos)));
   detonate(prev, next);
   for (const nu of next.units) {
     const pu = prevU.get(nu.id);
@@ -1431,18 +1431,10 @@ function animateDiff(prev, next) {
         if (current) mapPoints[0] = {x:current.x, y:current.y, lift:current.lift};
         const start = mapPoints[0], end = mapPoints[mapPoints.length - 1];
         const steps = Math.max(1, mapPoints.length - 1);
-        // Remember whether each end of the step is a city tile. A garrison is
-        // drawn shifted to the front of its hex so the town reads behind it,
-        // and that shift keys off the unit's CURRENT position — which during a
-        // move is already the destination. So a unit walking into a city
-        // dropped the full shift the instant it set off, and one walking out
-        // snapped up by the same amount: a visible jolt at both ends of the
-        // step. Carrying both endpoints lets the shift ease across the move.
+        // A second step can arrive while the first is still in flight.
         const dur = unitMoveDuration(nu.id, steps);
         anim.moves.set(nu.id, {mapX:start.x, mapY:start.y, mapLift:start.lift,
-                                mapPoints, steps, positions,
-                                fromCity: cityKeys.has(key(pu.pos)),
-                                toCity: cityKeys.has(key(nu.pos)),
+                                mapPoints, steps, positions, fromClearance:current?.clearance,
                                 t0: now, dur, turn: end.turn || 0 });
       }
     }
@@ -14344,12 +14336,21 @@ function strategicUnitStackPlacement(slots, unit, hexInradius, outlineWidth = 0)
 // the resource back over the unit.
 const RESOURCE_UNIT_CLEARANCE_SCALE = .78;
 const RESOURCE_UNIT_CLEARANCE_LIFT = .35;
-function strategicResourceUnitPlacement(tile, placement, hexInradius) {
-  if (!resourceMarkerVisible(tile)) return placement;
+function movingResourceClearance(move, progress) {
+  // Ease across the whole move. Passing over intermediate deposits should
+  // never pulse the flag. Check the current overlay even during a step.
+  if (!shouldDrawResourceBadges()) return 0;
+  const from = move.fromClearance ?? Number(resourceMarkerVisible(TMAP.get(key(move.positions[0]))));
+  const to = Number(resourceMarkerVisible(TMAP.get(key(move.positions[move.steps]))));
+  return from + (to - from) * progress;
+}
+function strategicResourceUnitPlacement(tile, placement, hexInradius, motion) {
+  const clearance = motion?.clearance ?? Number(resourceMarkerVisible(tile));
+  if (!clearance) return placement;
   return {
     ...placement,
-    y: placement.y - hexInradius * RESOURCE_UNIT_CLEARANCE_LIFT,
-    r: placement.r * RESOURCE_UNIT_CLEARANCE_SCALE,
+    y: placement.y - hexInradius * RESOURCE_UNIT_CLEARANCE_LIFT * clearance,
+    r: placement.r * (1 + (RESOURCE_UNIT_CLEARANCE_SCALE - 1) * clearance),
   };
 }
 // The command counter is Civilization VI's own unit flag, cut from the game.
@@ -25108,6 +25109,7 @@ function planetUnitWalk(unit, cellByKey, onSheet, now) {
   const horizon = onSheet ?? .025;
   if (!from || !to || from.center.z < horizon || to.center.z < horizon) return null;
   return {
+    clearance: sample.clearance,
     x: from.center.x + (to.center.x - from.center.x) * sample.local,
     y: from.center.y + (to.center.y - from.center.y) * sample.local
       - Math.abs(Math.sin(sample.local * Math.PI)) * 2.4,
@@ -25514,8 +25516,7 @@ function drawPlanetMap() {
     const walking = showEffects ? planetUnitWalk(unit, cellByKey, onSheet, now) : null;
     let stack = strategicUnitStackPlacement(
       planetUnitStacks, unit, planetCellInradius(cell), outline);
-    if (!walking)
-      stack = strategicResourceUnitPlacement(cell.tile, stack, planetCellInradius(cell));
+    stack = strategicResourceUnitPlacement(cell.tile, stack, planetCellInradius(cell), walking);
     const r = stack.r;
     // A singleton stays centred; a stack takes stable, gently overlapping
     // seats around it. Let stacked tokens cross the individual face edge a
@@ -26452,8 +26453,7 @@ function drawScene() {
     const flatInradius = flatStrategicUnitInradius();
     let stack = strategicUnitStackPlacement(
       strategicUnitStacks, u, flatInradius, tokenOutline);
-    if (!moving)
-      stack = strategicResourceUnitPlacement(TMAP.get(key(u.pos)), stack, flatInradius);
+    stack = strategicResourceUnitPlacement(TMAP.get(key(u.pos)), stack, flatInradius, moveSample);
     x += stack.x; y += stack.y;
     const rr = stack.r;
     // Stacked command tokens may cross a tile edge slightly. Their stable

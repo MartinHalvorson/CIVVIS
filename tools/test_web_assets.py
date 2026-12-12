@@ -305,10 +305,13 @@ assert.equal(alpha(2, 0), .62);
         result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_fog_ends_a_move_without_a_false_casualty(self):
-        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+    @staticmethod
+    def movement_script(app):
         code = """
 const assert = require("node:assert/strict");
+let clock = 50, SHOW_RESOURCES = true;
+const performance = {now:() => clock}, TMAP = new Map(), mapLens = null;
+const SHOW_ARTIFACT_SITES = false, ARTIFACT_RESOURCES = new Set(), districtLensDistrict = () => null;
 const anim = {moves:new Map(), floats:[], sparks:[], deaths:[]};
 const key = p => p.join(","), worldXY = p => p;
 const queueSkyLaunches = () => {}, detonate = () => {}, territoryChanges = () => [];
@@ -316,8 +319,64 @@ const unitMapPoint = ([x, y]) => ({x,y,lift:0}), cam = {x:0,y:0};
 let pendingStrike = null;
 """
         code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
-        code += app[app.index("function unitMoveDuration("):app.index("// Everything in flight:")]
-        code += app[app.index("function ledgerRouteBetween("):app.index("const easeIO =")]
+        code += app[app.index("function shouldDrawResourceBadges("):app.index("// Flat-map wrapping")]
+        code += app[app.index("function sampleUnitMove("):app.index("// Everything in flight:")]
+        code += app[app.index("function ledgerRouteBetween("):app.index("\nconst cam = { x:")]
+        code += app[app.index("const RESOURCE_UNIT_CLEARANCE_SCALE"):app.index("// The command counter is")]
+        return code
+
+    def test_moves_ease_into_resource_clearance_on_both_maps(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = self.movement_script(app)
+        code += app[app.index("function planetUnitWalk("):app.index("function planetStrikeLunge(")]
+        code += """
+const cells = new Map();
+for (const x of [1, 2, 3]) {
+  const tile = {resource:x === 2 ? null : "horses"};
+  cells.set(x + ",1", {tile, center:{x,y:1,z:1}});
+  TMAP.set(x + ",1", tile);
+}
+const frame = x => ({units:[{id:3,pos:[x,1],owner:1,type:"scout",hp:100}],map:{tiles:[]}});
+const standing = {x:0,y:0,r:10};
+function offset(x, at) {
+  const u = frame(x).units[0], move = anim.moves.get(u.id);
+  const tile = TMAP.get(key(u.pos));
+  const sample = move && sampleUnitMove(move, at);
+  const flat = strategicResourceUnitPlacement(tile, standing, 20, sample);
+  const walk = planetUnitWalk(u, cells, null, at);
+  assert.deepEqual(strategicResourceUnitPlacement(tile, standing, 20, walk), flat);
+  return [flat.y, flat.r].map(n => +n.toFixed(4));
+}
+assert.deepEqual(offset(1, clock), [-7,7.8]);
+animateDiff(frame(1), frame(2));
+const duration = anim.moves.get(3).dur;
+assert.deepEqual(offset(2, clock), [-7,7.8]);
+clock += duration/2;
+assert.deepEqual(offset(2, clock), [-3.5,8.9]);
+animateDiff(frame(2), frame(3));
+assert.deepEqual(offset(3, clock), [-3.5,8.9], "new move continues from the drawn size");
+assert.deepEqual(offset(3, clock + duration), [-7,7.8]);
+clock += duration;
+animateDiff(frame(3), frame(2));
+assert.deepEqual(offset(2, clock + duration), [0,10]);
+clock += duration;
+anim.moves.clear();
+animateDiff(frame(1), {...frame(3), movement_paths:{3:[[1,1],[2,1],[3,1]]}});
+clock += anim.moves.get(3).dur/2;
+assert.deepEqual(offset(3, clock), [-7,7.8], "no pulse over a bare intermediate tile");
+SHOW_RESOURCES = false;
+assert.deepEqual(offset(3, clock), [0,10], "hiding the overlay applies mid-step");
+anim.moves.clear();
+animateDiff(frame(2), frame(1));
+assert.deepEqual(offset(1, clock + duration/2), [0,10]);
+SHOW_RESOURCES = true;
+assert.deepEqual(offset(1, clock + duration/2), [-3.5,8.9]);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fog_ends_a_move_without_a_false_casualty(self):
+        code = self.movement_script((ASSETS / "app.js").read_text(encoding="utf-8"))
         code += """
 const unit = {id:41, pos:[1, 1], owner:1, hp:24, type:"scout"};
 const turn = units => ({units, view_player:0, player:0, current:1, map:{tiles:[]}});
