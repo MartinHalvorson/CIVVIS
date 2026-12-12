@@ -126,6 +126,8 @@ class KeeperCase(unittest.TestCase):
         self.recorder_alive = True
         self.masters, self.master_ok, self.master_done = [], [], True
         self.pictures = [[0, 61, 864, 514], [864, 120, 864, 455]]
+        self.area = (0, 33, 1728, 542)
+        self.asked, self.asks = None, []        # what the harness's command line says it was asked to play
         self.keeper = self.a_keeper()
 
     def a_keeper(self):
@@ -133,8 +135,9 @@ class KeeperCase(unittest.TestCase):
         return win_clips.Keeper(
             rule_path=self.rule_path, off_switch=root / "off", runs=self.runs, desktop=self.desktop,
             game_lock=self.lock, installed_keeper=root / "installed/keeper.py",
-            record=self.record, stop=self.stop, area=lambda area: (0, 33, 1728, 542),
+            record=self.record, stop=self.stop, area=lambda area: self.area,
             pictures=lambda area: self.pictures, master=self.master,
+            asked=lambda lock: self.asks.append(lock) or self.asked,
             clock=lambda: self.now, free_bytes=lambda path: self.free, say=self.said.append)
 
     def master(self, folder):
@@ -505,6 +508,160 @@ class WhenTheDesktopRefuses(KeeperCase):
         self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
         self.assertEqual(self.staged(), [])
         self.assertEqual(len(self.masters), 1, "the master is made once, however often the Desktop refuses")
+
+
+class TheFirstTurn(KeeperCase):
+    """Turn 1 begins with the seat record. A recorder started on that record
+    films from turn 2, so it is started when the game's journal starts, on the
+    level the harness was asked to play."""
+
+    TAG = "civvis-t12-20261212T180000Z"
+
+    def loading(self, asked="DIFFICULTY_DEITY", journal=True):
+        self.asked = asked
+        self.play(self.TAG, seat=False)
+        if journal:
+            self.event(self.TAG, kind="map_view", run=self.TAG, utc="2026-12-12T18:00:48.100Z")
+
+    def seat(self, difficulty="DIFFICULTY_DEITY"):
+        self.event(self.TAG, kind="seat", civ="CIVILIZATION_SPAIN", leader="LEADER_PHILIP_II", difficulty=difficulty,
+                   run=self.TAG, t=self.now, map="Continents.lua", max_turns=250)
+
+    def side(self, number=1):
+        return json.loads((self.runs / "win-clips" / "staging" / self.TAG / f"{number:02d} {self.TAG}.json").read_text())
+
+    def test_the_recorder_runs_before_the_seat_is_loaded(self):
+        self.loading()
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 1)
+        self.assertTrue(any(line.startswith(f"recording {self.TAG} (asked for at Lv 8; its seat is not loaded yet) "
+                                            "area 0,33,1728,542") for line in self.said), self.said)
+        self.assertIsNone(self.side()["pictures"])
+        self.now += 2.5
+        self.seat()
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 1, "the same recording goes on")
+        self.assertIn(f"{self.TAG} is Lv 8 Spain; it is recorded from before its first turn", self.said)
+        folder = self.runs / "win-clips" / "staging" / self.TAG
+        self.assertEqual(json.loads((folder / "seat.json").read_text())["leader"], "LEADER_PHILIP_II")
+        # The harness puts the window in the operator's frame when the seat
+        # loads: where the pictures are is asked once that is done.
+        self.assertIsNone(self.side()["pictures"])
+        self.now += win_clips.SETTLE_S
+        self.keeper.poll()
+        self.assertEqual(self.side()["pictures"], self.pictures)
+        self.assertEqual(self.side()["started"], self.now - win_clips.SETTLE_S - 2.5)
+        self.end(self.TAG, "VICTORY_TECHNOLOGY")
+        self.keeper.poll()
+        self.assertEqual(self.on_desktop(), [f"lv 8 Spain Science {self.day()}.mp4", f"lv 8 Spain Science {self.day()}.txt"])
+
+    def test_a_game_that_is_loading_is_watched_closely(self):
+        self.loading(journal=False)
+        self.keeper.poll()
+        self.assertEqual(self.films, [])
+        self.assertEqual(self.keeper.nap(), win_clips.FAST_POLL_S)
+        self.event(self.TAG, kind="map_view", run=self.TAG)
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 1)
+        self.assertEqual(self.keeper.nap(), win_clips.POLL_S)
+        self.assertLess(win_clips.FAST_POLL_S, 0.5, "the journal starts 2.3 s before turn 1")
+
+    def test_a_game_at_another_level_is_not_watched_closely_nor_recorded(self):
+        self.loading(asked="DIFFICULTY_IMMORTAL")
+        self.keeper.poll()
+        self.assertEqual(self.films, [])
+        self.assertEqual(self.keeper.nap(), win_clips.POLL_S)
+        self.seat("DIFFICULTY_IMMORTAL")
+        self.keeper.poll()
+        self.assertEqual(self.films, [])
+        self.assertTrue(any("is Lv 7 (DIFFICULTY_IMMORTAL); not recorded" in line for line in self.said), self.said)
+
+    def test_a_level_that_cannot_be_read_waits_for_the_seat(self):
+        self.loading(asked=None)
+        self.keeper.poll()
+        self.assertEqual(self.films, [])
+        self.assertEqual(self.keeper.nap(), win_clips.POLL_S)
+        self.seat()
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 1)
+        self.assertEqual(self.side()["pictures"], self.pictures)
+
+    def test_the_harness_is_asked_once_a_game(self):
+        self.loading(journal=False)
+        for _ in range(40):
+            self.keeper.poll()
+        self.assertEqual(len(self.asks), 1)
+
+    def test_a_seat_at_another_level_than_was_asked_for_is_not_kept(self):
+        self.loading()
+        self.keeper.poll()
+        self.seat("DIFFICULTY_KING")
+        self.keeper.poll()
+        self.assertIsNone(self.keeper.recording)
+        self.assertEqual(self.films[0].returncode, 0)
+        self.assertEqual(self.staged(), [])
+        self.assertTrue(any(line == f"dropped the recording of {self.TAG}: it is Lv 5 (DIFFICULTY_KING), not the "
+                            "level its harness was asked to play" for line in self.said), self.said)
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 1, "and it is not recorded again")
+
+    def test_a_game_let_go_before_its_seat_leaves_nothing(self):
+        self.loading()
+        self.keeper.poll()
+        self.end(self.TAG)
+        self.keeper.poll()
+        self.assertEqual(self.staged(), [])
+        self.assertTrue(any("its harness let go of the game before its seat was loaded" in line
+                            for line in self.said), self.said)
+
+    def test_a_seat_that_never_comes(self):
+        self.loading()
+        self.keeper.poll()
+        self.now += win_clips.SEAT_WAIT_S + 1
+        self.keeper.poll()
+        self.assertEqual(self.staged(), [])
+        self.assertTrue(any("no seat was loaded in 5 minutes" in line for line in self.said), self.said)
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 1, "not started again on the same guess")
+        self.seat()
+        self.keeper.poll()
+        self.assertEqual(len(self.films), 2, "the seat record itself is still enough")
+
+    def test_a_window_moved_when_the_seat_loads_is_recorded_again(self):
+        self.loading()
+        self.area = (0, 33, 1728, 600)          # where the window is during setup
+        self.keeper.poll()
+        self.seat()
+        self.area = (0, 33, 1728, 542)          # the operator's frame
+        self.keeper.poll()
+        self.now += win_clips.SETTLE_S
+        self.keeper.poll()
+        self.assertTrue(any("the game's window was moved when its seat loaded" in line for line in self.said), self.said)
+        self.keeper.poll()
+        self.assertEqual([film.area for film in self.films], [(0, 33, 1728, 600), (0, 33, 1728, 542)])
+        folder = self.runs / "win-clips" / "staging" / self.TAG
+        self.assertEqual(sorted(path.name for path in folder.glob("*.mov")), [])  # the first is gone; the second is being filmed
+        self.assertEqual(self.side()["area"], [0, 33, 1728, 542])
+        self.assertEqual(self.side()["pictures"], self.pictures)
+
+    def test_a_keeper_stopped_before_the_seat_leaves_nothing(self):
+        self.loading()
+        self.keeper.poll()
+        self.keeper.close()
+        self.assertEqual(self.staged(), [])
+
+    def test_what_the_harness_was_asked_to_play(self):
+        (self.lock / "holder.json").write_text(json.dumps({"pid": 4242, "tag": self.TAG}))
+        for command, difficulty in (
+                ("python -u civ6_play.py --tag x --difficulty DIFFICULTY_DEITY --map Continents.lua", "DIFFICULTY_DEITY"),
+                ("python -u civ6_play.py --difficulty=DIFFICULTY_KING --players 6", "DIFFICULTY_KING"),
+                ("python -u civ6_play.py --tag x --players 6", None), ("", None)):
+            with self.subTest(command=command):
+                with mock.patch.object(win_clips.subprocess, "run", return_value=mock.Mock(stdout=command)) as run:
+                    self.assertEqual(win_clips.asked_difficulty(self.lock), difficulty)
+                self.assertEqual(run.call_args[0][0], ["ps", "-o", "command=", "-p", "4242"])
+        (self.lock / "holder.json").unlink()
+        self.assertIsNone(win_clips.asked_difficulty(self.lock))
 
 
 class TheMasterStep(KeeperCase):
