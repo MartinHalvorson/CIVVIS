@@ -8872,6 +8872,15 @@
           "pass-picket-2": null
         }
       },
+      "pillaged-districts-repair-first": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "pillaged-districts-repair-first": null,
+          "pillaged-districts-repair-first-2": null
+        }
+      },
       "pingala-follows-research": {
         "rule_on": [],
         "head": null,

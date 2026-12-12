@@ -216,3 +216,109 @@ fn a_repair_the_host_is_producing_is_never_set_aside() {
     assert!(AdvancedAi::host_is_repairing(&game, capital, &library));
     assert!(!AdvancedAi::host_is_repairing(&game, capital, &repair));
 }
+
+/// [`pillaged_capital`] at war with player 1, making `production` a turn, a
+/// Knight at its head.
+fn pillaged_at_war(production: f64) -> (Game, u32, Pos) {
+    let (mut game, capital, site) = pillaged_capital();
+    game.at_war.insert((0, 1));
+    let mut adjustments = BTreeMap::new();
+    adjustments.insert(
+        capital,
+        crate::rules::Yields {
+            production,
+            ..Default::default()
+        },
+    );
+    game.observed_city_yield_adjustments = std::sync::Arc::new(adjustments);
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.queue.clear();
+    city.queue.push(Item::Unit {
+        unit: crate::name!("knight"),
+    });
+    (game, capital, site)
+}
+
+fn seat_2() -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_pillaged_districts_repair_first_2();
+    ai
+}
+
+/// The claim's head of `capital` on a copy of `game`.
+fn head_after(ai: &AdvancedAi, game: &Game, capital: u32) -> Option<Item> {
+    let mut board = game.clone();
+    ai.claim_pillaged_repairs(&mut board, 0);
+    board.cities[&capital].queue.first().cloned()
+}
+
+/// `pillaged-districts-repair-first-2`: at war, the quick repair passes the
+/// Knight that still needs turns; version 1 leaves it, and both leave a
+/// soldier that is nearly done.
+#[test]
+fn at_war_a_quick_repair_passes_a_slow_soldier() {
+    let (game, capital, site) = pillaged_at_war(20.0);
+    let knight = Item::Unit {
+        unit: crate::name!("knight"),
+    };
+    let turns = game.item_cost_for_city(0, capital, &knight) / 20.0;
+    assert!(turns >= WAR_SOLDIER_TURNS, "fixture: {turns} turns");
+    assert!(is_district_repair(
+        head_after(&seat_2(), &game, capital).as_ref(),
+        site
+    ));
+    assert_eq!(head_after(&seat(true), &game, capital), Some(knight));
+
+    let (quick, capital, _) = pillaged_at_war(400.0);
+    assert!(!is_district_repair(
+        head_after(&seat_2(), &quick, capital).as_ref(),
+        site
+    ));
+}
+
+/// A hostile soldier near the City Center, or an attack on the city in the
+/// last turns, keeps our soldier at the head.
+#[test]
+fn a_city_in_the_fight_keeps_its_soldier() {
+    let (game, capital, site) = pillaged_at_war(20.0);
+    let ai = seat_2();
+    let home = game.cities[&capital].pos;
+
+    let mut raided = game.clone();
+    let near = raided
+        .wdisk(site, WAR_REPAIR_CITY_TILES)
+        .into_iter()
+        .find(|pos| {
+            raided.wdist(*pos, site) > REPAIR_SAFE_TILES
+                && raided.wdist(*pos, home) <= WAR_REPAIR_CITY_TILES
+                && raided
+                    .map
+                    .tiles
+                    .get(pos)
+                    .is_some_and(|tile| !raided.rules.is_water(tile))
+        })
+        .expect("fixture: land near the capital, off the site");
+    raided.spawn_unit("warrior", 1, near);
+    assert!(!is_district_repair(
+        head_after(&ai, &raided, capital).as_ref(),
+        site
+    ));
+
+    let mut attacked = game.clone();
+    attacked.cities.get_mut(&capital).unwrap().last_attacked = game.turn - 1;
+    assert!(!is_district_repair(
+        head_after(&ai, &attacked, capital).as_ref(),
+        site
+    ));
+}
+
+/// At peace version 2 repairs exactly as version 1 does, and it is opt-in.
+#[test]
+fn version_two_carries_version_one() {
+    let (game, capital, site) = pillaged_capital();
+    assert!(is_district_repair(
+        head_after(&seat_2(), &game, capital).as_ref(),
+        site
+    ));
+    assert!(!AdvancedAi::new().pillaged_districts_repair_first_2);
+}
