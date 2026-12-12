@@ -765,7 +765,7 @@ pub const DIPLOMATIC_VICTORY_POINTS: i64 = 20;
 
 /// The New Frontier game modes CIVVIS models. Each is a lobby checkbox that
 /// is off in a stock Gathering Storm game and in every tournament lobby.
-pub const GAME_MODES: [&str; 2] = ["apocalypse", "secret_societies"];
+pub const GAME_MODES: [&str; 3] = ["apocalypse", "secret_societies", "monopolies"];
 
 /// The Exoplanet Expedition's trip on Standard speed, in light-years:
 /// `SCIENCE_VICTORY_POINTS_REQUIRED` in Expansion2_GlobalParameters.xml.
