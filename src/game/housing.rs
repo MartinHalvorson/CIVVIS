@@ -258,8 +258,12 @@ impl Game {
                     self.city_religion_belief_effect(city, crate::name!("temple_housing"));
             }
         }
+        // The specialty requirements for Classical Republic and the Housing
+        // cards use functioning districts. Count them during this pass.
+        let mut specialty_districts = 0;
         for (district, position) in &city.districts {
             if self.district_is_active(city, district, *position) {
+                specialty_districts += usize::from(self.rules.districts[district].specialty);
                 s.districts += self.district_housing(district, *position);
                 if matches!(
                     self.district_family(*district).as_str(),
@@ -279,7 +283,6 @@ impl Game {
         s.buildings += self.empire_wonder_effect(city.owner, crate::name!("empire_housing"));
         // Collectivism's COLLECTIVISM_ADD_HOUSING: +2 in every city.
         s.civics += self.policy_effect(city.owner, crate::name!("city_housing"));
-        let specialty_districts = self.city_specialty_district_count(city);
         if specialty_districts >= 2 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_2_districts"));
         }
@@ -292,7 +295,7 @@ impl Game {
         s.other += self.city_resource_industry_effects(city).housing;
         let government = self.gov_effects(city.owner);
         s.civics += government.housing;
-        if !city.districts.is_empty() {
+        if specialty_districts >= 1 {
             s.civics += government.district_city_housing;
         }
         let active_wall_levels = city
