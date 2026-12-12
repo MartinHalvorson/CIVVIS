@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 5 boards from four T11 games of 2026-12-05 (Lv 6-8), each the run's own events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one ci-profile civvis_orders --resumed built from this PR with the run's own forced genome (each --with) and victory target; the on arm adds --with stacked-great-people-step-apart. 5 of 5 complete, 3 change orders. Wedges: civvis-t11-20261205T091546Z t110 (Vivaldi + Donatello on the capital's freed Palace, slot_open true, can_activate false; the off arm orders neither, as live for 44 turns; the on arm keeps Vivaldi and walks Donatello to a district at (20,23)), t140 (+ Hokusai; on arm sends Donatello and Hokusai to two different district tiles), 125505Z t146 (Kauffman + Gomez; on arm keeps Gomez, sends Kauffman to (44,33)). Controls: 103726Z t141 (Yatsuhashi alone on the freed Palace, activated live next turn) and 081625Z t134 (Chopin alone, walking to the Palace) are unchanged.",
  "archive": {
   "path": "docs/eval/2026-12-05-stacked-great-people-step-apart.native-queries.tar.xz",
-  "sha256": "45dad6caef1632cf14fb51a2b77376c1e4e788d81f4295e3e4ba1aa3745d5fce"
+  "sha256": "d249a3e71cc3cf7e0f48c181d797e08daf8dca724ebf434ccc6d95d48c5580be"
  },
  "members": [
   "native-queries-01/0000/result.json",

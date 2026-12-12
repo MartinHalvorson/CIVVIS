@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. One frozen ci-profile civvis_orders built from this branch (c3e77c3a31), run on 40 boards of 40 finished live T11 games of 2026-12-04..05 (Lv 6-8, drawn at random with seed 6711 from the 80 games that had one): in each game the latest turn up to t150 on which at least one of our cities stood at or over its Housing on a Food surplus of 4 or more with no Food or Production preference set or managed, 72 such cities in all (1-3 a board). Each board is the run's events.jsonl cut after the turn's first state row and replayed at that turn with the run's own requested genome (summary.json forced, each as --with), its own victory lane (why.log line 1) and --resumed; the on arm adds only --with capped-city-leans-on-production. 40 of 40 boards complete in both arms and orders differ on all 40: the on arm adds exactly one city_focus FAVOR_PRODUCTION_CAPPED order for each of the 72 capped cities, and every other order is identical on every board.",
   "archive": {
     "path": "docs/eval/2026-12-05-capped-city-leans-on-production.native-queries.tar.xz",
-    "sha256": "be06ab4226daf4d59c2d70dcac61e797036f6f5c00e13f56416f5c4bf8d29580"
+    "sha256": "5fc4e6d0a7e03f49a7faf209d3b8e8b179fe34b0be9363e881214c00055bd73a"
   },
   "members": [
     "native-queries/0000/result.json",

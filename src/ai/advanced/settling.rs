@@ -2979,6 +2979,12 @@ impl AdvancedAi {
                 // local search is empty.
                 return false;
             }
+            // `founding-waits-out-the-raiders`: `BasicAi::settler_step` founds
+            // on arrival with no threat check, so a Settler standing beside a
+            // barbarian fleet is not handed to it. `false` with the gene off.
+            if self.raiders_refuse_the_fallback_founding(g, pid, uid, current) {
+                return false;
+            }
             return self.base.settler_step(g, pid, uid);
         };
         if let Some(fallback) = self.detour_settler_around_visible_threat(g, pid, uid, target) {
@@ -3025,6 +3031,13 @@ impl AdvancedAi {
                     > SETTLER_STEP_RISK_LIMIT
             {
                 self.settler_targets.remove(&uid);
+                return false;
+            }
+            // `founding-waits-out-the-raiders`: a coastal site with a
+            // barbarian warship at the doorstep is held, then retired. The
+            // Settler is safe on land; the city would not be. `false` with
+            // the gene off. See `advanced/founding_waits_out_the_raiders.rs`.
+            if self.founding_waits_out_the_raiders_holds(g, pid, uid, current) {
                 return false;
             }
             self.settler_targets.remove(&uid);
@@ -3370,6 +3383,13 @@ impl AdvancedAi {
             || self.air_resource_colony_refused(g, pid, here)
             || self.air_resource_colony_target_refused(g, pid, uid, here)
         {
+            return false;
+        }
+        // `founding-waits-out-the-raiders`: a stalled Settler beside a
+        // barbarian fleet does not found where it stands (the one-turn
+        // `raiders_spare_the_city` estimate cannot see Galleys that camp).
+        // `false` with the gene off.
+        if self.raiders_refuse_the_fallback_founding(g, pid, uid, here) {
             return false;
         }
         let visible = self.battlefront_visibility(g, pid);

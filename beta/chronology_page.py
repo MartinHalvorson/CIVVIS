@@ -55,7 +55,7 @@ import sys
 
 SLOT = re.compile(r'(<script type="application/json" id="chronology-data">)(.*?)(</script>)', re.S)
 DATA = pathlib.Path("data/chronology.json")
-REPO = "https://github.com/MartinHalvorson/CIVVIS"
+REPO = "https://civvis.ai/github"
 #: The kinds of source a milestone may name, and what each `ref` must be.
 KINDS = ("pr", "commit", "ledger", "data", "video", "release")
 COMMIT = re.compile(r"^[0-9a-f]{7,40}$")

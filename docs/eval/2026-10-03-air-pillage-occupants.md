@@ -69,7 +69,7 @@ Source native events SHA-256:
 Owned isolated-worktree builds, frozen binaries, native-evidence audit,
 matching-board census, regression logs, and paired recorded-history outputs
 are retained outside Git at
-`/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-03/air-pillage-pr3875/`.
+`/Users/civvis/civvis-tactics-results/2026-10-03/air-pillage-pr3875/`.
 
 Recorded-history replay compares requests against identical original event
 prefixes. Both arms carry persistent AI memory but receive unchanged original

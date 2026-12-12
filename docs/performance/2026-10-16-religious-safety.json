@@ -1,8 +1,8 @@
 {
   "registration": {
-    "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261016T153719Z/events.jsonl",
+    "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261016T153719Z/events.jsonl",
     "source_sha256": "cec88927b457fafae7e86d55149d140b3df7c163a0193a485a46f0c9ef7bd495",
-    "prefix_sha256": "1bdf3eed6732bf71c64e18162fd5a988afed5f230b48d0505d160cfce450f5dd",
+    "prefix_sha256": "eb285a174522f8836b6134193e24dfee4376d8ee55248e42d802deec2d92d9c1",
     "binaries": {
       "baseline": {
         "path": "/private/tmp/civvis-verify-1016-baseline-native-orders",

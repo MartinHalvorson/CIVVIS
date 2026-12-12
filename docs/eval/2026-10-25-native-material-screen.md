@@ -95,7 +95,7 @@ from the material repair. The actual binary SHA-256 is
 `c39a27153b657e29e3ba46b231b2243bf8e3593bbb543e3ecec2d159df42d2f0`,
 matching its runtime and first-decision receipts. All seventeen first-request
 reads reconstruct to 30,939 bytes, SHA-256
-`bbf2a0e954040543a4ddaee3ea3c8018703999e79209a9001bd8dd36e8ef49a1`.
+`e993980e58d55429f38e338fa78737456ed730a999a287f66a8b32de77d82674`.
 
 The qualification game is excluded from the cohort. At the 12:37:55 UTC
 readback, one future start has been assigned: `civvis-20261025T123652Z`.
@@ -107,7 +107,7 @@ continuations remain assigned; none can be replaced. The observer is running
 and will remove only its own unchanged screen setting after eight starts.
 
 The activation archive is 15,452 bytes, SHA-256
-`1bd97039f44aa3647e876f27ce61e600147465f8a6708b57556db5d14c1632f6`.
+`4f97e86550534be978ff7e5202a222ba7affa10966466128e4fb322828dd084f`.
 Every member was read back and compared with its source. It retains the
 qualification, reconstructed input, observer source/log, assignment-state
 snapshot and actual driver/screen-identity readback. This proves activation
@@ -145,7 +145,7 @@ issued orders); it is excluded from trial results.
 The first-game archive retains complete event, decision, reasoning and brain
 logs, input-capture byte archives/indices, runtime/genome/arm readbacks, all
 upgrade audit states and the auditor/control source. It is 1,748,756 bytes,
-SHA-256 `25c7dfc8e94753c808535667de1617f02d5a650fd4f50a6adff99330cc4fe29c`;
+SHA-256 `b07fbfa24334a3f93d725ad8c98467dbd24f9af979e4f24d40b059ccf1625405`;
 all fourteen members are read back against their sources. Descriptor completeness
 alone does not establish whole-history replay equivalence. The second game is
 assigned off and remains in progress. Keep all eight starts and terminal or
@@ -171,9 +171,9 @@ decision capture descriptors are complete without failed reads. The remaining
 starts and outcomes remain assigned; this is an interim snapshot, not a cutoff.
 The three additional archives retain fourteen verified members apiece:
 
-- `.cohort-02.tar.xz`: 2,844,400 bytes, SHA-256 `91d8091093a077a92e4c6b1a250116b0c475aae361d18295923bacf9fc3b1f6b`.
-- `.cohort-03.tar.xz`: 905,536 bytes, SHA-256 `88d6f28899e1c1be9dcc826765935ce8c3db36bcbddb97095b3ecc18c7632837`.
-- `.cohort-04.tar.xz`: 1,522,576 bytes, SHA-256 `8ac838aa54cb3a90dcc163bb5cecc9f834b31193dcca45db097fcaa0d6730add`.
+- `.cohort-02.tar.xz`: 2,844,400 bytes, SHA-256 `525a3660349918f14db4d60b3153d53b0084f0a5ad15fc0f42c03141dc5c7ddc`.
+- `.cohort-03.tar.xz`: 905,536 bytes, SHA-256 `f5dd1cf698e918359f499faff466d997bbf423e7731c4f1ec95e65eb0def57c5`.
+- `.cohort-04.tar.xz`: 1,522,576 bytes, SHA-256 `c8b7da1c9e77fa9524a7bb238ae0fb71b1bf9777afa8352ac5f2a8df87cc806e`.
 
 Material-sale/buy notes, completed purchases, stock changes and economic costs
 still require the registered final audit. There is no attribution from these
@@ -242,14 +242,14 @@ these markers do not establish reserve-specific activation. No default promotion
 is justified by this cohort. The conquest objective remains unmet.
 
 Final economic-context archive: 1,480,376 bytes, SHA-256
-`327ea556c2d11d8607cd95df31acef457e81f23cc5774ce0a6cd756f8192ba5d`;
+`7b3041566770102307b5eb0be45554158284e73132df22ed5cf0dcd841a36e80`;
 all 26 members were read back. Cohort archives 5–8 retain complete raw inputs,
 decisions, outcomes and audited transitions, fourteen verified members apiece:
 
-- Cohort 05: 3,218,136 bytes, SHA-256 `86ca5d145e580d31a81b8bd42c7af571c36d97ba72920abb26840033c9758183`.
-- Cohort 06: 1,133,792 bytes, SHA-256 `e7ed1dac6ec2285474ea80f662e1b30e4259dc0cdc09bc9f761afd7ab9671957`.
-- Cohort 07: 3,020,304 bytes, SHA-256 `665403ba950d6b3910cf2f73be63175bd79cc8fc1b68254d49b579d4ae960a98`.
-- Cohort 08: 2,432,980 bytes, SHA-256 `976b747b521a0665da2e369ccfc3b3091f7d96dd9786ad1c280bafb24665307f`.
+- Cohort 05: 3,218,136 bytes, SHA-256 `dd45446165a0f509d993cb9bf53ce61310d73a4b0623363b5ed290618f550037`.
+- Cohort 06: 1,133,792 bytes, SHA-256 `5d2182becbcf544b65be66de80627b6fca402aab5a03c91d05fe9295c03215fd`.
+- Cohort 07: 3,020,304 bytes, SHA-256 `659a69f25031c242f3ae296d330e31293b489a2c604db36eebb61c01fcf1dfef`.
+- Cohort 08: 2,432,980 bytes, SHA-256 `e846f2e4242e0dc57fa30f5d20ebe39a78ee17ffda0b342afb85658909160469`.
 
 The isolated observer and upgrade-auditor suites pass again (three tests each).
 The economic collector's final report asserts all eight terminal arm readbacks,
@@ -260,4 +260,4 @@ are included in this evidence-only final change.
 Final merged-source `cargo test --profile ci --locked` at
 `cb1cc075ec49ad3d49a7f88fc52737110272fcc7` passes 6,270 tests, zero failures
 and 56 ignores. The complete log and receipt archive is 117,312
-bytes, SHA-256 `545e1c10a5f17d33fc518479614418cb0b649a0444a66b34caefbd115ea44827`; both members are verified on readback.
+bytes, SHA-256 `1b3a6567e99ba85dbd5b7095e7a9fbfd01c73e5ee08f7aaf41f62e294b5639ef`; both members are verified on readback.

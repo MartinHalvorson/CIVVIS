@@ -4,7 +4,7 @@ The recent Standard-speed Immortal/Deity Native cohort opens with a Scout in all
 
 In `civvis-20261104T015124Z`, the Scout is queued on turn 1, a Slinger replaces it on turn 7, and later menus show 18 production banked in the unfinished Scout. The Slinger appears on turn 17; Vietnam attacks that turn and the capital falls on turn 18. The starting Warrior is far away. Another game, `civvis-20261104T002534Z`, loses its capital on turn 37 with several defenders near home. Earlier support might help some starts; it does not explain every early defeat.
 
-The fixed cohort record is bound by SHA-256 `60671ed4f3919a4cb43ba479b05c07af2a48c8574049ce8f26f5ba9903b2fb7f`. The source run's first-production captured input is `fbd291b00f1d284600b6c36231d60964202be7739469b09bdebdbcf0fffa9630`. No future state or outcome is consulted by the policy.
+The fixed cohort record is bound by SHA-256 `60671ed4f3919a4cb43ba479b05c07af2a48c8574049ce8f26f5ba9903b2fb7f`. The source run's first-production captured input is `d123597e863fdf4984a47d4aebe5aafc099bfb2e8bbba97e91cafac4e495c7bf`. No future state or outcome is consulted by the policy.
 
 At turn 1/frame 2, the host quotes `UNIT_SCOUT` at 30 production/10 turns, `UNIT_WARRIOR` at 40/14 and `UNIT_SLINGER` at 35/12, from a capital making 3 production. These are observed menu quotes, not counterfactual completion times.
 

@@ -7,7 +7,7 @@ five do not. Currency is observed by t47–64. There are171 idle city/turn frame
 at t60–100 with a native Commercial Hub quote within20 turns, before other
 policy gates. The exact census, native quotes, selected frames, production
 claims and file digests are retained in `native-context.json.gz` (SHA256
-cef9d907c082044c030e368a3947538ad06dff17f256560b20b1cda3117054fc). These are offered
+6a4c8764e96b97467d853d23d55c2f80406c0086106732e2c0c3a1282dbab30e). These are offered
 opportunities, not proof that the final controller could or should build171
 Hubs. Do not attribute all losses to this helper or to bankruptcy.
 

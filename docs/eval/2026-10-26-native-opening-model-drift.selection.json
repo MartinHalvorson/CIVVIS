@@ -2,15 +2,15 @@
   "scope": "Passive snapshot-model audit, not Native execution or whole-game replay. Fixed prior census selection, no drift-based selection.",
   "census_artifact": {
     "path": "docs/eval/2026-10-26-native-opening-production.evidence.tar.xz",
-    "sha256": "37603ed89e23691234c3100937f65fe92c95ddc78ebc1544b23fa190428fef04",
+    "sha256": "b9609d588b0253ec954f2d031ad30bfd8ca27d92d2a6539c893292700fee9602",
     "member": "evidence/census-02/census.json.gz",
     "member_bytes": 460061,
-    "member_sha256": "bb042a99cbcd6bbda3ff6781b690791896815b310ae36e6252397e750c759f87"
+    "member_sha256": "7307a8e94af8ac0f5235be1e13ef97fa8f191cdd48671400056dfe599d8dd201"
   },
   "binary": {
     "source": "0b66913516fce803117c153c7125ba6c2144c613",
-    "sha256": "85d5a904f8df01055d13775e5285fe41737a7a02d96abe61dfe3105ab0f53a09",
-    "path": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/experiments/2026-10-26-forward-airfield-native-trial-codex-1026c-root/adapter/civvis_orders"
+    "sha256": "9541b47f83f9b6ef70ba1c2547f7670bc8af15dd17667ca486e63ea897049673",
+    "path": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/experiments/2026-10-26-forward-airfield-native-trial-codex-1026c-root/adapter/civvis_orders"
   },
   "mode": [
     "--dump-mirror",

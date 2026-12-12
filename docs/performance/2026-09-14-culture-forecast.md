@@ -28,7 +28,7 @@ Every candidate pair used less CPU, with deltas from −2.07% to −0.39%, and e
 recorded outcome agreed. This small tournament sample suggests a modest saving;
 its single control also shows why sub-percent differences need caution.
 
-The independent [GitHub native timing run](https://github.com/MartinHalvorson/CIVVIS/actions/runs/34810708102/job/103871317752)
+The independent [GitHub native timing run](https://civvis.ai/github/actions/runs/34810708102/job/103871317752)
 measured −1.99% median CPU per turn across five 120-turn pairs, with ±0.45%
 resolution and matching reports for all 600 turns per arm. Its native controller
 configuration differs from the tournament's, so the two measurements remain

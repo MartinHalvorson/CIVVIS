@@ -282,7 +282,7 @@ native queries and all 24 internal games remain pending. The flag remains
 default-off and no native trial or deployment default is changed.
 
 The pre-implementation archive has 1221668 bytes, SHA-256
-`bf821d9e4c06802f9e6c3109b23028f023b041416c90cfb0e17227955608f81e`; all 191 member digests were verified. It contains the complete
+`3faea26e0419a0c3f17307dfa6b57691652c8f0438476f0eb352bc8664bea14c`; all 191 member digests were verified. It contains the complete
 native query outputs/build receipt and the separately labeled stopped,
 rejected and stub instrumentation. Frozen native input prefixes remain in
 the previously committed mission archive, with each case hash rechecked by
@@ -400,7 +400,7 @@ exports public data. This is diagnostic instrumentation, not another evaluation
 assignment or evidence of activation.
 
 The candidate-query archive is 3,145,428 bytes, SHA-256
-`7bee66a23f7e65475bc49b82b1060395f9d35fc9c71e0875ff7b228935f1bc0b`.
+`75c421324122482004b1c632287807bdd8c8e3f095060635a3ff2a00256c0763`.
 All 149 members are verified against their sources, including every query output,
 full local test log, source/build seals, exact drivers, before-board diagnostics
 and the compiler failure. All 24 internal game assignments and the six family
@@ -430,7 +430,7 @@ selected sortie. This explains the observed no-op without weakening that guard.
 The diagnostics are restored exactly; no diagnostic code enters production.
 
 The family/guard archive is 64,260 bytes, SHA-256
-`fa950d0ffdf416b3868a32b9b82606029d4e1b29e352a9649ce6e50f7c107cf8`;
+`d0d395332f113fbbe0bb0bef2066f29850ae5b1d47f65424c12da9d0beba9a80`;
 all fifteen members are verified. It retains the complete probe, analysis,
 controller, original and instrumented test/module sources and both diagnostic
 logs. The raw diagnostic runtime is not a performance benchmark.
@@ -466,7 +466,7 @@ and inherited-behavior evidence rather than a test of the new air path.
 
 The full-games archive uses a SHA-256 content-addressed manifest to preserve all
 153 logical files while storing 105 unique objects. It is 2,313,820 bytes,
-SHA-256 `98e8fd18b18bb26edf09a104dbecabb84050d78defb2773d1c8e2cc9b2ffa059`.
+SHA-256 `ea51ba355221efcaf2e51c5f8cfbd2c55ecd59dd0bbc3058b08958efe17db6ed`.
 Every object was verified on readback. It includes all 24 process records, full
 initial/terminal boards and traces, analysis, exact controller/driver, frozen
 genome and the final full-suite log/receipt.
@@ -498,7 +498,7 @@ safety guard. No guard is weakened and no deployment default is promoted.
 The native-cohort shadow archive preserves all outputs, build receipts, inventory,
 input hashes/capture IDs, played genomes, registration and exact controller, with
 129 logical files / 66 unique objects. It is 2,356,448 bytes, SHA-256
-`af750f5b8619e53e25dca98e6d9d4a5ba8c6a9300996188c29b6d6b7434f070e`.
+`8d3cd4c350f220993d0d3d6098716fb305333d92c1f08a15b511a033237fe580`.
 Each input is reconstructed from the matching PR #4120 cohort event archive by
 its recorded byte length and verified SHA-256. Full duplicated prefixes remain
 in local scratch; their source archives are retained remotely in #4120.

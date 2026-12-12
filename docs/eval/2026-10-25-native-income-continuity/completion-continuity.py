@@ -6,7 +6,7 @@ import gzip
 import hashlib
 import json
 
-ROOT = Path('/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/income-district-funnel')
+ROOT = Path('/Users/civvis/civvis-tactics-results/2026-10-25/income-district-funnel')
 TYPES = {'DISTRICT_COMMERCIAL_HUB', 'DISTRICT_HARBOR', 'BUILDING_MARKET', 'BUILDING_LIGHTHOUSE'}
 index_path = ROOT / 'native-delivery/observer.json'
 index = json.loads(index_path.read_text())

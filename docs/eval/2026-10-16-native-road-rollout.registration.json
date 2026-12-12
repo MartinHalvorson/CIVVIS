@@ -10,18 +10,18 @@
     "summary.json": "8b6f06d0dbb5ebdc702aef42d27644bb16d7072804db7e6ac3fa708f277bc919",
     "why.log": "fb9ec156f0a8aa740817fc0102d987ba15d3ae235dfdbaea99cfb4bdf0966dce"
   },
-  "source_directory": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-16/native-muster-approach/frozen-original-inputs",
+  "source_directory": "/Users/civvis/civvis-tactics-results/2026-10-16/native-muster-approach/frozen-original-inputs",
   "baseline": {
-    "file": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261017T042656Z/civvis_orders",
+    "file": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261017T042656Z/civvis_orders",
     "kind": "frozen_attempt_decider",
     "revision": "53ee80a45c3c0f798e2ae9c86f9f6bc5f089e983",
     "schema": 1,
     "sha256": "acbcd2f31406e942b74701e7ada674e82c40bbecafd78062fedb34c4da6869be",
     "source_kind": "binary-checkout",
-    "source_path": "/Users/martbot-mbp-m5-max-128/civvis-verification-clean-runtime/target/release/civvis_orders"
+    "source_path": "/Users/civvis/civvis-verification-clean-runtime/target/release/civvis_orders"
   },
   "force_file": {
-    "file": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-16/native-road-rollout/original-force-on.txt",
+    "file": "/Users/civvis/civvis-tactics-results/2026-10-16/native-road-rollout/original-force-on.txt",
     "sha256": "0aba8b2852595d3f553f182dafc1b8ec7d751a8e0b4c064964ee9ddae62124c7",
     "selected": [
       "age-closer-2",

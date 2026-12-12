@@ -38,6 +38,42 @@
 // be separated from it.
 
 const COOKIE = "civvis_test";
+
+// Where the source lives, said once and in no page.
+//
+// The repository's address on GitHub starts with its owner's account name,
+// and an account name is a person's. So no page, script or document of the
+// site spells it: they link `https://civvis.ai/github/...`, and this forwards
+// each to the same path of the repository, wherever it is today. `publish.sh`
+// writes the real `owner/name` over the placeholder when it copies this file
+// into a deployment (the workflow's own `GITHUB_REPOSITORY`, or the
+// publishing checkout's origin), so moving the repository moves every link
+// without an edit, and the tree never carries the name.
+const REPOSITORY = "__CIVVIS_REPOSITORY__";
+
+/// `/github`, `/github/<anything>` and `/github.git/<anything>` (a clone's
+/// first request follows a forward), query string kept. A 302: the address
+/// behind it is allowed to move.
+function sourceAnswer(url) {
+  const asked = /^\/github(\.git)?(\/.*)?$/.exec(url.pathname);
+  if (!asked) return null;
+  // A build published from a clone with no GitHub origin never had the
+  // placeholder written over: say so rather than forward to nowhere.
+  if (!REPOSITORY.includes("/")) {
+    return new Response("Not found", {
+      status: 404,
+      headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+    });
+  }
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `https://github.com/${REPOSITORY}${asked[1] || ""}${asked[2] || ""}${url.search}`,
+      "Cache-Control": "public, max-age=300",
+      "X-Robots-Tag": "noindex",
+    },
+  });
+}
 const WEEK = 60 * 60 * 24 * 7;
 
 /// What the cookie carries: proof of the password rather than the password.
@@ -201,7 +237,7 @@ async function fileReport(request, env, url, lane) {
     `Reported from civvis.ai${lane} by **${reporter}** via the site's report dialog (no GitHub account).\n` +
     (build ? `Build: \`${build}\`\n` : "") +
     (device ? `Browser: ${device}` : "");
-  const filed = await fetch("https://api.github.com/repos/MartinHalvorson/CIVVIS/issues", {
+  const filed = await fetch(`https://api.github.com/repos/${REPOSITORY}/issues`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -670,6 +706,10 @@ export default {
         });
       }
     }
+    // The source, its issues, its releases: forwarded, never named in a page.
+    const source = sourceAnswer(url);
+    if (source) return source;
+
     // `/home`, `/download` and the whole `/test` lane need no cases here:
     // every page is a real file in the deployed tree, and Pages resolves the
     // directory indexes on its own. (`/rust` and `/wasm`, the old build

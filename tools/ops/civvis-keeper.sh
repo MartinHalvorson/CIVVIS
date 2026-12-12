@@ -22,7 +22,7 @@ unsetopt BG_NICE
 # below were invoked as `$HOME/<name>.sh`, which is the hand-edited home copy —
 # "a home copy is a dead ladder", the failure this fleet keeps rediscovering
 # (civvis-the-supervisor-must-run-from-its-tracked-path). It was not theoretical:
-# on 2026-08-18 `tools/ops/` had `/Users/martin` mechanically replaced by `$HOME`
+# on 2026-08-18 `tools/ops/` had `/Users/civvis` mechanically replaced by `$HOME`
 # so the scripts would run on a host that is not their author's
 # (tools/test_ops_portability.py, whose LEGACY_DEBT table is empty because of
 # it). Not one home copy was re-synced, so for five days every one of those

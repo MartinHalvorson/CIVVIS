@@ -59,7 +59,7 @@ MANUAL_LOBBY = "--manual-lobby"
 #: (`tools/package_hotseat.py`); elsewhere the window's program is the harness.
 CONSOLE_PROGRAM = "civvis-hotseat.exe"
 STEAM_URL = "steam://rungameid/289070"
-HELP_URL = "https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
+HELP_URL = "https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
 #: macOS System Settings -> Privacy & Security -> App Management.
 APP_MANAGEMENT_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles"
 #: Extra harness options, for the project's own check games (a stand-in for the

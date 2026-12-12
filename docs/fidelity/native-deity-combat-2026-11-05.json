@@ -78,7 +78,7 @@
     "schema": 1,
     "sha256": "46451b6aa57c87b55f95b89ba1ad9db70fef3d5b6bca7804080b258d942d77b1",
     "source_kind": "binary-checkout",
-    "source_path": "/Users/martbot-mbp-m5-max-128/civvis-verification-clean-runtime/target/release/civvis_orders"
+    "source_path": "/Users/civvis/civvis-verification-clean-runtime/target/release/civvis_orders"
   },
   "readback_valid": true,
   "observation_count": 37,

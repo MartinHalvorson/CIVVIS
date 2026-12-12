@@ -170,8 +170,8 @@
   },
   "archive": {
     "path": "docs/eval/2026-11-11-scouts-do-not-fill-the-conquest-force.native-queries.tar.xz",
-    "bytes": 70936,
-    "sha256": "c21185fd7df696c832172bd3dab652cf9c3236af0940d3724c42a3ddf90d35eb"
+    "bytes": 77068,
+    "sha256": "92c86582d67d6ad25ea85a74bd0997228c7483ccc00ab6ad0ebb5961f8d268be"
   },
   "strength_scope": "Development correctness evidence. Native Domination win-rate improvement remains unverified.",
   "integrated_validation": {

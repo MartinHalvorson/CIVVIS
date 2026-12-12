@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 7 boards from five T11 Lv 8 (Deity) 2-player duels of 2026-12-05 the reviewer flagged as great-scientist-left-idle (civvis-t11-20261205T124248Z t222, 082826Z t154, 084246Z t152/t165, 122756Z t144/t163, 111421Z-cont1 t149), each the run's own events.jsonl cut after turn N+1 and replayed at turn N on a turn whose why.log shows an activation path claiming a city. Both arms run one ci-profile civvis_orders --resumed built from this PR (commit f2ae15e9ca) with the run's own forced genome (each --with) and victory target; the on arm adds --with stranded-scientist-frees-the-queue. 7 of 7 complete, 3 change orders. 082826Z t154 (Margaret Mead held): the off arm resumes DISTRICT_CAMPUS in Mendes as the live game did, the on arm builds a Granary there instead. 124248Z t222 (Mead) and 084246Z t165 (Mary Leakey): the off arm re-issues Antioch's repair / Ravenna's Neighborhood after the activation pass touched the queue, the on arm leaves both queues alone. Controls: 084246Z t152 (only Ovid held; Antium's Amphitheater served a Writer) is unchanged; 122756Z t144/t163 and 111421Z-cont1 t149 already had the item at the queue head (the gene withholds new claims and resumes; it does not cancel a running item), unchanged.",
  "archive": {
   "path": "docs/eval/2026-12-05-stranded-scientist-frees-the-queue.native-queries.tar.xz",
-  "sha256": "a8f0ac695d45ab7dc41e3b9cbebf51e26fb6e79a6a5431122bbc400e6066d875"
+  "sha256": "720f6218006ab8f0820e22bbfa08651410dcd3da2c591ad93bd838386a9bc2e4"
  },
  "members": [
   "native-queries-01/0000/result.json",

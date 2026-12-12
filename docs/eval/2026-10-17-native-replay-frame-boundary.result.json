@@ -1,6 +1,6 @@
 {
   "scope": "Fixed full-history A/A replay fidelity; not an AI policy or game-outcome comparison.",
-  "registration_sha256": "790c72d725c8aabab07dc76cf707bebd771c6b479896685ba0fb00e601e3aa49",
+  "registration_sha256": "888de75d1d36cfa5eded9a321cd6479fd06d3268c502f1e151599f0d00436449",
   "arms": {
     "original-control": {
       "frames": 394,
@@ -914,12 +914,12 @@
     "all_exact_source_prefixes_verified": true
   },
   "immutable_original_sources": {
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/events.jsonl": true,
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/decisions.jsonl": true,
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/summary.json": true,
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/brain.log": true,
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders": true,
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders.provenance.json": true
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/events.jsonl": true,
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/decisions.jsonl": true,
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/summary.json": true,
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/brain.log": true,
+    "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders": true,
+    "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders.provenance.json": true
   },
   "conclusion": "Boundary defect repaired and matches increased 276 to 372 of 394, but both controls fail. Retain all 22 remaining mismatches; no A/B or conquest-strength inference is authorized."
 }

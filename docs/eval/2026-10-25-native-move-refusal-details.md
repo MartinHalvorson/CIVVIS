@@ -37,6 +37,6 @@ delivery readback on a future game; these mocked controls are not native
 execution, a movement improvement or a speed result.
 
 The 115-member validation archive is 340,004 bytes,
-SHA-256 `f2ccfc98a69a7196983b41e47a9803ac0be8bdf9deff52740ca872f6bd09ea0e`. Every member is read back against its
+SHA-256 `7e267680592dffc30ef591cbeb2a88c73f83f7f08b63e4e778d3be4fdfe3318b`. Every member is read back against its
 source, including both parent failures, all 103 per-suite logs, complete parent
 and candidate Lua sources, focused controls, runner, receipts and locator.

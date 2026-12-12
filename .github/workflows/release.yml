@@ -260,7 +260,11 @@ jobs:
         with:
           files: dist/*
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          # No generated notes: GitHub's list credits every pull request to the
+          # account that opened it, by login, and a login is a person's name
+          # (the operator, 2026-12-11: "absolutely no personal information in
+          # all of civvis"). The commits are one click from the tag.
+          generate_release_notes: false
           body: |
             One self-contained program per platform. No installer, no runtime,
             no network — download it, mark it executable on macOS and Linux,

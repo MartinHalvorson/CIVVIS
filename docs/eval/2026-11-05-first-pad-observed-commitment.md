@@ -8,17 +8,17 @@ The repair snapshots the existing producer policy from the authoritative observe
 
 ## Captured witness
 
-Archive SHA-256: `2fde249bfdb8a74b1c259c1477a3a4aa6a08626a1026b3d43841140e62252f0a`.
+Archive SHA-256: `af6e88a013fea0054ed8ca03410e3bf299c27aaed0571e77587452f8a8a9971c`.
 
 The neighboring `.native.tar.xz` contains the original canonical decision, observed process/genome, all actual captured source bytes and index, the frozen input, and the next native state. Extract it and run `python3 verify-witness.py`. It verifies the canonical checksum, all 18 identical recorded reads, and the emitted repair/slow-pad pair. The recorded binary is source `5f48fb96fa5e06e44c6d6f6d47dedfc8a08448c0`; the existing producer-policy source is unchanged in this branch. This is historical evidence of the violation, not a native counterfactual win or a measurement of the repair's strength.
 
 ## Independent corroborating world
 
-The `.corroborating.native.tar.xz` archive has SHA-256 `4653d522cf16c5f19aa07c1a7f06b612755a45a9be34efcdc2090ef21f57680a`. Extract it and run `python3 verify.py`. It verifies a second ordinary native game, `civvis-20261105T072215Z`, at 138/0: a planned capital Spaceport is superseded by a Coal Power Plant, while Pihtokahanapiwiyin places the first actual pad. The native quotes are 19 turns at 49 Production in the capital versus 47 turns at 18 Production in the chosen city. All 18 captured reads match, and the next state confirms only the weaker city's foundation. This is another historical violation, not a candidate counterfactual or strength estimate.
+The `.corroborating.native.tar.xz` archive has SHA-256 `85ad4270212d8bb7e0b8b41fe72402ab40f98aca55eb1d8a00f76a0ab84ce47e`. Extract it and run `python3 verify.py`. It verifies a second ordinary native game, `civvis-20261105T072215Z`, at 138/0: a planned capital Spaceport is superseded by a Coal Power Plant, while Pihtokahanapiwiyin places the first actual pad. The native quotes are 19 turns at 49 Production in the capital versus 47 turns at 18 Production in the chosen city. All 18 captured reads match, and the next state confirms only the weaker city's foundation. This is another historical violation, not a candidate counterfactual or strength estimate.
 
 ## Candidate comparison and retained failed gate
 
-The `.candidate.native.tar.xz` archive has SHA-256 `9dcdcf750007ccde81b33cfdfdc77bc2ccc34e785a60609d0c5d20bd082ef86d`. Extract it and run `python3 verify-continuation.py .`. It contains all raw outputs, captured reads, the fixed protocol, the initial failure and the subsequent analysis protocol. The executable is separately available from hosted run `41994358659`: source `624d0eeafe4a27e43a27ab7f828e3029dd751722`, Apple Silicon binary SHA-256 `d9546d69ed4aeec45229837b22b508690a6d357fe15d0c50d7d0e3ea4259f8a6`.
+The `.candidate.native.tar.xz` archive has SHA-256 `fddc2d42af231ea6498fdcac7b271624f4bc16acd3f4f0a1446fd4ed9131f258`. Extract it and run `python3 verify-continuation.py .`. It contains all raw outputs, captured reads, the fixed protocol, the initial failure and the subsequent analysis protocol. The executable is separately available from hosted run `41994358659`: source `624d0eeafe4a27e43a27ab7f828e3029dd751722`, Apple Silicon binary SHA-256 `d9546d69ed4aeec45229837b22b508690a6d357fe15d0c50d7d0e3ea4259f8a6`.
 
 The original comparison stopped after OFF1 because it required the historical Daegu repair order. The fresh planner instead restored Daegu's Spaceport after proposing its repair, and emitted both Daegu and Seoul pads. The historical-repair qualification remains failed. Its divergence from the original controller's private history is not attributed to this repair.
 

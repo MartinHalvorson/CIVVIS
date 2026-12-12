@@ -19,7 +19,7 @@
     "civvis-production-growth-coverage-final-tests-retry.txt": "a088543b48b1551eaf57bd1c89581e9b0b20e5931b2c7364c143470f0fdef00f",
     "civvis-production-growth-coverage-final-quality.txt": "f4c87427adf8791eedb5b36fae0196c496cd1e1628f8aafd9b1212a059e9eb95"
   },
-  "durable_logs": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/coverage/validation",
+  "durable_logs": "/Users/civvis/civvis-production-evidence/2026-10-04/coverage/validation",
   "final_tree_validation": {
     "command": "cargo test --profile ci --locked -- --test-threads=4",
     "exit_code": 0,

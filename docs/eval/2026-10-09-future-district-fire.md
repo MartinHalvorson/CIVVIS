@@ -18,9 +18,9 @@ Validated implementation checkpoint: `1f97b833679b3493406ccd104f0467cbbff05a85`.
 
 - Focused selection: **106 passed**, including all twelve new cases.
 - Complete unfiltered Nextest: **4,834 passed, 51 existing skipped** (257.868 seconds). Documentation: zero failed, four existing ignored examples.
-- Independent CI run [37979657730](https://github.com/MartinHalvorson/CIVVIS/actions/runs/37979657730): **4,834 passed, 51 skipped**, four ignored documentation examples, and the isolated 71/21/22 regression selections passed. All eight PR checks passed.
+- Independent CI run [37979657730](https://civvis.ai/github/actions/runs/37979657730): **4,834 passed, 51 skipped**, four ignored documentation examples, and the isolated 71/21/22 regression selections passed. All eight PR checks passed.
 - Exact-source CLI build and twelve-game integration soak: **12/12 completed without crashes**, all turn-cap draws. Four major seats were Gran Colombia, Gaul, Rome, and Scythia, with six city-states, Flat/Pangaea, Online speed, Emperor difficulty, and domination as the enabled victory. Six Ancient starts used seeds 402800–402805, and six Industrial starts used 402900–402905; each stopped at turn 60. Binary SHA-256: `d68c0c0d3905665a2611f687e2776d5b06a50ee203252f9726e8b87333481fb9`. These short engine games establish integration stability, with no win-rate credit.
-- [Paired cost run 37979657744](https://github.com/MartinHalvorson/CIVVIS/actions/runs/37979657744): five pairs, 600 completed turns per arm; median −0.21%, pooled +0.04%, IQR 1.10 percentage points, resolution ±0.73%. The median is inside the ±1% noise floor. The gate passes; no speed improvement is established.
+- [Paired cost run 37979657744](https://civvis.ai/github/actions/runs/37979657744): five pairs, 600 completed turns per arm; median −0.21%, pooled +0.04%, IQR 1.10 percentage points, resolution ±0.73%. The median is inside the ±1% noise floor. The gate passes; no speed improvement is established.
 
 Logs and registrations are retained under `civvis-tactics-results/2026-10-08/public-campus-finish-before-defender/future-district-fire-*`. Full local Nextest log SHA-256: `c61e02e71371e63fbac141ce0d22b1e7e7b8fee390164c7e0e9ecb3b63e62672`. Both unchanged baselines and their failures remain retained.
 

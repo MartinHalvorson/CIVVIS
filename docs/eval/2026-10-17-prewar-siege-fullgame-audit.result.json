@@ -3,7 +3,7 @@
   "classification": "exploratory historical-source full-game policy audit; not a promotion screen",
   "source_head": "605f18a1114e2f96b6c5dd1fb61d06c13f1a39ab",
   "current_main_at_registration": "fc36519b5e5a62ca42cd2063f286ac08fe78a7e1",
-  "registration_sha256": "8f77095b11a317d0e6087f9a20c515aa5ff10ed4fe821673b0076bc726ba0748",
+  "registration_sha256": "24472ea4bd7bd0dab0f2119c7fae90744c3410a5771ea4e514eed249638ed5a2",
   "pair_count": 4,
   "game_count": 8,
   "contrasting_pairs": 3,
@@ -367,7 +367,7 @@
     "files": 47,
     "unique_blobs": 45,
     "compressed_bytes": 10323874,
-    "sha256": "96158c87643b823a4712eb611dcb2dcb2624e9dd9ba36390b738ef4efcc5977f",
+    "sha256": "c8177abf996ae0b8acbdfca5a9b584b40cd599234d829ff3d5f9265f4047f5a1",
     "all_files_verified": true
   }
 }

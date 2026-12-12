@@ -380,7 +380,7 @@ class TheLedger(unittest.TestCase):
         self.assertEqual(self.held(), self_play_hour.written([early, late, twice]))
         self.assertEqual(self_play_hour.publish([twice], repo=self.work, env=IDENTITY), "already")
         # Another machine's hour at the same moment is another reading.
-        other = dict(late, host="martbot-9985", games=300)
+        other = dict(late, host="threadripper-9985", games=300)
         self.assertEqual(self_play_hour.publish([other], repo=self.work, env=IDENTITY), "published")
         self.assertEqual(len(self_play_hour.parse(self.held().splitlines())), 4)
 

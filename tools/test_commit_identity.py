@@ -8,20 +8,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import commit_identity as ci
 
 TOOLS = Path(__file__).resolve().parent
-MARTBOT = "285244636+martbot-1@users.noreply.github.com"
+FLEET = "285244636+martbot-1@users.noreply.github.com"
+
+
+#: The repository owner's account as GitHub reports it: allowed by its number,
+#: whatever it is called (the name is a person's and is not written here).
+OWNER = {"login": "the-owner", "id": ci.ALLOWED_ACCOUNT_IDS[0]}
+
+
+def account(who):
+    if not who:
+        return None
+    return dict(who) if isinstance(who, dict) else {"login": who, "id": 1}
 
 
 def row(sha="a" * 40, *, author="martbot-1", committer="martbot-1",
-        author_email=MARTBOT, committer_email=MARTBOT,
+        author_email=FLEET, committer_email=FLEET,
         author_name="martbot-1", message="Do a thing"):
     """One row of GET /pulls/{n}/commits: top-level login is GitHub's resolution."""
     return {
         "sha": sha,
-        "author": {"login": author} if author else None,
-        "committer": {"login": committer} if committer else None,
+        "author": account(author),
+        "committer": account(committer),
         "commit": {
             "author": {"name": author_name, "email": author_email},
-            "committer": {"name": committer or "?", "email": committer_email},
+            "committer": {"name": (committer["login"] if isinstance(committer, dict) else committer) or "?",
+                          "email": committer_email},
             "message": message,
         },
     }
@@ -47,12 +59,12 @@ class IdentityErrorsTest(unittest.TestCase):
     def test_fleet_commits_pass(self):
         commits = [
             row(message="Work\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>"),
-            row("b" * 40, author="MartinHalvorson", committer="MartinHalvorson",
+            row("b" * 40, author=OWNER, committer=OWNER,
                 author_email="someone@example.com", committer_email="someone@example.com"),
             row("c" * 40, author="claude", committer="web-flow",
                 author_email="noreply@anthropic.com", committer_email="noreply@github.com"),
         ]
-        body = "## What changed\n\nCo-authored-by: martbot-1 <%s>\n" % MARTBOT
+        body = "## What changed\n\nCo-authored-by: martbot-1 <%s>\n" % FLEET
         self.assertEqual(ci.identity_errors(commits, body), [])
 
     def test_the_5753_draft_commit_is_refused(self):
@@ -93,11 +105,31 @@ class IdentityErrorsTest(unittest.TestCase):
         mine = "owner@example.com"
         trailer = "x\n\nCo-authored-by: Owner <%s>\n" % mine
         self.assertTrue(ci.identity_errors([row(message=trailer)]))
-        resolved = row("b" * 40, author="MartinHalvorson", author_email=mine)
+        resolved = row("b" * 40, author=OWNER, author_email=mine)
         self.assertEqual(ci.identity_errors([row(message=trailer), resolved]), [])
         # ...and not where GitHub resolved it to someone else.
         stranger = row("b" * 40, author="dimas1", author_email=mine)
         self.assertNotIn(mine, ci.resolved_addresses([stranger]))
+
+    def test_the_owner_is_known_by_number_not_by_name(self):
+        # Allowed whatever the account is called, and its numbered noreply
+        # address is a trailer anyone may carry.
+        renamed = dict(OWNER, login="some-other-name")
+        self.assertEqual(ci.identity_errors([row(author=renamed, committer=renamed)]), [])
+        numbered = "%d+any-login@users.noreply.github.com" % ci.ALLOWED_ACCOUNT_IDS[0]
+        trailer = "x\n\nCo-authored-by: Owner <%s>\n" % numbered
+        self.assertEqual(ci.identity_errors([row(message=trailer)]), [])
+        # Another account's number, or the owner's name on another number, is not.
+        stranger = "999+the-owner@users.noreply.github.com"
+        self.assertTrue(ci.identity_errors([row(message="x\n\nCo-authored-by: O <%s>\n" % stranger)]))
+        impostor = {"login": OWNER["login"], "id": 999}
+        self.assertTrue(ci.identity_errors([row(author=impostor)]))
+
+    def test_no_account_is_named_after_a_person_here(self):
+        source = (TOOLS / "commit_identity.py").read_text(encoding="utf-8")
+        self.assertEqual(sorted(ci.ALLOWED_ACCOUNTS), ["claude", "martbot-1"])
+        self.assertEqual(len(ci.ACCOUNT_NOREPLY), 2)
+        self.assertIn("ALLOWED_ACCOUNT_IDS", source)
 
     def test_addresses_compare_case_insensitively(self):
         message = "x\n\nCo-authored-by: Claude <NoReply@Anthropic.com>\n"

@@ -27,7 +27,7 @@ that candidate remains a separate PR and receives no strength inference.
 
 The 8-member evidence archive contains raw failed/passing logs, frozen tool
 and test sources and a verified member manifest: 16,704 bytes, SHA-256
-`ed5c60f10328e6522004aaa07b17b1c10bd5d4deaa150d46cd956f71aa082d45`.
+`e5f266d9550e48704f5d258d720a4d766058a862ba55d621404181730d4f0cf5`.
 Full Rust execution and gameplay soak are not applicable to this Python-only
 artifact reader and documentation change; focused tests exercise the actual
 CI gate. GitHub integration checks remain pending.

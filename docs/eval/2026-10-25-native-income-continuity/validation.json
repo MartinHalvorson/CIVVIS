@@ -9,14 +9,14 @@
   "scope": "Evidence-only archive and independent verifier. No production/controller change, no additional game or native inputs. Full hosted gates still required before merge.",
   "artifacts_before_this_receipt": {
     "README.txt": "14b28be1f5456aabb70f5529358f063b36f83fb46264fe4558c31ea088c8eba2",
-    "complete-market-traces.json.gz": "3c619fb37ea8d44fa7f4bddf62e17eed154876383f27945684e13d355bbc98de",
-    "completion-continuity.py": "a54fd57829108414837a0e9a78966c9a10ce781c8cb88b85160c004d7d191a1c",
+    "complete-market-traces.json.gz": "c3100bb9d68ccab6b77e40fd66e6409cec79bef1e29f99200efea77e3fa8a377",
+    "completion-continuity.py": "2d19d98e77c60acf8c8eec284f3d6b1eb86cddae8354f765a8155aed220f0095",
     "diagnostic-root.patch.gz": "3c25561ecda155f86786c374718de33956c67273ebca321f635c279641ce93e1",
-    "income-eight.json.gz": "c9d8eec3e378799ac61b7106de357f2c4750bd46cd95ad134df729ba6cf1849a",
+    "income-eight.json.gz": "9aff48367996a032aefdd5d8decbc78a48b3193ac38d990b3d6ab7b3e1bd05f7",
     "preflight-v1-failure.json": "3cd63b3c02347af6c7322632e93a4831051572c038414803929aa4d0c4042c10",
-    "qualified-market.json.gz": "f264168bb331c65eabc43c1173b29a6160465ffb8374642825c470bfe7fb8037",
-    "registration.json": "60ac204846dbe4f9b2fc5deb23521d1bd6d57eb96528ad07c3544f4541d225bd",
-    "source-manifest.json.gz": "1382e1fe6e2c59efe2c4227cba662521d1937523b48debcf7621173027a3ba2a",
+    "qualified-market.json.gz": "bea59874c995191909ad968fd45f945c46a8b5252216e843cde425d95531045f",
+    "registration.json": "66520a0ea0e84bcbac8beabffe9d167b2f2025abc09661314ae4b6407ef4c980",
+    "source-manifest.json.gz": "a394a8abeb73e5fa679ac674cfd1590b36be2f7eda49786d471e4650ee940613",
     "verify.py": "a57661479443f71f1e12a56ecda5fe1cf29c4a56876c1ae2f0fdb384e1ad49fc"
   }
 }

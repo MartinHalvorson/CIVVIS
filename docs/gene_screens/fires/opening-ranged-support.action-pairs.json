@@ -4,7 +4,7 @@
   "scope": "Two exact signed-Native OFF controls and two ON repeats; each stops at the first changed host order, turn 1 frame 2. No outcome or host-execution claim. The final source only relocates the unchanged getter mechanically.",
   "archive": {
     "path": "docs/eval/2026-11-09-opening-ranged-support.native-queries.tar.xz",
-    "sha256": "9dc08f8989c6cb0010febfa982a8e9aa996bcab3ca6084b2f0f2c57fff0d661b"
+    "sha256": "410028177b6b6e0cca6840eb600373a492c901c13c8d76e8ec8443ba79174c16"
   },
   "members": [
     "opening-prefix/result.json"

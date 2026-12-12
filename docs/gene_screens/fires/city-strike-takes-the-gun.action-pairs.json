@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 80 boards of eighteen live Deity Online Kristina (Sweden) Culture games of 2026-11-10 (14:07Z-21:48Z, eight of them with siege-at-the-walls-dies-first armed), each the run's events.jsonl cut at frame 0 of a turn before t130 whose first state frame shows a hostile siege gun of a rival at war within two tiles of a walled city of ours. Both arms run one frozen civvis_orders --resumed built from the branch at a16b90ccaf with the run's own requested genome; the on arm adds --with city-strike-takes-the-gun. Orders differ on 54/80 boards: city strikes 127 -> 126, of them on a gun's tile 42 -> 79 (37 boards more, none fewer); all combat blows on a wall threat 81 -> 122.",
  "archive": {
   "path": "docs/eval/2026-11-10-city-strike-takes-the-gun.native-queries.tar.xz",
-  "sha256": "830fc13773e176796ca42820d230c906ff6f7c08d9ee787f394f3c170fffaced"
+  "sha256": "b7130237b6eb60736960380e756bc9fcbc7473fa461cf2942fd43ead5cd1e7bc"
  },
  "members": [
   "native-queries-02/0000/result.json",

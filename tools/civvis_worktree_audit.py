@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import hashlib
 import json
 import re
 import shutil
@@ -609,9 +610,16 @@ def rescue_loose(repo: str, scan_root: str, paths: list[str], label: str) -> str
 
 
 def machine_label(repo: str) -> str:
-    """The fleet-unique id for this machine, for the stranded ref's name."""
+    """The fleet-unique id for this machine, for the stranded ref's name.
+
+    Never the host's own name: a ref's name is public, and a host is usually
+    named after whoever owns it (`docs/MACHINES.md`). A machine nobody has
+    given an ID still needs a label of its own, because the stranded ref is
+    forced: two machines sharing one would overwrite each other's rescue. So
+    it gets a digest of its host name, which is its own and says nothing.
+    """
     return (git("config", "--local", "civvis.machine", repo=repo)
-            or os.uname().nodename.split(".")[0] or "unknown")
+            or "host-" + hashlib.sha256(os.uname().nodename.encode("utf-8")).hexdigest()[:10])
 
 
 def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = None,
@@ -1158,7 +1166,7 @@ def main() -> int:
              "MISSING": 3, "DIRTY-ACTIVE": 4, "SCAN-BOUNDS": 5}
     for f in sorted(findings, key=lambda f: order.get(f["kind"], 9)):
         # A worktree is known by its directory name, but a scanned directory
-        # needs its path: basename alone prints "runs", "Default" and "martin",
+        # needs its path: basename alone prints "runs", "Default" and a user's name,
         # which name nothing a person can act on.
         if f["kind"] in ("STRANDED-ON-DISK", "SCAN-BOUNDS") and scan_root:
             label = os.path.relpath(f["path"], scan_root)

@@ -4,7 +4,7 @@
   "scope": "Paired decider queries on live frames of the 34 wars that took our original\ncapital in the 2026-11-18/19 live Deity games (6 players, Small Continents,\nOnline), on the declaration turn and, when later, the first turn an enemy\nsoldier stood within two tiles of the capital.\n\n`threatened-capital-trains-its-shooters` is the only bit that varies. Each case\nis a live run's own events.jsonl cut after the FIRST state row of turn N (the\nboard the seat saw at the start of its turn), replayed at turn N. Both arms run\none frozen `civvis_orders --resumed` built from the branch (profile ci), with\nthat run's own requested genome (why.log line 1 `forced`, each as `--with`);\nthe on arm adds `--with threatened-capital-trains-its-shooters`.\n\nRead per arm, from the proposed orders: the production order(s) the arm gives\nthe original capital (the last one is the head it leaves), classified as a\nshooter (a ranged land unit, no siege gun), walls, another military unit, or a\npeacetime item (any other building, district, project or civilian unit); and\nthe gene's journal lines.\n\nThis records proposal activation on captured live input only. It does not\nexecute in Civ VI, replays one turn at a time from the live board, and makes no\nclaim that a city holds.",
   "archive": {
     "path": "docs/eval/2026-11-19-threatened-capital-trains-its-shooters.native-queries.tar.xz",
-    "sha256": "65a32c2ffd40a4d932d5508719e1e9ddb7f1ecdc3255df2ebf1884936264d08c"
+    "sha256": "9bc8ae8d46ceec945521730dc2a5a771fb1043ae5a5012fbf8e9a463c5e779ae"
   },
   "members": [
     "native-queries-01/0000/result.json",

@@ -27,7 +27,7 @@
     "before_binary_sha256": "01cd1389c135aead1b49d40185f6af1fa471b86c1b8233b5e710386ecf738f44",
     "after_binary_sha256": "cc9151abb64794c42e4b03dee3c67f241c0cf8233edfc640760d28a591460840",
     "both_actual_captured_archives_equal_shared_original61648701bytes": true,
-    "input178_sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+    "input178_sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
     "functional_source_delta": "Only the shipped#4072Basic/Advancedproduction-contextrepair. Otherchangedfilesarecfg(test)controls. No rules/data/Cargo/build inputchange.",
     "interpretation": "ThepersistentmodedecisionalsoreplacestheSpaceportcommitmentwithqueuedArtillerybehindexistingproduction. Nohostexecutionortrajectory/winclaim. Laterdifferences178..192areallretainedbutdonotformacandidatehostcontinuation."
   },
@@ -894,7 +894,7 @@
     "source": "dc67b182ea3594f50f9a9e747b9ab397bf340ab4",
     "binary_sha256": "01cd1389c135aead1b49d40185f6af1fa471b86c1b8233b5e710386ecf738f44",
     "command": [
-      "/Users/martbot-mbp-m5-max-128/civvis-native-base-world-cost-6ffe/target/ci/civvis_orders",
+      "/Users/civvis/civvis-native-base-world-cost-6ffe/target/ci/civvis_orders",
       "--fresh-board",
       "--explain",
       "--victory",
@@ -1467,9 +1467,9 @@
       "envoys-open-the-siege-road",
       "--serve",
       "--mirror",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-base-world-cost/integrated-protocol/mirror",
+      "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-base-world-cost/integrated-protocol/mirror",
       "--capture-inputs",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-base-world-cost/integrated-protocol/captured-inputs"
+      "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-base-world-cost/integrated-protocol/captured-inputs"
     ],
     "started_at": "2026-10-16T04:40:33.359298+00:00",
     "finished_at": "2026-10-16T04:40:40.297839+00:00",
@@ -1492,7 +1492,7 @@
     "label": "aa-0-0-a",
     "binary_sha256": "cc9151abb64794c42e4b03dee3c67f241c0cf8233edfc640760d28a591460840",
     "command": [
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-strike-refusal-scan/baseline-civvis_orders",
+      "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-strike-refusal-scan/baseline-civvis_orders",
       "--fresh-board",
       "--explain",
       "--victory",
@@ -2065,9 +2065,9 @@
       "envoys-open-the-siege-road",
       "--serve",
       "--mirror",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-strike-refusal-scan/fixed-runs/aa-0-0-a/mirror",
+      "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-strike-refusal-scan/fixed-runs/aa-0-0-a/mirror",
       "--capture-inputs",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-strike-refusal-scan/fixed-runs/aa-0-0-a/captured-inputs"
+      "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-strike-refusal-scan/fixed-runs/aa-0-0-a/captured-inputs"
     ],
     "exit_code": 0,
     "child_cpu_seconds": 5.322774,
@@ -2762,7 +2762,7 @@
       "frame": 0,
       "largest_original_snapshot": 482,
       "bytes": 42748904,
-      "sha256": "7e431337a3d4d888bbcabe9d98d4008808529517596f7e8e284038bd20675708",
+      "sha256": "9c0b67422ea6c4478064e4e5d5ae3c53cb044d416caaaae7070cc277aeef7788",
       "original_prefix_verified": true
     },
     {
@@ -2842,7 +2842,7 @@
       "frame": 0,
       "largest_original_snapshot": 516,
       "bytes": 47876534,
-      "sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+      "sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
       "original_prefix_verified": true
     },
     {
@@ -2858,7 +2858,7 @@
       "frame": 0,
       "largest_original_snapshot": 523,
       "bytes": 49081984,
-      "sha256": "c96412211596a9d653332c66f0df63be7884046318333dc6ba0d6a84efe0e7d7",
+      "sha256": "d6436979729469b94a3deb12af12149783869bbe0ee0a981b50e8f85e871edbc",
       "original_prefix_verified": true
     },
     {
@@ -3018,15 +3018,15 @@
       "frame": 0,
       "largest_original_snapshot": 599,
       "bytes": 61648701,
-      "sha256": "e3439f662dc59d2f1e4fc6fbd1c0d7ff9caeca9ba4d705995d9ddce2c83464f8",
+      "sha256": "b77347ccd7c76284b2b1bad035f8433b20b1a8d409a138fc922efe037d0ff775",
       "original_prefix_verified": true
     }
   ],
   "shared_original_input": {
     "path": "docs/performance/2026-10-15-native-base-world-cost.input.events.jsonl.gz",
-    "compressed_sha256": "54c741b3ed20750b6d48be4b7857aa8c41ed8e58c0a30759d70be82538abf08c",
+    "compressed_sha256": "a96c25a91ee358f7892d1daa9fa3de3b22f512971145843bd638ba595b34c54c",
     "uncompressed_bytes": 61648701,
-    "uncompressed_sha256": "e3439f662dc59d2f1e4fc6fbd1c0d7ff9caeca9ba4d705995d9ddce2c83464f8"
+    "uncompressed_sha256": "b77347ccd7c76284b2b1bad035f8433b20b1a8d409a138fc922efe037d0ff775"
   },
   "produce_next_semantics": {
     "source": "tools/civ6_control/mod/CivvisControlAgent.lua:14824",

@@ -48,7 +48,7 @@ Generated metadata lists the candidate off and unmeasured.
 The verified 48-member development archive preserves source versions, raw
 failed/passing logs, the fixed selection and Native profile: 620,704 bytes,
 SHA-256
-`fc045600bf8e890ef636763abf755b7af574323c1846019a74deb52c5e0cb064`.
+`72000167a12bc6a03902adb284bd598d94ef5fbf9be3696c1cf615c5af789b76`.
 
 ## Controlled Native proposals
 
@@ -69,7 +69,7 @@ is separately checked by the negative test. Repeated proposals for the same
 historical unit cannot be summed into executed upgrades.
 
 The complete 1,487-member archive is 495,892 bytes, SHA-256
-`46c60bac4d340a460580c26ef12dfc6ad4fec616812114d38683410aa760cd14`.
+`f34e5f6d7f437f8258674dfae24b623b5bad8a598902d2945d63b67ec8f5ea7b`.
 Every archived file is checked byte for byte. Raw result 0186, turn 20 of
 193342, is the direct firing witness: the same input and genome differ only
 by this bit, and ON adds UPGRADE for Slinger 196608. The firing gate reads
@@ -111,7 +111,7 @@ comparisons and original reproduction controls remain the stronger evidence.
 
 The verified whole-game archive contains 141 members and
 1,682,276 bytes, SHA-256
-`08c322c44f5310745312882703bbb280096f143a605fb35a57090534ff8b9b62`. It preserves original sampled rows,
+`1f533337d2b8f74553b991e7a79c5265d69d4263a5e48704bd56498cb814891b`. It preserves original sampled rows,
 analysis, unchanged-gameplay instrumentation, all matched initial/final worlds
 and action traces, journals, dropped-entry counts and reproduction controls.
 
@@ -146,7 +146,7 @@ high-difficulty victory is claimed.
 The 14-member integration archive preserves all local logs, the
 original port failure, isolated/full retries, old Native capability rejection
 and source/registry/ledger controls: 131,700 bytes, SHA-256
-`e320d59d95a721192304e1120b62e107395bb687941e357bb86d3dacd601323e`.
+`5b0fb15e4a66df2f30c275230bc382c7582444220629d2773bf0def935cfd79f`.
 
 A real second append conflict arose when #4154 landed during the first head's
 CI. All required checks on d1ed187af were green after the collaboration retry;
@@ -159,4 +159,4 @@ and metadata checks pass again. Final CI gates the replacement head.
 The second integration archive retains 13 byte-verified members,
 including the previous successful checks, failed policy log, coordination and
 new local validations: 6,568 bytes, SHA-256
-`5dd94043518baf5456e934d3d9fbc9677a74b4680a2ebf94a5b1369f45c6fc75`. The original integration archive is preserved.
+`3ce858a05b1a2e06e15c9da4f308d5887d64444735db86ade0a8ff38002338a4`. The original integration archive is preserved.

@@ -191,4 +191,4 @@ calibration are independently checked during archive verification.
 
 The verified archive contains 304 file records, 187 unique blobs and 41,649,822
 compressed bytes. Its SHA-256 is
-`c2573b957ed9b36da0f276b54ade2919765da9b9caf65a101af21ab4f875d968`.
+`7aa3e902e525eb9f9b2c551409e09ca6b06416942fd0a327cfe6e91109528399`.

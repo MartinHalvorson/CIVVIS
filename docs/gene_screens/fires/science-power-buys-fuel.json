@@ -4,7 +4,7 @@
   "scope": "Five fixed native input reads. Three add only a Coal purchase proposal, off-cadence and later Oil controls add none. No host execution or strength claim.",
   "archive": {
     "path": "docs/eval/2026-11-02-science-power-buys-fuel.native.tar.xz",
-    "sha256": "1ef616b038de7565afabe628d941048e29b96bc07cf42321cb0b341a68759b2d"
+    "sha256": "0fd5d6da69b190d112f8252e02b3acd2750851c8ab8d4194d1c922c11b2c5374"
   },
   "members": [
     "case-150/result.json",

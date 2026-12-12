@@ -22,7 +22,7 @@
       "src/ai/advanced/treatment_flags.rs": "530258f30655296959767a03731b5fc5a4d61a618ca36d0b43cbd2b66d708e56",
       "src/ai/advanced/governor_dividends.rs": "c68787a6e114195f528b047c821108d997c6d71ca47b23a5d11cb04b4aa353d1",
       "src/ai/capital_keeps_its_governor/tests.rs": "e0f6fca9a035bc2f8abb00d5fc1633336c0e620627fe446ca48a7f2f503b9269",
-      "Cargo.toml": "b85c234acd866cadf94dc31e054d42a92ad7e26031590dbcd4e411696a4fdc72",
+      "Cargo.toml": "308a82448c94f9be45bcdd5f631adad7231abbf8396d71143a874f24f6c94b96",
       "Cargo.lock": "e69430762a4ef3fa82e44ff2776d64d420bdd3d7d9caa9f3ff7dbefc1632e57b"
     },
     "computer": "MacBook Pro",
@@ -147,8 +147,8 @@
   },
   "archive": {
     "archive": "2026-11-04-capital-keeps-its-governor.native.tar.xz",
-    "sha256": "6e5a42bf8368647443f963f1e9492ca94b1f7554d4664a2bb368de49d53e114c",
-    "bytes": 3242756,
+    "sha256": "dd8fa09285358a834c728e623326eb9d8a3d860bc441c70c3219b0aa0d5ec949",
+    "bytes": 3539568,
     "members": 168,
     "exact_duplicate_hardlinks": 66
   },
@@ -159,7 +159,7 @@
     "new_focused_passed": 6,
     "rust_quality": "changed lines formatted and warning-free",
     "log_sha256": {
-      "focused-rust-tests.log": "a3bab2f8113a42d7dc149e20241bbf1019c1de6a0108a618007226738c0d99ac",
+      "focused-rust-tests.log": "03fe1fcc6c95372438f6e638b35f66a779efd7899b55557254f3a689101fc080",
       "full-rust-suite.log": "afc3b1ea9c7cb5d26c54ca4fbb1caf90c899a61379148395261102e49162471f",
       "rust-quality.log": "8661f12617f302f27c4d495b8186187eca5edc0957bb3a131001daaf4473e41e"
     }
@@ -167,8 +167,8 @@
   "scope": "Proposal activation and preserved safe transfer; no continued ON world, saved capital or win-rate evidence.",
   "fresh_archive_verification": {
     "fresh_archive_verified": true,
-    "archive_sha256": "6e5a42bf8368647443f963f1e9492ca94b1f7554d4664a2bb368de49d53e114c",
-    "archive_bytes": 3242756,
+    "archive_sha256": "dd8fa09285358a834c728e623326eb9d8a3d860bc441c70c3219b0aa0d5ec949",
+    "archive_bytes": 3539568,
     "manifest_files_verified": 167,
     "independent_verifier_exit": 0,
     "positive_and_negative_controls_verified": true,
@@ -217,13 +217,13 @@
       "layout-native-build.log": "a0cb8932f3cd0ccc3ae6ab0c529f97dd92c9327e5911b11470ee9703a19eb3d4",
       "layout-rust-quality.log": "8661f12617f302f27c4d495b8186187eca5edc0957bb3a131001daaf4473e41e"
     },
-    "raw_evidence_archive_unchanged_sha256": "6e5a42bf8368647443f963f1e9492ca94b1f7554d4664a2bb368de49d53e114c"
+    "raw_evidence_archive_unchanged_sha256": "dd8fa09285358a834c728e623326eb9d8a3d860bc441c70c3219b0aa0d5ec949"
   },
   "post_merge_requalification": {
     "report": "docs/eval/2026-11-04-capital-keeps-its-governor.post-merge.json",
-    "sha256": "721b974a80c39973f4cca1db1dcf50315ff868d5006684560b9db2fc9177a45f",
+    "sha256": "c321a15b8cbf489d629a13d80c117b7619531942d141969551ed518957cbc47f",
     "source_revision": "ff86613495432b0ead5c36ec6df3ccf36d7250cc",
     "executable_sha256": "5629bd2114abb55add8647e6a92d62c541aad99d47c1c224eea0fb9de480f00f",
-    "archive_sha256": "e3c3691fbf75ff4306fc1e8a8fe85808d43cb95d217318ecc7e884ff05f32209"
+    "archive_sha256": "25719e33e49e2c8c37de2c99ac89ea9b28c6e48a8309a8ddaafc232fb3f24376"
   }
 }

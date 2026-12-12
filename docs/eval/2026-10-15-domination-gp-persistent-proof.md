@@ -6,7 +6,7 @@ The earlier cold one-shot check proposed retaining Government Culture. Those dia
 
 ## Matched evidence
 
-Both completed traces contain the same 41 original opening prefixes, turns 160–200 of `civvis-20261015T120650Z`, with the same 283 common Native flags and exact CLI arguments after removing only binary and storage paths. Their actual captured archives equal the shared original 61,648,701-byte stream. Turns **160–177 are identical in full**, excluding only top-level input-capture metadata. The first divergence is turn **178**, frame zero, on the original 47,876,534-byte prefix with SHA-256 `90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14`.
+Both completed traces contain the same 41 original opening prefixes, turns 160–200 of `civvis-20261015T120650Z`, with the same 283 common Native flags and exact CLI arguments after removing only binary and storage paths. Their actual captured archives equal the shared original 61,648,701-byte stream. Turns **160–177 are identical in full**, excluding only top-level input-capture metadata. The first divergence is turn **178**, frame zero, on the original 47,876,534-byte prefix with SHA-256 `d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc`.
 
 | Before | After |
 | --- | --- |

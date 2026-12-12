@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 11 boards from three live T11 benchmark games of 2026-12-06/07 (civvis-t11-20261206T095328Z-cont1 Lv 8 t159 t164 t168 t170 t175, -20261206T232904Z Lv 6 t169 t178 t179, -20261207T023212Z Lv 8 t153 t154 t165) whose Diplomacy lane, leading the Diplomatic Victory Points, logged 'Grand strategy: science|conquest | countering a rival close to winning, ahead of the lane' with 'best lane diplomacy at 100% progress'. Each board is the run's events.jsonl cut after turn N+1 and replayed at turn N with --victory diplomatic (the lane the live seat held, taken through diplomatic-lead-takes-the-lane). Both arms run one frozen ci-profile civvis_orders --resumed built from the branch with the run's own requested genome (why.log line 1 forced); the on arm adds --with diplomacy-lane-outlasts-the-denial. 11 of 11 boards completed in both arms; 10 off arms reproduce the live science/conquest counter line (t154 of 023212Z does not) and on every one of those 10 the on arm reads 'diplomacy | following the assigned victory lane' (0 counter lines) with one 'diplomacy-lane-outlasts-the-denial:' journal line (10 on, 0 off); orders differ on 2 (t168 of 095328Z, t169 of 232904Z, both Conquest counters).",
  "archive": {
   "path": "docs/eval/2026-12-07-diplomacy-lane-outlasts-the-denial.native-queries.tar.xz",
-  "sha256": "bb7a9240004872d0d723303a7532a33cbcbf9f1b4b66d9dce9831b543360e4ae"
+  "sha256": "6eae475df0dac67bf0d36e1863980e7159b808171f0fe4159c61f0e4145192b7"
  },
  "members": [
   "native-queries-01/0000/result.json",

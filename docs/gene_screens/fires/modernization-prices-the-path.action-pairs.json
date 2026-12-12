@@ -3,7 +3,7 @@
   "tag": "modernization-prices-the-path",
   "archive": {
     "path": "docs/eval/2026-11-06-modernization-path.action-pairs.tar.xz",
-    "sha256": "1704b3c690c8be03bdedd90cd2d8d6d3f97ad2acab9d101a4aee1b51ce76c6b2"
+    "sha256": "aa91b43e07d0b0dd76d5fa216ee2936532bbae5437df40d24012f4231f5e3790"
   },
   "members": [
     "pair-0.json",

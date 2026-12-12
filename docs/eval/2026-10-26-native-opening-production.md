@@ -71,8 +71,8 @@ The replay uses the existing production_share_reading/run helpers at exactly one
 
 The initial full extraction selected all eighty samples, but readback validation rejected tuple coordinates inside unknown-data annotations after JSON converted them to lists. A new semantic control reproduced that failure before the representation fix. Both original source/output and failure log remain retained. Replacing only the annotation representation changes no computed value; the corrected result matches the first output after excluding analyzer-source identity. A separate corrected repeat is byte-identical.
 
-The final result is 460,061 bytes of deterministic gzip JSON, SHA-256 `bb042a99cbcd6bbda3ff6781b690791896815b310ae36e6252397e750c759f87`. All 83 whole-state cross-checks match actual Native events. The artifact preserves every missing field, alternate read, source identity, raw quoted-yield witness, rule probe, semantic control and source revision.
+The final result is 460,061 bytes of deterministic gzip JSON, SHA-256 `7307a8e94af8ac0f5235be1e13ef97fa8f191cdd48671400056dfe599d8dd201`. All 83 whole-state cross-checks match actual Native events. The artifact preserves every missing field, alternate read, source identity, raw quoted-yield witness, rule probe, semantic control and source revision.
 
-The sealed evidence archive has **26 byte-verified members, 917,928 bytes**, SHA-256 `37603ed89e23691234c3100937f65fe92c95ddc78ebc1544b23fa190428fef04`. Original non-image cohort archives already published with the Slinger trial remain the raw source; their full prefixes are not duplicated here.
+The sealed evidence archive has **26 byte-verified members, 917,928 bytes**, SHA-256 `b9609d588b0253ec954f2d031ad30bfd8ca27d92d2a6539c893292700fee9602`. Original non-image cohort archives already published with the Slinger trial remain the raw source; their full prefixes are not duplicated here.
 
 No Native command, runtime baseline, retirement rule, default or ledger promotion follows from this census.

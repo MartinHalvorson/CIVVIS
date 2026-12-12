@@ -6,9 +6,9 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--merged-commit',required=True)
 parser.add_argument('--merged-at',required=True)
 args=parser.parse_args()
-REPO=Path('/Users/martbot-mbp-m5-max-128/civvis-main-managed')
-ROOT=Path('/Users/martbot-mbp-m5-max-128/civvis-civ6-runs')
-OUT=Path('/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/recovery-before-amenities/native-delivery')
+REPO=Path('/Users/civvis/civvis-main-managed')
+ROOT=Path('/Users/civvis/civvis-civ6-runs')
+OUT=Path('/Users/civvis/civvis-tactics-results/2026-10-25/recovery-before-amenities/native-delivery')
 OUT.mkdir(parents=True,exist_ok=False)
 state={'overlap_note':'Attempt membership may overlap earlier income-selector and industrial-guard cohorts. Retain source revisions and never count overlapping games as independent replication or paired treatment.','protocol':'First eight native attempt stems starting at first confirmed merged-correction delivery. Include failures, continuations, missing outcomes and source changes; no replacements, game input or setup changes. Observational evidence, not a causal native win-rate trial.','merged_commit':args.merged_commit,'merged_at':args.merged_at,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'first_confirmed_delivery':None,'pre_delivery_attempts':[],'attempts':[]}
 receipt=OUT/'observer.json'

@@ -1,6 +1,6 @@
 # The ladder proxy at Immortal: the Science lane, Settlers that walk three times the distance, and Builders the capture lessons hold back
 
-_2026-09-26 · `claude-opus55-0926` on `martins-m4-air` · simulator rounds, no native games_
+_2026-09-26 · `claude-opus55-0926` on `m4-air` · simulator rounds, no native games_
 
 Follow-up to `docs/eval/2026-09-24-ladder-proxy.md` and
 `docs/eval/2026-09-24-ladder-proxy-round-2.md`. Same instrument

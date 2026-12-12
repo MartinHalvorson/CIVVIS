@@ -276,7 +276,7 @@ say "=== batch loop starting: attempts=$ATTEMPTS nogame_limit=$NOGAME_LIMIT pid=
 # TO. The mod lives inside Civ6.app and `civ6_civvis_climb.py` re-installs it at the
 # start of every attempt, on purpose, so a fix landed mid-batch takes effect. Under
 # launchd that write returns `[Errno 1] Operation not permitted` — NOT a Unix
-# permission (the file is martin:staff rw-) but TCC App Management, which is granted
+# permission (the file is the user's own, rw-) but TCC App Management, which is granted
 # per executable and which an interactive shell here already has.
 #
 # Measured 2026-08-02 on this loop's first batch: preflight still passed, the batch

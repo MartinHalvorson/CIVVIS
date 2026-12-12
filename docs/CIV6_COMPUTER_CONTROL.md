@@ -93,7 +93,7 @@ heuristic for every other decision. It is false.
 From the InGame gameplay context:
 
 ```lua
-DB.Query("ATTACH DATABASE '/Users/martin/civvis-civ6-runs/orders.sqlite' AS civvis")
+DB.Query("ATTACH DATABASE '/Users/civvis/civvis-civ6-runs/orders.sqlite' AS civvis")
 DB.Query("SELECT turn, payload FROM civvis.orders WHERE id = 1")
 ```
 

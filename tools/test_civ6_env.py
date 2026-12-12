@@ -22,8 +22,8 @@ class Civ6EnvTest(unittest.TestCase):
         listing = """
  101 /usr/bin/osascript -e tell application \"System Events\" to tell process \"Civ6_Exe_Child\" to get name
  102 /bin/zsh -lc pgrep -f Civ6_Exe
- 103 /Users/martbot/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/MacOS/Civ6_Exe_Child
- 104 /Users/martbot/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/MacOS/Civ6_Exe --child
+ 103 /Users/civvis/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/MacOS/Civ6_Exe_Child
+ 104 /Users/civvis/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/MacOS/Civ6_Exe --child
  105 /Applications/Steam.app/Contents/MacOS/steam_osx
 """
 

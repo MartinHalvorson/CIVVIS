@@ -1390,7 +1390,7 @@ def code_state() -> str:
     hashed, only its existence, so editing one in place will not break a pin.
 
     ★★★★★ THE TREE THAT PLAYS THE GAME IS OFTEN NOT A GIT CHECKOUT AT ALL.
-    `/Users/martin/civvis-settler-harness` — the copy most real attempts run from —
+    `/Users/civvis/civvis-settler-harness` — the copy most real attempts run from —
     has no `.git`, and `run()` returns stdout+stderr, so `git rev-parse` handed back
     its own failure and the ledger recorded rows stamped:
 

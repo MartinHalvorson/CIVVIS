@@ -20,7 +20,7 @@
           "fifo": 5
         }
       ],
-      "native_decisions_sha256": "239eb28f1ee0cd78642065013fbc48b4e8b07b67c583d5a643d41c8e01a0faf6"
+      "native_decisions_sha256": "a95afe9e2cc596f6091226ea3de52824529929133e376c9b36e5819a621b74c5"
     },
     "mali-hybrid-01": {
       "through_turn": 60,
@@ -39,7 +39,7 @@
           "fifo": 6
         }
       ],
-      "native_decisions_sha256": "50cf0af9b55886bbda2a41b25d8bb9fa71324b29a160deaf800a3bf1a5bcdb64"
+      "native_decisions_sha256": "38f2a2ad86313a52e7a324995a5144d90c67f06d3a6b647f49018c4f0f6a41bf"
     }
   },
   "successful_actual_cli_requests": 826,
@@ -120,8 +120,8 @@
   ],
   "archive": {
     "path": "docs/eval/2026-11-03-captured-read-delivery.raw.tar.xz",
-    "bytes": 3594796,
-    "sha256": "269d7e91ef5c7c97e40c0203f5352cf68689cfaab927ae21d8b9b88eb61e63b4",
+    "bytes": 706288,
+    "sha256": "2bf32d6ebef357f0c5fcb7a24271311acdbce99054eff51327c478977408ad6c",
     "members": 87,
     "manifest": "SHA256SUMS.json"
   }

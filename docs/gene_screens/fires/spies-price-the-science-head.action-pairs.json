@@ -4,7 +4,7 @@
   "scope": "Repeated offline proposal activation in one of six cases. Twenty-four queries/408 actual reads, fixed captured frontiers, same program, one effective gene bit. Five cases unchanged. The changed cold baseline differs from the historical native producer; no original private-history or read-timing parity, host actuation, actual completion gain or strength claim. Field Cannon producer changes and an explicit Zoo order disappears as disclosed in the archived raw deltas.",
   "archive": {
     "path": "docs/eval/2026-11-06-spies-price-science.native-queries.tar.xz",
-    "sha256": "e40b19803ba1ab730204f9492cb1fe21614fe8dcd200f3bfa4a0406ed5bca786"
+    "sha256": "ad5117b69331086fc2834e66479f06ec1879f82e9ca4a6f1235d886a83fe1c40"
   },
   "members": [
     "pairs/case-0-repeat-1.json",

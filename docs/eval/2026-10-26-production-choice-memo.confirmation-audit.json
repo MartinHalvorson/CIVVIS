@@ -3,16 +3,16 @@
   "verified_raw_replies": 924,
   "verified_canonical_worlds": 42,
   "source_registration": {
-    "selection_sha256": "f2a0ca1984a6604d7e5d836e36eeec9d8a0bcd7615a865377a0c9cca07385ff4",
+    "selection_sha256": "5820586cb873baf718eeebf8dbf45a5a5d2f4624b5dc520d8237079f2e475a1f",
     "source_sha256": "116921c5cb88cf0b8ee2aebd69009fccf036a56256236369e7ab3a9838de29bb",
     "binaries": {
-      "baseline": "09d9616bfe8c1cfb4bb051be4149db29d054e38d5d64d6bb38cbd6d1e3f26dd8",
-      "candidate": "6fe281c35e237d0ea98c59e2ea5805fa6507761d13c57ac8bdf84d066a2f3ab1"
+      "baseline": "83897d150642435c32d47dad5a295d3e2e0502d3e3bafee701c845a703b35e97",
+      "candidate": "f53be5e87e440ac178e352e80ebc69bc2b4bffd57c1aacc0cd5fcd6c96693e19"
     },
     "timeout_seconds": 300,
     "genome_sha256": "e37bf2c65c20c1e6a5147d5c37b8e10c0aea435baf8ee1fe3fea9f4546a6a0d6"
   },
-  "selection_sha256": "f2a0ca1984a6604d7e5d836e36eeec9d8a0bcd7615a865377a0c9cca07385ff4",
+  "selection_sha256": "5820586cb873baf718eeebf8dbf45a5a5d2f4624b5dc520d8237079f2e475a1f",
   "rounds": {
     "control": {
       "readings": [
