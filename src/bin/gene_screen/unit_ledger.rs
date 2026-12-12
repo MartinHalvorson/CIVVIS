@@ -18,9 +18,14 @@ type Read = fn(&Row) -> Option<f64>;
 /// The columns the read sets side by side: the city ledger the rows already
 /// carried, then the unit ledger. Each is `None` on a row written before it
 /// existed.
-pub(super) const COLUMNS: [(&str, Read); 7] = [
+pub(super) const COLUMNS: [(&str, Read); 8] = [
     ("cities_taken", |row| row.cities_taken.map(|n| n as f64)),
     ("cities_lost", |row| row.cities_lost.map(|n| n as f64)),
+    // Its own cities that revolted to the Free Cities on Loyalty (#7005):
+    // about 80% of the city losses in the first batch that carried it.
+    ("loyalty_revolts", |row| {
+        row.loyalty_revolts.map(|n| n as f64)
+    }),
     ("units_killed", |row| row.units_killed.map(f64::from)),
     ("units_lost", |row| row.units_lost.map(f64::from)),
     ("units_lost_to_majors", |row| {
@@ -63,12 +68,21 @@ pub(super) fn print(genes: &[GeneEstimate]) {
     by_losses.sort_by(|a, b| {
         pace_abs_z(b.unit_ledger[units]).total_cmp(&pace_abs_z(a.unit_ledger[units]))
     });
+    let cell = |e: &GeneEstimate, name: &str| {
+        let column = COLUMNS
+            .iter()
+            .position(|(column, _)| *column == name)
+            .expect("a ledger column");
+        pace_cell(e.unit_ledger[column])
+    };
     println!(
-        "\n{:<28} {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}",
+        "\n{:<28} {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}  {:>14} {:>7}",
         "unit ledger",
         "cities takenΔ",
         "z",
         "cities lostΔ",
+        "z",
+        "revoltsΔ",
         "z",
         "units killedΔ",
         "z",
@@ -77,12 +91,13 @@ pub(super) fn print(genes: &[GeneEstimate]) {
     );
     for e in &by_losses {
         println!(
-            "{:<28} {}  {}  {}  {}",
+            "{:<28} {}  {}  {}  {}  {}",
             e.tag,
-            pace_cell(e.unit_ledger[0]),
-            pace_cell(e.unit_ledger[1]),
-            pace_cell(e.unit_ledger[2]),
-            pace_cell(e.unit_ledger[3]),
+            cell(e, "cities_taken"),
+            cell(e, "cities_lost"),
+            cell(e, "loyalty_revolts"),
+            cell(e, "units_killed"),
+            cell(e, "units_lost"),
         );
     }
     println!(
@@ -93,14 +108,15 @@ pub(super) fn print(genes: &[GeneEstimate]) {
         println!(
             "{:<28} {}  {}  {}",
             e.tag,
-            pace_cell(e.unit_ledger[4]),
-            pace_cell(e.unit_ledger[5]),
-            pace_cell(e.unit_ledger[6]),
+            cell(e, "units_lost_to_majors"),
+            cell(e, "units_lost_to_barbarians"),
+            cell(e, "civilians_lost"),
         );
     }
     println!(
         "unit ledger cells are seats-on minus seats-off in cities or units per game ± one \
-         clustered standard error, then z; a unit is counted where the engine removes it in \
+         clustered standard error, then z; revolts are the seat's own cities lost to Loyalty \
+         (`loyalty_revolts`); a unit is counted where the engine removes it in \
          combat (`game/combat_ledger.rs`), civilians and support units apart"
     );
 }

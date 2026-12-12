@@ -77,7 +77,8 @@ local function choose(lane, categories, opts)
 	for key, value in pairs(opts.config or {}) do cfgRow[key] = value end
 	local asks, skipped = join.choose(PID, categories, cfgRow,
 		function(target) return opts.war ~= nil and opts.war[target] == true end,
-		function(restriction) return opts.blockers ~= nil and opts.blockers[restriction] or nil end)
+		function(restriction) return opts.blockers ~= nil and opts.blockers[restriction] or nil end,
+		opts.diplomaticOn)
 	return names(asks), names(skipped)
 end
 
@@ -157,6 +158,28 @@ do
 		(choose("domination", every(), { config = { LaneCongressRacer = true } })), "")
 	check("the science flag does nothing for a Religious seat",
 		(choose("religious", every(), { config = { ScienceCongressRacer = true } })), "")
+end
+
+-- 2d. `WcJoinCompetitions`: a Science, Culture or Religious seat that does not
+-- race joins all nine while the Diplomatic victory can be won, and votes as
+-- before with that victory off, unread, or the switch off.
+do
+	local all = "CLIMATE_ACCORDS@-1 MILITARY_AID_REQUEST@4 NOBEL_PRIZE_LITERATURE@-1 NOBEL_PRIZE_PEACE@-1 "
+		.. "NOBEL_PRIZE_PHYSICS@-1 REQUEST_AID@3 SPACE_STATION@-1 WORLD_FAIR@-1 WORLD_GAMES@-1"
+	local on = { WcJoinCompetitions = true }
+	for lane, plain in pairs({ science = "NOBEL_PRIZE_PHYSICS@-1 SPACE_STATION@-1",
+			culture = "NOBEL_PRIZE_LITERATURE@-1 WORLD_FAIR@-1 WORLD_GAMES@-1", religious = "" }) do
+		check(lane .. " seat joins all nine with the victory on",
+			(choose(lane, every(), { config = on, diplomaticOn = true })), all)
+		check(lane .. " seat votes as before with the victory off",
+			(choose(lane, every(), { config = on, diplomaticOn = false })), plain)
+		check(lane .. " seat votes as before when the host does not say",
+			(choose(lane, every(), { config = on })), plain)
+		check(lane .. " seat votes as before with the switch off",
+			(choose(lane, every(), { diplomaticOn = true })), plain)
+	end
+	check("the switch does nothing for a Domination seat",
+		(choose("domination", every(), { config = on, diplomaticOn = true })), "")
 end
 
 -- 3. A Culture seat joins the Fair, the Games and the Literature prize.
