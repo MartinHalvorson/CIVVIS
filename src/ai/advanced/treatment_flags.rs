@@ -673,6 +673,10 @@ impl AdvancedAi {
         /// Domination seat whose offensive reads hopeless past mid-game plays
         /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
         hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
+        /// A holdable-land Settler claim refused by queue holds for five
+        /// Online turns at peace takes the next safe queue; see
+        /// `advanced/holdable_land_outwaits_the_queue.rs`.
+        holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.

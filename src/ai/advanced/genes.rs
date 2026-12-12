@@ -6622,6 +6622,12 @@ pub const GENES: &[Gene] = &[
     // walls can be taken. Opt-in; see
     // `advanced/hopeless_duel_plays_for_score.rs`.
     Gene { tag: "hopeless-duel-plays-for-score", field: "hopeless_duel_plays_for_score", kind: Kind::OptIn, enable: AdvancedAi::enable_hopeless_duel_plays_for_score, disable: AdvancedAi::disable_hopeless_duel_plays_for_score },
+    // 79 live games 2026-12-11/12: in 38 the holdable-land Settler claim was
+    // refused for 15 turns or more, every city passed over with "its queue
+    // keeps its item"; 19 ran 30 or more (173807Z, Deity Science: 5 cities
+    // against the leaders' 11-14 from t63 to t102). Opt-in; see
+    // `advanced/holdable_land_outwaits_the_queue.rs`.
+    Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
