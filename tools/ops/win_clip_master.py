@@ -25,7 +25,11 @@ is particular to a recording of the screen:
    title bar, and the page the browser shows without the browser.
  * It begins with the game. The keeper starts its recorder when the game's
    journal starts, two to three seconds before the `seat` record, and turn 1
-   begins with that record. The master begins a second before it.
+   begins with that record. For the next second or so the screen still shows
+   Civ VI's loading screen and, where the CIVVIS page is, the result of the
+   game before. The master opens where the page turns to this game
+   (`clip_tool.swift change`), which is during turn 1. If the page is not seen
+   to turn, the master opens a second before the seat record.
  * It ends with the game. The harness journals `victory_presentation_complete`
    when the victory film is over; the recording runs on until the harness lets
    go, and by then Civ VI is closed and the screen shows what was behind it.
@@ -72,9 +76,16 @@ FILM_LATENCY_S = 0.2
 #: Kept after the event a run ends on, so the master does not end on the frame
 #: the event was written in.
 TAIL_S = 1.0
-#: Kept before the seat record, which is where turn 1 begins: the master opens
-#: on the loaded map and not in the middle of the first move.
+#: Kept before the seat record when the CIVVIS page is not seen to turn to the
+#: game: the master then opens on the loading screen, not in the first move.
 LEAD_S = 1.0
+#: The page turns to a new game about a second after its seat record (measured
+#: 2026-12-12: 1.1 s). It is looked for this long after the seat, and no
+#: longer: ten seconds into a game the page's own map has moved enough to pass
+#: for a turn of the page.
+SWITCH_SEARCH_S = 10.0
+#: The master opens this long after the page turned.
+SWITCH_LEAD_S = 0.1
 #: A run with less than this of game in it is left out of a joined master.
 MIN_PART_S = 2.0
 #: The whole recording can be shown only when it is this wide for its height:
@@ -147,6 +158,13 @@ class Tools:
 
     def info(self, film: Path) -> dict:
         return self._answer(["info", film], f"read {Path(film).name}")
+
+    def change(self, film: Path, rectangle: str, start: float, until: float):
+        """When `rectangle` of `film` first shows another picture than at `start`, or None."""
+        answer = self._answer(["change", film, rectangle, f"{start:.2f}", f"{until:.2f}"],
+                              f"look for the CIVVIS picture in {Path(film).name}")
+        at = answer.get("at")
+        return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
 
     def join(self, out: Path, films) -> dict:
         return self._answer(["join", out, *films], "join the recordings of a reloaded game")
@@ -228,12 +246,14 @@ def gather(control: Path, runs, story_events: Path) -> dict:
 
 # --------------------------------------------------------------- the cut
 
-def plan(parts, timeline) -> dict:
+def plan(parts, timeline, opening=None) -> dict:
     """Which seconds of the recording are the game.
 
     `parts`: `[{"tag", "started", "duration"}]` in the order they were filmed.
     Every part begins a moment before its run's seat record, where the first
-    turn of that run begins, if the recorder was already running then. It is
+    turn of that run begins, if the recorder was already running then.
+    `opening` is `(part, seconds into it)`: where that part was seen to show
+    its game, which is later than its seat record. It is
     cut where its run ended: at the end of the victory film for the run that
     won, at the last journalled event for a run that was reloaded. The answer
     is in seconds of the parts laid end to end (`offset` is where a part
@@ -253,6 +273,8 @@ def plan(parts, timeline) -> dict:
             until = max(0.0, min(length, ends - film_start + TAIL_S))
         if film_start is not None and seat is not None:
             begin = max(0.0, min(until, seat - film_start - LEAD_S))
+        if opening and opening[0] == index:
+            begin = max(begin, min(until, float(opening[1])))
         windows.append({"part": index, "offset": round(offset, 3), "from": round(begin, 3), "to": round(until, 3),
                         "film_start": film_start, "trimmed": round(length - until, 3)})
         offset += length
@@ -296,10 +318,17 @@ def turn_offsets(cut: dict, parts, timeline, final_turn=None) -> dict:
             if window["from"] <= local <= window["to"]:
                 return round(window["master"] + local - window["from"], 2)
             return None
+        under_way = None
         for turn, when in facts.get("turns") or []:
             at = place(when)
             if at is not None:
                 found[turn] = at
+            elif when - window["film_start"] < window["from"]:
+                under_way = turn
+        if under_way is not None:
+            # The turn being played where this part opens: the scoreboard
+            # shows it from the first frame, not the turn after it.
+            found[under_way] = window["master"]
         if isinstance(final_turn, int) and final_turn not in found and facts.get("won") is not None:
             at = place(facts["won"])
             if at is not None:
@@ -471,6 +500,25 @@ def make(folder: Path, tools=None, say=print) -> dict:
     cut = plan(parts, timeline)
     panels, panel_note = panels_of(parts)
     notes = [panel_note] if panel_note else []
+    first = cut["windows"][0]
+    seat = (timeline.get(parts[first["part"]]["tag"]) or {}).get("seat")
+    if panels and seat is not None and first["film_start"] is not None and seat >= first["film_start"]:
+        # The recording began before this game did, so the CIVVIS page begins
+        # on the game before it. The master opens where the page turns.
+        seat_at = seat - first["film_start"]
+        try:
+            turned = tools.change(folder / parts[first["part"]]["file"], panels.split(";")[1], first["from"],
+                                  min(first["to"], seat_at + SWITCH_SEARCH_S))
+        except MasterError as error:
+            turned = None
+            say(f"{error}")
+        if turned is not None:
+            cut = plan(parts, timeline, opening=(first["part"], turned + SWITCH_LEAD_S))
+            say(f"the CIVVIS picture turns to this game {turned - seat_at:+.1f} s from its seat record; "
+                "the master opens there")
+        else:
+            notes.append(f"The CIVVIS picture was not seen to turn to this game within {SWITCH_SEARCH_S:.0f} s of "
+                         "its seat record, so the master opens a second before that record.")
     missing = [part["tag"] for part in parts if not timeline.get(part["tag"])]
     if missing:
         notes.append("No journal was found for " + ", ".join(missing) + ": that recording is shown to its end.")

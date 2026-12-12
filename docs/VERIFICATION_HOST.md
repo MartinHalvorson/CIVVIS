@@ -194,11 +194,13 @@ CIVVIS film uses (`tools/recording/youtube_master.swift`):
   tree) and written beside the recording.
 - The title band above them and, below, the turn-by-turn scoreboard and
   call-outs of `tools/recording/civvis_video_story.py`.
-- Real time and every turn. It begins a second before the game's `seat`
-  record, which is where turn 1 begins, and ends where the harness journals
+- Real time and every turn. It opens during turn 1, where the mirror's page
+  turns from the game before to this one (about a second after the `seat`
+  record; until then the screen shows Civ VI's loading screen and the last
+  game's result), and ends where the harness journals
   `victory_presentation_complete`, the end of the victory film. The
-  scoreboard closes on the victory, also when the game is won in the change
-  of turn.
+  scoreboard opens on the turn under way and closes on the victory, also
+  when the game is won in the change of turn.
 - A game reloaded as `<tag>-contN` is one master: its recordings are joined
   and what lies between the runs is cut.
 - The master is checked for its size, frame rate, codec and length before it

@@ -126,6 +126,16 @@ class WhichSecondsAreTheGame(unittest.TestCase):
         self.assertEqual((cut["start"], cut["end"], cut["seconds"]), (1.6, 853.0, 851.4))
         self.assertEqual(cut["windows"][0]["from"], 1.6)
 
+    def test_the_master_opens_where_its_game_was_seen(self):
+        # The CIVVIS page shows the game before for a second after the seat record.
+        timeline = {"game": run_of(last=860, won=810, presented=852, seat=2.6)}
+        cut = master.plan([part(duration=900.0)], timeline, opening=(0, 3.85))
+        self.assertEqual((cut["start"], cut["seconds"]), (3.85, 849.15))
+        early = master.plan([part(duration=900.0)], timeline, opening=(0, 0.2))
+        self.assertEqual(early["start"], 1.6, "never before the lead that was kept")
+        other = master.plan([part(duration=900.0)], timeline, opening=(1, 3.85))
+        self.assertEqual(other["start"], 1.6, "another part's opening")
+
     def test_a_recording_begun_after_the_seat_is_shown_from_its_start(self):
         cut = master.plan([part(duration=900.0)], {"game": run_of(last=860, seat=-1.9)})
         self.assertEqual((cut["start"], cut["windows"][0]["from"]), (0.0, 0.0))
@@ -214,6 +224,29 @@ class WhereEachTurnIsInTheMaster(unittest.TestCase):
         timeline = {"game": run_of(last=90, seat=2.6, turns=[(1, 2.9), (2, 5.4)])}
         cut = master.plan(parts, timeline)
         self.assertEqual(master.turn_offsets(cut, parts, timeline), {1: 1.3, 2: 3.8})
+
+    def test_the_turn_under_way_where_the_master_opens_is_on_the_scoreboard(self):
+        # Opening where the page turns to the game is a second into turn 1.
+        parts = [part(duration=100.0)]
+        timeline = {"game": run_of(last=90, seat=2.6, turns=[(1, 2.9), (2, 5.4)])}
+        cut = master.plan(parts, timeline, opening=(0, 3.85))
+        self.assertEqual(master.turn_offsets(cut, parts, timeline), {1: 0.0, 2: 1.55})
+
+    def test_a_film_that_begins_in_the_middle_of_a_game_shows_the_turn_it_begins_in(self):
+        parts = [part(duration=100.0)]
+        timeline = {"game": run_of(last=90, seat=-400, turns=[(36, -9.0), (37, -2.0), (38, 3.0)])}
+        cut = master.plan(parts, timeline)
+        self.assertEqual(master.turn_offsets(cut, parts, timeline), {37: 0.0, 38: 3.0})
+
+    def test_a_reloaded_run_shows_the_turn_it_was_reloaded_in(self):
+        second = START + 700
+        at = second + master.FILM_LATENCY_S
+        parts = [part("game", 600.0), part("game-cont1", 500.0, started=second)]
+        timeline = {"game": run_of(last=540, turns=[(50, 400.0)]),
+                    "game-cont1": {"last": second + 480, "seat": at + 3.0, "turns": [[50, at + 1.0], [51, at + 40.0]]}}
+        cut = master.plan(parts, timeline)
+        # The second run's part opens 2 s in, a second before its seat, in turn 50.
+        self.assertEqual(master.turn_offsets(cut, parts, timeline), {50: 541.0, 51: 579.0})
 
     def test_a_win_in_the_change_of_turn_closes_the_scoreboard(self):
         # Netherlands, 2026-12-12: won on turn 162 with no turn event after 161.
@@ -351,9 +384,15 @@ class TheWords(unittest.TestCase):
 class Studio:
     """What the two built programs are to the master step."""
 
-    def __init__(self, films, rendered=None, code=0):
-        self.films, self.rendered, self.code = films, rendered, code
-        self.joined, self.arguments = [], None
+    def __init__(self, films, rendered=None, code=0, turned=None):
+        self.films, self.rendered, self.code, self.turned = films, rendered, code, turned
+        self.joined, self.arguments, self.looked = [], None, []
+
+    def change(self, film, rectangle, start, until):
+        self.looked.append((Path(film).name, rectangle, round(start, 2), round(until, 2)))
+        if isinstance(self.turned, Exception):
+            raise self.turned
+        return self.turned
 
     def info(self, film):
         if Path(film).name == "master.mp4":
@@ -448,15 +487,55 @@ class OneMaster(unittest.TestCase):
         self.assertIn("Real time, every turn.", note)
         self.assertIn(f"Made from the screen recording of {self.BASE}.", note)
 
-    def test_a_recording_begun_before_the_seat_is_cut_to_the_game(self):
-        studio = self.a_win()
+    def seated(self, studio, seconds=2.6):
         journal = self.control / self.BASE / "events.jsonl"
-        journal.write_text(json.dumps({"kind": "seat", "utc": utc(2.6)}) + "\n" + journal.read_text())
-        studio.rendered = dict(studio.rendered, duration=851.4)
+        journal.write_text(json.dumps({"kind": "seat", "utc": utc(seconds)}) + "\n" + journal.read_text())
+        return studio
+
+    def test_the_master_opens_where_the_civvis_picture_turns_to_the_game(self):
+        # The recorder ran 2.6 s before the seat record. Until 3.7 s the page shows the game before.
+        studio = self.seated(self.a_win())
+        studio.turned = 3.7
+        studio.rendered = dict(studio.rendered, duration=849.2)
         receipt = self.make(studio)
-        self.assertEqual((studio.value("--start"), studio.value("--dur")), ("1.60", "851.40"))
-        self.assertEqual(receipt["cut"]["seconds"], 851.4)
-        self.assertTrue(any("1.6 s before it and 47.0 s after it are left off" in line for line in self.said), self.said)
+        self.assertEqual(studio.looked, [(f"01 {self.BASE}.mov", "0.500000,0.160517,0.500000,0.839483", 1.6, 12.6)])
+        self.assertEqual((studio.value("--start"), studio.value("--dur")), ("3.80", "849.20"))
+        self.assertEqual(receipt["cut"]["seconds"], 849.2)
+        self.assertTrue(any("turns to this game +1.1 s from its seat record" in line for line in self.said), self.said)
+        self.assertTrue(any("3.8 s before it and 47.0 s after it are left off" in line for line in self.said), self.said)
+        hud = [arg for arg in studio.arguments if arg.endswith("hud.json")]
+        self.assertTrue(hud and receipt["story"])
+
+    def test_a_page_not_seen_to_turn_leaves_the_opening_before_the_seat(self):
+        for turned in (None, master.MasterError("cannot look for the CIVVIS picture in a film: no picture")):
+            with self.subTest(turned=turned):
+                studio = self.seated(self.a_win())
+                studio.turned = turned
+                studio.rendered = dict(studio.rendered, duration=851.4)
+                self.make(studio)
+                self.assertEqual((studio.value("--start"), studio.value("--dur")), ("1.60", "851.40"))
+                self.assertIn("was not seen to turn to this game within 10 s", (self.folder / "note.txt").read_text())
+                import shutil
+                shutil.rmtree(self.control)
+                (self.folder / "timeline.json").unlink()
+                (self.folder / "master.mp4").unlink()
+
+    def test_a_recording_begun_after_the_seat_is_not_searched(self):
+        # Its first frame may already be this game, and a map that moves would pass for the page turning.
+        studio = self.seated(self.a_win(), seconds=-1.2)
+        studio.turned = 7.0
+        self.make(studio)
+        self.assertEqual(studio.looked, [])
+        self.assertEqual(studio.value("--start"), "0.00")
+
+    def test_unmeasured_pictures_are_not_searched(self):
+        studio = self.seated(self.a_win())
+        self.film(1, self.BASE, pictures=False)
+        studio.turned = 3.75
+        studio.rendered = dict(studio.rendered, duration=851.4)
+        self.make(studio)
+        self.assertEqual(studio.looked, [])
+        self.assertEqual(studio.value("--start"), "1.60")
 
     def test_the_scoreboard_follows_the_turns_in_the_film(self):
         studio = self.a_win()
@@ -621,6 +700,13 @@ class TheProgramsAreBuiltFromTheirSource(unittest.TestCase):
         self.assertEqual(self.tools.info("film.mov")["said"], "second")
         self.assertEqual(len(self.builds()), 2)
 
+    def test_asking_where_a_picture_changes(self):
+        with mock.patch.object(self.tools, "_answer", return_value={"at": 2.49}) as answer:
+            self.assertEqual(self.tools.change("a.mov", "0.5,0.16,0.5,0.84", 0.392, 11.39), 2.49)
+        self.assertEqual(answer.call_args[0][0], ["change", "a.mov", "0.5,0.16,0.5,0.84", "0.39", "11.39"])
+        with mock.patch.object(self.tools, "_answer", return_value={"at": None}):
+            self.assertIsNone(self.tools.change("a.mov", "0.5,0.16,0.5,0.84", 0.0, 10.0))
+
     def test_joining_names_the_output_first(self):
         self.assertEqual(self.tools.join("out.mov", ["a.mov", "b.mov"])["args"], "join out.mov a.mov b.mov")
 
@@ -689,7 +775,7 @@ class TheRendererTakesWhatItIsGiven(unittest.TestCase):
 
     def test_the_clip_tool_answers_what_is_asked_of_it(self):
         source = (TOOLS / "recording" / "clip_tool.swift").read_text()
-        for command in ('case "info"', 'case "join"', 'case "frame"'):
+        for command in ('case "info"', 'case "join"', 'case "frame"', 'case "change"'):
             self.assertIn(command, source)
         for key in ('"duration"', '"width"', '"height"', '"fps"', '"codec"'):
             self.assertIn(key, source)
