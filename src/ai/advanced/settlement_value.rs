@@ -578,7 +578,7 @@ impl AdvancedAi {
                         .collect();
                     drop(atlas);
                     // Keep the same diagnostic order as the ordered map.
-                    kept.sort_unstable_by_key(|&(pos, _)| pos);
+                    kept.sort_unstable_by_key_shared(|&(pos, _)| pos);
                     self.audit_settlement_atlas(g, pid, &kept);
                     atlas = self.settlement_atlas.borrow_mut();
                 }
