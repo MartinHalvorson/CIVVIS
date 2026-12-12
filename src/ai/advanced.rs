@@ -13934,6 +13934,10 @@ mod settler_target_floor;
 /// An opening Settler that has walked too long founds within reach. One
 /// opt-in gene; see `advanced/settler_walk_deadline.rs`.
 mod settler_walk_deadline;
+/// The best site a Settler has been sent to that can still take a city: the
+/// bar its fast foundings and threat detours are judged by. See
+/// `advanced/settler_walk_standard.rs`.
+mod settler_walk_standard;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -13941,10 +13945,6 @@ mod siege_response;
 /// `staged-siege-keeps-its-breakers`: see
 /// `advanced/staged_siege_keeps_its_breakers.rs`.
 mod staged_siege_keeps_its_breakers;
-/// The best site a Settler has been sent to that can still take a city: the
-/// bar its fast foundings and threat detours are judged by. See
-/// `advanced/settler_walk_standard.rs`.
-mod settler_walk_standard;
 /// A Settler past its walk allowance takes a safe site within reach. One
 /// opt-in gene; see `advanced/stalled_settler_site.rs`.
 mod stalled_settler_site;
