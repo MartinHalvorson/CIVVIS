@@ -13,6 +13,30 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod tests;
+
+/// Give each copy to the cities with the lowest current surplus, breaking
+/// ties by city id. Carry the surplus with the city through each sort, so
+/// comparisons need no tree lookups. Each new copy sees all earlier grants.
+fn split_luxuries(
+    cities: impl Iterator<Item = (u32, i64)>,
+    reaches: Vec<usize>,
+) -> BTreeMap<u32, i64> {
+    let mut ranked: Vec<_> = cities.map(|(id, surplus)| (id, surplus, 0)).collect();
+    for reach in reaches {
+        ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
+        for (_, surplus, given) in ranked.iter_mut().take(reach) {
+            *surplus += 1;
+            *given += 1;
+        }
+    }
+    ranked
+        .into_iter()
+        .map(|(id, _, given)| (id, given))
+        .collect()
+}
+
 fn regional_group(building: Name, spec: &crate::rules::BuildingSpec) -> &str {
     if spec.regional_group.is_empty() {
         spec.replaces.unwrap_or(building).as_str()
@@ -344,17 +368,23 @@ impl Game {
         } else {
             0.0
         };
+        // REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS counts functioning
+        // districts for Classical Republic, Liberalism, Zen Meditation and
+        // New Deal. A pillaged one still occupies its population slot.
+        let mut specialty_districts = 0;
         for (district, position) in &city.districts {
             if self.district_is_active(city, district, *position) {
+                specialty_districts += usize::from(self.rules.districts[district].specialty);
                 supply += self.district_amenity(district, *position);
-                if matches!(self.district_family(*district).as_str(), "canal" | "dam") {
+                let family = self.district_family(*district);
+                if matches!(family.as_str(), "canal" | "dam") {
                     supply += self.governor_effect(
                         city.owner,
                         city.id,
                         crate::name!("canal_dam_amenity"),
                     );
                 }
-                if self.district_family(*district) == "commercial_hub"
+                if family == "commercial_hub"
                     && self.grants_city_state_unique_bonus(city.owner, "Muscat")
                 {
                     supply += 1.0;
@@ -363,20 +393,24 @@ impl Game {
         }
         for b in &city.buildings {
             let spec = &self.rules.buildings[b];
-            if spec.regional_range <= 0
-                && !city.pillaged_buildings.contains(b)
-                && self.building_district_is_active(city, b)
-            {
-                supply += spec.amenity;
-                if b == "stadium" {
-                    supply += self.policy_effect(city.owner, crate::name!("stadium_amenity"));
-                }
-                if let Some(powered_amenity) =
-                    spec.effects.get_name(crate::name!("powered_amenity"))
-                {
-                    if self.city_is_powered(city) {
-                        supply += powered_amenity;
-                    }
+            if spec.regional_range > 0 {
+                continue;
+            }
+            // Only a potential local source needs its district checked.
+            let powered = spec.effects.get_name(crate::name!("powered_amenity"));
+            if spec.amenity == 0.0 && powered.is_none() && b != "stadium" {
+                continue;
+            }
+            if city.pillaged_buildings.contains(b) || !self.building_district_is_active(city, b) {
+                continue;
+            }
+            supply += spec.amenity;
+            if b == "stadium" {
+                supply += self.policy_effect(city.owner, crate::name!("stadium_amenity"));
+            }
+            if let Some(powered_amenity) = powered {
+                if self.city_is_powered(city) {
+                    supply += powered_amenity;
                 }
             }
         }
@@ -388,7 +422,8 @@ impl Game {
                 supply += spec.amenity;
             }
         }
-        if self.city_governor_active(city.owner, city.id) {
+        let governor_active = self.city_governor_active(city.owner, city.id);
+        if governor_active {
             supply += self.city_building_effect(city, crate::name!("governor_city_amenity"));
         }
         for position in &city.owned_tiles {
@@ -472,18 +507,21 @@ impl Game {
                         .count() as f64;
             }
         }
+        let mut mound_count = 0_usize;
         for position in &city.owned_tiles {
-            if self.map.tiles[position].pillaged {
+            let tile = &self.map.tiles[position];
+            if tile.pillaged {
                 continue;
             }
-            if let Some(improvement) = self.map.tiles[position].improvement {
+            if let Some(improvement) = tile.improvement {
+                mound_count += usize::from(improvement == crate::name!("mound"));
                 supply += self.rules.improvements[improvement]
                     .effects
                     .get("amenity")
                     .copied()
                     .unwrap_or(0.0);
                 if improvement == crate::name!("city_park")
-                    && (self.map.tiles[position].has_river()
+                    && (tile.has_river()
                         || self.nbrs(*position).iter().any(|neighbor| {
                             self.map
                                 .get(*neighbor)
@@ -499,14 +537,6 @@ impl Game {
             }
         }
         let mound = &self.rules.improvements[crate::name!("mound")];
-        let mound_count = city
-            .owned_tiles
-            .iter()
-            .filter(|position| {
-                let tile = &self.map.tiles[position];
-                !tile.pillaged && tile.improvement == Some(crate::name!("mound"))
-            })
-            .count() as f64;
         let mound_limit = if self.players[city.owner]
             .civics
             .contains(&crate::name!("natural_history"))
@@ -523,17 +553,9 @@ impl Game {
                 .copied()
                 .unwrap_or(0.0)
         };
-        supply += mound_count.min(mound_limit)
+        supply += (mound_count as f64).min(mound_limit)
             * mound.effects.get("city_amenity").copied().unwrap_or(0.0);
-        let active_specialty_districts = city
-            .districts
-            .iter()
-            .filter(|(district, position)| {
-                self.rules.districts[district].specialty
-                    && self.district_is_active(city, district, **position)
-            })
-            .count();
-        if active_specialty_districts >= 2 {
+        if specialty_districts >= 2 {
             supply += self.city_religion_belief_effect(city, crate::name!("amenity_two_specialty"));
         }
         for (source_city, positions) in self.established_national_parks(city.owner) {
@@ -577,7 +599,7 @@ impl Game {
         }
         let government = self.gov_effects(city.owner);
         supply += government.amenity;
-        if !city.districts.is_empty() {
+        if specialty_districts >= 1 {
             supply += government.district_city_amenity;
         }
         let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
@@ -587,14 +609,13 @@ impl Game {
         if garrison {
             supply += self.policy_effect(city.owner, crate::name!("garrison_amenity"));
         }
-        let specialty_districts = self.city_specialty_district_count(city);
         if specialty_districts >= 2 {
             supply += self.policy_effect(city.owner, crate::name!("amenity_at_2_districts"));
         }
         if specialty_districts >= 3 {
             supply += self.policy_effect(city.owner, crate::name!("amenity_at_3_districts"));
         }
-        if self.city_governor_active(city.owner, city.id) {
+        if governor_active {
             supply += self.policy_effect(city.owner, crate::name!("governor_amenity"));
         }
         // War Weariness "is applied to every city you own as a negative
@@ -683,25 +704,15 @@ impl Game {
                 .map(|city| (city.id, reaches.len() as i64))
                 .collect();
         }
-        let mut allocations: BTreeMap<u32, i64> = cities.iter().map(|city| (city.id, 0)).collect();
-        let mut surplus: BTreeMap<u32, i64> = cities
-            .iter()
-            .map(|city| {
+        split_luxuries(
+            cities.into_iter().map(|city| {
                 (
                     city.id,
                     self.city_local_amenities(city) - Self::city_amenities_required(city),
                 )
-            })
-            .collect();
-        let mut neediest: Vec<u32> = cities.iter().map(|city| city.id).collect();
-        for reach in reaches {
-            neediest.sort_by_key_shared(|cid| (surplus[cid], *cid));
-            for cid in neediest.iter().copied().take(reach) {
-                *allocations.get_mut(&cid).unwrap() += 1;
-                *surplus.get_mut(&cid).unwrap() += 1;
-            }
-        }
-        allocations
+            }),
+            reaches,
+        )
     }
 
     /// Amenities supplied to this city before subtracting its population need
