@@ -3269,6 +3269,36 @@ fn score_only_decides_the_game_after_the_turn_limit() {
     assert_eq!(g.victory_type.as_deref(), Some("score"));
 }
 
+/// The final Culture check runs after the counter advances and before
+/// Score gets to break a tie. Play On can still continue past the cap.
+#[test]
+fn culture_on_the_last_wrap_reports_the_turn_that_was_played() {
+    let mut game = game_with_capitals(2, 404, 3);
+    game.record_contact(0, 1);
+    game.players[1].culture_lifetime = 1_000.0;
+    game.players[0].tourism_lifetime = 2_400.0;
+    game.current = 1;
+    game.turn = game.max_turns;
+    game.do_end_turn();
+    assert_eq!(game.winner, Some(0));
+    assert_eq!(game.victory_type.as_deref(), Some("culture"));
+    assert_eq!(game.turn, 4);
+    assert_eq!(game.reported_turn(), 3);
+    let declared = game
+        .chronicle
+        .events
+        .iter()
+        .find(|event| event.text.contains("won a culture victory"))
+        .expect("the chronicle records the winning condition");
+    assert_eq!(declared.turn, 3);
+
+    assert!(game.play_on(PlayOnMode::UntilNextVictory));
+    assert_eq!(game.decided.as_ref().map(|d| d.turn), Some(3));
+    assert_eq!(game.reported_turn(), 4);
+    assert!(game.set_winner(1, "science"));
+    assert_eq!(game.reported_turn(), 4);
+}
+
 /// A three-turn game is won on turn three. The count that settles the
 /// tiebreak is taken on the wrap into a fourth turn nobody ever plays, and
 /// that wrap is bookkeeping the result is never dated by.
