@@ -53,6 +53,26 @@ class SourceLinkTest(unittest.TestCase):
                          "https://github.com/someone/CIVVIS/pull/7")
 
 
+class PublicTextTest(unittest.TestCase):
+    """What a report publishes names nobody, and says the rest as written."""
+
+    def test_a_quoted_branch_name_and_subject_lose_the_name_and_nothing_else(self):
+        import test_no_personal_information as rules
+
+        subject = (f"Merge remote-tracking branch 'origin/agent/{rules.FLEET}-mbp-m5-max-128/"
+                   f"claude-04/rival-war-pace' into agent/{rules.GIVEN}-m4-air/x")
+        shown = _common.public_text(subject)
+        self.assertEqual(len(shown), len(subject))
+        self.assertFalse(list(rules.findings(shown.encode())), shown)
+        self.assertIn("/claude-04/rival-war-pace' into agent/", shown)
+
+    def test_text_that_names_nobody_is_unchanged(self):
+        for text in ("", "| [#3](https://civvis.ai/github/pull/3) | Player HUD opens on four rows | Ready |",
+                     "San Martín frees a city — and Martin Luther founds a religion ünïcode"):
+            with self.subTest(text=text):
+                self.assertEqual(_common.public_text(text), text)
+
+
 class RunTest(unittest.TestCase):
     def test_run_captures_stdout_in_text_mode(self) -> None:
         result = _common.run([sys.executable, "-c", "print('hi')"])

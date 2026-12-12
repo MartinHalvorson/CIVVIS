@@ -26,7 +26,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 /// Each tile a movement flood improved, with the tile it was improved from.
-type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
+pub(super) type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
 
 impl Game {
     pub fn can_move(&self, uid: u32, pos: Pos) -> bool {
@@ -788,10 +788,11 @@ impl Game {
         O: MovementFloodOutput<V>,
     {
         let max_moves = self.unit_max_moves(uid);
-        // Both of these ask the unit, never the tile, and the loop below asks
-        // them once per neighbour of every tile it expands — see
-        // `Game::unit_moves_cap` and `Game::formation_zoc_test`.
-        let cap = self.unit_moves_cap(uid);
+        // One formation on an immutable board. Only the endpoints change
+        // between steps, and the source is shared by all its neighbours.
+        let unit = &self.units[&uid];
+        let terms = self.step_terms(unit);
+        let mut allowance = self.flood_allowance(uid);
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
@@ -828,6 +829,8 @@ impl Game {
             if rem <= 0.0 || stopped {
                 continue;
             }
+            let source = self.step_position(unit, cur);
+            let fresh = cur == start && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
                 let neighbor_index = neighbor_index as usize;
@@ -866,14 +869,12 @@ impl Game {
                 if !passable(cur, n) {
                     continue;
                 }
-                let cost = self.unit_step_cost(uid, cur, n);
-                let fresh = cur == start && rem >= max_moves;
+                let destination = self.step_position(unit, n);
+                let cost = self.price_step(unit, &terms, source, destination);
                 if rem < cost && !fresh {
                     continue; // MP paid up front (Civ 6)
                 }
-                let new_rem = (rem - cost)
-                    .max(0.0)
-                    .min(self.capped_moves_at(uid, &cap, n));
+                let new_rem = (rem - cost).max(0.0).min(allowance(destination));
                 // Entry may be reconsidered from several neighbors, especially
                 // when ZOC zeroes an earlier arrival. Only the remaining
                 // movement depends on the route: this predicate reads the
@@ -983,7 +984,7 @@ impl Game {
         &self,
         uid: u32,
         to: Pos,
-        flood: &mut Option<crate::fast_map::FastMap<Pos, Pos>>,
+        flood: &mut Option<Arc<FloodParents>>,
     ) -> Option<Vec<Pos>> {
         let (start, moves) = {
             let u = self.units.get(&uid)?;
@@ -1006,8 +1007,7 @@ impl Game {
         }
         let parent = flood.get_or_insert_with(|| {
             let _memo = self.query_memo();
-            let mut parent: crate::fast_map::FastMap<Pos, Pos> =
-                crate::fast_map::FastMap::default();
+            let mut parent = FloodParents::default();
             // Run for its parents: `f64` is the zone-of-control rule `flow`
             // uses, which is what this path has always been read against.
             // What the flood reached is not read, so it is not kept; the
@@ -1023,7 +1023,7 @@ impl Game {
                 },
                 &mut DiscardReached,
             );
-            parent
+            Arc::new(parent)
         });
         parent.get(&to)?;
         let mut path = vec![to];
@@ -1249,6 +1249,7 @@ impl Game {
             return None;
         }
         let (reachable, mut flood) = self.reachable_with_parents(uid);
+        let kept_without_parents = flood.is_none();
         let mut candidates: Vec<(i32, Pos)> = reachable
             .into_iter()
             .map(|pos| (self.wdist(pos, target), pos))
@@ -1257,14 +1258,29 @@ impl Game {
         candidates.sort_unstable();
         // One flood for every candidate: the unit and the board are the same
         // for each, and only the walk back from the candidate differs. It is
-        // the flood `reachable` just ran, when it ran one.
-        candidates
+        // the flood `reachable` just ran, when it ran one, or the parents kept
+        // with its answer.
+        let destination = candidates
             .into_iter()
             .find(|(_, pos)| {
                 self.path_to_in(uid, *pos, &mut flood)
                     .is_some_and(|path| path.iter().any(|step| !self.can_stop(uid, *step)))
             })
-            .map(|(_, pos)| pos)
+            .map(|(_, pos)| pos);
+        // ★ A unit boxed in by its own column is asked again, for its next
+        // goal, on a board nothing has moved on: the walk this found is
+        // refused when it would retrace the unit's steps, and the unit is
+        // left where it stood. On site-bench seed 11 (200 turns) 69,422 of
+        // 69,483 floods here were such a second ask, each flooding again
+        // because only the stops were kept. The parents are kept beside them
+        // now: the answer `reachable` gave was found holding just above, and
+        // nothing has been written since.
+        if kept_without_parents {
+            if let Some(parents) = &flood {
+                self.keep_flood_parents(uid, Arc::clone(parents));
+            }
+        }
+        destination
     }
 
     /// The movement a unit would pay to enter `to` from `from` — the exact
@@ -1298,21 +1314,37 @@ impl Game {
     }
 
     /// [`Self::reachable`], and the parents of the flood it ran to answer, for
-    /// a caller about to walk back from the tiles it offers. `None` when the
-    /// answer was kept and nothing was flooded.
+    /// a caller about to walk back from the tiles it offers. When the answer
+    /// was kept, the parents kept with it; `None` when the answer was kept
+    /// without them (see [`Self::keep_flood_parents`]) and nothing was flooded.
     ///
     /// The flood is `flow`'s, with each improved arrival's parent recorded as
     /// [`Self::path_to_in`] records them: the same relaxation from the same
     /// unit, movement and passer, and the relaxation does not read what it
     /// records. So the parents are the ones `path_to_in` would flood again
     /// for, and seeding its `flood` with them answers every path the same.
-    fn reachable_with_parents(&self, uid: u32) -> (Vec<Pos>, Option<FloodParents>) {
+    fn reachable_with_parents(&self, uid: u32) -> (Vec<Pos>, Option<Arc<FloodParents>>) {
         let Some((start, moves)) = self.units.get(&uid).map(|u| (u.pos, u.moves_left)) else {
             return (vec![], None);
         };
-        if let Some(stops) = self.kept_stops(uid, start, moves) {
-            return (stops, None);
+        if let Some((stops, parents)) = self.kept_stops_and_parents(uid, start, moves) {
+            return (stops, parents);
         }
+        let (parent, best) = self.flood_with_parents(uid, start, moves);
+        let stops = self.keep_stops(uid, start, best);
+        let parent = Arc::new(parent);
+        self.keep_flood_parents(uid, Arc::clone(&parent));
+        (stops, Some(parent))
+    }
+
+    /// The flood [`Self::reachable_with_parents`] runs, with its parents, in
+    /// `flow_past`'s order.
+    fn flood_with_parents(
+        &self,
+        uid: u32,
+        start: Pos,
+        moves: f64,
+    ) -> (FloodParents, Vec<(Pos, f64)>) {
         let mut parent = FloodParents::default();
         let mut best = Vec::new();
         // `flow_past_into`'s guard and scope; a locked formation floods
@@ -1332,13 +1364,27 @@ impl Game {
         }
         // `flow_past`'s order.
         best.sort_unstable_by_key_shared(|(pos, _)| *pos);
-        (self.keep_stops(uid, start, best), Some(parent))
+        (parent, best)
     }
 
     /// The kept answer [`Self::reachable`] gives for a unit at `start` with
     /// `moves` left, checked against a fresh flood under the audit.
     fn kept_stops(&self, uid: u32, start: Pos, moves: f64) -> Option<Vec<Pos>> {
-        let stops = self.kept_flood_answer(uid, KeptFloodKind::Stops)?;
+        self.kept_stops_and_parents(uid, start, moves)
+            .map(|(stops, _)| stops)
+    }
+
+    /// [`Self::kept_stops`], and the parents kept with them if any, the
+    /// parents too checked against a fresh flood under the audit.
+    fn kept_stops_and_parents(
+        &self,
+        uid: u32,
+        start: Pos,
+        moves: f64,
+    ) -> Option<(Vec<Pos>, Option<Arc<FloodParents>>)> {
+        let (stops, parents) = self.kept_flood_read(uid, KeptFloodKind::Stops, |entry| {
+            (entry.reach.to_vec(), entry.parents.clone())
+        })?;
         if Self::threat_reach_audit_enabled() {
             let best = self.flow(uid, start, moves);
             let fresh = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
@@ -1348,8 +1394,17 @@ impl Game {
                  differ from a fresh flood on turn {}",
                 self.turn
             );
+            if let Some(parents) = &parents {
+                let (fresh, _) = self.flood_with_parents(uid, start, moves);
+                assert!(
+                    **parents == fresh,
+                    "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept flood parents \
+                     differ from a fresh flood on turn {}",
+                    self.turn
+                );
+            }
         }
-        Some(stops)
+        Some((stops, parents))
     }
 
     /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
@@ -1430,6 +1485,17 @@ impl Game {
     /// The kept answer of `kind` for `uid`, if the board still answers it the
     /// same; otherwise `None`, and whatever no longer holds is let go.
     fn kept_flood_answer(&self, uid: u32, kind: KeptFloodKind) -> Option<Vec<Pos>> {
+        self.kept_flood_read(uid, kind, |entry| entry.reach.to_vec())
+    }
+
+    /// [`Self::kept_flood_answer`], reading what `read` takes from the kept
+    /// entry.
+    fn kept_flood_read<R>(
+        &self,
+        uid: u32,
+        kind: KeptFloodKind,
+        read: impl FnOnce(&KeptThreatReach) -> R,
+    ) -> Option<R> {
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if !kept
             .stamp
@@ -1447,13 +1513,23 @@ impl Game {
             let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
             holds.then(|| {
                 entry.units_epoch = units_epoch;
-                entry.reach.to_vec()
+                read(entry)
             })
         });
         if held.is_none() {
             floods.remove(&uid);
         }
         held
+    }
+
+    /// Keep `parents` beside the [`Self::reachable`] answer kept for `uid`,
+    /// which must be the answer of the flood they are the parents of: one
+    /// kept by this ask, or one just found holding with nothing written since.
+    fn keep_flood_parents(&self, uid: u32, parents: Arc<FloodParents>) {
+        let mut kept = self.query_memo.threat_reaches.borrow_mut();
+        if let Some(entry) = kept.floods(KeptFloodKind::Stops).get_mut(&uid) {
+            entry.parents = Some(parents);
+        }
     }
 
     /// Keep a flood just taken under the board's stamp, taking the stamp
@@ -1523,6 +1599,7 @@ impl Game {
             region,
             occupants,
             patrols: self.air_patrols(),
+            parents: None,
         })
     }
 

@@ -35,6 +35,15 @@ class PullRequestTimerTests(unittest.TestCase):
         self.assertNotIn("someone", body)
         self.assertNotIn("github.com", body)
 
+    def test_a_title_that_names_somebody_is_published_without_the_name(self):
+        import test_no_personal_information as rules
+
+        pull = self.pull(3, timedelta(hours=6))
+        pull["title"] = f"Sync agent/{rules.FLEET}-mbp-m5-max-128/x with main"
+        body, _ = timer.compose([pull], self.now, self.repo)
+        self.assertFalse(list(rules.findings(body.encode())), body)
+        self.assertIn("-mbp-m5-max-128/x with main | Ready", body)
+
     def test_new_pr_does_not_create_an_issue(self):
         body, actionable = timer.compose([self.pull(1, timedelta(minutes=5))], self.now, self.repo)
         self.assertFalse(actionable)

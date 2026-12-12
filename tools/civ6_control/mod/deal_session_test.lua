@@ -911,6 +911,71 @@ check("the peace counter is recorded", eventField(lastEvent("counter_answered"),
 check("peace closes after the counter is answered", sessions.closed[#sessions.closed], 904)
 check("the answered peace counter is forgotten", trade.sessions[6], nil)
 check("a refused counter does not enact peace", refused.atWar, true)
+check("a counter with no deal behind it records no terms",
+	lastEvent("counter_answered"):find('"we_give"', 1, true), nil)
+check("…and still names the ask it answered", eventField(lastEvent("counter_answered"), "session_kind"), "peace")
+
+-- ★★ RECORD ONLY: the package a rival answers a peace proposal with is read
+-- before it is refused (`CivvisTrade.counterTerms`), and nothing else changes.
+;(function()
+	local function price()
+		return {
+			{ kind = DealItemTypes.AGREEMENTS, from = 7, subType = DealAgreementTypes.MAKE_PEACE },
+			{ kind = DealItemTypes.AGREEMENTS, from = 33, subType = DealAgreementTypes.MAKE_PEACE },
+			{ kind = DealItemTypes.GOLD, from = 7, amount = 240 },
+			{ kind = DealItemTypes.GOLD, from = 7, amount = 6, duration = 30 },
+		}
+	end
+	TURN = 81
+	local priced, pricedPlayer = fixture({ atWar = true, incoming = price(), dealsEqual = false })
+	applyOrder(pricedPlayer, 7, { kind = "peace", subject = "33" }, TURN)
+	onStatement(7, 33, { StatementType = "MAKE_DEAL", SessionID = 933 })
+	onStatement(33, 7, { StatementType = "MAKE_DEAL", SessionID = 933, DealAction = DealProposalAction.REJECTED })
+	check("a plain refusal records no terms", lastEvent("peace_response"):find('"we_give"', 1, true), nil)
+	onStatement(33, 7, { StatementType = "MAKE_DEAL", SessionID = 933, StatementSubType = "POSITIVE",
+		DealAction = DealProposalAction.ADJUSTED })
+	local counter = lastEvent("counter_answered")
+	check("the priced counter is still refused", priced.sends[2] and priced.sends[2][1], "rejected")
+	check("…and nothing else is sent for it", #priced.sends, 2)
+	check("the counter's price is on the record: what we would give",
+		counter:find('"we_give":[{"duration":0,"name":"MAKE_PEACE","type":"AGREEMENT"},'
+			.. '{"amount":240,"duration":0,"type":"GOLD"},{"amount":6,"duration":30,"type":"GOLD"}]', 1, true) ~= nil, true)
+	check("…and what we would get",
+		counter:find('"we_get":[{"duration":0,"name":"MAKE_PEACE","type":"AGREEMENT"}]', 1, true) ~= nil, true)
+	check("…how many items it held", eventField(counter, "terms_items"), "4")
+	check("…that it is not the deal we proposed", eventField(counter, "terms_equal"), "false")
+	check("…and that the engine held none pending", eventField(counter, "terms_pending"), "false")
+	check("the priced counter closes its session", sessions.closed[#sessions.closed], 933)
+	check("a refused priced counter does not enact peace", priced.atWar, true)
+
+	-- The first answer can be the package itself.
+	TURN = 82
+	local adjusted, adjustedPlayer = fixture({ atWar = true, incoming = price() })
+	applyOrder(adjustedPlayer, 7, { kind = "peace", subject = "34" }, TURN)
+	onStatement(7, 34, { StatementType = "MAKE_DEAL", SessionID = 934 })
+	onStatement(34, 7, { StatementType = "MAKE_DEAL", SessionID = 934, DealAction = DealProposalAction.ADJUSTED })
+	local answer = lastEvent("peace_response")
+	check("an ADJUSTED answer is not an acceptance", eventField(answer, "accepted"), "false")
+	check("…and its package is on the record",
+		answer:find('{"amount":240,"duration":0,"type":"GOLD"}', 1, true) ~= nil, true)
+	check("…with its item count", eventField(answer, "terms_items"), "4")
+	check("an ADJUSTED answer sends nothing", #adjusted.sends, 1)
+	onClosed(934)
+
+	-- A long package is listed eight items a side and counted whole.
+	TURN = 83
+	local long = {}
+	for i = 1, 11 do long[i] = { kind = DealItemTypes.GOLD, from = 7, amount = i } end
+	local _, longPlayer = fixture({ atWar = true, incoming = long })
+	applyOrder(longPlayer, 7, { kind = "peace", subject = "35" }, TURN)
+	onStatement(7, 35, { StatementType = "MAKE_DEAL", SessionID = 935 })
+	onStatement(35, 7, { StatementType = "MAKE_DEAL", SessionID = 935, DealAction = DealProposalAction.ADJUSTED })
+	local listed = lastEvent("peace_response")
+	check("a long package is counted whole", eventField(listed, "terms_items"), "11")
+	check("…lists its eighth item", listed:find('{"amount":8,"duration":0,"type":"GOLD"}', 1, true) ~= nil, true)
+	check("…and not its ninth", listed:find('{"amount":9,"duration":0,"type":"GOLD"}', 1, true), nil)
+	onClosed(935)
+end)()
 
 TURN = 84
 local noCounter, noCounterPlayer = fixture({ atWar = true })

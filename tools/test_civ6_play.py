@@ -3675,6 +3675,24 @@ class DealSessionConfigTests(unittest.TestCase):
         self.assertEqual(source.count(
             '"WcCarryTie": getattr(args, "wc_carry_tie", False),'), 2)
 
+    def test_carrying_an_offered_target_is_opt_in_and_recorded(self):
+        self.assertIs(self._config()["WcCarryOffered"], False)
+        self.assertIs(self._config(wc_carry_offered=True)["WcCarryOffered"], True)
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--wc-carry-offered", dest="wc_carry_offered", '
+                      'action="store_true",', source)
+        self.assertEqual(source.count(
+            '"WcCarryOffered": getattr(args, "wc_carry_offered", False),'), 2)
+
+    def test_joining_the_competitions_is_opt_in_and_recorded(self):
+        self.assertIs(self._config()["WcJoinCompetitions"], False)
+        self.assertIs(self._config(wc_join_competitions=True)["WcJoinCompetitions"], True)
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", '
+                      'action="store_true",', source)
+        self.assertEqual(source.count(
+            '"WcJoinCompetitions": getattr(args, "wc_join_competitions", False),'), 2)
+
     def test_the_military_edge_is_opt_in_and_recorded(self):
         self.assertIs(self._config()["WcMilitaryEdge"], False)
         self.assertIs(self._config(wc_military_edge=True)["WcMilitaryEdge"], True)

@@ -759,6 +759,36 @@ class TheSwitchIsTheTrackedOne(unittest.TestCase):
                         self.assertIn("printf 'managed\\n' > ~/.civvis-mirror-browser-intent",
                                       line[0])
 
+    def test_status_says_which_wins_are_saved_and_whether_anything_saves_them(self):
+        """Operator, 2026-12-11: "make sure to save lv 8 non-diplo wins to desktop".
+        A host nobody asked played 85 games with an empty Desktop and said nothing."""
+        with TemporaryDirectory() as raw:
+            home, env, calls = self._switch_host(raw)
+            # This home's `python3` answers nothing; the keeper's own status
+            # is what the line prints, so that one script runs for real.
+            python = home / "fake-bin" / "python3"
+            python.write_text('#!/bin/zsh\n[[ "$1" == *win_clips.py ]] && exec '
+                              + sys.executable + ' "$@"\n'
+                              + python.read_text().split("\n", 1)[1])
+            rule = home / ".civvis-win-clips"
+            for written, shown in (
+                (None, "off — no wins are recorded; ask with: "
+                       "printf 'LEVELS=8\\nSKIP_VICTORIES=diplomatic\\n' > ~/.civvis-win-clips"),
+                ("LEVELS=8\n", "off — ~/.civvis-win-clips cannot be followed: SKIP_VICTORIES= is missing"),
+                ("LEVELS=8\nSKIP_VICTORIES=diplomatic\n",
+                 "NOT RUNNING — Lv 8 wins except Diplomatic asked for, but no keeper is recording"),
+            ):
+                with self.subTest(written=written):
+                    if written is not None:
+                        rule.write_text(written)
+                    done = subprocess.run(["zsh", str(SWITCH), "status"], env=env,
+                                          stdin=subprocess.DEVNULL, capture_output=True,
+                                          text=True, timeout=60)
+                    line = [text for text in done.stdout.splitlines()
+                            if text.startswith("win clips:")]
+                    self.assertEqual(len(line), 1, done.stdout + done.stderr)
+                    self.assertIn("win clips: " + shown, line[0])
+
     def test_terminal_control_opens_one_window_and_nothing_recovers_it(self):
         """The 2026-11-12 fault: the keeper reopened a loop the operator had closed."""
         with TemporaryDirectory() as raw:

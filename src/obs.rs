@@ -275,24 +275,18 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     } else {
         g.player_visibility(pid)
     };
-    // `vis` is the exact frame used for rules and for the map's sight
-    // perimeter. During the acting player's turn, keep everything seen in an
-    // earlier frame in the lighter map region until End Turn; exact last-seen
-    // snapshots supply its contents without reading changing state under fog.
-    let mut turn_vis = vis.clone();
-    if !omniscient && g.current == pid {
-        turn_vis.extend(p.turn_visible.iter().copied());
-    }
-    let mut explored = if omniscient {
-        vis.clone()
-    } else {
-        p.explored.to_btree()
-    };
-    if !omniscient {
+    // A spectator has explored exactly the visible map. Only a fogged
+    // perspective needs a separate set for remembered ground.
+    let remembered = (!omniscient).then(|| {
+        let mut explored = p.explored.to_btree();
         for viewer in &viewers {
-            explored.extend(g.players[*viewer].explored.iter().copied());
+            if *viewer != pid {
+                explored.extend(g.players[*viewer].explored.iter().copied());
+            }
         }
-    }
+        explored
+    });
+    let explored = remembered.as_ref().unwrap_or(&vis);
     // Where this player's cities are currently building districts. Adjacency
     // matters most before the district exists, so a site under construction
     // reports what it will be worth.
@@ -574,9 +568,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             .iter()
             .all(|player| !player.alive || g.has_met(pid, player.id)))
     .then_some(city_total);
-    // The three big arrays go in afterwards. `json!` copies whatever is named in
-    // it by serializing it again, and every frame of a spectated game was paying
-    // to rebuild thousands of tile, unit and city documents it had just made.
+    // Move the large arrays in afterwards. Naming them inside `json!` would
+    // serialize every document and coordinate pair a second time.
     let mut observation = json!({
         "turn": g.turn,
         "max_turns": g.max_turns,
@@ -685,10 +678,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             "natural_wonders": g.map_size().natural_wonders,
             "continents": g.map_size().continents,
         },
-        "visible": vis.iter().filter(|v| g.map.tiles.contains_key(v))
-            .map(|v| json!([v.0, v.1])).collect::<Vec<_>>(),
-        "turn_visible": turn_vis.iter().filter(|v| g.map.tiles.contains_key(v))
-            .map(|v| json!([v.0, v.1])).collect::<Vec<_>>(),
         "camps": camps,
         "spies": spies,
         "me": {
@@ -1185,7 +1174,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         // part of the world every civilization can see from the outside, and
         // the diplomacy panel above already names every player, so this is
         // shown whole rather than through the viewer's fog.
-        "wars": wars_json(g, &explored),
+        "wars": wars_json(g, explored),
         // Who stands with whom right now, pair by pair: the world-level
         // answer `players[]` cannot give, because each row there only says
         // how that civilization stands with the seat being observed.
@@ -1250,6 +1239,24 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     observation["map"]["tiles"] = Value::Array(tiles);
     observation["units"] = Value::Array(units);
     observation["cities"] = Value::Array(cities);
+    // The spectator set came straight from the tile keys. A player's
+    // remembered positions still need to be clipped to the current map.
+    let on_map = |pos: &&Pos| omniscient || g.map.tiles.contains_key(pos);
+    let coordinate = |&(x, y): &Pos| Value::Array(vec![x.into(), y.into()]);
+    let visible = Value::Array(vis.iter().filter(on_map).map(coordinate).collect());
+    // The sight perimeter uses exact visibility. Until End Turn the acting
+    // player also keeps the ground seen earlier this turn, in map order.
+    observation["turn_visible"] = if !omniscient && g.current == pid && !p.turn_visible.is_empty() {
+        Value::Array(
+            vis.union(&p.turn_visible)
+                .filter(on_map)
+                .map(coordinate)
+                .collect(),
+        )
+    } else {
+        visible.clone()
+    };
+    observation["visible"] = visible;
     observation
 }
 

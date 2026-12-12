@@ -28,11 +28,11 @@
 //! victory technology it lacks, and `unreachable_science_building_tech` names a
 //! technology that leads to Rocketry (Chemistry once a Campus city holds its
 //! University), that technology is the forced research goal, one slot ahead of
-//! the Rocketry goal; its legal steps are admitted past the rolling era window.
-//! Chemistry is an ancestor of Rocketry, so the lane researches the same nodes
-//! in another order and loses nothing toward the launch. A war, barbarian,
-//! wall, luxury, Harbor or bargain goal above it keeps its slot. Off, nothing
-//! changes.
+//! the Rocketry goal. Its legal steps are admitted past the rolling era window.
+//! When a rival's lead or launch moves Rocketry higher in the queue, the
+//! urgent path still goes through Chemistry first if Industrialization is
+//! known and a University can use the unlock. This leaves the production
+//! unlock in place and only reorders prerequisites of the winning goal.
 //!
 //! Grep the journal for `chemistry-before-the-rocket:`.
 
@@ -64,8 +64,8 @@ impl AdvancedAi {
     pub(super) fn explain_chemistry_before_the_rocket(&self, goal: &str, pick: &str) {
         think!(self.journal(), Research, Decision,
                "researches {pick} toward {goal} before the rest of Rocketry";
-               "chemistry-before-the-rocket: a University stands, so the Research Lab's technology \
-                comes before Rocketry's Radio half; {goal} leads to Rocketry, so no beaker is lost");
+               "chemistry-before-the-rocket: {goal} unlocks the next Campus building \
+                and is required for Rocketry");
     }
 }
 

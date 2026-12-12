@@ -30,7 +30,16 @@ use crate::shared_sort::SharedSort;
 const MAYA_CAPITAL_RING: i32 = 6;
 const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 
-enum SettlementRiskRead {
+/// One immutable settlement scan. Keep roster order so even the order
+/// of floating point additions is the same as for a single site.
+struct SiteThreats<'a> {
+    units: Vec<(&'a crate::game::Unit, bool)>,
+    posts: Vec<(Pos, f64)>,
+    support: Vec<Pos>,
+}
+
+enum SettlementRiskRead<'a> {
+    Sites(&'a SiteThreats<'a>),
     Route {
         discount_support: bool,
     },
@@ -554,18 +563,18 @@ impl AdvancedAi {
         if self.battlefront_frame.is_none() || positions.is_empty() {
             return;
         }
-        let mut key = None;
+        let explored = self.settlement_explored(g, pid);
+        // Spending gold or gaining a suzerainty need not write a tile.
+        let inputs = self.settlement_inputs(g, pid);
         let misses = {
             let mut atlas = self.settlement_atlas.borrow_mut();
-            if !atlas.matches(g, pid) {
-                let fresh_key = Self::settlement_atlas_key(g, pid);
-                atlas.restart(g, pid, fresh_key);
-                key = Some(fresh_key);
+            if !atlas.matches(g, inputs, explored) {
+                atlas.restart(g, inputs, explored);
                 if settlement_atlas_audit() {
                     let kept: Vec<(Pos, f64)> = atlas
                         .values
                         .iter()
-                        .map(|(pos, (value, _))| (*pos, *value))
+                        .map(|(&pos, &value)| (pos, value))
                         .collect();
                     drop(atlas);
                     self.audit_settlement_atlas(g, pid, &kept);
@@ -581,52 +590,43 @@ impl AdvancedAi {
         if misses.is_empty() {
             return;
         }
-        let key = key.unwrap_or_else(|| Self::settlement_atlas_key(g, pid));
         let values = self.settlement_static_values_uncached(g, pid, &misses);
         let mut atlas = self.settlement_atlas.borrow_mut();
-        if !atlas.matches(g, pid) {
-            atlas.restart(g, pid, key);
+        if !atlas.matches(g, inputs, explored) {
+            atlas.restart(g, inputs, explored);
         }
-        atlas
-            .values
-            .extend(values.into_iter().map(|(pos, value)| (pos, (value, key))));
+        atlas.values.extend(values);
     }
 
-    /// What a site's static value reads that is neither its own ground nor
-    /// a city: the opening window's Granary price against the treasury, and
-    /// Mohenjo-Daro's fresh water. A value is kept across a restart only
-    /// under the key it was derived under.
-    /// Everything a seat's prefilter score reads beyond the plot's own
-    /// ground, folded: the turn, every tile (the grid's write chain), every
-    /// city's identity, owner and centre, the early-water and Mohenjo-Daro
-    /// inputs (`settlement_atlas_key`), and the seat's explored ground,
-    /// research, civics, government and policies. The scores read the map,
-    /// the cities that own it, what the seat has explored (the ring-three
-    /// science-wonder term) and whether a Granary can be bought; nothing in
-    /// them reads a unit, so a Settler's step keeps every one.
-    fn settlement_prefilter_key(g: &Game, pid: usize) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let seat = &g.players[pid];
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        g.turn.hash(&mut hasher);
-        g.map.tiles.write_chain().hash(&mut hasher);
-        Self::settlement_atlas_key(g, pid).hash(&mut hasher);
-        seat.explored.len().hash(&mut hasher);
-        seat.techs.len().hash(&mut hasher);
-        seat.civics.len().hash(&mut hasher);
-        seat.government.hash(&mut hasher);
-        for policy in &seat.policies {
-            policy.id().hash(&mut hasher);
-        }
-        for city in g.cities.values() {
-            (city.id, city.owner, city.pos).hash(&mut hasher);
-        }
-        hasher.finish()
+    /// Only the third-ring science check reads the explored set directly.
+    fn settlement_explored<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+    ) -> Option<&'a crate::explored_set::ExploredSet> {
+        self.wonder_adjacent_sites_on()
+            .then_some(&g.players[pid].explored)
     }
 
-    /// The seat's kept prefilter scores, emptied first if anything they read
-    /// has moved since they were taken (`settlement_prefilter_key`).
-    ///
+    /// The prefilter reads all changes in the empire through water access,
+    /// Granary affordability and the seat's ability to annex tiles. Its
+    /// remaining terms are local to each plot.
+    fn settlement_inputs(&self, g: &Game, pid: usize) -> SettlementInputs {
+        SettlementInputs {
+            pid,
+            speed: g.game_speed,
+            topology: g.map.topology,
+            granary: Self::early_city_water_inputs(g, pid),
+            mohenjo_daro: g.mohenjo_daro_waters_every_city(pid),
+            can_annex: g.annexes_tiles_with_own_yields(pid),
+            coastal: self.coastal_city_sites_on(),
+            coastal_resources: self.coastal_city_sites_2,
+            fresh_water: self.fresh_water_prices_the_site,
+            nusantara: self.nusantara_settles_the_shore,
+            tundra: self.russia_settles_the_tundra,
+        }
+    }
+
     /// ★★ A global site scan scores every candidate plot on the map before it
     /// cuts to a shortlist, and a seat runs one for every Settler step and
     /// every frame that asks. Most of those scans repeat the last one's board:
@@ -638,12 +638,25 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> std::cell::RefMut<'_, SettlementPrefilterMemo> {
-        let key = (pid, Self::settlement_prefilter_key(g, pid));
+        let inputs = self.settlement_inputs(g, pid);
+        let explored = self.settlement_explored(g, pid);
         let mut memo = self.settlement_prefilter.borrow_mut();
-        if memo.key != Some(key) {
-            memo.key = Some(key);
-            memo.scores.clear();
+        if let Some(ground) = &memo.ground {
+            if ground.unchanged(g, inputs, explored) {
+                return memo;
+            }
+            match ground.changed_plots(g, inputs, explored) {
+                Some(plots) => {
+                    for plot in plots {
+                        for site in g.wdisk(plot, SETTLEMENT_ATLAS_GROUND_REACH) {
+                            memo.scores.remove(&site);
+                        }
+                    }
+                }
+                None => memo.scores.clear(),
+            }
         }
+        memo.ground = Some(SettlementGround::new(g, inputs, explored));
         memo
     }
 
@@ -675,17 +688,6 @@ impl AdvancedAi {
         score
     }
 
-    fn settlement_atlas_key(g: &Game, pid: usize) -> u64 {
-        let early = match Self::early_city_water_inputs(g, pid) {
-            None => 0,
-            Some(None) => 1,
-            Some(Some(false)) => 2,
-            Some(Some(true)) => 3,
-        };
-        let fresh = u64::from(g.mohenjo_daro_waters_every_city(pid));
-        early | fresh << 2
-    }
-
     /// `CIVVIS_SETTLEMENT_ATLAS_AUDIT`: every value a restart kept is derived
     /// again on the board it is now asked about, and a difference panics.
     fn audit_settlement_atlas(&self, g: &Game, pid: usize, kept: &[(Pos, f64)]) {
@@ -707,12 +709,15 @@ impl AdvancedAi {
     }
 
     pub(super) fn settlement_atlas_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
+        if self.battlefront_frame.is_none() {
+            return self.settlement_static_value_uncached(g, pid, pos);
+        }
         self.settlement_atlas_values(g, pid, &[pos]);
         self.settlement_atlas
             .borrow()
             .values
             .get(&pos)
-            .map(|(value, _)| *value)
+            .copied()
             .unwrap_or_else(|| self.settlement_static_value_uncached(g, pid, pos))
     }
 
@@ -723,12 +728,82 @@ impl AdvancedAi {
         pos: Pos,
         visible: &TileBits,
     ) -> f64 {
-        let mut value = if self.battlefront_frame.is_some() {
-            self.settlement_atlas_value(g, pid, pos)
-        } else {
-            self.settlement_static_value_uncached(g, pid, pos)
-        };
-        value -= self.settlement_safety_penalty(g, pid, pos, visible);
+        self.settle_value_with_safety(
+            g,
+            pid,
+            pos,
+            self.settlement_atlas_value(g, pid, pos),
+            self.settlement_safety_penalty(g, pid, pos, visible),
+        )
+    }
+
+    /// A site scan can ask about hundreds of plots without moving anything.
+    /// Only the ranges, coastline and local support depend on the plot.
+    /// This closure borrows the board and this seat's visibility together.
+    pub(super) fn settlement_scan_scorer<'a>(
+        &'a self,
+        g: &'a Game,
+        pid: usize,
+        visible: &'a TileBits,
+    ) -> impl Fn(Pos) -> f64 + 'a {
+        let threats = std::cell::OnceCell::new();
+        let checked = std::cell::Cell::new(None);
+        move |pos| {
+            let threats = threats.get_or_init(|| SiteThreats {
+                units: self.settlement_threats(g, pid, visible, true).collect(),
+                posts: Self::settlement_posts(g, pid, visible).collect(),
+                support: g
+                    .player_city_ids(pid)
+                    .into_iter()
+                    .map(|id| g.cities[&id].pos)
+                    .collect(),
+            });
+            let risk = self.settlement_tile_risk_for(
+                g,
+                pid,
+                None,
+                pos,
+                visible,
+                SettlementRiskRead::Sites(threats),
+            );
+            let distance = threats.support.iter().map(|&city| g.wdist(pos, city)).min();
+            // A different scan may have used the same controller between
+            // calls. Verify the first site after each such change as well
+            // as every miss. Never hold a RefCell borrow across a fill.
+            let hit = checked.get().and_then(|revision| {
+                let atlas = self.settlement_atlas.borrow();
+                if atlas.revision == revision && atlas.turn == Some(g.turn) {
+                    atlas.values.get(&pos).copied()
+                } else {
+                    None
+                }
+            });
+            let base = hit.unwrap_or_else(|| {
+                let value = self.settlement_atlas_value(g, pid, pos);
+                if self.battlefront_frame.is_some() {
+                    checked.set(Some(self.settlement_atlas.borrow().revision));
+                }
+                value
+            });
+            self.settle_value_with_safety(
+                g,
+                pid,
+                pos,
+                base,
+                self.site_safety_penalty(g, pid, pos, risk, distance),
+            )
+        }
+    }
+
+    fn settle_value_with_safety(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        mut value: f64,
+        safety: f64,
+    ) -> f64 {
+        value -= safety;
         // `early-cities-keep-their-distance`: zero with the gene off and from
         // the third city on. See `advanced/early_city_distance.rs`.
         value -= self.early_city_rival_penalty(g, pid, pos);
@@ -830,6 +905,48 @@ impl AdvancedAi {
         )
     }
 
+    /// Visible rivals that may threaten a civilian, with their war state.
+    /// Read through the same stealth and human-player gates on every path.
+    fn settlement_threats<'a>(
+        &'a self,
+        g: &'a Game,
+        pid: usize,
+        visible: &'a TileBits,
+        count_people: bool,
+    ) -> impl Iterator<Item = (&'a crate::game::Unit, bool)> + 'a {
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        g.units.values().filter_map(move |unit| {
+            if unit.owner == pid || !g.sees(visible, unit.pos) {
+                return None;
+            }
+            let at_war = war.at_war_with(unit.owner);
+            let threat =
+                at_war || (count_people && self.person_threatens_civilians(g, pid, unit.owner));
+            (threat && g.unit_visible_to(unit.id, pid)).then_some((unit, at_war))
+        })
+    }
+
+    /// Visible enemy cities followed by visible camps, with their risk per step.
+    fn settlement_posts<'a>(
+        g: &'a Game,
+        pid: usize,
+        visible: &'a TileBits,
+    ) -> impl Iterator<Item = (Pos, f64)> + 'a {
+        g.cities
+            .values()
+            .filter(move |city| {
+                city.owner != pid && g.is_at_war(pid, city.owner) && g.sees(visible, city.pos)
+            })
+            .map(|city| (city.pos, 7.0))
+            .chain(
+                g.barb_camps
+                    .keys()
+                    .copied()
+                    .filter(move |&camp| g.sees(visible, camp))
+                    .map(|camp| (camp, 6.0)),
+            )
+    }
+
     fn settlement_tile_risk_for(
         &self,
         g: &Game,
@@ -837,9 +954,10 @@ impl AdvancedAi {
         uid: Option<u32>,
         pos: Pos,
         visible: &TileBits,
-        read: SettlementRiskRead,
+        read: SettlementRiskRead<'_>,
     ) -> f64 {
         let discount_support = match read {
+            SettlementRiskRead::Sites(_) => true,
             SettlementRiskRead::Route { discount_support } => discount_support,
             SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly => true,
         };
@@ -908,21 +1026,6 @@ impl AdvancedAi {
                         })
                     })
             });
-        // See `settler_guard_holds`: for a civilian only the bound guard counts —
-        // any other own unit on the tile follows its own doctrine and walks
-        // off, and that is how the settlers of civvis-20260819T025840Z were
-        // taken one tile outside their own capital.
-        let nearby_escort = discount_support
-            && (stacked_guard
-                || ((!civilian_mover || !self.settler_guard_holds_on())
-                    && g.units.values().any(|unit| {
-                        unit.owner == pid
-                            && g.wdist(unit.pos, pos) <= escort_reach
-                            && g.rules.units[unit.kind].class == "military"
-                            && g.rules.units[unit.kind].domain.as_deref() != Some("air")
-                            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
-                            && (!civilian_mover || unit.hp >= STACKED_GUARD_MIN_HP)
-                    })));
         // A civilian inside one of our own cities cannot be taken until the
         // city is.
         if civilian_mover
@@ -947,23 +1050,7 @@ impl AdvancedAi {
                 .is_some_and(|tile| g.rules.is_water(tile))
         });
         let mut risk = 0.0;
-        // Each owner's war state once: the walk below asks it of every unit
-        // in sight, and the owners are a handful.
-        let mut war = crate::ai::WarMemo::new(g, pid);
-        for unit in g.units.values() {
-            if unit.owner == pid || !g.sees(visible, unit.pos) {
-                continue;
-            }
-            // `person-units-threaten-civilians`: a person's soldier counts at
-            // any war state, priced at capture reach below. Off, exactly
-            // `is_at_war`. See `advanced/person_units_threaten_civilians.rs`.
-            let at_war = war.at_war_with(unit.owner);
-            let threat = at_war
-                || (!matches!(read, SettlementRiskRead::RetreatFromWarOnly)
-                    && self.person_threatens_civilians(g, pid, unit.owner));
-            if !threat || !g.unit_visible_to(unit.id, pid) {
-                continue;
-            }
+        let add_unit = |(unit, at_war): (&crate::game::Unit, bool)| {
             // A person at peace takes a civilian by declaring and walking in,
             // which a guard on the tile stops for as long as it stands.
             if !at_war
@@ -973,7 +1060,7 @@ impl AdvancedAi {
                     })
                 })
             {
-                continue;
+                return;
             }
             let spec = &g.rules.units[unit.kind];
             let domain = spec.domain.as_deref();
@@ -981,7 +1068,7 @@ impl AdvancedAi {
                 || domain == Some("air")
                 || (domain == Some("sea") && !coastal)
             {
-                continue;
+                return;
             }
             // See `barbarian_scouts_are_scouts`: the host's barbarian scouts
             // explore and run home; they neither attack nor capture.
@@ -989,7 +1076,7 @@ impl AdvancedAi {
                 && g.players[unit.owner].is_barbarian
                 && spec.promotion_class == "recon"
             {
-                continue;
+                return;
             }
             let distance = g.wdist(unit.pos, pos);
             // Combat strength contributes only inside one of the threat ranges below.
@@ -1025,7 +1112,7 @@ impl AdvancedAi {
                 } else if distance <= capture_reach + 1 {
                     risk += 12.0 + strength() * 0.15;
                 }
-                continue;
+                return;
             }
             let attack_range = if spec.has_ranged_attack() {
                 g.unit_attack_range(unit.id)
@@ -1040,13 +1127,24 @@ impl AdvancedAi {
                 if distance <= approach_range {
                     risk += 34.0 + strength() * 0.45;
                 }
-                continue;
+                return;
             }
             if distance <= attack_range {
                 risk += 34.0 + strength() * 0.45;
             } else if distance <= approach_range {
                 risk += 12.0 + strength() * 0.15;
             }
+        };
+        match read {
+            SettlementRiskRead::Sites(threats) => threats.units.iter().copied().for_each(add_unit),
+            _ => self
+                .settlement_threats(
+                    g,
+                    pid,
+                    visible,
+                    !matches!(read, SettlementRiskRead::RetreatFromWarOnly),
+                )
+                .for_each(add_unit),
         }
         // ★★★★ A KILL THE BOARD PREDICTS IS NOT A KILL THE HOST MADE. See
         // `turn_start_hostiles`: a hostile that stood here at the start of
@@ -1073,23 +1171,35 @@ impl AdvancedAi {
                 }
             }
         }
-        for city in g.cities.values() {
-            if city.owner == pid || !g.is_at_war(pid, city.owner) || !g.sees(visible, city.pos) {
-                continue;
-            }
-            let distance = g.wdist(city.pos, pos);
+        let add_post = |(post, price)| {
+            let distance = g.wdist(post, pos);
             if distance <= 3 {
-                risk += (4 - distance) as f64 * 7.0;
+                risk += (4 - distance) as f64 * price;
             }
+        };
+        match read {
+            SettlementRiskRead::Sites(threats) => threats.posts.iter().copied().for_each(add_post),
+            _ => Self::settlement_posts(g, pid, visible).for_each(add_post),
         }
-        for camp in g.barb_camps.keys() {
-            if g.sees(visible, *camp) {
-                let distance = g.wdist(*camp, pos);
-                if distance <= 3 {
-                    risk += (4 - distance) as f64 * 6.0;
-                }
-            }
+        // With nothing to discount, no search for an escort is needed.
+        if risk == 0.0 {
+            return risk;
         }
+        // See `settler_guard_holds`: for a civilian only the bound guard counts —
+        // any other own unit on the tile follows its own doctrine and walks
+        // off, and that is how the settlers of civvis-20260819T025840Z were
+        // taken one tile outside their own capital.
+        let nearby_escort = discount_support
+            && (stacked_guard
+                || ((!civilian_mover || !self.settler_guard_holds_on())
+                    && g.units.values().any(|unit| {
+                        unit.owner == pid
+                            && g.wdist(unit.pos, pos) <= escort_reach
+                            && g.rules.units[unit.kind].class == "military"
+                            && g.rules.units[unit.kind].domain.as_deref() != Some("air")
+                            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
+                            && (!civilian_mover || unit.hp >= STACKED_GUARD_MIN_HP)
+                    })));
         risk * if escorted {
             0.25
         } else if nearby_escort && civilian_mover {
@@ -1114,6 +1224,18 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.wdist(pos, g.cities[&cid].pos))
             .min();
+        let risk = self.settlement_tile_risk(g, pid, None, pos, visible);
+        self.site_safety_penalty(g, pid, pos, risk, support_distance)
+    }
+
+    fn site_safety_penalty(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        risk: f64,
+        support_distance: Option<i32>,
+    ) -> f64 {
         let isolation = support_distance
             .filter(|distance| *distance > 6)
             .map(|distance| (distance - 6).min(8) as f64 * 3.5)
@@ -1139,7 +1261,7 @@ impl AdvancedAi {
             } else {
                 0.0
             };
-        self.settlement_tile_risk(g, pid, None, pos, visible) + isolation + provocation
+        risk + isolation + provocation
     }
 
     /// How much of the ground within `FOREIGN_BORDER_RADIUS` of `pos` a rival
@@ -1346,30 +1468,94 @@ thread_local! {
         const { std::cell::Cell::new(SettlementAtlasTest { audit: false, forget: false, audited: 0 }) };
 }
 
+impl SettlementGround {
+    fn new(
+        g: &Game,
+        inputs: SettlementInputs,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> Self {
+        Self {
+            inputs,
+            civ: g.players[inputs.pid].civ.clone(),
+            rules: Arc::clone(&g.rules),
+            tiles: g.map.tiles.clone(),
+            observed_water: Arc::clone(&g.observed_fresh_water),
+            explored: explored.cloned(),
+        }
+    }
+
+    fn same_context(&self, g: &Game, inputs: SettlementInputs) -> bool {
+        self.inputs == inputs
+            && self.civ == g.players[inputs.pid].civ
+            && Arc::ptr_eq(&self.rules, &g.rules)
+            && self.observed_water == g.observed_fresh_water
+    }
+
+    pub(super) fn unchanged(
+        &self,
+        g: &Game,
+        inputs: SettlementInputs,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> bool {
+        self.tiles.shares_tiles_with(&g.map.tiles)
+            && self.same_context(g, inputs)
+            && self.explored.as_ref() == explored
+    }
+
+    /// An observed plot can change without a tile write. The third-ring
+    /// Science check sees the plot, a second-ring bridge and its neighbours,
+    /// all within the existing five-hex reach. Invalidate gains and losses.
+    fn changed_plots(
+        &self,
+        g: &Game,
+        inputs: SettlementInputs,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> Option<Vec<Pos>> {
+        if !self.same_context(g, inputs) {
+            return None;
+        }
+        let mut changed = self.tiles.differing_positions(&g.map.tiles)?;
+        match (&self.explored, explored) {
+            (Some(then), Some(now)) if then != now => {
+                changed.extend(then.symmetric_difference(now).copied());
+            }
+            (Some(_), Some(_)) | (None, None) => {}
+            _ => return None,
+        }
+        Some(changed)
+    }
+}
+
 impl SettlementAtlas {
-    /// Open the atlas for a new (turn, map epoch, seat) under `key`.
+    /// Refresh the atlas after a change of turn, view or settlement inputs.
     ///
     /// It used to start empty. A static value reads only the ground within
     /// [`SETTLEMENT_ATLAS_GROUND_REACH`] of its site, the cities within
-    /// [`SETTLEMENT_ATLAS_CITY_REACH`] and what `key` carries, and between
+    /// [`SETTLEMENT_ATLAS_CITY_REACH`] and the seat's settlement inputs, and between
     /// two restarts of one seat almost none of that moves (2026-11-22: 97 to
     /// 98% of the values a gene-screen game derived again were the values
-    /// it had derived before). So a value is kept when its seat and key are
+    /// it had derived before). So a value is kept when its inputs are
     /// the same and nothing in reach changed: the ground compared tile for
     /// tile against the ground of the last restart, and the cities as
     /// `(id, position, owner)`. Anything else is derived afresh, as before.
-    fn restart(&mut self, g: &Game, pid: usize, key: u64) {
-        let mut cities: Vec<(u32, Pos, usize)> = g
+    fn restart(
+        &mut self,
+        g: &Game,
+        inputs: SettlementInputs,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) {
+        // Cities uses IdMap, whose iteration is in ascending ID order.
+        let cities: Vec<(u32, Pos, usize)> = g
             .cities
             .values()
             .map(|city| (city.id, city.pos, city.owner))
             .collect();
-        cities.sort_unstable();
         let forget = SETTLEMENT_ATLAS_TEST.with(|test| test.get().forget);
-        let changed = match &self.ground {
-            Some(ground) if self.pid == pid && !forget => g.map.tiles.differing_positions(ground),
-            _ => None,
-        };
+        let changed = self
+            .ground
+            .as_ref()
+            .filter(|_| !forget)
+            .and_then(|ground| ground.changed_plots(g, inputs, explored));
         match changed {
             Some(changed) => {
                 let mut moved = crate::fast_map::FastSet::default();
@@ -1399,16 +1585,14 @@ impl SettlementAtlas {
                         moved.extend(g.wdisk(city.1, SETTLEMENT_ATLAS_CITY_REACH));
                     }
                 }
-                self.values.retain(|pos, (_, derived_under)| {
-                    *derived_under == key && !moved.contains(pos)
-                });
+                self.values.retain(|pos, _| !moved.contains(pos));
             }
             None => self.values.clear(),
         }
         self.turn = Some(g.turn);
         self.map_epoch = g.map.tiles.epoch();
-        self.pid = pid;
-        self.ground = Some(g.map.tiles.clone());
+        self.revision += 1;
+        self.ground = Some(SettlementGround::new(g, inputs, explored));
         self.cities = cities;
     }
 }

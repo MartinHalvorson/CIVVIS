@@ -486,6 +486,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-statue-harbor-2`; see
         /// [`Self::diplo_seat_statue_harbor_2`].
         diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
+        /// Opt-in gene `capture-scar-deepens-on-the-ground`; see
+        /// [`Self::capture_scar_deepens_on_the_ground`].
+        capture_scar_deepens_on_the_ground => enable_capture_scar_deepens_on_the_ground, disable_capture_scar_deepens_on_the_ground;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -957,6 +960,9 @@ impl AdvancedAi {
         /// Opt-in gene `raid-war-keeps-its-siege`; see
         /// `advanced/raid_war_keeps_its_siege.rs`.
         raid_war_keeps_its_siege => enable_raid_war_keeps_its_siege, disable_raid_war_keeps_its_siege;
+        /// Opt-in gene `reserve-garrisons-the-short-cities`; see
+        /// `advanced/reserve_garrisons_the_short_cities.rs`.
+        reserve_garrisons_the_short_cities => enable_reserve_garrisons_the_short_cities, disable_reserve_garrisons_the_short_cities;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

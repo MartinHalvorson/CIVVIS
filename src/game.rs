@@ -2013,6 +2013,11 @@ struct KeptThreatReach {
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
     patrols: AirPatrols,
+    /// For a kept [`Game::reachable`] answer, the parents of its flood once
+    /// someone walked back from it (`Game::pass_through_destination`). They
+    /// are read from the same board by the same relaxation as the stops, so
+    /// they hold exactly when the stops do.
+    parents: Option<Arc<pathfinding::FloodParents>>,
 }
 
 impl KeptThreatReach {
@@ -12721,8 +12726,17 @@ impl Game {
     /// Civilization VI's top bar next to the city sum, so every reader of
     /// "yields per turn" adds this to the cities.
     pub fn player_yield_extras(&self, pid: usize) -> Yields {
+        self.player_yield_extras_inner(pid, true)
+    }
+
+    /// The public Science and Culture readback can omit the Great Person
+    /// census. Its sole contribution here is Faith. Keep the accumulation
+    /// order for every caller that reads the full income.
+    fn player_yield_extras_inner(&self, pid: usize, include_point_faith: bool) -> Yields {
         let mut extras = self.founder_belief_yields(pid);
-        extras.faith += self.unused_great_person_faith(pid);
+        if include_point_faith {
+            extras.faith += self.unused_great_person_faith(pid);
+        }
         extras.add(self.player_policy_yields(pid));
         extras
     }

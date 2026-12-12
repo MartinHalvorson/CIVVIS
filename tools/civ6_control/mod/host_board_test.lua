@@ -39,6 +39,9 @@
 --      burnt tile remains legal and combat units keep ordinary movement.
 --  19. An exact one-step MOVE_TO + FOUND_CITY shelter hand-off bypasses the
 --      raider hold only with host-proven movement left after arrival.
+--  20. Our own city is shelter: a Settler leg into it is never held, an
+--      escape may end in it, and a Settler standing in it is not exposed.
+--      A rival's city is not shelter.
 --
 -- Run: lua5.1 tools/civ6_control/mod/host_board_test.lua
 
@@ -844,6 +847,111 @@ escape = CivvisBoard.findSettlerCaptureEscape(unitObject(host.units[57]), 1, 1, 
 	{}, function() return false end)
 check("unavailable movement API preserves the local fallback", escape and escape.x, 2)
 UnitManager.GetReachableMovement = nil
+
+-- 20. Our own city is shelter.  Live run 20261212T040643Z: the brain sent a
+-- Settler into Bergen, one tile away, at t50 and t54; a Swordsman two tiles
+-- from the city made the BaseMoves fallback read the city as a capture tile,
+-- both legs were refused, and the Settler was captured beside the city.
+-- Our cities are the player's city list; `cityPlot` builds a plot that reads
+-- as a city to the host, with a city centre whose garrison has taken
+-- `damage` of 200 (the rival's city must not count however healthy it is).
+local function cityPlot(owner, damage)
+	return {
+		IsCity = function() return true end,
+		GetOwner = function() return owner end,
+		IsWater = function() return false end,
+		GetDistrictType = function() return 0 end,
+		GetFeatureType = function() return -1 end,
+		district = {
+			GetDefenseStrength = function() return 28 end,
+			GetDamage = function() return damage or 0 end,
+			GetMaxDamage = function() return 200 end,
+		},
+	}
+end
+local savedCityManager = rawget(_G, "CityManager")
+CityManager = { GetDistrictAt = function(plot) return plot and plot.district end }
+local function ourCity(x, y, damage)
+	host.cities[1] = { x = x, y = y }
+	terrainPlots[plotIndex(x, y)] = cityPlot(PID, damage)
+end
+reset()
+ourCity(2, 1)
+host.units[60] = { id = 60, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+host.barbarians[110] = { id = 110, kind = "UNIT_SWORDSMAN", x = 4, y = 1, moves = 0 }
+host.paths["60:" .. plotIndex(2, 1)] = {
+	plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(60, "MOVE_TO", 2, 1) })
+check("own city shelter: a leg into our city is not held", ops(60), "UNITOPERATION_MOVE_TO@2,1")
+check("own city shelter: no capture hold is counted",
+	has(lastEvent("orders"), '"settler_barbarian_combat_capture_held":0'), true)
+
+reset()
+terrainPlots[plotIndex(2, 1)] = cityPlot(5)
+host.units[60] = { id = 60, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+host.barbarians[110] = { id = 110, kind = "UNIT_SWORDSMAN", x = 4, y = 1, moves = 0 }
+host.paths["60:" .. plotIndex(2, 1)] = {
+	plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(60, "MOVE_TO", 2, 1) })
+check("rival city is not shelter: the leg is held", ops(60), "")
+
+-- A city at half health or less may fall in the raiders' turn: not shelter.
+reset()
+ourCity(2, 1, 120)
+host.units[60] = { id = 60, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+host.barbarians[110] = { id = 110, kind = "UNIT_SWORDSMAN", x = 4, y = 1, moves = 0 }
+host.paths["60:" .. plotIndex(2, 1)] = {
+	plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(60, "MOVE_TO", 2, 1) })
+check("a battered city is not shelter: the leg is held", ops(60), "")
+
+-- The Settler stands inside the Swordsman's envelope and every open tile it
+-- can reach is covered too; the city beside it is the escape.
+reset()
+ourCity(0, 1)
+host.units[61] = { id = 61, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+host.barbarians[111] = { id = 111, kind = "UNIT_SWORDSMAN", x = 2, y = 2, moves = 0 }
+host.paths["61:" .. plotIndex(1, 2)] = {
+	plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
+host.paths["61:" .. plotIndex(0, 1)] = {
+	plots = { plotIndex(1, 1), plotIndex(0, 1) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(61, "MOVE_TO", 1, 2) })
+check("own city shelter: a cornered Settler escapes into our city", ops(61), "UNITOPERATION_MOVE_TO@0,1")
+check("own city shelter: the escape names the city",
+	has(lastEvent("settler_capture_escape"), '"settler":61')
+	and has(lastEvent("settler_capture_escape"), '"sent":[0,1]'), true)
+host.cities[1] = nil
+terrainPlots[plotIndex(0, 1)] = nil
+host.ops = {}
+applyOrders(player, PID, 7, { row(61, "MOVE_TO", 1, 2) })
+check("without the city the cornered Settler holds", ops(61), "")
+
+-- Standing in our city, a Settler whose leg is covered stays put: the city is
+-- not an exposed tile to flee from, even when an open tile is safe.
+reset()
+ourCity(2, 2)
+host.units[62] = { id = 62, kind = "UNIT_SETTLER", x = 2, y = 2, moves = 2 }
+host.barbarians[112] = { id = 112, kind = "UNIT_SWORDSMAN", x = 4, y = 2, moves = 0 }
+host.paths["62:" .. plotIndex(3, 2)] = {
+	plots = { plotIndex(2, 2), plotIndex(3, 2) }, turns = { 0, 1 } }
+host.paths["62:" .. plotIndex(0, 2)] = {
+	plots = { plotIndex(2, 2), plotIndex(1, 2), plotIndex(0, 2) }, turns = { 0, 1, 1 } }
+applyOrders(player, PID, 7, { row(62, "MOVE_TO", 3, 2) })
+check("own city shelter: a Settler in our city keeps it", ops(62), "")
+check("own city shelter: the covered leg is still held",
+	has(lastEvent("settler_barbarian_combat_capture_hold"), '"settler":62'), true)
+check("own city shelter: no escape out of the city", lastEvent("settler_capture_escape"), nil)
+
+-- The scout hold reads the same shelter.
+reset()
+ourCity(1, 2)
+host.units[63] = { id = 63, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+host.barbarians[113] = { id = 113, kind = "UNIT_SCOUT", x = 2, y = 3, moves = 0 }
+host.paths["63:" .. plotIndex(1, 2)] = {
+	plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(63, "MOVE_TO", 1, 2) })
+check("own city shelter: a scout does not hold a leg into our city", ops(63), "UNITOPERATION_MOVE_TO@1,2")
+CityManager = savedCityManager
 
 -- A co-located guard can be queued in an earlier combat frame than the
 -- Settler's later safety row.  Keep that guard on the exposed current tile;
