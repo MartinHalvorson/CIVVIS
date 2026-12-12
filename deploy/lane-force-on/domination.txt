@@ -9,6 +9,13 @@
 # to a Conquest victory.
 army-edge-raids-the-neighbour
 
+# The arming air surge yields the war once the ground corps forecasts a
+# capture: in Emperor duel 145918Z the capture read Go on 24 turns while the
+# surge built aerodromes for bombers it never held, and the seat lost on
+# score (`advanced/surge_arm_yields_to_the_capture.rs`). Probe on 36 seats:
+# win +15.6 pp (z +1.37), no harmful reading.
+surge-arm-yields-to-the-capture
+
 # A Domination seat's Tanks, Modern Armor and oil ships spend only the Oil
 # its siege guns do not need (`advanced/guns_keep_the_oil.rs`). On the host a
 # unit whose fuel goes unpaid does not heal (STRATEGIC_RESOURCE_MINIMUM_FOR_
