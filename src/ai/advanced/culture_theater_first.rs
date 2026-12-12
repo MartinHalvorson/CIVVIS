@@ -1,7 +1,10 @@
-//! `culture-seat-theater-first`: on a seat aiming at a Culture victory, every
-//! unthreatened city puts its first Theater Square (the civilization's
-//! replacement: Greece's Acropolis) at the head of its queue once the district
-//! is unlocked, and the free-slot Campus claim yields that city's slot to it.
+//! `culture-seat-theater-first` gives eligible Culture cities priority for
+//! their first Theater Square or Acropolis. Once one stands, the free-slot
+//! Campus claim can take a single slot for an equally quick first Campus in
+//! peacetime. On 12 of 24 Deity Culture starts playing both claims from
+//! December 6–12, another Theater entered a queue after Writing with no
+//! Campus standing or queued. Of the 19 opening runs that reached turn 150,
+//! only three had Flight.
 //!
 //! **Why (live Prince Pericles, 2026-10-30, the first two Culture seats).**
 //! - Drama and Poetry came at t62 and t63, but the first Acropolis was started
@@ -271,9 +274,8 @@ impl AdvancedAi {
         Some((item, turns))
     }
 
-    /// Whether `item` at the head of `cid` is the Theater Square this gene
-    /// claims: the delegated governor's rescoring leaves it alone. Always
-    /// false with the gene off.
+    /// Whether this claim protects the current queue against later routine
+    /// decisions, including the Culture seat's Monument pass.
     pub(super) fn culture_theater_holds(
         &self,
         g: &Game,
@@ -291,6 +293,18 @@ impl AdvancedAi {
             return true;
         }
         match item {
+            Item::District { district, .. } if g.district_family(*district) == "campus" => {
+                self.culture_seat_theater_first
+                    && self.free_slot_campus_holds(g, pid, cid, plan, item)
+                    && g.cities[&cid].queue.first() == Some(item)
+                    && !g.city_has_district_family(&g.cities[&cid], crate::name!("theater_square"))
+                    && self.culture_opening_campus_window(
+                        g,
+                        pid,
+                        plan,
+                        Self::theater_major_war(g, pid),
+                    )
+            }
             Item::Building { building } => {
                 [crate::name!("amphitheater"), crate::name!("art_museum")]
                     .into_iter()
@@ -365,28 +379,104 @@ impl AdvancedAi {
         }
     }
 
-    /// See the module: every eligible city of a Culture seat claims its first
-    /// Theater Square. Exact no-op with the gene off or for another target.
+    /// With a Theater already standing, let one city fund the research for
+    /// Flight before starting another Theater. A paid Theater keeps its slot.
+    /// Compare two host quotes on a live board, or two estimates in simulation.
+    fn claim_first_campus_before_another_theater(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        theater: &Item,
+        theater_turns: f64,
+    ) -> Option<f64> {
+        if g.item_invested_production(cid, theater) > 0.0
+            || g.host_saved_work
+                .get(&cid)
+                .and_then(|saved| saved.get(&Game::item_progress_key(theater)))
+                .is_some_and(|work| *work > 0.0)
+        {
+            return None;
+        }
+        let (campus, turns) = self.free_slot_campus_candidate(g, pid, cid, plan, false)?;
+        if g.host_buildable.contains_key(&cid) {
+            g.host_production_turns(cid, theater)?;
+            g.host_production_turns(cid, &campus)?;
+        }
+        if !turns.is_finite() || turns <= 0.0 || !theater_turns.is_finite() || turns > theater_turns
+        {
+            return None;
+        }
+        g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: campus,
+            },
+        )
+        .ok()?;
+        Some(turns)
+    }
+
+    fn theater_major_war(g: &Game, pid: usize) -> bool {
+        g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_barbarian
+                && !other.is_minor
+                && g.is_at_war(pid, other.id)
+        })
+    }
+
+    /// Version two already balances the two district families. Version
+    /// one could take every available slot while the empire had no Campus.
+    fn culture_opening_campus_window(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        at_major_war: bool,
+    ) -> bool {
+        if !self.culture_seat_theater_first
+            || !(self.campus_claims_the_free_slot || self.campus_claims_the_free_slot_2)
+            || !g.victory_conditions.culture
+            || at_major_war
+            || plan.rush
+            || g.players[pid].techs.contains(&crate::name!("flight"))
+        {
+            return false;
+        }
+        let mut theater = false;
+        for city in g.cities.values().filter(|city| city.owner == pid) {
+            if g.city_has_district_family(city, crate::name!("campus")) {
+                return false;
+            }
+            theater |= g.city_has_district_family(city, crate::name!("theater_square"));
+        }
+        theater
+    }
+
+    /// Claim each eligible city's first Theater Square, allowing one early
+    /// Campus alongside the Theater economy when both claims are enabled.
     pub(super) fn claim_culture_theaters(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !self.theater_first_active()
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
-        for cid in g.player_city_ids(pid) {
+        let at_major_war = Self::theater_major_war(g, pid);
+        let city_ids = g.player_city_ids(pid);
+        let first_campus = self.culture_opening_campus_window(g, pid, plan, at_major_war);
+        let mut can_start_campus = first_campus && !Self::empire_has_a_campus(g, pid);
+        for cid in city_ids {
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
                 continue;
             };
             let head = g.cities[&cid].queue.first().cloned();
             if let Some(item) = &head {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
+                    || (first_campus && self.free_slot_campus_holds(g, pid, cid, plan, item))
                     || self.bound_granary_holds(g, pid, cid, plan, item)
                     || self.capital_monument_holds(g, pid, cid, plan, item)
                     || self.culture_monument_finishes_first(g, pid, cid, plan, item)
@@ -404,6 +494,17 @@ impl AdvancedAi {
                 }
             }
             let name = g.cities[&cid].name.clone();
+            if can_start_campus {
+                if let Some(eta) = self
+                    .claim_first_campus_before_another_theater(g, pid, cid, plan, &theater, turns)
+                {
+                    can_start_campus = false;
+                    think!(self.journal(), Cities, Decision,
+                           "{name} starts the first Campus before another Theater Square";
+                           "A Theater already stands. The Campus takes {eta:.1} turns and helps research Flight. Another Theater takes {turns:.1}.");
+                    continue;
+                }
+            }
             if g.apply(
                 pid,
                 &Action::Produce {

@@ -3,6 +3,8 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
+#[path = "opening_campus_tests.rs"]
+mod opening_campus_tests;
 #[path = "university_tests.rs"]
 mod university_tests;
 
