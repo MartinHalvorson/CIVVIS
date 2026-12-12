@@ -241,6 +241,7 @@ PAGES = {
     # is known by its own record of where each chart came from instead.
     "charts/unreviewed-gen-ai-charts": b'id="random-moved"',
     "charts/project-chronology": b'id="chronology-data"',
+    "charts/general": b'id="gen-record"',
     # The setup steps: its tabs, Windows and Mac, by the row's own name.
     "battle-civvis-ai-in-civ-6": b'aria-label="Your computer"',
     "download": b"releases/latest/download/",

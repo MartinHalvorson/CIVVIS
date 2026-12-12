@@ -578,6 +578,7 @@ def main(argv: list[str] | None = None) -> int:
             ("/charts/ai-insights/", "AI Insights"),
             ("/charts/unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
             ("/charts/project-chronology/", "Project Chronology"),
+            ("/charts/general/", "General"),
             ("/tournaments/", "Tournaments"),
         ):
             passed = hit(path=address)
@@ -965,6 +966,7 @@ def main(argv: list[str] | None = None) -> int:
             ("/test/charts/ai-insights/", "AI Insights"),
             ("/test/charts/unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
             ("/test/charts/project-chronology/", "Project Chronology"),
+            ("/test/charts/general/", "General"),
         ):
             passed = hit(path=address)
             check(problems, f"{address} passes through to the test {name} page",
