@@ -4268,7 +4268,14 @@ mod city_roster {
 
         pub fn clear(&mut self) {
             self.invalidate();
-            Arc::make_mut(&mut self.map).clear();
+            // A decision view starts with the world's roster and replaces it
+            // with the cities the seat knows. Detaching with make_mut would
+            // clone every city just to drop it. Keep a unique map's buffers.
+            if let Some(map) = Arc::get_mut(&mut self.map) {
+                map.clear();
+            } else {
+                self.map = Arc::default();
+            }
         }
 
         pub fn into_values(self) -> crate::idmap::IntoValues<City> {
@@ -6311,6 +6318,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "every_pad_disrupts"
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
+                | "land_eye_claims"
                 | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
