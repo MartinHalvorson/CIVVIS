@@ -3487,12 +3487,57 @@ LEDGER_IDENTITY = {
 }
 
 
-def _git(repo: Path, *args: str, env: dict | None = None,
-         check: bool = True, stdin: bytes | None = None) -> str:
+#: A ledger fetch that has not finished in this many seconds is abandoned.
+#: The branch carries every run's events (hundreds of MB), so a healthy fetch
+#: takes a while; one that is still going after ten minutes is stuck.
+#: 2026-12-11 on mbp-m4-max-128-1: four `fetch +refs/heads/ledger` from
+#: `civvis-verify` had stacked up 7 to 48 minutes old, each
+#: `git-remote-https` busy-waiting at 100% of a core on a stalled transfer,
+#: beside live games. A failed fetch already raises `RuntimeError`, and the
+#: `publish-results` backfill writes any run a failed publish missed.
+LEDGER_FETCH_TIMEOUT_S = 600.0
+
+#: Abort a ledger fetch whose transfer stays under 1 KB/s for a minute
+#: (`http.lowSpeedLimit` / `http.lowSpeedTime`): a stalled connection ends
+#: with an error instead of spinning.
+LEDGER_FETCH_LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60")
+
+
+def _run_bounded(argv: list[str], *, env: dict, stdin: bytes | None,
+                 timeout: float | None) -> tuple[int, bytes, bytes]:
+    """Run `argv`; past `timeout` seconds, kill its whole process group.
+
+    `subprocess.run(timeout=...)` kills only the direct child, and `git
+    fetch` leaves `git-remote-https` and `index-pack` behind as orphans that
+    keep the transfer (and a busy-waiting core) alive. A new session puts
+    the child and everything it spawns in one group, and the group is what
+    is killed."""
+    import signal
     import subprocess
-    result = subprocess.run(["git", "-C", str(repo), *args],
-                            capture_output=True, check=False, input=stdin,
-                            env={**os.environ, **(env or {})})
+    process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else None,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               env=env, start_new_session=timeout is not None)
+    try:
+        out, err = process.communicate(input=stdin, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.communicate()
+        raise RuntimeError(
+            f"{' '.join(argv[3:]) or argv[0]} did not finish in {timeout:.0f}s; "
+            "its process group was killed") from None
+    return process.returncode, out, err
+
+
+def _git(repo: Path, *args: str, env: dict | None = None,
+         check: bool = True, stdin: bytes | None = None,
+         timeout: float | None = None) -> str:
+    import subprocess
+    argv = ["git", "-C", str(repo), *args]
+    result = subprocess.CompletedProcess(argv, *_run_bounded(
+        argv, env={**os.environ, **(env or {})}, stdin=stdin, timeout=timeout))
     if check and result.returncode != 0:
         raise RuntimeError(
             f"git {' '.join(args)} failed ({result.returncode}): "
@@ -3510,10 +3555,12 @@ def ledger_tip(repo: Path, remote: str = "origin",
     """Fetch the ledger branch into its remote-tracking ref; its tip, or
     `None` when the remote has no such branch yet."""
     tracking = f"refs/remotes/{remote}/{branch}"
-    listed = _git(repo, "ls-remote", "--heads", remote, branch, env=env)
+    listed = _git(repo, *LEDGER_FETCH_LOW_SPEED, "ls-remote", "--heads", remote, branch,
+                  env=env, timeout=LEDGER_FETCH_TIMEOUT_S)
     if not listed:
         return None
-    _git(repo, "fetch", "-q", remote, f"+refs/heads/{branch}:{tracking}", env=env)
+    _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q", remote,
+         f"+refs/heads/{branch}:{tracking}", env=env, timeout=LEDGER_FETCH_TIMEOUT_S)
     return _git(repo, "rev-parse", tracking, env=env)
 
 
