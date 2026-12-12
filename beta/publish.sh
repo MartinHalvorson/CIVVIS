@@ -249,6 +249,7 @@ interpretability_page="$source_tree/beta/interpretability.html"
 insights_page="$source_tree/beta/insights.html"
 random_page="$source_tree/beta/random.html"
 chronology_page="$source_tree/beta/chronology.html"
+general_page="$source_tree/beta/general.html"
 battle_page="$source_tree/beta/battle.html"
 pages=()
 without=()
@@ -306,6 +307,8 @@ insights_at="$(address "$insights_page" charts/ai-insights)"
 random_at="$(address "$random_page" charts/unreviewed-gen-ai-charts)"
 # Project Chronology likewise: written on 2026-11-28, with its address stated.
 chronology_at="$(address "$chronology_page" charts/project-chronology)"
+# General likewise: written on 2026-12-11, with its address stated.
+general_at="$(address "$general_page" charts/general)"
 # Battle CIVVIS AI in Civ 6 likewise: written on 2026-12-03, with its address stated.
 battle_at="$(address "$battle_page" battle-civvis-ai-in-civ-6)"
 download_at="$(address "$download_page" download)"
@@ -370,6 +373,14 @@ if [ -f "$landing_page" ]; then
   # into a slot of the same name; a revision whose home page has no such
   # slot is left as it is.
   fill elo_page.py "$out/$home_at/index.html"
+  # At the top of the page stand the week's two counts, the testing games in
+  # Civilization VI and the self-play games (operator 2026-12-11: "top of
+  # home add: CIVVIS->Firaxis Civ 6 Testing games and the count (for the
+  # week) and to the right of that add CIVVIS self-play games count for the
+  # week"): General's own record, written by the same script into a slot of
+  # the same name; a revision whose home page has no such slot is left as it
+  # is.
+  fill general_page.py "$out/$home_at/index.html"
   pages+=("$home_at")
 else
   without+=(home)
@@ -528,6 +539,22 @@ if [ -f "$chronology_page" ]; then
   pages+=("$chronology_at")
 else
   without+=(project-chronology)
+fi
+# General, the last page under Charts/ (operator 2026-12-11: "Add the live
+# charts for these over time a new chart/General"): how many games are
+# played, through time, the testing games in Civilization VI and the
+# self-play games, the two counts the home page shows for the week. The
+# testing games are counted off the run ledger and the self-play games off
+# the lane's own reports under docs/gene_screens, as of the build
+# (`beta/general_page.py`), so the page moves with every publish. A
+# revision without the page is published without it.
+if [ -f "$general_page" ]; then
+  mkdir -p "$out/$general_at"
+  cp "$general_page" "$out/$general_at/index.html"
+  fill general_page.py "$out/$general_at/index.html"
+  pages+=("$general_at")
+else
+  without+=(general)
 fi
 # Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
 # copy of Civilization VI, set up step by step for Mac and Windows
