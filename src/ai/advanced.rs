@@ -5877,6 +5877,10 @@ pub struct AdvancedAi {
     /// `builders-work-through-raiders` keeps it working through raiders. See
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
+    /// `barbarian-front-keeps-the-settlers`: at peace with every major, the
+    /// `no-city-limit` front rule keeps only the threatened city's queue. See
+    /// `advanced/barbarian_front_keeps_the_settlers.rs`. Opt-in.
+    barbarian_front_keeps_the_settlers: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -13734,6 +13738,7 @@ mod nearly_built_keeps_its_queue;
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
 
+mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
@@ -18353,26 +18358,11 @@ impl AdvancedAi {
             return 0.0;
         }
         let half = g.policy_effect(city.owner, "campus_building_science_pct") / 2.0;
-        let mut pct = 0.0;
-        if city.pop >= 15 {
-            pct += half;
-        }
-        let campus_adjacency_science = g
-            .city_district_family_position(city, campus)
-            .map(|position| {
-                let placed = g.map.tiles[&position].district.unwrap_or(campus);
-                let mut adjacency = Yields::default();
-                for source in g.district_adjacency_sources(placed, position) {
-                    if source.source != "adjacency_bonus" {
-                        adjacency.add(source.yields);
-                    }
-                }
-                adjacency.science
-            })
-            .unwrap_or(0.0);
-        if campus_adjacency_science >= 4.0 {
-            pct += half;
-        }
+        let pct = if half == 0.0 {
+            0.0
+        } else {
+            half * f64::from(g.building_policy_halves(city, campus))
+        };
         let powered = if g.city_is_powered(city) {
             spec.effects.get("powered_science").copied().unwrap_or(0.0)
         } else {

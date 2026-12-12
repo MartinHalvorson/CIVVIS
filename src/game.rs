@@ -2310,6 +2310,13 @@ pub struct QueryCache {
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
     air_patrols_stable: std::cell::RefCell<Option<(u64, AirPatrols)>>,
+    /// [`Game::ordinary_move_watch`]'s folds of the unit roster and the city
+    /// roster, each with the unit epoch or city generation it was taken at.
+    /// An ordinary move reads both folds before and after it; the next move's
+    /// "before" is almost always taken on the rosters the last move's "after"
+    /// read.
+    move_watch_units: std::cell::Cell<Option<(u64, u64)>>,
+    move_watch_cities: std::cell::Cell<Option<(u64, u64)>>,
     /// `suzerain_of` per city-state from the last moment nothing it reads
     /// changed. Most scopes follow an action that touched neither envoys nor
     /// cities, and the answer walks every major.
@@ -6644,6 +6651,12 @@ pub struct Player {
     /// back to one of them costs Anarchy.
     #[serde(default)]
     pub past_governments: BTreeSet<String>,
+    /// The most recent Tier 1 government, fixed once the first tier of the
+    /// Government Plaza is built. The building can finish under a later tier.
+    #[serde(default)]
+    pub tier_one_government: Option<Name>,
+    #[serde(default)]
+    pub tier_one_legacy_unlocked: bool,
     /// The government that takes power when Anarchy ends.
     #[serde(default)]
     pub pending_government: Option<String>,
@@ -6896,6 +6909,8 @@ impl Player {
             is_free_city: false,
             government: None,
             past_governments: BTreeSet::new(),
+            tier_one_government: None,
+            tier_one_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
