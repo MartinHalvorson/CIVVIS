@@ -150,3 +150,35 @@ document.addEventListener("focusin", event => {
 document.addEventListener("focusout", event => { if (hudExplainHead(event)) hideHudExplain(); });
 document.addEventListener("pointerdown", hideHudExplain, true);
 addEventListener("scroll", hideHudExplain, true);
+
+// --------------------------------------------- a live game shows its standings
+// The mirror of a live Firaxis game ("Mode: Firaxis Civ VI Testing" on the
+// turn plate) shows the player standings and the victory tracker whatever
+// this browser last chose (operator 2026-12-11: "please show player hud and
+// victory tracker by default in testing mode"). Nobody sits at that page: it
+// is a window beside the game, opened again for every game, and the overlay
+// choice is kept per address, so one saved long before left that window
+// showing a map and nothing about who was winning. `?display=dedicated`
+// answers the same fault for the one window that is opened with it; this
+// answers it for every window on a live game.
+//
+// Once per page, when the live status (`adoptLivePause` in app.js) first says
+// a game is on. The saved choice is not written, so the simulator's own pages
+// keep it, and either panel still closes for the rest of this page's life.
+let liveStandingsShown = false;
+function showLiveStandings() {
+  if (liveStandingsShown) return;
+  liveStandingsShown = true;
+  const hidden = ["players", "victory"].filter(name => !OVERLAY_VISIBILITY[name]);
+  if (!hidden.length) return;
+  const priorFocus = currentMapFocusWorld();
+  for (const name of hidden) {
+    OVERLAY_VISIBILITY[name] = true;
+    const checkbox = document.querySelector(`[data-overlay="${name}"]`);
+    if (checkbox) checkbox.checked = true;
+  }
+  applyOverlayVisibility();
+  // The panels take their edges of the map back, as when a person opens one.
+  refitMapAreaToChrome();
+  reframeCurrentMapFocus(priorFocus);
+}
