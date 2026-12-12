@@ -139,6 +139,24 @@ fn off_qualifying_cities_leave_the_deck_alone() {
 }
 
 #[test]
+fn a_pillaged_third_district_cannot_earn_the_housing_card() {
+    let (mut game, mut ai) = empire(2, 2);
+    ai.enable_medina_quarter_houses_the_districts();
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().districts.clear();
+    crate::game::install_test_district(&mut game, city, "commercial_hub");
+    crate::game::install_test_district(&mut game, city, "theater_square");
+    let campus = crate::game::install_test_district(&mut game, city, "campus");
+    assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(2));
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    assert_eq!(game.city_specialty_district_count(&game.cities[&city]), 3);
+    assert_eq!(AdvancedAi::medina_quarter_qualifying_cities(&game, 0), 1);
+    assert_eq!(ai.medina_quarter_wanted(&game, 0), None);
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+    assert_eq!(ai.medina_quarter_wanted(&game, 0), Some(2));
+}
+
+#[test]
 fn on_two_housing_bound_district_cities_displace_the_weakest_economic_card() {
     let (mut game, mut ai) = empire(2, 2);
     full_deck(&mut game);
