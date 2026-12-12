@@ -46,6 +46,30 @@
 //!    `wonder-ring-recon` makes an explorer walk the unseen ring of a natural
 //!    wonder within settling range of an own city before it picks a frontier,
 //!    so the site exists to be priced.
+//!
+//! 3. **The sweep stops when the pocket stops giving up ground.** Version two
+//!    is on by the ledger default, and the live opening runs it as well
+//!    (`garrison-under-fire`, two cities or fewer). It is asked ahead of any
+//!    frontier, held goal or not, and it had no end but the pocket being
+//!    seen. Part of a pocket often cannot be seen: the wonder blocks sight
+//!    through itself, a tile behind it counts as ground to walk until the
+//!    host refuses the step, and a ship reaches only the pocket's water.
+//!    20 live Deity and Immortal games (12-11/12-12): the sweep ran in 14 and
+//!    took 171 explorer-turns; 93 of them, in 10 games, went to a pocket
+//!    whose count of unseen tiles had already stood still through three
+//!    turns of being walked to. Vesuvius, civvis-t12-20261212T035320Z: 9, 9,
+//!    7, 4, 3, 2 unseen over turns 4-9, then 2 for four more turns and, with
+//!    a second Scout, 1 for ten turns from turn 23. Gobustan,
+//!    civvis-t11-20261211T194525Z: 4 unseen for ten turns from turn 27,
+//!    four different units. Mount Roraima, civvis-t11-20261211T210830Z: 7
+//!    unseen for six turns from turn 7, the opening Scout three to five tiles
+//!    from the capital until turn 12. Each goal was retired singly by the
+//!    explorer's own stall guards and the next tile of the same pocket took
+//!    its place. Now a pocket whose unseen count has not fallen through
+//!    [`WONDER_RING_STALL_TURNS`] turns of being walked to is left alone
+//!    until something else uncovers a tile of it. Both versions read the
+//!    rule; a pocket that is still giving up tiles is swept exactly as
+//!    before.
 
 use std::collections::HashSet;
 
@@ -78,6 +102,13 @@ const WONDER_RING_RADIUS: i32 = 2;
 /// An explorer farther than this from the pocket is left on its frontier; the
 /// pocket waits for the next one, or for this one on its way home.
 const WONDER_RING_RECON_UNIT_RANGE: i32 = 10;
+
+/// An explorer is sent at a wonder's pocket on this many turns without a new
+/// tile of the pocket coming into view before the pocket is left alone.
+/// The live sweeps that finished did so without a three-turn pause: Pantanal
+/// 10, 9, 5, 1 (civvis-t11-20261211T181156Z), Vesuvius 9, 9, 7, 4, 3, 2
+/// (civvis-t12-20261212T035320Z). A Scout crosses a two-ring pocket in two.
+pub(crate) const WONDER_RING_STALL_TURNS: u32 = 3;
 
 /// A V2 ring-recon destination, with the information used to rank it.
 type WonderRingReconCandidate = (i32, Pos, usize, Pos, (Pos, i32), usize);
@@ -164,6 +195,72 @@ impl AdvancedAi {
 }
 
 impl BasicAi {
+    /// The tiles within two of `wonder` the player has not seen.
+    fn wonder_pocket_unseen(g: &Game, pid: usize, wonder: Pos) -> usize {
+        let explored = &g.players[pid].explored;
+        g.wdisk(wonder, WONDER_RING_RADIUS)
+            .into_iter()
+            .filter(|ring| !explored.contains(ring))
+            .count()
+    }
+
+    /// Whether the pocket around `wonder` has stopped giving up ground: an
+    /// explorer was sent at it on [`WONDER_RING_STALL_TURNS`] earlier turns
+    /// since its count of unseen tiles last fell. A tile of it uncovered by
+    /// anything reopens it. Journaled once per stall.
+    fn wonder_ring_stalled(&self, g: &Game, wonder: Pos, unseen: usize) -> bool {
+        let mut watch = self.wonder_ring_watch.borrow_mut();
+        let Some((fewest, walked, last, told)) = watch.get_mut(&wonder) else {
+            return false;
+        };
+        // A turn that began as a sweep stays one through its replans.
+        if unseen < *fewest || *walked < WONDER_RING_STALL_TURNS || *last == g.turn {
+            return false;
+        }
+        if !*told {
+            *told = true;
+            let name = g
+                .map
+                .get(wonder)
+                .and_then(|tile| tile.feature.as_deref())
+                .unwrap_or("a natural wonder");
+            think!(self.journal, Military, Detail,
+                   "The far side of {name} is left unseen";
+                   "{unseen} tiles within two of it stayed unseen through {walked} turns of \
+                    being walked to; explorers take the ordinary frontier until one of them \
+                    comes into view";
+                   wonder);
+        }
+        true
+    }
+
+    /// Record that an explorer is being sent at the pocket of `chosen`, for
+    /// every tile of the same wonder among `in_play` (each with its own
+    /// unseen count): the tiles of one wonder share most of a pocket, so they
+    /// age together. A count that fell starts that tile's clock again; a turn
+    /// is counted once however often the explorer replans in it.
+    fn note_wonder_ring_attempt(&self, g: &Game, chosen: Pos, in_play: &[(Pos, usize)]) {
+        let feature = |pos: Pos| g.map.get(pos).and_then(|tile| tile.feature);
+        let wonder = feature(chosen);
+        let mut watch = self.wonder_ring_watch.borrow_mut();
+        for (pos, unseen) in in_play {
+            if feature(*pos) != wonder || g.wdist(*pos, chosen) > 2 * WONDER_RING_RADIUS {
+                continue;
+            }
+            match watch.get_mut(pos) {
+                Some((fewest, walked, last, _)) if *unseen >= *fewest => {
+                    if *last != g.turn {
+                        *walked += 1;
+                        *last = g.turn;
+                    }
+                }
+                _ => {
+                    watch.insert(*pos, (*unseen, 1, g.turn, false));
+                }
+            }
+        }
+    }
+
     /// The nearest unseen tile within two of a natural wonder the player has
     /// seen within `WONDER_RING_RECON_CITY_RADIUS` of an own city, if this
     /// explorer is within `WONDER_RING_RECON_UNIT_RANGE` of it. Honours the
@@ -197,6 +294,9 @@ impl BasicAi {
         }
         // (distance from the explorer, goal, wonder tile, nearest own city).
         let mut best: Option<(i32, Pos, Pos, (Pos, i32))> = None;
+        // The wonder tiles whose pockets are still being swept, each with its
+        // unseen count. See `wonder_ring_stalled`.
+        let mut in_play: Vec<(Pos, usize)> = Vec::new();
         for (pos, tile) in &g.map.tiles {
             if !explored.contains(pos) || !g.tile_is_natural_wonder(tile) {
                 continue;
@@ -211,6 +311,11 @@ impl BasicAi {
             if city.1 > WONDER_RING_RECON_CITY_RADIUS {
                 continue;
             }
+            let pocket_unseen = Self::wonder_pocket_unseen(g, pid, *pos);
+            if pocket_unseen == 0 || self.wonder_ring_stalled(g, *pos, pocket_unseen) {
+                continue;
+            }
+            in_play.push((*pos, pocket_unseen));
             for ring in g.wdisk(*pos, WONDER_RING_RADIUS) {
                 if explored.contains(&ring) || dead.contains(&ring) {
                     continue;
@@ -240,11 +345,8 @@ impl BasicAi {
             }
         }
         let (distance, goal, wonder, (city, city_distance)) = best?;
-        let unseen = g
-            .wdisk(wonder, WONDER_RING_RADIUS)
-            .into_iter()
-            .filter(|ring| !explored.contains(ring))
-            .count();
+        self.note_wonder_ring_attempt(g, wonder, &in_play);
+        let unseen = Self::wonder_pocket_unseen(g, pid, wonder);
         let kind = unit.kind;
         let name = g.map.tiles[&wonder]
             .feature
@@ -294,6 +396,9 @@ impl BasicAi {
         // unseen pocket size). The candidate set deliberately matches V1's;
         // only the ordering below changes.
         let mut candidates: Vec<WonderRingReconCandidate> = Vec::new();
+        // The wonder tiles whose pockets are still being swept, each with its
+        // unseen count. See `wonder_ring_stalled`.
+        let mut in_play: Vec<(Pos, usize)> = Vec::new();
         for (wonder, tile) in &g.map.tiles {
             if !explored.contains(wonder) || !g.tile_is_natural_wonder(tile) {
                 continue;
@@ -308,11 +413,11 @@ impl BasicAi {
             if city.1 > WONDER_RING_RECON_CITY_RADIUS {
                 continue;
             }
-            let unseen = g
-                .wdisk(*wonder, WONDER_RING_RADIUS)
-                .into_iter()
-                .filter(|position| !explored.contains(position))
-                .count();
+            let unseen = Self::wonder_pocket_unseen(g, pid, *wonder);
+            if unseen == 0 || self.wonder_ring_stalled(g, *wonder, unseen) {
+                continue;
+            }
+            in_play.push((*wonder, unseen));
             for goal in g.wdisk(*wonder, WONDER_RING_RADIUS) {
                 if explored.contains(&goal) || dead.contains(&goal) {
                     continue;
@@ -357,6 +462,7 @@ impl BasicAi {
                     std::cmp::Reverse(*goal),
                 )
             })?;
+        self.note_wonder_ring_attempt(g, wonder, &in_play);
         let kind = unit.kind;
         let name = g.map.tiles[&wonder]
             .feature
@@ -603,6 +709,117 @@ mod tests {
         game.players[0].explored.insert(wonder);
         game.players[0].techs.insert(crate::name!("machinery"));
         assert_eq!(live.exploration_goal(&game, 0, scout, false), ordinary);
+    }
+
+    #[test]
+    fn the_sweep_leaves_a_pocket_that_has_stopped_giving_up_ground() {
+        let live = || {
+            let mut ai = BasicAi::new();
+            ai.garrison_under_fire = true;
+            ai
+        };
+        let version_one = || {
+            let mut ai = BasicAi::new();
+            ai.wonder_ring_recon = true;
+            ai
+        };
+        let version_two = || {
+            let mut ai = BasicAi::new();
+            ai.wonder_ring_recon_2 = true;
+            ai
+        };
+        for (label, ai) in [
+            ("the live opening", live()),
+            ("version one", version_one()),
+            ("version two", version_two()),
+        ] {
+            let (mut game, _, wonder, scout) = wonder_pocket_board();
+            let ordinary = BasicAi::new().exploration_goal(&game, 0, scout, false);
+            let sweeps = |game: &Game| {
+                ai.exploration_goal(game, 0, scout, false)
+                    .is_some_and(|goal| game.wdist(goal, wonder) <= WONDER_RING_RADIUS)
+            };
+            // Sent at the pocket on three turns with nothing new seen. A
+            // replan inside a turn does not age it.
+            for _ in 0..WONDER_RING_STALL_TURNS {
+                assert!(
+                    sweeps(&game),
+                    "{label}: still sweeping on turn {}",
+                    game.turn
+                );
+                assert!(sweeps(&game), "{label}: a replan is the same turn");
+                game.turn += 1;
+            }
+            assert_eq!(
+                ai.exploration_goal(&game, 0, scout, false),
+                ordinary,
+                "{label}: the fourth turn takes the ordinary frontier"
+            );
+            game.turn += 5;
+            assert_eq!(ai.exploration_goal(&game, 0, scout, false), ordinary);
+
+            // Anything that uncovers a tile of the pocket reopens it, with a
+            // fresh three turns.
+            let uncovered = game
+                .wdisk(wonder, WONDER_RING_RADIUS)
+                .into_iter()
+                .find(|position| !game.players[0].explored.contains(position))
+                .expect("the far side is still fog");
+            game.players[0].explored.insert(uncovered);
+            for _ in 0..WONDER_RING_STALL_TURNS {
+                assert!(sweeps(&game), "{label}: reopened on turn {}", game.turn);
+                game.turn += 1;
+            }
+            assert_eq!(ai.exploration_goal(&game, 0, scout, false), ordinary);
+        }
+    }
+
+    #[test]
+    fn a_sweep_that_keeps_uncovering_ground_is_never_cut_short() {
+        let (mut game, _, wonder, scout) = wonder_pocket_board();
+        let mut live = BasicAi::new();
+        live.garrison_under_fire = true;
+        // Two turns at each count, one tile uncovered between them: the
+        // pocket is walked until nothing of it is unseen.
+        loop {
+            let unseen = game
+                .wdisk(wonder, WONDER_RING_RADIUS)
+                .into_iter()
+                .filter(|position| !game.players[0].explored.contains(position))
+                .collect::<Vec<_>>();
+            let Some(next) = unseen.first().copied() else {
+                break;
+            };
+            for _ in 0..WONDER_RING_STALL_TURNS - 1 {
+                let goal = live.exploration_goal(&game, 0, scout, false).unwrap();
+                assert!(
+                    unseen.contains(&goal),
+                    "{} unseen on turn {}: {goal:?} is not one of them",
+                    unseen.len(),
+                    game.turn
+                );
+                game.turn += 1;
+            }
+            game.players[0].explored.insert(next);
+        }
+        assert_eq!(
+            live.exploration_goal(&game, 0, scout, false),
+            BasicAi::new().exploration_goal(&game, 0, scout, false)
+        );
+    }
+
+    #[test]
+    fn a_pocket_nobody_walked_to_is_not_stalled_by_the_calendar() {
+        let (mut game, _, wonder, scout) = wonder_pocket_board();
+        let mut live = BasicAi::new();
+        live.garrison_under_fire = true;
+        let first = live.exploration_goal(&game, 0, scout, false).unwrap();
+        assert!(game.wdist(first, wonder) <= WONDER_RING_RADIUS);
+        // Twenty turns pass with no explorer sent (the Scout died, say). The
+        // next one still gets its turns at the pocket.
+        game.turn += 20;
+        let later = live.exploration_goal(&game, 0, scout, false).unwrap();
+        assert!(game.wdist(later, wonder) <= WONDER_RING_RADIUS);
     }
 
     #[test]
