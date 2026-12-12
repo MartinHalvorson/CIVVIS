@@ -6180,6 +6180,15 @@ pub const GENES: &[Gene] = &[
     // victory never reached Civil Engineering for want of a Harbor. See
     // `advanced/diplo_seat_statue_harbor_2.rs`.
     Gene { tag: "diplo-seat-statue-harbor-2", field: "diplo_seat_statue_harbor_2", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor_2, disable: AdvancedAi::disable_diplo_seat_statue_harbor_2 },
+    // Strategy loop 2026-12-12, mistake backlog-builder-displaced-by-claims:
+    // live Immortal Norway t12-20261212T040643Z trained no Builder in 73
+    // turns; at t40 the backlog claim put one at Nidaros's head and the
+    // capital Monument and bound Granary claims displaced it that turn, its
+    // charges still counted as cover. 18 Deity logs: wins made 4.4 Builders
+    // by t50, losses 2.4. With the gene on, both claims leave a held backlog
+    // Builder at the head. Opt-in; see
+    // `advanced/claims_wait_for_the_backlog_builder.rs`.
+    Gene { tag: "claims-wait-for-the-backlog-builder", field: "claims_wait_for_the_backlog_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_claims_wait_for_the_backlog_builder, disable: AdvancedAi::disable_claims_wait_for_the_backlog_builder },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

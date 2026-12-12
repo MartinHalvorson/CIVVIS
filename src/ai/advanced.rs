@@ -7425,6 +7425,10 @@ pub struct AdvancedAi {
     /// `declared-capture-is-the-objective`: the held city. `None` with the
     /// gene off.
     declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
+    /// `claims-wait-for-the-backlog-builder`: the capital Monument and the
+    /// bound Granary claims leave the worked backlog's Builder at the head.
+    /// See `advanced/claims_wait_for_the_backlog_builder.rs`. Off by default.
+    claims_wait_for_the_backlog_builder: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12786,6 +12790,9 @@ mod foreign_site_open_border;
 
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
+/// `claims-wait-for-the-backlog-builder`: see
+/// `advanced/claims_wait_for_the_backlog_builder.rs`.
+mod claims_wait_for_the_backlog_builder;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
@@ -14679,6 +14686,7 @@ impl AdvancedAi {
             diplomacy_lane_outlasts_the_denial: false,
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
+            claims_wait_for_the_backlog_builder: false,
             // ---- append: e-f ----------------------------------------
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,

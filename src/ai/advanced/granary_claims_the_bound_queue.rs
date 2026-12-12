@@ -265,6 +265,10 @@ impl AdvancedAi {
                         // goes first.
                         || self.domination_monument_holds(g, pid, cid, plan, item)
                         || !Self::bound_granary_may_defer(g, pid, cid, item, at_major_war)
+                        // `claims-wait-for-the-backlog-builder`: the backlog's
+                        // Builder goes first. See
+                        // `advanced/claims_wait_for_the_backlog_builder.rs`.
+                        || self.claim_waits_for_the_backlog_builder(g, cid, plan, "Granary")
                     {
                         continue;
                     }

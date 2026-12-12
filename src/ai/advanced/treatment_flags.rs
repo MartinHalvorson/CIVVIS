@@ -486,6 +486,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-statue-harbor-2`; see
         /// [`Self::diplo_seat_statue_harbor_2`].
         diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
+        /// Opt-in gene `claims-wait-for-the-backlog-builder`; see
+        /// `advanced/claims_wait_for_the_backlog_builder.rs`.
+        claims_wait_for_the_backlog_builder => enable_claims_wait_for_the_backlog_builder, disable_claims_wait_for_the_backlog_builder;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

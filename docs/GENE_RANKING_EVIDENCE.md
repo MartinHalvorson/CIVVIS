@@ -187,6 +187,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `banked-settler-resumes` | off (unmeasured) | Opt-in gene `banked-settler-resumes`; see `advanced/banked_settler_resumes.rs`. | 1 \| 1 |
 | `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
 | `byzantium-plays-its-lane` | off (unmeasured) | Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`. | 1 \| 1 |
+| `claims-wait-for-the-backlog-builder` | off (unmeasured) | Opt-in gene `claims-wait-for-the-backlog-builder`; see `advanced/claims_wait_for_the_backlog_builder.rs`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
 | `every-launch-holds-the-pad` | off (unmeasured) | Opt-in gene `every-launch-holds-the-pad`; see `advanced/every_launch_holds_the_pad.rs`. | 1 \| 1 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
