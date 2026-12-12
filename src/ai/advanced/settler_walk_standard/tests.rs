@@ -113,7 +113,10 @@ fn poor_stand() -> PoorStand {
         here_worth > 0.0 && here_worth < rich_worth * 0.4,
         "fixture: the stand is worth {here_worth:.1} against the rich site's {rich_worth:.1}"
     );
-    assert!(game.can_found_city(settler), "fixture: the stand takes a city");
+    assert!(
+        game.can_found_city(settler),
+        "fixture: the stand takes a city"
+    );
     PoorStand {
         game,
         settler,
@@ -193,7 +196,8 @@ fn a_detoured_settler_does_not_found_on_ground_under_its_walk_standard() {
     ai.note_settler_plan(settler);
     let mut board = game.clone();
     assert_eq!(
-        ai.settler_walk_standard(&board, 0, settler).map(|(site, _)| site),
+        ai.settler_walk_standard(&board, 0, settler)
+            .map(|(site, _)| site),
         Some(rich)
     );
     assert_eq!(
@@ -205,7 +209,11 @@ fn a_detoured_settler_does_not_found_on_ground_under_its_walk_standard() {
         None,
         "the poor tile is under half the site this Settler set out for"
     );
-    assert_eq!(board.player_city_ids(0).len(), 1, "no city on the poor tile");
+    assert_eq!(
+        board.player_city_ids(0).len(),
+        1,
+        "no city on the poor tile"
+    );
     assert_eq!(board.units[&settler].pos, here);
     assert_eq!(ai.settler_targets.get(&settler), Some(&here));
 }
@@ -229,7 +237,8 @@ fn a_closed_site_leaves_the_standard() {
     ai.note_settler_plan(settler);
     std::sync::Arc::make_mut(&mut game.blocked_city_sites).insert(rich);
     assert_eq!(
-        ai.settler_walk_standard(&game, 0, settler).map(|(site, _)| site),
+        ai.settler_walk_standard(&game, 0, settler)
+            .map(|(site, _)| site),
         Some(here)
     );
     assert_eq!(
@@ -259,12 +268,14 @@ fn a_site_another_settler_is_walking_to_leaves_the_standard() {
     let other = game.spawn_unit("settler", 0, home);
     ai.settler_targets.insert(other, rich);
     assert_eq!(
-        ai.settler_walk_standard(&game, 0, settler).map(|(site, _)| site),
+        ai.settler_walk_standard(&game, 0, settler)
+            .map(|(site, _)| site),
         Some(here)
     );
     game.remove_unit(other);
     assert_eq!(
-        ai.settler_walk_standard(&game, 0, settler).map(|(site, _)| site),
+        ai.settler_walk_standard(&game, 0, settler)
+            .map(|(site, _)| site),
         Some(rich)
     );
 }
@@ -340,18 +351,17 @@ fn a_detour_alternate_under_the_walk_standard_is_refused() {
     let next = game
         .route_step(settler, seed_target, 0)
         .expect("a first route step");
-    let band: Vec<Pos> = game
-        .wdisk(next, 1)
-        .into_iter()
-        .filter(|pos| {
-            game.wdist(home, *pos) >= 2
-                && game.unit_ids_at(*pos).is_empty()
-                && game
-                    .map
-                    .get(*pos)
-                    .is_some_and(|tile| !game.rules.is_water(tile) && game.rules.is_passable(tile))
-        })
-        .collect();
+    let band: Vec<Pos> =
+        game.wdisk(next, 1)
+            .into_iter()
+            .filter(|pos| {
+                game.wdist(home, *pos) >= 2
+                    && game.unit_ids_at(*pos).is_empty()
+                    && game.map.get(*pos).is_some_and(|tile| {
+                        !game.rules.is_water(tile) && game.rules.is_passable(tile)
+                    })
+            })
+            .collect();
     assert!(!band.is_empty(), "the corridor has room for a threat band");
     for pos in band {
         game.spawn_test_unit("warrior", 1, pos);
@@ -381,17 +391,18 @@ fn a_detour_alternate_under_the_walk_standard_is_refused() {
         .copied()
         .max_by(|a, b| a.2.total_cmp(&b.2).then(b.0.cmp(&a.0)))
         .expect("a threatened site behind the corridor");
-    let (target, kept, _) = behind
+    let (target, kept, target_worth) = behind
         .iter()
         .copied()
         .filter(|(pos, kept, _)| *pos != best && *kept > 0.0)
-        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+        .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
         .expect("a modest threatened site behind the corridor");
     let floor = best_worth * SETTLER_WALK_DEADLINE_VALUE_SHARE;
     assert!(
-        kept * SETTLER_DETOUR_VALUE_FLOOR < floor,
-        "fixture: the link's floor {:.1} sits under the standard's {floor:.1}",
-        kept * SETTLER_DETOUR_VALUE_FLOOR
+        kept * SETTLER_DETOUR_VALUE_FLOOR < floor
+            && target_worth * SETTLER_WALK_DEADLINE_VALUE_SHARE < floor,
+        "fixture: the modest site ({kept:.1} with its hostiles, {target_worth:.1} without) \
+         asks less of an alternate than the best site's {best_worth:.1} does"
     );
 
     // Retire alternates until the one left clears the link and not the walk.

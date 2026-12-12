@@ -154,7 +154,9 @@ impl AdvancedAi {
         }
         let floor = standard * SETTLER_WALK_DEADLINE_VALUE_SHARE;
         let held = match (plan, plan_worth) {
-            (Some(target), Some(worth)) => format!("the plan it holds, {target:?}, is worth {worth:.1}"),
+            (Some(target), Some(worth)) => {
+                format!("the plan it holds, {target:?}, is worth {worth:.1}")
+            }
             _ => "it holds no plan".to_string(),
         };
         think!(self.journal(), Expansion, Detail,
