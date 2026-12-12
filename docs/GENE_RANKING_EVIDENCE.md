@@ -186,6 +186,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `builders-dodge-the-war-reach` | off (unmeasured) | Opt-in gene `builders-dodge-the-war-reach`; see `advanced/builders_dodge_the_war_reach.rs`. | 1 \| 1 |
 | `city-rings-hold-the-one-blow` | off (unmeasured) | Opt-in gene `city-rings-hold-the-one-blow`; see `advanced/city_rings_hold_the_one_blow.rs`. | 1 \| 1 |
+| `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
 | `spared-soldiers-come-to-every-city` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 1 |
 | `stalled-surge-takes-the-peace` | off (unmeasured) | Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`. | 1 \| 1 |

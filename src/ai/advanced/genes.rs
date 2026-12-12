@@ -6206,6 +6206,14 @@ pub const GENES: &[Gene] = &[
     // that took Settlers before scars it twice as long per earlier capture,
     // up to eight times. See `advanced/capture_scar_deepens_on_the_ground.rs`.
     Gene { tag: "capture-scar-deepens-on-the-ground", field: "capture_scar_deepens_on_the_ground", kind: Kind::OptIn, enable: AdvancedAi::enable_capture_scar_deepens_on_the_ground, disable: AdvancedAi::disable_capture_scar_deepens_on_the_ground },
+    // `doomed-capture-reads-the-host` (2026-12-12): live T11/T12 runs of 12-11/12
+    // kept 16 non-capital captures the host read at -15 Loyalty a turn or
+    // worse; 11 were lost within eight turns (eight to a Free City revolt),
+    // three held, and four cities were taken and lost twice. The pressure-only forecast ran a
+    // median 8 a turn above the host, and v1 acts only under a Conquest plan
+    // and below a development of 50. Razes on the host's own reading under
+    // any plan. See `advanced/doomed_capture_reads_the_host.rs`.
+    Gene { tag: "doomed-capture-reads-the-host", field: "doomed_capture_reads_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_capture_reads_the_host, disable: AdvancedAi::disable_doomed_capture_reads_the_host },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

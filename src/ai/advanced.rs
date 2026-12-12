@@ -7486,6 +7486,11 @@ pub struct AdvancedAi {
     /// took Settlers before scars it twice as long per earlier capture. See
     /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
     capture_scar_deepens_on_the_ground: bool,
+    /// `doomed-capture-reads-the-host`: a capture the host reads losing
+    /// `doomed_capture_reads_the_host::DOOMED_RATE` Loyalty a turn or worse is
+    /// razed under any plan and at any size. See
+    /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
+    doomed_capture_reads_the_host: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12590,6 +12595,8 @@ mod treatment_flags;
 
 mod age_closer;
 mod domination_research_commitment;
+/// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
+mod doomed_capture_reads_the_host;
 /// `edge-raid-spares-a-richer-neighbour`: see
 /// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
 mod edge_raid_spares_a_richer_neighbour;
@@ -28838,6 +28845,10 @@ impl AdvancedAi {
                     if hopeless_occupation {
                         value += 120.0 + -loyalty_delta * 8.0;
                     }
+                    // `doomed-capture-reads-the-host`: the host's own Loyalty
+                    // rate dooms the city under any plan. 0 with the gene
+                    // off.
+                    value += self.doomed_capture_raze_value(before, pid, city_id);
                 }
                 Action::LiberateCity { .. } => {
                     if strategy == GrandStrategy::Diplomacy {
