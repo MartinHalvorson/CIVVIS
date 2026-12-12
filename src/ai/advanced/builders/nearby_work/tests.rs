@@ -47,11 +47,38 @@ fn a_blocked_job_gives_way_to_the_worked_farm() {
     let mut reference = g.clone();
     assert!(!off.advanced_builder_step(&mut reference, 0, uid, PLAN));
     assert_eq!(reference.units[&uid].pos, HOME);
+    let charges = g.units[&uid].charges;
     assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
     assert_eq!(g.units[&uid].pos, WEST);
-    assert_eq!(ai.builder_targets[&uid], WEST);
-    assert!(ai.advanced_builder_step(&mut g, 0, uid, PLAN));
     assert_eq!(g.map.tiles[&WEST].improvement, Some(crate::name!("farm")));
+    assert_eq!(g.units[&uid].charges, charges - 1);
+    assert!(!ai.builder_targets.contains_key(&uid));
+}
+
+#[test]
+fn a_costly_step_keeps_the_job_without_spending_a_charge() {
+    let (mut g, mut ai, uid, _) = fixture();
+    g.players[0].techs.insert(crate::name!("mining"));
+    g.map.tiles.get_mut(&WEST).unwrap().hills = true;
+    let charges = g.units[&uid].charges;
+    assert!(ai.builder_takes_nearby_work(&mut g, 0, uid, PLAN, EAST, &HashSet::new()));
+    assert_eq!(g.units[&uid].pos, WEST);
+    assert_eq!(g.units[&uid].moves_left, 0.0);
+    assert_eq!(g.units[&uid].charges, charges);
+    assert_eq!(ai.builder_targets[&uid], WEST);
+    assert!(g.map.tiles[&WEST].improvement.is_none());
+}
+
+#[test]
+fn the_last_charge_finishes_the_job_before_another_builder_can_take_it() {
+    let (mut g, mut ai, uid, _) = fixture();
+    g.units.get_mut(&uid).unwrap().charges = 1;
+    assert!(ai.builder_takes_nearby_work(&mut g, 0, uid, PLAN, EAST, &HashSet::new()));
+    assert!(!g.units.contains_key(&uid));
+    assert!(!ai.builder_targets.contains_key(&uid));
+    let second = g.spawn_test_unit("builder", 0, HOME);
+    assert!(!ai.builder_takes_nearby_work(&mut g, 0, second, PLAN, EAST, &HashSet::new()));
+    assert_eq!(g.units[&second].pos, HOME);
 }
 
 #[test]

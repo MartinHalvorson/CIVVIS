@@ -43,6 +43,7 @@ impl AdvancedAi {
                         || g.rules.is_water(tile)
                         || tile.improvement.is_some()
                         || !g.can_move(uid, pos)
+                        || BasicAi::movement_hazard_damage(g, pid, pos) > 0.0
                     {
                         return None;
                     }
@@ -77,7 +78,7 @@ impl AdvancedAi {
                         strategy,
                         self.city_production_foundation_shortfall(g, pid, city),
                     );
-                    Some((worked, value, pos))
+                    Some((worked, value, pos, improvement))
                 })
                 .max_by(|a, b| {
                     a.0.cmp(&b.0)
@@ -85,7 +86,7 @@ impl AdvancedAi {
                         .then_with(|| b.2.cmp(&a.2))
                 })
         };
-        let Some((_, _, pos)) = choice else {
+        let Some((_, _, pos, improvement)) = choice else {
             return false;
         };
         if !self.base.path_move(g, pid, uid, pos) {
@@ -94,6 +95,24 @@ impl AdvancedAi {
         self.builder_targets.insert(uid, pos);
         think!(self.journal(), Expansion, Decision, "Builder takes nearby work";
             "builders-work-through-raiders: the route to {blocked:?} is blocked and {pos:?} has safe work one step away"; pos);
+        // A second search from the new tile can immediately walk past
+        // this job. Use the remaining movement on the work we checked.
+        // A costly step leaves the target in place for the next turn.
+        if g.units
+            .get(&uid)
+            .is_some_and(|u| u.pos == pos && u.moves_left > 0.0)
+            && g.apply(
+                pid,
+                &Action::Improve {
+                    unit: uid,
+                    improvement,
+                },
+            )
+            .is_ok()
+        {
+            self.builder_targets.remove(&uid);
+            self.note_first_luxury_opened(g, pid, pos, &improvement);
+        }
         true
     }
 }
