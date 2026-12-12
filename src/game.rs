@@ -3024,6 +3024,10 @@ trait FloodArrival: Copy {
 /// so it can retain the dense flood's discovery order in one contiguous vector
 /// instead of materializing a temporary tree first.
 trait MovementFloodOutput<V> {
+    /// A strike needs movement left after arriving. Other callers also need
+    /// the last step, including a costly step taken on a full turn.
+    const NEEDS_MOVEMENT_LEFT: bool = false;
+
     fn reserve_reached(&mut self, count: usize);
     fn push_reached(&mut self, pos: Pos, value: V);
 }
@@ -12726,8 +12730,17 @@ impl Game {
     /// Civilization VI's top bar next to the city sum, so every reader of
     /// "yields per turn" adds this to the cities.
     pub fn player_yield_extras(&self, pid: usize) -> Yields {
+        self.player_yield_extras_inner(pid, true)
+    }
+
+    /// The public Science and Culture readback can omit the Great Person
+    /// census. Its sole contribution here is Faith. Keep the accumulation
+    /// order for every caller that reads the full income.
+    fn player_yield_extras_inner(&self, pid: usize, include_point_faith: bool) -> Yields {
         let mut extras = self.founder_belief_yields(pid);
-        extras.faith += self.unused_great_person_faith(pid);
+        if include_point_faith {
+            extras.faith += self.unused_great_person_faith(pid);
+        }
         extras.add(self.player_policy_yields(pid));
         extras
     }

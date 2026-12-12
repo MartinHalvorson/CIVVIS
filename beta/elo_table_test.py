@@ -210,13 +210,15 @@ class Copies(unittest.TestCase):
             self.assertEqual(part(PAGES[name], "markup").count('<div class="elo-scroll">'), 1, name)
 
     def test_each_page_keeps_it_where_it_stood(self):
-        # Home: the page's first part, under the line it opens on, over the
-        # benchmark (2026-11-27: "put the elo chart at the top of home/ too,
-        # above the benchmarks"), with its head and the way to the ratings
-        # over time.
+        # Home: over the benchmark (2026-11-27: "put the elo chart at the
+        # top of home/ too, above the benchmarks"), with its head and the way
+        # to the ratings over time. It was the page's first part until
+        # 2026-12-11, when the week's two counts of games were put over it
+        # ("top of home add: CIVVIS->Firaxis Civ 6 Testing games and the
+        # count (for the week) ...").
         home = PAGES["home"]
         main = cut(home, '<main class="shell">', "</main>")
-        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["elo", "bench", "watch"])
+        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["games", "elo", "bench", "watch"])
         section = cut(home, '<section class="res-block home-elo" id="elo" aria-labelledby="home-elo-title" hidden>', "</section>")
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").

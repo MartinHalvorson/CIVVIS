@@ -1,6 +1,6 @@
 use super::*;
 
-/// The three largest arrays of the document are built once and moved in. Named
+/// The largest arrays of the document are built once and moved in. Named
 /// inside `json!` they are serialized a second time, element by element, which
 /// was an eighth of the worker's time on a spectated turn.
 #[test]
@@ -24,9 +24,56 @@ fn the_state_document_moves_its_largest_arrays_in_rather_than_copying_them() {
         "observation[\"map\"][\"tiles\"] = Value::Array(tiles);",
         "observation[\"units\"] = Value::Array(units);",
         "observation[\"cities\"] = Value::Array(cities);",
+        "observation[\"visible\"] = visible;",
+        "observation[\"turn_visible\"] = if",
     ] {
         assert!(source.contains(assignment), "missing {assignment}");
     }
+}
+
+#[test]
+fn spectator_and_reveal_show_both_visibility_layers_in_map_order() {
+    let game = Game::new_with(crate::game::GameOptions {
+        map_topology: crate::setup::MapTopology::Planet,
+        ..crate::game::GameOptions::new(4, 35, 16, 7, 250, 6)
+    });
+    let all = json!(game.map.tiles.keys().collect::<Vec<_>>());
+    for view in [
+        observation_spectator(&game, 0),
+        observation_revealed(&game, 0),
+    ] {
+        assert_eq!(view["visible"], all);
+        assert_eq!(view["turn_visible"], all);
+    }
+}
+
+#[test]
+fn only_the_acting_seat_keeps_earlier_sight_clipped_to_the_board() {
+    let mut game = Game::new(2, 24, 18, 91_143, 60, 0);
+    let pid = game.current;
+    let exact = game.player_visibility(pid);
+    let earlier = *game
+        .map
+        .tiles
+        .keys()
+        .find(|pos| !exact.contains(pos))
+        .expect("a tile beyond the opening sight perimeter");
+    let mut union = exact.clone();
+    union.insert(earlier);
+    // Include a duplicate and an off-map coordinate as well.
+    game.players[pid].turn_visible = BTreeSet::from([
+        earlier,
+        *exact.first().expect("an opening unit sees its own hex"),
+        (900, 900),
+    ]);
+    for view in [observation(&game, pid), observation_player_view(&game, pid)] {
+        assert_eq!(view["visible"], json!(exact));
+        assert_eq!(view["turn_visible"], json!(union));
+    }
+    game.current = (pid + 1) % 2;
+    let waiting = observation_player_view(&game, pid);
+    assert_eq!(waiting["visible"], json!(exact));
+    assert_eq!(waiting["turn_visible"], waiting["visible"]);
 }
 
 /// `Session::state` holds one memo across the whole document, because a frame

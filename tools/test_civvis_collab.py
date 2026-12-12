@@ -2258,6 +2258,25 @@ class MachineRegistryTests(unittest.TestCase):
         self.assertIsNone(collab.machine_registry(missing))
         # None means "stay silent"; an empty set would notice every PR.
 
+    def test_an_agent_or_task_id_that_spells_a_name_is_written_with_a_stand_in(self):
+        import test_no_personal_information as rules
+
+        for value in (f"claude-{rules.GIVEN}-61", f"{rules.FLEET}-fixer", f"fix-{rules.GIVEN}s-notes"):
+            with self.subTest(value=len(value)):
+                shown = collab.public_identifier(value)
+                self.assertEqual(len(shown), len(value))
+                self.assertFalse(list(rules.findings(shown.encode())), shown)
+                self.assertRegex(shown, collab.ID_RE.pattern if len(shown) <= 32 else collab.TASK_RE.pattern)
+        for value in ("claude-fable-privacy", "codex-47", "branch-names-name-nobody", "mbp-m5-max-128"):
+            with self.subTest(value=value):
+                self.assertEqual(collab.public_identifier(value), value)
+
+    def test_start_names_the_branch_after_the_stand_in(self):
+        source = Path(collab.__file__).read_text()
+        start = source.split("def start_task(")[1].split("\ndef ")[0]
+        rewrite = start.index("agent, args.task = public_identifier(agent), public_identifier(args.task)")
+        self.assertLess(rewrite, start.index('branch = f"agent/{machine}/{agent}/{args.task}-{stamp}-{nonce}"'))
+
     def test_a_retired_id_is_known_by_digest_and_never_by_name(self):
         # The IDs retired on 2026-12-11 were built from a person's name, so
         # the tree holds a digest of each and nothing else. Assembled here for
@@ -2331,23 +2350,51 @@ class ImpersonalIdentityTests(unittest.TestCase):
             text=True, stdout=subprocess.PIPE, check=False,
         ).stdout.strip()
 
-    def test_a_mailbox_becomes_the_accounts_noreply_address(self):
-        subprocess.run(("git", "-C", str(self.root), "config", "user.email", "someone@" "gmail.com"), check=True)
-        collab._MERGE_AUTHOR_EMAIL = "7+fleet@users.noreply.github.com"
-        self.assertEqual(collab.impersonal_identity(self.root), "7+fleet@users.noreply.github.com")
-        self.assertEqual(self.configured(), "7+fleet@users.noreply.github.com")
+    def set_identity(self, name: str, email: str) -> None:
+        for key, value in (("user.name", name), ("user.email", email)):
+            subprocess.run(("git", "-C", str(self.root), "config", key, value), check=True)
 
-    def test_a_mailbox_stays_when_github_cannot_be_asked_who_is_signed_in(self):
-        subprocess.run(("git", "-C", str(self.root), "config", "user.email", "someone@" "gmail.com"), check=True)
-        collab._MERGE_AUTHOR_EMAIL = ""
-        self.assertIsNone(collab.impersonal_identity(self.root))
-        self.assertEqual(self.configured(), "someone@" "gmail.com")
+    def configured_name(self) -> str:
+        return subprocess.run(
+            ("git", "-C", str(self.root), "config", "--local", "--get", "user.name"),
+            text=True, stdout=subprocess.PIPE, check=False,
+        ).stdout.strip()
 
-    def test_any_other_address_is_left_alone(self):
-        subprocess.run(("git", "-C", str(self.root), "config", "user.email", "fleet@example.com"), check=True)
-        collab._MERGE_AUTHOR_EMAIL = "7+fleet@users.noreply.github.com"
+    def fleet(self) -> tuple:
+        import commit_identity
+        return (commit_identity.FLEET_IDENTITY["GIT_AUTHOR_NAME"],
+                commit_identity.FLEET_IDENTITY["GIT_AUTHOR_EMAIL"])
+
+    def test_a_mailbox_becomes_the_fleet_account(self):
+        self.set_identity("t", "someone@" "gmail.com")
+        name, email = self.fleet()
+        self.assertEqual(collab.impersonal_identity(self.root), email)
+        self.assertEqual((self.configured_name(), self.configured()), (name, email))
+        # Once is enough: the fleet account is not somebody.
         self.assertIsNone(collab.impersonal_identity(self.root))
-        self.assertEqual(self.configured(), "fleet@example.com")
+
+    def test_a_noreply_address_that_spells_a_name_is_no_better_than_a_mailbox(self):
+        """What the first version put in a mailbox's place: the account's own
+        noreply address, which carries the account's name."""
+        import test_no_personal_information as rules
+
+        self.set_identity("14" + rules.FAMILY, f"12+{rules.GIVEN}{rules.FAMILY}@users.noreply.github.com")
+        name, email = self.fleet()
+        self.assertEqual(collab.impersonal_identity(self.root), email)
+        self.assertEqual((self.configured_name(), self.configured()), (name, email))
+
+    def test_a_name_that_spells_one_is_replaced_whatever_the_address(self):
+        import test_no_personal_information as rules
+
+        name, email = self.fleet()
+        self.set_identity(rules.FLEET, email)
+        self.assertEqual(collab.impersonal_identity(self.root), email)
+        self.assertEqual(self.configured_name(), name)
+
+    def test_any_other_identity_is_left_alone(self):
+        self.set_identity("t", "fleet@example.com")
+        self.assertIsNone(collab.impersonal_identity(self.root))
+        self.assertEqual((self.configured_name(), self.configured()), ("t", "fleet@example.com"))
 
 
 class MergeAuthorTests(unittest.TestCase):
@@ -2389,6 +2436,48 @@ class MergeAuthorTests(unittest.TestCase):
         self.assertIn("oid=" + "a" * 40, sent)
         self.assertIn("id=PR_node", sent)
         self.assertIn("mergeMethod: SQUASH", " ".join(sent))
+
+    def test_the_squash_message_is_githubs_default_without_the_names(self):
+        import test_no_personal_information as rules
+
+        pr = {"number": 7, "title": " Reports link through the site ",
+              "body": f"- Agent/session ID: `claude-{rules.GIVEN}-61`\r\n- Task: x\r\n"}
+        title, body = collab.squash_message(pr)
+        self.assertEqual(title, "Reports link through the site (#7)")
+        self.assertEqual(body.splitlines()[1], "- Task: x")
+        self.assertNotIn("\r", body)
+        self.assertFalse(list(rules.findings((title + "\n" + body).encode())), body)
+        # A caller that never read the pull request leaves GitHub its default.
+        self.assertIsNone(collab.squash_message({"number": 7}))
+        self.assertIsNone(collab.squash_message({"title": "x"}))
+
+    def test_a_message_that_is_passed_is_sent_with_every_kind_of_merge(self):
+        collab._MERGE_AUTHOR_EMAIL = "123+some-bot@users.noreply.github.com"
+        replies = [
+            self.answer("PR_node\n"),
+            self.answer(json.dumps({"data": {"mergePullRequest": {"pullRequest": {
+                "merged": True, "mergeCommit": {"oid": "f" * 40}}}}})),
+        ]
+        with patch.object(collab.subprocess, "run", side_effect=replies) as run:
+            collab.squash_merge_with_author(7, "a" * 40, ("Title (#7)", "Body\nlines"))
+        sent = run.call_args_list[1].args[0]
+        self.assertIn("headline=Title (#7)", sent)
+        self.assertIn("body=Body\nlines", sent)
+        self.assertIn("commitHeadline: $headline, commitBody: $body", " ".join(sent))
+        # The plain merge it falls back to carries the same words.
+        with patch.object(collab, "squash_merge_with_author", return_value=None), \
+             patch.object(collab, "gh_api_write", return_value={"merged": True, "sha": "s"}) as write:
+            self.assertEqual(collab.merge_pr_or_observe_auto_merge(
+                Path.cwd(), number=7, local_head="h", message=("Title (#7)", "Body")), "s")
+        self.assertEqual(write.call_args.args[2], {
+            "merge_method": "squash", "sha": "h",
+            "commit_title": "Title (#7)", "commit_message": "Body"})
+        # And auto-merge is armed with them, before the command is run.
+        source = Path(collab.__file__).read_text()
+        arming = source.index('arm += ["--subject", worded[0], "--body", worded[1]]')
+        self.assertLess(source.index("worded = squash_message(pr)"), arming)
+        self.assertLess(arming, source.index("armed = run(", arming))
+        self.assertLess(source.index("armed = run(", arming) - arming, 400)
 
     def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
         collab._MERGE_AUTHOR_EMAIL = ""
