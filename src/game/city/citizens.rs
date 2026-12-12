@@ -359,8 +359,7 @@ impl Game {
         }
 
         let housing_headroom = self.city_housing(city) - city.pop as f64;
-        let amenities = self.city_amenity_surplus(city);
-        let growth_surplus = if housing_headroom > 1.0 && amenities >= -2 {
+        let growth_surplus = if housing_headroom > 1.0 && self.city_amenity_surplus(city) >= -2 {
             (0.75 + housing_headroom * 0.25).min(2.0)
         } else {
             // Do not sacrifice useful production/science to grow into a hard
@@ -401,6 +400,15 @@ impl Game {
     /// buildings improve every citizen in that district, and every worship
     /// building adds the standard +1 Faith specialist bonus.
     pub(in crate::game) fn city_specialist_jobs(&self, city: &City) -> Vec<(String, Yields)> {
+        self.specialist_jobs(city)
+            .into_iter()
+            .map(|(family, yields)| (family.to_string(), yields))
+            .collect()
+    }
+
+    // A district can offer several slots. Keep the interned family for
+    // ranking and materialize names only for the jobs the caller takes.
+    fn specialist_jobs(&self, city: &City) -> Vec<(Name, Yields)> {
         if city.districts.is_empty() || city.buildings.is_empty() {
             return Vec::new();
         }
@@ -468,10 +476,7 @@ impl Game {
                     yields.faith += 1.0;
                 }
             }
-            if slots > 0 {
-                let label = family.to_string();
-                jobs.extend((0..slots).map(|_| (label.clone(), yields)));
-            }
+            jobs.extend(std::iter::repeat_n((family, yields), slots));
         }
         jobs
     }
@@ -563,12 +568,16 @@ impl Game {
         const SPECIALIST_TIER: u8 = 2;
         const BARREN_TILE_TIER: u8 = 3;
 
-        #[derive(Clone)]
+        // Both swap passes use just the food and weighted value of a job.
+        // Keep its placement with it so neither pass needs another allocation.
+        enum Slot {
+            Tile(Pos),
+            Specialist(Name),
+        }
         struct Job {
             key: CitizenJobKey,
-            pos: Option<Pos>,
-            specialist: Option<String>,
-            yields: Yields,
+            slot: Slot,
+            food: f64,
             value: f64,
             // Lower tiers are exhausted first. A specialist should not pull
             // an early citizen off usable ground just because its district
@@ -576,6 +585,8 @@ impl Game {
             // lower fallback so a city with no usable tiles can still employ
             // its available specialist slots.
             fallback_tier: u8,
+            selected: bool,
+            locked: bool,
         }
 
         // A zero food weight means food is a constraint, not an objective.
@@ -586,117 +597,107 @@ impl Game {
         let growth_supported = strategy.weights.food > 1e-9
             && strategy.food_target > 2.0 * city.pop.max(0) as f64 + 1e-9;
 
-        let mut cands: Vec<Job> = city
-            .owned_tiles
-            .iter()
-            .filter(|pos| **pos != city.pos)
-            .filter_map(|pos| {
-                let tile = &self.map.tiles[pos];
-                if tile.district.is_some()
-                    || tile.district_foundation.is_some()
-                    || tile.wonder.is_some()
-                {
-                    return None;
-                }
-                if tile.improvement.is_some_and(|improvement| {
-                    self.rules.improvements[improvement]
-                        .effects
-                        .get("unworkable")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                }) {
-                    return None;
-                }
-                let ys = self.workable_tile_yields(*pos);
-                let fallback_tier = if growth_supported && ys.food > 0.0 {
-                    FOOD_TILE_TIER
-                } else if ys.total() > 0.0 {
-                    USABLE_TILE_TIER
-                } else {
-                    BARREN_TILE_TIER
-                };
-                Some(Job {
-                    key: CitizenJobKey::tile(*pos),
-                    pos: Some(*pos),
-                    specialist: None,
-                    yields: ys,
-                    value: Self::citizen_value(ys, strategy.weights),
-                    fallback_tier,
-                })
-            })
-            .collect();
-        for (index, (district, yields)) in self.city_specialist_jobs(city).into_iter().enumerate() {
+        let specialists = self.specialist_jobs(city);
+        let mut cands = Vec::with_capacity(city.owned_tiles.len() + specialists.len());
+        cands.extend(
+            city.owned_tiles
+                .iter()
+                .filter(|pos| **pos != city.pos)
+                .filter_map(|pos| {
+                    let tile = &self.map.tiles[pos];
+                    if tile.district.is_some()
+                        || tile.district_foundation.is_some()
+                        || tile.wonder.is_some()
+                    {
+                        return None;
+                    }
+                    if tile.improvement.is_some_and(|improvement| {
+                        self.rules.improvements[improvement]
+                            .effects
+                            .get("unworkable")
+                            .copied()
+                            .unwrap_or(0.0)
+                            > 0.0
+                    }) {
+                        return None;
+                    }
+                    let ys = self.workable_tile_yields(*pos);
+                    let fallback_tier = if growth_supported && ys.food > 0.0 {
+                        FOOD_TILE_TIER
+                    } else if ys.total() > 0.0 {
+                        USABLE_TILE_TIER
+                    } else {
+                        BARREN_TILE_TIER
+                    };
+                    Some(Job {
+                        key: CitizenJobKey::tile(*pos),
+                        slot: Slot::Tile(*pos),
+                        food: ys.food,
+                        value: Self::citizen_value(ys, strategy.weights),
+                        fallback_tier,
+                        selected: false,
+                        locked: false,
+                    })
+                }),
+        );
+        for (index, (district, yields)) in specialists.into_iter().enumerate() {
             cands.push(Job {
                 key: CitizenJobKey::Specialist(format!("specialist:{district}:{index:03}")),
-                pos: None,
-                specialist: Some(district),
-                yields,
+                slot: Slot::Specialist(district),
+                food: yields.food,
                 value: Self::citizen_value(yields, strategy.weights),
                 fallback_tier: SPECIALIST_TIER,
+                selected: false,
+                locked: false,
             });
         }
         cands.sort_by_shared(|a, b| {
             a.fallback_tier
                 .cmp(&b.fallback_tier)
                 .then_with(|| b.value.partial_cmp(&a.value).unwrap())
-                .then(a.key.cmp(&b.key))
+                .then_with(|| a.key.cmp(&b.key))
         });
         let workers = (city.pop.max(0) as usize).min(cands.len());
-        let mut selected = vec![false; cands.len()];
         // A citizen the seat placed by hand is seated before anyone else and
-        // is never moved by the passes below. With nothing placed, `locked` is
-        // empty, the first loop seats nobody, and the second is exactly the
-        // `take(workers)` this used to be.
+        // is never moved by the passes below. Without locks the first pass
+        // is unnecessary and the first `workers` jobs are taken in order.
         let seat = &self.players[city.owner];
         let tile_locks = seat.citizen_locks.get(&cid).filter(|held| !held.is_empty());
         let slot_locks = seat
             .specialist_locks
             .get(&cid)
             .filter(|held| !held.is_empty());
-        let locked: Vec<bool> = if tile_locks.is_none() && slot_locks.is_none() {
-            Vec::new()
-        } else {
+        let has_locks = tile_locks.is_some() || slot_locks.is_some();
+        let mut placed = 0;
+        if has_locks {
             // Specialist slots of one district are interchangeable, so the
             // first few the sort offers are the ones a placement holds.
-            let mut seated = std::collections::BTreeMap::<&str, usize>::new();
-            cands
-                .iter()
-                .map(|job| {
-                    if let Some(pos) = job.pos {
-                        return tile_locks.is_some_and(|held| held.contains(&pos));
-                    }
-                    let Some(family) = job.specialist.as_deref() else {
-                        return false;
-                    };
-                    let wanted = slot_locks
-                        .and_then(|held| held.get(family))
-                        .copied()
-                        .unwrap_or(0);
-                    let count = seated.entry(family).or_insert(0);
-                    if *count < wanted {
+            let mut seated = std::collections::BTreeMap::<Name, usize>::new();
+            for job in &mut cands {
+                job.locked = match job.slot {
+                    Slot::Tile(pos) => tile_locks.is_some_and(|held| held.contains(&pos)),
+                    Slot::Specialist(family) => {
+                        let wanted = slot_locks
+                            .and_then(|held| held.get(family.as_str()))
+                            .copied()
+                            .unwrap_or(0);
+                        let count = seated.entry(family).or_insert(0);
                         *count += 1;
-                        true
-                    } else {
-                        false
+                        *count <= wanted
                     }
-                })
-                .collect()
-        };
-        let is_locked = |index: usize| locked.get(index).copied().unwrap_or(false);
-        let mut placed = 0;
-        for (index, slot) in selected.iter_mut().enumerate() {
-            if placed < workers && is_locked(index) {
-                *slot = true;
-                placed += 1;
+                };
+                if placed < workers && job.locked {
+                    job.selected = true;
+                    placed += 1;
+                }
             }
         }
-        for slot in selected.iter_mut() {
+        for job in &mut cands {
             if placed >= workers {
                 break;
             }
-            if !*slot {
-                *slot = true;
+            if !job.selected {
+                job.selected = true;
                 placed += 1;
             }
         }
@@ -729,9 +730,8 @@ impl Game {
         }
         food += cands
             .iter()
-            .enumerate()
-            .filter(|(i, _)| selected[*i])
-            .map(|(_, c)| c.yields.food)
+            .filter(|c| c.selected)
+            .map(|c| c.food)
             .sum::<f64>();
 
         // Meet nutrition through the smallest strategic-value sacrifice per
@@ -747,10 +747,10 @@ impl Game {
             for (out, a) in cands
                 .iter()
                 .enumerate()
-                .filter(|(i, _)| selected[*i] && !is_locked(*i))
+                .filter(|(_, c)| c.selected && !c.locked)
             {
-                for (inside, b) in cands.iter().enumerate().filter(|(i, _)| !selected[*i]) {
-                    let food_gain = b.yields.food - a.yields.food;
+                for (inside, b) in cands.iter().enumerate().filter(|(_, c)| !c.selected) {
+                    let food_gain = b.food - a.food;
                     if food_gain <= 1e-9 {
                         continue;
                     }
@@ -775,9 +775,9 @@ impl Game {
             }
             match best {
                 Some((_, _, _, _, out, inside)) => {
-                    selected[out] = false;
-                    selected[inside] = true;
-                    food += cands[inside].yields.food - cands[out].yields.food;
+                    cands[out].selected = false;
+                    cands[inside].selected = true;
+                    food += cands[inside].food - cands[out].food;
                     nutrition_swapped = true;
                 }
                 None => break,
@@ -785,24 +785,24 @@ impl Game {
         }
 
         // One-swap local optimum under the nutrition constraint. When nothing
-        // is hand-locked and no nutrition swap ran, `selected` is the exact
+        // is hand-locked and no nutrition swap ran, the selected set is the exact
         // prefix of `cands` sorted by `(fallback_tier ASC, value DESC)`, so no
         // swap with `b.fallback_tier <= a.fallback_tier` can have positive
         // `value_gain`.
-        if nutrition_swapped || !locked.is_empty() {
+        if nutrition_swapped || has_locks {
             for _ in 0..cands.len() {
                 let mut best: Option<(f64, &CitizenJobKey, &CitizenJobKey, usize, usize)> = None;
                 for (out, a) in cands
                     .iter()
                     .enumerate()
-                    .filter(|(i, _)| selected[*i] && !is_locked(*i))
+                    .filter(|(_, c)| c.selected && !c.locked)
                 {
-                    for (inside, b) in cands.iter().enumerate().filter(|(i, _)| !selected[*i]) {
+                    for (inside, b) in cands.iter().enumerate().filter(|(_, c)| !c.selected) {
                         if b.fallback_tier > a.fallback_tier {
                             continue;
                         }
                         let value_gain = b.value - a.value;
-                        let next_food = food + b.yields.food - a.yields.food;
+                        let next_food = food + b.food - a.food;
                         if value_gain <= 1e-9 || next_food + 1e-9 < strategy.food_target {
                             continue;
                         }
@@ -822,28 +822,24 @@ impl Game {
                 }
                 match best {
                     Some((_, _, _, out, inside)) => {
-                        selected[out] = false;
-                        selected[inside] = true;
-                        food += cands[inside].yields.food - cands[out].yields.food;
+                        cands[out].selected = false;
+                        cands[inside].selected = true;
+                        food += cands[inside].food - cands[out].food;
                     }
                     None => break,
                 }
             }
         }
 
-        let mut worked_tiles: Vec<Pos> = cands
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| selected[*i])
-            .filter_map(|(_, c)| c.pos)
-            .collect();
+        let mut worked_tiles = Vec::with_capacity(workers);
+        let mut specialists = Vec::new();
+        for job in cands.iter().filter(|job| job.selected) {
+            match job.slot {
+                Slot::Tile(pos) => worked_tiles.push(pos),
+                Slot::Specialist(family) => specialists.push(family.to_string()),
+            }
+        }
         worked_tiles.sort();
-        let mut specialists: Vec<String> = cands
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| selected[*i])
-            .filter_map(|(_, c)| c.specialist.clone())
-            .collect();
         specialists.sort();
         CitizenPlan {
             strategy,
