@@ -765,7 +765,7 @@ pub const DIPLOMATIC_VICTORY_POINTS: i64 = 20;
 
 /// The New Frontier game modes CIVVIS models. Each is a lobby checkbox that
 /// is off in a stock Gathering Storm game and in every tournament lobby.
-pub const GAME_MODES: [&str; 2] = ["apocalypse", "secret_societies"];
+pub const GAME_MODES: [&str; 3] = ["apocalypse", "secret_societies", "monopolies"];
 
 /// The Exoplanet Expedition's trip on Standard speed, in light-years:
 /// `SCIENCE_VICTORY_POINTS_REQUIRED` in Expansion2_GlobalParameters.xml.
@@ -2266,6 +2266,9 @@ pub struct QueryCache {
     // count. Deciding whether a step crosses a hostile border asks it, so a
     // route search asks it of the same city-state at every tile it considers.
     suzerain: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, Option<usize>>>>,
+    /// Names that might be living city-states. Used only to rule out a
+    /// unique bonus while the query guard holds the roster immutable.
+    city_state_names: std::cell::Cell<Option<u64>>,
     // Every Great Work slot the empire owns, and whether one more work of a
     // kind would find a home. Deciding what a Builder or an Archaeologist may
     // do on a tile asks the second of these, and the answer is the same at
@@ -2685,6 +2688,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.housed_works.borrow_mut() = None;
             *self.game.query_memo.housed_pieces.borrow_mut() = None;
             *self.game.query_memo.suzerain.borrow_mut() = None;
+            self.game.query_memo.city_state_names.set(None);
             *self.game.query_memo.gw_slots.borrow_mut() = None;
             *self.game.query_memo.gw_housing.borrow_mut() = None;
             *self.game.query_memo.regional.borrow_mut() = None;
