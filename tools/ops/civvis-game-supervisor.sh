@@ -517,7 +517,50 @@ if (( lock_status != 0 )); then
   esac
 fi
 trap '(( $+functions[prebuild_stop] )) && prebuild_stop; release_supervisor_lock' EXIT
-trap 'exit 0' HUP INT TERM
+# >>> stop request
+# ⚠⚠ A STOP REQUEST AT THE END OF A BUILD THREW THE BUILD AWAY. zsh delivers a
+# signal that arrives while it waits on cargo when cargo returns. On
+# 2026-12-12 the ladder watchdog's SIGTERM, sent 3 h 6 m into a 193m53s
+# boundary build, was taken at 13:04:46Z, the second that build finished and
+# before its stamp was written. The replacement supervisor found binaries it
+# could not vouch for and began the same build again.
+#
+# Two things follow, and both hang on the same span: from the moment the
+# boundary starts to make binaries until they are stamped.
+#
+# * The supervisor says so. `boundary-build` in its lock directory names this
+#   process for exactly that span, and `tools/ops/ladder_watchdog.py` leaves a
+#   supervisor alone while the marker stands and a compiler is working under
+#   it. The marker is what tells that build from the next-head prebuild, which
+#   compiles beside a game and must not shelter a game that has wedged. It
+#   lives in the lock directory so that it cannot outlast the supervisor.
+# * A stop that arrives in that span is honoured once the build is stamped
+#   (or has failed): the next supervisor adopts or replays those binaries
+#   instead of making them again. Any other moment exits at once, as before.
+BOUNDARY_BUILD_FILE=$SUPERVISOR_LOCK/boundary-build
+HEAD_BUILD_RUNNING=0
+STOP_AFTER_HEAD_BUILD=0
+stop_requested() {
+  if (( HEAD_BUILD_RUNNING )); then
+    STOP_AFTER_HEAD_BUILD=1
+  else
+    exit 0
+  fi
+}
+boundary_build_begins() {
+  HEAD_BUILD_RUNNING=1
+  { print -r -- "$$" > "$BOUNDARY_BUILD_FILE" } 2>/dev/null || true
+}
+# $1 says how the build ended, for the line a stop request leaves behind.
+boundary_build_ends() {
+  HEAD_BUILD_RUNNING=0
+  rm -f -- "$BOUNDARY_BUILD_FILE"
+  (( STOP_AFTER_HEAD_BUILD )) || return 0
+  say "a stop was requested during the boundary build; $1, exiting before the launch"
+  exit 0
+}
+trap stop_requested HUP INT TERM
+# <<< stop request
 
 consecutive_failures=0
 
@@ -1374,21 +1417,32 @@ while true; do
   elif [[ "$PIN" == "head" ]] && adopt_prebuilt "$HEAD_REVISION" "$REPO/target/release"; then
     say "adopted the $HEAD_SHA build made while the last game played (no boundary build)"
     CLIMB_BUILD_ARGS=(--no-build)
-  elif [[ "$PIN" == "head" ]] && finish_interrupted_prebuild "$HEAD_REVISION" "$REPO/target/release"; then
-    say "finished and adopted the $HEAD_SHA prebuild at the boundary"
-    CLIMB_BUILD_ARGS=(--no-build)
   else
-    prebuild_stop
-    HEAD_BUILD_STARTED=$SECONDS
-    if ! cargo build --release --bin civvis_orders --bin civvis >>"$SUP" 2>&1; then
-      say "build FAILED at $HEAD_SHA; retrying in 120s"
-      sleep 120
-      continue
-    fi
-    # What the next boundary reads to tell a slow host; see "built head replay".
-    note_build_seconds $(( SECONDS - HEAD_BUILD_STARTED ))
-    if [[ "$PIN" == "head" ]] && write_build_stamp "$REPO/target/release" "$HEAD_REVISION"; then
+    # From here until the binaries are stamped the supervisor says it is
+    # building and a stop request waits; see "stop request".
+    boundary_build_begins
+    if [[ "$PIN" == "head" ]] && finish_interrupted_prebuild "$HEAD_REVISION" "$REPO/target/release"; then
+      boundary_build_ends "the $HEAD_SHA prebuild is finished and adopted"
+      say "finished and adopted the $HEAD_SHA prebuild at the boundary"
       CLIMB_BUILD_ARGS=(--no-build)
+    else
+      (( STOP_AFTER_HEAD_BUILD )) && boundary_build_ends "the $HEAD_SHA prebuild could not be finished"
+      prebuild_stop
+      HEAD_BUILD_STARTED=$SECONDS
+      if ! cargo build --release --bin civvis_orders --bin civvis >>"$SUP" 2>&1; then
+        boundary_build_ends "the $HEAD_SHA build failed"
+        say "build FAILED at $HEAD_SHA; retrying in 120s"
+        sleep 120
+        continue
+      fi
+      # What the next boundary reads to tell a slow host; see "built head replay".
+      note_build_seconds $(( SECONDS - HEAD_BUILD_STARTED ))
+      HEAD_BUILD_SAID="the $HEAD_SHA build is finished"
+      if [[ "$PIN" == "head" ]] && write_build_stamp "$REPO/target/release" "$HEAD_REVISION"; then
+        CLIMB_BUILD_ARGS=(--no-build)
+        HEAD_BUILD_SAID+=" and stamped"
+      fi
+      boundary_build_ends "$HEAD_BUILD_SAID"
     fi
   fi
   # <<< head build
