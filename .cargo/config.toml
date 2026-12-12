@@ -1,0 +1,4 @@
+# Experiment (PR #7109): build the browser engine with 128-bit WebAssembly SIMD.
+# Applies to wasm32 builds only; native builds and tests are untouched.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]
