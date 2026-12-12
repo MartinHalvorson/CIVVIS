@@ -1,0 +1,67 @@
+name: site-prune-auto-daily
+
+# Once a day, deletes the site's old Cloudflare Pages deployments.
+#
+# A deployment is an immutable snapshot of the whole site, and the next one
+# does not replace it: it goes on being served at an address of its own
+# (`<id>.civvis.pages.dev`), which the deploying run prints in its log. So a
+# page taken off civvis.ai stays public, as it was, at every older
+# deployment's address. On 2026-12-12 the oldest deployment whose address the
+# run logs still showed (2026-12-03) answered 200 with a front page that the
+# check on personal information refuses, eleven hours after the site itself
+# was clean.
+#
+# Nothing in publishing reads an old deployment: a promotion moves a tag and
+# deploys again, and both lanes are rebuilt from git every time
+# (to-test-auto-30). Old deployments are only the dashboard's rollback list,
+# and the newest 20, about two days of them, are kept for that. The newest
+# deployment, the one the project serves and the one it calls its latest are
+# never deleted, whatever the inputs say.
+#
+# Run workflow counts and deletes nothing unless `dry_run` is unticked.
+# `before` is for a correction: every deployment made before that time goes,
+# even among the newest 20.
+#
+# To switch it off: Actions -> site-prune-auto-daily -> Disable workflow, or
+# `gh workflow disable site-prune-auto-daily.yml`. Deployments then pile up
+# again and nothing else changes.
+
+on:
+  schedule:
+    - cron: "41 9 * * *"
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: "How many of the newest deployments stay"
+        default: "20"
+      before:
+        description: "Also delete every deployment made before this UTC time (ISO 8601); empty for none"
+        default: ""
+      dry_run:
+        description: "Count only, delete nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-prune-auto-daily
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete old deployments
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KEEP: ${{ inputs.keep || '20' }}
+          BEFORE: ${{ inputs.before }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          python3 tools/site_deployments_prune.py --keep "$KEEP" \
+            ${BEFORE:+--before "$BEFORE"} $DRY_RUN

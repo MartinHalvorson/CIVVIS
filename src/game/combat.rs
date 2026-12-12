@@ -581,34 +581,14 @@ impl Game {
         // immediately walk it again.
         let positions = self.flow_past_unordered(uid, start, max_moves, true);
         let flood: Vec<Pos> = positions.iter().map(|(position, _)| *position).collect();
-        // ⚠ THIS WAS A `BTreeSet` AND IT ALLOCATED ONE NODE PER CANDIDATE.
-        // A ranged unit offers the same tile from every stride it can shoot
-        // from, so the set spent most of its work absorbing duplicates a node
-        // at a time, and its caller then re-collected the result into a
-        // second set. A `Vec` sorted once produces the identical ascending,
-        // distinct sequence this function's contract promises, from one
-        // buffer, and `BasicAi`'s envelope adopts it without copying.
-        let radius = attack_range.max(0) as usize;
-        let disk_capacity = 1usize
-            .saturating_add(
-                3usize
-                    .saturating_mul(radius)
-                    .saturating_mul(radius.saturating_add(1)),
-            )
-            .min(64);
-        let per_position = if spec.has_ranged_attack() {
-            disk_capacity
-        } else {
-            6
-        };
-        let mut targets: Vec<Pos> =
-            Vec::with_capacity(positions.len().saturating_mul(per_position));
-        // Targets some stride has already reached. A unit offers the same
-        // tile from most of the strides around it, and the answer is the
-        // union, so once one stride reaches a tile the line of sight (ranged)
-        // or the domain, cliff and step-cost tests (melee) from every later
-        // stride cannot change it: those checks are skipped.
-        let mut shot: crate::fast_map::FastSet<Pos> = crate::fast_map::FastSet::default();
+        if positions.is_empty() {
+            return (Vec::new(), flood);
+        }
+        // Adjacent firing positions offer many of the same targets. Mark a
+        // tile only after a legal hit so a blocked line or costly step from
+        // one position never rules it out from another. TileGrid indices
+        // already have the ascending Pos order the envelope promises.
+        let mut shot = TileBits::with_capacity(self.map.tiles.len());
         for (from, remaining) in positions {
             if remaining <= 0.0 {
                 continue;
@@ -619,12 +599,13 @@ impl Game {
                 && (!spec.siege || from == start || self.siege_may_attack_after_moving(unit))
             {
                 self.map.for_each_disk(from, attack_range, |target| {
-                    if target != from
-                        && !shot.contains(&target)
-                        && self.unit_has_line_of_sight_from(uid, from, target)
-                    {
-                        shot.insert(target);
-                        targets.push(target);
+                    if let Some(index) = self.map.tiles.index_of(target) {
+                        if target != from
+                            && !shot.contains(index)
+                            && self.unit_has_line_of_sight_from(uid, from, target)
+                        {
+                            shot.insert(index);
+                        }
                     }
                 });
             }
@@ -635,7 +616,10 @@ impl Game {
                 // finds: skip its domain, cliff and step-cost tests. A melee
                 // unit sees most tiles of its flood from several strides.
                 for target in self.nbrs(from) {
-                    if shot.contains(&target)
+                    let Some(index) = self.map.tiles.index_of(target) else {
+                        continue;
+                    };
+                    if shot.contains(index)
                         || !self.unit_can_melee_target_domain(uid, target)
                         || !self.unit_can_cross_cliff(uid, from, target)
                     {
@@ -643,15 +627,12 @@ impl Game {
                     }
                     let fresh = from == start && remaining >= max_moves;
                     if fresh || remaining >= self.unit_step_cost(uid, from, target) {
-                        shot.insert(target);
-                        targets.push(target);
+                        shot.insert(index);
                     }
                 }
             }
         }
-        targets.sort_unstable();
-        targets.dedup();
-        (targets, flood)
+        (self.map.tiles.positions(&shot).collect(), flood)
     }
 
     /// The movement flood in traversal-discovery order. This is private to the

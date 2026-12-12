@@ -427,10 +427,8 @@ impl Game {
         let mut adj = Yields::default();
         if !spec.adjacency.is_empty() {
             let tile = &self.map.tiles[&dpos];
-            let owner_city = self
-                .map
-                .get(dpos)
-                .and_then(|tile| tile.owner_city)
+            let owner_city = tile
+                .owner_city
                 .and_then(|city_id| self.cities.get(&city_id));
             let owner = owner_city.map(|city| city.owner);
             let gaul = owner.is_some_and(|pid| self.players[pid].civ == "Gaul");
@@ -460,7 +458,7 @@ impl Game {
                             t.feature.as_ref().is_some_and(|feature| {
                                 self.rules
                                     .features
-                                    .get(feature.as_str())
+                                    .get(feature)
                                     .is_some_and(|spec| spec.natural_wonder)
                             })
                         })
@@ -469,23 +467,24 @@ impl Game {
                         .iter()
                         .flatten()
                         .filter(|t| {
-                            matches!(t.feature.as_deref(), Some("reef" | "great_barrier_reef"))
+                            t.feature == Some(crate::name!("reef"))
+                                || t.feature == Some(crate::name!("great_barrier_reef"))
                         })
                         .count(),
                     AdjacencyCount::GreatBarrierReef => neighbors
                         .iter()
                         .flatten()
-                        .filter(|t| t.feature.as_deref() == Some("great_barrier_reef"))
+                        .filter(|t| t.feature == Some(crate::name!("great_barrier_reef")))
                         .count(),
                     AdjacencyCount::GeothermalFissure => neighbors
                         .iter()
                         .flatten()
-                        .filter(|t| t.feature.as_deref() == Some("geothermal_fissure"))
+                        .filter(|t| t.feature == Some(crate::name!("geothermal_fissure")))
                         .count(),
                     AdjacencyCount::Pamukkale => neighbors
                         .iter()
                         .flatten()
-                        .filter(|t| t.feature.as_deref() == Some("pamukkale"))
+                        .filter(|t| t.feature == Some(crate::name!("pamukkale")))
                         .count(),
                     // City Centers are districts but are represented by the
                     // city index instead of `Tile::district`.
@@ -538,7 +537,7 @@ impl Game {
                             t.resource.as_ref().is_some_and(|resource| {
                                 self.rules
                                     .resources
-                                    .get(resource.as_str())
+                                    .get(resource)
                                     .is_some_and(|spec| spec.class == "strategic")
                             })
                         })
@@ -550,7 +549,7 @@ impl Game {
                             t.resource.as_ref().is_some_and(|resource| {
                                 self.rules
                                     .resources
-                                    .get(resource.as_str())
+                                    .get(resource)
                                     .is_some_and(|spec| spec.class == "luxury")
                             })
                         })
@@ -565,6 +564,10 @@ impl Game {
                         .flatten()
                         .filter(|t| t.improvement == Some(improvement))
                         .count(),
+                    // The settlement scan already counted every standing district
+                    // and planned foundation. Gaul suppresses this general count
+                    // even beside a district that pays a specific family bonus.
+                    AdjacencyCount::Family(_) if district_count == Some(0) && !gaul => 0,
                     AdjacencyCount::Family(wanted) => neighbors
                         .iter()
                         .flatten()
@@ -600,6 +603,11 @@ impl Game {
                         .and_then(|kinds| kinds.get(index).copied())
                         .unwrap_or_else(|| self.rules.adjacency_count_of(key)),
                 );
+                // An absent source pays nothing and has no ledger line. One
+                // matching tile can still be worth a fraction in the ledger.
+                if tiles == 0 {
+                    continue;
+                }
                 let n = tiles as f64;
                 // Every source has its own TilesRequired bucket in Civ VI.
                 // Fractions from different sources therefore never combine.
@@ -613,28 +621,23 @@ impl Game {
                 };
                 adj.add(paid);
                 if let Some(detail) = detail.as_mut() {
-                    // A source counting no tiles is still worth listing when
-                    // it is the reason a site was chosen — but an empty line
-                    // for every unmet source would bury the ones that pay.
-                    if tiles > 0 {
-                        detail.push(AdjacencySource {
-                            source: key.clone(),
-                            count: tiles,
-                            percent: 0.0,
-                            yields: paid,
-                            // Half-point sources bank their remainder, so show
-                            // the unrounded figure too: a Campus beside three
-                            // districts has 1.5 science and the next one pays.
-                            raw: Yields {
-                                food: n * bonus.food,
-                                production: n * bonus.production,
-                                gold: n * bonus.gold,
-                                science: n * bonus.science,
-                                culture: n * bonus.culture,
-                                faith: n * bonus.faith,
-                            },
-                        });
-                    }
+                    detail.push(AdjacencySource {
+                        source: key.clone(),
+                        count: tiles,
+                        percent: 0.0,
+                        yields: paid,
+                        // Half-point sources bank their remainder, so show
+                        // the unrounded figure too: a Campus beside three
+                        // districts has 1.5 science and the next one pays.
+                        raw: Yields {
+                            food: n * bonus.food,
+                            production: n * bonus.production,
+                            gold: n * bonus.gold,
+                            science: n * bonus.science,
+                            culture: n * bonus.culture,
+                            faith: n * bonus.faith,
+                        },
+                    });
                 }
             }
             if gaul && spec.specialty {
@@ -734,12 +737,7 @@ impl Game {
                         }
                     }
                 }
-                if let Some(city) = self
-                    .map
-                    .get(dpos)
-                    .and_then(|tile| tile.owner_city)
-                    .and_then(|city_id| self.cities.get(&city_id))
-                {
+                if let Some(city) = owner_city {
                     let woods = count(AdjacencyCount::Forest);
                     let paid = Yields {
                         faith: woods as f64
