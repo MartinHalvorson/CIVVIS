@@ -4248,7 +4248,14 @@ mod city_roster {
 
         pub fn clear(&mut self) {
             self.invalidate();
-            Arc::make_mut(&mut self.map).clear();
+            // A decision view starts with the world's roster and replaces it
+            // with the cities the seat knows. Detaching with make_mut would
+            // clone every city just to drop it. Keep a unique map's buffers.
+            if let Some(map) = Arc::get_mut(&mut self.map) {
+                map.clear();
+            } else {
+                self.map = Arc::default();
+            }
         }
 
         pub fn into_values(self) -> crate::idmap::IntoValues<City> {
