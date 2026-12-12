@@ -718,8 +718,9 @@ mod tests {
     ///   attacking, and is the kill of whoever held the target;
     /// * an enemy civilian or support unit gone or changing hands during a
     ///   move or a strike is a civilian taken;
-    /// * a seat eliminated by the action loses everything it had left, and
-    ///   only what stood on the target tile was struck;
+    /// * elimination removes the defeated seat's remaining units. A captured
+    ///   unit survives under its new owner, even if taking the last Settler
+    ///   partway through a move triggered the elimination;
     /// * nothing that disappears while a turn ends (maintenance, fallout,
     ///   levies going home) is combat.
     ///
@@ -774,7 +775,12 @@ mod tests {
                 if class == "religious" {
                     continue;
                 }
-                if owner != seat && alive[owner] && !r.players[owner].alive && target != Some(pos) {
+                if gone
+                    && owner != seat
+                    && alive[owner]
+                    && !r.players[owner].alive
+                    && target != Some(pos)
+                {
                     continue;
                 }
                 let military = class == "military";
