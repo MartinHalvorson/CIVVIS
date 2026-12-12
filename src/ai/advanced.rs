@@ -5863,6 +5863,9 @@ pub struct AdvancedAi {
     /// seated unless a city is about to flip. See
     /// `advanced/domination_governors.rs`. Opt-in.
     domination_seat_appoints_pingala_first: bool,
+    /// Give a Science seat's opening titles to Pingala and Researcher
+    /// while the plan still reads Expansion. See `governor_title_strategy`.
+    science_seat_appoints_pingala_first: bool,
     /// `culture-pass-keeps-half-the-army`: the culture claims pass the
     /// near-rival deterrent only while our power is at least half the near
     /// neighbour's. See `advanced/culture_past_the_deterrent.rs`. Opt-in.
@@ -30534,3 +30537,6 @@ struct CultureRace {
     rivals: usize,
     left: f64,
 }
+
+#[cfg(test)]
+mod science_governor_tests;

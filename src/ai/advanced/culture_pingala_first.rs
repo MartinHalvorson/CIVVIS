@@ -95,9 +95,15 @@ impl AdvancedAi {
     ) -> GrandStrategy {
         if strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g) {
             GrandStrategy::Culture
-        } else if self.domination_titles_follow_science(g, pid, strategy) {
-            // `domination-seat-appoints-pingala-first`: see
-            // `advanced/domination_governors.rs`.
+        } else if self.domination_titles_follow_science(g, pid, strategy)
+            || (self.science_seat_appoints_pingala_first
+                && strategy == GrandStrategy::Expansion
+                && self.active_victory_target(g) == Some(VictoryTarget::Science)
+                && g.players[pid].governor_roster.is_empty())
+        {
+            // On a Science opening only the first appointment needs a
+            // different roster. The incumbent already takes Researcher
+            // first, and Expansion can then put Magnus in the next city.
             GrandStrategy::Science
         } else {
             strategy

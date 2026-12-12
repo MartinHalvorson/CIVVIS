@@ -5855,6 +5855,9 @@ pub const GENES: &[Gene] = &[
     // read 8-13 through t60 with a nine-citizen capital. Researcher is +1
     // Science per citizen there. Opt-in; see `advanced/domination_governors.rs`.
     Gene { tag: "domination-seat-appoints-pingala-first", field: "domination_seat_appoints_pingala_first", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_seat_appoints_pingala_first, disable: AdvancedAi::disable_domination_seat_appoints_pingala_first },
+    // Use the Science roster for the opening appointment during Expansion.
+    // Researcher then pays while the first Campuses are still going up.
+    Gene { tag: "science-seat-appoints-pingala-first", field: "science_seat_appoints_pingala_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_appoints_pingala_first, disable: AdvancedAi::disable_science_seat_appoints_pingala_first },
     // Live Deity Gran Colombia civvis-20261112T064834Z: 22 techs at t100
     // against 46. The capital's Campus stood at t55 and its Library started
     // at t91; every other first Campus came at t81-99, held by the Builder,
