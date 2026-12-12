@@ -203,6 +203,9 @@ impl AdvancedAi {
         /// Opt-in gene `border-cities-wall-against-the-stronger-2`; see
         /// `advanced/border_cities_wall_against_the_stronger.rs`.
         border_cities_wall_against_the_stronger_2 => enable_border_cities_wall_against_the_stronger_2, disable_border_cities_wall_against_the_stronger_2;
+        /// Opt-in gene `builders-dodge-the-war-reach`; see
+        /// `advanced/builders_dodge_the_war_reach.rs`.
+        builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
@@ -1183,6 +1186,9 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-beside-the-harbor`; see
         /// `advanced/diplo_statue_harbor.rs`.
         statue_civic_beside_the_harbor => enable_statue_civic_beside_the_harbor, disable_statue_civic_beside_the_harbor;
+        /// Opt-in gene `stalled-surge-takes-the-peace`; see
+        /// `advanced/stalled_surge_takes_the_peace.rs`.
+        stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

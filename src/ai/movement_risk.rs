@@ -49,6 +49,43 @@ fn assign_assault_position(
     false
 }
 
+impl EnvelopeReach {
+    /// The two forecasts can disagree on transit, siege and movement spent
+    /// on the way. Keep their full union. Both callers normally supply
+    /// sorted sets, so do not re-sort the combined result for every enemy.
+    pub(super) fn including_strikes(raw: Option<&Arc<Self>>, mut strikes: Vec<Pos>) -> Arc<Self> {
+        let Some(raw) = raw else {
+            return Arc::new(Self::from_tiles(strikes));
+        };
+        let tiles = raw.0.as_ref();
+        if strikes.is_empty() || tiles == strikes {
+            return Arc::clone(raw);
+        }
+        if strikes.windows(2).any(|pair| pair[0] >= pair[1]) {
+            strikes.sort_unstable();
+            strikes.dedup();
+        }
+        let mut union = Vec::with_capacity(tiles.len() + strikes.len());
+        let (mut left, mut right) = (tiles, strikes.as_slice());
+        while let (Some(&a), Some(&b)) = (left.first(), right.first()) {
+            union.push(a.min(b));
+            if a <= b {
+                left = &left[1..];
+            }
+            if b <= a {
+                right = &right[1..];
+            }
+        }
+        union.extend_from_slice(left);
+        union.extend_from_slice(right);
+        if union.len() == tiles.len() {
+            Arc::clone(raw)
+        } else {
+            Arc::new(Self::from_shared_tiles(union.into()))
+        }
+    }
+}
+
 impl BasicAi {
     pub(super) fn movement_risk_frame(
         &self,
@@ -117,12 +154,10 @@ impl BasicAi {
                 let reach = if let Some((_, reach)) = hit {
                     Arc::clone(reach)
                 } else {
-                    let mut targets: Vec<_> =
-                        raw.map_or_else(Vec::new, |old| old.iter().copied().collect());
-                    targets.extend(super::advanced::movement_strike_reach(g, pid, unit.id));
-                    targets.sort_unstable();
-                    targets.dedup();
-                    Arc::new(EnvelopeReach::from_tiles(targets))
+                    EnvelopeReach::including_strikes(
+                        raw,
+                        super::advanced::movement_strike_reach(g, pid, unit.id),
+                    )
                 };
                 if let Some(raw) = raw {
                     cache

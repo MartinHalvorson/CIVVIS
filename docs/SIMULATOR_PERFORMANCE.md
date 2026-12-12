@@ -5,6 +5,39 @@
 This note records the July 2026 simulator profile, the changes kept from that
 work, the production-catalog follow-up, and the next optimization targets.
 
+## Compare two tournament engines
+
+Use two `gene_screen` executables built under the same profile. Keep the
+compiler, training procedure, strategy registry and deployment defaults fixed
+when testing a speed change. Run on a quiet host when possible.
+
+```sh
+python3 tools/speed_ab.py --workload tournament \
+  --baseline old/gene_screen --candidate new/gene_screen \
+  --seeds 91334000 --games 15
+```
+
+The two builds alternate which goes first. Each process plays one independent
+six-seat draw on 74×46 Continents with nine city-states, Online speed and a
+250-turn cap by default. Consecutive seeds rotate through all victories open,
+Diplomatic off, then Diplomatic and Religious off. A multiple of three games
+covers each setting equally. Use `--turns` for a shorter diagnostic.
+
+The tool reads the lobby and all seat rows back from fresh temporary files.
+It checks the draw settings, masks, seat coverage, winner and turn count,
+then compares the full reports after sorting by seat and removing elapsed
+times and build identity. Registry fingerprints, strategy assignments, priors
+and outcomes still count. A different report fails the command above. Investigate
+any difference before attributing a change in time to faster simulation.
+
+The primary reading is median paired change in user CPU per completed turn.
+It includes process startup. The pooled comparison and spread help assess how
+much weight to give it. Games per hour on the scheduler also depend on worker
+count, competing load and game length. A single-seed draw starts a fresh
+random stream. Use `--replay-game` with the original worker's first seed and
+game count to reconstruct an archived game. This optional benchmark leaves
+the standard paired-cost gate and its absolute timing ledger unchanged.
+
 ## 2026-11-24: profile-guided optimization saves 3-5% of the clock in the release build
 
 The 2026-11-15 section below found PGO cut instructions by 9.8% but could not

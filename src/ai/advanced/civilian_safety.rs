@@ -318,6 +318,38 @@ impl AdvancedAi {
     pub(super) fn builder_reach_safety_on(&self) -> bool {
         self.civilian_out_of_reach
             || (self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+            || self.builders_dodge_the_war_reach
+    }
+
+    /// `builders-dodge-the-war-reach`: the Builder's reach leaves the
+    /// barbarians out. True only where the gene alone switched the Builder's
+    /// reach safety on; under `civilian-out-of-reach` or the live lessons
+    /// without `builders-work-through-raiders` the Builder keeps the full
+    /// reach. See `advanced/builders_dodge_the_war_reach.rs`.
+    pub(super) fn builder_reach_is_war_only(&self) -> bool {
+        self.builders_dodge_the_war_reach
+            && !self.civilian_out_of_reach
+            && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+    }
+
+    /// The reach a Builder answers: [`Self::barbarian_reach`], or under
+    /// `builders-dodge-the-war-reach` alone every owner at war with us but
+    /// the barbarians.
+    pub(super) fn builder_reach(
+        &self,
+        g: &Game,
+        pid: usize,
+        around: Pos,
+        radius: i32,
+    ) -> BarbarianReach {
+        self.raider_reach_in(
+            g,
+            pid,
+            around,
+            radius,
+            true,
+            self.builder_reach_is_war_only(),
+        )
     }
 
     /// The reach of every visible hostile military unit that could capture a
@@ -389,6 +421,20 @@ impl AdvancedAi {
         radius: i32,
         civilian_capture_floor: bool,
     ) -> BarbarianReach {
+        self.raider_reach_in(g, pid, around, radius, civilian_capture_floor, false)
+    }
+
+    /// [`Self::raider_reach`], or with `war_only` the units of every owner
+    /// at war with us but the barbarians, whichever other gene is on.
+    fn raider_reach_in(
+        &self,
+        g: &Game,
+        pid: usize,
+        around: Pos,
+        radius: i32,
+        civilian_capture_floor: bool,
+        war_only: bool,
+    ) -> BarbarianReach {
         let mut raiders = Vec::new();
         // Native/evaluator boards preserve their screened barbarian-only
         // answer. The live host has proved that the same capture rule applies
@@ -403,7 +449,9 @@ impl AdvancedAi {
         let in_scope = |owner: usize| {
             owner < g.players.len()
                 && g.is_at_war(pid, owner)
-                && if current_frame_includes_all_hostiles {
+                && if war_only {
+                    owner != pid && !g.players[owner].is_barbarian
+                } else if current_frame_includes_all_hostiles {
                     owner != pid
                 } else {
                     Some(owner) == g.barb_pid
@@ -821,7 +869,13 @@ impl AdvancedAi {
         }
         let current = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        // `builders-dodge-the-war-reach`: a Builder flees the reach it
+        // answers; a Settler keeps the full reach.
+        let reach = if kind == "builder" {
+            self.builder_reach(g, pid, current, REACH_SCAN_RADIUS)
+        } else {
+            self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS)
+        };
         if reach.is_empty() || self.civilian_safe_at(g, pid, uid, current, &reach) {
             return None;
         }
@@ -1354,7 +1408,7 @@ impl AdvancedAi {
         target: Pos,
     ) -> bool {
         let current = g.units[&uid].pos;
-        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let reach = self.builder_reach(g, pid, current, REACH_SCAN_RADIUS);
         if reach.is_empty() {
             return self.builder_step_toward_barbarian_safe(g, pid, uid, target);
         }
