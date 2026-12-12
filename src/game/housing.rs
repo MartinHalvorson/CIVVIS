@@ -246,8 +246,10 @@ impl Game {
         // Whether a governor sits in this city, asked once: the building loop
         // asked it for every building.
         let governor_active = self.city_governor_active(city.owner, city.id);
+        let sources = &self.rules.effect_index.housing_buildings;
         for b in city.buildings.iter().filter(|building| {
-            !city.pillaged_buildings.contains(*building)
+            sources.contains_name(**building)
+                && !city.pillaged_buildings.contains(*building)
                 && self.building_district_is_active(city, building)
         }) {
             let building = &self.rules.buildings[b];
