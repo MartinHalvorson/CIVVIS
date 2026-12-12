@@ -79,6 +79,32 @@
 //! Diplomatic Victory, where a rival's Science victory ends most games),
 //! Favor wins nothing and the edge raid runs.
 //!
+//! ## Live verdict (snapshot of 2026-12-12): armed for the Domination lane only
+//!
+//! `deploy/live-force-on.txt` armed the gene for every lane from 2026-12-11.
+//! The 16 raids it opened on one live host in the next day (T11/T12 runs
+//! `20261211T183834Z` to `20261212T035320Z`, each a "Declaring war on ... by
+//! surprise" line naming this gene) read:
+//!
+//! - **Six-player Science seats, 14 raids in 9 games.** The declarations
+//!   named 118 pillage tiles and 1 Builder. The raiders pillaged 2 tiles
+//!   ("pillages the tile under it" lines in the 25 turns after) and captured
+//!   nothing. They lost 88 military units in the 15 turns after the
+//!   declarations against 18 in the 15 before (`unit_lost` events less the
+//!   `UPGRADE` orders). Peace came inside 14 turns for 8 raids; 4 wars ran
+//!   44, 61, 74 and 95 turns because the neighbour refused it, and in the
+//!   last (`20261212T035320Z`, Immortal) its army grew from 564 to 2,222
+//!   power while ours was routed. Of the 9 games one was won (Prince), seven
+//!   were lost to a rival's victory and one was cut at turn 99 with one city
+//!   left. The simulator's screen reads the same sign (three win columns
+//!   under zero).
+//! - **Duels on the Domination lane, 2 raids in 2 games.** Both went on to a
+//!   Conquest victory: there the war the raid opens is the lane's own.
+//!
+//! So the pursuit does not take what the declaration prices: the strikers
+//! march on one prize together and stop short of it under the city's fire.
+//! Until it does, the tag is armed only in `deploy/lane-force-on/domination.txt`.
+//!
 //! Journal: "army-edge-raids-the-neighbour:". Off, nothing reads it.
 
 use super::AdvancedAi;
