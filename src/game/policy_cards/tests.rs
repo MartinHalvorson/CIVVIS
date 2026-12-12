@@ -81,6 +81,20 @@ fn first_plaza_tier_remembers_the_government_at_completion() {
 }
 
 #[test]
+fn older_saves_do_not_infer_an_earned_legacy_from_government_history() {
+    let (mut g, _) = board();
+    g.install_government(0, "monarchy");
+    let mut saved = serde_json::to_value(&g.players[0]).unwrap();
+    let fields = saved.as_object_mut().unwrap();
+    fields.remove("tier_one_government");
+    fields.remove("tier_one_legacy_unlocked");
+    g.players[0] = serde_json::from_value(saved).unwrap();
+    assert!(g.players[0].past_governments.contains("classical_republic"));
+    assert!(!offered(&g));
+    assert!(slot(&mut g).is_err());
+}
+
+#[test]
 fn a_host_menu_proves_the_unlock_but_does_not_open_a_closed_window() {
     let (mut g, _) = board();
     g.install_government(0, "monarchy");
