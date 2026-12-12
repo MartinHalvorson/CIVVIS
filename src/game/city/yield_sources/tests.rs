@@ -90,7 +90,7 @@ fn building_adjacency_pays_each_effect_on_the_placed_district_above_its_base() {
             .get_mut(district)
             .unwrap()
             .yields = base;
-        let paid = game.district_yields(district, site);
+        let paid = game.district_yields(Name::new(district), site);
         let gold = paid.gold - base.gold;
         let science = paid.science - base.science;
         let mut expected = Yields::default();
