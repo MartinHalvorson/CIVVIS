@@ -12869,6 +12869,7 @@ mod tests {
                 let mut row = test_row(game, seat, if on { "1" } else { "0" }, false);
                 row.cities_taken = Some(if on { 2 } else { 1 });
                 row.cities_lost = Some(0);
+                row.loyalty_revolts = Some(if on { 0 } else { 1 });
                 row.units_killed = Some(if on { 9 } else { 6 });
                 row.units_lost = Some(if on { 4 } else { 7 });
                 row.units_lost_to_majors = Some(if on { 3 } else { 5 });
@@ -12890,6 +12891,7 @@ mod tests {
         for (name, expected) in [
             ("cities_taken", 1.0),
             ("cities_lost", 0.0),
+            ("loyalty_revolts", -1.0),
             ("units_killed", 3.0),
             ("units_lost", -3.0),
             ("units_lost_to_majors", -2.0),
