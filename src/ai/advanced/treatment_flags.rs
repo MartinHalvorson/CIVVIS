@@ -957,6 +957,9 @@ impl AdvancedAi {
         /// Opt-in gene `raid-war-keeps-its-siege`; see
         /// `advanced/raid_war_keeps_its_siege.rs`.
         raid_war_keeps_its_siege => enable_raid_war_keeps_its_siege, disable_raid_war_keeps_its_siege;
+        /// Opt-in gene `reserve-garrisons-the-short-cities`; see
+        /// `advanced/reserve_garrisons_the_short_cities.rs`.
+        reserve_garrisons_the_short_cities => enable_reserve_garrisons_the_short_cities, disable_reserve_garrisons_the_short_cities;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.

@@ -67,8 +67,11 @@ STUCK_RUN_HOURS = 24
 
 
 def github_url(kind: str, value: str) -> str:
-    """Return an encoded GitHub link suitable for a report row."""
-    return f"https://github.com/{REPOSITORY}/{kind}/{quote(value, safe='/')}"
+    """Return an encoded link to this repository suitable for a report row.
+
+    Under `SOURCE_URL`, which forwards to GitHub: the report is a public
+    issue, and the repository's own address spells its owner."""
+    return f"{_common.SOURCE_URL}/{kind}/{quote(value, safe='/')}"
 
 
 git = _common.git
@@ -241,7 +244,7 @@ def stuck_runs(now: datetime.datetime) -> list[str]:
             if age_hours < STUCK_RUN_HOURS:
                 continue
             rows.append(
-                f"- [{run.get('name') or 'run'} #{run['id']}]({run['html_url']}) "
+                f"- [{run.get('name') or 'run'} #{run['id']}]({_common.source_link(run['html_url'])}) "
                 f"{status} {age_hours / 24:.1f}d on `{run.get('head_branch')}` "
                 f"({run.get('event')}) — {(run.get('display_title') or '')[:70]}")
     return rows
@@ -275,7 +278,9 @@ def compose(now: datetime.datetime) -> tuple[str, bool]:
         parts.append("\n".join(rows) if rows else "Nothing stranded here today.")
         if rows:
             parts.append(f"\n_Remedy: {remedy}_")
-    return "\n".join(parts), actionable
+    # The rows quote branch names and commit subjects as they were written;
+    # the issue is public (`_common.public_text`).
+    return _common.public_text("\n".join(parts)), actionable
 
 
 def upsert(body: str, actionable: bool) -> None:

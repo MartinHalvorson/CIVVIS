@@ -2510,6 +2510,14 @@ impl AdvancedAi {
             self.force_groups_dirty = true;
             return acted;
         }
+        // `reserve-garrisons-the-short-cities`: a soldier of the land
+        // reserve takes the Retainers garrison walk before the reserve's
+        // hold. See `advanced/reserve_garrisons_the_short_cities.rs`.
+        if let Some(acted) = self.reserve_garrison_step(g, pid, uid, plan, group.as_ref()) {
+            self.ordering(OrderStep::Garrison);
+            self.force_groups_dirty |= acted;
+            return acted;
+        }
         if let Some(orders) = &group {
             self.ordering(OrderStep::Coordinated);
             return self.coordinated_tactical_step(g, pid, uid, orders, &enemies, decline_settlers);

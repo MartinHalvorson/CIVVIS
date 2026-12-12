@@ -85,6 +85,52 @@ fn ships_off() {
     });
 }
 
+/// Steam Power is cheaper than Chemistry and both lead to Rocketry. Exercise
+/// the actual research order on each side of the rival's first launch.
+#[test]
+fn an_urgent_rocket_keeps_the_lab_unlock_after_industrialization() {
+    for landed in [false, true] {
+        for (labs, industry, expected) in [
+            (true, true, "chemistry"),
+            (false, true, "steam_power"),
+            (true, false, "industrialization"),
+        ] {
+            let mut g = university_empire(8_816);
+            for tech in ["sanitation", "economics", "replaceable_parts"] {
+                g.players[0].techs.insert(Name::new(tech));
+            }
+            if industry {
+                g.players[0].techs.insert(crate::name!("industrialization"));
+            }
+            g.record_contact(0, 1);
+            g.world_era = 5;
+            g.turn = 120;
+            g.players[1].techs = g.rules.techs.keys().copied().collect();
+            let mut ai = science_seat(labs);
+            if landed {
+                g.players[1]
+                    .science_projects
+                    .insert("launch_earth_satellite".to_string());
+                ai.enable_rival_launch_outranks_the_army_upgrade();
+                assert_eq!(ai.rival_launch_rocketry_goal(&g, 0), Some("rocketry"));
+            } else {
+                ai.enable_rocketry_before_the_landing();
+                assert_eq!(
+                    ai.rocketry_before_the_landing_goal(&g, 0, None),
+                    Some("rocketry")
+                );
+            }
+            let plan = science_plan(&g);
+            ai.advanced_research(&mut g, 0, &plan);
+            assert_eq!(
+                g.players[0].research.as_deref(),
+                Some(expected),
+                "landed={landed}, labs={labs}, industry={industry}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_university_empire_on_the_rocketry_goal_names_chemistry_only_with_the_gene() {
     let game = university_empire(8_811);

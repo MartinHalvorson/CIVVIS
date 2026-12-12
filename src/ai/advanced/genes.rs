@@ -7160,6 +7160,14 @@ pub const GENES: &[Gene] = &[
     // that rival up to 3x instead of 1.5x. Opt-in; see
     // `advanced/peacetime_deterrence_ceiling_3.rs`.
     Gene { tag: "peacetime-deterrence-ceiling-3", field: "peacetime_deterrence_ceiling_3", kind: Kind::OptIn, enable: AdvancedAi::enable_peacetime_deterrence_ceiling_3, disable: AdvancedAi::disable_peacetime_deterrence_ceiling_3 },
+    // Live Deity 2026-12-05 to 12-12, 16 event logs: 1-3 of 9-17 cities held
+    // a soldier at t100-t150 while 6-17 stood exactly one Amenity short and
+    // Retainers was slotted; the reserve force held five soldiers on one tile
+    // (142846Z t125). The Retainers garrison walk ran only for units with no
+    // force orders. A land-reserve soldier takes that walk first. Screen
+    // (36 seats): win +5.7 pp (SE 14.7), civilians lost +1.3 (z +2.7);
+    // opt-in, unarmed. See `advanced/reserve_garrisons_the_short_cities.rs`.
+    Gene { tag: "reserve-garrisons-the-short-cities", field: "reserve_garrisons_the_short_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_garrisons_the_short_cities, disable: AdvancedAi::disable_reserve_garrisons_the_short_cities },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

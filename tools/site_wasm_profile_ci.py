@@ -18,6 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import _common
 import site_wasm_pair as pair
 import site_wasm_profile as reader
 import site_wasm_symbols as symbols
@@ -98,7 +99,8 @@ def profile_game(qualified: Path, source: str, out: Path, case: str, run_id: int
                "--cpu-prof-name=engine.cpuprofile", str(pair.DRIVER.resolve()),
                str(module.resolve()), str(seed), roster, str(save.resolve())]
     result = {"phase": "profiling", "source": source, "qualification": receipt,
-              "qualification_run": run_id, "qualification_url": provenance.get("html_url"),
+              "qualification_run": run_id,
+              "qualification_url": _common.source_link(provenance.get("html_url")),
               "tooling_source": os.environ.get("GITHUB_SHA"), "runtime": runtime,
               "driver_sha256": hashlib.sha256(pair.DRIVER.read_bytes()).hexdigest(),
               "case": case, "command": command,

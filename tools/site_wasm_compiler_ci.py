@@ -20,6 +20,7 @@ import subprocess
 from collections import defaultdict
 from pathlib import Path
 
+import _common
 import site_wasm_pair as pair
 import site_wasm_profile as reader
 import site_wasm_profile_ci as guard
@@ -183,7 +184,7 @@ def observe(qualified: Path, source: str, out: Path, case: str, run_id: int,
     roster, seed = guard.CASES[case]
     result = {"phase": "observing", "source": source, "case": case,
               "qualification": qualification, "qualification_run": run_id,
-              "qualification_url": provenance.get("html_url"), "runtime": runtime,
+              "qualification_url": _common.source_link(provenance.get("html_url")), "runtime": runtime,
               "tooling_source": os.environ.get("GITHUB_SHA"),
               "driver_sha256": hashlib.sha256(pair.DRIVER.read_bytes()).hexdigest(),
               "games": {}, "commands": {},
