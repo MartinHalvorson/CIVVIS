@@ -8017,6 +8017,15 @@
           "boosted-bargain-first-3": null
         }
       },
+      "border-cities-wall-against-the-stronger": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "border-cities-wall-against-the-stronger": null,
+          "border-cities-wall-against-the-stronger-2": null
+        }
+      },
       "border-parity": {
         "rule_on": [
           "border-parity"
