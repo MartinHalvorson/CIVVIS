@@ -788,10 +788,11 @@ impl Game {
         O: MovementFloodOutput<V>,
     {
         let max_moves = self.unit_max_moves(uid);
-        // Both of these ask the unit, never the tile, and the loop below asks
-        // them once per neighbour of every tile it expands — see
-        // `Game::unit_moves_cap` and `Game::formation_zoc_test`.
-        let cap = self.unit_moves_cap(uid);
+        // One formation on an immutable board. Only the endpoints change
+        // between steps, and the source is shared by all its neighbours.
+        let unit = &self.units[&uid];
+        let terms = self.step_terms(unit);
+        let mut allowance = self.flood_allowance(uid);
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
@@ -828,6 +829,8 @@ impl Game {
             if rem <= 0.0 || stopped {
                 continue;
             }
+            let source = self.step_position(unit, cur);
+            let fresh = cur == start && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
                 let neighbor_index = neighbor_index as usize;
@@ -866,14 +869,12 @@ impl Game {
                 if !passable(cur, n) {
                     continue;
                 }
-                let cost = self.unit_step_cost(uid, cur, n);
-                let fresh = cur == start && rem >= max_moves;
+                let destination = self.step_position(unit, n);
+                let cost = self.price_step(unit, &terms, source, destination);
                 if rem < cost && !fresh {
                     continue; // MP paid up front (Civ 6)
                 }
-                let new_rem = (rem - cost)
-                    .max(0.0)
-                    .min(self.capped_moves_at(uid, &cap, n));
+                let new_rem = (rem - cost).max(0.0).min(allowance(destination));
                 // Entry may be reconsidered from several neighbors, especially
                 // when ZOC zeroes an earlier arrival. Only the remaining
                 // movement depends on the route: this predicate reads the
