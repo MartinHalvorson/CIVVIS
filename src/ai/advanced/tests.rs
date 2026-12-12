@@ -11578,8 +11578,8 @@ fn culture_strategy_treats_tourism_as_a_builder_yield() {
     assert!(g.tile_appeal(pos) >= 4);
     let ai = AdvancedAi::targeting(VictoryTarget::Culture);
 
-    let resort = ai.improvement_value(&g, pos, "seaside_resort", GrandStrategy::Culture);
-    let farm = ai.improvement_value(&g, pos, "farm", GrandStrategy::Culture);
+    let resort = ai.improvement_value(&g, 0, pos, "seaside_resort", GrandStrategy::Culture);
+    let farm = ai.improvement_value(&g, 0, pos, "farm", GrandStrategy::Culture);
 
     assert!(resort > farm + 100.0, "resort={resort}, farm={farm}");
 }
