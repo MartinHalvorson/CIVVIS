@@ -368,12 +368,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `data/cheat_scale.json`, a new file beside the ladder:
     // the two steps of the scale of cheating past Deity (Lv 9, Lv 10). No
     // shipped rung, number or rule changed.
+    // Republican Legacy adds the wildcard and both specialty district
+    // effects from Expansion2/Data/Expansion1_Governments.xml.
     // Tata and Ibuka extend the Information Era merchant queue. They grant
     // Tourism per Campus and Industrial Zone respectively. Earlier ledgers
     // converted any points after Lauder to Faith.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:827af785d8885b40"
+        "fnv1a64:4a9f5f2334479ee4"
     );
 }
 
@@ -1236,10 +1238,18 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // 118 civic-unlocked cards plus the eleven Dark Age cards
-    // (`Policies_XP1` RequiresDarkAge = 1), which no civic unlocks — a
-    // Dark Age is what puts them on offer.
-    assert_eq!(rules.policies.len(), 129);
+    // The 118 civic unlocks, eleven Dark Age cards and one legacy card.
+    // An ungated new card must not quietly join every government's menu.
+    assert_eq!(rules.policies.len(), 130);
+    assert_eq!(
+        rules
+            .policies
+            .iter()
+            .filter(|(_, spec)| spec.civic.is_none() && !spec.dark_age)
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>(),
+        ["gov_classical_republic"]
+    );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
         11
