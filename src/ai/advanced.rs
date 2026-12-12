@@ -8794,6 +8794,10 @@ pub struct AdvancedAi {
     /// stands at a city whose Defend row is short. See
     /// `advanced/home_war_calls_off_the_camp.rs`. Opt-in.
     home_war_calls_off_the_camp: bool,
+    /// `governor-holds-the-frontier-site`: a stranded Settler founds where a
+    /// postable Governor covers the measured Loyalty loss, and the Governor
+    /// is posted. See `advanced/governor_holds_the_frontier_site.rs`. Opt-in.
+    governor_holds_the_frontier_site: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -13303,6 +13307,9 @@ mod government_ladder;
 /// `government-reach-pays-the-switch`: see `advanced/government_reach.rs`.
 mod government_reach;
 mod governor_dividends;
+/// `governor-holds-the-frontier-site`: see
+/// `advanced/governor_holds_the_frontier_site.rs`.
+mod governor_holds_the_frontier_site;
 mod higher_level_strategy;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
@@ -14689,6 +14696,7 @@ impl AdvancedAi {
             founding_waits_out_the_raiders: false,
             founding_raider_holds: BTreeMap::new(),
             // ---- append: g-k ----------------------------------------
+            governor_holds_the_frontier_site: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
@@ -26685,6 +26693,12 @@ impl AdvancedAi {
         site: Pos,
         forecast: &SiteForecast,
     ) -> Option<String> {
+        // `governor-holds-the-frontier-site`: a measured plot whose loss a
+        // postable Governor covers; the measurement holds every rival city,
+        // seen or not. See `advanced/governor_holds_the_frontier_site.rs`.
+        if self.governor_holds_the_site(g, pid, site, forecast) {
+            return self.native_settlement_risk_verdict(g, pid, site);
+        }
         // A measured native contribution is stronger evidence than the modeled
         // rate behind `loyalty-rate-alarm`. Honor it on the ordinary live path
         // even when no rival city is visible, including move-and-found batches.

@@ -6580,6 +6580,18 @@ pub const GENES: &[Gene] = &[
     // walls can be taken. Opt-in; see
     // `advanced/hopeless_duel_plays_for_score.rs`.
     Gene { tag: "hopeless-duel-plays-for-score", field: "hopeless_duel_plays_for_score", kind: Kind::OptIn, enable: AdvancedAi::enable_hopeless_duel_plays_for_score, disable: AdvancedAi::disable_hopeless_duel_plays_for_score },
+    // Strategy loop 2026-12-12, mistake stranded-settler-refuses-governed-sites:
+    // Deity Arabia t12-20261212T023847Z (rival Science victory t152) founded 4
+    // cities by t48 and none after; two Settlers walked t47-152 and t57-152,
+    // every site refused on the host-measured Loyalty forecast (-3 a turn,
+    // revolt in 34 turns at t75) while the lens offered -3..-4 plots at t60,
+    // t80 and t140 that a Governor (+8) would hold; one or two Governors were
+    // seated against four cities. With the gene on, once a Settler has walked
+    // 12 standard turns, a measured plot whose loss plus 2 a Governor covers
+    // passes when a Governor is postable, and each city of ours a Governor
+    // would turn from revolting gets one. Opt-in; see
+    // `advanced/governor_holds_the_frontier_site.rs`.
+    Gene { tag: "governor-holds-the-frontier-site", field: "governor_holds_the_frontier_site", kind: Kind::OptIn, enable: AdvancedAi::enable_governor_holds_the_frontier_site, disable: AdvancedAi::disable_governor_holds_the_frontier_site },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel

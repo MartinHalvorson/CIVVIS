@@ -191,6 +191,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `every-launch-holds-the-pad` | off (unmeasured) | Opt-in gene `every-launch-holds-the-pad`; see `advanced/every_launch_holds_the_pad.rs`. | 1 \| 1 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
 | `founding-waits-out-the-raiders` | off (unmeasured) | Opt-in gene `founding-waits-out-the-raiders`; see `advanced/founding_waits_out_the_raiders.rs`. | 1 \| 1 |
+| `governor-holds-the-frontier-site` | off (unmeasured) | A stranded Settler founds where a postable Governor covers the measured Loyalty loss; see `advanced/governor_holds_the_frontier_site.rs`. | 1 \| 1 |
 | `napoleon-checks-the-report` | off (unmeasured) | Opt-in gene `napoleon-checks-the-report` (Napoleon's maxim LXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `napoleon-cool-head` | off (unmeasured) | Opt-in gene `napoleon-cool-head` (Napoleon's maxim LXXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `napoleon-determined-courage` | off (unmeasured) | Opt-in gene `napoleon-determined-courage` (Napoleon's maxim LXV); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |

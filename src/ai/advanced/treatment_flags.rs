@@ -658,6 +658,10 @@ impl AdvancedAi {
         /// Domination seat whose offensive reads hopeless past mid-game plays
         /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
         hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
+        /// A stranded Settler founds where a postable Governor covers the
+        /// measured Loyalty loss; see
+        /// `advanced/governor_holds_the_frontier_site.rs`.
+        governor_holds_the_frontier_site => enable_governor_holds_the_frontier_site, disable_governor_holds_the_frontier_site;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.

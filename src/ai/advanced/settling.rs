@@ -2136,6 +2136,12 @@ impl AdvancedAi {
         if let Some(why) = self.settle_site_frontier_loyalty_verdict_with(g, pid, site, forecast) {
             return Some(why);
         }
+        // `governor-holds-the-frontier-site`: the host measured this plot, and a
+        // Governor posted to it covers the loss. See
+        // `advanced/governor_holds_the_frontier_site.rs`.
+        if self.governor_holds_the_site(g, pid, site, forecast) {
+            return None;
+        }
         // `exhaustion-loyalty-guard` and an explicit Science lane: the
         // forecast below sums the rival cities the mirror can see, and
         // under-reads the ones it cannot.
@@ -2269,7 +2275,10 @@ impl AdvancedAi {
         if self.settler_walk_clock_runs_all_game {
             self.note_settler_walk(g, pid, uid);
         }
-        if self.settle_sooner || self.fog_yields_to_a_stranded_settler {
+        if self.settle_sooner
+            || self.fog_yields_to_a_stranded_settler
+            || self.governor_holds_the_frontier_site
+        {
             // The walk clock starts the first turn the Settler is stepped,
             // whichever branch below steps it. See `settle_sooner` and
             // `advanced/fog_yields_stranded.rs`.
