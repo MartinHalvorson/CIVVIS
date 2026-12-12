@@ -106,6 +106,14 @@ assert(clears == 1, "quiet frames repaint nothing")
 -- Never ask for or redraw a hidden yield. Recheck the plot when the batch
 -- is applied, including a discovery that was retracted before publication.
 local reading = reads
+for _, name in ipairs({ "PlayerVisibilityManager", "VisibilityLayerTypes", "UILens" }) do
+	local saved = env[name]
+	env[name] = nil
+	icon()
+	flush()
+	env[name] = saved
+	assert(reads == reading and clears == 1, "missing " .. name)
+end
 for _, state in ipairs({ HIDDEN, REVEALED }) do
 	icon(state)
 	flush()

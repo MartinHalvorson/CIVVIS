@@ -300,8 +300,9 @@ local function followResources()
 	local names = { YIELD_FOOD = "Food", YIELD_PRODUCTION = "Production", YIELD_GOLD = "Gold",
 		YIELD_SCIENCE = "Science", YIELD_CULTURE = "Culture", YIELD_FAITH = "Faith" };
 	local function repaint(seat, id, kind)
+		if PlayerVisibilityManager == nil or VisibilityLayerTypes == nil or UILens == nil then return; end
 		local sight = PlayerVisibilityManager.GetPlayerVisibility(seat);
-		if sight:GetState(id) ~= VISIBLE
+		if sight == nil or sight:GetState(id) ~= VISIBLE
 				or sight:GetLayerValue(VisibilityLayerTypes.RESOURCES, id) ~= kind then return; end
 		local player, resource = Players[seat], GameInfo.Resources[kind];
 		if player:GetResources():IsResourceVisible(resource.Hash) ~= true then return; end
