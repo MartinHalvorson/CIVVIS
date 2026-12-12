@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -20,6 +21,36 @@ class RepoRootTest(unittest.TestCase):
         root = _common.repo_root()
         self.assertTrue((root / "tools" / "_common.py").is_file())
         self.assertEqual(root, Path(__file__).resolve().parent.parent)
+
+
+class SourceLinkTest(unittest.TestCase):
+    """A page of this repository is shown under the site's address."""
+
+    def link(self, url, slug="someone/CIVVIS"):
+        with mock.patch.object(_common, "repository_slug", return_value=slug):
+            return _common.source_link(url)
+
+    def test_a_page_of_this_repository_moves_under_the_site(self):
+        for rest in ("", "/", "/pull/7", "/actions/runs/31116714949", "/tree/agent/a/b",
+                     "/issues/9#issuecomment-1", "/blob/main/docs/ELO.md?plain=1"):
+            with self.subTest(rest=rest):
+                self.assertEqual(self.link("https://github.com/someone/CIVVIS" + rest),
+                                 "https://civvis.ai/github" + rest)
+
+    def test_the_owner_is_matched_whatever_its_case(self):
+        self.assertEqual(self.link("https://github.com/SomeOne/civvis/pull/7"),
+                         "https://civvis.ai/github/pull/7")
+
+    def test_anything_else_comes_back_as_given(self):
+        for url in (None, "", "https://example.invalid/8", "https://github.com/owner/CIVVIS/pull/7",
+                    "https://github.com/someone/CIVVIS-fork/pull/7", "https://github.com/someone",
+                    "https://api.github.com/repos/someone/CIVVIS/pulls/7"):
+            with self.subTest(url=url):
+                self.assertEqual(self.link(url), url)
+
+    def test_a_tree_that_is_no_clone_changes_nothing(self):
+        self.assertEqual(self.link("https://github.com/someone/CIVVIS/pull/7", slug=""),
+                         "https://github.com/someone/CIVVIS/pull/7")
 
 
 class RunTest(unittest.TestCase):
