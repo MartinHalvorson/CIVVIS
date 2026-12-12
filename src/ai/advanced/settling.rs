@@ -20,6 +20,9 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod scan_tests;
+
 #[derive(Clone, Copy)]
 enum SettlerSiteGround {
     Any,
@@ -493,83 +496,78 @@ impl AdvancedAi {
         };
         let (city_exclusion, city_state_exclusion) = exclusions.get_or_insert_with(|| {
             (
-                tile_bits(g, g.cities.values().flat_map(|city| g.wdisk(city.pos, 3))),
+                founding_exclusions(&g.map, g.cities.values().map(|city| city.pos)),
                 tile_bits(g, self.city_state_settlement_exclusion(g, pid)),
             )
         });
-        // `index_of` gives every on-map plot its own index and no position
-        // off the map one, so a bit answers exactly what a set of positions
-        // did for every plot the filter below reaches (it has a tile).
-        let excluded = |bits: &TileBits, pos: Pos| {
-            g.map
-                .tiles
-                .index_of(pos)
-                .is_some_and(|index| bits.contains(index))
-        };
+        // Read the slot once for both exclusions and the tile. A host can
+        // also refuse a site that the map and the founding distance allow.
+        let tiles = g.map.tiles.values().as_slice();
+        let mut eligible = g.wdisk(from, radius).into_iter().filter(|&pos| {
+            let Some(index) = g.map.tiles.index_of(pos) else {
+                return false;
+            };
+            if city_exclusion.contains(index) || city_state_exclusion.contains(index) {
+                return false;
+            }
+            let tile = &tiles[index];
+            !g.blocked_city_sites.contains(&pos)
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && !g.tile_is_natural_wonder(tile)
+                && tile.owner_city.is_none_or(|cid| {
+                    // A tile can name a city absent from the current table.
+                    g.cities.get(&cid).is_some_and(|city| city.owner == pid)
+                })
+        });
         // The seat's kept prefilter scores, valid for this board and economy;
         // see `settlement_prefilter_memo`. Released before any site is valued.
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
-        let mut candidates = g
-            .wdisk(from, radius)
-            .into_iter()
-            .filter_map(|pos| {
-                let tile = g.map.get(pos)?;
-                // A site the HOST engine refused is not settleable however good it looks;
-                // see `Game::blocked_city_sites`, which is empty in an ordinary game.
-                if g.blocked_city_sites.contains(&pos)
-                    || g.rules.is_water(tile)
-                    || !g.rules.is_passable(tile)
-                    || g.tile_is_natural_wonder(tile)
-                    || excluded(city_exclusion, pos)
-                    || excluded(city_state_exclusion, pos)
-                    || tile.owner_city.is_some_and(|cid| {
-                        // A tile can name a city absent from the current table.
-                        // Keep that unresolved claim out of settlement candidates.
-                        g.cities.get(&cid).is_none_or(|city| city.owner != pid)
-                    })
-                {
-                    return None;
-                }
-                let prefilter_score = prefilter_limit
-                    .map(|_| {
-                        if let Some(cached) = prefilter_cache
-                            .as_deref()
-                            .and_then(|cache| cache.get(&pos).copied())
-                        {
-                            return cached;
-                        }
-                        // `contested_land_first`: a contested site is never
-                        // cut before it is priced. Its credit reads this
-                        // turn's fronts and is asked live; the rest is kept.
-                        let base = match kept_prefilter.as_deref_mut() {
-                            Some(memo) => self.kept_settlement_prefilter_score(g, pid, pos, memo),
-                            None => self
-                                .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
-                        };
-                        // The cheaper shortlist must see the same native
-                        // site bonus that the full settlement score reads.
-                        let score = base
-                            + self.contested_land_credit(g, pid, pos)
-                            + Self::menelik_hill_site_credit(g, pid, pos);
-                        if let Some(cache) = prefilter_cache.as_deref_mut() {
-                            cache.insert(pos, score);
-                        }
-                        score
-                    })
-                    .unwrap_or(0.0);
-                Some((pos, prefilter_score))
-            })
-            .collect::<Vec<_>>();
+        // An existence check without a prefilter reads eligible plots
+        // directly in disk order until one qualifies.
+        let mut ranked = if stop_at_first && prefilter_limit.is_none() {
+            Vec::new()
+        } else {
+            eligible
+                .by_ref()
+                .map(|pos| {
+                    let prefilter_score = prefilter_limit
+                        .map(|_| {
+                            if let Some(cached) = prefilter_cache
+                                .as_deref()
+                                .and_then(|cache| cache.get(&pos).copied())
+                            {
+                                return cached;
+                            }
+                            // `contested_land_first`: a contested site is never
+                            // cut before it is priced. Its credit reads this
+                            // turn's fronts and is asked live; the rest is kept.
+                            let base = match kept_prefilter.as_deref_mut() {
+                                Some(memo) => {
+                                    self.kept_settlement_prefilter_score(g, pid, pos, memo)
+                                }
+                                None => self.settlement_prefilter_score_with_water_science_wonder(
+                                    g, pid, pos,
+                                ),
+                            };
+                            // The cheaper shortlist must see the same native
+                            // site bonus that the full settlement score reads.
+                            let score = base
+                                + self.contested_land_credit(g, pid, pos)
+                                + Self::menelik_hill_site_credit(g, pid, pos);
+                            if let Some(cache) = prefilter_cache.as_deref_mut() {
+                                cache.insert(pos, score);
+                            }
+                            score
+                        })
+                        .unwrap_or(0.0);
+                    (pos, prefilter_score)
+                })
+                .collect()
+        };
         drop(kept_prefilter);
-        let mut overflow = Vec::new();
-        if let Some(limit) = prefilter_limit {
-            candidates.sort_by_shared(|left, right| {
-                right.1.total_cmp(&left.1).then(left.0.cmp(&right.0))
-            });
-            if candidates.len() > limit {
-                overflow = candidates.split_off(limit);
-            }
-        }
+        let first = settlement_shortlist(&mut ranked, prefilter_limit);
+        let (candidates, overflow) = ranked.split_at_mut(first);
         // ⚠ The batch prefill, not the scoring loop, is what a ranking scan
         // pays for: it computes the static value of EVERY candidate up front,
         // and that value is a growth forecast over each site's radius-2 disk.
@@ -634,7 +632,7 @@ impl AdvancedAi {
                 None
             }
         };
-        for (pos, _) in candidates {
+        for pos in candidates.iter().map(|&(pos, _)| pos).chain(eligible) {
             if let Some((pos, value, normal)) = score_site(pos) {
                 if normal {
                     sites.push((pos, value));
@@ -652,8 +650,9 @@ impl AdvancedAi {
         // A cheap local estimate can miss every worthwhile site on a sparse
         // map. Pay the full scan only in that failure case, preserving the
         // existing fallback behavior without taxing ordinary global searches.
-        if sites.is_empty() {
-            for (pos, _) in overflow {
+        if sites.is_empty() && !overflow.is_empty() {
+            overflow.sort_by_shared(prefilter_order);
+            for &(pos, _) in overflow.iter() {
                 if let Some((pos, value, normal)) = score_site(pos) {
                     if normal {
                         sites.push((pos, value));
@@ -3818,6 +3817,45 @@ impl AdvancedAi {
         }
         None
     }
+}
+
+/// A wrapped plot can be visited more than once. Marking it twice leaves
+/// the same set of excluded slots as the owned, sorted disks.
+fn founding_exclusions(
+    map: &crate::world::WorldMap,
+    cities: impl Iterator<Item = Pos>,
+) -> TileBits {
+    let mut bits = TileBits::with_capacity(map.tiles.len());
+    for city in cities {
+        map.for_each_disk(city, 3, |pos| {
+            if let Some(index) = map.tiles.index_of(pos) {
+                bits.insert(index);
+            }
+        });
+    }
+    bits
+}
+
+fn prefilter_order(left: &(Pos, f64), right: &(Pos, f64)) -> std::cmp::Ordering {
+    right
+        .1
+        .total_cmp(&left.1)
+        .then_with(|| left.0.cmp(&right.0))
+}
+
+/// Sort only the sites the first pass visits. Positions break every tie
+/// between distinct plots, so the partition has the same cutoff as a full
+/// sort. The fallback sorts the remaining slice only when it is read.
+fn settlement_shortlist(ranked: &mut [(Pos, f64)], limit: Option<usize>) -> usize {
+    let Some(limit) = limit else {
+        return ranked.len();
+    };
+    let n = limit.min(ranked.len());
+    if n > 0 && n < ranked.len() {
+        ranked.select_nth_unstable_by(n, prefilter_order);
+    }
+    ranked[..n].sort_by_shared(prefilter_order);
+    n
 }
 
 /// `positions` as one bit per tile, for a scan that asks membership plot by
