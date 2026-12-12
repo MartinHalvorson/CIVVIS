@@ -23,6 +23,13 @@ is particular to a recording of the screen:
 
  * Only the two pictures are shown (`--panels`): the game's window without its
    title bar, and the page the browser shows without the browser.
+ * It begins with the game. The keeper starts its recorder when the game's
+   journal starts, two to three seconds before the `seat` record, and turn 1
+   begins with that record. For the next second or so the screen still shows
+   Civ VI's loading screen and, where the CIVVIS page is, the result of the
+   game before. The master opens where the page turns to this game
+   (`clip_tool.swift change`), which is during turn 1. If the page is not seen
+   to turn, the master opens a second before the seat record.
  * It ends with the game. The harness journals `victory_presentation_complete`
    when the victory film is over; the recording runs on until the harness lets
    go, and by then Civ VI is closed and the screen shows what was behind it.
@@ -69,6 +76,16 @@ FILM_LATENCY_S = 0.2
 #: Kept after the event a run ends on, so the master does not end on the frame
 #: the event was written in.
 TAIL_S = 1.0
+#: Kept before the seat record when the CIVVIS page is not seen to turn to the
+#: game: the master then opens on the loading screen, not in the first move.
+LEAD_S = 1.0
+#: The page turns to a new game about a second after its seat record (measured
+#: 2026-12-12: 1.1 s). It is looked for this long after the seat, and no
+#: longer: ten seconds into a game the page's own map has moved enough to pass
+#: for a turn of the page.
+SWITCH_SEARCH_S = 10.0
+#: The master opens this long after the page turned.
+SWITCH_LEAD_S = 0.1
 #: A run with less than this of game in it is left out of a joined master.
 MIN_PART_S = 2.0
 #: The whole recording can be shown only when it is this wide for its height:
@@ -142,6 +159,13 @@ class Tools:
     def info(self, film: Path) -> dict:
         return self._answer(["info", film], f"read {Path(film).name}")
 
+    def change(self, film: Path, rectangle: str, start: float, until: float):
+        """When `rectangle` of `film` first shows another picture than at `start`, or None."""
+        answer = self._answer(["change", film, rectangle, f"{start:.2f}", f"{until:.2f}"],
+                              f"look for the CIVVIS picture in {Path(film).name}")
+        at = answer.get("at")
+        return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+
     def join(self, out: Path, films) -> dict:
         return self._answer(["join", out, *films], "join the recordings of a reloaded game")
 
@@ -171,7 +195,8 @@ def instant(event) -> float | None:
 def gather(control: Path, runs, story_events: Path) -> dict:
     """What the master needs of each run's journal, and the lines the on-screen story reads.
 
-    `{run: {"turns": [[turn, when], ...], "last": when, "won": when, "presented": when} or None}`.
+    `{run: {"turns": [[turn, when], ...], "seat": when, "last": when, "won": when,
+    "presented": when} or None}`.
     The story's lines (state frames, World Congress outcomes, the victory) of
     every run go to `story_events` in order, so a reloaded game reads as one.
     The journals are deleted a day after the game; these two files are what a
@@ -186,7 +211,7 @@ def gather(control: Path, runs, story_events: Path) -> dict:
             except OSError:
                 timeline[name] = None
                 continue
-            facts = {"turns": [], "last": None, "won": None, "presented": None}
+            facts = {"turns": [], "seat": None, "last": None, "won": None, "presented": None}
             stamp = None
             with journal:
                 for line in journal:
@@ -196,7 +221,8 @@ def gather(control: Path, runs, story_events: Path) -> dict:
                     if '"kind": "state"' in line or '"kind": "wc_outcome"' in line:
                         story.write(line if line.endswith("\n") else line + "\n")
                         continue
-                    if '"kind": "turn"' not in line and '"kind": "victory' not in line:
+                    if ('"kind": "turn"' not in line and '"kind": "victory' not in line
+                            and '"kind": "seat"' not in line):
                         continue
                     try:
                         event = json.loads(line)
@@ -205,6 +231,8 @@ def gather(control: Path, runs, story_events: Path) -> dict:
                     kind, when = event.get("kind"), instant(event)
                     if kind == "turn" and isinstance(event.get("turn"), int) and when is not None:
                         facts["turns"].append([event["turn"], when])
+                    elif kind == "seat" and facts["seat"] is None:
+                        facts["seat"] = when
                     elif kind == "victory":
                         story.write(line if line.endswith("\n") else line + "\n")
                         if victory_state.local_victory(event):
@@ -218,15 +246,19 @@ def gather(control: Path, runs, story_events: Path) -> dict:
 
 # --------------------------------------------------------------- the cut
 
-def plan(parts, timeline) -> dict:
+def plan(parts, timeline, opening=None) -> dict:
     """Which seconds of the recording are the game.
 
     `parts`: `[{"tag", "started", "duration"}]` in the order they were filmed.
-    Every part is cut where its run ended: at the end of the victory film for
-    the run that won, at the last journalled event for a run that was reloaded.
-    The answer is in seconds of the parts laid end to end (`offset` is where a
-    part begins there), which is what the renderer's `--start`, `--dur` and
-    `--cut` take.
+    Every part begins a moment before its run's seat record, where the first
+    turn of that run begins, if the recorder was already running then.
+    `opening` is `(part, seconds into it)`: where that part was seen to show
+    its game, which is later than its seat record. It is
+    cut where its run ended: at the end of the victory film for the run that
+    won, at the last journalled event for a run that was reloaded. The answer
+    is in seconds of the parts laid end to end (`offset` is where a part
+    begins there), which is what the renderer's `--start`, `--dur` and `--cut`
+    take.
     """
     windows, offset = [], 0.0
     for index, part in enumerate(parts):
@@ -234,45 +266,73 @@ def plan(parts, timeline) -> dict:
         facts = timeline.get(part["tag"]) or {}
         started = part.get("started")
         film_start = started + FILM_LATENCY_S if isinstance(started, (int, float)) else None
-        won, presented = facts.get("won"), facts.get("presented")
+        won, presented, seat = facts.get("won"), facts.get("presented"), facts.get("seat")
         ends = presented if won is not None and presented is not None and presented >= won else facts.get("last")
-        until = length
+        begin, until = 0.0, length
         if film_start is not None and ends is not None:
             until = max(0.0, min(length, ends - film_start + TAIL_S))
-        windows.append({"part": index, "offset": round(offset, 3), "to": round(until, 3),
+        if film_start is not None and seat is not None:
+            begin = max(0.0, min(until, seat - film_start - LEAD_S))
+        if opening and opening[0] == index:
+            begin = max(begin, min(until, float(opening[1])))
+        windows.append({"part": index, "offset": round(offset, 3), "from": round(begin, 3), "to": round(until, 3),
                         "film_start": film_start, "trimmed": round(length - until, 3)})
         offset += length
-    kept = [window for window in windows if window["to"] >= MIN_PART_S]
+    kept = [window for window in windows if window["to"] - window["from"] >= MIN_PART_S]
     if not kept:
         # Nothing in the journals places the game in the film: all of it is shown.
         kept = [dict(window, to=round(float(parts[window["part"]]["duration"]), 3), trimmed=0.0)
                 for window in windows]
+        for window in kept:
+            window["from"] = 0.0
     at = 0.0
     for window in kept:
         window["master"] = round(at, 3)
-        at += window["to"]
-    cuts = [[round(a["offset"] + a["to"], 3), b["offset"]] for a, b in zip(kept, kept[1:])
-            if b["offset"] - (a["offset"] + a["to"]) > 0.05]
-    return {"windows": kept, "start": kept[0]["offset"], "end": round(kept[-1]["offset"] + kept[-1]["to"], 3),
-            "cuts": cuts, "seconds": round(at, 3)}
+        at += window["to"] - window["from"]
+    cuts = [[round(a["offset"] + a["to"], 3), round(b["offset"] + b["from"], 3)] for a, b in zip(kept, kept[1:])
+            if b["offset"] + b["from"] - (a["offset"] + a["to"]) > 0.05]
+    return {"windows": kept, "start": round(kept[0]["offset"] + kept[0]["from"], 3),
+            "end": round(kept[-1]["offset"] + kept[-1]["to"], 3), "cuts": cuts, "seconds": round(at, 3)}
 
 
-def turn_offsets(cut: dict, parts, timeline) -> dict:
+def turn_offsets(cut: dict, parts, timeline, final_turn=None) -> dict:
     """`{turn: seconds into the master}` for every turn whose start is in the master.
 
     A reload plays some turns twice. The later playing is the one that counts,
     so the scoreboard never runs ahead of the picture, and a turn that would
     then stand before an earlier turn is left out.
+
+    A game can be won in the change of turn, with no `turn` event for the turn
+    the victory names (2026-12-12, Netherlands: won on turn 162, last turn
+    event 161, and the scoreboard ended on "19 / 20"). The final turn is then
+    where the victory is, so the scoreboard closes on the result.
     """
     found = {}
     for window in cut["windows"]:
         if window["film_start"] is None:
             continue
         facts = timeline.get(parts[window["part"]]["tag"]) or {}
-        for turn, when in facts.get("turns") or []:
+
+        def place(when):
             local = when - window["film_start"]
-            if 0 <= local <= window["to"]:
-                found[turn] = round(window["master"] + local, 2)
+            if window["from"] <= local <= window["to"]:
+                return round(window["master"] + local - window["from"], 2)
+            return None
+        under_way = None
+        for turn, when in facts.get("turns") or []:
+            at = place(when)
+            if at is not None:
+                found[turn] = at
+            elif when - window["film_start"] < window["from"]:
+                under_way = turn
+        if under_way is not None:
+            # The turn being played where this part opens: the scoreboard
+            # shows it from the first frame, not the turn after it.
+            found[under_way] = window["master"]
+        if isinstance(final_turn, int) and final_turn not in found and facts.get("won") is not None:
+            at = place(facts["won"])
+            if at is not None:
+                found[final_turn] = at
     offsets, latest = {}, -1.0
     for turn in sorted(found):
         if found[turn] >= latest:
@@ -440,11 +500,30 @@ def make(folder: Path, tools=None, say=print) -> dict:
     cut = plan(parts, timeline)
     panels, panel_note = panels_of(parts)
     notes = [panel_note] if panel_note else []
+    first = cut["windows"][0]
+    seat = (timeline.get(parts[first["part"]]["tag"]) or {}).get("seat")
+    if panels and seat is not None and first["film_start"] is not None and seat >= first["film_start"]:
+        # The recording began before this game did, so the CIVVIS page begins
+        # on the game before it. The master opens where the page turns.
+        seat_at = seat - first["film_start"]
+        try:
+            turned = tools.change(folder / parts[first["part"]]["file"], panels.split(";")[1], first["from"],
+                                  min(first["to"], seat_at + SWITCH_SEARCH_S))
+        except MasterError as error:
+            turned = None
+            say(f"{error}")
+        if turned is not None:
+            cut = plan(parts, timeline, opening=(first["part"], turned + SWITCH_LEAD_S))
+            say(f"the CIVVIS picture turns to this game {turned - seat_at:+.1f} s from its seat record; "
+                "the master opens there")
+        else:
+            notes.append(f"The CIVVIS picture was not seen to turn to this game within {SWITCH_SEARCH_S:.0f} s of "
+                         "its seat record, so the master opens a second before that record.")
     missing = [part["tag"] for part in parts if not timeline.get(part["tag"])]
     if missing:
         notes.append("No journal was found for " + ", ".join(missing) + ": that recording is shown to its end.")
-    offsets = turn_offsets(cut, parts, timeline)
     final_turn = job["result"].get("turn")
+    offsets = turn_offsets(cut, parts, timeline, final_turn)
     words = texts(job["seat"], job["result"], base)
     story = None
     try:
@@ -476,8 +555,8 @@ def make(folder: Path, tools=None, say=print) -> dict:
     if story:
         (work / "hud.json").write_text(json.dumps({"items": story["items"], "callouts": story["callouts"]}))
         arguments += ["--hud", work / "hud.json"]
-    say(f"rendering {clock(cut['seconds'])} of game ({sum(w['trimmed'] for w in cut['windows']):.1f} s after "
-        "the game is left off)")
+    say(f"rendering {clock(cut['seconds'])} of game ({cut['windows'][0]['from']:.1f} s before it and "
+        f"{sum(w['trimmed'] for w in cut['windows']):.1f} s after it are left off)")
     sys.stdout.flush()
     code = tools.render(arguments)
     if code != 0 or not rendered.exists():
