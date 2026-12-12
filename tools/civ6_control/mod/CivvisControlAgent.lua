@@ -23570,6 +23570,16 @@ CivvisOwnUnitClasses = function(pid)
 	return counts;
 end
 
+-- Each rival's Diplomatic Victory points by player id, from the ballot's
+-- candidates. Bare global: the main chunk is at the register cap.
+CivvisRivalPoints = function(candidates)
+	local points = {};
+	for _, c in ipairs(type(candidates) == "table" and candidates or {}) do
+		if type(c) == "table" and tonumber(c.id) ~= nil then points[tonumber(c.id)] = tonumber(c.points); end
+	end
+	return points;
+end
+
 CivvisWcJoinCast = function(q)
 	q = type(q) == "table" and q or {};
 	local config = type(q.config) == "table" and q.config or {};
@@ -23761,6 +23771,87 @@ CivvisWcJoinCast = function(q)
 		end
 	end
 	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
+	-- ★★★ OPT-IN (`WcCarryOffered`, off unless set): A RESULT WE WOULD MISS IS
+	-- OUTBID WITH THE FEWEST VOTES THE BALLOT OFFERS. What is left after the
+	-- join, the carry and the settle below: the rivals carry a target the
+	-- ballot does not offer us (a major we have not met), the top targets tie
+	-- and one of them is us, or the options tie. The rivals' votes are cast,
+	-- so the price of every offered option and target is exact: the fewest
+	-- votes for which the host's rule above returns it. The vote takes the
+	-- cheapest one, up to `WcCarryOfferedMaxFavor` (40, five votes), or the
+	-- whole bank from `WcCarryOfferedLastPoints` (17) of our points, where
+	-- this session's matches can win. Live Deity, 2026-12-11, 8 games, 4 won:
+	-- 13 regular resolutions missed in 13 of 53 sessions, 12 of them by t93 on
+	-- one or two votes a target (Public Relations 7 of 9: the free vote went
+	-- to B on us while A carried), and the four losses ended 1 to 3 points
+	-- short of twenty.
+	--
+	-- At one price: a target that helps us before any other (A on us, B on us
+	-- for Public Relations, whose A doubles the Grievances around its target),
+	-- then the option the rivals carry, then the ballot's order; the target it
+	-- would hurt to be comes last. Never a pair a rival at `DvJoinCeiling`
+	-- (18) points or more has voted for: the result pays its voters too.
+	-- Never the Diplomatic Victory resolution. Recorded as `offer` (`choice`
+	-- armed, `offer = "would"` not) with `offer_option`, `offer_target`,
+	-- `offer_votes` and `offer_price`.
+	local function carryOffered()
+		local costs = type(q.costs) == "table" and q.costs or nil;
+		if dv or costs == nil then return nil; end
+		local paid = (votes > 1 and tonumber(costs[votes - 1])) or 0;
+		local bank = (tonumber(q.favor) or 0) + paid;
+		local cap = tonumber(config.WcCarryOfferedMaxFavor) or 40;
+		if (tonumber(q.points) or 0) >= (tonumber(config.WcCarryOfferedLastPoints) or 17) then
+			cap = bank;
+		end
+		if cap > bank then cap = bank; end
+		local feeds = { [1] = {}, [2] = {} };
+		local ceiling = tonumber(config.DvJoinCeiling) or 18;
+		for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
+			local who = type(sel) == "table" and tonumber(sel.PlayerID) or nil;
+			local theirs = who ~= nil and who ~= pid and type(q.rivalPoints) == "table"
+				and tonumber(q.rivalPoints[who]) or nil;
+			if theirs ~= nil and theirs >= ceiling and feeds[tonumber(sel.OptionChosen)] ~= nil then
+				feeds[tonumber(sel.OptionChosen)][tostring(sel.ResolutionTarget)] = true;
+			end
+		end
+		local us, best = tostring(pid), nil;
+		for o = 1, 2 do
+			for i = 1, #targets do
+				local key = targets[i] ~= nil and tostring(targets[i]) or nil;
+				for m = 1, (key ~= nil and not feeds[o][key] and tonumber(costs.MaxVotes)) or 0 do
+					local price = (m > 1 and tonumber(costs[m - 1])) or (m == 1 and 0) or nil;
+					if price == nil or price > cap then break; end
+					local wo, wt = outcome(o, key, m);
+					if wo == o and wt == key then
+						local rank = (keepOption == nil or keepOption == o) and 1 or 2;
+						if q.playerTargets == true and key == us then
+							local helps = (rtype == "WC_RES_PUBLIC_RELATIONS" and 2) or 1;
+							rank = o == helps and 0 or 3;
+						end
+						if best == nil or price < best.price
+								or (price == best.price and rank < best.rank) then
+							best = { option = o, index = i, votes = m, price = price, rank = rank,
+								target = key };
+						end
+						break;
+					end
+				end
+			end
+		end
+		if best == nil then return nil; end
+		rec.offer_option, rec.offer_target = best.option, best.target;
+		rec.offer_votes, rec.offer_price = best.votes, best.price;
+		if config.WcCarryOffered ~= true then rec.offer = "would"; return nil; end
+		rec.choice, rec.why = "offer", nil;
+		rec.winner_option, rec.winner = best.option, best.target;
+		rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+		return best.option, best.index, best.votes;
+	end
+	-- The exits below that would leave the vote on a result it misses.
+	local function stand()
+		local oo, os, on = carryOffered();
+		return oo, os, on, rec;
+	end
 	-- A tie (our votes included) is the host's to break, and it breaks option
 	-- ties both ways (live: 5-5 went to B, 11-11 to A): the vote stands.
 	--
@@ -23844,17 +23935,17 @@ CivvisWcJoinCast = function(q)
 				end
 			end
 		end
-		return nil, nil, nil, rec;
+		return stand();
 	end
 	local o, t = keepOption, keepTarget;
 	local s = index(t);
-	if s == nil then rec.why = t == nil and "no_target" or "not_offered"; return nil, nil, nil, rec; end
+	if s == nil then rec.why = t == nil and "no_target" or "not_offered"; return stand(); end
 	local n = nil;
 	for m = 1, votes do
 		local wo, wt = outcome(o, t, m);
 		if wo == o and wt == t then n = m; break; end
 	end
-	if n == nil then rec.why = "cannot_carry"; return nil, nil, nil, rec; end
+	if n == nil then rec.why = "cannot_carry"; return stand(); end
 	rec.winner_option, rec.winner = o, t;
 	rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
 	if not rec.armed then rec.would = "join"; return nil, nil, nil, rec; end
@@ -32791,6 +32882,11 @@ local function tick()
 							targets = targets, pid = pid, option = option, selection = selection,
 							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY",
 							costs = costs, favor = favor,
+							points = tonumber(try(function()
+								return Players[pid]:GetStats():GetDiplomaticVictoryPoints();
+							end, nil)),
+							rivalPoints = CivvisRivalPoints(candidates),
+							playerTargets = r.TargetType == "PlayerType",
 							majors = rtype == "WC_RES_MILITARY_ADVISORY" and try(function()
 								return #PlayerManager.GetAliveMajorIDs(); end, nil) or nil,
 							unitClasses = rtype == "WC_RES_MILITARY_ADVISORY"
@@ -34119,7 +34215,17 @@ end
 --     boosts);
 --   * a Culture seat joins the World's Fair, the World Games and the
 --     Literature prize (culture, Tourism, Rock Bands);
---   * every other seat votes as before.
+--   * every other seat votes as before;
+--   * OPT-IN (`WcJoinCompetitions`, off unless set): a Science, Culture or
+--     Religious seat joins all of them while the Diplomatic victory can be
+--     won, racer or not. `racer-seat-claims-the-competition` (armed) builds
+--     the projects that take first place for exactly those seats, and can
+--     only act on a competition the seat is a member of. Live Deity with that
+--     victory on, 2026-12-05 to 12-11: in 56 games of racing seats the final
+--     standings show 39 first places in 28 games (Climate Accords 16 of 39
+--     joined, World Games 12 of 51, Aid Request 9 of 52, Military Aid 2 of 5);
+--     in 13 games of seats that do not race, 50 proposals skipped as
+--     `not_this_lane` and no first place.
 -- Never the war emergencies (Military, City-State, Religious, Nuclear,
 -- Betrayal): a vote for one of those is a declaration of war.
 --
@@ -34148,13 +34254,16 @@ CivvisCongressJoin = {
 -- the others of these kinds does not. `categories` is
 -- `GetProposals(pid).Proposals`: `[proposalType] = { ProposalsOfType = {...} }`,
 -- each proposal `{ TypeName, Sender, Target, Disabled, VotingRestriction }`.
--- Pure: `atWarWith(target)` and `blockerOf(restriction)` are the host reads.
+-- Pure: `atWarWith(target)`, `blockerOf(restriction)` and `diplomaticOn` (the
+-- Diplomatic victory can be won in this game) are the host reads.
 -- Both lists are sorted, so the order of `pairs` never reaches the log.
-CivvisCongressJoin.choose = function(pid, categories, config, atWarWith, blockerOf)
+CivvisCongressJoin.choose = function(pid, categories, config, atWarWith, blockerOf, diplomaticOn)
 	local asks, skipped = {}, {};
 	config = type(config) == "table" and config or {};
 	local lane = config.VictoryLane;
-	local racer = CivvisCongressRacer(config);
+	local joinsAll = CivvisCongressRacer(config)
+		or (config.WcJoinCompetitions == true and diplomaticOn == true
+			and (lane == "science" or lane == "culture" or lane == "religious"));
 	for _, category in pairs(type(categories) == "table" and categories or {}) do
 		for _, prop in pairs(type(category) == "table" and type(category.ProposalsOfType) == "table"
 				and category.ProposalsOfType or {}) do
@@ -34165,7 +34274,7 @@ CivvisCongressJoin.choose = function(pid, categories, config, atWarWith, blocker
 				local why = nil;
 				if config[kind.flag] == false then
 					why = "disabled";
-				elseif not racer and not (lane ~= nil and kind[lane] == true) then
+				elseif not joinsAll and not (lane ~= nil and kind[lane] == true) then
 					why = "not_this_lane";
 				elseif prop.Disabled then
 					why = "proposal_disabled";
@@ -34221,7 +34330,8 @@ CivvisCongressJoin.cast = function(pid, turn)
 		function(restriction)
 			if restriction == nil then return nil; end
 			return try(function() return GameInfo.VotingBlockers[restriction]; end, nil);
-		end);
+		end,
+		try(function() return Game.IsVictoryEnabled("VICTORY_DIPLOMATIC"); end, nil) == true);
 	if #asks == 0 and #skipped == 0 then return 0; end
 	local operation = try(function() return PlayerOperations.WORLD_CONGRESS_DISCUSSION_VOTE; end);
 	local senderParam = try(function() return PlayerOperations.PARAM_PLAYER_ONE; end);
@@ -35111,6 +35221,8 @@ function Initialize()
 		wc_join_plurality = cfg.WcJoinPlurality == true,
 		wc_join_cast = cfg.WcJoinCast == true,
 		dv_join_cast = cfg.DvJoinCast == true, wc_carry_tie = cfg.WcCarryTie == true,
+		wc_carry_offered = cfg.WcCarryOffered == true,
+		wc_join_competitions = cfg.WcJoinCompetitions == true,
 		dv_claim_cast = cfg.DvClaimCast == true, wc_military_edge = cfg.WcMilitaryEdge == true });
 	-- RECORD-ONLY. `deal_response` records the rival's verdict as the
 	-- engine's DealProposalAction NUMBER, and no Lua source names the values.
