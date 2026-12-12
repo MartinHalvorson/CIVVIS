@@ -148,6 +148,16 @@ new build's resolution. On this revision comparing headers alone
 gives one extra apparent loss per lane, the Commercial Hub policy.
 The separate field probe checks both sides.
 
+The deployment has continued to change. By `474d46bbe2`, #7170 had
+added `doomed-capture-reads-the-host` and #7177 had replaced the
+original `pass-picket` with version two in the shared force list.
+The original was among the losses in both November host cuts. The
+direct version-two advantage on any win was +0.40 points (SE 0.24)
+in the first 21 screens and +0.01 (SE 0.39) in the next three.
+This gives little reason to return to the original. Keep the pinned
+versions when repeating a comparison. A new plan created against
+today's deployment can answer a different question.
+
 ### Which rules actually left the code?
 
 Reading all 893 revisions of the gene registry on the first-parent
@@ -224,6 +234,18 @@ Immortal games with both paths disabled. **Culture** went from
 matching earlier difficulty and victory setting. Many earlier cells
 have zero or one win. Treat the reweighting as a check on the
 denominator, without assuming comparable opponents or skill over time.
+
+**How surprising is the drop?** Keep the total wins in both periods
+fixed. If all assignments were interchangeable, the middle 95% of
+allocations would put 14–28 Science wins in the recent week. Keep
+each difficulty's total fixed instead and that range becomes **5–13**,
+covering the 11 we saw. Match on victory settings too and the range is
+1–8 for the 128 comparable starts, covering the seven wins. For Culture
+the only win in a comparable group came among 102 earlier and 24 later
+Deity starts with both paths off. The chance of zero recent wins under
+that allocation is 102/126, or 81%. These exact counts illustrate the
+effect of the mix. Live assignments and opponents can still change
+within a group.
 
 ### Within Deity
 
@@ -1033,6 +1055,16 @@ It landed within the horizon on 46 maps versus 42 before. The rival
 clock moved too. Restoring the old list did little for the mean gap
 between the landing and the first result. The project timings include
 play-on, and the intervals are descriptive across many outcomes.
+
+**Most of the time saved was late.** Through t188, near the median
+rival Science win in the live sample, the early list had no landings.
+The post-cut list had one, after a rival had already won. By t200
+the counts were seven and five. Only two in each list were wins.
+Sum the difference in the shares already landed at each turn to
+locate the mean gain of 3.88 turns. Through t200 the cut cost 0.58
+turns. It saved 1.56 in turns 201–225 and 2.90 in turns 226–250.
+The earlier target for improving performance is getting flights
+into contention while opponents are still playing.
 
 One of the removed policies, `campus-claims-the-free-slot-2`, is back on
 all 83 T11 Science seats and all 28 Culture seats in the live tables.
