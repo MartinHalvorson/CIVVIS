@@ -11,7 +11,13 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
             return Err(format!("--replay-game cannot be used with {flag}"));
         }
     }
-    for flag in ["--replay-game", "--games", "--start-seed", "--out"] {
+    for flag in [
+        "--replay-game",
+        "--replay-flip",
+        "--games",
+        "--start-seed",
+        "--out",
+    ] {
         if args.iter().filter(|a| *a == flag).count() > 1 {
             return Err(format!("provide a single {flag} for a replay"));
         }
@@ -42,6 +48,68 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
     Ok(game)
 }
 
+/// A column in the original draw. Changing the draw probabilities instead
+/// would move the random stream and could change the other five seats.
+pub(super) struct Flip {
+    seat: usize,
+    column: usize,
+    tag: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct Change {
+    seat: usize,
+    tag: String,
+    before: bool,
+    after: bool,
+}
+
+impl Flip {
+    pub(super) fn parse(
+        value: &str,
+        tags: &[String],
+        families: &[Vec<usize>],
+        measured: impl FnOnce(usize) -> bool,
+    ) -> Result<Self, String> {
+        let usage = "--replay-flip needs SEAT:TAG with a zero-based seat";
+        let (seat, tag) = value.split_once(':').ok_or(usage)?;
+        let seat = seat.parse::<usize>().map_err(|_| usage)?;
+        if !measured(seat) {
+            return Err(format!(
+                "--replay-flip seat {seat} is not a measured seat in this game"
+            ));
+        }
+        let column = tags
+            .iter()
+            .position(|t| t == tag)
+            .ok_or_else(|| format!("--replay-flip unknown gene {tag:?}"))?;
+        // Versions are one categorical choice. A single bit cannot safely
+        // switch versions without also checking or changing its siblings.
+        if families.iter().any(|family| family.contains(&column)) {
+            return Err(format!(
+                "--replay-flip requires a gene outside a version family, got {tag:?}"
+            ));
+        }
+        Ok(Self {
+            seat,
+            column,
+            tag: tag.to_owned(),
+        })
+    }
+
+    pub(super) fn apply(self, genomes: &mut [Vec<bool>]) -> Change {
+        let bit = &mut genomes[self.seat][self.column];
+        let before = *bit;
+        *bit = !before;
+        Change {
+            seat: self.seat,
+            tag: self.tag,
+            before,
+            after: *bit,
+        }
+    }
+}
+
 /// A single JSON document. A replay is selected for investigation and
 /// must never count as another observation in a screen or its analysis.
 #[derive(Serialize)]
@@ -52,6 +120,8 @@ struct Replay<'a> {
     batch_games: usize,
     header: &'a Header,
     rows: &'a [Row],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flip: Option<Change>,
 }
 
 pub(super) fn write(
@@ -60,16 +130,22 @@ pub(super) fn write(
     games: usize,
     game: usize,
     rows: &[Row],
+    flip: Option<Change>,
 ) -> serde_json::Result<()> {
     serde_json::to_writer(
         out,
         &Replay {
-            kind: "gene_screen_replay",
+            kind: if flip.is_some() {
+                "gene_screen_replay_flip"
+            } else {
+                "gene_screen_replay"
+            },
             game,
             seed: header.start_seed + game as u64,
             batch_games: games,
             header,
             rows,
+            flip,
         },
     )
 }
@@ -91,6 +167,9 @@ mod tests {
             624
         );
         for bad in [
+            "--replay-flip 1:tag",
+            "--replay-game 0 --replay-flip",
+            "--replay-game 0 --replay-flip 1:tag --replay-flip 0:tag",
             "--replay-game",
             "--replay-game invalid",
             "--replay-game -1",
@@ -103,6 +182,28 @@ mod tests {
             "--replay-game 1 --start-seed broken",
             "--replay-game 1 --games 0",
             "--replay-game 1 --out",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_flip_requires_one_measured_seat_and_an_independent_gene() {
+        let tags = ["grain", "fruit", "fruit-2"].map(str::to_owned);
+        let families = super::super::families_of(&tags);
+        let parse = |value| Flip::parse(value, &tags, &families, |seat| seat == 1);
+        assert!(parse("1:grain").is_ok());
+        for bad in [
+            "grain",
+            "1",
+            "1:",
+            ":grain",
+            "-1:grain",
+            "0:grain",
+            "1:missing",
+            "1:grain:fruit",
+            "1:fruit",
+            "1:fruit-2",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
