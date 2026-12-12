@@ -243,12 +243,23 @@ impl AdvancedAi {
             }
         };
 
-        for population in 1..=SETTLEMENT_FORECAST_POPULATION {
+        // Stop at the last job. Another expansion with no candidates would
+        // drain the entire beam, losing even the free center. The final
+        // integration below pays the jobs we found through the horizon.
+        for population in 1..=SETTLEMENT_FORECAST_POPULATION.min(candidates.len()) {
             let mut next = Vec::new();
-            for (_, state) in beam.drain(..) {
+            for (_, mut state) in beam.drain(..) {
                 if state.elapsed >= horizon - 1e-9 {
                     finish(state);
                     continue;
+                }
+                // In ring order the next job can only be in ring two once
+                // every first-ring job is taken. Accrue the output we have
+                // while the new citizen waits for the border to expand.
+                if state.elapsed + 1e-9 < ring_two_at && candidates[population - 1].ring == 2 {
+                    let output = Self::settlement_output_value(state.total, population);
+                    state.accumulated += (ring_two_at - state.elapsed) * output;
+                    state.elapsed = ring_two_at;
                 }
                 for (index, tile) in candidates.iter().enumerate() {
                     if state.selected[..state.selected_len].contains(&index)

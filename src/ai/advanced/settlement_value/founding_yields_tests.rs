@@ -60,6 +60,37 @@ fn the_shortlist_and_growth_forecast_clear_only_the_center() {
     g.map.tiles.get_mut(&neighbor).unwrap().feature = Some(crate::name!("forest"));
     let after = scores(&g);
     assert!(after.0 > before.0 && after.1 > before.1);
+    let forecast = ai.settlement_growth_forecast_from_positions(&g, 0, SITE, &[neighbor]);
+    assert_eq!(forecast.reached_population, 1);
+    assert_eq!(forecast.worked[0].pos, neighbor);
+    assert!(forecast.turns_to_four.is_none());
+}
+
+#[test]
+fn the_center_pays_while_the_only_job_waits_for_the_border() {
+    let g = board();
+    let outer = g
+        .wdisk(SITE, 2)
+        .into_iter()
+        .find(|&p| g.wdist(SITE, p) == 2)
+        .unwrap();
+    let ai = AdvancedAi::new();
+    let forecast = ai.settlement_growth_forecast_from_positions(&g, 0, SITE, &[outer]);
+    assert_eq!(forecast.worked.len(), 1);
+    assert_eq!(forecast.worked[0].pos, outer);
+    let center = Yields {
+        food: 2.0,
+        production: 1.0,
+        ..Yields::default()
+    };
+    let mut working = center;
+    working.add(g.rules.tile_yields(&g.map.tiles[&outer]));
+    let delay = g.standard_duration(SETTLEMENT_SECOND_RING_DELAY) as f64;
+    let horizon = g.standard_duration(SETTLEMENT_FORECAST_HORIZON) as f64;
+    let total = AdvancedAi::settlement_output_value(center, 1) * delay
+        + AdvancedAi::settlement_output_value(working, 1) * (horizon - delay);
+    // One job, no resource premium and three unfilled jobs.
+    assert!((forecast.score - (total / horizon * 5.0 + 3.0 - 36.0)).abs() < 1e-9);
 }
 
 #[test]
