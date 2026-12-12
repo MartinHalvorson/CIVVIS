@@ -278,7 +278,9 @@ def compose(now: datetime.datetime) -> tuple[str, bool]:
         parts.append("\n".join(rows) if rows else "Nothing stranded here today.")
         if rows:
             parts.append(f"\n_Remedy: {remedy}_")
-    return "\n".join(parts), actionable
+    # The rows quote branch names and commit subjects as they were written;
+    # the issue is public (`_common.public_text`).
+    return _common.public_text("\n".join(parts)), actionable
 
 
 def upsert(body: str, actionable: bool) -> None:

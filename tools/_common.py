@@ -99,6 +99,22 @@ def source_link(url: str | None, root: Path | str | None = None) -> str | None:
     return SOURCE_URL + match.group("rest")
 
 
+def public_text(text: str) -> str:
+    """`text` as it may be published in an issue, a comment or a summary.
+
+    A report quotes what it finds: branch names, commit subjects, pull request
+    titles. Those were written before 2026-12-11, when a machine ID could be
+    built from a person's name, and a commit subject cannot be edited after
+    the fact. The check on tracked files never sees a report's output, so the
+    report passes it through the rewrite `tools/impersonal.py` applies to
+    evidence: each name becomes a stand-in of the same length, and text that
+    names nobody comes back unchanged.
+    """
+    import impersonal  # here, not at the top: that module is not needed to import this one
+
+    return impersonal.rewritten(text.encode("utf-8")).decode("utf-8", "replace")
+
+
 def run(
     cmd,
     *,
