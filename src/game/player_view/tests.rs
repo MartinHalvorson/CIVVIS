@@ -350,6 +350,84 @@ fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
     )
 }
 
+#[test]
+fn frontier_visits_match_the_coordinate_walk_across_seams_and_replaced_maps() {
+    use crate::world::{Topology, WorldMap};
+    let game = Game::new_full(2, 30, 20, 918, 40, 0, false);
+    let mut view = game.player_decision_view(0);
+    let mut changed = WorldMap::arena(11, 10);
+    changed.topology = Topology::Cylinder;
+    let mut replaced = WorldMap::new(11, 10);
+    replaced.tiles = WorldMap::arena(11, 10).tiles;
+    for (n, map) in [
+        WorldMap::new(1, 11),
+        WorldMap::new(11, 10),
+        WorldMap::mobius(9, 8),
+        WorldMap::arena(13, 9),
+        WorldMap::globe(3),
+        WorldMap::solid(crate::sphere::Solid::Tetrahedron, 5),
+        changed,
+        replaced,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        view.map = map;
+        assert_eq!(view.map.indexed_edits().is_some(), n < 6);
+        for (i, tile) in view.map.tiles.values_mut().enumerate() {
+            tile.terrain = match i % 9 {
+                0 | 5 => crate::name!("grassland"),
+                2 | 8 => crate::name!("coast"),
+                _ => crate::name!("unknown"),
+            };
+            tile.feature = (i % 9 == 8).then_some(crate::name!("ice"));
+            tile.assumed_traversable = i % 2 == 0;
+            tile.assumed_navigable = i % 2 == 1;
+        }
+        let original = frontier_reading(&view);
+        for depth in [0, 1, 2, 6, 60] {
+            let mut actual = view.clone();
+            let mut reference = view.clone();
+            actual.grow_player_frontier(depth);
+            reference.grow_player_frontier_by_ordered_set(depth);
+            assert_eq!(
+                frontier_reading(&actual),
+                frontier_reading(&reference),
+                "map {n}, depth {depth}"
+            );
+            assert_eq!(frontier_reading(&view), original);
+        }
+    }
+}
+
+#[test]
+fn indexed_tile_writes_keep_the_exact_history_including_repeats_and_log_wraps() {
+    let mut map = crate::world::WorldMap::new(17, 15);
+    let mut other = map.clone();
+    let positions: Vec<_> = map.tiles.keys().copied().collect();
+    let mut checkpoints = vec![map.tiles.write_chain()];
+    for block in 0..16 {
+        let (_, mut edits) = map.indexed_edits().unwrap();
+        for offset in 0..80 {
+            let index = (13 * block + offset * 5 / 6) % positions.len();
+            edits.open(index).assumed_traversable = true;
+            other
+                .tiles
+                .get_mut(&positions[index])
+                .unwrap()
+                .assumed_traversable = true;
+        }
+        assert_eq!(map.tiles.epoch(), other.tiles.epoch());
+        assert_eq!(map.tiles.write_chain(), other.tiles.write_chain());
+        for &at in &checkpoints {
+            assert_eq!(map.tiles.writes_since(at), other.tiles.writes_since(at));
+        }
+        checkpoints.push(map.tiles.write_chain());
+    }
+    assert!(map.tiles.writes_since(checkpoints[0]).is_none());
+    assert_eq!(map.tiles.writes_since(checkpoints[15]).unwrap().len(), 80);
+}
+
 /// The frontier flood keeps what it has reached in a table in the map's own
 /// order. It must mark the tiles the ordered set marked, and open the map for
 /// writing exactly as often: the grid's epoch counts every `get_mut`, caches

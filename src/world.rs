@@ -348,6 +348,28 @@ impl NeighborIndices {
     }
 }
 
+/// A sequence of indexed writes on an exclusive grid. The two Arc
+/// allocations only need their copy-on-write check when the walk begins.
+pub(crate) struct IndexedTileEdits<'a> {
+    tiles: &'a mut [Tile],
+    epoch: &'a mut u64,
+    chain: &'a mut u64,
+    log: &'a mut Vec<(u64, Option<Pos>)>,
+}
+
+impl IndexedTileEdits<'_> {
+    pub(crate) fn tiles(&self) -> &[Tile] {
+        self.tiles
+    }
+
+    #[inline]
+    pub(crate) fn open(&mut self, index: usize) -> &mut Tile {
+        let tile = &mut self.tiles[index];
+        TileGrid::record_write(self.epoch, self.chain, self.log, Some(tile.pos));
+        tile
+    }
+}
+
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
@@ -431,23 +453,37 @@ impl TileGrid {
         self.epoch
     }
 
-    /// Every route that can write to a tile comes through here: it moves the
-    /// epoch, extends the chain and logs the tile (`None`: the whole map).
     #[inline]
     fn note_write(&mut self, at: Option<Pos>) {
+        Self::record_write(
+            &mut self.epoch,
+            &mut self.write_chain,
+            std::sync::Arc::make_mut(&mut self.writes),
+            at,
+        );
+    }
+
+    /// Every route that can write to a tile comes through here. Advance the
+    /// epoch, extend the chain and log the tile (`None` opens the whole map).
+    #[inline]
+    fn record_write(
+        epoch: &mut u64,
+        write_chain: &mut u64,
+        log: &mut Vec<(u64, Option<Pos>)>,
+        at: Option<Pos>,
+    ) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-        self.epoch += 1;
+        *epoch += 1;
         let tile = at.map_or(u64::MAX, |(q, r)| {
             (u64::from(q as u32) << 32) | u64::from(r as u32)
         });
-        let mut chain = (self.write_chain ^ self.epoch).wrapping_mul(SEED);
+        let mut chain = (*write_chain ^ *epoch).wrapping_mul(SEED);
         chain = (chain ^ tile).wrapping_mul(SEED);
-        self.write_chain = chain ^ (chain >> 29);
-        let log = std::sync::Arc::make_mut(&mut self.writes);
+        *write_chain = chain ^ (chain >> 29);
         if log.len() >= WRITE_LOG {
             log.drain(..WRITE_LOG / 2);
         }
-        log.push((self.write_chain, at));
+        log.push((*write_chain, at));
     }
 
     /// Where the grid's history stands. Pass it to [`Self::writes_since`]
@@ -942,6 +978,31 @@ impl From<WorldMap> for WorldMapSer {
 }
 
 impl WorldMap {
+    /// Match the neighbor table to the grid before using tile indices for
+    /// writes. A hand-edited map can change its topology, swap its grid or
+    /// even keep a tile outside the coordinate index.
+    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
+        let grid = &mut self.tiles;
+        if self.adjacency_topology != self.topology
+            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
+            || grid
+                .values()
+                .enumerate()
+                .any(|(i, tile)| grid.index_of(tile.pos) != Some(i))
+        {
+            return None;
+        }
+        Some((
+            &self.adjacency_indices,
+            IndexedTileEdits {
+                tiles: std::sync::Arc::make_mut(&mut grid.tiles).as_mut_slice(),
+                epoch: &mut grid.epoch,
+                chain: &mut grid.write_chain,
+                log: std::sync::Arc::make_mut(&mut grid.writes),
+            },
+        ))
+    }
+
     pub fn new(width: i32, height: i32) -> WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Cylinder, None)
     }
