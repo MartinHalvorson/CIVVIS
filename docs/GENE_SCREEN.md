@@ -635,6 +635,7 @@ pairs collided, all of them on that line.
 |---|---|
 | `--games N` | the batch size; `--target-games N` declares the whole screen when it is split over `--append` sessions |
 | `--replay-game I` | play only zero-based index `I` from that worker's batch and write one diagnostic JSON file |
+| `--replay-flip SEAT:TAG` | with `--replay-game`, toggle one independent gene on one measured seat after drawing all genomes |
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
@@ -669,6 +670,92 @@ report the discrepancy before drawing conclusions from that journal.
 
 Replays use a new file and carry the kind `gene_screen_replay`. They cannot
 be appended to a tournament or read as additional games by `--analyze`.
+
+### Test one strategy setting on the same draw
+
+First verify an unmodified replay against the original worker. Repeat its
+command with a fresh output path and, for example,
+`--replay-flip 2:science-drive-leads-beside-the-lane`. The zero-based seat is
+the `seat` on the original row. The tool draws the same genomes, then toggles
+only that seat's selected bit. A pinned field seat, a rival chair and a gene
+in a version family are refused. The original priors stay in the header.
+The new document has kind `gene_screen_replay_flip` and records the seat,
+tag and both Boolean values under `flip`. Its rows contain the genomes played.
+
+Check that the two sets of assignments differ in exactly that bit. The
+opponents can respond differently as play unfolds. For a paired estimate,
+choose games by their starting conditions before looking at results, orient
+each pair by the recorded on and off values, and count the game once. Keep
+both files out of the ledger.
+
+### Compare flipped seats with a tournament archive
+
+Choose one gene, the full list of games and one measured seat per game from
+their starting conditions. Record the selection before examining results.
+After checking unmodified replays against the archive, use the original
+worker rows as controls. Only the changed arm needs another simulation for
+each remaining game.
+
+```sh
+python3 tools/gene_replay_pairs.py --original batch.jsonl.gz flips/*.json
+```
+
+The command accepts concatenated workers in completion order. Each worker
+must have its own header, independent draws, all seats recorded and a batch
+size matching its seed range. A rotating rival is allowed. To use a separate
+worker file or an unmodified replay, repeat `--original`. Keep the original
+flags and build stamp. The tool matches the complete worker header including
+the binary digest, then checks every seat's civilization, target, difficulty,
+victory settings and genome. A second flip on the same seed, a missing seat
+or another assignment change stops the comparison.
+
+Continuous tournament archives interleave workers. Each row's seed minus
+its game index identifies the worker, even when several headers arrive
+before the first game. Overlapping worker ranges in one file are rejected.
+
+Pass `--plan plan.json` to check every flip against a saved selection such
+as `{"gene":"science-drive-leads-beside-the-lane","seats":[[91000417,2]]}`.
+Each entry gives a map seed and zero-based seat. This also catches missing
+files when a wildcard matches only part of the plan.
+
+To plan a balanced comparison from a worker archive, pick the target,
+quota and sampling label before reading outcomes. For example, to ask
+whether Great Person cards help seats assigned Culture, run
+
+```sh
+python3 tools/gene_replay_plan.py --original workers.jsonl.gz \
+  --gene culture-deck-seats-the-great-person-cards --target culture \
+  --per-cell 30 --salt culture-1 > plan.json
+```
+
+With six seats and three victory masks, this selects 540 different maps.
+Each seat number contributes 30 maps under each mask. Omit `--target`
+to include every measured target. Require other settings on the same seat
+with `--requires a,b --requires c` for (a or b) and c. The flipped gene
+cannot be a prerequisite. The planner reads assignments and leaves all
+game results out of the selection.
+
+Each candidate gets the SHA-256 of the UTF-8 text `salt|seed|seat` using
+decimal numbers. The lowest hashes fill each quota, with at most one
+seat per map. A short cell can claim a shared map if another eligible map
+can replace it. An impossible quota fails. This sample gives every cell
+equal weight, so its average can differ from the entire tournament.
+
+For each `[seed, seat]` in `seats`, find the entry in `workers` with
+`start_seed <= seed < start_seed + games`. Keep that worker's binary,
+settings, `--start-seed` and `--games`. Use `seed - start_seed` for
+`--replay-game` and `seat:TAG` for `--replay-flip`. Then pass the plan,
+originals and completed flips to the comparison tool. It checks the saved
+digest against the screen settings and the original assignments of **all**
+seats on the selected maps.
+
+Each game contributes one on-minus-off difference for the selected seat,
+whichever value it drew first. The two-sided exact McNemar test counts games that
+changed from loss to win and from win to loss. Score share is in percentage
+points and game length in turns, with paired standard errors across games.
+The report describes the selected draws. Choosing replays from surprising
+outcomes can bias the estimate. The tool leaves the archive untouched and
+does not compare timings from runs at different loads.
 
 ## Versioning a gene: `war-economy-2` beside `war-economy`
 
@@ -924,6 +1011,27 @@ python3 tools/gene_quantity_contrast.py rows.jsonl --metric techs \
 python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test
 ```
 
+Some switches only matter alongside another strategy. To compare their
+effects, name one unversioned gene and the prerequisites it needs. For
+example, test the early Science lead on seats assigned Score with either
+Science drive version and the response to a rival launch.
+
+```sh
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test \
+  --genes science-drive-leads-beside-the-lane --target score \
+  --requires science-drive-answers-the-launch \
+  --requires science-victory-drive,science-victory-drive-2
+```
+
+Each `--requires` group needs at least one enabled tag on the same seat.
+The report compares the gene's effect among seats meeting every group
+with its effect among the remaining seats. The interaction subtracts
+the second difference from the first. Its error combines contributions
+from the same game before squaring, since seats share opponents and a map.
+An absent arm gives no comparison. A binary cell with a single outcome
+leaves the interaction error unresolved. Use independent draws and choose
+the conditions before reading outcomes. An enabled switch may never fire.
+
 For independent draws the difference is the mean with the gene enabled
 minus the mean with it disabled, in the original units. Standard errors
 group seats by game. For wins, `--self-test` also prints percentage points
@@ -938,6 +1046,85 @@ optional. Avoid selecting by eventual winner. A longer game can itself
 raise final technology counts. Check the speed-adjusted `techs_150` as
 well. It uses the final count if the game ended before that mark. Confirm
 subgroup findings on fresh seeds before changing deployment.
+
+### Checking deployment choices on fresh games
+
+Save the gene ledger immediately before a deployment update and the ledger
+that contains it. Choose the evaluation batch before reading its results.
+Use the complete frozen rows from the next independent tournament, including
+all seats. For a squash merge whose revision is in `UPDATE`, run
+
+```sh
+git show "$UPDATE^:docs/gene_ledger.json" > before.json
+git show "$UPDATE:docs/gene_ledger.json" > after.json
+python3 tools/gene_deployment_holdout.py --before before.json --after after.json \
+    rows-deadline-cutoff.jsonl > holdout.json
+```
+
+The reader also accepts multiple worker files and gzip. It uses the
+continuous scheduler's increasing seed reservations. Each evaluation range
+must begin beyond the training windows recorded in both ledgers, including
+the unused end of a partial batch. Supply the full archive. A seed check
+alone cannot detect selection based on results or prove that a setting was
+chosen without looking at the evaluation data.
+
+Each changed setting gets one vote. A version switch counts once. Its
+control is the previous version, and a choice of no version means every
+member of the family was off. Other versions belong to neither group.
+Each comparison needs both choices to be possible and observed in at least
+two distinct games each.
+
+Read `average.win_pp.change` as the average change in win percentage points
+per choice, new minus old. `share_pp` uses score share. `turns` and
+`cpu_ms_per_turn` describe the game containing each draw. CPU is omitted
+if any game lacks a positive CPU measurement. Errors combine all seats
+and decisions within a map before counting independent maps. The 95%
+intervals are normal approximations and are omitted at zero estimated
+variance. Treat small samples and individual rows as exploratory.
+
+This measures the marginal direction of the changes among randomized
+profiles. Adding the effects cannot predict the performance of the complete
+deployment. Test that separately on matched maps with fixed opponents.
+
+### Checking a repair on the same maps
+
+For a change to the implementation of an existing tag, build the two
+revisions in separate clean worktrees. From each worktree, run this
+command with the same tag and a fresh block of seeds. Save the files as
+`before.jsonl` and `after.jsonl`.
+
+```sh
+cargo run --locked --profile ci --features developer-tools --bin gene_screen -- \
+  --genes refusals-alone-reopen-the-turn --p-on 0.5 --p-default-on 0.5 \
+  --start-seed 812130000 --games 96 --jobs 2 --out rows.jsonl
+python3 tools/gene_revision.py before.jsonl after.jsonl
+python3 tools/gene_revision.py before.jsonl after.jsonl --metric science --at-turn 100
+```
+
+Use one complete, independent, all-seat batch per file. Gzip files with
+the `.gz` suffix work too. The tool checks the registry, setup, background
+genome, assignments and seat draws. It rejects a game that changed when
+all its seats had the tag off. For a separate control, rerun each build
+with `--deployment-genome` in place of the gene and probability arguments,
+after checking that the deployment genome leaves the tag off.
+
+```sh
+python3 tools/gene_revision.py before-off.jsonl after-off.jsonl --expect-identical
+```
+
+Within each map, the estimate subtracts the mean of disabled seats from
+the mean of enabled seats. A map with `k` enabled seats among `n` has weight
+`k × (n − k) / n`, the within-map variance sum of the switch. The paired
+standard error uses the change on each map and treats maps as independent.
+Wins use percentage points. Other measurements keep their original units.
+A checkpoint needs a reading for every seat on both builds. Games that
+ended early may be missing, and the tool counts those omissions.
+
+An opponent's changed play also affects the seats with the gene off.
+Read the change as the competitive advantage in this field. Unchanged
+records leave open whether the decision ever came up. Use the regular
+screen on fresh seeds to test generalization, and the family table to
+compare separately registered versions.
 
 ## Per-civilization effects — `--by-civ <tag>`
 

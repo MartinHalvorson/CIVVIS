@@ -79,3 +79,56 @@ fn a_stopped_strike_and_a_faster_arrival_by_road_survive_pruning() {
         g.remove_unit(other);
     }
 }
+
+#[test]
+fn only_the_approach_needs_to_distinguish_a_spent_step_inside_enemy_control() {
+    let (mut g, uid, start) = board();
+    g.at_war.insert(pair(0, 1));
+    let step = (start.0 + 1, start.1);
+    g.spawn_test_unit("warrior", 1, (start.0 + 2, start.1));
+    let index = g.map.tiles.index_of(step).unwrap();
+    assert!(g.flow(uid, start, 1.0).contains(&(step, 0.0)));
+    assert_eq!(g.route_scratch.borrow().movement_zoc[index], None);
+    assert!(g
+        .approach_flood(uid, start, 1.0)
+        .contains(&(step, (0.0, true))));
+    assert_eq!(g.route_scratch.borrow().movement_zoc[index], Some(true));
+    assert_eq!(g.flow(uid, start, 0.0), vec![(start, 0.0)]);
+    assert_eq!(g.route_scratch.borrow().movement_zoc[index], None);
+}
+
+#[test]
+fn an_unpriced_stop_is_still_checked_when_a_later_road_saves_movement() {
+    let (mut g, uid, start) = board();
+    let hill = (start.0 + 1, start.1);
+    let rail = (start.0 + 1, start.1 - 1);
+    let tile = g.map.tiles.get_mut(&hill).unwrap();
+    tile.hills = true;
+    tile.road = 5;
+    g.map.tiles.get_mut(&rail).unwrap().road = 5;
+    let parent_and_score = |g: &Game| {
+        let _memo = g.query_memo();
+        let mut parent = None;
+        let result = g.relax_movement::<f64, _, _>(
+            uid,
+            start,
+            2.0,
+            g.neighbor_passer(uid, false),
+            |to, from| {
+                if to == hill {
+                    parent = Some(from);
+                }
+            },
+        );
+        (parent, result[&hill])
+    };
+    // The direct step costs two. Entering from the railroad costs 0.25.
+    assert_eq!(parent_and_score(&g), (Some(rail), 0.75));
+    g.at_war.insert(pair(0, 1));
+    g.spawn_test_unit("warrior", 1, (start.0 + 2, start.1));
+    // Both paths now tie for movement. Only the strike keeps the saving.
+    assert_eq!(parent_and_score(&g), (Some(start), 0.0));
+    assert!(g
+        .approach_flood(uid, start, 2.0)
+        .contains(&(hill, (0.75, true))));
+}

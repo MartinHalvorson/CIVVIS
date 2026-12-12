@@ -47,10 +47,17 @@ impl BasicAi {
         // On cylindrical/rectangular maps, a charted north/south boundary is
         // evidence against spending the next search at that pole. Globe rows
         // are storage coordinates and carry no latitude information.
-        let edge = if g.map.topology.lattice().is_none()
-            && explored.iter().any(|pos| {
-                (pos.1 == 0 || pos.1 == g.map.height - 1) && (target.1 - pos.1).abs() < 3
-            }) {
+        // Most targets are too far from either edge for the explored
+        // tiles to matter. Only a sighting on the nearby edge counts.
+        let last = g.map.height - 1;
+        let near_first = target.1.abs_diff(0) < 3;
+        let near_last = target.1.abs_diff(last) < 3;
+        let edge = if (near_first || near_last)
+            && g.map.topology.lattice().is_none()
+            && explored
+                .iter()
+                .any(|pos| (near_first && pos.1 == 0) || (near_last && pos.1 == last))
+        {
             -3
         } else {
             0

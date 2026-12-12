@@ -1,14 +1,14 @@
 {
   "diplomatic": true,
   "ladder": {
-    "chieftain": 991.9,
-    "deity": 1933.1,
-    "emperor": 1529.1,
-    "immortal": 1677.5,
-    "king": 1175.0,
+    "chieftain": 997.1,
+    "deity": 1934.2,
+    "emperor": 1533.3,
+    "immortal": 1676.2,
+    "king": 1181.4,
     "prince": 1000.0,
-    "settler": 991.9,
-    "warlord": 999.5
+    "settler": 997.1,
+    "warlord": 1000.0
   },
   "map": null,
   "players": 4,
@@ -17,146 +17,146 @@
   "ratings": {
     "civ6:chieftain": {
       "bound": "",
-      "elo": 982.6,
-      "games": 1080,
-      "margin95": 36.0,
-      "sd": 18.4,
-      "wins": 138
+      "elo": 984.5,
+      "games": 1200,
+      "margin95": 35.0,
+      "sd": 17.8,
+      "wins": 150
     },
     "civ6:deity": {
       "bound": "",
-      "elo": 1933.1,
-      "games": 4320,
-      "margin95": 31.0,
-      "sd": 16.1,
-      "wins": 4097
+      "elo": 1934.2,
+      "games": 4800,
+      "margin95": 28.0,
+      "sd": 14.2,
+      "wins": 4540
     },
     "civ6:emperor": {
       "bound": "",
-      "elo": 1529.1,
-      "games": 1080,
-      "margin95": 34.0,
-      "sd": 17.2,
-      "wins": 747
+      "elo": 1533.3,
+      "games": 1200,
+      "margin95": 26.0,
+      "sd": 13.0,
+      "wins": 825
     },
     "civ6:immortal": {
       "bound": "",
-      "elo": 1677.5,
-      "games": 2160,
-      "margin95": 28.0,
-      "sd": 14.5,
-      "wins": 1777
+      "elo": 1676.2,
+      "games": 2400,
+      "margin95": 25.0,
+      "sd": 12.7,
+      "wins": 1956
     },
     "civ6:king": {
       "bound": "",
-      "elo": 1175.0,
-      "games": 1080,
-      "margin95": 30.0,
-      "sd": 15.4,
-      "wins": 311
+      "elo": 1181.4,
+      "games": 1200,
+      "margin95": 27.0,
+      "sd": 13.7,
+      "wins": 346
     },
     "civ6:prince": {
       "bound": "",
       "elo": 1000.0,
-      "games": 5338,
+      "games": 5919,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 456
+      "wins": 490
     },
     "civ6:settler": {
       "bound": "",
-      "elo": 1001.1,
-      "games": 1080,
-      "margin95": 33.0,
-      "sd": 17.0,
-      "wins": 153
+      "elo": 1009.6,
+      "games": 1200,
+      "margin95": 32.0,
+      "sd": 16.1,
+      "wins": 171
     },
     "civ6:warlord": {
       "bound": "",
-      "elo": 999.5,
-      "games": 1080,
-      "margin95": 34.0,
-      "sd": 17.5,
-      "wins": 153
+      "elo": 1009.3,
+      "games": 1200,
+      "margin95": 33.0,
+      "sd": 16.9,
+      "wins": 173
     },
     "forward": {
       "bound": "",
-      "elo": 1139.6,
-      "games": 5312,
+      "elo": 1147.7,
+      "games": 5907,
       "margin95": 22.0,
-      "sd": 11.3,
-      "wins": 881
+      "sd": 11.2,
+      "wins": 989
     },
     "holy": {
       "bound": "",
-      "elo": 1570.0,
-      "games": 5247,
-      "margin95": 23.0,
-      "sd": 11.7,
-      "wins": 3072
+      "elo": 1582.6,
+      "games": 5835,
+      "margin95": 21.0,
+      "sd": 10.5,
+      "wins": 3455
     },
     "jack": {
       "bound": "",
-      "elo": 1156.0,
-      "games": 5285,
-      "margin95": 22.0,
-      "sd": 11.1,
-      "wins": 953
+      "elo": 1159.7,
+      "games": 5873,
+      "margin95": 21.0,
+      "sd": 10.5,
+      "wins": 1046
     },
     "moonshot": {
       "bound": "",
-      "elo": 1069.0,
-      "games": 5293,
-      "margin95": 21.0,
-      "sd": 10.7,
-      "wins": 640
+      "elo": 1080.4,
+      "games": 5897,
+      "margin95": 23.0,
+      "sd": 11.9,
+      "wins": 728
     },
     "oldguard": {
       "bound": "",
-      "elo": 439.1,
-      "games": 5288,
-      "margin95": 77.0,
-      "sd": 39.1,
-      "wins": 19
+      "elo": 444.2,
+      "games": 5856,
+      "margin95": 74.0,
+      "sd": 38.0,
+      "wins": 21
     },
     "siege": {
       "bound": "",
-      "elo": 1083.6,
-      "games": 5331,
-      "margin95": 24.0,
-      "sd": 12.1,
-      "wins": 677
+      "elo": 1091.9,
+      "games": 5935,
+      "margin95": 22.0,
+      "sd": 11.0,
+      "wins": 762
     },
     "stock": {
       "bound": "",
       "elo": 1000.0,
-      "games": 5338,
+      "games": 5919,
       "margin95": 0.0,
       "sd": 0.0,
-      "wins": 456
+      "wins": 490
     },
     "swing": {
       "bound": "",
-      "elo": 1052.3,
-      "games": 5251,
+      "elo": 1060.0,
+      "games": 5839,
       "margin95": 23.0,
-      "sd": 11.6,
-      "wins": 577
+      "sd": 11.5,
+      "wins": 647
     },
     "tourist": {
       "bound": "",
-      "elo": 1279.5,
-      "games": 5277,
+      "elo": 1284.3,
+      "games": 5856,
       "margin95": 22.0,
-      "sd": 11.3,
-      "wins": 1507
+      "sd": 11.2,
+      "wins": 1659
     },
     "wheels": {
       "bound": "",
-      "elo": 571.2,
-      "games": 5298,
-      "margin95": 59.0,
-      "sd": 29.9,
+      "elo": 559.3,
+      "games": 5883,
+      "margin95": 49.0,
+      "sd": 25.2,
       "wins": 42
     }
   },
@@ -197,19 +197,23 @@
     {
       "run": "2026-12-10-a7ec5b6",
       "tables": 1800
+    },
+    {
+      "run": "2026-12-11-08724a7",
+      "tables": 1800
     }
   ],
   "setup": null,
   "speed": "online",
-  "tables": 16200,
+  "tables": 18000,
   "turns": 250,
   "victories": {
-    "culture": 4892,
-    "diplomatic": 375,
+    "culture": 5153,
+    "diplomatic": 418,
     "domination": 44,
-    "religious": 8514,
-    "science": 2371,
-    "score": 4
+    "religious": 9689,
+    "science": 2691,
+    "score": 5
   },
   "victory_conditions": null
 }

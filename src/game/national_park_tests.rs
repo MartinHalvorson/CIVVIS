@@ -140,11 +140,6 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
         .map(|city_id| (*city_id, game.city_local_amenities(&game.cities[city_id])))
         .collect();
     let tourism_before = game.tourism_per_turn(0);
-    let culture_before = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|city_id| game.city_yields(city_id).culture)
-        .sum::<f64>();
     let global_multiplier =
         1.0 + (game.tree_effect(0, "tourism_pct") + game.monopoly_bonuses(0).1) / 100.0;
     let initial_appeal: i32 = positions
@@ -167,14 +162,8 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
     assert!(positions.iter().all(|position| {
         game.map.tiles[position].improvement.as_deref() == Some("national_park")
     }));
-    let culture_with_park = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|city_id| game.city_yields(city_id).culture)
-        .sum::<f64>();
     let tourism_with_park = game.tourism_per_turn(0);
-    let expected_gain =
-        (initial_appeal as f64 + 0.15 * (culture_with_park - culture_before)) * global_multiplier;
+    let expected_gain = initial_appeal as f64 * global_multiplier;
     assert!((tourism_with_park - tourism_before - expected_gain).abs() < 1e-9);
 
     let mut nearest = other_cities.clone();
@@ -220,14 +209,7 @@ fn national_parks_use_four_tiles_live_appeal_and_exact_city_amenities() {
         .map(|position| game.tile_appeal(*position))
         .sum();
     assert!(degraded_appeal < initial_appeal);
-    let degraded_culture = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|city_id| game.city_yields(city_id).culture)
-        .sum::<f64>();
-    let expected_change = ((degraded_appeal - initial_appeal) as f64
-        + 0.15 * (degraded_culture - culture_with_park))
-        * global_multiplier;
+    let expected_change = (degraded_appeal - initial_appeal) as f64 * global_multiplier;
     assert!((game.tourism_per_turn(0) - tourism_with_park - expected_change).abs() < 1e-9);
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();

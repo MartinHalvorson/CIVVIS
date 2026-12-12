@@ -1,4 +1,4 @@
-"""The visual backstop must not override capital privacy with blind clicks."""
+"""The visual backstop must not answer a first meeting with blind clicks."""
 import sys
 import tempfile
 import unittest
@@ -24,9 +24,10 @@ class CapitalPrivacyTest(unittest.TestCase):
 
 
 class DominationCapitalExchangeWiringTest(unittest.TestCase):
-    """A Domination seat's first-meet capital exchange is gated on the lane the
-    run bakes into the AutoClose script; first_meet_privacy_test.lua drives the
-    Lua side of the same gate."""
+    """The first-meet capital exchange was once gated on the Domination lane the
+    run bakes into the AutoClose script. Every lane takes it now, so the lane
+    is still baked (the agent reads it) but AutoClose no longer asks for it;
+    first_meet_privacy_test.lua drives the Lua side."""
 
     @staticmethod
     def _config(**changes):
@@ -52,9 +53,11 @@ class DominationCapitalExchangeWiringTest(unittest.TestCase):
         prelude, _, body = script.partition("}\n\n")
         self.assertIn('VictoryLane = "domination"', prelude)
         self.assertIn("local cfg = CivvisControlConfig or {};", body)
-        self.assertIn('cfg.VictoryLane == "domination"', body)
+        # The exchange is answered by its shipped label on every lane.
+        self.assertNotIn("cfg.VictoryLane", body)
+        self.assertIn('selection.Text == "LOC_DIPLO_CHOICE_FIRST_MEET_EXCHANGE_INFO"', body)
 
-    def test_no_decider_bakes_no_lane_so_the_exchange_stays_declined(self):
+    def test_no_decider_bakes_no_lane(self):
         config = self._config(civvis_victory="domination")
         self.assertIsNone(config["VictoryLane"])
         prelude = self._installed_autoclose(config).partition("}\n\n")[0]

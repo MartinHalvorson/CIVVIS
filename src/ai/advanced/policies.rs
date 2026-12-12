@@ -713,9 +713,10 @@ impl AdvancedAi {
                 .iter()
                 .filter(|cid| {
                     let city = &g.cities[cid];
-                    g.city_specialty_district_count(city) >= 2
+                    g.city_has_active_specialty_districts(city, 2)
                         && g.city_amenity_surplus(city) < self.liberalism_repair_bar(g, pid)
                 })
+                .take(2)
                 .count()
                 >= 2
         };
@@ -723,6 +724,11 @@ impl AdvancedAi {
             desired.retain(|card| !matches!(*card, "aesthetics" | "liberalism"));
             desired.insert(0, "liberalism");
         }
+        // `retainers-leads-an-amenity-crisis`: Retainers leads while it would
+        // repair three or more short cities, behind the loyalty and upkeep
+        // emergency cards. No change with the gene off. See
+        // `advanced/retainers_leads_an_amenity_crisis.rs`.
+        self.retainers_lead_the_crisis(g, pid, at_major_war, &mut desired);
         // `culture-keeps-its-aesthetics`: read after the Liberalism repair so
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.
@@ -735,7 +741,7 @@ impl AdvancedAi {
         // Person points at zero. A held production card that boosts a queue
         // head this turn keeps its seat against them. See
         // `advanced/culture_great_person_cards.rs`.
-        let great_person_cards = self.culture_great_person_cards(g, &city_ids);
+        let great_person_cards = self.culture_great_person_cards(g, pid, &city_ids);
         let mut great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
         if !great_person_cards.is_empty() {
             desired.retain(|card| !great_person_cards.contains(card));

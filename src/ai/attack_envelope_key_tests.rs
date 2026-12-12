@@ -578,14 +578,64 @@ fn an_envelope_iterates_in_the_order_the_tree_did() {
     );
 }
 
-/// ★★★★ THE SKIP IS ONLY LEGAL BECAUSE THE ANSWER WAS ALREADY ZERO.
-/// `retreat_step` now returns without pricing its own tile, and
-/// `incoming_damage` returns without pricing the defender, whenever
-/// `anything_can_reach` rejects the tile. Both rest on one implication,
-/// and an implication argued in a comment is a guess with good posture: if
-/// nothing can reach the tile, the incoming damage there is exactly `0.0`,
-/// so the decision the caller skipped could only have been the one it
-/// takes.
+#[test]
+fn envelope_bounds_agree_with_the_full_search_even_across_the_seam() {
+    for tiles in [
+        vec![],
+        vec![(-4, 5)],
+        vec![(-4, 3), (-4, 5), (-4, 7)],
+        vec![(66, 9), (-4, 9), (66, 8), (-4, 9)],
+        vec![(i32::MIN, 0), (i32::MAX, 0)],
+    ] {
+        let reach = EnvelopeReach::from_tiles(tiles.clone());
+        for q in (-6..=68).chain([i32::MIN, i32::MAX]) {
+            for r in -1..=10 {
+                let pos = (q, r);
+                assert_eq!(reach.contains(&pos), tiles.contains(&pos), "{pos:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn city_threats_match_independent_strikes_on_every_tile() {
+    let (mut g, cid, _, opp) = crate::game::defending_district_tests::fixture();
+    let uid = g.spawn_test_unit("warrior", 1, (opp.0 + 1, opp.1));
+    for phase in 0..4 {
+        match phase {
+            1 => g.cities.get_mut(&cid).unwrap().encampment_wall_hp = 0,
+            2 => g.cities.get_mut(&cid).unwrap().wall_hp = 0,
+            3 => g.at_war.clear(),
+            _ => {}
+        }
+        let city = &g.cities[&cid];
+        for pos in g.map.tiles.keys().copied() {
+            let reaches = |from| {
+                g.is_at_war(1, city.owner)
+                    && g.wdist(from, pos) <= 2
+                    && g.line_of_sight_from(from, pos)
+            };
+            let centre = city.wall_hp > 0 && reaches(city.pos);
+            let districts = g
+                .defending_districts(city)
+                .filter(|d| d.hp > 0 && d.wall_hp > 0 && !d.pillaged && reaches(d.pos))
+                .count();
+            let shots = usize::from(centre) + districts;
+            assert_eq!(BasicAi::anything_can_reach(&g, 1, pos, &[]), shots > 0);
+            let damage = BasicAi::incoming_damage(&g, 1, uid, pos, &[]);
+            let protected = g.city_at(pos).is_some() || g.defending_district_at(pos).is_some();
+            if protected || shots == 0 {
+                assert_eq!((damage.total, damage.worst), (0.0, 0.0));
+            } else {
+                assert!(damage.worst > 0.0);
+                assert_eq!(damage.total, damage.worst * shots as f64);
+            }
+        }
+    }
+}
+
+/// The retreat shortcut and the independent damage calculation must agree
+/// on every tile the shortcut rejects.
 #[test]
 fn a_tile_nothing_can_reach_prices_at_exactly_zero() {
     let mut game = Game::new_full(2, 32, 22, 8_181, 300, 0, false);
