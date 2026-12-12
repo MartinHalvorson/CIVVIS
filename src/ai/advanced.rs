@@ -8457,6 +8457,11 @@ pub struct AdvancedAi {
     /// on a neighbour whose score is over 4/3 of ours. See
     /// `advanced/edge_raid_spares_a_richer_neighbour.rs`. Opt-in.
     edge_raid_spares_a_richer_neighbour: bool,
+    /// `fuel-units-wait-for-the-income`: a unit that burns a fuel each turn
+    /// is trained, or upgraded into, only while that fuel's income carries
+    /// it for ten turns above the healing floor. See
+    /// `advanced/fuel_units_wait_for_the_income.rs`. Opt-in.
+    fuel_units_wait_for_the_income: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -14187,6 +14192,7 @@ mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;
 mod frontier_walls_before_the_surprise;
+mod fuel_units_wait_for_the_income;
 /// `mobilization-hears-the-declaration`: the surprise mobilization's window
 /// opens on a declaration the host announced. See
 /// `advanced/mobilization_hears_the_declaration.rs`.
@@ -23011,6 +23017,9 @@ impl AdvancedAi {
         self.note_upkeep_wait_state(g, pid);
         // `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
         self.note_guns_keep_the_oil(g, pid);
+        // `fuel-units-wait-for-the-income`: see
+        // `advanced/fuel_units_wait_for_the_income.rs`.
+        self.note_fuel_units_wait(g, pid);
         // `settler-brake-counts-the-wanderer`: the empire's Settler clock. See
         // `advanced/settler_brake_counts_the_wanderer.rs`.
         self.note_settlers_out(g, pid);
@@ -25380,6 +25389,11 @@ impl AdvancedAi {
         }
         // `guns-keep-the-oil`: see `advanced/guns_keep_the_oil.rs`.
         if !self.guns_keep_the_oil_item(g, pid, cid, item) {
+            return -10_000.0;
+        }
+        // `fuel-units-wait-for-the-income`: see
+        // `advanced/fuel_units_wait_for_the_income.rs`.
+        if !self.fuel_income_item(g, pid, cid, item, plan) {
             return -10_000.0;
         }
         // The undermanned-war exception permits defenders, not another Spy
