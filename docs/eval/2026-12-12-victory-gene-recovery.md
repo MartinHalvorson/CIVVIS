@@ -98,6 +98,35 @@ changes 20 fields on and 12 off in Science, 25 on and 13 off in Culture.
 Some siblings also belonged to the cuts. This is a version swap on top of
 restoration. All three historical lists run on the same December game code.
 
+## What the recent win rate measures
+
+Use the dashboard definitions from #6986 (`8de8568736`) on the same
+ledger as the rest of the study. The newest rated start was December
+12 at 06:01 UTC. Separate the 2, 7 and 30 day windows into disjoint
+intervals. The rated six-player Deity tournaments began on November 22.
+All three Diplomatic and Religious settings count. Wins in each of
+the last two columns require both the assignment and its victory.
+
+| Period before newest start | All wins | Diplomatic wins | Science | Culture |
+|---|---:|---:|---:|---:|
+| Most recent 48 hours | 4/64 | 4 | 0/26 | 0/32 |
+| Previous five days | 26/125 | 19 | 6/89 | 0/15 |
+| Earlier games in 30 days | 42/396 | 29 | 1/216 | 1/102 |
+
+The share of assignments going to Culture rose from 15/125 to **32/64**.
+All 22 Culture assignments with Diplomatic enabled fell in those last
+48 hours. In the seven days, Science seats won 25/115 by any route, 19
+of them Diplomatic. Five of the six Science victories came with
+Diplomatic off and Religious on, the sixth with both off.
+
+This gives 30/189 in the rolling week. Running
+`python3 tools/live_status.py --ref 7d682d80dc --no-genes` gives 33/200
+on Deity, including 26 Diplomatic and five Science victories. That
+report uses calendar dates starting December 6 and its own setup filter.
+The dashboard restricts to rated tournaments, reads the opponents and
+victory settings, and counts back 168 hours from the latest start.
+The next comparison fixes more of the game settings.
+
 ## What happened against Firaxis
 
 Ledger `7d682d80dcabce28d395ad43c11832cada64c123`, one finished game
@@ -205,6 +234,30 @@ bands per game against 8.3, played 3.52 concerts per performing band
 against 2.67 and scored 5,602 Tourism per concert against 3,471. These
 ratios pool performances. Selecting winners also selects for lucky shows,
 survival and time to tour. It cannot put a value on any one policy.
+
+### How far did the concerts get us?
+
+Older boards omitted the visitor target. On boards showing domestic
+tourist counts for all five rivals, take the highest count plus one,
+as the controller does for separate teams. It agrees with the reported
+target on 19/19 t150 readings, 20/20 at t170 and 22/22 last readings
+with both. One final board showing only three rivals would have implied
+107 against the reported 119. Leave such boards out.
+
+| First board at t170 | Games used | Concerts before t170 | Tourism per turn | Visitors | Target | Mean progress |
+|---|---:|---:|---:|---:|---:|---:|
+| T7 before | 21/28 | 6.8 | 118.1 | 28.8 | 421.5 | 7.3% |
+| T7 cut | 42/59 | 4.0 | 92.7 | 18.2 | 428.2 | 4.7% |
+| T11 restored | 23/28 | 5.8 | 80.7 | 26.8 | 395.4 | 7.0% |
+| Earlier winners, for scale | 3/4 | 27.0 | 329.3 | 119.7 | 308.3 | 38.7% |
+
+The winner row overlaps T7 before. The fourth game had already won.
+Progress averages the ratios game by game. Among games with coverage,
+the mean visitor count largely recovered. The t170 target did not get
+harder. Tourism per turn remained low. Even the seven T11 games
+that started concerts by t155 averaged only 28.6 shows and 129.7 visitors
+on the last recorded turn, against a mean target of 484. Final boards
+can precede the actions that win. Only the ledger decides a win.
 
 ### A live comparison within the restored period
 
