@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xba16_40b8_23ab_b9cc;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xe8f6_e198_3d5a_a7d2;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 18_149;
+const ANCHOR_DECISIONS: usize = 17_773;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -2183,7 +2183,7 @@ fn print_usage() {
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \
               [--turn-structure sequential|simultaneous (everything defaults to \
                sequential; simultaneous is a research regime)] \
-              [--game-modes apocalypse,secret_societies] \
+              [--game-modes apocalypse,secret_societies,monopolies] \
               [--leader-pool civ6|historical|today] \
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \

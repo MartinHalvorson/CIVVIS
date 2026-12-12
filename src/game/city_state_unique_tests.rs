@@ -511,6 +511,55 @@ fn advanced_ai_routes_a_nau_to_the_best_reachable_feitoria_site() {
 }
 
 #[test]
+fn a_query_can_rule_out_absent_city_states_but_a_name_bit_never_grants_a_bonus() {
+    let seed = crate::rng::fixture_seed("MINORNAMES", 89_001);
+    let (mut game, _) = game_with_capitals(3, seed);
+    // Same first byte and length as Geneva, with a real delegation.
+    let other = add_city_state(&mut game, "Gxxxxx");
+    make_suzerain(&mut game, 0, other);
+    {
+        let _memo = game.query_memo();
+        assert!(!game.grants_city_state_unique_bonus(0, "Geneva"));
+        assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
+        assert!(game.query_memo.city_state_names.get().is_some());
+    }
+    assert_eq!(game.query_memo.city_state_names.get(), None);
+    let kabul = add_city_state(&mut game, "Kabul");
+    make_suzerain(&mut game, 1, kabul);
+    install_alliance(&mut game, 0, 1, "economic", 3);
+    let names: Vec<_> = game
+        .rules
+        .city_states
+        .roster
+        .iter()
+        .map(|seat| seat.name.as_str())
+        .chain(["Gxxxxx", "", "Québec"])
+        .collect();
+    let read = || {
+        names
+            .iter()
+            .map(|name| game.grants_city_state_unique_bonus(0, name))
+            .collect::<Vec<_>>()
+    };
+    let unguarded = read();
+    assert!(unguarded.contains(&true));
+    assert_eq!(game.query_memo.city_state_names.get(), None);
+    {
+        let _memo = game.query_memo();
+        assert!(game.grants_city_state_unique_bonus(0, "Kabul"));
+        {
+            let _nested = game.query_memo();
+            assert_eq!(read(), unguarded);
+        }
+        assert!(game.query_memo.city_state_names.get().is_some());
+        assert_eq!(game.clone().query_memo.city_state_names.get(), None);
+    }
+    game.players[kabul].alive = false;
+    let _memo = game.query_memo();
+    assert!(!game.grants_city_state_unique_bonus(0, "Kabul"));
+}
+
+#[test]
 fn economic_level_three_shares_unique_suzerain_bonuses_without_relays() {
     let (mut game, _) = game_with_capitals(3, 89_001);
     let geneva = add_city_state(&mut game, "Geneva");
@@ -979,6 +1028,54 @@ fn every_shipped_city_state_has_its_shipped_type() {
 }
 
 #[test]
+fn type_and_bonus_agree_with_a_roster_walk_for_every_name_and_for_misses() {
+    let (game, _) = game_with_capitals(2, 14321);
+    let roster = &game.rules.city_states.roster;
+    assert!(!roster.is_empty());
+    for name in roster
+        .iter()
+        .map(|s| s.name.as_str())
+        .chain(["", "Unknown city-state", "kabul"])
+    {
+        let first = roster.iter().find(|s| s.name == name);
+        assert_eq!(
+            game.cs_type(name),
+            first.map_or("trade", |s| s.kind.as_str()),
+            "{name}"
+        );
+        assert_eq!(
+            game.cs_bonus(name),
+            first
+                .filter(|s| s.implemented)
+                .and_then(|s| s.bonus.as_deref()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_replacement_roster_uses_its_first_matching_seat_even_if_the_bonus_is_disabled() {
+    let (mut game, _) = game_with_capitals(2, 14322);
+    let mut values = Rules::shipped_values();
+    values.get_mut("city_states").unwrap()["roster"] = serde_json::json!([
+        {"name":"São Luís","type":"industrial","bonus":"first","implemented":false},
+        {"name":"São Luís","type":"scientific","bonus":"later","implemented":true},
+        {"name":"Kabul","type":"religious","bonus":"replacement","implemented":true},
+        {"name":"Modded","type":"additional","implemented":true}
+    ]);
+    game.rules = std::sync::Arc::new(Rules::from_values(values).unwrap());
+    assert_eq!(game.cs_type("São Luís"), "industrial");
+    assert_eq!(game.cs_bonus("São Luís"), None);
+    assert_eq!(game.cs_type("Sao Luis"), "trade");
+    assert_eq!(game.cs_type("Kabul"), "religious");
+    assert_eq!(game.cs_bonus("Kabul"), Some("replacement"));
+    assert_eq!(game.cs_type("Modded"), "additional");
+    assert_eq!(game.cs_bonus("Modded"), None);
+    assert_eq!(game.cs_type("Geneva"), "trade");
+    assert_eq!(game.cs_bonus("Geneva"), None);
+}
+
+#[test]
 fn the_roster_seats_the_shipped_forty_eight_before_any_other_name() {
     // Seating order is what decides which city-states an ordinary game meets.
     // The shipped forty-eight come first, so only the largest maps ever reach
@@ -1289,6 +1386,56 @@ fn kilwa_scales_total_type_yields_and_matching_production_categories() {
         game.item_prod_mult(0, second, Some(&unit)),
         no_production_kilwa.item_prod_mult(0, second, Some(&unit)) + 0.15,
     );
+}
+
+#[test]
+fn envoy_income_follows_amanis_post_even_without_any_stored_envoys() {
+    let (mut game, cities) = game_with_capitals(3, 89_014);
+    game.turn = 25;
+    for (pid, name) in [(1, "Geneva"), (2, "Kumasi")] {
+        game.players[pid].is_minor = true;
+        game.players[pid].civ = name.into();
+    }
+    let check = |g: &Game, science, culture| {
+        let city = &g.cities[&cities[0]];
+        let income = g.envoy_yields(0, city);
+        assert_eq!(income, g.envoy_yields_reading_every_type(0, city));
+        assert_eq!(income.science > 0.0, science);
+        assert_eq!(income.culture > 0.0, culture);
+    };
+    assert!(game.players[0].envoys.is_empty());
+    check(&game, false, false);
+    game.players[0].governor_roster.insert(
+        "amani".into(),
+        GovernorState {
+            city: Some(cities[1]),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: Default::default(),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert_eq!(game.envoys_at(0, 1), 2);
+    check(&game, true, false);
+    let amani = game.players[0].governor_roster.get_mut("amani").unwrap();
+    amani.city = Some(cities[2]);
+    amani.promotions.insert("puppeteer".into());
+    game.sync_governor_cities(0);
+    assert_eq!(game.envoys_at(0, 2), 4);
+    check(&game, false, true);
+    game.players[0].envoys = vec![(1, 1), (2, 1)];
+    assert_eq!(game.envoys_at(0, 2), 6);
+    check(&game, true, true);
+    game.at_war.insert(pair(0, 2));
+    check(&game, true, false);
+    game.at_war.clear();
+    game.players[0].envoys.clear();
+    game.players[0]
+        .governor_roster
+        .get_mut("amani")
+        .unwrap()
+        .disabled_until = 26;
+    check(&game, false, false);
 }
 
 #[test]

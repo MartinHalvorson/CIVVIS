@@ -9,6 +9,45 @@ fn board() -> (Game, u32, Pos) {
 }
 
 #[test]
+fn every_reveal_count_matches_the_distinct_tiles_in_the_sight_disk() {
+    let (mut g, scout, _) = board();
+    let positions: Vec<_> = g.map.tiles.keys().copied().collect();
+    g.players[0]
+        .explored
+        .extend(positions.iter().step_by(3).copied());
+    for target in positions {
+        let expected = g
+            .wdisk(target, g.unit_sight(scout))
+            .into_iter()
+            .filter(|pos| !g.players[0].explored.contains(pos))
+            .count();
+        assert_eq!(
+            BasicAi::frontier_reveal_value(&g, 0, scout, target),
+            expected,
+            "{target:?}"
+        );
+    }
+}
+
+#[test]
+fn only_an_observed_edge_penalizes_its_nearest_three_rows() {
+    let (mut g, scout, _) = board();
+    for row in [0, g.map.height - 1] {
+        let edge = *g.map.tiles.keys().find(|p| p.1 == row).unwrap();
+        g.map.tiles.get_mut(&edge).unwrap().terrain = crate::name!("unknown");
+        g.players[0].explored.clear();
+        g.players[0].explored.insert(edge);
+        for target in g.map.tiles.keys().copied() {
+            assert_eq!(
+                BasicAi::rival_frontier_prior(&g, 0, scout, target, None),
+                if (target.1 - row).abs() < 3 { -3 } else { 0 },
+                "charted {edge:?}, target {target:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn charted_habitable_land_beats_ocean_and_polar_terrain() {
     let (mut g, scout, target) = board();
     let known = g.nbrs(target)[0];

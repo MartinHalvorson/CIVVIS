@@ -1721,6 +1721,7 @@ impl Game {
             *self.query_memo.passage_improvements.borrow_mut() = None;
             *self.query_memo.movement.borrow_mut() = Some(Default::default());
             *self.query_memo.amenities.borrow_mut() = Some(Default::default());
+            *self.query_memo.housing.borrow_mut() = Some(Default::default());
             *self.query_memo.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
             *self.query_memo.unit_ids.borrow_mut() = Some(Default::default());
             *self.query_memo.worked_backlog.borrow_mut() = Some(Default::default());
@@ -3094,6 +3095,9 @@ impl Game {
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
@@ -3292,31 +3296,41 @@ impl Game {
                 deposit_improvement == candidate || spec.resources.iter().any(|r| r == resource)
             })
         };
+        // Only a park may enclose a natural wonder. On improved ground
+        // ordinary work requires a new strategic connection. The two
+        // special operations have their own site tests and precede that
+        // restriction, so keep them in the same order as the rules table.
+        let industry = crate::name!("industry");
+        let park = crate::name!("national_park");
+        let special_site = |name| {
+            if name == park {
+                self.tree_effect(pid, "national_parks") > 0.0
+                    && self.national_park_site_at(pid, pos).is_some()
+            } else {
+                name == industry && !natural_wonder && self.can_establish_industry(pid, pos)
+            }
+        };
+        let mut out = Vec::new();
+        if natural_wonder || (t.improvement.is_some() && replaceable_deposit.is_none()) {
+            for name in [industry, park] {
+                if let Some(spec) = self.rules.improvements.get_interned(name) {
+                    if keep(name, Some(spec)) && !host_refused(&name) && special_site(name) {
+                        out.push(name);
+                    }
+                }
+            }
+            return out;
+        }
         // Whether another Artifact has a slot anywhere in the empire — an
         // empire-wide Great Work assignment, so it is asked once for this
         // tile rather than once per excavation improvement on it.
         let mut artifact_home: Option<bool> = None;
-        let mut out = Vec::new();
         for (name, spec) in &self.rules.improvements {
             if !keep(*name, Some(spec)) || host_refused(name) {
                 continue;
             }
-            if *name == crate::name!("national_park") {
-                if self.tree_effect(pid, "national_parks") > 0.0
-                    && self.national_park_site_at(pid, pos).is_some()
-                {
-                    out.push(*name);
-                }
-                continue;
-            }
-            // A National Park may enclose a natural wonder — and leaves its
-            // feature standing — so it is checked above this line. Nothing
-            // else may.
-            if natural_wonder {
-                continue;
-            }
-            if *name == crate::name!("industry") {
-                if self.can_establish_industry(pid, pos) {
+            if *name == industry || *name == park {
+                if special_site(*name) {
                     out.push(*name);
                 }
                 continue;

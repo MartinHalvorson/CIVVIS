@@ -1644,11 +1644,6 @@ fn national_parks_use_total_appeal_and_supply_the_five_correct_cities() {
         .map(|city_id| (*city_id, game.city_local_amenities(&game.cities[city_id])))
         .collect();
     let tourism_before = game.tourism_per_turn(0);
-    let culture_before = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|city_id| game.city_yields(city_id).culture)
-        .sum::<f64>();
     let park_appeal: f64 = park
         .iter()
         .map(|position| game.tile_appeal(*position).max(0) as f64)
@@ -1657,13 +1652,7 @@ fn national_parks_use_total_appeal_and_supply_the_five_correct_cities() {
         game.map.tiles.get_mut(&position).unwrap().improvement =
             Some(crate::name!("national_park"));
     }
-    let culture_after = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|city_id| game.city_yields(city_id).culture)
-        .sum::<f64>();
-    let expected_tourism = park_appeal + 0.15 * (culture_after - culture_before);
-    assert!((game.tourism_per_turn(0) - tourism_before - expected_tourism).abs() < 1e-9);
+    assert!((game.tourism_per_turn(0) - tourism_before - park_appeal).abs() < 1e-9);
     assert_eq!(
         game.city_local_amenities(&game.cities[&host_city]) - amenities_before[&host_city],
         2

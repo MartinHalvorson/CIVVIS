@@ -9,6 +9,11 @@
 //
 //   civvis-youtube-master --in RAW.mp4 --out MASTER.mp4 --title "..."
 //       [--subtitle "..."] [--left "..."] [--right "..."] [--start S --dur S] [--cut A:B ...]
+//       [--panels "x,y,w,h;x,y,w,h"]
+//
+// --panels is for a recording of the screen (tools/ops/win_clips.py), where the two
+// pictures are windows with a title bar and a browser's tabs around them: only the two
+// rectangles named are shown. See where it is read.
 //
 // Build: swiftc -swift-version 5 -O youtube_master.swift -o civvis-youtube-master
 import AVFoundation
@@ -49,6 +54,34 @@ Task {
 sema.wait()
 guard let src = srcTrack else { fail("no video track in \(inPath)") }
 let natural = src.naturalSize
+
+// --panels "x,y,w,h;x,y,w,h": the Civ VI picture and the CIVVIS picture inside the input,
+// as fractions of its frame from the top left. A verification host films its screen
+// (2026-12-12: the M4 Max has no window recorder), so the input holds the Civ VI window's
+// title bar and Chrome's tabs and address bar as well as the two pictures. With --panels
+// only the two rectangles reach the master. They are given one height and together fill
+// the 3840 width, so two pictures of the same shape come out exactly as the two halves do
+// without it, and a shorter page is not letterboxed beside the game.
+var panels: [CGRect] = []
+if let spec = arg("--panels") {
+    for part in spec.split(separator: ";") {
+        let v = part.split(separator: ",").compactMap { Double($0) }
+        guard v.count == 4, v[0] >= 0, v[1] >= 0, v[2] > 0, v[3] > 0,
+              v[0] + v[2] <= 1.0005, v[1] + v[3] <= 1.0005 else {
+            fail("bad --panels '\(spec)' (want x,y,w,h;x,y,w,h as fractions of the input frame)")
+        }
+        let x = (CGFloat(v[0]) * natural.width).rounded(), y = (CGFloat(v[1]) * natural.height).rounded()
+        panels.append(CGRect(x: x, y: y,
+                             width: min((CGFloat(v[2]) * natural.width).rounded(), natural.width - x),
+                             height: min((CGFloat(v[3]) * natural.height).rounded(), natural.height - y)))
+    }
+    guard panels.count == 2, panels.allSatisfy({ $0.width >= 16 && $0.height >= 16 }) else {
+        fail("bad --panels '\(spec)' (want two rectangles, the Civ VI picture then the CIVVIS picture)")
+    }
+    if CommandLine.arguments.contains("--blank-columns") {
+        fail("--blank-columns paints over a side-by-side input; --panels already leaves out what is not a picture")
+    }
+}
 
 // The harness holds the end screen, then closes Civ VI while the recorder runs
 // on: the last seconds show a black game panel. A full render ends one second
@@ -210,16 +243,27 @@ let comp = AVMutableComposition()
 guard let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
     fail("cannot add a composition track")
 }
+// Each picture of --panels is its own track of the same input: a layer instruction crops
+// and places one track, so two pictures take two.
+var tracks = [track]
+if !panels.isEmpty {
+    guard let second = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        fail("cannot add a composition track")
+    }
+    tracks.append(second)
+}
 var outDuration = CMTime.zero
 for piece in pieces {
-    do { try track.insertTimeRange(piece, of: src, at: outDuration) } catch { fail("insert: \(error)") }
+    for each in tracks {
+        do { try each.insertTimeRange(piece, of: src, at: outDuration) } catch { fail("insert: \(error)") }
+    }
     outDuration = outDuration + piece.duration
 }
 if let hold = arg("--hold-final").flatMap(Double.init), hold > 0 {
     let frame = CMTime(value: 1, timescale: 60)
     let lastFrame = CMTimeRange(start: range.end - frame, duration: frame)
     for _ in 0..<Int((hold * 60).rounded()) {
-        try track.insertTimeRange(lastFrame, of: src, at: outDuration)
+        for each in tracks { try each.insertTimeRange(lastFrame, of: src, at: outDuration) }
         outDuration = outDuration + frame
     }
 }
@@ -230,14 +274,38 @@ if pieces.count > 1 {
 
 // Scale the side-by-side panels to the full 3840 width, centred vertically.
 let scale = W / natural.width
-let videoH = natural.height * scale
-let top = (H - videoH) / 2
-let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-layer.setTransform(CGAffineTransform(scaleX: scale, y: scale).concatenating(
-    CGAffineTransform(translationX: 0, y: top)), at: .zero)
+var videoH = natural.height * scale
+var top = (H - videoH) / 2
+var captionX: [CGFloat] = [W / 4, 3 * W / 4]
+var layers: [AVMutableVideoCompositionLayerInstruction] = []
+if panels.isEmpty {
+    let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+    layer.setTransform(CGAffineTransform(scaleX: scale, y: scale).concatenating(
+        CGAffineTransform(translationX: 0, y: top)), at: .zero)
+    layers = [layer]
+} else {
+    // One height for both pictures, and the two widths that height gives fill the frame.
+    let shapes = panels.map { $0.width / $0.height }
+    videoH = (W / (shapes[0] + shapes[1])).rounded(.down)
+    top = ((H - videoH) / 2).rounded()
+    var x: CGFloat = 0
+    for (i, crop) in panels.enumerated() {
+        let width = i == 1 ? W - x : (crop.width * videoH / crop.height).rounded()
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: tracks[i])
+        layer.setCropRectangle(crop, at: .zero)
+        layer.setTransform(CGAffineTransform(translationX: -crop.minX, y: -crop.minY)
+            .concatenating(CGAffineTransform(scaleX: width / crop.width, y: videoH / crop.height))
+            .concatenating(CGAffineTransform(translationX: x, y: top)), at: .zero)
+        layers.append(layer)
+        captionX[i] = x + width / 2
+        print(String(format: "panel %d: input %.0f,%.0f %.0fx%.0f → %.0fx%.0f at %.0f,%.0f", i + 1,
+                     crop.minX, crop.minY, crop.width, crop.height, width, videoH, x, top))
+        x += width
+    }
+}
 let instr = AVMutableVideoCompositionInstruction()
 instr.timeRange = CMTimeRange(start: .zero, duration: outDuration)
-instr.layerInstructions = [layer]
+instr.layerInstructions = layers
 instr.backgroundColor = NSColor.black.cgColor
 
 let vc = AVMutableVideoComposition()
@@ -287,8 +355,8 @@ if let hudPath = arg("--hud") {
 }
 let captionY = hudItems.isEmpty ? band * 0.55 : band * 0.80
 let captionSize: CGFloat = hudItems.isEmpty ? 64 : 52
-draw(leftLabel, size: captionSize, weight: .semibold, color: grey, centreX: W / 4, y: captionY, maxW: W / 2 - 120)
-draw(rightLabel, size: captionSize, weight: .semibold, color: grey, centreX: 3 * W / 4, y: captionY, maxW: W / 2 - 120)
+draw(leftLabel, size: captionSize, weight: .semibold, color: grey, centreX: captionX[0], y: captionY, maxW: W / 2 - 120)
+draw(rightLabel, size: captionSize, weight: .semibold, color: grey, centreX: captionX[1], y: captionY, maxW: W / 2 - 120)
 NSGraphicsContext.restoreGraphicsState()
 guard let overlayImage = ctx.makeImage() else { fail("no overlay image") }
 let parent = CALayer()
