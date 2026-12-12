@@ -38,6 +38,7 @@ fn fresh(game: &Game) -> Census {
 #[test]
 fn a_kept_monopoly_census_is_walked_again_exactly_where_its_inputs_moved() {
     let mut game = Game::new_full(3, 24, 16, 91_701, 200, 0, false);
+    game.game_modes.insert("monopolies".to_owned());
     for pid in 0..3 {
         let settler = game
             .player_unit_ids(pid)
@@ -140,6 +141,7 @@ fn a_kept_monopoly_census_is_walked_again_exactly_where_its_inputs_moved() {
 #[test]
 fn a_kept_monopoly_census_answers_as_a_fresh_one_through_a_played_game() {
     let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_002, 400, 4));
+    game.game_modes.insert("monopolies".to_owned());
     let mut ais = AdvancedAi::fleet(&game);
     let (mut held, mut patrons) = (0, 0);
     while game.turn < 160 && game.winner.is_none() {

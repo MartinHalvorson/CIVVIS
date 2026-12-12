@@ -1,6 +1,6 @@
 use super::*;
 
-fn industry_game() -> (Game, u32, Vec<Pos>) {
+fn luxury_game() -> (Game, u32, Vec<Pos>) {
     let mut game = Game::new_full(2, 24, 16, 91_700, 200, 0, false);
     for tile in game.map.tiles.values_mut() {
         tile.resource = None;
@@ -33,6 +33,52 @@ fn industry_game() -> (Game, u32, Vec<Pos>) {
     }
     game.players[0].techs.insert(crate::name!("currency"));
     (game, city, positions)
+}
+
+fn industry_game() -> (Game, u32, Vec<Pos>) {
+    let (mut game, city, positions) = luxury_game();
+    game.game_modes.insert("monopolies".to_owned());
+    (game, city, positions)
+}
+
+#[test]
+fn stock_luxuries_supply_amenities_without_a_monopoly_or_industry() {
+    let (mut game, city, positions) = luxury_game();
+    assert!(!game.game_mode("monopolies"));
+    assert_eq!(game.controlled_resource_count(0, "silk"), 3);
+    assert!(game.empire_luxury_names(0).contains(&crate::name!("silk")));
+    let amenities = game.city_luxury_amenities(&game.cities[&city]);
+    assert!(amenities > 0);
+    let first = "historic_moment:first_luxury_monopoly";
+    let era = game.players[0].era_score;
+    game.note_first_monopoly_moments();
+    assert_eq!(game.monopoly_bonuses(0), (0.0, 0.0));
+    assert_eq!(game.players[0].era_score, era);
+    assert!(!game.players[0].counters.contains_key(first));
+    assert!(game.query_memo.monopoly_context.borrow().is_none());
+    let builder = game.spawn_unit("builder", 0, positions[0]);
+    let order = Action::Improve {
+        unit: builder,
+        improvement: crate::name!("industry"),
+    };
+    assert!(!game
+        .valid_improvements(0, positions[0])
+        .contains(&crate::name!("industry")));
+    assert!(game.apply(0, &order).is_err());
+    assert_eq!(
+        game.map.tiles[&positions[0]].improvement.as_deref(),
+        Some("plantation")
+    );
+
+    let (mut enabled, city, positions) = industry_game();
+    assert_eq!(
+        enabled.city_luxury_amenities(&enabled.cities[&city]),
+        amenities
+    );
+    assert_eq!(enabled.monopoly_bonuses(0), (25.0, 3.0));
+    enabled.note_first_monopoly_moments();
+    assert_eq!(enabled.players[0].counters.get(first), Some(&1));
+    assert!(enabled.can_establish_industry(0, positions[0]));
 }
 
 #[test]
@@ -104,6 +150,14 @@ fn industry_corporation_and_products_form_one_playable_save_stable_chain() {
     );
     game.map.tiles.get_mut(&positions[2]).unwrap().improvement = Some(crate::name!("plantation"));
     assert!(game.can_found_corporation(0, positions[0]));
+    // A legacy board can have an Industry on the map with no mode set.
+    let mut stock = game.clone();
+    stock.game_modes.remove("monopolies");
+    assert!(!stock.can_found_corporation(0, positions[0]));
+    assert!(stock
+        .apply(0, &Action::FoundCorporation { pos: positions[0] })
+        .is_err());
+    assert_eq!(stock.players[0].gpp["merchant"], merchant_cost);
     let gold_before = game.players[0].gold;
     let score_before = game.players[0].era_score;
     game.apply(0, &Action::FoundCorporation { pos: positions[0] })
@@ -138,6 +192,13 @@ fn industry_corporation_and_products_form_one_playable_save_stable_chain() {
         product: crate::name!("silk"),
     };
     assert!(game.can_produce(0, city, &product));
+    let mut stock = game.clone();
+    stock.game_modes.remove("monopolies");
+    assert_eq!(stock.product_capacity(&stock.cities[&city]), 0);
+    assert!(!stock.can_produce(0, city, &product));
+    assert!(stock
+        .city_active_economic_improvement(&stock.cities[&city])
+        .is_none());
     game.apply(
         0,
         &Action::Produce {
@@ -167,6 +228,7 @@ fn industry_corporation_and_products_form_one_playable_save_stable_chain() {
 
     let encoded = serde_json::to_value(&game).unwrap();
     let restored: Game = serde_json::from_value(encoded).unwrap();
+    assert!(restored.game_mode("monopolies"));
     assert_eq!(restored.cities[&city].products.len(), 5);
     assert_eq!(
         restored.map.tiles[&positions[0]].improvement.as_deref(),
@@ -211,6 +273,14 @@ fn products_move_between_exact_slots_and_pillaged_hosts_stop_their_effects() {
         .unwrap()
         .buildings
         .push(crate::name!("seaport"));
+    let mut stock = game.clone();
+    stock.game_modes.remove("monopolies");
+    assert!(stock.do_move_product(0, origin, target, "silk").is_err());
+    assert_eq!(stock.cities[&origin].products.len(), 1);
+    assert_eq!(
+        stock.city_product_yields(&stock.cities[&origin]),
+        Yields::default()
+    );
     game.apply(
         0,
         &Action::MoveProduct {
@@ -240,6 +310,7 @@ fn products_move_between_exact_slots_and_pillaged_hosts_stop_their_effects() {
 #[test]
 fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     let mut game = Game::new_full(3, 24, 16, 91_701, 200, 0, false);
+    game.game_modes.insert("monopolies".to_owned());
     for pid in 0..3 {
         let settler = game
             .player_unit_ids(pid)

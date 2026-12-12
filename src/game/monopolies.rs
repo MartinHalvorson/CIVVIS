@@ -31,6 +31,9 @@ impl Game {
     }
 
     pub fn can_found_corporation(&self, pid: usize, pos: Pos) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
@@ -246,6 +249,9 @@ impl Game {
     }
 
     pub(super) fn city_economic_improvement(&self, city: &City) -> Option<(Name, bool)> {
+        if !self.game_mode("monopolies") {
+            return None;
+        }
         city.owned_tiles.iter().find_map(|position| {
             let tile = &self.map.tiles[position];
             let corporation = match tile.improvement.as_deref() {
@@ -313,6 +319,11 @@ impl Game {
     }
 
     pub fn product_capacity(&self, city: &City) -> usize {
+        // Stock Exchanges and Seaports exist in every game. Only the
+        // Monopolies and Corporations mode gives them Product slots.
+        if !self.game_mode("monopolies") {
+            return 0;
+        }
         city.buildings
             .iter()
             .filter(|building| {
@@ -358,6 +369,11 @@ impl Game {
     /// Monopolies. The percentage follows Civ VI's 1% per controlled copy and
     /// foreign non-controller, or 3% after establishing an Industry/Corporation.
     pub fn monopoly_bonuses(&self, pid: usize) -> (f64, f64) {
+        // The host loads the bonus rules only with GAMEMODE_MONOPOLIES.
+        // Ordinary luxury connections still feed Amenities and trade.
+        if !self.game_mode("monopolies") {
+            return (0.0, 0.0);
+        }
         // A standalone query must remain a faithful snapshot even for
         // callers that assemble a test/scenario board by editing fields
         // directly. The retained form is populated by the action boundary;
@@ -653,6 +669,9 @@ impl Game {
     /// transfer, trade, or Suzerain changes. Running this one transition
     /// detector after each successful action covers every such mutation.
     pub(super) fn note_first_monopoly_moments(&mut self) {
+        if !self.game_mode("monopolies") {
+            return;
+        }
         if !self.players.iter().any(|player| {
             player.alive
                 && !player.is_minor

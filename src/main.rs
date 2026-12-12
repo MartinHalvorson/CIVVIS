@@ -2183,7 +2183,7 @@ fn print_usage() {
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \
               [--turn-structure sequential|simultaneous (everything defaults to \
                sequential; simultaneous is a research regime)] \
-              [--game-modes apocalypse,secret_societies] \
+              [--game-modes apocalypse,secret_societies,monopolies] \
               [--leader-pool civ6|historical|today] \
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \
