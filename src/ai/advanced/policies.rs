@@ -710,9 +710,10 @@ impl AdvancedAi {
                 .iter()
                 .filter(|cid| {
                     let city = &g.cities[cid];
-                    g.city_specialty_district_count(city) >= 2
+                    g.city_has_active_specialty_districts(city, 2)
                         && g.city_amenity_surplus(city) < self.liberalism_repair_bar(g, pid)
                 })
+                .take(2)
                 .count()
                 >= 2
         };

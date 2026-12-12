@@ -2834,18 +2834,114 @@ class BoundedLedgerFetchTests(unittest.TestCase):
             _git(work, "remote", "add", "origin", str(origin))
             _git(work, "commit", "-q", "--allow-empty", "-m", "seed")
             _git(work, "push", "-q", "origin", "HEAD:refs/heads/ledger")
+            # The push wrote the tracking ref; a host's clone that has never
+            # fetched the branch has none.
+            _git(work, "update-ref", "-d", "refs/remotes/origin/ledger")
             with patch.object(civ6_ladder, "_run_bounded", recording):
                 tip = civ6_ladder.ledger_tip(work, env=PROBE)
+                again = civ6_ladder.ledger_tip(work, env=PROBE)
+            # Neither call left its lock behind.
+            self.assertFalse((work / ".git" / civ6_ladder.LEDGER_FETCH_LOCK).exists())
         self.assertEqual(len(tip), 40)
+        self.assertEqual(again, tip)
         network = [(argv, timeout) for argv, timeout in seen
                    if "fetch" in argv or "ls-remote" in argv]
-        self.assertEqual(len(network), 2, seen)
+        self.assertEqual(len(network), 4, seen)
         for argv, timeout in network:
-            self.assertEqual(timeout, civ6_ladder.LEDGER_FETCH_TIMEOUT_S)
             self.assertIn("http.lowSpeedLimit=1000", argv)
             self.assertIn("http.lowSpeedTime=60", argv)
+        # The listing is always the short bound. The clone held no ledger ref,
+        # so its first fetch is the whole branch and gets the long one; the
+        # second only adds what is new.
+        self.assertEqual([timeout for argv, timeout in network if "ls-remote" in argv],
+                         [civ6_ladder.LEDGER_FETCH_TIMEOUT_S] * 2)
+        self.assertEqual([timeout for argv, timeout in network if "fetch" in argv],
+                         [civ6_ladder.LEDGER_FIRST_FETCH_TIMEOUT_S,
+                          civ6_ladder.LEDGER_FETCH_TIMEOUT_S])
+        self.assertGreater(civ6_ladder.LEDGER_FIRST_FETCH_TIMEOUT_S,
+                           civ6_ladder.LEDGER_FETCH_TIMEOUT_S)
         local = [timeout for argv, timeout in seen if argv not in [a for a, _ in network]]
         self.assertTrue(all(timeout is None for timeout in local), seen)
+
+    def _ledger_pair(self, tmp: str) -> tuple[Path, Path]:
+        origin, work = Path(tmp) / "origin.git", Path(tmp) / "work"
+        subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+        subprocess.run(["git", "init", "-q", str(work)], check=True)
+        _git(work, "remote", "add", "origin", str(origin))
+        _git(work, "commit", "-q", "--allow-empty", "-m", "seed")
+        _git(work, "push", "-q", "origin", "HEAD:refs/heads/ledger")
+        return origin, work
+
+    def test_a_fetch_in_flight_holds_the_next_one_off_and_a_dead_one_does_not(self):
+        with TemporaryDirectory() as tmp:
+            _, work = self._ledger_pair(tmp)
+            lock = work / ".git" / civ6_ladder.LEDGER_FETCH_LOCK
+            sleeper = subprocess.Popen(["sleep", "30"])
+            try:
+                lock.mkdir()
+                (lock / "pid").write_text(f"{sleeper.pid}\n")
+                fetched = []
+                real = civ6_ladder._run_bounded
+
+                def recording(argv, **kwargs):
+                    if "fetch" in argv:
+                        fetched.append(argv)
+                    return real(argv, **kwargs)
+
+                with patch.object(civ6_ladder, "_run_bounded", recording):
+                    with self.assertRaisesRegex(RuntimeError, "in flight"):
+                        civ6_ladder.ledger_tip(work, env=PROBE)
+                self.assertEqual(fetched, [])
+                # The live holder's lock is not ours to remove.
+                self.assertEqual((lock / "pid").read_text().strip(), str(sleeper.pid))
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+            # Its holder is gone now: the next publish takes the lock over.
+            self.assertEqual(len(civ6_ladder.ledger_tip(work, env=PROBE)), 40)
+            self.assertFalse(lock.exists())
+
+    def test_a_failed_fetch_removes_the_closed_temporary_packs_it_left(self):
+        with TemporaryDirectory() as tmp:
+            _, work = self._ledger_pair(tmp)
+            pack = work / ".git" / "objects" / "pack"
+            pack.mkdir(parents=True, exist_ok=True)
+            (pack / "tmp_pack_before").write_bytes(b"older")
+            real = civ6_ladder._run_bounded
+
+            def killed(argv, **kwargs):
+                if "fetch" in argv:
+                    (pack / "tmp_pack_killed").write_bytes(b"partial")
+                    (pack / "tmp_idx_killed").write_bytes(b"partial")
+                    (pack / "tmp_pack_elsewhere").write_bytes(b"another transfer")
+                    raise RuntimeError("fetch did not finish in 600s; its process group was killed")
+                return real(argv, **kwargs)
+
+            still_open = lambda path: path.name == "tmp_pack_elsewhere"
+            with patch.object(civ6_ladder, "_run_bounded", killed), \
+                    patch.object(civ6_ladder, "_file_is_open", still_open):
+                with self.assertRaisesRegex(RuntimeError, "process group was killed"):
+                    civ6_ladder.ledger_tip(work, env=PROBE)
+            left = sorted(entry.name for entry in pack.iterdir())
+            # What was there before and what another transfer holds open stay;
+            # what the killed fetch wrote is gone, and so is its lock.
+            self.assertEqual(left, ["tmp_pack_before", "tmp_pack_elsewhere"])
+            self.assertFalse((work / ".git" / civ6_ladder.LEDGER_FETCH_LOCK).exists())
+
+    def test_an_unknown_open_state_keeps_the_file(self):
+        with TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "tmp_pack_x").write_bytes(b"x")
+            with patch.object(civ6_ladder, "_file_is_open", lambda path: True):
+                self.assertEqual(civ6_ladder._remove_abandoned_tmp_packs(pack, set()), [])
+            self.assertTrue((pack / "tmp_pack_x").exists())
+            # Where lsof exists, a file nothing holds open reads as closed, and
+            # one this process holds open reads as open.
+            import shutil
+            if shutil.which("lsof") or os.path.exists("/usr/sbin/lsof"):
+                self.assertFalse(civ6_ladder._file_is_open(pack / "tmp_pack_x"))
+                with open(pack / "tmp_pack_x", "rb"):
+                    self.assertTrue(civ6_ladder._file_is_open(pack / "tmp_pack_x"))
 
 
 class ResultRowTests(unittest.TestCase):
