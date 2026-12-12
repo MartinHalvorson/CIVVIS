@@ -148,12 +148,85 @@ new build's resolution. On this revision comparing headers alone
 gives one extra apparent loss per lane, the Commercial Hub policy.
 The separate field probe checks both sides.
 
+### Which rules actually left the code?
+
+Reading all 893 revisions of the gene registry on the first-parent
+path to `52c42b5353` finds 70 names that disappeared. None is back
+under that exact name. The last disappearance was `requisitions` on
+September 14 UTC (#3258). This makes a November change in the
+deployment lists a separate question from deleting code. The older
+[removal table](../GENE_RANKING_EVIDENCE.md#removed-from-the-code)
+lists 64 names, including 18 gone before this registry and omitting
+24 other removals. The two sources cover **88 distinct names**.
+
+Three old ideas warrant a direct check on the newer build. In the
+screens named by the removal table, only `suzerain-cards` gained
+more than 1.96 standard errors on wins (+0.84 percentage points,
+SE 0.36). That evidence is weak after searching 64 names. The
+four-card rule moves Raj, Wisselbanken, Collective Activism and
+International Space Agency to the end of the desired list while
+the player has no suzerainties. It can also add a card to the list.
+
+Two more directly target the reported problems. The last *listed*
+screen gave small positive estimates for `research-grants-first`
+and `culture-coverage` (+0.10 and +0.01 points). The ledgers
+immediately before #2426 and #2471 had both off with negative
+estimates (−0.18 and −0.15). These are different readings.
+
+* The original Research Grants rule increased a Campus project's
+  value by a quarter when the city already had a Campus building
+  with no further dependent Campus building.
+* The older Theater rule continued to pay for Theaters once half
+  the cities had one. It added up to 240 points towards a missing
+  Theater in a city with another specialty district, tapering near
+  the turn limit.
+
+A separate diagnostic build adapts these three rules at the
+corresponding scoring sites, retaining later priorities and vetoes.
+Test one rule per seat on the same 128 maps as the direct return
+checks. Only the designated seat gets the rule. None competes for
+the independent test. Even a useful rule here would predate the
+November slowdown by months.
+
 ## What the recent win rate measures
 
 Use the dashboard definitions from #6986 (`8de8568736`) on the same
 ledger as the rest of the study. The newest rated start was December
 12 at 06:01 UTC. Separate the 2, 7 and 30 day windows into disjoint
-intervals. The rated six-player Deity tournaments began on November 22.
+intervals. Use all 872 rated six-player games, starting November 22.
+All 75 Science wins and the single Culture win came on seats assigned
+to the corresponding lane.
+
+### The Science drop across difficulties
+
+| Science assignment | Before the last week | Last seven days |
+|---|---:|---:|
+| Prince | 23/35 | No starts |
+| King | 17/41 | No starts |
+| Emperor | 18/54 | 3/14 |
+| Immortal | 5/42 | 2/18 |
+| Deity | 1/216 | 6/115 |
+| Emperor and up | 24/312 (7.69%) | 11/147 (7.48%) |
+| All levels | 64/388 (16.49%) | 11/147 (7.48%) |
+
+**The easiest two levels supplied 40 of the earlier wins.** Applying
+the earlier overall rate to the 147 recent assignments predicts 24.25
+wins. Applying the earlier rate at each difficulty to the actual
+14, 18 and 115 starts predicts **7.34**. The observed count is 11.
+The changing mix can account for the entire apparent drop. This
+doesn't establish that play improved on Deity or held up on Emperor.
+
+Stratifying further by the three Diplomatic and Religious settings
+leaves 128 recent assignments with earlier comparisons. Those cells
+predict 3.10 wins and saw seven. The other 19 were Emperor and
+Immortal games with both paths disabled. **Culture** went from
+1/104 to 0/51 across levels. Just 28 of those 51 starts have a
+matching earlier difficulty and victory setting. Many earlier cells
+have zero or one win. Treat the reweighting as a check on the
+denominator, without assuming comparable opponents or skill over time.
+
+### Within Deity
+
 All three Diplomatic and Religious settings count. Wins in each of
 the last two columns require both the assignment and its victory.
 
@@ -546,6 +619,38 @@ seat [already has the delayed fallback](../../src/ai/advanced.rs) even
 with version three off. For Science the swap takes away the immediate
 response. A live bridge can also require every city to select something.
 
+### Did the signals persist with different victory settings?
+
+Pool the three disjoint batches added between the starting and newer
+builds (#7048, #7112, #7152). Together they supply **24,173** games,
+including the 8,769 in the separate check above. All three predate
+the Culture card change. Keep the initial rankings fixed. These tests
+are exploratory, including the combinations with the original 66,422.
+
+| Any win, percentage points | Three later batches (SE) | All 24 batches (SE) | Combined adjusted p |
+|---|---:|---:|---:|
+| Naval recon 2 to original | +0.16 (0.29) | +0.00 (0.19) | 0.999 |
+| Queue 2 to 3 | +0.44 (0.29) | +0.53 (0.17) | 0.045 |
+| Science victory drive 2 to original | +0.38 (0.23) | +0.10 (0.12) | 0.847 |
+| Denial spies 3 to 2 | −0.90 (0.48) | −0.75 (0.25) | 0.045 |
+| Settler guard to 2 | −0.39 (0.23) | −0.41 (0.12) | 0.030 |
+
+None of the 53 measured head-to-head comparisons passed the 5%
+false discovery screen on the later batches alone. The combined
+queue result merits scrutiny, as does the *cost* of replacing Denial
+spies 3 when we try to restore every missing field.
+
+Of the 439 comparisons of each tag with the seats lacking that tag,
+three passed on the later data. They were
+`builders-cover-the-worked-backlog` (+1.29 points, SE 0.22),
+`naval-recon` (+0.75, SE 0.20) and the Great Person cards (−0.99,
+SE 0.22). In the 8,059 games with both Diplomatic and Religious off,
+only the Builder policy passed (+1.68, SE 0.38). It is already on.
+No difference in effects between those games and the all-open games
+passed the same correction. Victory availability and a seat's own
+assignment are separate. The tables give effects across all assigned
+lanes within each setting.
+
 ### Which victories ended the tournaments?
 
 | Standard six-seat batches | Games | Science ended game | Culture ended game |
@@ -818,6 +923,30 @@ on the original worlds still includes changes to rules, AI and
 opponents between revisions. The 48 additional seeds are the ones
 used in the next section. Keep those observations together.
 
+### What moved the result on the original 20 seeds?
+
+Read down the table, changing one condition each time. Use the same
+six background settings on all three November lists within a row.
+Positive changes in capped landing turns mean a slower flight.
+
+| Engine, starting worlds, background fields | Wins before → after → add 18 | Cut, turns | Add 18 to short list, turns |
+|---|---:|---:|---:|
+| November, November, November | 4 → 2 → 1 | +8.25 | −4.30 |
+| December, saved November, November | 6 → 3 → 4 | +3.55 | −3.15 |
+| December, December, November | 4 → 5 → 2 | −10.55 | +9.35 |
+| December, December, December | 4 → 5 → 2 | −10.25 | +9.15 |
+
+Holding the old starts and fields fixed, later play moved the estimate
+of the cut's cost by −4.70 turns [−13.73, +4.33]. Switching to the new
+starting worlds then moved it by **−14.10** [−22.65, −5.55]. The six
+fields moved it by +0.30 [−0.76, +1.36]. On the short list, the same
+change of starting worlds moved the estimate for adding the 18 by
++12.50 turns [+4.05, +20.95]. These differences compare the two
+within-world policy effects on each seed. The breakdown depends on
+the order of the changes. It includes the entire starting state
+such as the hidden technology tree and the state of the random
+generator.
+
 ## Replaying the historical lists
 
 ### The early tech lead came with lower production
@@ -865,6 +994,12 @@ seats with version one. The direct version-two win comparison is
 −0.56 points (SE 0.18) against neither policy and −0.42 (SE 0.23)
 against version one. A seat can research faster, simulate faster and
 win less often in the same set of games.
+
+In the three later batches the t99 lead persisted (+1.14 techs,
+SE 0.03). The win estimate against neither policy remained negative
+(−0.59 points, SE 0.30). The comparison against version one moved to
++0.61 (SE 0.38). Switching versions is a different test from making
+the slot available to a different district.
 
 ### Culture lost population, with little change in early Culture
 
