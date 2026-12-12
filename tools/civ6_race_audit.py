@@ -51,14 +51,18 @@ def nonnegative(value):
     return None
 
 
-def culture_progress(state: dict) -> dict:
+def visitor_counts(state: dict) -> dict:
     # WorldRankings uses the highest rival team's domestic total plus one.
     # A reconstruction using just the rivals we have met can understate the gap.
     visitors = nonnegative(state.get("foreign_tourists"))
     required = nonnegative(state.get("culture_tourists_required")) or None
     return {"foreign_tourists": visitors, "culture_tourists_required": required,
             "visitors_short": max(0, required - visitors)
-            if required is not None and visitors is not None else None,
+            if required is not None and visitors is not None else None}
+
+
+def culture_progress(state: dict) -> dict:
+    return {**visitor_counts(state),
             "tourism_per_turn": nonnegative(state.get("tourism_per_turn")),
             "faith": nonnegative(state.get("faith")),
             "faith_per_turn": nonnegative(state.get("faith_per_turn"))}

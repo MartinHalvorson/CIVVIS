@@ -15,7 +15,9 @@ One reading per run, from the `state` frames the control mod already exports
   Religious: majors (ourselves included) whose cities do not mostly follow our
   religion, and the cities that would have to turn for each of them to;
   Diplomatic: victory points short of `DIPLOMATIC_VICTORY_POINTS`; Science:
-  launches left of four, and the Exoplanet Expedition's distance still to fly;
+  launches left of four, and the Exoplanet Expedition's distance still to fly.
+  Culture uses the visiting tourists still needed at the host's current
+  target. Older boards without both counts have no reading for this lane.
 * **turns short**: that shortfall over our own pace in the last
   `PACE_WINDOW` turns (None when we made no progress: no honest estimate);
 * **the rival's clock**: the fewest turns any rival still needed by the lanes
@@ -55,6 +57,7 @@ from typing import Iterable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_ladder import MARS_COLONY_PARTS, SPACE_RACE_STAGES  # noqa: E402
+from civ6_race_audit import visitor_counts  # noqa: E402
 
 #: The Diplomatic Victory's bar (`src/game.rs` `DIPLOMATIC_VICTORY_POINTS`, the
 #: Gathering Storm rule the engine models). The board exports each player's
@@ -75,7 +78,7 @@ EXPEDITION_BASE_SPEED = 1.0
 #: The lanes a seat can be assigned (`summary["victory_target"]`) and the
 #: victory each one wins (`victory.victory_type`).
 LANE_VICTORY = {"religious": "VICTORY_RELIGIOUS", "diplomatic": "VICTORY_DIPLOMATIC",
-                "science": "VICTORY_TECHNOLOGY"}
+                "science": "VICTORY_TECHNOLOGY", "culture": "VICTORY_CULTURE"}
 LANES = tuple(LANE_VICTORY)
 
 
@@ -152,6 +155,7 @@ def board_reading(event: dict, us: int | None) -> dict:
         "svp_needed": _num(event.get("science_victory_points_needed")),
         "svp_rate": _num(event.get("science_victory_points_per_turn")),
         "dvp": points(event, us),
+        "culture": visitor_counts(event),
         "rivals": rivals,
     }
 
@@ -206,6 +210,12 @@ def _lane_units(board: dict, lane: str) -> tuple[dict, float | None]:
     if lane == "diplomatic":
         reading = diplomatic_short(board["dvp"])
         return reading, reading["points_short"]
+    if lane == "culture":
+        counts = board["culture"]
+        if counts["visitors_short"] is None:
+            return {}, None
+        share = counts["foreign_tourists"] / counts["culture_tourists_required"]
+        return {**counts, "progress": round(min(1.0, share), 3)}, counts["visitors_short"]
     reading = science_short(board["stages"], board["svp"], board["svp_needed"], board["svp_rate"])
     return reading, None
 
@@ -324,6 +334,8 @@ def clock_margin(events: Iterable, lane: str | None = None) -> dict | None:
         if name not in LANES or not victory_enabled(switches, LANE_VICTORY[name]):
             continue
         reading, units = _lane_units(last, name)
+        if not reading:
+            continue
         turns = None
         if won:
             # A win by any victory is the top of the scale: a Science seat that
@@ -334,9 +346,15 @@ def clock_margin(events: Iterable, lane: str | None = None) -> dict | None:
         elif name == "science":
             landed = _landed_turns(boards, lambda b: b["stages"])
             turns = _science_turns(last["stages"], last["svp"], last["svp_needed"], last["svp_rate"], landed)
+        elif name == "culture" and units == 0:
+            turns = 0.0
         elif units is not None and pace is not None:
-            before, _ = _lane_units(pace, name)
-            then = before.get("cities_short") if name == "religious" else before.get("points_short")
+            before, then = _lane_units(pace, name)
+            # The target moves as rivals earn domestic tourists. A smaller
+            # target alone gives us no pace to project into the future.
+            if (name == "culture" and then is not None
+                    and reading["foreign_tourists"] <= before["foreign_tourists"]):
+                then = None
             span = last["turn"] - pace["turn"]
             if then is not None and span > 0 and then > units:
                 turns = round(units / ((then - units) / span), 1)
@@ -415,11 +433,16 @@ def lane_margin(summary: dict) -> dict | None:
 
 
 def run_margin(run_dir: Path) -> dict | None:
-    """The reading of one run directory: from its summary when the harness
-    wrote one, else read from its event log."""
+    """Use the retained events for a missing clock or a pre-Culture clock
+    on a Culture run. Summary-only ledger reads never need the event log."""
     summary_path = run_dir / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
-    if "clock_margin" not in summary:
+    seat = summary.get("seat")
+    switches = seat.get("victories") if isinstance(seat, dict) else None
+    missing_culture = (summary.get("victory_target") == "culture"
+                       and victory_enabled(switches, LANE_VICTORY["culture"])
+                       and lane_margin(summary) is None)
+    if "clock_margin" not in summary or missing_culture:
         for name in ("events.jsonl", "events.jsonl.gz"):
             if (run_dir / name).exists():
                 summary["clock_margin"] = clock_margin(open_events(run_dir / name))
@@ -454,6 +477,7 @@ def batch_summary(margins: list[dict]) -> dict:
 
 def _line(m: dict) -> str:
     unit = {"religious": f"{m.get('majors_short')} majors / {m.get('cities_short')} cities short",
+            "culture": f"{m.get('visitors_short')} visiting tourists short",
             "diplomatic": f"{m.get('points_short')} VP short",
             "science": f"{m.get('launches_short')} launches"
                        + (f" + {m['distance_short']:.0f} ly" if m.get("distance_short") else "") + " short"}[m["lane"]]
