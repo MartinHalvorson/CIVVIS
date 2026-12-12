@@ -18,10 +18,32 @@ name: release
 #
 # The "Run workflow" button does the same thing without publishing, which is
 # how you find out that a target stopped compiling before a tag is public.
+#
+# **Nobody has to push that tag any more.** Pushing it by hand was the only
+# way a release happened, and after v0.6.1 (2026-08-07) nobody did: for four
+# months civvis.ai/download handed out August's program while the site moved
+# on every six hours. `release-auto-daily.yml` now calls this workflow once a
+# day with `tag` and `sha` (`workflow_call` below) for the commit civvis.ai is
+# serving, so the download page and the program it hands out stay one commit
+# apart at most a day. A tag pushed by hand still works exactly as before.
 
 on:
   push:
     tags: ["v*"]
+  # release-auto-daily.yml. A tag created by this repository's own token does
+  # not start a workflow, so the daily release cannot push a tag and wait for
+  # the trigger above; it calls this instead, and `publish` creates the tag
+  # with the release.
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release to cut, vX.Y.Z; created at `sha` with the release"
+        type: string
+        required: true
+      sha:
+        description: "The exact commit to build and tag"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       native_source_sha:
@@ -41,7 +63,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  # A called run shares its caller's `github.ref` (main), which is also the ref
+  # of every native-candidate dispatch; the tag keeps the two apart.
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -92,6 +116,9 @@ jobs:
             asset: civvis-macos-x86_64
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The commit a daily release names; empty (the pushed tag) otherwise.
+          ref: ${{ inputs.sha }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -221,7 +248,9 @@ jobs:
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && inputs.native_source_sha == ''
+    # A pushed vX tag, or a daily release's `tag`. A native-candidate dispatch
+    # has neither and never builds the matrix, so it never gets here.
+    if: (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '') && inputs.native_source_sha == ''
     runs-on: ubuntu-latest
     # Every other job in every workflow here declares one; this was the only
     # one left on the 360-minute default, and it is the job that uploads to a
@@ -231,6 +260,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The download page checked below is the released commit's own.
+          ref: ${{ inputs.sha }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -258,6 +290,14 @@ jobs:
           exit $missing
       - uses: softprops/action-gh-release@v2
         with:
+          # A pushed tag names itself; a daily release names its tag and the
+          # commit it is created at.
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          target_commitish: ${{ inputs.sha || github.sha }}
+          # `releases/latest` is what civvis.ai/download links. Said outright
+          # rather than left to GitHub's default, so the hot seat prerelease
+          # (hotseat-bundle.yml) can never be the one it resolves to.
+          make_latest: "true"
           files: dist/*
           fail_on_unmatched_files: true
           # No generated notes: GitHub's list credits every pull request to the

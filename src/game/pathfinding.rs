@@ -13,7 +13,7 @@
 //! `approach_arrivals`, `pass_through_destination`), the threat reach an
 //! enemy projects (`threat_reach`), routing zones and their cache stamp,
 //! and the reverse flow fields that answer "how far is every tile from any
-//! of these goals" (`reverse_goal_distance`, `build_reverse_flow_field`,
+//! of these goals" (`reverse_goal_distance`, `extend_reverse_flow_field`,
 //! `march_reach_toward_any`, `flow`, `flow_past`). These moved verbatim out
 //! of the main `impl Game` block in `game.rs` later the same day; the
 //! rules a step obeys are in `game/movement.rs`.
@@ -635,29 +635,28 @@ impl Game {
         }
 
         let _memo = self.query_memo();
-        let distance = self.reverse_goal_distance(uid, goals, &zones)?;
-
-        // The reverse field gives the distance from every interior tile to
-        // its nearest goal. Read the first edge in the same neighbour order as
-        // the forward BFS; among equal distances this preserves its stable
-        // tie-break while avoiding a fresh flood for every unit.
-        let mut best_distance = i32::MAX;
-        let mut best = None;
+        // Test the current board's first edges even when the field is
+        // warm. Only these legal neighbours can stop the reverse search.
         let map_tiles = self.map.tiles.values().as_slice();
-        let neighbors = self.map.neighbor_indices(start_index);
-        for &neighbor_index in neighbors.as_slice() {
-            let index = neighbor_index as usize;
-            let next = map_tiles[index].pos;
-            if !self.can_enter_neighbor(uid, start, next) {
-                continue;
-            }
-            let steps = distance[index];
-            if steps < best_distance {
-                best_distance = steps;
-                best = Some(next);
+        let mut legal = [0usize; crate::hex::DIRS.len()];
+        let mut count = 0;
+        for &neighbor in self.map.neighbor_indices(start_index).as_slice() {
+            let index = neighbor as usize;
+            if self.can_enter_neighbor(uid, start, map_tiles[index].pos) {
+                legal[count] = index;
+                count += 1;
             }
         }
-        best
+        let legal = &legal[..count];
+        if legal.is_empty() {
+            return None;
+        }
+        let distance = self.reverse_goal_distance(uid, goals, &zones, |steps| {
+            legal.iter().any(|&index| steps[index] != i32::MAX)
+        })?;
+        // min_by_key takes the first equal minimum, just like forward BFS.
+        let &best = legal.iter().min_by_key(|&&index| distance[index])?;
+        (distance[best] != i32::MAX).then_some(map_tiles[best].pos)
     }
 
     pub(super) fn first_route_step<F>(&self, uid: u32, is_goal: F) -> Option<Pos>
@@ -1431,9 +1430,9 @@ impl Game {
 
     /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
     fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
-        let flooded: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
+        let region = self.flood_region(start, best.iter().map(|(pos, _)| *pos));
         let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
-        let entry = self.kept_flood(uid, start, &stops, &flooded);
+        let entry = self.kept_flood(uid, &stops, region);
         self.keep_flood(uid, KeptFloodKind::Stops, entry);
         stops
     }
@@ -1499,7 +1498,8 @@ impl Game {
             return reach;
         }
         let reach = self.threat_reach_flood(uid, start);
-        let entry = self.kept_flood(uid, start, &reach, &reach);
+        let region = self.flood_region(start, reach.iter().copied());
+        let entry = self.kept_flood(uid, &reach, region);
         self.keep_flood(uid, KeptFloodKind::Threat, entry);
         reach
     }
@@ -1566,16 +1566,48 @@ impl Game {
         }
     }
 
-    /// What is kept of a flood of `uid` from `start` that reached `flooded`:
-    /// `answer` and every unit the flood read (see `KeptThreatReach`). `None`
-    /// for a unit not on the board.
-    fn kept_flood(
-        &self,
-        uid: u32,
-        start: Pos,
-        answer: &[Pos],
-        flooded: &[Pos],
-    ) -> Option<KeptThreatReach> {
+    /// The flood reads two rings around every tile it relaxed, including
+    /// tiles the mover cannot stop on. Only the first ring needs a worklist.
+    fn flood_region(&self, start: Pos, flooded: impl Iterator<Item = Pos> + Clone) -> Box<[Pos]> {
+        let tiles = &self.map.tiles;
+        let mut region = TileBits::with_capacity(tiles.len());
+        let reached = std::iter::once(start).chain(flooded);
+        for position in reached.clone() {
+            if let Some(index) = tiles.index_of(position) {
+                region.insert(index);
+            }
+        }
+        let mut edge = Vec::with_capacity(reached.size_hint().0);
+        let mut visit = |index| {
+            if !region.contains(index) {
+                region.insert(index);
+                edge.push(index);
+            }
+        };
+        for position in reached {
+            if let Some(index) = tiles.index_of(position) {
+                for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                    visit(neighbor as usize);
+                }
+            } else {
+                // A position outside a hand-built grid can still border it.
+                for neighbor in self.nbrs(position) {
+                    if let Some(index) = tiles.index_of(neighbor) {
+                        visit(index);
+                    }
+                }
+            }
+        }
+        for index in edge {
+            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                region.insert(neighbor as usize);
+            }
+        }
+        tiles.positions(&region).collect()
+    }
+
+    /// Keep the answer and every unit the flood read (see `KeptThreatReach`).
+    fn kept_flood(&self, uid: u32, answer: &[Pos], region: Box<[Pos]>) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
         let mut movers = vec![Arc::clone(mover)];
         if let Some(peer) = mover
@@ -1584,31 +1616,6 @@ impl Game {
         {
             movers.push(Arc::clone(peer));
         }
-        let tiles = &self.map.tiles;
-        let mut region = TileBits::with_capacity(tiles.len());
-        let mut ring: Vec<Pos> = std::iter::once(start)
-            .chain(flooded.iter().copied())
-            .collect();
-        for position in &ring {
-            if let Some(index) = tiles.index_of(*position) {
-                region.insert(index);
-            }
-        }
-        for _ in 0..2 {
-            let mut next = Vec::new();
-            for position in &ring {
-                for neighbor in self.nbrs(*position) {
-                    if let Some(index) = tiles.index_of(neighbor) {
-                        if !region.contains(index) {
-                            region.insert(index);
-                            next.push(neighbor);
-                        }
-                    }
-                }
-            }
-            ring = next;
-        }
-        let region: Box<[Pos]> = tiles.positions(&region).collect();
         let occupants = region
             .iter()
             .flat_map(|position| self.unit_ids_at(*position))
@@ -1934,15 +1941,18 @@ impl Game {
         zones
     }
 
-    /// The reverse route field `route_step_to_any` walks: for every tile, the
-    /// number of route steps from it to the nearest of `goals` (`i32::MAX`
-    /// where none is reachable), cached per traversal class, territory access
-    /// and goal set within the routing epoch.
-    pub(super) fn reverse_goal_distance<S: std::hash::BuildHasher>(
+    /// Reverse breadth-first distances to the nearest goal, shared across
+    /// units with the same access. All finite distances are final. Stop at
+    /// a layer boundary once the caller can answer its question: a move
+    /// needs the nearest legal neighbour (including all ties), a march the
+    /// distances of every stop it will compare. Only exhaustion proves
+    /// that an unlabelled tile cannot reach the goals.
+    fn reverse_goal_distance<S: std::hash::BuildHasher>(
         &self,
         uid: u32,
         goals: &HashSet<Pos, S>,
         zones: &[u32],
+        enough: impl Fn(&[i32]) -> bool,
     ) -> Option<Arc<Vec<i32>>> {
         let _memo = self.query_memo();
         let unit = self.units.get(&uid)?;
@@ -1951,52 +1961,45 @@ impl Game {
         let class = self.traversal_class(uid);
         let mut ordered_goals: Vec<Pos> = goals.iter().copied().collect();
         ordered_goals.sort_unstable();
-        let goals = Arc::new(ordered_goals);
-        let stamp = self.refresh_routing_cache_stamp();
-
-        let cached = {
-            let routing = self.routing.borrow();
-            routing
-                .reverse_fields
-                .iter()
-                .find(|field| {
-                    field.class == class
-                        && field.access_key == access_key
-                        && field.goals.as_slice() == goals.as_slice()
-                })
-                .map(|field| field.distance.clone())
-        };
-        let distance = match cached {
-            Some(distance) => distance,
+        self.refresh_routing_cache_stamp();
+        let mut routing = self.routing.borrow_mut();
+        let fields = &mut routing.reverse_fields;
+        let cached = fields.iter().position(|field| {
+            field.class == class && field.access_key == access_key && field.goals == ordered_goals
+        });
+        let field = match cached {
+            Some(index) => &mut fields[index],
             None => {
-                let distance = Arc::new(self.build_reverse_flow_field(
-                    uid,
-                    class,
-                    territory_access.as_slice(),
-                    goals.as_slice(),
-                    zones,
-                ));
-                let mut routing = self.routing.borrow_mut();
-                if routing.stamp == stamp {
-                    routing.reverse_fields.retain(|field| {
-                        !(field.class == class
-                            && field.access_key == access_key
-                            && field.goals.as_slice() == goals.as_slice())
-                    });
-                    if routing.reverse_fields.len() >= MAX_REVERSE_FLOW_FIELDS {
-                        routing.reverse_fields.remove(0);
+                let mut distance = vec![i32::MAX; self.map.tiles.len()];
+                let mut frontier = VecDeque::new();
+                for &goal in &ordered_goals {
+                    let Some(index) = self.map.tiles.index_of(goal) else {
+                        continue;
+                    };
+                    if zones[index] != 0
+                        && self.can_path_through_known_traversable(uid, goal, &territory_access)
+                    {
+                        distance[index] = 0;
+                        frontier.push_back(index);
                     }
-                    routing.reverse_fields.push(ReverseFlowField {
-                        class,
-                        access_key,
-                        goals,
-                        distance: distance.clone(),
-                    });
                 }
-                distance
+                if fields.len() >= MAX_REVERSE_FLOW_FIELDS {
+                    fields.remove(0);
+                }
+                fields.push(ReverseFlowField {
+                    class,
+                    access_key,
+                    goals: ordered_goals,
+                    distance: Arc::new(distance),
+                    frontier,
+                });
+                fields.last_mut().unwrap()
             }
         };
-        Some(distance)
+        if !field.frontier.is_empty() && !enough(&field.distance) {
+            self.extend_reverse_flow_field(uid, &territory_access, zones, field, &enough);
+        }
+        Some(Arc::clone(&field.distance))
     }
 
     /// `march-uses-its-moves`: every tile `uid` can stop on this turn that
@@ -2034,17 +2037,24 @@ impl Game {
             return None;
         }
         let _memo = self.query_memo();
-        let distance = self.reverse_goal_distance(uid, goals, &zones)?;
+        let stops: Vec<_> = self
+            .flow(uid, start, unit.moves_left)
+            .into_iter()
+            .filter(|(pos, _)| *pos != start && self.can_stop(uid, *pos))
+            .filter_map(|(pos, left)| Some((pos, self.map.tiles.index_of(pos)?, left)))
+            .collect();
+        let distance = self.reverse_goal_distance(uid, goals, &zones, |steps| {
+            steps[start_index] != i32::MAX
+                && stops.iter().all(|&(_, index, _)| steps[index] != i32::MAX)
+        })?;
         let start_steps = distance[start_index];
         if start_steps == i32::MAX {
             return None;
         }
-        let mut reach: Vec<(Pos, i32, f64)> = self
-            .flow(uid, start, unit.moves_left)
+        let mut reach: Vec<_> = stops
             .into_iter()
-            .filter(|(pos, _)| *pos != start && self.can_stop(uid, *pos))
-            .filter_map(|(pos, left)| {
-                let steps = distance[self.map.tiles.index_of(pos)?];
+            .filter_map(|(pos, index, left)| {
+                let steps = distance[index];
                 (steps != i32::MAX).then_some((pos, steps, left))
             })
             .collect();
@@ -2056,65 +2066,53 @@ impl Game {
         Some((start_steps, reach))
     }
 
-    /// Build a multi-source distance field by walking route edges backwards
-    /// from every valid goal. Interior route edges are symmetric: after the
-    /// static traversal zone has accepted a tile, the future-segment gate is
-    /// only territory/city ownership on the destination. The live unit still
-    /// validates its selected first edge with `can_enter` below.
-    fn build_reverse_flow_field(
+    /// Interior edges are symmetric after traversal and border checks. A
+    /// field never reads unit occupancy: each caller supplies its own legal
+    /// first steps. Every node in the frontier is at the same distance.
+    fn extend_reverse_flow_field(
         &self,
         uid: u32,
-        class: TraversalClass,
         territory_access: &[bool],
-        goals: &[Pos],
         zones: &[u32],
-    ) -> Vec<i32> {
-        const UNREACHED: i32 = i32::MAX;
-        let mut distance = vec![UNREACHED; self.map.tiles.len()];
+        field: &mut ReverseFlowField,
+        enough: &dyn Fn(&[i32]) -> bool,
+    ) {
         let map_tiles = self.map.tiles.values().as_slice();
         let owner = self.units[&uid].owner;
         let city_slots = self.city_by_pos.slots().as_slice();
-        let mut queue = VecDeque::new();
-        for &goal in goals {
-            let Some(index) = self.map.tiles.index_of(goal) else {
-                continue;
-            };
-            if zones[index] == 0
-                || distance[index] != UNREACHED
-                || !self.can_path_through_known_traversable(uid, goal, territory_access)
-            {
-                continue;
+        let distance = Arc::make_mut(&mut field.distance);
+        let frontier = &mut field.frontier;
+        while !frontier.is_empty() {
+            let next_distance = distance[frontier[0]].saturating_add(1);
+            // Finish the layer even after discovering a legal first step.
+            // A tied step earlier in map order may be discovered last.
+            for _ in 0..frontier.len() {
+                let current = frontier.pop_front().unwrap();
+                for &neighbor in self.map.neighbor_indices(current).as_slice() {
+                    let index = neighbor as usize;
+                    if distance[index] != i32::MAX || zones[index] == 0 {
+                        continue;
+                    }
+                    let predecessor = map_tiles[index].pos;
+                    debug_assert!(
+                        self.class_can_traverse(field.class, &self.map.tiles[&predecessor])
+                    );
+                    let allowed =
+                        self.can_path_through_index(owner, index, territory_access, city_slots);
+                    debug_assert_eq!(
+                        allowed,
+                        self.can_path_through_known_traversable(uid, predecessor, territory_access)
+                    );
+                    if allowed {
+                        distance[index] = next_distance;
+                        frontier.push_back(index);
+                    }
+                }
             }
-            distance[index] = 0;
-            queue.push_back(index);
-        }
-
-        while let Some(current_index) = queue.pop_front() {
-            let next_distance = distance[current_index].saturating_add(1);
-            let neighbors = self.map.neighbor_indices(current_index);
-            for &neighbor_index in neighbors.as_slice() {
-                let index = neighbor_index as usize;
-                let predecessor = map_tiles[index].pos;
-                if distance[index] != UNREACHED || zones[index] == 0 {
-                    continue;
-                }
-                // `class` is passed explicitly so a field cannot silently use
-                // a changed unit traversal answer while its owning memo is
-                // still active. The zone already came from this class; the
-                // assertion documents that invariant for debug builds.
-                debug_assert!(self.class_can_traverse(class, &self.map.tiles[&predecessor]));
-                debug_assert_eq!(
-                    self.can_path_through_index(owner, index, territory_access, city_slots),
-                    self.can_path_through_known_traversable(uid, predecessor, territory_access)
-                );
-                if !self.can_path_through_index(owner, index, territory_access, city_slots) {
-                    continue;
-                }
-                distance[index] = next_distance;
-                queue.push_back(index);
+            if enough(distance) {
+                break;
             }
         }
-        distance
     }
 
     pub(super) fn flow(&self, uid: u32, start: Pos, moves: f64) -> Vec<(Pos, f64)> {
@@ -2202,6 +2200,9 @@ mod arrival_budget_tests;
 
 #[cfg(test)]
 mod kept_zones_tests;
+
+#[cfg(test)]
+mod reverse_field_tests;
 
 #[cfg(test)]
 mod threat_reach_tests;

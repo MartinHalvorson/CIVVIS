@@ -127,18 +127,28 @@ impl Game {
             .any(|district| self.district_is_family(district, family))
     }
 
-    /// The districts Civilization VI counts as *specialty* — the ones the
-    /// Insulae and Medina Quarter housing cards key off, and the ones that
-    /// carry the yield buildings. Public for the same reason it was
-    /// `pub(crate)`: every caller asks this instead of keeping a second list
-    /// of district families that would drift the first time Firaxis moved
-    /// one. `gene_screen` is the caller outside the crate, recording
-    /// development per seat.
+    /// Completed specialty districts, including pillaged ones. They still
+    /// occupy population slots and count toward development in `gene_screen`.
     pub fn city_specialty_district_count(&self, city: &City) -> usize {
         city.districts
             .keys()
             .filter(|district| self.rules.districts[district].specialty)
             .count()
+    }
+
+    /// Whether a policy with REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS
+    /// would pay here. The one, two and three district bonuses require
+    /// functioning districts, including the city's unique replacements.
+    pub(crate) fn city_has_active_specialty_districts(&self, city: &City, minimum: usize) -> bool {
+        city.districts
+            .iter()
+            .filter(|(district, position)| {
+                self.rules.districts[district].specialty
+                    && self.district_is_active(city, district, **position)
+            })
+            .take(minimum)
+            .count()
+            == minimum
     }
 
     pub(in crate::game) fn city_foundation_count(

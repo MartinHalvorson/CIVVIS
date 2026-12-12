@@ -2218,6 +2218,9 @@ pub struct QueryCache {
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
     amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
+    /// The city's modeled housing in this immutable query. Keep the
+    /// observed host adjustment separate, as in `Game::city_housing`.
+    housing: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, HousingSources>>>,
     // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
@@ -2669,6 +2672,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.passage_improvements.borrow_mut() = None;
             *self.game.query_memo.movement.borrow_mut() = None;
             *self.game.query_memo.amenities.borrow_mut() = None;
+            *self.game.query_memo.housing.borrow_mut() = None;
             *self.game.query_memo.purchase_price.borrow_mut() = None;
             *self.game.query_memo.unit_ids.borrow_mut() = None;
             *self.game.query_memo.worked_backlog.borrow_mut() = None;
@@ -2981,8 +2985,10 @@ impl Clone for RoutingCache {
 struct ReverseFlowField {
     class: TraversalClass,
     access_key: u64,
-    goals: Arc<Vec<Pos>>,
+    goals: Vec<Pos>,
     distance: Arc<Vec<i32>>,
+    /// The last complete distance layer. Empty once the field is exhausted.
+    frontier: VecDeque<usize>,
 }
 
 const MAX_REVERSE_FLOW_FIELDS: usize = 8;
@@ -4162,6 +4168,9 @@ mod city_roster {
         /// of the roster for the reason `vision` is one: it travels with the
         /// cities it describes through any assignment or swap.
         memory: std::cell::Cell<Option<u64>>,
+        /// City identity, owner and location for the AI's reach queries.
+        /// Lives with the roster so even a whole-roster swap is safe.
+        envelope: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4178,6 +4187,7 @@ mod city_roster {
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
+            *self.envelope.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4214,6 +4224,18 @@ mod city_roster {
             stamp
         }
 
+        /// One fold until any city can change, including through a mutable
+        /// iterator. A speculative branch starts with its parent's answer.
+        #[inline]
+        pub(crate) fn envelope_stamp(&self, fold: impl FnOnce() -> u64) -> u64 {
+            if let Some(stamp) = self.envelope.get() {
+                return stamp;
+            }
+            let stamp = fold();
+            self.envelope.set(Some(stamp));
+            stamp
+        }
+
         /// Whether the folded sight inputs are currently installed. Only the
         /// visibility tests read this; it is how they assert that a border
         /// change actually evicted the memo rather than merely producing a
@@ -4246,7 +4268,14 @@ mod city_roster {
 
         pub fn clear(&mut self) {
             self.invalidate();
-            Arc::make_mut(&mut self.map).clear();
+            // A decision view starts with the world's roster and replaces it
+            // with the cities the seat knows. Detaching with make_mut would
+            // clone every city just to drop it. Keep a unique map's buffers.
+            if let Some(map) = Arc::get_mut(&mut self.map) {
+                map.clear();
+            } else {
+                self.map = Arc::default();
+            }
         }
 
         pub fn into_values(self) -> crate::idmap::IntoValues<City> {
@@ -4267,6 +4296,7 @@ mod city_roster {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
+                envelope: std::cell::Cell::new(self.envelope.get()),
                 generation: self.generation,
             }
         }
@@ -4295,6 +4325,7 @@ mod city_roster {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
+                envelope: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
@@ -6287,6 +6318,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "every_pad_disrupts"
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
+                | "land_eye_claims"
                 | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
@@ -11713,9 +11745,8 @@ impl Game {
             return;
         }
         let text = self.attributed(pid, text.into());
-        // The chronicle dates an entry by the turn the world is reported on,
-        // which is the turn being played for all but the victory a score
-        // tiebreak declares on the wrap out of the final turn.
+        // Use the same date as the result screen when a world update or
+        // the score tiebreak decides the game at the final turn boundary.
         let turn = self.reported_turn();
         self.chronicle.events.push(Event {
             turn,
@@ -13336,27 +13367,28 @@ impl Game {
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
-        // The index both rules the effect out and names it: every building's
-        // effect map is then asked by interned name, an integer comparison per
-        // entry, where it was asked by text once per building in the city.
-        let Some((effect, ())) = self.rules.effect_index.buildings.get_key_value(effect) else {
+        let index = &self.rules.effect_index;
+        let Some((&effect, ())) = index.buildings.get_key_value(effect) else {
             return 0.0;
         };
-        let effect = *effect;
-        city.buildings
-            .iter()
-            .filter_map(|building| {
-                // Ask what a building grants before asking whether it is
-                // working. Most buildings grant nothing towards a given
-                // effect, and deciding whether one's district is standing
-                // means walking the city's districts — far dearer than the
-                // table lookup that rules it out.
-                let value = self.rules.buildings[building].effects.get_name(effect)?;
-                (!city.pillaged_buildings.contains(building)
-                    && self.building_district_is_active(city, building))
-                .then_some(value)
-            })
-            .sum()
+        let grant = |building: &Name| {
+            let value = self.rules.buildings[building].effects.get_name(effect)?;
+            (!city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, building))
+            .then_some(value)
+        };
+        // Every workable plot asks about Palgum food. When only the Palgum
+        // grants it, compare names before looking up any building specs.
+        // Keep the city's order and multiplicity even for a projected roster.
+        match index.sole_building.get_interned(effect) {
+            Some(only) => city
+                .buildings
+                .iter()
+                .filter(|b| *b == only)
+                .filter_map(grant)
+                .sum(),
+            None => city.buildings.iter().filter_map(grant).sum(),
+        }
     }
 
     fn empire_wonder_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
