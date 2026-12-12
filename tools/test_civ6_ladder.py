@@ -2944,6 +2944,152 @@ class BoundedLedgerFetchTests(unittest.TestCase):
                     self.assertTrue(civ6_ladder._file_is_open(pack / "tmp_pack_x"))
 
 
+class BloblessFirstFetchTests(unittest.TestCase):
+    """A clone with no ledger copy fetches the branch without its blobs, and
+    still publishes; later fetches from the remote stay whole."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.origin = root / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.origin)], check=True)
+        # GitHub serves filtered fetches and fetches of a single object; a
+        # local bare repository does only when told to.
+        _git(self.origin, "config", "uploadpack.allowFilter", "true")
+        _git(self.origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self.runs = root / "runs"
+        for tag, finished in (("civvis-1", "2026-08-20T10:00:00Z"),
+                              ("civvis-2", "2026-08-21T10:00:00Z")):
+            run = self.runs / tag
+            run.mkdir(parents=True)
+            (run / "summary.json").write_text(json.dumps(summary(tag, finished=finished)))
+            (run / "events.jsonl").write_text(
+                json.dumps({"kind": "turn", "turn": 1, "pad": tag * 4000}) + "\n")
+        # Another seat, with a whole clone, has already published civvis-1.
+        seat = root / "seat"
+        self.clone(seat)
+        civ6_ladder.publish_run("civvis-1", self.runs, repo=seat, env=PROBE)
+        # This host: the same repository, never fetched the ledger.
+        self.work = root / "work"
+        self.clone(self.work)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def clone(self, path: Path) -> None:
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        _git(path, "remote", "add", "origin", str(self.origin))
+        (path / "tracked.txt").write_text("tracked\n")
+        _git(path, "add", "--", "tracked.txt")
+        _git(path, "commit", "-q", "-m", "seed")
+
+    def config_keys(self, prefix: str) -> set[str]:
+        listing = _git(self.work, "config", "--list", "--local")
+        return {line.split("=", 1)[0] for line in listing.splitlines()
+                if line.startswith(prefix)}
+
+    def missing(self, repo: Path, rev: str) -> set[str]:
+        """Objects reachable from `rev` that the clone does not hold, read
+        without fetching any of them."""
+        listing = _git(repo, "rev-list", "--objects", "--missing=print", rev)
+        return {line[1:].split()[0] for line in listing.splitlines() if line.startswith("?")}
+
+    def test_a_first_fetch_takes_no_blobs_and_the_run_still_publishes(self):
+        self.assertEqual(civ6_ladder.publish_run("civvis-2", self.runs, repo=self.work, env=PROBE),
+                         "published")
+        tip = _git(self.origin, "rev-parse", "refs/heads/ledger")
+        on_branch = _git(self.origin, "ls-tree", "-r", "--name-only",
+                         "refs/heads/ledger").splitlines()
+        self.assertIn("runs/civvis-1/summary.json", on_branch)
+        self.assertIn("runs/civvis-2/summary.json", on_branch)
+        rows = [json.loads(line)["tag"] for line in _git(
+            self.origin, "show", f"refs/heads/ledger:{civ6_ladder.RESULTS_PATH}").splitlines()]
+        self.assertEqual(sorted(rows), ["civvis-1", "civvis-2"])
+        # The other seat's run log never came down to this host.
+        theirs = [line.split()[2] for line in _git(
+            self.origin, "ls-tree", "-r", "refs/heads/ledger", "runs/civvis-1").splitlines()
+            if line.endswith("events.jsonl.gz")]
+        self.assertTrue(theirs)
+        # The ledger's own remote lends what is missing; `origin` is left as
+        # it was, so nothing else fetched from it is filtered.
+        ledger_remote = "origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX
+        self.assertEqual(_git(self.work, "config", "--get", f"remote.{ledger_remote}.promisor"),
+                         "true")
+        self.assertEqual(_git(self.work, "config", "--get", f"remote.{ledger_remote}.url"),
+                         str(self.origin))
+        self.assertEqual(_git(self.work, "config", "--get",
+                              f"remote.{ledger_remote}.skipFetchAll"), "true")
+        self.assertEqual(self.config_keys("remote.origin."),
+                         {"remote.origin.url", "remote.origin.fetch"})
+        # Publishing fetched none of what it did not read: the other seat's
+        # run log is still missing after the commit and the push.
+        self.assertTrue(set(theirs) <= self.missing(self.work, tip))
+        # A missing ledger blob is still read on demand.
+        self.assertEqual(json.loads(_git(self.work, "show", f"{tip}:runs/civvis-1/summary.json"))
+                         ["tag"], "civvis-1")
+
+    def test_a_later_fetch_of_another_branch_stays_whole(self):
+        tip = civ6_ladder.ledger_tip(self.work, env=PROBE)
+        # An on-demand read of a missing ledger blob: git writes the filter
+        # back onto whichever remote it fetched that blob from.
+        _git(self.work, "show", f"{tip}:runs/civvis-1/summary.json")
+        self.assertNotIn("remote.origin.partialclonefilter", self.config_keys("remote.origin."))
+        self.assertNotIn("remote.origin.promisor", self.config_keys("remote.origin."))
+        other = Path(self.tmp.name) / "other"
+        self.clone(other)
+        (other / "fresh.txt").write_text("a new file on main\n")
+        _git(other, "add", "--", "fresh.txt")
+        _git(other, "commit", "-q", "-m", "fresh")
+        _git(other, "push", "-q", "origin", "HEAD:refs/heads/main")
+        _git(self.work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+        self.assertEqual(self.missing(self.work, "refs/remotes/origin/main"), set())
+
+    def test_every_later_ledger_fetch_goes_through_the_ledger_remote(self):
+        seen = []
+        real = civ6_ladder._run_bounded
+
+        def recording(argv, **kwargs):
+            seen.append(argv)
+            return real(argv, **kwargs)
+
+        with patch.object(civ6_ladder, "_run_bounded", recording):
+            first = civ6_ladder.ledger_tip(self.work, env=PROBE)
+            # Another seat publishes; this clone's next fetch picks it up.
+            seat = Path(self.tmp.name) / "seat"
+            civ6_ladder.publish_run("civvis-2", self.runs, repo=seat, env=PROBE)
+            second = civ6_ladder.ledger_tip(self.work, env=PROBE)
+        self.assertNotEqual(first, second)
+        self.assertEqual(second, _git(self.origin, "rev-parse", "refs/heads/ledger"))
+        fetches = [argv for argv in seen if "fetch" in argv and "-C" in argv
+                   and argv[argv.index("-C") + 1] == str(self.work)]
+        self.assertEqual(len(fetches), 2, seen)
+        ledger_remote = "origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX
+        self.assertIn(civ6_ladder.LEDGER_FIRST_FETCH_FILTER, fetches[0])
+        for argv in fetches:
+            self.assertIn(ledger_remote, argv)
+            self.assertNotIn("origin", argv[argv.index("fetch"):])
+        # The listing still asks `origin`.
+        listings = [argv for argv in seen if "ls-remote" in argv]
+        self.assertTrue(listings and all("origin" in argv for argv in listings))
+
+    def test_a_whole_ledger_keeps_fetching_from_origin(self):
+        _git(self.work, "fetch", "-q", "origin", "+refs/heads/ledger:refs/remotes/origin/ledger")
+        seen = []
+        real = civ6_ladder._run_bounded
+
+        def recording(argv, **kwargs):
+            seen.append(argv)
+            return real(argv, **kwargs)
+
+        with patch.object(civ6_ladder, "_run_bounded", recording):
+            civ6_ladder.ledger_tip(self.work, env=PROBE)
+        fetch = [argv for argv in seen if "fetch" in argv][0]
+        self.assertEqual(fetch[fetch.index("fetch") + 2], "origin")
+        self.assertNotIn(civ6_ladder.LEDGER_FIRST_FETCH_FILTER, fetch)
+        self.assertEqual(self.config_keys("remote.origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX),
+                         set())
+
+
 class ResultRowTests(unittest.TestCase):
     """A result line says how the game ended in the ledger's own words."""
 
