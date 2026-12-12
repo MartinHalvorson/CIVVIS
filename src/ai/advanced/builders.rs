@@ -18,6 +18,7 @@ use crate::shared_sort::SharedSort;
 mod culture_ski_resorts;
 mod diagnostics;
 mod native_strategic_repair;
+mod nearby_work;
 
 impl AdvancedAi {
     pub(super) fn improvement_value(
@@ -860,6 +861,7 @@ impl AdvancedAi {
         target.is_some_and(|pos| {
             self.builder_targets.insert(uid, pos);
             self.builder_step_toward_job(g, pid, uid, pos)
+                || self.builder_takes_nearby_work(g, pid, uid, strategy, pos, &reserved)
         })
     }
 
