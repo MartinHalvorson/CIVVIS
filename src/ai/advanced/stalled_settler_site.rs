@@ -57,10 +57,14 @@
 //! (`stalled_settler_floor`), so the gene's own pick never becomes its
 //! floor and a retarget cannot lower it. A Settler with no plan has no
 //! floor, as at the deadline.
+//!
+//! A retarget BEFORE the takeover could, and did (2026-12-12): each threat
+//! detour replaced the plan the floor is read from. The floor is therefore
+//! read from the walk standard, the best site the Settler has been sent to
+//! that can still take a city, and never from less than the plan it holds.
+//! See `advanced/settler_walk_standard.rs`.
 
-use super::settler_walk_deadline::{
-    SETTLER_WALK_DEADLINE_STEP_MARGIN, SETTLER_WALK_DEADLINE_VALUE_SHARE,
-};
+use super::settler_walk_deadline::SETTLER_WALK_DEADLINE_STEP_MARGIN;
 use super::{AdvancedAi, SETTLER_STEP_RISK_LIMIT};
 use crate::game::{Action, Game};
 use crate::think;
@@ -82,15 +86,17 @@ pub const STALLED_SETTLER_TILE_PRICE: f64 = 2.0;
 
 impl AdvancedAi {
     /// The value floor of this Settler's plan as `settler-walk-deadline`
-    /// reads it: half the worth of the site it is walking to, `None` with no
-    /// site. The frozen floor wins once the gene has taken over.
+    /// reads it: half the walk standard (the best site it has been sent to
+    /// that can still take a city), never less than half the worth of the
+    /// site it is walking to, `None` with neither. The frozen floor wins
+    /// once the gene has taken over.
     pub(super) fn stalled_settler_plan_floor(&self, g: &Game, pid: usize, uid: u32) -> Option<f64> {
         if let Some(frozen) = self.stalled_settler_floor.get(&uid) {
             return *frozen;
         }
-        self.settler_targets
-            .get(&uid)
-            .map(|target| self.settle_value(g, pid, *target) * SETTLER_WALK_DEADLINE_VALUE_SHARE)
+        // Half the walk standard, never less than half the plan it holds.
+        // See `advanced/settler_walk_standard.rs`.
+        self.settler_walk_floor(g, pid, uid)
     }
 
     /// Whether `pos` clears the plan's floor by the deadline's own test: its
@@ -188,6 +194,7 @@ impl AdvancedAi {
         if !self.stalled_settler_floor.contains_key(&uid) {
             let floor = self.stalled_settler_plan_floor(g, pid, uid);
             self.stalled_settler_floor.insert(uid, floor);
+            self.journal_walk_standard_floor(g, pid, uid, "stalled-settler-takes-a-safe-site");
         }
         // `stalled-settler-keeps-its-safe-site`: the site named at an earlier
         // turn is kept while it stays legal. See `advanced/stalled_settler_lock.rs`.

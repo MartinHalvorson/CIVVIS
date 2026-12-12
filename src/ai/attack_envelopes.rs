@@ -141,8 +141,9 @@ impl BasicAi {
     ///
     /// Nothing reads the number. It is compared for equality against the
     /// previous ask's and thrown away, so the only property that matters is
-    /// that different boards keep giving different values — the field set and
-    /// its order are untouched.
+    /// that different boards keep giving different values. The units and
+    /// cities each supply a roster fold. Moving a unit leaves the cities'
+    /// answer intact, including on speculative boards.
     pub(super) fn attack_envelope_fingerprint(g: &Game, skip_owner: Option<usize>) -> u64 {
         let mut hash = FINGERPRINT_SEED;
         let mut mix = |value: u64| {
@@ -168,12 +169,7 @@ impl BasicAi {
         // between two asks: kept while no unit is written.
         mix(g.units_fold_kept(skip_owner, || Self::envelope_units_fold(g, skip_owner)));
         mix(g.cities.len() as u64);
-        for city in g.cities.values() {
-            mix(u64::from(city.id));
-            mix(city.owner as u64);
-            mix(city.pos.0 as u64);
-            mix(city.pos.1 as u64);
-        }
+        mix(Self::envelope_city_fingerprint(g));
         hash
     }
 
@@ -190,13 +186,11 @@ impl BasicAi {
             .values()
             .filter(|unit| Some(unit.owner) != skip_owner)
         {
-            mix(u64::from(unit.id));
+            // Pack disjoint fields before mixing. Cast each signed axial
+            // coordinate to its own 32-bit half before widening it.
+            mix((u64::from(unit.id) << 32) | u64::from(unit.kind.id()));
             mix(unit.owner as u64);
-            mix(unit.pos.0 as u64);
-            mix(unit.pos.1 as u64);
-            mix(u64::from(unit.kind.id()));
-            mix(unit.formation as u64);
-            mix(u64::from(unit.zoc_stopped));
+            mix((u64::from(unit.pos.0 as u32) << 32) | u64::from(unit.pos.1 as u32));
             // ★★ THE LOCK, THE LINK AND THE PATROL. `formation_movement_locked_by_zoc`
             // reads these three flags and the linked peer, and a fighter's
             // patrol refuses entry to the tile it flies over; none of them moves
@@ -205,17 +199,20 @@ impl BasicAi {
             // in place since the key was taken has an empty flood, and the old
             // table gave it its whole reach. Found by the outer-table audit on a
             // production-player gene screen.
-            mix(u64::from(unit.started_turn_in_zoc)
-                | (u64::from(unit.acted) << 1)
-                | (u64::from(unit.moved) << 2));
-            mix(unit.linked_to.map_or(u64::MAX, u64::from));
-            mix(unit
-                .air_patrol
-                .then_some(unit.air_patrol_pos)
-                .flatten()
-                .map_or(u64::MAX, |(q, r)| {
-                    (u64::from(q as u32) << 32) | u64::from(r as u32)
-                }));
+            let patrol = unit.air_patrol.then_some(unit.air_patrol_pos).flatten();
+            // Formation is a byte. Explicit presence bits keep both link
+            // endpoints and every patrol coordinate distinct from absence.
+            mix(u64::from(unit.formation)
+                | (u64::from(unit.zoc_stopped) << 8)
+                | (u64::from(unit.started_turn_in_zoc) << 9)
+                | (u64::from(unit.acted) << 10)
+                | (u64::from(unit.moved) << 11)
+                | (u64::from(unit.linked_to.is_some()) << 12)
+                | (u64::from(patrol.is_some()) << 13)
+                | (u64::from(unit.linked_to.unwrap_or_default()) << 32));
+            if let Some((q, r)) = patrol {
+                mix((u64::from(q as u32) << 32) | u64::from(r as u32));
+            }
         }
         hash
     }
@@ -226,14 +223,12 @@ impl BasicAi {
         g: &Game,
         unit: &crate::game::Unit,
         flood: &[Pos],
-    ) -> crate::fast_map::FastSet<Pos> {
-        // Only ever asked whether it holds a tile, so hashed without the
-        // standard library's SipHash, which is built to resist an adversary
-        // and was most of what this set cost.
-        let mut tiles = crate::fast_map::FastSet::with_capacity_and_hasher(
-            flood.len() * 7 + 7,
-            Default::default(),
-        );
+    ) -> EnvelopeReach {
+        // Adjacent stands repeatedly mark the same tiles. Deduplicate by
+        // index while this map is in hand, then keep positions so a later
+        // board never has to interpret indices from another tile grid.
+        let mut marked = crate::world::TileBits::with_capacity(g.map.tiles.len());
+        let mut extra = Vec::new();
         // ★★★★★ AN EMPTY FLOOD IS NOT AN EMPTY SENSITIVITY. `flow_past` returns
         // nothing at all when `formation_movement_locked_by_zoc` holds, and a
         // set built only from the flood is then empty — so no board change ever
@@ -248,23 +243,30 @@ impl BasicAi {
         // tile — so its own tile and their neighbours are always sensitive,
         // flood or no flood. The same goes for a linked peer, whose lock locks
         // the leader.
-        let seed = |pos: Pos, tiles: &mut crate::fast_map::FastSet<Pos>| {
-            tiles.insert(pos);
-            for neighbour in g.nbrs(pos) {
-                tiles.insert(neighbour);
+        let mut seed = |pos: Pos| {
+            if let Some(index) = g.map.tiles.index_of(pos) {
+                marked.insert(index);
+                for &neighbor in g.map.neighbor_indices(index).as_slice() {
+                    marked.insert(neighbor as usize);
+                }
+            } else {
+                // A partial observation can leave a peer off the grid.
+                extra.push(pos);
+                extra.extend(g.nbrs(pos));
             }
         };
-        seed(unit.pos, &mut tiles);
+        seed(unit.pos);
         if let Some(peer) = unit.linked_to.and_then(|id| g.units.get(&id)) {
-            seed(peer.pos, &mut tiles);
+            seed(peer.pos);
         }
-        for tile in flood {
-            tiles.insert(*tile);
-            for neighbour in g.nbrs(*tile) {
-                tiles.insert(neighbour);
-            }
+        for &tile in flood {
+            seed(tile);
         }
-        tiles
+        let tiles = g.map.tiles.values().as_slice();
+        let mut positions = Vec::with_capacity(flood.len() + 7 + extra.len());
+        positions.extend(marked.iter().map(|index| tiles[index].pos));
+        positions.extend(extra);
+        EnvelopeReach::from_tiles(positions)
     }
 
     /// Whether `CIVVIS_ENVELOPE_AUDIT` asked for the reuse audit. Read once:
@@ -566,19 +568,21 @@ impl BasicAi {
 
     /// The cities as `attack_reach` sees them: identity, owner and place.
     pub(crate) fn envelope_city_fingerprint(g: &Game) -> u64 {
-        let mut hash = FINGERPRINT_SEED;
-        for city in g.cities.values() {
-            for value in [
-                u64::from(city.id),
-                city.owner as u64,
-                city.pos.0 as u64,
-                city.pos.1 as u64,
-            ] {
-                hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
-                hash ^= hash >> 29;
+        g.cities.envelope_stamp(|| {
+            let mut hash = FINGERPRINT_SEED;
+            for city in g.cities.values() {
+                for value in [
+                    u64::from(city.id),
+                    city.owner as u64,
+                    city.pos.0 as u64,
+                    city.pos.1 as u64,
+                ] {
+                    hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
+                    hash ^= hash >> 29;
+                }
             }
-        }
-        hash
+            hash
+        })
     }
 
     pub(super) fn compute_enemy_attack_envelopes(
@@ -683,11 +687,7 @@ impl BasicAi {
                             sight,
                             air,
                             reach: std::sync::Arc::clone(&reach),
-                            sensitive: std::sync::Arc::new(Self::envelope_sensitive_tiles(
-                                g,
-                                unit,
-                                cached.flood(),
-                            )),
+                            sensitive: Self::envelope_sensitive_tiles(g, unit, cached.flood()),
                         },
                     );
                 }
@@ -754,3 +754,5 @@ mod air_reach_tests;
 mod exactness_tests;
 #[cfg(test)]
 mod own_inert_units_tests;
+#[cfg(test)]
+mod roster_tests;

@@ -346,6 +346,266 @@ class ASupervisorThatJustStarted(KeeperTestCase):
             self.assertEqual(self.stopped, [os.getpid()])
 
 
+PS_TABLE = """\
+      100     1   0:01.00 /bin/zsh /x/tools/ops/civvis-game-supervisor.sh
+      200   100   0:02.50 /Users/civvis/.rustup/toolchains/stable/bin/cargo build --release --bin civvis_orders --bin civvis
+      201   200  10:00.00 /Users/civvis/.rustup/toolchains/stable/bin/rustc --crate-name civvis --edition=2021 src/lib.rs
+      202   201   0:30.00 /usr/bin/ld -o civvis
+      300   100   0:00.10 /bin/zsh /x/tools/ops/civvis-game-supervisor.sh
+      301   300   0:05.00 /Users/civvis/.rustup/toolchains/stable/bin/cargo build --release --bin civvis_orders --bin civvis
+      302   301  20:00.00 /Users/civvis/.rustup/toolchains/stable/bin/rustc --crate-name civvis --edition=2021 src/lib.rs
+      400     1   9:00.00 /Users/civvis/.rustup/toolchains/stable/bin/cargo build --release
+      500   600   0:03.00 /Users/civvis/.cargo/bin/cargo test --profile ci --locked
+      600     1   0:00.50 /bin/zsh -c something
+"""
+
+
+def ps_table(text: str, supervisor: int = 100):
+    """A `ps` that prints `text`, with pid 100 standing for `supervisor`."""
+    def number(field: str) -> str:
+        return str(supervisor) if field == "100" else field
+
+    lines = []
+    for line in text.splitlines():
+        pid, ppid, clock, command = line.split(None, 3)
+        lines.append(f"{number(pid)} {number(ppid)} {clock} {command}")
+
+    def run(argv, **kwargs):
+        done = mock.Mock(returncode=0, stderr="")
+        done.stdout = "\n".join(lines) if list(argv[:1]) == ["ps"] else ""
+        return done
+    return run
+
+
+class ASupervisorThatIsCompiling(KeeperTestCase):
+    """Live 2026-12-12: pid 17466 stopped 3 h 6 m into a 193m53s boundary build."""
+
+    build: "tuple[int, float] | None" = None
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(ladder_watchdog, "boundary_build",
+                                  lambda pid, lock=None, runner=None: self.build)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def keeper(self, tmp: Path, *, looked: "tuple[float, float] | None" = None,
+               cargo: int = 4242) -> int:
+        """One tick. `looked` is an earlier look: (minutes ago, CPU seconds then)."""
+        if looked is not None:
+            then = datetime.now(timezone.utc) - timedelta(minutes=looked[0])
+            (tmp / "state.json").write_text(json.dumps({"boundary_build": {
+                "supervisor": os.getpid(), "cargo": cargo, "cpu_s": looked[1],
+                "utc": then.isoformat(timespec="seconds")}}))
+        return ladder_watchdog.main([
+            "--runs", str(ledger_with(tmp, [6.7])), "--stale-hours", "3",
+            "--lock", str(self.live_lock(tmp)),
+            "--state", str(tmp / "state.json"), "--log", str(tmp / "log")])
+
+    def test_a_supervisor_waiting_on_its_build_is_left_alone(self):
+        self.build = (4242, 11640.0)
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.assertEqual(self.keeper(tmp), 1)
+            self.assertEqual(self.stopped, [])
+            self.assertEqual(self.starts, [])
+            said = (tmp / "log").read_text()
+            self.assertIn("compiling its boundary build (cargo pid 4242, 11640 CPU-seconds so far)",
+                          said)
+            self.assertIn("leaving it alone", said)
+            state = json.loads((tmp / "state.json").read_text())
+            look = state["boundary_build"]
+            self.assertEqual((look["supervisor"], look["cargo"], look["cpu_s"]),
+                             (os.getpid(), 4242, 11640.0))
+            self.assertNotIn("last_kick_utc", state, "leaving it alone starts no cooldown")
+
+    def test_a_build_that_has_used_cpu_since_the_last_look_is_left_alone(self):
+        self.build = (4242, 160.0)
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.assertEqual(self.keeper(tmp, looked=(10, 100.0)), 1)
+            self.assertEqual(self.stopped, [])
+            self.assertIn("60 of them in the 10 minutes since the last look",
+                          (tmp / "log").read_text())
+            look = json.loads((tmp / "state.json").read_text())["boundary_build"]
+            self.assertEqual(look["cpu_s"], 160.0)
+
+    def test_a_build_that_has_used_none_since_the_last_look_is_a_wedge(self):
+        self.build = (4242, 500.0)
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.assertEqual(self.keeper(tmp, looked=(10, 500.0)), 1)
+            self.assertEqual(self.stopped, [os.getpid()])
+            said = (tmp / "log").read_text()
+            self.assertIn("the boundary build (cargo pid 4242) is hung: no CPU used in the "
+                          "10 minutes since the last look", said)
+
+    def test_a_new_build_is_not_judged_by_the_last_ones_clock(self):
+        self.build = (5151, 12.0)
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.assertEqual(self.keeper(tmp, looked=(10, 12.0), cargo=4242), 1)
+            self.assertEqual(self.stopped, [])
+
+    def test_with_no_boundary_build_a_quiet_old_supervisor_is_still_stopped(self):
+        self.build = None
+        with TemporaryDirectory() as raw:
+            self.assertEqual(self.keeper(Path(raw)), 1)
+            self.assertEqual(self.stopped, [os.getpid()])
+
+    def test_the_cooldown_and_the_age_are_asked_first_and_the_stop_last(self):
+        source = Path(ladder_watchdog.__file__).read_text()
+        asked = source.index("compiling = boundary_build(alive, args.lock)")
+        self.assertLess(source.index("quiet = newest_attempt_activity_s(runs)"), asked)
+        self.assertLess(asked, source.index("ok, detail = stop_supervisor(alive)"))
+
+
+class TheKeeperReadsTheSupervisorsOwnWord(KeeperTestCase):
+    """End to end: the marker in the lock directory and the process table."""
+
+    def keeper(self, tmp: Path, *, marker: bool) -> int:
+        lock = self.live_lock(tmp)
+        if marker:
+            (lock / "boundary-build").write_text(f"{os.getpid()}\n")
+        table = ps_table(PS_TABLE, supervisor=os.getpid())
+        with mock.patch.object(ladder_watchdog.subprocess, "run", table):
+            return ladder_watchdog.main([
+                "--runs", str(ledger_with(tmp, [6.7])), "--stale-hours", "3",
+                "--lock", str(lock),
+                "--state", str(tmp / "state.json"), "--log", str(tmp / "log")])
+
+    def test_a_marked_build_with_a_compiler_under_it_is_left_alone(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            self.assertEqual(self.keeper(tmp, marker=True), 1)
+            self.assertEqual(self.stopped, [])
+            self.assertIn("compiling its boundary build (cargo pid 200, 1838 CPU-seconds so far)",
+                          (tmp / "log").read_text())
+
+    def test_the_same_compilers_without_the_marker_shelter_nothing(self):
+        """The prebuild beside a wedged game: cargo under the supervisor, no marker."""
+        with TemporaryDirectory() as raw:
+            self.assertEqual(self.keeper(Path(raw), marker=False), 1)
+            self.assertEqual(self.stopped, [os.getpid()])
+
+
+class TheBoundaryBuildIsReadFromPs(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.lock = Path(self._tmp.name)
+        (self.lock / "boundary-build").write_text("100\n")
+
+    def build(self, text: str = PS_TABLE, supervisor: int = 100):
+        return ladder_watchdog.boundary_build(supervisor, self.lock, runner=ps_table(text))
+
+    @staticmethod
+    def without(*pids: str) -> str:
+        return "\n".join(line for line in PS_TABLE.splitlines() if line.split()[0] not in pids)
+
+    def test_every_cargo_build_under_the_supervisor_and_all_they_run(self):
+        self.assertEqual(self.build(), (200, 2.5 + 600.0 + 30.0 + 5.0 + 1200.0))
+
+    def test_a_build_the_supervisor_runs_in_a_subshell_counts(self):
+        """`finish_interrupted_prebuild` compiles in `( cd tree && cargo build )`."""
+        self.assertEqual(self.build(self.without("200", "201", "202")), (301, 5.0 + 1200.0))
+
+    def test_without_the_marker_no_build_is_the_boundarys(self):
+        (self.lock / "boundary-build").unlink()
+        self.assertIsNone(self.build())
+
+    def test_a_marker_that_names_another_process_is_not_this_supervisors(self):
+        (self.lock / "boundary-build").write_text("777\n")
+        self.assertIsNone(self.build())
+        (self.lock / "boundary-build").write_text("not a pid\n")
+        self.assertIsNone(self.build())
+
+    def test_a_marker_with_no_compiler_under_the_supervisor_is_only_a_claim(self):
+        self.assertIsNone(self.build(self.without("200", "201", "202", "301", "302")),
+                          "someone else's cargo build and a cargo test are not it")
+
+    def test_a_ps_that_cannot_run_or_says_nothing_is_no_build(self):
+        def broken(argv, **kwargs):
+            raise OSError("no ps")
+        self.assertIsNone(ladder_watchdog.boundary_build(100, self.lock, runner=broken))
+        self.assertIsNone(self.build(""))
+
+    def test_every_shape_ps_prints_cpu_time_in(self):
+        for clock, seconds in (("0:00.03", 0.03), ("5:59.59", 359.59), ("123:45.67", 7425.67),
+                               ("01:02:03", 3723.0), ("2-01:00:00", 176400.0)):
+            self.assertAlmostEqual(ladder_watchdog.cpu_seconds(clock), seconds, places=2)
+        for clock in ("", "abc", "1", "1:2:3:4", "x-01:00:00", "-1:00", "1:xx"):
+            self.assertIsNone(ladder_watchdog.cpu_seconds(clock), clock)
+
+    def test_the_real_ps_prints_a_table_this_reads(self):
+        """This process is no supervisor, but the real `ps` must parse without error."""
+        (self.lock / "boundary-build").write_text(f"{os.getpid()}\n")
+        self.assertIsNone(ladder_watchdog.boundary_build(os.getpid(), self.lock))
+
+
+class ABuildIsJudgedByTheCpuItUses(unittest.TestCase):
+    NOW = datetime(2026, 12, 12, 13, 0, 0, tzinfo=timezone.utc)
+
+    def look(self, memory: dict, used: float, minutes: float, cargo: int = 4242):
+        return ladder_watchdog.build_is_working(
+            memory, 100, (cargo, used), self.NOW + timedelta(minutes=minutes))
+
+    def test_the_first_look_cannot_tell_and_is_given_one_interval(self):
+        memory: dict = {}
+        working, said = self.look(memory, 11640.0, 0)
+        self.assertTrue(working)
+        self.assertEqual(said, "11640 CPU-seconds so far")
+        self.assertEqual(memory["boundary_build"],
+                         {"supervisor": 100, "cargo": 4242, "cpu_s": 11640.0,
+                          "utc": "2026-12-12T13:00:00+00:00"})
+
+    def test_cpu_used_since_the_last_look_is_work_and_moves_the_look(self):
+        memory: dict = {}
+        self.look(memory, 100.0, 0)
+        working, said = self.look(memory, 160.0, 10)
+        self.assertTrue(working)
+        self.assertIn("60 of them in the 10 minutes since the last look", said)
+        self.assertEqual(memory["boundary_build"]["cpu_s"], 160.0)
+
+    def test_a_total_that_fell_is_work_too(self):
+        """A compiler exited and took its seconds with it; the next began from none."""
+        memory: dict = {}
+        self.look(memory, 9000.0, 0)
+        self.assertTrue(self.look(memory, 40.0, 10)[0])
+        self.assertEqual(memory["boundary_build"]["cpu_s"], 40.0)
+
+    def test_no_cpu_since_the_last_look_is_a_hang_and_the_look_stays(self):
+        memory: dict = {}
+        self.look(memory, 500.0, 0)
+        working, said = self.look(memory, 500.4, 10)
+        self.assertFalse(working)
+        self.assertIn("no CPU used in the 10 minutes since the last look", said)
+        self.assertEqual(memory["boundary_build"]["cpu_s"], 500.0)
+        self.assertFalse(self.look(memory, 500.8, 20)[0],
+                         "still measured against the last look that saw it move")
+
+    def test_two_looks_close_together_say_nothing(self):
+        memory: dict = {}
+        self.look(memory, 500.0, 0)
+        working, said = self.look(memory, 500.0, 1)
+        self.assertTrue(working)
+        self.assertIn("last looked at 60s ago", said)
+        self.assertEqual(memory["boundary_build"]["utc"], "2026-12-12T13:00:00+00:00")
+        self.assertFalse(self.look(memory, 500.0, 10)[0])
+
+    def test_another_build_or_an_unreadable_look_starts_again(self):
+        memory: dict = {}
+        self.look(memory, 500.0, 0)
+        self.assertTrue(self.look(memory, 500.0, 10, cargo=5151)[0])
+        self.assertEqual(memory["boundary_build"]["cargo"], 5151)
+        for broken in ({"supervisor": 100, "cargo": 4242, "cpu_s": 500.0},
+                       {"supervisor": 100, "cargo": 4242, "cpu_s": "x", "utc": "2026-12-12T13:00:00+00:00"},
+                       {"supervisor": 100, "cargo": 4242, "cpu_s": 500.0, "utc": "never"},
+                       "nonsense"):
+            memory = {"boundary_build": broken}
+            self.assertTrue(self.look(memory, 500.0, 10)[0], broken)
+
+
 class TheAgeIsReadFromPs(unittest.TestCase):
     def test_every_shape_ps_prints(self):
         for etime, hours in (("00:28", 28 / 3600), ("  17:42\n", 1062 / 3600),

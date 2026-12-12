@@ -516,6 +516,9 @@ impl AdvancedAi {
                         Some("Campus building claim")
                     } else if self.culture_monument_finishes_first(g, pid, cid, plan, item) {
                         Some("near-done Monument")
+                    } else if self.opening_monument_holds(g, pid, cid, plan, item) {
+                        // `monument-first`: the Monument the city opened on.
+                        Some("the city's opening Monument")
                     } else if Self::queued_wall_breaker(g, item) {
                         Some("queued wall-breaker")
                     } else if !campus_before_settler
