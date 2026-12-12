@@ -109,8 +109,9 @@ class CommandLineTest(unittest.TestCase):
     """The supervisor reads `--hold` by exit status; status reads `--show`."""
 
     def run_main(self, path: Path, *argv: str, share: float = 1.0,
-                 found: dict | None = None) -> tuple[int, str]:
-        """`share` is what every speed measurement reads; a fast host by default."""
+                 found: dict | None = None, load: float = 8.0) -> tuple[int, str]:
+        """`share` is what every busy loop reads and `load` the load average on
+        18 cores; a fast, quiet host by default."""
         out = io.StringIO()
         self.measured = 0
 
@@ -122,12 +123,13 @@ class CommandLineTest(unittest.TestCase):
                 mock.patch.object(host_health, "boot_time", return_value=1_000), \
                 mock.patch.object(host_health, "core_share", measure), \
                 mock.patch.object(host_health, "power", lambda runner=None: dict(found or {})), \
+                mock.patch.object(host_health, "load_share", lambda: spread(load)), \
                 redirect_stdout(out):
             # `too_slow` bound its defaults at import; give it the patched ones.
             slow = host_health.too_slow
             with mock.patch.object(
                     host_health, "too_slow",
-                    lambda *a, **k: slow(*a, share=measure,
+                    lambda *a, **k: slow(*a, share=measure, loaded=lambda: spread(load),
                                          powered=lambda: dict(found or {}), **k)):
                 return host_health.main(list(argv)), out.getvalue()
 
@@ -180,12 +182,27 @@ class CommandLineTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "m"
             self.assertEqual(
-                self.run_main(path, "--speed", share=0.09, found=THIRTY_WATTS),
-                (1, "an ordinary thread gets 9% of a core (a game needs 33%); this Mac is "
-                    "on a 30 W adapter, battery 7% charging\n"))
+                self.run_main(path, "--speed", share=0.09, found=THIRTY_WATTS, load=180.0),
+                (1, "an ordinary thread gets 9% of a core (a game needs 33%); load average "
+                    "180 on 18 cores leaves a thread 10%; this Mac is on a 30 W adapter, "
+                    "battery 7% charging\n"))
             code, text = self.run_main(path, "--speed", share=1.0)
             self.assertEqual((code, text),
-                             (0, "an ordinary thread gets 100% of a core (a game needs 33%)\n"))
+                             (0, "an ordinary thread gets 100% of a core (a game needs 33%); "
+                                 "load average 8 on 18 cores leaves a thread 100%\n"))
+            self.assertEqual(self.run_main(path, "--speed", share=1.0, load=190.0)[0], 1,
+                             "a flattered busy loop does not make a crowded host fast")
+
+    def test_a_crowded_host_holds_even_when_the_busy_loop_is_flattered(self) -> None:
+        """14:48Z on 2026-12-12: the supervisor's own check let a fourth game through."""
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            code, text = self.run_main(path, "--hold", share=0.97, found=THIRTY_WATTS,
+                                       load=190.0)
+            self.assertEqual(code, 0)
+            self.assertIn("its load average is 190 on 18 cores, which leaves a thread 9% of "
+                          "one (a busy loop here got 97%)", text)
+            self.assertIn("It is on a 30 W adapter, battery 7% charging.", text)
 
 
 # What `pmset` printed on 2026-12-12, on the adapter that emptied the battery.
@@ -195,6 +212,17 @@ PMSET_BATT = ("Now drawing from 'AC Power'\n -InternalBattery-0 (id=7209059)\t7%
               "20:00 remaining present: true\n")
 PMSET_ON_BATTERY = ("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=7209059)\t61%; "
                     "discharging; 1:12 remaining present: true\n")
+
+
+LOAD_SHARE = host_health.load_share      # the real one; tests below patch the name
+
+
+def spread(load: float, cores: int = 18):
+    """What `load_share` returns for a steady load average on `cores` cores."""
+    return LOAD_SHARE(load=lambda: (load, load, load), cores=lambda: cores)
+
+
+QUIET = lambda: spread(8.0)          # noqa: E731  the load every healthy game ran at
 
 
 def pmset(ac: str, batt: str):
@@ -230,18 +258,18 @@ class SpeedTest(unittest.TestCase):
 
     def test_one_measurement_that_reaches_the_floor_is_enough(self) -> None:
         asked_power = []
-        self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.97),
+        self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.97), loaded=QUIET,
                                                powered=lambda: asked_power.append(1) or {}))
         self.assertEqual((self.asked, asked_power), (1, []))
 
     def test_the_best_of_three_counts_so_one_busy_instant_is_not_a_slow_host(self) -> None:
         self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.10, 0.12, 0.40),
-                                               powered=dict))
+                                               powered=dict, loaded=QUIET))
         self.assertEqual(self.asked, 3)
 
     def test_three_slow_measurements_hold_and_say_what_to_fix(self) -> None:
         said = host_health.too_slow(0.33, share=self.shares(0.10, 0.12, 0.09),
-                                    powered=lambda: dict(THIRTY_WATTS))
+                                    powered=lambda: dict(THIRTY_WATTS), loaded=QUIET)
         self.assertEqual(
             said,
             "this host is too slow to play: an ordinary thread gets 12% of a core at best, "
@@ -251,7 +279,8 @@ class SpeedTest(unittest.TestCase):
             "is fixed.")
 
     def test_a_floor_of_zero_measures_nothing(self) -> None:
-        self.assertIsNone(host_health.too_slow(0, share=self.shares(), powered=dict))
+        self.assertIsNone(host_health.too_slow(0, share=self.shares(), powered=dict,
+                                               loaded=lambda: spread(500.0)))
         self.assertEqual(self.asked, 0)
 
     def test_the_remedy_follows_the_power(self) -> None:
@@ -264,9 +293,63 @@ class SpeedTest(unittest.TestCase):
         self.assertIn("lower the load", host_health.speed_remedy(full))
         self.assertIn("lower the load", host_health.speed_remedy({}))
         self.assertEqual(host_health.describe_power({}), "")
-        said = host_health.too_slow(0.33, share=self.shares(0.2, 0.2, 0.2), powered=dict)
+        said = host_health.too_slow(0.33, share=self.shares(0.2, 0.2, 0.2), powered=dict,
+                                    loaded=QUIET)
         self.assertNotIn("It is", said)
         self.assertIn("Fix: lower the load on this host", said)
+
+    # -- the load average: the whole host's, whoever asks -----------------------
+
+    def test_the_load_average_leaves_a_thread_its_share_of_the_cores(self) -> None:
+        self.assertEqual(spread(8.0), (1.0, 8.0, 18))
+        self.assertEqual(spread(18.0), (1.0, 18.0, 18))
+        left, load, cores = spread(180.0)
+        self.assertAlmostEqual(left, 0.10)
+        self.assertEqual((load, cores), (180.0, 18))
+
+    def test_the_lower_of_one_and_five_minutes_is_what_counts(self) -> None:
+        burst = host_health.load_share(load=lambda: (90.0, 12.0, 9.0), cores=lambda: 18)
+        self.assertEqual(burst, (1.0, 12.0, 18), "a burst at the boundary is not a slow host")
+        recovered = host_health.load_share(load=lambda: (10.0, 150.0, 190.0), cores=lambda: 18)
+        self.assertEqual(recovered, (1.0, 10.0, 18), "nor is a host that has just recovered")
+
+    def test_a_host_that_cannot_say_its_load_is_judged_by_the_busy_loop_alone(self) -> None:
+        def unreadable():
+            raise OSError("no load average")
+        self.assertIsNone(host_health.load_share(load=unreadable))
+        self.assertIsNone(host_health.load_share(load=lambda: (1.0, 1.0, 1.0), cores=lambda: None))
+        self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.97), powered=dict,
+                                               loaded=lambda: None))
+        self.assertIsNotNone(host_health.too_slow(0.33, share=self.shares(0.1, 0.1, 0.1),
+                                                  powered=dict, loaded=lambda: None))
+
+    def test_a_crowded_host_holds_whatever_the_busy_loop_got(self) -> None:
+        said = host_health.too_slow(0.33, share=self.shares(0.97), powered=dict,
+                                    loaded=lambda: spread(190.0))
+        self.assertEqual(
+            said,
+            "this host is too slow to play: its load average is 190 on 18 cores, which leaves "
+            "a thread 9% of one (a busy loop here got 97%), and under 33% the rivals' turns "
+            "outlast the 30 s stall limit. Fix: lower the load on this host (`uptime`, then "
+            "what is running): the game cannot get a core. Games resume by themselves once "
+            "it is fixed.")
+        self.assertEqual(self.asked, 1)
+
+    def test_the_loads_every_healthy_game_ran_at_do_not_hold(self) -> None:
+        """5 to 21 across the twelve runs with no stall; 151 to 245 through the outage."""
+        for load in (5.0, 21.0, 38.0):
+            self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.97), powered=dict,
+                                                   loaded=lambda load=load: spread(load)), load)
+        for load in (151.0, 245.0):
+            self.assertIsNotNone(host_health.too_slow(0.33, share=self.shares(0.97),
+                                                      powered=dict,
+                                                      loaded=lambda load=load: spread(load)))
+
+    def test_this_host_can_say_its_load(self) -> None:
+        left, load, cores = host_health.load_share()
+        self.assertGreater(cores, 0)
+        self.assertGreaterEqual(load, 0.0)
+        self.assertTrue(0.0 < left <= 1.0)
 
     def test_power_is_read_from_pmset(self) -> None:
         self.assertEqual(host_health.power(runner=pmset(PMSET_AC, PMSET_BATT)), THIRTY_WATTS)

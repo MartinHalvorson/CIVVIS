@@ -53,10 +53,12 @@ instead, over seven hours:
 
 The last healthy games ran at a load average of 5 to 21 with no stall; the
 stalls began at 25 to 38. So before every launch the lane now measures what a
-game needs, the share of one core an ordinary thread gets (`core_share`), and
-holds below `SPEED_FLOOR`, naming the power adapter and the battery beside it
-(`power`). Nothing is recorded: the next cycle measures again, so games resume
-by themselves the moment the host can play.
+game needs, the share of one core an ordinary thread gets, two ways: a busy
+loop in this process (`core_share`) and what the load average leaves a thread
+(`load_share`). Below `SPEED_FLOOR` on either it holds, naming the power
+adapter and the battery beside it (`power`). Nothing is recorded: the next
+cycle measures again, so games resume by themselves the moment the host can
+play.
 """
 
 from __future__ import annotations
@@ -170,12 +172,42 @@ def speed_remedy(found: dict) -> str:
             "game cannot get a core")
 
 
+def load_share(load=os.getloadavg, cores=os.cpu_count) -> tuple[float, float, int] | None:
+    """What the load average leaves one thread: `(share, load, cores)`, or None
+    where the host cannot say.
+
+    `load` is the lower of the one- and five-minute averages, so neither a
+    burst at a game boundary nor a host that has just recovered is misread.
+    `share` is `cores / load`, at most 1.0: what each runnable thread gets when
+    the cores are divided evenly.
+
+    ★ THE BUSY LOOP ALONE DID NOT HOLD THE LANE. `core_share` measures what
+    one process gets at the moment it is asked. At 14:48Z on 2026-12-12, with
+    the load average near 190 on 18 cores and every hand-run measurement
+    between 9% and 19%, the supervisor's own `--hold` at a game boundary let
+    a fourth game through. The load average is the whole host's, whoever
+    asks and whenever: it was 5 to 21 through every healthy game and 151 to
+    245 through the outage.
+    """
+    try:
+        one, five, _ = load()
+        count = cores() or 0
+    except (OSError, ValueError, TypeError):
+        return None
+    if count <= 0:
+        return None
+    lower = min(one, five)
+    return (1.0 if lower <= count else count / lower), lower, count
+
+
 def too_slow(floor: float | None = None, probes: int = SPEED_PROBES, share=core_share,
-             powered=power) -> str | None:
+             powered=power, loaded=load_share) -> str | None:
     """Why this host cannot play a game right now, or None when it can.
 
-    The best of `probes` measurements must reach `floor`. Nothing is recorded:
-    a host that speeds up plays at the next cycle.
+    Two measurements of the same thing, and either one holds: the best of
+    `probes` busy loops, and what the load average leaves a thread
+    (`load_share`). Nothing is recorded: a host that speeds up plays at the
+    next cycle.
     """
     floor = SPEED_FLOOR if floor is None else floor
     if floor <= 0:
@@ -184,12 +216,21 @@ def too_slow(floor: float | None = None, probes: int = SPEED_PROBES, share=core_
     for _ in range(max(1, probes)):
         best = max(best, share())
         if best >= floor:
-            return None
+            break
+    spread = loaded()
+    crowded = spread is not None and spread[0] < floor
+    if best >= floor and not crowded:
+        return None
+    if crowded:
+        left, load, cores = spread
+        measured = (f"its load average is {load:.0f} on {cores} cores, which leaves a "
+                    f"thread {left:.0%} of one (a busy loop here got {best:.0%})")
+    else:
+        measured = f"an ordinary thread gets {best:.0%} of a core at best"
     found = powered()
     drawn = describe_power(found)
-    return (f"this host is too slow to play: an ordinary thread gets {best:.0%} of a "
-            f"core at best, and under {floor:.0%} the rivals' turns outlast the 30 s "
-            f"stall limit"
+    return (f"this host is too slow to play: {measured}, and under {floor:.0%} the "
+            f"rivals' turns outlast the 30 s stall limit"
             + (f". It is {drawn}" if drawn else "")
             + f". Fix: {speed_remedy(found)}. Games resume by themselves once it is fixed.")
 
@@ -324,10 +365,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.speed:
         best = max(core_share() for _ in range(SPEED_PROBES))
+        spread = load_share()
         drawn = describe_power(power())
         print(f"an ordinary thread gets {best:.0%} of a core (a game needs "
-              f"{SPEED_FLOOR:.0%})" + (f"; this Mac is {drawn}" if drawn else ""))
-        return 0 if SPEED_FLOOR <= 0 or best >= SPEED_FLOOR else 1
+              f"{SPEED_FLOOR:.0%})"
+              + (f"; load average {spread[1]:.0f} on {spread[2]} cores leaves a thread "
+                 f"{spread[0]:.0%}" if spread else "")
+              + (f"; this Mac is {drawn}" if drawn else ""))
+        slow = best < SPEED_FLOOR or (spread is not None and spread[0] < SPEED_FLOOR)
+        return 0 if SPEED_FLOOR <= 0 or not slow else 1
     print("cleared" if clear() else "no marker")
     return 0
 
