@@ -1,0 +1,28 @@
+--- a/src/bin/science_race.rs
++++ b/src/bin/science_race.rs
+@@ -1061,7 +1061,25 @@
+                 break;
+             }
+         }
++        let trace = if pid == us && g.turn <= 100 {
++            Some((g.turn, g.players[us].techs.clone(), g.players[us].research.clone()))
++        } else {
++            None
++        };
+         ais[pid].take_turn(&mut g, pid);
++        if let Some((turn, techs, research)) = trace {
++            let gained: Vec<_> = g.players[us].techs.iter()
++                .filter(|t| !techs.contains(*t)).collect();
++            let events: Vec<_> = g.events_for(us).into_iter()
++                .filter(|e| e.turn == turn && e.text.contains("Mahavihara"))
++                .collect();
++            if !events.is_empty() || gained.iter().any(|t| t.as_str() == "rocketry") {
++                eprintln!("TRACE {}", json!({
++                    "seed": seed, "turn": turn, "seat": us, "tech_count": techs.len(),
++                    "research": research, "gained": gained, "events": events,
++                }));
++            }
++        }
+         if g.winner.is_none() && g.current == pid {
+             let _ = g.apply(pid, &Action::EndTurn);
+         }

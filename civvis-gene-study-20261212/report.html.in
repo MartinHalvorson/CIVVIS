@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CIVVIS · Gene trials</title>
+<style>
+:root{font:16px/1.52 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f7f7f0;color:#162f35;--ink:#162f35;--muted:#50686e;--green:#006c5c;--rust:#a84324;--line:#d6e1d9;--paper:#fff;--ice:#e9f1eb}
+*{box-sizing:border-box}body{margin:0}main{max-width:1230px;margin:auto;padding:26px 4.4vw 72px}
+header,nav,.row,.keys,.title,.heading,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}
+header,.title,.heading{justify-content:space-between}
+header{padding:14px 0;border-top:4px solid #0f5855}a{color:#086356;text-underline-offset:3px}
+nav a{font-size:.89rem;text-decoration:none;font-weight:550}a:hover{text-decoration:underline}
+header .logo{font-size:.95rem;font-weight:770;letter-spacing:.16em}header .logo span{color:var(--muted);font-size:.77rem;letter-spacing:.1em;font-weight:500}
+h1,h2,h3,p{margin:0}p{color:var(--muted);max-width:83ch}
+h1,h2{font:500 clamp(2.1rem,4.6vw,4.6rem)/1.05 Georgia,serif;letter-spacing:-.037em}
+h2{font-size:clamp(1.75rem,3.2vw,2.8rem);margin:8px 0}h3{font-size:1.08rem;margin-bottom:6px}
+h4{font-size:.98rem;margin:0}small,.note{color:var(--muted);font-size:.83rem}
+.title{margin:25px 0 24px}.title p{max-width:64ch;margin-top:14px}
+.action{background:#115b55;color:white;font-weight:600;padding:12px 18px;text-decoration:none;border-radius:7px}
+.action:hover{background:#073e3c}a:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #b4691d;outline-offset:4px}
+.facts{background:#123e40;color:#fff;display:grid;grid-template-columns:repeat(4,1fr);border-radius:9px;padding:25px 0}
+.facts div{padding:0 22px;border-right:1px solid #487070}.facts div:last-child{border:0}.facts span{display:block;font-size:.87rem;color:#d2e6de}
+.facts b{font:500 clamp(1.8rem,3vw,3rem)/1.18 Georgia,serif;letter-spacing:-.03em}.facts small{color:#c8ddd9;margin-left:4px}.facts .accent{color:#ffcc97}
+section{margin-top:44px;border-top:1px solid #bacdc4;padding-top:15px}
+.intro{border:0;margin-top:27px}.kicker{font-size:.76rem;font-weight:660;letter-spacing:.095em;text-transform:uppercase;color:var(--green)}
+.filters{display:flex;gap:9px 16px;flex-wrap:wrap;align-items:center;margin-top:15px}
+label{display:grid;gap:3px;font-weight:600;color:var(--muted);font-size:.78rem}
+[hidden]{display:none!important}
+select{font:500 .95rem/1.44 inherit;color:var(--ink);padding:9px 30px 9px 10px;min-height:39px;border:1px solid #b4c7bf;border-radius:6px;background:white;font-family:inherit;font-size:.94rem}
+.duo{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:16px;margin:14px 0 10px}
+article,.box{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:20px;min-width:0}
+.big{font-size:2.15rem;font-weight:640;line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.big small{letter-spacing:0;font-weight:400;margin-left:10px}
+.stack{display:flex;gap:2px;overflow:hidden;border-radius:4px;height:16px;margin:19px 0 12px}.stack span{display:block}
+.outcome{display:grid;align-items:center;grid-template-columns:10px 1fr auto auto;gap:10px;font-size:.9rem;padding:5px 0}
+.swatch{width:9px;height:9px;border-radius:2px;display:inline-block;vertical-align:middle}.outcome b{font-variant-numeric:tabular-nums}
+.outcome small{font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+.keys{font-size:.8rem;color:var(--muted);gap:10px 16px}.keys .swatch{margin-right:5px}
+.pace{display:grid;grid-template-columns:46px auto;gap:1px 9px;align-items:center;margin-top:10px}
+.pair{display:flex;align-items:center;gap:6px;min-height:20px;font-size:.8rem;font-variant-numeric:tabular-nums}
+.pair i{height:10px;border-radius:2px;display:block}.tick{grid-row:span 2;line-height:1.22}.tick small{display:block;font-size:.75rem}.pace+.note{margin-top:13px}
+.explain{padding:15px 0 0;font-size:.9rem}.panel{overflow:auto;border:1px solid var(--line);background:var(--paper);border-radius:8px;margin:16px 0 10px}
+table{border-spacing:0;width:100%;white-space:nowrap;font-size:.89rem;font-variant-numeric:tabular-nums}
+td,th{padding:12px;text-align:right;border-bottom:1px solid var(--line)}th{text-align:right;background:var(--ice);font-weight:600;font-size:.8rem;color:var(--muted)}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:190px;max-width:280px;overflow-wrap:anywhere}
+td:first-child{font-weight:570}td small{display:block;font-weight:400;font-size:.77rem;margin-top:3px}
+tbody tr:last-child td{border-bottom:0}.good{color:var(--green)}.bad{color:var(--rust)}
+.range{height:14px;display:block;width:150px;position:relative;background:linear-gradient(to right,transparent 49.6%,#849792 49.6%,#849792 50.4%,transparent 50.4%)}
+.range i,.range b{display:block;height:2px;top:6px;position:absolute;background:currentColor}.range b{height:8px;width:8px;margin-left:-4px;border-radius:50%;top:3px}
+.track{height:18px;position:relative;width:165px;display:inline-block;background:linear-gradient(to right,#fafaf5 49.55%,#829490 49.55%,#829490 50.45%,#fafaf5 50.45%)}
+.track i,.track b{position:absolute;height:6px;border-radius:1px;top:2px;background:#087263}.track b{background:#866597;top:10px}
+#profiles th:first-child,#profiles td:first-child{min-width:80px}
+#changes th:first-child,#changes td:first-child{min-width:73px}
+#changes td{white-space:normal;text-align:left;min-width:125px;vertical-align:top}
+#changes th{text-align:left}
+#changes td:nth-child(2){min-width:178px}
+#changes td:last-child{min-width:280px;max-width:49ch}
+#changes tr:hover td{background:#f6f9f6}
+#changes td code{font-size:.8rem;color:var(--muted)}
+#seedPanel label,#seedPanel select{max-width:100%;min-width:0}
+#seedPanel .filters{display:grid;grid-template-columns:2fr 1fr 1fr}
+#rerun,#planCommand{display:block;padding:13px 15px;margin:10px 0;border-radius:6px;background:var(--ice);font-size:.83rem;overflow-wrap:anywhere;white-space:pre-wrap}
+#seedPanel .cards article{min-width:0}
+@media(max-width:760px){#seedPanel .filters{grid-template-columns:minmax(0,1fr)}}
+details{margin:12px 0 0}summary{cursor:pointer;font-weight:580;color:var(--green)}details p{margin-top:8px;font-size:.9rem}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.cards p{font-size:.92rem}.cards h3{margin-top:5px}.cards .actions{margin-top:12px;font-size:.83rem}
+.cards small{font-weight:600}.linkset{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.9rem;margin-top:12px}
+.status{font-size:.82rem;color:var(--rust);display:block}.status:empty{display:none}
+.foot{padding:20px 0 0;margin-top:40px;border-top:1px solid var(--line);font-size:.84rem;color:var(--muted)}
+@media(min-width:1240px){main{padding-inline:48px}}
+@media(max-width:850px){.facts{grid-template-columns:1fr 1fr;gap:16px 0}.facts div:nth-child(2){border:0}.duo,.cards{grid-template-columns:1fr}.duo article{padding:17px}.filters label{flex:1 1 130px}.filters select{width:100%}.title{margin-top:16px}}
+@media(max-width:520px){main{padding:13px 15px 35px}body{font-size:.94rem}.facts{padding-block:16px}.facts div{padding:0 12px}.facts span{font-size:.79rem}nav{gap:5px 15px}nav a{font-size:.8rem}section{margin-top:29px}article,.box{padding:14px}td,th{padding:10px 9px}th:first-child,td:first-child{min-width:154px;max-width:180px;position:sticky;left:0;background:var(--paper);z-index:1}th:first-child{background:var(--ice)}.range{width:115px}.title p{margin-top:9px}.big small{display:block;margin:5px 0}.panel{max-width:100%}}
+</style>
+</head>
+<body><main>
+<header><div class="logo">CIVVIS &nbsp; <span>12 DEC 2026</span></div><nav><a href="#field">Deity</a><a href="#signals">Historical screen</a><a href="#experiments">Paired trials</a><a href="#speed">Performance</a><a href="#evidence">Reproduce</a></nav></header>
+<div class="status" id="preview"></div>
+<div class="title">
+<div><h1>Gene trials</h1><p>Rival Science wins accounted for two in three Deity losses. We traced production choices, missed turns and wasted work, then tested changes on matched maps.</p></div>
+<a class="action" href="data/genes.html">Explore the genes &nbsp; ↗</a></div>
+<div class="facts">
+<div><b>33 / 200</b><span>Deity wins</span></div>
+<div><b class="accent">7 / 127</b><span>Wins with Diplomatic off</span></div>
+<div><b>0 / 46</b><span>Wins assigned to Culture</span></div>
+<div><b>113 / 167</b><span>Losses to rival Science</span></div>
+</div>
+<p id="turnLead" hidden></p>
+<details id="changes" hidden>
+<summary id="changesHeadline">Review the changes</summary>
+<p>Each proposal has a separate patch and test record. The game trials use pinned revisions from before integration. Times show the last status check on 12 December. The PR links show current status. A merge does not establish that a live player ran that revision.</p>
+<div class="panel" tabindex="0"><table><thead><tr><th>PR</th><th>Change</th><th>State</th><th>Local suite</th><th>Assessment</th></tr></thead><tbody id="changesRows"></tbody></table></div>
+<div class="linkset"><a href="data/integration.csv">Integration record</a><a href="data/validation.csv">Local commands</a><a href="data/hosted.json">Hosted checks</a><a href="review/sources.csv">Patch sources</a></div>
+</details>
+<section class="intro" id="field">
+<span class="kicker">01 &nbsp; Firaxis Deity games</span>
+<h2>Where the gap opens</h2>
+<p>One CIVVIS seat against five Firaxis players on Continents, December 6–12 UTC. These games predate the changes. Wins count the victory that actually ended the game.</p>
+<div class="filters">
+<label>Assigned strategy<select id="lane"><option value="all">All strategies</option><option value="science">Science</option><option value="culture">Culture</option><option value="religious">Religion</option><option value="civvis">Adaptive</option><option value="domination">Domination</option></select></label>
+<label>Victory settings<select id="diplo"><option value="all">All settings</option><option value="on">All enabled</option><option value="off">Diplomatic disabled · all</option><option value="diploOnly">Only Diplomatic disabled</option><option value="bothOff">Diplomatic and Religious disabled</option></select></label>
+<label>Development measure<select id="resource"><option value="science">Science</option><option value="production">Production</option><option value="cities">Cities</option><option value="population">Population</option><option value="military">Military strength</option></select></label>
+</div>
+<div class="duo" aria-live="polite">
+<article><h3>Win rate</h3><div class="big" id="rate"></div><div class="stack" id="stack"></div><div id="outcomes"></div></article>
+<article><h3 id="chartTitle">Median Science</h3><div class="keys"><span><i class="swatch" style="background:#087263"></i>CIVVIS</span><span><i class="swatch" style="background:#9cb8b3"></i>Best observed rival</span></div>
+<div id="graph"></div><p class="note">Each checkpoint uses games with both readings. The leading observed rival may differ by turn and measure.</p></article>
+</div>
+<p class="note">The interval is a 95% Wilson interval. Victory settings and strategies were chosen in different game batches. Differences between them are descriptive.</p>
+<details id="gapPanel" hidden>
+<summary>Compare against the same Science leader on each map</summary>
+<p>The table breaks down the mean advantage of the strongest observed Science rival at each checkpoint. Each component is in Science per turn. Negative values mean CIVVIS led on that component.</p>
+<div class="panel" tabindex="0"><table><thead><tr><th>Checkpoint</th><th>Games</th><th>City count</th><th>Citizens per city</th><th>Science per citizen</th><th>Total gap</th></tr></thead><tbody id="gapRows"></tbody></table></div>
+<p class="note">We use the same rival’s population, cities and Science. We substitute each factor in every possible order and average the changes. Each row uses games with complete readings for both sides. This accounting includes difficulty bonuses and cannot measure what building a city would do.</p>
+<div class="linkset"><a href="data/leaders.csv">Observed rivals</a><a href="data/gap.csv">All groups</a><a href="leader_gap.py">Calculation</a></div>
+</details>
+<div class="linkset"><a href="data/deity.csv">Game records</a><a href="data/milestones.csv">Matched checkpoints</a><a href="data/weaknesses.json">Production and expansion</a><a href="data/sample_sizes.csv">Live sample sizes</a></div>
+</section>
+<section id="signals">
+<span class="kicker">02 &nbsp; Historical Prince self-play</span>
+<h2>Signals from 88,554 games</h2>
+<p>Twenty reports covering 64,381 games identified 33 positive and 20 negative versions. Three later reports cover 8,769, 6,575 and 8,829 more games on fresh seeds. Of the original 53 signals, 47 pointed the same way in every follow-up. <a href="data/genes.html?scope=three">Nine passed all three tests</a> after correction for 53 comparisons per report. All samples predate the repairs.</p>
+<p>Grouping alternatives by family gives 28 positive families and 18 negative families. All four default lists include all 28 positive families and none of the 18 negative ones. Compare <a href="data/coverage.csv">the first two selections</a>, <a href="data/repeat-coverage.csv">the third</a> and <a href="data/third-coverage.csv">the fourth</a>.</p>
+<div class="cards">
+<article><small>Strongest positive signal</small><h3><a href="data/genes.html#lane-delegates-production-2">Delegating production</a></h3><p>Version two beat version one directly by 4.47 percentage points. Later estimates were +4.29, +3.42 and +4.15 points. Version two was already deployed.</p></article>
+<article><small>Strongest negative signal</small><h3><a href="data/genes.html#refusals-alone-reopen-the-turn">Ending the turn too early</a></h3><p>Reopening turns only after refusals reduced wins by an estimated 5.97 points. Later estimates were −7.58, −7.51 and −6.77 points. The gene was off in deployment.</p></article>
+</div>
+<h3 style="margin-top:22px">Negative signals on the original live force list</h3>
+<p class="note">Values are adjusted differences in win probability, in percentage points. The range omits one original report at a time.</p>
+<div class="panel" tabindex="0"><table><thead><tr><th>Gene</th><th>Original Δ</th><th>± SE</th><th>Range after omissions</th><th>8,769 games</th><th>± SE</th><th>6,575 games</th><th>± SE</th><th>8,829 games</th><th>± SE</th></tr></thead><tbody id="flags"></tbody></table></div>
+<p class="note">All six stayed negative in all three follow-ups. Theater version two passed the corrected test in the second. The old Neighborhood rule passed it in the <a href="data/third.csv">third</a>. Force-list membership alone cannot establish which version a seat actually used.</p>
+<details id="startupPanel">
+<summary>What did the 200 live games actually report?</summary>
+<p>The first recorded decider in each game listed 949 distinct genes across all games. Eight had negative self-play signals. Two of those eight were absent from the pinned common force list. Only one of the 51 comparable Science games listed Theater version two. All 51 listed the Neighborhood gene.</p>
+<div class="panel" tabindex="0"><table><thead><tr><th>Negative signal</th><th>On common list</th><th>All · 200</th><th>Science · 129</th><th>Matched Science · 51</th><th>Culture · 46</th></tr></thead><tbody id="startupRows"></tbody></table></div>
+<p class="note">Matched Science means Diplomatic and Religious victories were disabled. Games span different builds and lane settings. These are listings in the original startup headers. Older headers can retain superseded versions and a rule may never fire. <a href="data/startup.csv">Every gene by strategy</a> · <a href="data/startup.jsonl.gz">First header lists</a>.</p>
+</details>
+<details id="secondaryBox" hidden>
+<summary>Which costs and research effects persisted?</summary>
+<p>Two later tournaments also confirmed 13 CPU effects and 26 changes in research pace after correction. Unit preservation and the battle solver had the largest repeatable CPU costs. The biggest early technology gain came from a Campus priority whose win estimate was negative.</p>
+<div class="filters">
+<label>Earlier result<select id="secondaryMetric"><option value="cpu">CPU per turn · %</option><option value="techs">Technologies at turn 99</option></select></label>
+<label>Later checks<select id="secondaryScope"><option value="passed_both">Passed twice</option><option value="sign_both">Same direction twice</option><option value="all">All initial signals</option></select></label>
+</div>
+<p class="note" id="secondaryNote" aria-live="polite"></p>
+<div class="panel" tabindex="0" style="max-height:31rem"><table><thead><tr><th>Gene</th><th>Original</th><th>8,769 games</th><th>6,575 games</th><th>Original win Δ · pp</th><th>Deployed</th><th>Force list</th></tr></thead><tbody id="secondaryRows"></tbody></table></div>
+<p class="note">These extra tests were chosen after looking at the original results. We adjusted for 2,388 gene and measure combinations, then 126 directional checks in each later report. Technology counts use the final reading for games ending early. Alternatives in a version family can be in the comparison group. <a href="data/secondary.csv">Check estimates and errors</a>.</p>
+</details>
+<div class="linkset"><a href="data/genes.html">Interactive registry</a><a href="data/versions.csv">403 family contrasts</a><a href="data/both-checks.csv">All 53 signals</a><a href="data/confirmation.csv">First check</a><a href="data/repeat.csv">Second check</a><a href="experiments/uncovered/estimates.csv">19 additional gene draws</a><a href="data/report-sources.csv">22 original reports</a></div>
+</section>
+<section id="experiments">
+<span class="kicker">03 &nbsp; Changes tested on paired maps</span>
+<h2>What changed in play</h2>
+<p id="pairedIntro">Each pair holds the map, seats and sampled genes fixed across builds. The first table compares the effect of enabling a gene, before and after the code change. The wildcard trial assigns every seat to Culture on the newer 328-gene background. The other rows mix strategies on the original background. Both tables show the first housing rule. Its <a href="#foodUpdate">later revision</a> has a separate diagnostic.</p>
+<div class="filters">
+<label>Self-play measure<select id="measure"><option value="win_pp">Win probability · pp</option><option value="science100">Science at turn 100</option><option value="culture100">Culture at turn 100</option><option value="cities100">Cities at turn 100</option><option value="techs100">Technologies at turn 100</option><option value="cities_lost">Cities lost</option><option value="civilians_lost">Civilians lost</option><option value="unordered_share_pp">Unit turns without orders · pp</option><option value="cpu_turn">CPU seconds per turn</option></select></label></div>
+<div id="tournament" aria-live="polite"></div>
+<p class="note" id="measureNote"></p>
+<details id="seedPanel" hidden>
+<summary>Inspect or replay one paired map</summary>
+<p>Find a seed where the winner changed, compare the first results, and rerun the same draw on both builds. The Science simulations follow seat zero. In self-play the enabled seats can also change how their opponents fare.</p>
+<div class="filters">
+<label>Comparison<select id="seedTrial"></select></label>
+<label>Result<select id="seedScope"><option value="moved">Moved the win estimate</option><option value="positive">Toward enabled</option><option value="negative">Away from enabled</option><option value="winner">Any new winner</option><option value="changed">Any gameplay change</option><option value="all">All pairs</option></select></label>
+<label>Map seed<select id="seedSelect"></select></label>
+</div>
+<p id="seedStats" class="note" aria-live="polite"></p>
+<div id="seedPair">
+<p id="seedContext"></p>
+<div class="cards" id="winnerCards"></div>
+<label style="margin-top:12px">Executables<select id="buildSource"><option value="local">Original Mac · check cached hashes</option><option value="build">Build from a CIVVIS checkout</option></select></label>
+<p id="replayCount" class="note" aria-live="polite"></p>
+<p class="note">Run from this folder with a new output directory. The local cache is separate from the portable study. For new builds, set <code>CIVVIS_REPO</code> to a checkout containing both revisions. The command checks the recorded outcomes. Replays add no independent evidence.</p>
+<code id="rerun"></code>
+</div>
+<div class="linkset"><a href="data/seeds.csv">Every paired seed</a><a href="seed_details.py">Attribution checks</a><a href="data/replays.csv">Reproduction checks</a><a href="README.md">Build and cache instructions</a></div>
+<h3 style="margin-top:22px">Plan a fresh comparison</h3>
+<div class="filters">
+<label>New map pairs<select id="futurePairs"><option>96</option><option>384</option><option>1536</option></select></label>
+<label id="housingPlan" hidden>Housing rule<select id="housingVersion"><option value="update">Preserve food-producing districts</option><option value="pilot">First timing rule</option></select></label>
+</div>
+<p id="planInfo" aria-live="polite"></p>
+<p class="note" id="leverage"></p>
+<code id="planCommand"></code>
+<p class="note">This command prints a plan. Use a new seed range each time and run the disabled controls first. Estimated interval widths assume the same variance per map as in this sample. We omit the projection when fewer than five maps changed the win contrast or the sample variance was zero. CPU hours use measured game threads for both builds and exclude compilation. Science simulations record elapsed time only. <a href="data/precision.csv">See the calculations</a>.</p>
+</details>
+<details id="profiles" hidden>
+<summary>When did the enabled and disabled seats start to differ?</summary>
+<p>Changing a player’s behavior can also change an opponent’s score. Compare each group’s new results with its old results on the same maps. The paired change subtracts the disabled group’s change from the enabled group’s change.</p>
+<div class="filters">
+<label>Revision<select id="whichTrial"></select></label>
+<label>Measure<select id="whichMetric"><option value="science">Science</option><option value="cities">Cities</option><option value="techs">Technologies</option><option value="culture">Culture</option><option value="civics">Civics</option><option value="alive">Survival · pp</option><option value="military">Military strength</option><option value="wars">Wars</option></select></label>
+</div>
+<div class="keys"><span><i class="swatch" style="background:#087263"></i>Enabled</span><span><i class="swatch" style="background:#866597"></i>Disabled</span></div>
+<div class="panel" tabindex="0"><table><thead><tr><th>Turn</th><th>Maps</th><th id="profileScale">Change</th><th>Enabled Δ</th><th>Disabled Δ</th><th>Paired Δ</th><th>Paired SE</th></tr></thead><tbody id="profileRows"></tbody></table></div>
+<p class="note">Each checkpoint uses maps with readings for all six seats in both builds and at least one seat in each group. The maps can change from turn to turn. Bars start at zero. All numeric changes are in the selected unit.</p>
+<h3 style="margin-top:18px">Compare the tournament analyzer</h3>
+<div class="panel" tabindex="0"><table><thead><tr><th>Build</th><th>Enabled wins</th><th>Disabled wins</th><th>Seat difference · pp</th><th>± SE</th><th>Within map · pp</th></tr></thead><tbody id="stockRows"></tbody></table></div>
+<p class="note">The project’s analyzer pools seats across maps. The last column compares seats within each map and weights each map by its numbers of enabled and disabled seats. A draw with every seat on the same side affects only the pooled seat estimate.</p>
+<div class="linkset"><a href="data/trajectories.csv">Every checkpoint</a><a href="data/standard.csv">Stock analyzer results</a><a href="pathways.py">Calculations</a></div>
+</details>
+<h3 style="margin-top:23px">Calibrated Deity Science simulations</h3>
+<p>With Diplomatic and Religious victories disabled, the live Science seat won 1 of 51 games. The original Theater control won 9 of 64 in simulation. The players, maps and opponents differ. Treat these comparisons as simulation evidence. <a href="data/field-check.csv">Check the two fields</a>.</p>
+<details id="modelPanel">
+<summary>How closely did the simulation match the live field?</summary>
+<div class="filters"><label>Checkpoint<select id="modelTurn"><option value="50">Turn 50</option><option value="75">Turn 75</option><option value="100" selected>Turn 100</option><option value="150">Turn 150</option></select></label></div>
+<div class="panel" tabindex="0"><table><thead><tr><th>Science seat</th><th>Measured</th><th>Our cities</th><th>Leader’s cities</th><th>Our Science</th><th>Leader’s Science</th><th>Median gap</th><th>Wins overall</th></tr></thead><tbody id="fieldRows"></tbody></table></div>
+<p class="note">Medians are for CIVVIS and the same opponent, the strongest Science rival it had met at the checkpoint. The median gap uses within-game differences. Live observations allow up to two turns of reporting delay. The two small simulations share the first twelve control maps. <a href="experiments/field/first-results.csv">Compare their endings</a>.</p>
+<h3 style="margin-top:18px">Where the race stood at the first result</h3>
+<div class="filters"><label>Count games ending in<select id="raceSubset"><option value="all">Any outcome</option><option value="rival_science">A rival Science victory</option></select></label></div>
+<div class="panel" tabindex="0"><table><thead><tr><th>Science seat</th><th>Games</th><th>Median end turn</th><th>Spaceport</th><th>Satellite</th><th>Moon</th><th>Mars</th><th>Expedition</th><th>Wins</th></tr></thead><tbody id="progressRows"></tbody></table></div>
+<p class="note">Each milestone counts games where we reached that stage or later. The live ledger sees completed stages on the next available board. The simulation counts completions through the first victory or turn limit. The shared maps appear in the first Theater control too. <a href="data/race-progress.csv">Download the counts</a>.</p>
+<p id="queueSummary"></p>
+<p class="note">A different item at the front of an unfinished Spaceport’s queue shows a pause on a sampled board. It cannot tell us whether continuing construction was safe or whether an order succeeded. <a href="data/spaceport-choices.csv">See the 42 games</a> or <a href="data/spaceport-frames.jsonl.gz">inspect the city observations</a>.</p>
+</details>
+<p>We score a missed landing as turn 251. Earlier is better. The simulation can continue after another player wins. Only the first result counts as a victory. The 96-map Theater follow-up uses fresh seeds and prioritizes wins after mixed results on the first 64 maps.</p>
+<div class="filters"><label>Science race measure<select id="raceMeasure"><option value="restricted_landing">Landing turn · capped at 251</option><option value="win">First-result wins · %</option><option value="landed">Reached by turn 250 · %</option><option value="spaceport">First Spaceport · capped at 251</option><option value="launch_earth_satellite">Earth Satellite · capped at 251</option><option value="launch_moon_landing">Moon Landing · capped at 251</option><option value="launch_mars_colony">Mars Colony · capped at 251</option><option value="exoplanet_expedition">Exoplanet Expedition · capped at 251</option><option value="science150">Science at turn 150</option><option value="production150">Production at turn 150</option><option value="cities100">Cities at turn 100</option></select></label></div>
+<div id="race" aria-live="polite"></div>
+<details>
+<summary>Did the cities grow after their Neighborhoods finished?</summary>
+<p>We matched 32 of 42 replayed reservations to the same city’s first district record on the next turn. In those original games, the first population increase came after completion and before the end in 9 of 19 cases the new rule would keep and 4 of 13 it would release. The release group includes Aduatuca. It had no food surplus at turn 176, finished housing on turn 178 and grew by turn 180. A one-turn snapshot can miss later changes in food.</p>
+<p>The candidate’s Chancery order for Aduatuca was only a replay. Its effect on growth is unknown. <a href="experiments/housing/later-growth.csv">Inspect all 42 decisions</a>.</p>
+</details>
+<div id="foodUpdate">
+<h3>Housing that also produces food</h3>
+<p>One Kongo win moving to Vietnam accounts for the entire win contrast change in the first 24 housing pairs. Kongo’s Mbanza can provide food, as can the Public Transport policy. The revised rule preserves the old priority in both cases. A test chosen after seeing that loss cannot establish a general win effect. <a href="reproduce/housing-food-plan.txt">Read the follow-up design</a>.</p>
+<p id="foodResult" hidden></p>
+</div>
+<p class="note">Intervals use 10,000 paired map resamples and are descriptive. A few changed maps can produce very wide intervals. Zero change on a small sample may reflect a decision that never came up. <a href="data/precision.csv">Check sensitivity to single maps and plan larger runs</a>.</p>
+<div id="removals" hidden>
+<h3 style="margin-top:23px">What happened when we removed a gene</h3>
+<p>We replayed the same twelve Science maps with the original code. Each row removes one behavior from the Science list. Theater removes both versions together. The other settings stayed fixed.</p>
+<div class="panel" tabindex="0"><table><thead><tr><th>Behavior removed</th><th>Maps changed</th><th>Wins before</th><th>Wins after</th><th>Δ landing turn</th><th>95% interval</th></tr></thead><tbody id="removed"></tbody></table></div>
+<p class="note">Negative values mean an earlier landing. All rows reuse twelve controls, so adding their game counts would overstate the evidence. These small comparisons test full removal. The revisions above change individual decisions.</p>
+</div>
+<div id="decisions" class="cards"></div>
+<div id="additional" class="cards"></div>
+</section>
+<section id="speed">
+<span class="kicker">04 &nbsp; Performance</span>
+<h2>What the performance changes saved</h2>
+<p>Each timing comparison checks the recorded gameplay outcomes first. CPU time measures processor work. Wall time also includes waiting for other jobs on this shared machine.</p>
+<div id="costs" class="cards"></div>
+</section>
+<section id="evidence">
+<span class="kicker">05 &nbsp; Evidence and reproduction</span>
+<h2>Check the results</h2>
+<p>The study preserves the deployment settings used in its experiments. The original build selected 311 genes. Publication #7048 selected 328, #7112 selected 334 and #7152 selected 350. Rerunning on a newer build answers a different question.</p>
+<p>At <a href="https://civvis.ai/github/pull/7152">#7152</a> the registry had <a href="data/genes.html?scope=recent">1,254 entries</a>. The project enabled 17 defaults and removed one since #7112. All 28 positively flagged families and none of the 18 negatively flagged families remained selected.</p>
+<p>Of 1,219 variable genes, 1,214 have estimates from the standard tournaments. The <a href="data/genes.html?scope=recentGaps">five with small samples only</a> include three on the common live list. Those three were assigned in 12 games. The <a href="data/genes.html?scope=recentAdded">other two</a> each have six observations from a separate field with five opponents. These checks establish assignment. A specific rule may never have fired.</p>
+<details>
+<summary>What changed while the experiments ran?</summary>
+<p>At publication <a href="https://civvis.ai/github/pull/7112">#7112</a>, the registry had 1,252 entries. Of its 1,217 variable genes, 1,212 appeared in at least one of the 22 standard tournaments. The 48-map pilot covers the remaining gene from the original registry, <a href="data/genes.html#reserve-garrisons-the-short-cities">reserve-garrisons-the-short-cities</a>, along with 18 others absent at discovery.</p>
+<p>By #7112, four new genes had arrived since the study began. Each had a six-map check from a working copy with uncommitted changes. A separate 12-map pilot on the clean #7112 build checks the four assignments. Both pilots are too small to guide defaults. At #7112 the deployment had gained 28 entries and lost five, including swaps between versions. This study made no edits to the default or force lists.</p>
+<div class="linkset"><a href="data/genes.html?scope=published">Browse all 1,252 entries</a><a href="data/genes.html?scope=changes">33 changed defaults</a><a href="data/genes.html?scope=added">Four new genes</a><a href="experiments/publication/estimates.csv">Clean 12-map draw</a><a href="data/registry-update.csv">Settings CSV</a><a href="data/registry-update.json">Changes and four probes</a></div>
+</details>
+<div class="linkset"><a href="FINDINGS.md">Findings</a><a href="README.md">Methods and commands</a><a href="data/builds.json">Binary hashes</a><a href="retest.py">Rerun a tournament</a><a href="verify.py">Verify archived pairs</a><a href="SHA256SUMS">Checksums</a></div>
+<div class="linkset"><a href="data/integration.csv">Integration record</a><a href="review/sources.csv">Source patches</a><a href="reproduce/revision/gene_revision.py">Revision comparison tool</a><a href="data/tool-checks.json">Independent checks</a></div>
+</section>
+<div class="foot">CIVVIS &nbsp; / &nbsp; Gene study &nbsp; · &nbsp; Source snapshot 342f7659d8 &nbsp; · &nbsp; Deity ledger 7d682d80dc &nbsp; · &nbsp; Later checks 884daaa0d6, 087d9b2ec5 and f334e62043</div>
+</main>
+<script id="report" type="application/json">/*DATA*/</script>
+<script>
+/*LOGIC*/
+</script>
+</body></html>

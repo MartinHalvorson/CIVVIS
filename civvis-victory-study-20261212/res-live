@@ -1,0 +1,72 @@
+pilot science base=24 chase-every-boost=12 city-target-meets-the-map=24 clock=24 defaults=24 every-pad-holds-its-queue=48 firstReview=24 full=24 laneFields=24 noRanked=12 no_campus-before-the-army-2+campus-claims-the-free-slot-2=24 no_campus-claims-the-free-slot-2=24 no_chemistry-before-the-rocket=12 no_deterrence-trusts-a-friend=24 no_engineering-for-capped-fresh-water=24 no_rocketry-before-the-landing=12 one-capped-city-calls-engineering=17 plus_boost-unlock-research+one-capped-city-calls-engineering+first-launch-keeps-research=28 positiveFields=24 quietFields=24 ranked=12 returnCampus=24 returnDeterrence=13 risk=12 rotation=12 science-multiplier-payoff=24 science-victory-drive=15 seat_policy-deck-hysteresis=12 seat_science-victory-drive=24 spaceport-surplus-veto=41 support=12 swap_campus-claims-the-free-slot=24 swap_naval-recon=24 swap_never-an-empty-queue-3=24 trimEcon=24 withdraw=24
+base chase-every-boost 12 0 same win 1->0 +0-1 p=1 science_100=+1.6±8.7 techs_150=+0.2±1.8 landing_capped=-1.8±6.0
+base city-target-meets-the-map 24 15 same win 1->2 +1-0 p=1 science_100=+0.2±1.2 techs_150=-0.0±0.4 landing_capped=-0.3±1.4
+base clock 24 0 same win 1->2 +1-0 p=1 science_100=+1.3±9.1 techs_150=+0.6±1.3 landing_capped=+1.7±5.5
+base defaults 24 0 same win 1->1 +0-0 p=1 science_100=+1.7±8.0 techs_150=-1.2±1.3 landing_capped=+4.0±5.0
+base every-pad-holds-its-queue 24 18 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.0 landing_capped=+0.1±0.4
+base firstReview 24 24 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.0 landing_capped=+0.0±0.0
+base full 24 0 same win 1->1 +0-0 p=1 science_100=+1.7±8.0 techs_150=-1.3±1.4 landing_capped=+3.8±5.1
+base laneFields 24 0 same win 1->1 +0-0 p=1 science_100=+1.6±8.1 techs_150=-1.2±1.4 landing_capped=+3.3±4.7
+base noRanked 12 2 same win 1->2 +1-0 p=1 science_100=+6.0±6.5 techs_150=+0.2±1.2 landing_capped=+0.3±5.4
+base no_campus-before-the-army-2+campus-claims-the-free-slot-2 24 0 same win 1->1 +0-0 p=1 science_100=-5.3±8.7 techs_150=-0.0±1.4 landing_capped=-5.9±5.2
+base no_campus-claims-the-free-slot-2 24 0 same win 1->2 +1-0 p=1 science_100=+1.4±9.6 techs_150=-0.2±1.4 landing_capped=-4.0±5.3
+base no_chemistry-before-the-rocket 12 1 same win 1->2 +1-0 p=1 science_100=-4.7±6.6 techs_150=+0.1±0.6 landing_capped=+2.3±6.7
+base no_deterrence-trusts-a-friend 24 2 same win 1->3 +3-1 p=0.625 science_100=-3.1±7.5 techs_150=-1.1±0.8 landing_capped=+2.1±5.2
+base no_engineering-for-capped-fresh-water 24 7 same win 1->1 +0-0 p=1 science_100=-0.5±0.6 techs_150=-1.2±0.6 landing_capped=+1.4±1.8
+base no_rocketry-before-the-landing 12 3 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=-0.2±0.4 landing_capped=+1.5±3.5
+base one-capped-city-calls-engineering 17 4 same win 1->1 +0-0 p=1 science_100=-2.3±6.5 techs_150=+0.3±0.7 landing_capped=+3.2±4.2
+base plus_boost-unlock-research+one-capped-city-calls-engineering+first-launch-keeps-research 24 0 same win 1->2 +1-0 p=1 science_100=+1.3±9.1 techs_150=+0.6±1.3 landing_capped=+1.6±5.5
+base positiveFields 24 14 same win 1->1 +0-0 p=1 science_100=+0.3±1.0 techs_150=-0.2±0.2 landing_capped=-0.0±1.5
+base quietFields 24 0 same win 1->1 +0-0 p=1 science_100=+0.1±0.1 techs_150=-0.1±0.4 landing_capped=-0.2±1.8
+base ranked 12 0 same win 1->0 +0-1 p=1 science_100=-4.6±8.9 techs_150=+0.8±1.7 landing_capped=+9.0±7.6
+base returnCampus 24 0 same win 1->1 +1-1 p=1 science_100=-4.2±13.5 techs_150=-3.3±2.0 landing_capped=+2.2±7.4
+base returnDeterrence 13 0 same win 1->1 +1-1 p=1 science_100=-3.8±20.4 techs_150=-1.8±2.2 landing_capped=+0.2±11.1
+base risk 12 0 same win 1->2 +1-0 p=1 science_100=-0.8±6.7 techs_150=+0.1±0.8 landing_capped=+1.3±3.6
+base rotation 12 0 same win 1->1 +0-0 p=1 science_100=-10.6±10.7 techs_150=-2.2±2.2 landing_capped=+7.3±6.7
+base science-multiplier-payoff 24 24 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.0 landing_capped=+0.0±0.0
+base science-victory-drive 15 15 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.0 landing_capped=+0.0±0.0
+base seat_policy-deck-hysteresis 12 12 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.0 landing_capped=+0.0±0.0
+base seat_science-victory-drive 24 21 same win 1->1 +0-0 p=1 science_100=+0.2±2.7 techs_150=+0.1±0.2 landing_capped=+0.0±0.7
+base spaceport-surplus-veto 24 20 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.1 landing_capped=+0.2±0.6
+base support 12 0 same win 1->1 +0-0 p=1 science_100=-7.1±8.3 techs_150=-2.2±1.2 landing_capped=+6.2±7.2
+base swap_campus-claims-the-free-slot 24 0 same win 1->1 +0-0 p=1 science_100=+0.7±7.4 techs_150=-1.0±1.1 landing_capped=+1.5±4.1
+base swap_naval-recon 24 2 same win 1->0 +0-1 p=1 science_100=+2.0±2.7 techs_150=+0.4±0.3 landing_capped=-0.1±1.6
+base swap_never-an-empty-queue-3 24 24 same win 1->1 +0-0 p=1 science_100=+0.0±0.0 techs_150=+0.0±0.0 landing_capped=+0.0±0.0
+base trimEcon 24 0 same win 1->1 +0-0 p=1 science_100=-5.4±7.7 techs_150=-0.8±0.9 landing_capped=+1.1±2.9
+base withdraw 24 0 same win 1->0 +0-1 p=1 science_100=-8.8±14.1 techs_150=-2.9±2.2 landing_capped=+1.3±7.4
+pilot culture band-plays-the-stage-at-hand=18 base=24 cohort290=12 culture-cold-war-window=12 culture-deck-seats-the-great-person-cards=24 culture-denial-heist=12 culturePair=12 cutCore=24 defaults=24 earlyArts=24 firstReview=12 full=24 lane-culture-spending=12 laneFields=24 legacyArts=12 noRanked=24 no_campus-claims-the-free-slot-2=24 no_cold-war-before-conservation+cold-war-then-heritage=12 no_deterrence-trusts-a-friend=24 oldWindow=9 positiveFields=24 quietFields=24 ranked=24 returnCampus=24 returnDeterrence=24 risk=24 rotation=24 seat_culture-seat-monuments-2=12 seat_culture-seat-theater-first-2=24 seat_policy-deck-hysteresis=12 support=24 swap_campus-claims-the-free-slot=24 swap_naval-recon=24 swap_never-an-empty-queue-3=24 swap_parity-upgrades-before-it-buys-3=48 withdraw=24
+base band-plays-the-stage-at-hand 18 9 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+0.7±1.3 percent_150=+0.0±0.1 tourist_pct_at_decision=+1.0±5.7
+base cohort290 12 0 same win 1->0 +0-1 p=1 theaters_100=-0.1±1.0 culture_100=-0.8±19.0 faith_150=-27.1±22.3 percent_150=-2.0±2.9 tourist_pct_at_decision=-10.1±20.3
+base culture-cold-war-window 12 1 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+2.2±2.7 faith_150=+2.5±15.8 percent_150=+1.3±1.3 tourist_pct_at_decision=+1.1±6.2
+base culture-deck-seats-the-great-person-cards 24 0 same win 2->2 +2-2 p=1 theaters_100=-0.1±0.4 culture_100=-1.5±6.9 faith_150=+2.7±9.9 percent_150=+0.9±1.6 tourist_pct_at_decision=+2.1±13.9
+base culture-denial-heist 12 11 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+1.2±2.3 percent_150=+0.0±0.0 tourist_pct_at_decision=+0.0±0.0
+base culturePair 12 0 same win 1->0 +0-1 p=1 theaters_100=-0.9±1.1 culture_100=-0.2±11.8 faith_150=-3.6±21.5 percent_150=-1.2±2.9 tourist_pct_at_decision=-9.6±12.5
+base cutCore 24 0 same win 2->0 +0-2 p=0.5 theaters_100=-0.5±0.7 culture_100=+0.6±7.5 faith_150=-2.0±16.2 percent_150=-1.3±1.7 tourist_pct_at_decision=-7.2±11.3
+base defaults 24 0 same win 2->0 +0-2 p=0.5 theaters_100=-0.3±0.6 culture_100=-5.1±10.0 faith_150=-5.5±14.3 percent_150=-0.3±1.8 tourist_pct_at_decision=-2.8±11.2
+base earlyArts 24 0 same win 2->1 +0-1 p=1 theaters_100=-0.5±0.7 culture_100=-1.3±7.7 faith_150=+2.0±13.4 percent_150=-0.1±2.3 tourist_pct_at_decision=-3.8±6.9
+base firstReview 12 11 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+0.0±0.0 percent_150=+0.0±0.0 tourist_pct_at_decision=+0.0±0.0
+base full 24 0 same win 2->0 +0-2 p=0.5 theaters_100=-0.7±0.6 culture_100=-7.4±10.8 faith_150=-19.4±17.9 percent_150=-1.7±1.3 tourist_pct_at_decision=-6.6±10.1
+base lane-culture-spending 12 12 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+0.0±0.0 percent_150=+0.0±0.0 tourist_pct_at_decision=+0.0±0.0
+base laneFields 24 0 same win 2->1 +1-2 p=1 theaters_100=-0.7±0.6 culture_100=-7.4±10.8 faith_150=-19.4±17.9 percent_150=-1.7±1.3 tourist_pct_at_decision=-5.2±11.5
+base legacyArts 12 0 same win 1->0 +0-1 p=1 theaters_100=-0.9±1.1 culture_100=+0.2±11.8 faith_150=-7.1±24.0 percent_150=-0.3±3.3 tourist_pct_at_decision=+1.1±15.3
+base noRanked 24 6 same win 2->2 +0-0 p=1 theaters_100=-0.1±0.3 culture_100=-2.5±3.7 faith_150=+0.1±6.7 percent_150=+0.2±1.1 tourist_pct_at_decision=+1.3±6.1
+base no_campus-claims-the-free-slot-2 24 0 same win 2->1 +0-1 p=1 theaters_100=-0.0±0.5 culture_100=+2.9±7.6 faith_150=+7.5±9.8 percent_150=+1.0±1.1 tourist_pct_at_decision=-4.5±8.6
+base no_cold-war-before-conservation+cold-war-then-heritage 12 0 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.1±0.2 faith_150=-2.7±6.0 percent_150=+0.3±0.7 tourist_pct_at_decision=-4.5±12.9
+base no_deterrence-trusts-a-friend 24 0 same win 2->2 +1-1 p=1 theaters_100=-0.0±0.4 culture_100=-0.4±9.5 faith_150=-10.9±9.3 percent_150=+0.4±2.3 tourist_pct_at_decision=-4.3±10.7
+base oldWindow 9 0 same win 1->2 +1-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.4±1.7 faith_150=-3.5±20.7 percent_150=+1.5±1.5 tourist_pct_at_decision=+7.3±8.4
+base positiveFields 24 18 same win 2->1 +0-1 p=1 theaters_100=-0.1±0.2 culture_100=-0.5±2.6 faith_150=+2.3±5.0 percent_150=-0.1±0.1 tourist_pct_at_decision=-2.9±5.9
+base quietFields 24 24 same win 2->2 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+0.0±0.0 percent_150=+0.0±0.0 tourist_pct_at_decision=+0.0±0.0
+base ranked 24 0 same win 2->0 +0-2 p=0.5 theaters_100=-0.3±0.5 culture_100=-4.8±10.0 faith_150=-3.3±11.0 percent_150=-0.3±1.5 tourist_pct_at_decision=-4.5±12.3
+base returnCampus 24 0 same win 2->0 +0-2 p=0.5 theaters_100=-0.7±0.8 culture_100=-4.6±17.6 faith_150=+4.3±28.9 percent_150=-0.7±2.8 tourist_pct_at_decision=-6.4±13.4
+base returnDeterrence 24 0 same win 2->2 +2-2 p=1 theaters_100=-0.7±0.8 culture_100=-1.5±14.7 faith_150=+13.5±22.6 percent_150=-0.2±2.3 tourist_pct_at_decision=+5.8±14.9
+base risk 24 0 same win 2->4 +3-1 p=0.625 theaters_100=+0.0±0.4 culture_100=+4.5±10.2 faith_150=+9.4±16.6 percent_150=+1.0±1.7 tourist_pct_at_decision=+12.4±10.9
+base rotation 24 0 same win 2->1 +0-1 p=1 theaters_100=-1.0±0.8 culture_100=-6.1±13.9 faith_150=-5.2±13.7 percent_150=+0.4±1.3 tourist_pct_at_decision=+1.2±10.1
+base seat_culture-seat-monuments-2 12 0 same win 1->0 +0-1 p=1 theaters_100=-0.9±1.1 culture_100=-0.2±11.8 faith_150=-3.6±21.5 percent_150=-1.2±2.9 tourist_pct_at_decision=-9.6±12.5
+base seat_culture-seat-theater-first-2 24 0 same win 2->1 +0-1 p=1 theaters_100=-3.0±0.5 culture_100=-7.0±7.9 faith_150=-19.7±10.0 percent_150=-0.5±1.1 tourist_pct_at_decision=-3.5±9.7
+base seat_policy-deck-hysteresis 12 12 same win 1->1 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+0.0±0.0 percent_150=+0.0±0.0 tourist_pct_at_decision=+0.0±0.0
+base support 24 0 same win 2->1 +0-1 p=1 theaters_100=-0.8±0.4 culture_100=-9.8±9.4 faith_150=-25.9±13.4 percent_150=-1.0±3.3 tourist_pct_at_decision=-6.4±7.9
+base swap_campus-claims-the-free-slot 24 16 same win 2->2 +0-0 p=1 theaters_100=+0.2±0.2 culture_100=+4.1±4.6 faith_150=+6.5±7.8 percent_150=+0.2±0.3 tourist_pct_at_decision=+1.0±6.9
+base swap_naval-recon 24 0 same win 2->3 +2-1 p=1 theaters_100=-0.1±0.2 culture_100=+0.4±2.0 faith_150=-1.7±8.2 percent_150=-0.0±0.7 tourist_pct_at_decision=-1.4±10.8
+base swap_never-an-empty-queue-3 24 24 same win 2->2 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.0±0.0 faith_150=+0.0±0.0 percent_150=+0.0±0.0 tourist_pct_at_decision=+0.0±0.0
+base swap_parity-upgrades-before-it-buys-3 24 13 same win 2->2 +0-0 p=1 theaters_100=+0.0±0.0 culture_100=+0.1±1.9 faith_150=-3.5±6.5 percent_150=-0.0±0.6 tourist_pct_at_decision=-1.5±5.1
+base withdraw 24 0 same win 2->0 +0-2 p=0.5 theaters_100=-0.6±0.8 culture_100=-1.7±14.9 faith_150=+0.4±18.4 percent_150=-0.2±2.6 tourist_pct_at_decision=-4.1±12.3

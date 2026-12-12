@@ -1,0 +1,426 @@
+{
+  "early-contact-window early-contact-window-2": [
+    0.25,
+    0.75
+  ],
+  "diplomatic-lane-forecast diplomatic-lane-forecast-2": [
+    0.25,
+    0.75
+  ],
+  "campus-adjacency-threshold campus-adjacency-threshold-2": [
+    0.25,
+    0.75
+  ],
+  "district-planning district-planning-3": [
+    0.25,
+    0.75
+  ],
+  "missionary-last-charge-explores missionary-last-charge-explores-2": [
+    0.25,
+    0.75
+  ],
+  "pass-picket pass-picket-2": [
+    0.25,
+    0.75
+  ],
+  "chain-payback-window chain-payback-window-2": [
+    0.25,
+    0.75
+  ],
+  "first-builder-reserve first-builder-reserve-2": [
+    0.25,
+    0.75
+  ],
+  "coastal-city-sites coastal-city-sites-2": [
+    0.25,
+    0.75
+  ],
+  "age-closer age-closer-2": [
+    0.25,
+    0.75
+  ],
+  "boosted-bargain-first boosted-bargain-first-2 boosted-bargain-first-3": [
+    0.25,
+    0.75
+  ],
+  "doomed-blow-veto doomed-blow-veto-2": [
+    0.25,
+    0.75
+  ],
+  "expansion-best-idle-city expansion-best-idle-city-2": [
+    0.25,
+    0.75
+  ],
+  "research-building-catchup research-building-catchup-2 research-building-catchup-3": [
+    0.25,
+    0.75
+  ],
+  "pingala-follows-research pingala-follows-research-2": [
+    0.25,
+    0.75
+  ],
+  "culture-defense-theater culture-defense-theater-2": [
+    0.25,
+    0.75
+  ],
+  "builder-before-the-army builder-before-the-army-2 builder-before-the-army-3": [
+    0.25,
+    0.75
+  ],
+  "industry-before-the-army industry-before-the-army-2 industry-before-the-army-3": [
+    0.25,
+    0.75
+  ],
+  "declaration-needs-the-edge declaration-needs-the-edge-2": [
+    0.25,
+    0.75
+  ],
+  "siege-tier-yields-to-the-bombers siege-tier-yields-to-the-bombers-2": [
+    0.25,
+    0.75
+  ],
+  "anvil": [
+    0.25,
+    0.75
+  ],
+  "army-upgrade-materials": [
+    0.25,
+    0.75
+  ],
+  "band-plays-what-it-can-reach": [
+    0.25,
+    0.75
+  ],
+  "barbarian-bargain": [
+    0.25,
+    0.75
+  ],
+  "blind-objective-strength": [
+    0.25,
+    0.75
+  ],
+  "bombers-fly-on-a-small-stock": [
+    0.25,
+    0.75
+  ],
+  "bombers-open-the-siege-walls": [
+    0.25,
+    0.75
+  ],
+  "breaker-research-first": [
+    0.25,
+    0.75
+  ],
+  "breaker-to-the-fastest": [
+    0.25,
+    0.75
+  ],
+  "builder-barbarian-safety": [
+    0.25,
+    0.75
+  ],
+  "builder-supply-floor": [
+    0.25,
+    0.75
+  ],
+  "camp-tile-buyout": [
+    0.25,
+    0.75
+  ],
+  "campus-through-expansion": [
+    0.25,
+    0.75
+  ],
+  "capital-campaign-router": [
+    0.25,
+    0.75
+  ],
+  "capital-settler-after-completion": [
+    0.25,
+    0.75
+  ],
+  "capital-walls-before-the-surprise": [
+    0.25,
+    0.75
+  ],
+  "capture-hold-chain": [
+    0.25,
+    0.75
+  ],
+  "capture-waits-on-the-march": [
+    0.25,
+    0.75
+  ],
+  "close-as-a-body": [
+    0.25,
+    0.75
+  ],
+  "commercial-hub-and-traders": [
+    0.25,
+    0.75
+  ],
+  "conquest-opening-needs-the-production": [
+    0.25,
+    0.75
+  ],
+  "counter-out-of-reach-takes-the-weak": [
+    0.25,
+    0.75
+  ],
+  "counter-war-needs-the-emperor-edge": [
+    0.25,
+    0.75
+  ],
+  "counterweight-from-the-first-convert": [
+    0.25,
+    0.75
+  ],
+  "counterweight-spends-the-bank": [
+    0.25,
+    0.75
+  ],
+  "culture-seat-allies": [
+    0.25,
+    0.75
+  ],
+  "defend-where-you-stand": [
+    0.25,
+    0.75
+  ],
+  "domination-ignores-city-states": [
+    0.25,
+    0.75
+  ],
+  "early-cities-keep-their-distance": [
+    0.25,
+    0.75
+  ],
+  "elective-war-yields-to-a-lane": [
+    0.25,
+    0.75
+  ],
+  "encampment-seals-the-pass": [
+    0.25,
+    0.75
+  ],
+  "escort-unstick": [
+    0.25,
+    0.75
+  ],
+  "first-district-first": [
+    0.25,
+    0.75
+  ],
+  "formations-heed-refusals": [
+    0.25,
+    0.75
+  ],
+  "founder-defends-its-cities": [
+    0.25,
+    0.75
+  ],
+  "founder-keeps-two-sources": [
+    0.25,
+    0.75
+  ],
+  "friendship-spares-the-prey": [
+    0.25,
+    0.75
+  ],
+  "guns-enter-together": [
+    0.25,
+    0.75
+  ],
+  "lane-great-people": [
+    0.25,
+    0.75
+  ],
+  "lane-space-race": [
+    0.25,
+    0.75
+  ],
+  "launcher-war-fights-the-faster-racer": [
+    0.25,
+    0.75
+  ],
+  "launcher-war-ignores-the-edge": [
+    0.25,
+    0.75
+  ],
+  "naval-threat-triage": [
+    0.25,
+    0.75
+  ],
+  "one-war-at-a-time": [
+    0.25,
+    0.75
+  ],
+  "opening-warrior-recon-2": [
+    0.25,
+    0.75
+  ],
+  "opening-yields-to-walls": [
+    0.25,
+    0.75
+  ],
+  "peace-when-the-war-does-not-pay": [
+    0.25,
+    0.75
+  ],
+  "peacetime-deterrence": [
+    0.25,
+    0.75
+  ],
+  "phantom-capture-keeps-the-siege": [
+    0.25,
+    0.75
+  ],
+  "plant-reads-the-grid": [
+    0.25,
+    0.75
+  ],
+  "prod-tiles-call-the-builders": [
+    0.25,
+    0.75
+  ],
+  "quest-production": [
+    0.25,
+    0.75
+  ],
+  "quest-trade-route": [
+    0.25,
+    0.75
+  ],
+  "raid-pillage-prizes": [
+    0.25,
+    0.75
+  ],
+  "ranged-before-melee": [
+    0.25,
+    0.75
+  ],
+  "ranged-hp-reserve": [
+    0.25,
+    0.75
+  ],
+  "recovery-keeps-a-winning-war": [
+    0.25,
+    0.75
+  ],
+  "recovery-needs-the-deficit": [
+    0.25,
+    0.75
+  ],
+  "religion-sues-peace": [
+    0.25,
+    0.75
+  ],
+  "research-alliance-first": [
+    0.25,
+    0.75
+  ],
+  "runaway-expander-counter": [
+    0.25,
+    0.75
+  ],
+  "science-denial-war": [
+    0.25,
+    0.75
+  ],
+  "science-denounce-waits-for-the-race": [
+    0.25,
+    0.75
+  ],
+  "science-opening-band": [
+    0.25,
+    0.75
+  ],
+  "second-front-keeps-its-war": [
+    0.25,
+    0.75
+  ],
+  "settle-sooner": [
+    0.25,
+    0.75
+  ],
+  "settler-before-the-navy": [
+    0.25,
+    0.75
+  ],
+  "settler-walk-deadline": [
+    0.25,
+    0.75
+  ],
+  "siege-is-progress-3": [
+    0.25,
+    0.75
+  ],
+  "siege-needs-a-breaker": [
+    0.25,
+    0.75
+  ],
+  "siege-target-needs-a-road": [
+    0.25,
+    0.75
+  ],
+  "siege-tier-before-the-beeline": [
+    0.25,
+    0.75
+  ],
+  "siege-train": [
+    0.25,
+    0.75
+  ],
+  "siege-train-scales-with-walls": [
+    0.25,
+    0.75
+  ],
+  "slot-kind-tiebreak": [
+    0.25,
+    0.75
+  ],
+  "staging-reaches-the-border": [
+    0.25,
+    0.75
+  ],
+  "stall-waits-for-the-breach": [
+    0.25,
+    0.75
+  ],
+  "strategic-deposit-prey": [
+    0.25,
+    0.75
+  ],
+  "tower-assault": [
+    0.25,
+    0.75
+  ],
+  "trade-production-to-launch": [
+    0.25,
+    0.75
+  ],
+  "unwalled-target-declares-into-the-strike": [
+    0.25,
+    0.75
+  ],
+  "walls-after-districts": [
+    0.25,
+    0.75
+  ],
+  "walls-release-the-one-blow": [
+    0.25,
+    0.75
+  ],
+  "war-economy": [
+    0.25,
+    0.75
+  ],
+  "war-policy-via-board": [
+    0.25,
+    0.75
+  ],
+  "war-raids-the-pads": [
+    0.25,
+    0.75
+  ]
+}

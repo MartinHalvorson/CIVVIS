@@ -1,0 +1,2 @@
+science {'deployment': '67616575c5dd9601', 'base': '4edd6a554ce843e6', 'pre': 'e3c246e0c2238c6d', 'middle': '1c897cb7c72d6384', 'post': 'f7a35be244f45a35', 'full': '3494bc2a6525f8b7', 'withdraw': 'fb1fe3430955d1a7'} 234 220 ['capture-go-or-stand-down-2', 'city-campaign-3']
+culture {'deployment': '67616575c5dd9601', 'base': 'a3b450684c5663f8', 'pre': 'f382a72f273979cd', 'middle': 'af23a69bf730949c', 'post': 'f22403720f6af297', 'full': '251420dc2f16ec46', 'withdraw': '43c10ec8d71c073c'} 240 221 ['capture-go-or-stand-down-2', 'city-campaign-3']

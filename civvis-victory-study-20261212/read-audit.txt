@@ -1,0 +1,6 @@
+science 236
+no reads 2 ['army-target-weighs-enemy', 'science-opening-band']
+misc without ['campus-before-harbor-2', 'culture-and-religion-race-the-congress']
+culture 242
+no reads 2 ['army-target-weighs-enemy', 'science-opening-band']
+misc without ['campus-before-harbor-2', 'culture-and-religion-race-the-congress']
