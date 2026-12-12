@@ -633,6 +633,22 @@ def retired_machine(machine: str) -> Optional[str]:
     return RETIRED_MACHINE_IDS.get(hashlib.sha256(machine.encode("utf-8")).hexdigest()[:16])
 
 
+def public_identifier(value: str) -> str:
+    """`value` as a branch name may spell it.
+
+    A branch name is public and permanent, and so is the pull request that
+    records it. Swapping the retired machine IDs was not enough: a session
+    that is named after the account it runs in passes an agent ID with a
+    person's name in it, and 3 of the 51 pull requests opened in the first
+    five hours after 2026-12-11 were recorded under one. The name is written
+    with the stand-in `tools/impersonal.py` gives evidence, which is as long
+    as what it replaces. An ID that names nobody is returned as it is.
+    """
+    import impersonal  # here, not at the top: only `start` names a branch
+
+    return impersonal.rewritten(value.encode("utf-8")).decode("utf-8", "replace")
+
+
 def machine_registry(path: Path = MACHINE_REGISTRY) -> Optional[Set[str]]:
     """Every machine ID `docs/MACHINES.md` knows, canonical or alias.
 
@@ -2664,6 +2680,13 @@ def start_task(args: argparse.Namespace) -> int:
     if not agent:
         raise CommandError("pass --agent or set CIVVIS_AGENT_ID")
     validate_identifier("machine", machine, ID_RE)
+    validate_identifier("agent", agent, ID_RE)
+    validate_identifier("task", args.task, TASK_RE)
+    for label, value in (("agent", agent), ("task", args.task)):
+        if public_identifier(value) != value:
+            print(f"note: the {label} ID spelled somebody's name, and a branch name is "
+                  f"public: it is written '{public_identifier(value)}' from here on")
+    agent, args.task = public_identifier(agent), public_identifier(args.task)
     validate_identifier("agent", agent, ID_RE)
     validate_identifier("task", args.task, TASK_RE)
 

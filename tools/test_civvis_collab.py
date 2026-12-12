@@ -2258,6 +2258,25 @@ class MachineRegistryTests(unittest.TestCase):
         self.assertIsNone(collab.machine_registry(missing))
         # None means "stay silent"; an empty set would notice every PR.
 
+    def test_an_agent_or_task_id_that_spells_a_name_is_written_with_a_stand_in(self):
+        import test_no_personal_information as rules
+
+        for value in (f"claude-{rules.GIVEN}-61", f"{rules.FLEET}-fixer", f"fix-{rules.GIVEN}s-notes"):
+            with self.subTest(value=len(value)):
+                shown = collab.public_identifier(value)
+                self.assertEqual(len(shown), len(value))
+                self.assertFalse(list(rules.findings(shown.encode())), shown)
+                self.assertRegex(shown, collab.ID_RE.pattern if len(shown) <= 32 else collab.TASK_RE.pattern)
+        for value in ("claude-fable-privacy", "codex-47", "branch-names-name-nobody", "mbp-m5-max-128"):
+            with self.subTest(value=value):
+                self.assertEqual(collab.public_identifier(value), value)
+
+    def test_start_names_the_branch_after_the_stand_in(self):
+        source = Path(collab.__file__).read_text()
+        start = source.split("def start_task(")[1].split("\ndef ")[0]
+        rewrite = start.index("agent, args.task = public_identifier(agent), public_identifier(args.task)")
+        self.assertLess(rewrite, start.index('branch = f"agent/{machine}/{agent}/{args.task}-{stamp}-{nonce}"'))
+
     def test_a_retired_id_is_known_by_digest_and_never_by_name(self):
         # The IDs retired on 2026-12-11 were built from a person's name, so
         # the tree holds a digest of each and nothing else. Assembled here for
