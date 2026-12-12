@@ -417,6 +417,35 @@ fn vision_frames_reuse_city_border_stamps_and_invalidate_on_a_border_change() {
     );
 }
 
+#[test]
+fn clearing_a_shared_city_roster_invalidates_only_the_planning_branch() {
+    let (mut game, center) = controlled_game(63_105);
+    let city = game.place_city(0, center, None);
+    let sight = game.vision_input_stamp(0);
+    let memory = game.memory_world_stamp();
+    let initial = game.cities.generation();
+    let mut view = game.clone();
+
+    // First clear a shared map, then clear the view's own rebuilt map.
+    for _ in 0..2 {
+        let generation = view.cities.generation();
+        assert!(view.cities.vision_stamps_cached());
+        view.cities.clear();
+        assert_eq!(view.cities.generation(), generation.wrapping_add(1));
+        assert!(view.cities.is_empty());
+        assert!(!view.cities.contains_key(&city));
+        assert!(!view.cities.vision_stamps_cached());
+        assert_ne!(view.vision_input_stamp(0), sight);
+        assert_ne!(view.memory_world_stamp(), memory);
+
+        assert_eq!(game.cities.generation(), initial);
+        assert!(game.cities.vision_stamps_cached());
+        view.cities.insert(city, game.cities[&city].clone());
+        assert_eq!(view.vision_input_stamp(0), sight);
+        assert_eq!(view.memory_world_stamp(), memory);
+    }
+}
+
 /// Whole-roster replacement is the case an epoch counter beside the cache
 /// would get wrong: the counter travels with the new cities while the memo
 /// stays with the old. The fold is a field of the roster precisely so that
@@ -1223,6 +1252,64 @@ fn indirect_fire_still_requires_a_current_friendly_spotter() {
     game.spawn_unit("warrior", 0, spotter);
     assert!(game.player_visibility(0).contains(&target));
     assert!(game.legal_actions(0).contains(&attack));
+}
+
+#[test]
+fn fresh_sight_matches_the_ordered_difference_across_words_and_map_shapes() {
+    use crate::world::WorldMap;
+
+    for map in [
+        WorldMap::new(16, 8),
+        WorldMap::arena(25, 11),
+        WorldMap::mobius(15, 9),
+        WorldMap::globe(5),
+    ] {
+        let grid = &map.tiles;
+        let mut sparse = TileBits::default();
+        for index in (0..grid.len()).step_by(5).chain([62, 63, 64, 65, 127, 128]) {
+            sparse.insert(index);
+        }
+        let sets = [
+            TileBits::default(),
+            TileBits::all(64),
+            sparse,
+            TileBits::all(grid.len()),
+            TileBits::all(grid.len() + 64),
+        ];
+        for sight in &sets {
+            for covered in std::iter::once(None).chain(sets.iter().map(Some)) {
+                let reference: BTreeSet<_> = grid
+                    .values()
+                    .enumerate()
+                    .filter(|(index, _)| {
+                        sight.contains(*index) && covered.is_none_or(|seen| !seen.contains(*index))
+                    })
+                    .map(|(_, tile)| tile.pos)
+                    .collect();
+                assert!(grid.positions_except(sight, covered).eq(reference));
+            }
+        }
+    }
+}
+
+#[test]
+fn whole_map_sight_marks_only_real_tiles_across_a_rewrite_and_new_turn() {
+    let (mut game, center) = controlled_game(63_702);
+    game.map_script = MapScript::Battlefield;
+    game.tactics.fog = false;
+    game.track_fog_memory = true;
+    let entire: BTreeSet<_> = game.map.tiles.keys().copied().collect();
+    assert!(!entire.len().is_multiple_of(64));
+    game.refresh_player_visibility(0);
+    assert_eq!(game.players[0].turn_visible, entire);
+
+    game.map.tiles.get_mut(&center).unwrap().road = 1;
+    game.turn += 1;
+    game.refresh_player_visibility(0);
+    let memory = &game.players[0].remembered_tiles;
+    assert_eq!(memory[&center].tile.road, 1);
+    assert!(entire.iter().all(|pos| memory.seen_turn(pos) == game.turn));
+    assert_eq!(game.players[0].turn_visible, entire);
 }
 
 /// The turn's sight union adds only the hexes its bits say it lacks. It must

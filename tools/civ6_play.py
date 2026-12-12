@@ -8148,6 +8148,12 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "TileDelta": getattr(args, "tile_delta", None),
             "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
+            # The two deal switches the live policy turns on beside it
+            # (`deploy/live-policy.txt`): without them here a ledger summary
+            # cannot say which runs declined a refusal left on the deal screen
+            # or asked on the next tick, so neither can be measured.
+            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
+            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
             "WcJoinCast": getattr(args, "wc_join_cast", False),
@@ -8226,7 +8232,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         if genome is not None:
             summary["genome_treatments"] = {
                 key: genome.pop(key, None)
-                for key in ("treatments", "ledger_withheld", "forced")
+                for key in ("treatments", "production_on", "ledger_withheld", "forced")
             }
             summary["genome"] = genome
             summary["strategy_requested"] = (
@@ -9769,6 +9775,12 @@ def _play(args: argparse.Namespace) -> int:
             "TileDelta": args.tile_delta,
             "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
+            # The two deal switches the live policy turns on beside it
+            # (`deploy/live-policy.txt`): without them here a ledger summary
+            # cannot say which runs declined a refusal left on the deal screen
+            # or asked on the next tick, so neither can be measured.
+            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
+            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
             "WcJoinCast": getattr(args, "wc_join_cast", False),
@@ -9892,7 +9904,7 @@ def _play(args: argparse.Namespace) -> int:
             # what PLAYED — and a stale binary plays a shorter list.
             summary["genome_treatments"] = {
                 key: genome.pop(key, None)
-                for key in ("treatments", "ledger_withheld", "forced")
+                for key in ("treatments", "production_on", "ledger_withheld", "forced")
             }
             summary["genome"] = genome
             requested = (args.civvis_strategy or "").strip()

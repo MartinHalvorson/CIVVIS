@@ -8543,7 +8543,7 @@ fn widespread_observed_amenity_deficits_slot_liberalism_over_aesthetics() {
     // Amenity deficit, and a yield penalty, while Aesthetics occupied an
     // economic/wildcard lane. Liberalism pays immediately in all three;
     // the existing project repair cannot help until its build completes.
-    let build = |live: bool, deficits: bool| {
+    let build = |live: bool, deficits: bool, pillaged: bool| {
         let mut game = Game::new(2, 32, 24, 71_111, 250, 0);
         let settler = game
             .player_unit_ids(0)
@@ -8562,8 +8562,11 @@ fn widespread_observed_amenity_deficits_slot_liberalism_over_aesthetics() {
             crate::name!("scorched_earth"),
         ]);
         for city in [capital, other] {
-            install_ai_test_district(&mut game, city, "campus");
+            let campus = install_ai_test_district(&mut game, city, "campus");
             install_ai_test_district(&mut game, city, "theater_square");
+            if pillaged && city == other {
+                game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+            }
             if deficits {
                 // This is the additive correction the live mirror writes:
                 // hold each city at -4 regardless of its modeled luxuries.
@@ -8597,17 +8600,18 @@ fn widespread_observed_amenity_deficits_slot_liberalism_over_aesthetics() {
         game.players[0].policies.clone()
     };
 
-    let ordinary = build(false, true);
-    let healthy = build(true, false);
-    let relieved = build(true, true);
-    for control in [&ordinary, &healthy] {
+    let ordinary = build(false, true, false);
+    let healthy = build(true, false, false);
+    let one_eligible_city = build(true, true, true);
+    let relieved = build(true, true, false);
+    for control in [&ordinary, &healthy, &one_eligible_city] {
         assert!(
             control.contains(&crate::name!("aesthetics")),
-            "the live gate and a real deficit are both required: {control:?}"
+            "the live gate and two eligible deficit cities are required: {control:?}"
         );
         assert!(
             !control.contains(&crate::name!("liberalism")),
-            "normal or healthy decks keep their existing culture card: {control:?}"
+            "without two eligible deficits the existing culture card stays: {control:?}"
         );
     }
     assert!(
