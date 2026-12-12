@@ -1857,6 +1857,92 @@ fn a_nazca_line_pays_each_neighbour_every_term_exactly_once() {
 }
 
 #[test]
+fn only_intact_lines_of_the_working_player_stack_on_an_intact_plot() {
+    let (mut game, cities) = game_with_capitals(2, 89_231);
+    let pos = (0, 9);
+    let neighbors = game.nbrs(pos);
+    assert_eq!(neighbors.len(), 6);
+    prepare_improvement_site(&mut game, pos, "desert", false);
+    game.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cities[0]);
+    for &neighbor in &neighbors {
+        prepare_improvement_site(&mut game, neighbor, "desert", false);
+    }
+    game.players[0].civics.insert(crate::name!("civil_service"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("mass_production"));
+    let mut forecast = game.map.tiles[&pos];
+    forecast.resource = Some(crate::name!("stone"));
+    let mut pillaged = forecast;
+    pillaged.pillaged = true;
+    let bare = game.player_tile_yields(0, pos, &forecast);
+    let damaged = game.player_tile_yields(0, pos, &pillaged);
+    let ground = game.ground_tile_yields(pos, &forecast);
+    for (i, &neighbor) in neighbors.iter().take(5).enumerate() {
+        let line = game.map.tiles.get_mut(&neighbor).unwrap();
+        line.improvement = Some(crate::name!("nazca_line"));
+        line.owner_city = match i {
+            0..=2 => Some(cities[0]),
+            3 => Some(cities[1]),
+            _ => None,
+        };
+        line.pillaged = i == 2;
+    }
+    let paid = game.player_tile_yields(0, pos, &forecast);
+    assert_close(paid.faith, bare.faith + 4.0);
+    assert_close(paid.food, bare.food + 2.0);
+    assert_close(paid.production, bare.production + 2.0);
+    assert_eq!(game.player_tile_yields(0, pos, &pillaged), damaged);
+    assert_eq!(game.ground_tile_yields(pos, &forecast), ground);
+    forecast.flooded = true;
+    assert_eq!(
+        game.player_tile_yields(0, pos, &forecast),
+        Yields::default()
+    );
+}
+
+#[test]
+fn ground_features_keep_neighbor_order_at_a_seam_and_after_a_topology_change() {
+    use crate::world::Topology;
+
+    let (mut game, _) = game_with_capitals(1, 89_232);
+    for topology in [Topology::Cylinder, Topology::Rectangle] {
+        game.map.topology = topology;
+        for pos in [(0, 9), (0, 0), (13, 17), (-1, 8)] {
+            let mut center = game.map.tiles[&(2, 2)];
+            center.feature = None;
+            center.improvement = None;
+            center.resource = None;
+            center.district_foundation = None;
+            center.flooded = false;
+            center.fallout_until = 0;
+            center.drought = false;
+            center.disaster_faith = 0.125;
+            center.disaster_food = 0.25;
+            center.disaster_production = 0.5;
+            let mut expected = game.rules.worked_tile_yields(&center);
+            for (i, &neighbor) in game.nbrs(pos).iter().enumerate() {
+                let feature = if i % 2 == 0 {
+                    crate::name!("yosemite")
+                } else {
+                    crate::name!("matterhorn")
+                };
+                game.map.tiles.get_mut(&neighbor).unwrap().feature = Some(feature);
+                expected.add(game.rules.features[feature].adjacent_yields);
+            }
+            expected.faith += center.disaster_faith;
+            expected.food += center.disaster_food;
+            expected.production += center.disaster_production;
+            assert_eq!(
+                game.ground_tile_yields(pos, &center),
+                expected,
+                "{topology:?} {pos:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn nan_madol_pays_the_city_center_and_wonder_plots_too() {
     let (mut game, cities) = game_with_capitals(2, 77_101);
     let city = cities[0];
