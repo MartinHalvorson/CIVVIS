@@ -912,6 +912,33 @@ arm wonders track score share, and so do cities, and wonders track cities;
 only the on−off contrast says which way the causation runs
 (`docs/eval/2026-08-24-the-wonder-lane-is-already-open-in-both-regimes.md`).
 
+### Comparing a recorded quantity
+
+Use the worker rows to check how a strategy affects a measured outcome.
+For example, compare technology counts among seats assigned Score with
+Diplomatic victory disabled.
+
+```sh
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric techs \
+  --genes science-drive-leads-beside-the-lane --target score --mask diplomatic
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test
+```
+
+For independent draws the difference is the mean with the gene enabled
+minus the mean with it disabled, in the original units. Standard errors
+group seats by game. For wins, `--self-test` also prints percentage points
+to compare with `win_delta_pp` and `win_se_pp` in the screen report.
+With fewer than 12 seats or fewer than two games, the error is unresolved (`inf`).
+The older foldover design retains its matched estimator.
+
+`--target` reads the original assignment, including `civvis` for an adaptive
+seat. `--mask` selects the actual disabled conditions (`none`, `diplomatic`
+or `diplomatic+religious` in the standard rotation). Both filters are
+optional. Avoid selecting by eventual winner. A longer game can itself
+raise final technology counts. Check the speed-adjusted `techs_150` as
+well. It uses the final count if the game ended before that mark. Confirm
+subgroup findings on fresh seeds before changing deployment.
+
 ## Per-civilization effects — `--by-civ <tag>`
 
 `--analyze … --by-civ war-economy` prints one gene's contrast split by the
