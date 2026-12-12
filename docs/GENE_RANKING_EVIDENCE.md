@@ -189,6 +189,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
 | `outgunned-peace-learns-the-upgrade` | off (unmeasured) | `outgunned-peace-learns-the-upgrade`: research takes the standing army's upgrade at peace beside a neighbour of twice our power. | 1 \| 1 |
 | `retainers-leads-an-amenity-crisis` | off (unmeasured) | Opt-in gene `retainers-leads-an-amenity-crisis`; see `advanced/retainers_leads_an_amenity_crisis.rs`. | 1 \| 1 |
+| `surge-arm-yields-to-the-capture` | off (unmeasured) | `surge-arm-yields-to-the-capture`: an arming air surge yields the war to a ground capture that reads Go. | 1 \| 1 |
 
 ## Removed from the code
 

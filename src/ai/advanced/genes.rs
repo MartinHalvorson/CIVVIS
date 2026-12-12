@@ -7675,6 +7675,12 @@ pub const GENES: &[Gene] = &[
     // campaign progress in 12 offers peace and accepts it. See
     // `advanced/stalled_surge_takes_the_peace.rs`.
     Gene { tag: "stalled-surge-takes-the-peace", field: "stalled_surge_takes_the_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_surge_takes_the_peace, disable: AdvancedAi::disable_stalled_surge_takes_the_peace },
+    // Live Emperor duel 145918Z read a Go capture on Batavia at turn 165 and
+    // declared nothing to turn 251: the arming air surge spent every turn's
+    // war decision waiting for bombers it never held. An arming wing yields
+    // the war to a ground capture that reads Go. Opt-in; see
+    // `advanced/surge_arm_yields_to_the_capture.rs`.
+    Gene { tag: "surge-arm-yields-to-the-capture", field: "surge_arm_yields_to_the_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_surge_arm_yields_to_the_capture, disable: AdvancedAi::disable_surge_arm_yields_to_the_capture },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
