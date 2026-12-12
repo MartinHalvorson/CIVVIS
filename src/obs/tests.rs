@@ -359,12 +359,12 @@ fn tile_hover_identifies_the_owning_city_and_orders_each_gameplay_layer() {
     let tourism = game.tourism_by_tile(0);
     let spectator = revealed_resources(&game, 0, true);
     let seated = revealed_resources(&game, 0, false);
-    let live = tile_json(&game, tile, Some(0), &spectator, true, &tourism, None);
+    let live = tile_doc(&game, tile, Some(0), &spectator, true, &tourism, None).to_value();
     assert_eq!(live["owner_city"], json!(city_id));
     assert_eq!(live["owner_city_name"], json!(city.name));
     assert!(live["tourism"].is_number());
 
-    let remembered = tile_json(&game, tile, Some(0), &seated, false, &tourism, None);
+    let remembered = tile_doc(&game, tile, Some(0), &seated, false, &tourism, None).to_value();
     assert_eq!(remembered["owner_city"], json!(city_id));
     assert!(remembered["tourism"].is_null());
     assert!(
@@ -2690,10 +2690,19 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
             }
         }
 
-        // Holding a different number of tiles: every tile is built.
-        let (_, marked) = with_tile_marks(Some(vec![0; 3]), || observe(&game, 0));
-        let mut marked = marked.expect("marked");
-        assert_eq!(&marked.take(0), &tiles[0]);
+        // Even if every mark in the common prefix matches, a change in
+        // either direction needs the full frame, including any camps.
+        let mut longer = marks.clone();
+        longer.push(0);
+        for held in [marks[..marks.len() - 1].to_vec(), longer] {
+            let (document, marked) = with_tile_marks(Some(held), || observe(&game, 0));
+            let mut marked = marked.expect("marked");
+            assert_eq!(document, expected);
+            assert_eq!(marked.marks, marks);
+            for (at, tile) in tiles.iter().enumerate() {
+                assert_eq!(&marked.take(at), tile);
+            }
+        }
     }
 
     // A tile that changes marks apart.
