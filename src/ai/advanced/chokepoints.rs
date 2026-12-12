@@ -138,12 +138,18 @@
 //! it touches the board. Fires probes under `docs/gene_screens/fires/`.
 
 use crate::shared_sort::SharedSort;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::AdvancedAi;
+use crate::fast_map::FastMap;
 use crate::game::Game;
+use crate::hex::Neighbors;
 use crate::think;
+use crate::world::TileBits;
 use crate::Pos;
+
+#[cfg(test)]
+mod detour_tests;
 
 /// Every question about a chokepoint is asked inside this many tiles of it.
 /// Six is two Settler turns of walking and rather more than the three rings a
@@ -251,11 +257,13 @@ pub(super) struct Narrows {
 pub(super) struct NarrowsAtlas {
     turn: Option<u32>,
     pid: usize,
-    tiles: BTreeMap<Pos, Narrows>,
+    // Both tables only answer point lookups. Their iteration order never
+    // enters the order of the gate, site or garrison choices.
+    tiles: FastMap<Pos, Narrows>,
     /// `chokepoint_site_bonus` per site, kept while the map is the very
     /// allocation `ground` holds: the bonus reads the turn's readings above,
     /// fixed once read, and each ring tile's owning city.
-    sites: BTreeMap<Pos, f64>,
+    sites: FastMap<Pos, f64>,
     ground: Option<crate::world::TileGrid>,
 }
 
@@ -413,26 +421,61 @@ impl AdvancedAi {
         if sides.len() < 2 {
             return 0.0;
         }
-        let floods: Vec<(Pos, BTreeMap<Pos, i32>)> = sides
-            .into_iter()
-            .map(|side| (side, Self::flood(g, side, pos, member)))
-            .collect();
+        // The old pair test read distances from each side to the later
+        // sides that reached MIN_BODY. Visit those later sides first so
+        // each search has just the destinations that can affect the score.
+        let mut qualified = Neighbors::new();
+        let mut seen = TileBits::with_capacity(g.map.tiles.len());
+        let mut queue = Vec::with_capacity(MIN_BODY);
+        let tiles = g.map.tiles.values().as_slice();
         let mut worst = 0.0f64;
-        for (index, (_, near)) in floods.iter().enumerate() {
-            if near.len() < MIN_BODY {
+        for &side in sides.iter().rev() {
+            let Some(start) = g.map.tiles.index_of(side) else {
+                continue;
+            };
+            seen.clear();
+            seen.insert(start);
+            queue.clear();
+            queue.push((start, 0));
+            let mut head = 0;
+            let mut found = 0;
+            let mut farthest = 0;
+            while head < queue.len() {
+                if queue.len() >= MIN_BODY && found == qualified.len() {
+                    break;
+                }
+                let (at, steps) = queue[head];
+                head += 1;
+                for &index in g.map.neighbor_indices(at).as_slice() {
+                    let index = index as usize;
+                    if seen.contains(index) {
+                        continue;
+                    }
+                    // Membership and the window depend only on this tile,
+                    // including for a rejected tile reached from many sides.
+                    seen.insert(index);
+                    let next = tiles[index].pos;
+                    if next == pos || g.wdist_capped(next, pos, WINDOW) > WINDOW || !member(next) {
+                        continue;
+                    }
+                    queue.push((index, steps + 1));
+                    if qualified.contains(&next) {
+                        found += 1;
+                        farthest = steps + 1;
+                    }
+                }
+            }
+            if queue.len() < MIN_BODY {
                 continue;
             }
-            for (far, other) in floods.iter().skip(index + 1) {
-                if other.len() < MIN_BODY {
-                    continue;
-                }
-                // Both ends touch `pos`, so the route through it is two steps.
-                let detour = match near.get(far) {
-                    Some(steps) => (*steps as f64 - 2.0).max(0.0),
-                    None => CUT_DETOUR,
-                };
-                worst = worst.max(detour.min(CUT_DETOUR));
+            // First arrivals in a breadth-first search are shortest paths.
+            // The last destination reached is the farthest. An unreachable
+            // destination already gives the largest possible penalty.
+            if found < qualified.len() || farthest as f64 - 2.0 >= CUT_DETOUR {
+                return CUT_DETOUR;
             }
+            worst = worst.max(farthest as f64 - 2.0);
+            qualified.push(side);
         }
         if worst < MIN_DETOUR {
             0.0
@@ -445,60 +488,36 @@ impl AdvancedAi {
     /// `member` and touch each other. Two or more groups is what "narrow"
     /// means. Grouped by mutual adjacency rather than by ring order, so the
     /// answer is the same on a cylinder, a bounded arena and a globe.
-    fn arcs_around(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> Vec<Pos> {
-        let mut left: BTreeSet<Pos> = g
-            .nbrs(pos)
-            .into_iter()
-            .filter(|near| member(*near))
-            .collect();
-        let mut sides = Vec::new();
-        while let Some(first) = left.iter().next().copied() {
-            left.remove(&first);
-            let mut group = vec![first];
-            let mut queue = vec![first];
-            while let Some(current) = queue.pop() {
-                let touching: Vec<Pos> = left
-                    .iter()
-                    .copied()
-                    .filter(|other| g.wdist(current, *other) == 1)
-                    .collect();
-                for other in touching {
-                    left.remove(&other);
-                    group.push(other);
-                    queue.push(other);
+    fn arcs_around(g: &Game, pos: Pos, member: &dyn Fn(Pos) -> bool) -> Neighbors {
+        let mut ring = g.nbrs(pos);
+        ring.sort_unstable();
+        let mut left = [false; 6];
+        for (i, &at) in ring.iter().enumerate() {
+            left[i] = (i == 0 || ring[i - 1] != at) && member(at);
+        }
+        // In position order the first remaining tile is necessarily the
+        // smallest in its connected group, even across the wrap seam.
+        let mut sides = Neighbors::new();
+        for (i, &first) in ring.iter().enumerate() {
+            if !left[i] {
+                continue;
+            }
+            sides.push(first);
+            let mut group = Neighbors::new();
+            group.push(first);
+            let mut head = 0;
+            while head < group.len() {
+                let at = group[head];
+                head += 1;
+                for j in i + 1..ring.len() {
+                    if left[j] && g.wdist_capped(at, ring[j], 1) == 1 {
+                        left[j] = false;
+                        group.push(ring[j]);
+                    }
                 }
             }
-            sides.push(group.into_iter().min().expect("a group holds its own seed"));
         }
-        sides.sort();
         sides
-    }
-
-    /// Steps from `from` to every tile it reaches over `member` ground
-    /// without using `avoid`, no further than [`WINDOW`] tiles from `avoid`.
-    fn flood(g: &Game, from: Pos, avoid: Pos, member: &dyn Fn(Pos) -> bool) -> BTreeMap<Pos, i32> {
-        let mut seen = BTreeMap::new();
-        if !member(from) {
-            return seen;
-        }
-        let mut queue = VecDeque::new();
-        seen.insert(from, 0);
-        queue.push_back(from);
-        while let Some(current) = queue.pop_front() {
-            let steps = seen[&current];
-            for next in g.nbrs(current) {
-                if next == avoid
-                    || seen.contains_key(&next)
-                    || g.wdist(next, avoid) > WINDOW
-                    || !member(next)
-                {
-                    continue;
-                }
-                seen.insert(next, steps + 1);
-                queue.push_back(next);
-            }
-        }
-        seen
     }
 
     /// Whether anybody else could use a passage here: an explored foreign

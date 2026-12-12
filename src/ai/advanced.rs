@@ -5877,6 +5877,10 @@ pub struct AdvancedAi {
     /// `builders-work-through-raiders` keeps it working through raiders. See
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
+    /// `barbarian-front-keeps-the-settlers`: at peace with every major, the
+    /// `no-city-limit` front rule keeps only the threatened city's queue. See
+    /// `advanced/barbarian_front_keeps_the_settlers.rs`. Opt-in.
+    barbarian_front_keeps_the_settlers: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -13727,6 +13731,7 @@ mod nearly_built_keeps_its_queue;
 /// `advanced/science_seat_campus_before_the_settler.rs`.
 mod science_seat_campus_before_the_settler;
 
+mod barbarian_front_keeps_the_settlers;
 mod barbarian_research_prices_the_field;
 /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
 /// peace takes the bargain wonders. See the module.
