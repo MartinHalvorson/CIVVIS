@@ -907,7 +907,7 @@ impl Game {
             &visibility_viewers,
             &mut acts,
         );
-        if families.has(ActionFamilies::CORPORATIONS) {
+        if families.has(ActionFamilies::CORPORATIONS) && self.game_mode("monopolies") {
             for city in self.cities.values().filter(|city| city.owner == pid) {
                 for position in &city.owned_tiles {
                     if self.can_found_corporation(pid, *position) {
@@ -916,7 +916,7 @@ impl Game {
                 }
             }
         }
-        if families.has(ActionFamilies::PRODUCTS) {
+        if families.has(ActionFamilies::PRODUCTS) && self.game_mode("monopolies") {
             for city in self.cities.values().filter(|city| city.owner == pid) {
                 for product in &city.products {
                     for target in self.cities.values().filter(|target| {

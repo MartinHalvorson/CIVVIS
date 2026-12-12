@@ -107,6 +107,56 @@ class ReligiousLane(unittest.TestCase):
         self.assertEqual(lane["margin"], 5.0)
 
 
+class CultureLane(unittest.TestCase):
+    @staticmethod
+    def state(turn, visiting, target):
+        return board(turn, [rival(1)]) | {
+            "foreign_tourists": visiting, "culture_tourists_required": target}
+
+    def test_times_the_net_gap_to_the_host_target_on_the_last_frame(self):
+        # 40 visitors in 20 turns but the target rose by 20 in the meantime.
+        events = [SEAT, self.state(140, 20, 100), self.state(160, 55, 120),
+                  self.state(160, 60, 120), lost_to(1, 160)]
+        clock = clock_margin.clock_margin(events)
+        lane = clock["lanes"]["culture"]
+        self.assertEqual((lane["foreign_tourists"], lane["culture_tourists_required"]), (60, 120))
+        self.assertEqual((lane["visitors_short"], lane["progress"]), (60, 0.5))
+        self.assertEqual((lane["turns_short"], lane["finish_turn"], lane["margin"]), (60, 220, -60))
+        summary = {"clock_margin": clock, "victory_target": "culture"}
+        reading = clock_margin.lane_margin(summary)
+        self.assertIn("60 visiting tourists short", clock_margin._line(dict(reading, run="test")))
+        summary["seat"] = {"victories": {"culture": False}}
+        self.assertIsNone(clock_margin.lane_margin(summary))
+
+    def test_no_forecast_for_a_flat_or_widening_gap_or_a_falling_target_alone(self):
+        for visiting, target in ((30, 110), (30, 130), (20, 80), (15, 80)):
+            with self.subTest(visiting=visiting, target=target):
+                states = [self.state(140, 20, 100), self.state(160, visiting, target)]
+                clock = clock_margin.clock_margin([SEAT, *states], "culture")
+                self.assertIsNone(clock["lanes"]["culture"]["turns_short"])
+
+    def test_unknown_counts_are_not_zero_and_a_missing_start_has_no_pace(self):
+        for visiting, target in ((None, 10), (0, None), (1, 0), (-1, 100), (1, -1),
+                                 (False, 2), (3, float("inf"))):
+            with self.subTest(visiting=visiting, target=target):
+                start = self.state(120, visiting, target)
+                self.assertNotIn("culture", clock_margin.clock_margin([SEAT, start])["lanes"])
+                last = self.state(140, 0, 150)
+                lane = clock_margin.clock_margin([SEAT, start, last])["lanes"]["culture"]
+                self.assertEqual((lane["progress"], lane["visitors_short"]), (0, 150))
+                self.assertIsNone(lane["turns_short"])
+
+    def test_disabled_culture_has_no_clock_and_wins_keep_the_recorded_gap(self):
+        state = self.state(140, 40, 120)
+        off = SEAT | {"victories": {"culture": False}}
+        self.assertNotIn("culture", clock_margin.clock_margin([off, state])["lanes"])
+        win = lost_to(0, 140, "VICTORY_DIPLOMATIC") | {"won": True}
+        lane = clock_margin.clock_margin([SEAT, state, win])["lanes"]["culture"]
+        self.assertEqual((lane["progress"], lane["turns_short"], lane["visitors_short"]), (1, 0, 80))
+        reached = clock_margin.clock_margin([SEAT, self.state(140, 121, 120)])["lanes"]["culture"]
+        self.assertEqual((reached["progress"], reached["turns_short"], reached["visitors_short"]), (1, 0, 0))
+
+
 class OtherLanes(unittest.TestCase):
     def test_a_win_by_another_victory_tops_the_scale(self):
         events = [SEAT, board(170, [], stages=2),
@@ -177,7 +227,7 @@ class OtherLanes(unittest.TestCase):
         self.assertIs(reading["won"], False)
         self.assertTrue(reading["eliminated"])
         self.assertIsNone(reading["rival_clock"]["turns"])
-        self.assertEqual(set(reading["lanes"]), set(clock_margin.LANES))
+        self.assertEqual(set(reading["lanes"]), {"religious", "science", "diplomatic"})
 
 
 class LedgerWiring(unittest.TestCase):
@@ -199,6 +249,19 @@ class LedgerWiring(unittest.TestCase):
         self.assertIn(("clock_margin", civ6_ladder.clock_margin_marks), civ6_ladder.SUMMARY_MARKS)
         summary = {"victory_target": "religious", **marks}
         self.assertEqual(clock_margin.lane_margin(summary)["margin"], -20.0)
+
+    def test_the_ladder_and_an_archive_with_only_the_old_clocks_agree(self):
+        path = self.write([SEAT, CultureLane.state(120, 20, 100), CultureLane.state(140, 40, 110),
+                           lost_to(1, 140)], gz=True)
+        summary = {"victory_target": "culture", **civ6_ladder.progress_marks(path)}
+        current = clock_margin.lane_margin(summary)
+        self.assertEqual((current["progress"], current["turns_short"]), (0.364, 140))
+        del summary["clock_margin"]["lanes"]["culture"]
+        old = path.parent / "summary.json"
+        old.write_text(json.dumps(summary))
+        self.assertIsNone(clock_margin.lane_margin(summary))
+        self.assertEqual(clock_margin.run_margin(path.parent), dict(current, run=path.parent.name))
+        self.assertEqual(json.loads(old.read_text()), summary)
 
     def test_an_old_summary_is_read_from_its_ledger_log(self):
         path = self.write(ReligiousLane().game(), gz=True)
