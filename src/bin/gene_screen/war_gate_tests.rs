@@ -325,7 +325,7 @@ fn mean_se(xs: &[f64]) -> (f64, f64) {
 #[ignore = "64 whole Deity games: about 6 minutes (Domination) and 12 (Score) on 4 cores; run with --ignored --nocapture"]
 fn war_gate_paired_on_the_two_lanes() {
     let mut genes = gene_table();
-    let on: BTreeSet<String> = live_genome_tags(LIVE_ARMS).expect("the armed set");
+    let on = live_genome_tags(LIVE_ARMS).expect("the armed set");
     let unknown = apply_live_genome(&mut genes, &on);
     let base: Vec<bool> = genes.iter().map(|gene| gene.default_on).collect();
     let gene = genes.iter().position(|g| g.tag == GENE).expect("screened");

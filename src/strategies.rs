@@ -440,11 +440,13 @@ impl Named {
 /// bundle, with the ledger's holds taken off and its opt-ins put on
 /// (`apply_gene_ledger`), then [`DEPLOYMENT_CHASSIS_GENES`]. Then the row's
 /// own genes and the name's switches, in order. A version of a gene that
-/// clears its siblings when it is switched on
-/// (`gene_ledger::mutually_exclusive_family`) clears them here.
+/// clears its siblings when it is switched on clears them here too,
+/// including versions where the reverse switch keeps both on.
 /// The scripted chassis have no genes to switch, and are refused.
 pub fn genes_on(name: &str) -> Result<(String, Vec<&'static str>), String> {
-    use crate::ai::gene_ledger::{ledger_default_on, mutually_exclusive_family};
+    use crate::ai::gene_ledger::{
+        cleared_treatments, ledger_default_on, mutually_exclusive_family,
+    };
     let named = Named::parse(name)?;
     named.takes_genes()?;
     let mut on: Vec<&'static str> = Vec::new();
@@ -452,6 +454,11 @@ pub fn genes_on(name: &str) -> Result<(String, Vec<&'static str>), String> {
         if wanted {
             if let Some(family) = mutually_exclusive_family(tag) {
                 on.retain(|held| mutually_exclusive_family(held) != Some(family));
+            } else {
+                let cleared = cleared_treatments(tag);
+                if !cleared.is_empty() {
+                    on.retain(|held| !cleared.contains(held));
+                }
             }
             if !on.contains(&tag) {
                 on.push(tag);
@@ -1004,6 +1011,19 @@ mod tests {
         assert!(stock
             .iter()
             .all(|tag| crate::ai::gene(tag).is_some_and(|gene| gene.production())));
+    }
+
+    #[test]
+    fn named_switches_report_one_way_and_two_way_replacements() {
+        let on = |name| genes_on(name).unwrap().1;
+        let theater = on("stock+culture-seat-theater-first-2+culture-seat-theater-first");
+        assert!(theater.contains(&"culture-seat-theater-first"));
+        assert!(!theater.contains(&"culture-seat-theater-first-2"));
+        let newer = on("stock+bankruptcy-exits-the-drain+bankruptcy-exits-the-drain-2");
+        assert!(!newer.contains(&"bankruptcy-exits-the-drain"));
+        let both = on("stock+bankruptcy-exits-the-drain-2+bankruptcy-exits-the-drain");
+        assert!(both.contains(&"bankruptcy-exits-the-drain"));
+        assert!(both.contains(&"bankruptcy-exits-the-drain-2"));
     }
 
     /// What `genes_on` says a name plays is what the planner it seats has,

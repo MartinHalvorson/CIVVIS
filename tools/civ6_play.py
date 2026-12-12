@@ -8226,7 +8226,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         if genome is not None:
             summary["genome_treatments"] = {
                 key: genome.pop(key, None)
-                for key in ("treatments", "ledger_withheld", "forced")
+                for key in ("treatments", "production_on", "ledger_withheld", "forced")
             }
             summary["genome"] = genome
             summary["strategy_requested"] = (
@@ -9892,7 +9892,7 @@ def _play(args: argparse.Namespace) -> int:
             # what PLAYED — and a stale binary plays a shorter list.
             summary["genome_treatments"] = {
                 key: genome.pop(key, None)
-                for key in ("treatments", "ledger_withheld", "forced")
+                for key in ("treatments", "production_on", "ledger_withheld", "forced")
             }
             summary["genome"] = genome
             requested = (args.civvis_strategy or "").strip()
