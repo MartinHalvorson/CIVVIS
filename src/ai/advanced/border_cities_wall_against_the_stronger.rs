@@ -246,7 +246,11 @@ impl AdvancedAi {
         let Some(player) = g.players.get(rival) else {
             return false;
         };
-        match player.observed_diplomatic_state.get(&pid).map(String::as_str) {
+        match player
+            .observed_diplomatic_state
+            .get(&pid)
+            .map(String::as_str)
+        {
             Some(state) => matches!(state, "UNFRIENDLY" | "DENOUNCED" | "WAR"),
             None => player
                 .denounced_until
@@ -353,7 +357,12 @@ impl AdvancedAi {
     }
 
     /// The journal reason for [`Self::border_climb_research`]'s pick.
-    pub(super) fn border_climb_research_reason(&self, g: &Game, pid: usize, tech: Name) -> Option<String> {
+    pub(super) fn border_climb_research_reason(
+        &self,
+        g: &Game,
+        pid: usize,
+        tech: Name,
+    ) -> Option<String> {
         self.border_climb_cities(g, pid)
             .into_iter()
             .find(|(cid, ..)| Self::border_climb_tier(g, *cid).is_some_and(|(_, unlock)| unlock == tech))
@@ -382,9 +391,10 @@ impl AdvancedAi {
             .player_city_ids(pid)
             .into_iter()
             .filter(|cid| {
-                g.cities[cid].queue.first().is_some_and(|head| {
-                    tier_item(g, *cid).as_ref() == Some(head)
-                })
+                g.cities[cid]
+                    .queue
+                    .first()
+                    .is_some_and(|head| tier_item(g, *cid).as_ref() == Some(head))
             })
             .count();
         for (cid, rival, distance, ratio) in self.border_climb_cities(g, pid) {

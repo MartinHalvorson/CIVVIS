@@ -103,7 +103,10 @@ fn a_hostile_stronger_neighbour_calls_castles_for_the_walled_border() {
     assert!((ratio - 1.3).abs() < 1e-9);
     assert_eq!(ai.border_climb_research(&game, 0), Some(castles));
     let reason = ai.border_climb_research_reason(&game, 0, castles).unwrap();
-    assert!(reason.contains("border-cities-wall-against-the-stronger-2"), "{reason}");
+    assert!(
+        reason.contains("border-cities-wall-against-the-stronger-2"),
+        "{reason}"
+    );
 }
 
 #[test]
