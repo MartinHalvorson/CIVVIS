@@ -88,9 +88,11 @@ games (n) should be listed after each value. so like 100% (5) or 14% (181).
 at the top, we should have win rate (total games)"): two tables, the games
 played with the Diplomatic victory on and the games played with it switched
 off, each a row per level from Deity (Lv 8) down to Prince (Lv 4) and a column
-per window, the last 1, 3 and 7 days and every game (the last 30 days until
-2026-12-11, operator: "lets change last 30 days on our win rate tables to
-'All'"), a cell being CIVVIS's win rate and the games it is a share of. The
+per window, the last 2, 7 and 30 days and every game (operator 2026-12-11:
+"lets change last 30 days on our win rate tables to 'All'", then "lets
+change win rate table cols to 2 days, 7 days, 30 days, all"; until then the
+last 1, 3 and 7 days), a cell being CIVVIS's win rate and the games it is a
+share of. The
 games with it on are the left table (later on 2026-11-23, reversing the
 sides first asked for: "put diplo victory allowed to the left of no diplo
 victory"). Its games are the tournaments' own, every
@@ -239,9 +241,11 @@ RECENT = [("1", 1), ("3", 3)]
 #: respective cateorgy for our elo scoring and win rates").
 TOURNAMENTS = pathlib.Path("data/tournaments.json")
 RATE_LEVELS = LEVELS[::-1]
-#: The last column is every game, not the last 30 days (operator 2026-12-11:
-#: "lets change last 30 days on our win rate tables to 'All'"): `None`.
-RATE_DAYS = [1, 3, 7, None]
+#: The columns are the last 2, 7 and 30 days and every game, `None`
+#: (operator 2026-12-11: "lets change last 30 days on our win rate tables to
+#: 'All'", then "lets change win rate table cols to 2 days, 7 days, 30 days,
+#: all"; until then the last 1, 3 and 7 days and All).
+RATE_DAYS = [2, 7, 30, None]
 RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8, 7, 6]),
                ("duel", RATE_LEVELS)]
 DUEL_VICTORIES = {"conquest": True, "score": True, "diplomatic": False,
