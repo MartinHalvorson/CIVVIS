@@ -165,6 +165,23 @@ class ARunThatNeverEndsIsStrandedWork(unittest.TestCase):
         self.assertIn("Workflow runs that never ended", body)
         self.assertIn("- a stuck run", body)
 
+    def test_a_quoted_commit_subject_is_published_without_the_name_in_it(self):
+        """A row quotes a branch tip's subject, and an old subject can spell a
+        machine ID that was built from a person's name. The issue is public."""
+        import test_no_personal_information as rules
+
+        row = (f"- [agent/m4-air/x](https://civvis.ai/github/tree/agent/m4-air/x) idle 30h, "
+               f"ahead 2 — Merge branch 'agent/{rules.FLEET}-mbp-m5-max-128/claude-04/rival-war-pace'")
+        with mock.patch.object(report, "commentless_closes", lambda now: []), \
+             mock.patch.object(report, "idle_branches", lambda now: [row]), \
+             mock.patch.object(report, "rescue_refs", lambda: []), \
+             mock.patch.object(report, "stuck_runs", lambda now: []):
+            body, actionable = report.compose(self.NOW)
+        self.assertTrue(actionable)
+        self.assertFalse(list(rules.findings(body.encode())), body)
+        self.assertIn("(https://civvis.ai/github/tree/agent/m4-air/x) idle 30h", body)
+        self.assertIn("-mbp-m5-max-128/claude-04/rival-war-pace'", body)
+
     def test_an_empty_run_list_leaves_the_report_quiet(self):
         with mock.patch.object(report, "commentless_closes", lambda now: []), \
              mock.patch.object(report, "idle_branches", lambda now: []), \
