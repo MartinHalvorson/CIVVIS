@@ -8,6 +8,7 @@ import unittest
 ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
 APP = (ASSETS / "app.js").read_text(encoding="utf-8")
 PALETTE = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
+SHIM = (Path(__file__).resolve().parent / "shim.js").read_text(encoding="utf-8")
 
 
 def between(source, start, end):
@@ -48,6 +49,51 @@ function draw(st) {
 class TileIndex(unittest.TestCase):
     def check_js(self, body):
         subprocess.run(["node", "-"], input=COMMON + body, text=True, check=True)
+
+    def test_full_sight_uses_the_current_frame_even_after_a_change_of_view(self):
+        self.check_js("""
+const initial=frame(1,{tiles:[tile(4),tile(7)],sight_from_tiles:true});
+assert.deepEqual(initial.visible,[[4,0],[7,0]]);
+assert.deepEqual(initial.turn_visible,initial.visible);
+const fog=adoptTiles({seed:1,turn:2,view_player:0,visible:[[2,0]],turn_visible:[[7,0]],
+                      map:{tiles_changed:[[0,tile(2)]]}});
+assert.deepEqual(fog.visible,[[2,0]]);
+assert.deepEqual(fog.turn_visible,[[7,0]]);
+const last=frame(3,{tiles_changed:[[1,tile(9)]],sight_from_tiles:true});
+assert.deepEqual(last.visible,[[2,0],[9,0]]);
+assert.deepEqual(last.turn_visible,last.visible);
+assert.equal(last.map.sight_from_tiles,undefined);
+last.visible[0][0]=99;
+assert.deepEqual(last.turn_visible,[[2,0],[9,0]]);
+assert.deepEqual(fog.map.tiles[0].pos,[2,0]);
+assert.deepEqual(initial.visible,[[4,0],[7,0]]);
+""")
+
+    def test_viewer_negotiates_sight_on_held_turns_and_read_ahead_respects_it(self):
+        query = between(APP, "function paintedQuery()", "// One published boundary")
+        ahead = between(SHIM, "const READ_AHEAD_MISS_LIMIT", "function keepsReadAhead(")
+        self.check_js(query + """
+const SPEC=true, VIEWER_ID="test", reasoningLog={cursor:4};
+const READ_AHEAD=true, paused=false, report={aheadMisses:0,aheadHits:0};
+let request;
+function ask(method,path) { request=path; return Promise.resolve({}); }
+""" + ahead + """
+const answer={seed:1,turn:1,frame_sequence:0,ai_reasoning:{cursor:4},spectate:true,pace:0};
+assert.equal(queryValue(paintedQuery(),"sight"),null);
+readAhead(answer,"4",false);
+assert.equal(queryValue(request,"sight"),null);
+frame(1,{tiles:[tile(0)]});
+const query=paintedQuery();
+assert.equal(queryValue(query,"sight"),"tiles");
+assert.ok(takeAhead(query));
+readAhead(answer,"4",true);
+assert.equal(queryValue(request,"sight"),"tiles");
+assert.ok(takeAhead(query));
+readAhead(answer,"4",true);
+assert.equal(takeAhead(query.replace("&sight=tiles","")),null);
+assert.equal(report.aheadHits,2);
+assert.equal(report.aheadMisses,1);
+""")
 
     def test_patch_relative_to_a_received_but_unpainted_turn(self):
         self.check_js("""
