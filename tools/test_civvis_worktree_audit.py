@@ -319,6 +319,179 @@ class LooseFilesAreScanned(unittest.TestCase):
                     audit.stranded_blobs(str(repo), ["/a", "/b", "/c"])
 
 
+class ARescueNamesNobody(unittest.TestCase):
+    """A rescue is pushed to a public remote: its ref's name, its commit
+    message and the loose bytes it carries are read by anybody.
+
+    Measured 2026-12-12 on the real remote: the stranded ref of one machine
+    held 298 commits, every message quoted its home directory and 45 of its
+    546 files named its account; and a worktree still sitting on a branch
+    from before machine IDs were made neutral was rescued under that name.
+    """
+
+    def setUp(self):
+        import test_no_personal_information as rules
+        self.rules = rules
+        self.old_machine = rules.FLEET + "-mbp-m5-max-128"
+
+    def refused(self, data) -> list:
+        data = data.encode() if isinstance(data, str) else data
+        return [label for _, label in self.rules.findings(data)]
+
+    def test_a_retired_machine_id_is_swapped_and_every_other_branch_is_kept(self):
+        old = f"agent/{self.old_machine}/claude-04/rival-war-pace-20261101T000000Z-ab12"
+        shown = audit.public_branch(old)
+        self.assertEqual(shown, "agent/mbp-m5-max-128/claude-04/rival-war-pace-20261101T000000Z-ab12")
+        for branch in ("agent/mbp-m5-max-128/claude/x-20261212T000000Z-ab12", "main", "HEAD",
+                       "detached/0123456789ab", "stranded/mbp-m5-max-128", "agent/x"):
+            with self.subTest(branch=branch):
+                self.assertEqual(audit.public_branch(branch), branch)
+
+    def test_an_agent_id_that_spells_a_name_is_swapped_as_well(self):
+        old = f"agent/mbp-m5-max-128/claude-{self.rules.GIVEN}-61/no-wonder-on-a-reef-20261212T060632Z-7ca9"
+        shown = audit.public_branch(old)
+        self.assertEqual(len(shown), len(old))
+        self.assertFalse(self.refused(shown), shown)
+        self.assertTrue(shown.startswith("agent/mbp-m5-max-128/claude-"))
+        self.assertTrue(shown.endswith("-61/no-wonder-on-a-reef-20261212T060632Z-7ca9"))
+
+    def test_a_table_that_cannot_be_read_costs_the_name_never_the_rescue(self):
+        import civvis_collab
+
+        def broken(machine):
+            raise RuntimeError("no table")
+
+        old = f"agent/{self.old_machine}/claude-04/task"
+        with mock.patch.object(civvis_collab, "retired_machine", broken):
+            shown = audit.public_branch(old)
+        self.assertRegex(shown, r"^agent/host-[0-9a-f]{10}/claude-04/task$")
+        self.assertFalse(self.refused(shown))
+
+    def test_a_worktree_on_an_old_branch_is_rescued_under_the_canonical_name(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            branch = f"agent/{self.old_machine}/claude-04/task-20261101T000000Z-ab12"
+            repo = a_repo_with(tmp, {"tree": branch})
+            (tmp / "tree" / "b.txt").write_text("uncommitted\n")
+            rows = audit.audit(str(repo), 30, True)
+            dirty = [r for r in rows if r["kind"].startswith("DIRTY")]
+            self.assertTrue(dirty and dirty[0]["saved"], rows)
+            self.assertFalse(self.refused(dirty[0]["detail"]), dirty[0]["detail"])
+            refs = run("git", "-C", str(tmp / "origin.git"), "for-each-ref",
+                       "--format=%(refname)").stdout.split()
+            self.assertIn("refs/civvis/wip/agent/mbp-m5-max-128/claude-04/task-20261101T000000Z-ab12", refs)
+            self.assertFalse([ref for ref in refs if self.refused(ref)], refs)
+            # The local mirror is what `on_github` reads: same name, same commit.
+            self.assertTrue(audit.on_github(str(repo), dirty[0]["saved"]))
+
+    def test_a_loose_file_is_published_without_the_name_and_still_converges(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            # A scan root shaped like a home directory, named as one was.
+            home = tmp / "Users" / self.old_machine
+            home.mkdir(parents=True)
+            script = f"#!/bin/zsh\ncd /Users/{self.old_machine}/CIVVIS && cargo test\n"
+            (home / "civvis-tool.sh").write_text(script)
+            (home / "civvis-plain.txt").write_text("names nobody\n")
+            scan = lambda rescue: audit.loose_audit(  # noqa: E731
+                str(repo), str(home), ["civvis-*"], 0, rescue, set())
+            rows = [r for r in scan(True) if r["kind"] == "STRANDED-ON-DISK"]
+            self.assertTrue(rows and all(r.get("saved") for r in rows), rows)
+            self.assertIn("2 file(s)", rows[0]["detail"])
+            origin = str(tmp / "origin.git")
+            ref = [r for r in run("git", "-C", origin, "for-each-ref",
+                                  "--format=%(refname)").stdout.split() if "stranded" in r][0]
+            saved = run("git", "-C", origin, "show", f"{ref}:civvis-tool.sh").stdout
+            self.assertFalse(self.refused(saved), saved)
+            self.assertEqual(len(saved), len(script))
+            self.assertTrue(saved.endswith("/CIVVIS && cargo test\n"))
+            self.assertEqual(run("git", "-C", origin, "show", f"{ref}:civvis-plain.txt").stdout,
+                             "names nobody\n")
+            message = run("git", "-C", origin, "log", "-1", "--format=%B", ref).stdout
+            self.assertFalse(self.refused(message), message)
+            self.assertIn("2 file(s)", message)
+            # The file's own bytes are still what the next scan looks for.
+            self.assertFalse([r for r in scan(False) if r["kind"] == "STRANDED-ON-DISK"],
+                             "a rescued file must stop being reported")
+
+    def test_a_rewrite_that_cannot_run_still_saves_the_bytes(self):
+        import impersonal
+
+        def broken(*args):
+            raise RuntimeError("no rewrite")
+
+        with mock.patch.object(impersonal, "transformed", broken), \
+             mock.patch.object(sys, "stderr"):
+            self.assertEqual(audit.public_bytes("x.sh", b"as it is\n"), b"as it is\n")
+
+
+class TheStrandedChainIsTheRemotes(unittest.TestCase):
+    """Each rescue of loose files is a child of the one before it, and the ref
+    is pushed with `--force`. The parent has to be what the remote holds: a
+    clone that chains onto its own last push puts that push back."""
+
+    LABEL = "shared-label"
+
+    def a_second_clone(self, tmp: Path) -> Path:
+        other = tmp / "other"
+        run("git", "clone", "-q", str(tmp / "origin.git"), str(other))
+        run("git", "-C", str(other), "config", "user.email", "t@example.com")
+        run("git", "-C", str(other), "config", "user.name", "t")
+        return other
+
+    def rescue(self, repo: Path, home: Path, name: str, text: str):
+        home.mkdir(exist_ok=True)
+        (home / name).write_text(text)
+        saved = audit.rescue_loose(str(repo), str(home), [str(home / name)], self.LABEL)
+        self.assertTrue(saved, f"{name} was not rescued")
+        return saved
+
+    def chain(self, tmp: Path) -> list[str]:
+        return run("git", "-C", str(tmp / "origin.git"), "rev-list",
+                   f"refs/civvis/wip/stranded/{self.LABEL}").stdout.split()
+
+    def test_two_clones_with_one_label_add_to_one_chain(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            other = self.a_second_clone(tmp)
+            first = self.rescue(repo, tmp / "home-a", "civvis-a.txt", "from the first clone\n")
+            second = self.rescue(other, tmp / "home-b", "civvis-b.txt", "from the second clone\n")
+            third = self.rescue(repo, tmp / "home-a", "civvis-c.txt", "the first clone again\n")
+            # Before: the second clone had never seen the ref, so its rescue
+            # was a root commit and its push dropped the first clone's.
+            self.assertEqual(self.chain(tmp), [third, second, first])
+            shown = run("git", "-C", str(tmp / "origin.git"), "show",
+                        f"{first}:civvis-a.txt").stdout
+            self.assertEqual(shown, "from the first clone\n")
+
+    def test_a_chain_replaced_on_the_remote_is_not_put_back(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            origin = str(tmp / "origin.git")
+            before = self.rescue(repo, tmp / "home-a", "civvis-a.txt", "one\n")
+            # The remote's chain is written again (same tree, another message).
+            tree = run("git", "-C", origin, "rev-parse", f"{before}^{{tree}}").stdout.strip()
+            again = subprocess.run(
+                ["git", "-C", origin, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                 "commit-tree", tree, "-m", "the same files, said another way"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            run("git", "-C", origin, "update-ref",
+                f"refs/civvis/wip/stranded/{self.LABEL}", again)
+            after = self.rescue(repo, tmp / "home-a", "civvis-b.txt", "two\n")
+            self.assertEqual(self.chain(tmp), [after, again])
+
+    def test_a_ref_the_remote_does_not_hold_yet_is_still_started(self):
+        with TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = a_repo_with(tmp, {})
+            self.assertFalse(audit.fetch_wip(str(repo), f"stranded/{self.LABEL}"))
+            first = self.rescue(repo, tmp / "home-a", "civvis-a.txt", "one\n")
+            self.assertEqual(self.chain(tmp), [first])
+
+
 class ASettledPullRequestShortensTheClock(unittest.TestCase):
     """The merged/closed-PR fast path, and every way it must decline.
 

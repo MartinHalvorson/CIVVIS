@@ -27,6 +27,7 @@ had never been seen by a CI run. This page is how any Mac gets the same loop.
 | `deploy/com.civvis.keepplaying.plist` | `~/Library/LaunchAgents/…` | `civvis-games ensure` every 5 min |
 | `deploy/com.civvis.run-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-run-prune.sh` hourly |
 | `deploy/com.civvis.worktree-prune.plist` | `~/Library/LaunchAgents/…` | `civvis-worktree-prune.sh` hourly |
+| `tools/ops/win_clips.py` | — (started by the ladder's Terminal host) | records the games `~/.civvis-win-clips` asks for and saves the wins to the Desktop; see [Keeping the wins](#keeping-the-wins) |
 | `tools/ops/civvis-install-host-automation.sh` | — | wires all of the above, idempotently |
 
 Symlinks, never copies: a home copy of a tracked script is exactly what
@@ -161,6 +162,50 @@ An unreadable outline still refuses setup; the in-game mode readback remains
 mandatory. `tools/fixtures/game_modes_scaled.png` preserves the checkbox-only
 crop from the 2026-10-24 recovery: all eight boxes are empty, while the old fixed
 coordinates read all eight as selected.
+
+## Keeping the wins
+
+A verification host keeps no film of its games unless it is asked to. Ask with
+a rule file, `~/.civvis-win-clips`:
+
+```
+LEVELS=8
+SKIP_VICTORIES=diplomatic
+```
+
+That is the operator's rule of 2026-12-11, "save lv 8 non-diplo wins to
+desktop": every level-8 (Deity) game is recorded, and a win by any victory but
+a Diplomatic one is saved as `~/Desktop/lv 8 Spain Science 2026-12-12.mov`,
+with a `.txt` beside it saying what was played. A loss, a skipped victory and
+a game that ended with no result are deleted as soon as the game is over.
+
+- `LEVELS` is a list of levels from 1 (Settler) to 8 (Deity), or `all`.
+  `SKIP_VICTORIES` is a list from `science`, `culture`, `domination`,
+  `religious`, `diplomatic` and `score`, or `none`. Both must be there. A file
+  that cannot be read as written records nothing, and `civvis-games status`
+  says why on its `win clips:` line: a typo must not become every game
+  recorded, or the skipped victory kept.
+- `AREA` is optional: `row` (the default) films the game's window and what is
+  beside it at the same height, which is where the mirror's Chrome window is
+  put; `game` films the game's window alone; `screen` the whole display.
+- The film is the screen as the game was played, uncut, from the moment the
+  seat loads until the harness lets go of the game after the victory film. A
+  game reloaded as `<tag>-contN` is saved as `part 1 of 2`, `part 2 of 2`.
+- It costs disk while a game is in play: about 5 MB a second for the game's
+  row of a 3456-pixel display, so 4.5 GB for a 15-minute game, gone again
+  when a game that is not kept ends. Nothing is recorded with under 40 GB
+  free, and a recording stops at 10 GB.
+- `~/.civvis-clips-off` turns it off without touching the rule. A host with
+  the installed clip recorder (`~/.local/share/civvis-clip-recorder`) is left
+  to that recorder.
+
+The keeper is `tools/ops/win_clips.py watch`, a child of the Terminal shell
+that hosts the ladder (`civvis-interactive-host.sh`): Screen Recording and
+Desktop access are the Terminal's, and a launchd job has neither. The host
+starts it when the rule file exists, including one written while the lane is
+running, and adopts one already running. Its log is
+`~/Library/Logs/civvis-win-clips.log`; what it kept and discarded is in
+`~/civvis-civ6-runs/win-clips/win-clips.jsonl`.
 
 ## A seat that sleeps plays nothing
 

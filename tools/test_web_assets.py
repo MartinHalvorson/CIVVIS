@@ -272,6 +272,120 @@ class EveryScriptParses(unittest.TestCase):
             )
 
 
+@unittest.skipUnless(NODE, "no node on this host")
+class StandingsUpdates(unittest.TestCase):
+    """Run the page's own standings code on a table whose boxes count reads."""
+
+    def setUp(self):
+        self.standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+    def run_node(self, script):
+        done = subprocess.run([NODE, "-e", 'const assert = require("node:assert/strict");\n' + script],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+
+    def test_scores_keep_the_heading_and_observation_until_their_inputs_change(self):
+        start = self.standings.index("const playerHudHeadingHtml =")
+        end = self.standings.index("\n}\n", self.standings.index("function observePlayerRibbon(")) + 3
+        self.run_node(self.standings[start:end] + r"""
+let ribbon = {}, heading = {};
+const hud = {querySelector: selector => selector === ".diplomacy-ribbon" ? ribbon : heading};
+const document = {getElementById: () => hud};
+let watched = [], patches = [], resets = 0;
+const playerRibbonSizeObserver = {
+  observe(box) { watched.push(box); },
+  disconnect() { watched = []; resets++; },
+};
+function patchHudMarkup(node, html) { patches.push([node, html]); }
+function paint(html) { syncPlayerHudHeading(hud, html); observePlayerRibbon(); }
+const original = heading;
+for (let turn = 0; turn < 150; turn++) paint("score");
+assert.deepEqual(patches, [[original, "score"]]);
+assert.equal(resets, 1);
+paint("score descending");
+assert.equal(patches.length, 2);
+assert.equal(resets, 1);
+heading = {replacement: true};
+paint("score descending");
+assert.deepEqual(patches[2], [heading, "score descending"]);
+assert.deepEqual(watched, [ribbon, heading]);
+assert.equal(resets, 2);
+ribbon = {newList: true};
+paint("score descending");
+assert.equal(patches.length, 3);
+assert.deepEqual(watched, [ribbon, heading]);
+assert.equal(resets, 3);
+ribbon = heading = null;
+paint("hidden");
+assert.deepEqual(watched, []);
+""")
+
+    def test_autofit_places_bars_even_if_both_columns_are_at_their_floors(self):
+        start = self.app.index("function autofitPlayerHudColumn(")
+        end = self.app.index("\n}\n", start) + 3
+        self.run_node(self.app[start:end] + r"""
+const document = {getElementById: () => ({})}, playerHudColumnMinPx = new Map();
+const getComputedStyle = () => ({getPropertyValue: () => "35px"});
+const playerHudColumnContentWidth = () => 84;
+const savePlayerHudColumns = () => {}, savePlayerHudColumnLayout = () => {};
+let flexible = false, placements = 0;
+function syncPlayerHudColumnGrips() { placements++; }
+function syncPlayerHudColumns(place = true) { if (place) syncPlayerHudColumnGrips(); }
+function aimPlayerHudSeam() {
+  if (flexible) syncPlayerHudColumnGrips();
+  return flexible;
+}
+const seam = {left: {key: "player", min: "--hud-player-min"}};
+autofitPlayerHudColumn(seam);
+assert.equal(playerHudColumnMinPx.get("player"), 84);
+assert.equal(placements, 1);
+flexible = true;
+autofitPlayerHudColumn(seam);
+assert.equal(placements, 2);
+""")
+
+    def test_shared_columns_are_measured_once_and_measured_again_after_resize(self):
+        seams = self.standings.index("function playerHudColumnSeams(")
+        start = self.app.index("function playerHudHeadingCell(")
+        end = self.app.index("\n}\n", self.app.index("function syncPlayerHudColumnGrips(")) + 3
+        self.run_node(self.standings[seams:self.standings.index("\n}\n", seams) + 3]
+                      + self.app[start:end] + r"""
+const visiblePlayerHudColumns = () => columns;
+const col = (key, fixed=false) => ({key, fixed});
+const columns = [col("lock", true), col("a"), col("watch", true), col("b"), col("c")];
+assert.deepEqual(playerHudColumnSeams().map(s => [s.left.key, s.right.key, s.index]),
+                 [["a", "b", 0], ["b", "c", 1]]);
+const bars = [0, 1].map(i => ({dataset: {hudColumnSeam: String(i)}, style: {},
+                               setAttribute(name, value) { this[name] = value; }}));
+let reads = 0, middle = 30;
+const box = (width, right) => ({getBoundingClientRect() { reads++; return {width, right}; }});
+const heading = {
+  getBoundingClientRect: () => ({left: 20}),
+  querySelector: selector => ({
+    ".hud-col-grips": {children: bars},
+    '[data-hud-col="a"]': box(20, 40),
+    '[data-hud-col="b"]': box(middle, 50 + middle),
+    '[data-hud-col="c"]': box(70, 120 + middle)
+  })[selector]
+};
+const document = {getElementById: () => ({querySelector: () => heading})};
+const positions = () => bars.map(b => [b.style.left, b["aria-valuenow"]]);
+syncPlayerHudColumnGrips();
+assert.equal(reads, 3);
+assert.deepEqual(positions(), [["20px", "40"], ["60px", "30"]]);
+middle = 70;
+syncPlayerHudColumnGrips();
+assert.equal(reads, 6);
+assert.deepEqual(positions(), [["20px", "22"], ["100px", "50"]]);
+middle = 0;
+syncPlayerHudColumnGrips();
+assert.deepEqual(positions(), [["20px", "22"], ["100px", "50"]]);
+columns.splice(1);
+assert.deepEqual(playerHudColumnSeams(), []);
+""")
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class StandingsRowsWearTheirCivilization(unittest.TestCase):
     """A standings row is its civilization's colour from edge to edge.
@@ -1242,6 +1356,92 @@ class TheVictoryTrackerFitsItsRoom(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("victory fit checks passed", done.stdout)
+
+
+LIVE_STANDINGS_SCENARIOS = r"""
+const applied = [], refits = [], reframed = [], writes = [], boxes = {};
+const document = {querySelector: selector => (boxes[selector] = boxes[selector] || {checked: false})};
+const localStorage = {getItem: () => null, setItem: key => writes.push(key)};
+let OVERLAY_VISIBILITY = {};
+const applyOverlayVisibility = () => applied.push({...OVERLAY_VISIBILITY});
+const currentMapFocusWorld = () => "the empire on screen";
+const refitMapAreaToChrome = () => refits.push(1);
+const reframeCurrentMapFocus = focus => reframed.push(focus);
+__BLOCK__
+const page = saved => {
+  applied.length = refits.length = reframed.length = writes.length = 0;
+  for (const key of Object.keys(boxes)) delete boxes[key];
+  OVERLAY_VISIBILITY = {players: true, victory: true, minimap: true, controls: true, lenses: true, ...saved};
+  liveStandingsShown = false;
+};
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+
+// A browser that once closed both panels on this address: a live game opens
+// them, puts the map back around them, and leaves everything else alone.
+page({players: false, victory: false, minimap: false});
+showLiveStandings();
+check(OVERLAY_VISIBILITY.players && OVERLAY_VISIBILITY.victory, "the standings and the tracker are shown");
+check(OVERLAY_VISIBILITY.minimap === false, "the minimap stays as it was chosen");
+check(applied.length === 1 && applied[0].players && applied[0].victory, "the page is told once, with both");
+check(refits.length === 1 && reframed.length === 1 && reframed[0] === "the empire on screen",
+  "the map is fitted around the panels and keeps what it was looking at");
+check(boxes['[data-overlay="players"]'].checked && boxes['[data-overlay="victory"]'].checked,
+  "the Display menu agrees");
+check(!writes.length, "the saved choice is not replaced: wrote " + writes.join(", "));
+
+// Closed by hand afterwards, a panel stays closed for the rest of this page.
+OVERLAY_VISIBILITY.players = false;
+showLiveStandings();
+check(OVERLAY_VISIBILITY.players === false && applied.length === 1, "a later status opened it again");
+
+// Only the one that was hidden is touched.
+page({victory: false});
+showLiveStandings();
+check(OVERLAY_VISIBILITY.victory && Object.keys(boxes).length === 1, "only the tracker was hidden");
+
+// Nothing hidden, nothing done: no refit of a map nobody moved.
+page({});
+showLiveStandings();
+check(!applied.length && !refits.length && !reframed.length, "an untouched browser is left alone");
+console.log("live standings checks passed");
+"""
+
+
+def live_standings_block() -> str:
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    shown = standings[standings.index("let liveStandingsShown = false;"):]
+    return shown[:shown.index("\n}\n") + 3]
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALiveGameShowsItsStandings(unittest.TestCase):
+    """Operator, 2026-12-11: "please show player hud and victory tracker by
+    default in testing mode". The window beside a live game on the M4 Max
+    showed a map alone: the overlay choice is kept per address, and one saved
+    there long before had closed both panels for every game since."""
+
+    def test_a_saved_choice_does_not_hide_them_beside_a_live_game(self):
+        done = subprocess.run(
+            [NODE, "-e", LIVE_STANDINGS_SCENARIOS.replace("__BLOCK__", live_standings_block())],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("live standings checks passed", done.stdout)
+
+
+class TheLiveStatusShowsTheStandings(unittest.TestCase):
+    def test_the_live_status_asks_for_them(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        adopt = source[source.index("function adoptLivePause(status) {"):]
+        self.assertIn("if (livePause.available) showLiveStandings();", adopt[:adopt.index("\n}\n")])
+
+    def test_it_never_writes_the_saved_choice(self):
+        # `setOverlayVisibility` is how a person's click is kept; a default
+        # that went through it would replace the choice of every other page
+        # on the address.
+        block = live_standings_block()
+        self.assertNotIn("setOverlayVisibility", block)
+        self.assertNotIn("localStorage", block)
 
 
 VICTORY_ROAD_TURNS_SCENARIOS = r"""
