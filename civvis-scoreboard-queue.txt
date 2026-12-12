@@ -5,6 +5,5 @@
 # 3 x science c6 Deity (no mod) for civvis-61: confirm the current build on the Lv 8 Diplo-on row.
 # 2026-12-11 19:25Z civvis-3c: Lv 8 with Diplomatic off, where a Science win (a video) is possible; also narrows MoonshotMaven / Lv 8 no-diplo.
 # civvis-61 12-12: #7025+#7027 (statue + WC join) read, Firaxis Deity Diplo-on
-culture c6 DIFFICULTY_DEITY
 science c6 DIFFICULTY_DEITY
 culture c6 DIFFICULTY_DEITY
