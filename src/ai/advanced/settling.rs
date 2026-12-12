@@ -1492,7 +1492,7 @@ impl AdvancedAi {
             && g.map
                 .get(g.units[&uid].pos)
                 .is_some_and(|tile| g.rules.is_water(tile));
-        let mut near_scores = BTreeMap::new();
+        let mut near_scores = SettlementScores::default();
         for _ in 0..SETTLER_THREAT_DETOUR_RETRIES {
             let ranked = match near_limit {
                 Some(limit) => self.rank_reachable_settle_site(
@@ -2922,7 +2922,7 @@ impl AdvancedAi {
                         uid,
                         8,
                         avoid,
-                        &mut BTreeMap::new(),
+                        &mut SettlementScores::default(),
                         &mut walk_costs,
                     )
                 } else {
@@ -3933,7 +3933,7 @@ mod detour_site_tests {
             unseen,
             8,
             None,
-            &mut BTreeMap::new(),
+            &mut SettlementScores::default(),
             &mut SettlerWalkCosts::new(),
         )
         .map(|(position, _)| position)
