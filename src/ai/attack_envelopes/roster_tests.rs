@@ -10,19 +10,37 @@ fn a_city_fold_follows_the_roster_across_edits_and_swaps() {
     let mut g = Game::new_full(2, 24, 16, 56_931, 100, 0, false);
     let site = g.units[&g.player_unit_ids(0)[0]].pos;
     let cid = g.found_city_for(0, site, None);
-    let fold = BasicAi::envelope_city_fingerprint;
+    let fold = |game: &Game| {
+        let actual = BasicAi::envelope_city_fingerprint(game);
+        // Preserve the previous reach key bit for bit.
+        let mut expected = FINGERPRINT_SEED;
+        for city in game.cities.values() {
+            for value in [
+                u64::from(city.id),
+                city.owner as u64,
+                city.pos.0 as u64,
+                city.pos.1 as u64,
+            ] {
+                expected = (expected ^ value).wrapping_mul(FINGERPRINT_SEED);
+                expected ^= expected >> 29;
+            }
+        }
+        assert_eq!(actual, expected);
+        actual
+    };
     let stamp = fold(&g);
     let key = BasicAi::attack_envelope_fingerprint(&g, None);
     let mut other = g.clone();
-    assert_eq!(other.cities.envelope_stamp(|| panic!("warm")), stamp);
+    assert_eq!(other.cities.cached_location_stamp(), Some(stamp));
     other.cities.get_mut(&cid).unwrap().owner = 1;
+    assert_eq!(other.cities.cached_location_stamp(), None);
     let captured = fold(&other);
     assert_ne!(captured, stamp);
     assert_eq!(fold(&g), stamp);
     assert_ne!(BasicAi::attack_envelope_fingerprint(&other, None), key);
 
     std::mem::swap(&mut g.cities, &mut other.cities);
-    assert_eq!(g.cities.envelope_stamp(|| panic!("swapped")), captured);
+    assert_eq!(g.cities.cached_location_stamp(), Some(captured));
     assert_eq!(fold(&other), stamp);
     g.cities.values_mut().next().unwrap().pos.0 += 1;
     assert_ne!(fold(&g), captured);
