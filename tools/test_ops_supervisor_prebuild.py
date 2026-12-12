@@ -464,6 +464,7 @@ class NextHeadPrebuildTest(unittest.TestCase):
             f"finish_interrupted_prebuild() {{ {'print resume; return 0' if resume else 'return 1'} }}",
             "write_build_stamp() { print stamp-written; return 0 }",
             "prebuild_stop() { print prebuild-stopped }",
+            'note_build_seconds() { print "timed" }',
             f"cargo() {{ print -u3 cargo; {'return 0' if cargo_ok else 'return 1'} }}",
             "for _ in 1; do",
             block,
@@ -490,16 +491,18 @@ class NextHeadPrebuildTest(unittest.TestCase):
 
     def test_without_a_prebuild_the_head_is_built_and_stamped(self) -> None:
         self.assertEqual(self._head_build("head", stamp=False, adopt=False),
-                         ["adopt", "prebuild-stopped", "cargo", "stamp-written", "args --no-build"])
+                         ["adopt", "prebuild-stopped", "cargo", "timed", "stamp-written",
+                          "args --no-build"])
 
     def test_a_pinned_tree_builds_as_before_and_the_climb_still_builds(self) -> None:
         self.assertEqual(self._head_build("/some/tree", stamp=True, adopt=True),
-                         ["prebuild-stopped", "cargo", "args none"])
+                         ["prebuild-stopped", "cargo", "timed", "args none"])
 
     def test_a_failed_build_waits_and_retries_the_cycle(self) -> None:
         out = self._head_build("head", stamp=False, adopt=False, cargo_ok=False)
         self.assertIn("sleep 120", out)
         self.assertNotIn("stamp-written", out)
+        self.assertNotIn("timed", out, "a failed build is not a measurement")
 
     def test_a_prebuild_in_flight_is_waited_on_no_longer_than_a_boundary_build(self) -> None:
         source = SUPERVISOR.read_text(encoding="utf-8")
@@ -513,6 +516,230 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertIn("prebuild_stop", source[source.index("trap "):source.index("trap ") + 200])
         self.assertEqual(source.count("cargo build --release --bin civvis_orders --bin civvis"), 3,
                          "prebuild, same-tree retry and fallback run the same command")
+
+    # -- a slow host replays the head it has built ----------------------------
+
+    SLOW = "HEAD_CHASE_LIMIT_S=300; note_build_seconds 6533"
+
+    def _build_in_repo(self, revision: str) -> Path:
+        """What a boundary build of `revision` leaves in the runtime tree."""
+        release = self.repo / "target/release"
+        release.mkdir(parents=True, exist_ok=True)
+        (release / "civvis_orders").write_text(f"orders {revision}\n", encoding="utf-8")
+        (release / "civvis").write_text(f"mirror {revision}\n", encoding="utf-8")
+        done = self._zsh(f"write_build_stamp {release} {revision}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return release
+
+    def _replay(self, head: str, setup: str = SLOW) -> str:
+        done = self._zsh(f"{setup}\nbuilt_head_to_replay {head} {self.repo}/target/release "
+                         "|| print declined")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def test_only_a_build_that_compiled_something_measures_the_host(self) -> None:
+        done = self._zsh(textwrap.dedent("""\
+            HEAD_CHASE_LIMIT_S=300
+            host_builds_slowly || print unmeasured
+            note_build_seconds 3
+            [[ -e $BUILD_SECONDS_FILE ]] || print no-op-ignored
+            note_build_seconds 6533
+            host_builds_slowly && print slow
+            note_build_seconds 8
+            host_builds_slowly && print still-slow
+            note_build_seconds 299
+            host_builds_slowly || print quick
+            note_build_seconds 300
+            host_builds_slowly && print at-the-limit
+            HEAD_CHASE_LIMIT_S=0
+            host_builds_slowly || print limit-off
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(),
+                         ["unmeasured", "no-op-ignored", "slow", "still-slow", "quick",
+                          "at-the-limit", "limit-off"])
+        self.assertEqual((self.logs / "last-head-build-seconds").read_text().strip(), "300")
+
+    def test_a_slow_host_replays_the_head_its_tree_holds(self) -> None:
+        release = self._build_in_repo(self.first)
+        newer = self._commit("second")
+        self.assertEqual(self._replay(newer), self.first)
+        self.assertEqual((release / "civvis").read_text(), f"mirror {self.first}\n")
+        self.assertEqual(self._cargo_calls(), [], "nothing is built at the boundary")
+
+    def test_a_host_that_builds_quickly_never_replays(self) -> None:
+        self._build_in_repo(self.first)
+        newer = self._commit("second")
+        self.assertEqual(self._replay(newer, "HEAD_CHASE_LIMIT_S=300"), "declined")
+        self.assertEqual(self._replay(newer, "HEAD_CHASE_LIMIT_S=300; note_build_seconds 87"),
+                         "declined")
+        self.assertEqual(self._replay(newer, self.SLOW + "; BUILT_HEAD_REPLAY_S=0"), "declined")
+
+    def test_a_built_exact_head_is_left_to_the_ordinary_path(self) -> None:
+        self._build_in_repo(self.first)
+        self.assertEqual(self._replay(self.first), "declined")
+        # ... and so is one the prebuild has finished and stamped.
+        self._make_tree()
+        newer = self._commit("second")
+        done = self._zsh(f"prebuild_once {self.first}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self._replay(newer), "declined")
+
+    def test_a_build_past_the_replay_window_is_not_replayed(self) -> None:
+        release = self._build_in_repo(self.first)
+        newer = self._commit("second")
+        stamp = release / ".civvis-built-revision"
+        old = stamp.stat().st_mtime - 21601
+        os.utime(stamp, (old, old))
+        self.assertEqual(self._replay(newer), "declined")
+        os.utime(stamp, (old + 120, old + 120))
+        self.assertEqual(self._replay(newer), self.first)
+
+    def test_only_a_vouched_revision_main_once_was_is_replayed(self) -> None:
+        release = self._build_in_repo("9" * 40)
+        newer = self._commit("second")
+        self.assertEqual(self._replay(newer), "declined", "a revision main never was")
+        self._build_in_repo(self.first)
+        (release / "civvis").write_text("rebuilt by hand\n", encoding="utf-8")
+        self.assertEqual(self._replay(newer), "declined", "bytes the stamp does not vouch for")
+
+    def test_a_finished_prebuild_is_kept_and_replayed_while_the_next_one_compiles(self) -> None:
+        release = self._build_in_repo(self.first)
+        self._make_tree()
+        second = self._commit("second")
+        done = self._zsh(f"prebuild_once {self.first}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        kept = self.tree / "target/built"
+        self.assertEqual((kept / "civvis").read_text(), f"mirror {second}\n")
+        third = self._commit("third")
+        # The loop has started on `third`: target/release is unstamped for
+        # the hours that build takes.
+        (self.tree / "target/release/.civvis-built-revision").unlink()
+        self.assertEqual(self._replay(third), second)
+        self.assertEqual((release / "civvis_orders").read_text(), f"orders {second}\n")
+        self.assertEqual((release / "civvis").read_text(), f"mirror {second}\n")
+        self.assertEqual((release / ".civvis-built-revision").read_bytes(),
+                         (kept / ".civvis-built-revision").read_bytes())
+        self.assertEqual(list(release.glob(".*.tmp")), [])
+        # The next boundary plays what the tree now holds, with no second copy.
+        self.assertEqual(self._replay(third), second)
+
+    def test_a_kept_prebuild_behind_the_trees_own_build_is_not_installed(self) -> None:
+        self._make_tree()
+        done = self._zsh(f"prebuild_once {'0' * 40}")     # keeps `first`
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.tree / "target/built/.civvis-built-revision").exists())
+        second = self._commit("second")
+        release = self._build_in_repo(second)
+        third = self._commit("third")
+        self.assertEqual(self._replay(third), second)
+        self.assertEqual((release / "civvis").read_text(), f"mirror {second}\n")
+
+    def test_a_slow_hosts_prebuild_runs_at_the_supervisors_priority(self) -> None:
+        nice = self.root / "bin" / "nice"
+        nice.write_text('#!/bin/sh\necho "$2" >> "$CARGO_CALLS.nice"\nshift 2\nexec "$@"\n',
+                        encoding="utf-8")
+        nice.chmod(0o755)
+        self._make_tree()
+        self._commit("second")
+        done = self._zsh(f"PREBUILD_NICE=7; PREBUILD_SLOW_NICE=2; HEAD_CHASE_LIMIT_S=300\n"
+                         f"prebuild_once {self.first}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self._commit("third")
+        done = self._zsh(f"PREBUILD_NICE=7; PREBUILD_SLOW_NICE=2; {self.SLOW}\n"
+                         f"prebuild_once {self.first}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(Path(str(self.calls) + ".nice").read_text().split(), ["7", "2"])
+
+    def _boundary_replay(self, *, pin: str = "head", built: str | None = "b" * 40,
+                         checkout_ok: bool = True) -> list[str]:
+        block = _between("  # >>> built head replay\n", "  # <<< built head replay\n")
+        seconds = self.logs / "last-head-build-seconds"
+        seconds.write_text("6533\n", encoding="utf-8")
+        script = "\n".join([
+            "set -u",
+            f"PIN={pin}", "REPO=/r", "SUP=/dev/null", "HEAD_CHASE_LIMIT_S=300",
+            f"BUILD_SECONDS_FILE={seconds}",
+            f"AT={'a' * 40}",
+            'say() { print -r -- "say $*" }',
+            "built_head_to_replay() {",
+            '  print -u2 "asked $1 $2"',
+            f"  {'print -r -- ' + built if built else 'return 1'}",
+            "}",
+            "git() {",
+            '  case "$*" in',
+            '    *rev-parse*) print -r -- "$AT" ;;',
+            f"    *checkout*{'b' * 40}) {'AT=' + 'b' * 40 if checkout_ok else 'return 1'} ;;",
+            '    *checkout*) AT=${@[-1]} ;;',
+            "  esac",
+            "}",
+            block,
+            'print -r -- "playing=${PLAYING_BUILT_HEAD:-none} at=$AT"',
+        ])
+        done = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True)
+        return done.stderr.splitlines() + done.stdout.splitlines()
+
+    def test_the_boundary_moves_the_tree_to_the_head_it_replays(self) -> None:
+        out = self._boundary_replay()
+        self.assertEqual(out[0], f"asked {'a' * 40} /r/target/release")
+        self.assertEqual(out[-1], f"playing={'b' * 40} at={'b' * 40}")
+        said = [line for line in out if line.startswith("say ")]
+        self.assertEqual(len(said), 1)
+        for part in ("origin/main is aaaaaaa", "took 6533s", "under 300s", "playing bbbbbbb"):
+            self.assertIn(part, said[0])
+
+    def test_a_boundary_with_nothing_to_replay_keeps_the_exact_head(self) -> None:
+        self.assertEqual(self._boundary_replay(built=None),
+                         [f"asked {'a' * 40} /r/target/release", f"playing=none at={'a' * 40}"])
+
+    def test_a_tree_that_cannot_move_to_the_built_head_stays_exact(self) -> None:
+        out = self._boundary_replay(checkout_ok=False)
+        self.assertEqual(out[-1], f"playing=none at={'a' * 40}")
+        self.assertEqual([line for line in out if line.startswith("say ")], [])
+
+    def test_a_pinned_tree_never_replays(self) -> None:
+        self.assertEqual(self._boundary_replay(pin="/some/tree"),
+                         [f"playing=none at={'a' * 40}"])
+
+    def _beside_the_game(self, *, pin: str = "head", replaying: bool, live_loop: bool) -> list[str]:
+        block = _between("  # >>> prebuild beside the game\n", "  # <<< prebuild beside the game\n")
+        script = "\n".join([
+            "set -u",
+            f"PIN={pin}", f"HEAD_REVISION={'a' * 40}",
+            f"PLAYING_BUILT_HEAD={'a' * 40 if replaying else ''}",
+            f"PREBUILD_PID={'$$' if live_loop else '999999'}",
+            'prebuild_start() { print -r -- "start $1" }',
+            block,
+        ])
+        done = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True)
+        return done.stdout.splitlines()
+
+    def test_a_replayed_head_keeps_the_build_in_flight(self) -> None:
+        self.assertEqual(self._beside_the_game(replaying=True, live_loop=True), [])
+
+    def test_a_replayed_head_with_no_loop_alive_starts_one(self) -> None:
+        self.assertEqual(self._beside_the_game(replaying=True, live_loop=False),
+                         [f"start {'a' * 40}"])
+
+    def test_an_exact_head_restarts_the_loop_as_before(self) -> None:
+        self.assertEqual(self._beside_the_game(replaying=False, live_loop=True),
+                         [f"start {'a' * 40}"])
+        self.assertEqual(self._beside_the_game(pin="/some/tree", replaying=False, live_loop=True),
+                         [])
+
+    def test_the_replay_is_wired_into_the_cycle(self) -> None:
+        source = SUPERVISOR.read_text(encoding="utf-8")
+        checkout = source.index("git checkout --quiet --detach origin/main")
+        replay = source.index("  # >>> built head replay\n")
+        arm = source.index("if ! resolve_forced_arm; then")
+        self.assertLess(checkout, replay)
+        self.assertLess(replay, arm, "the tree moves before the force files are read")
+        self.assertIn('"$HEAD_SHA" != "$ORIGIN_MAIN_SHA" && "$HEAD_SHA" != "$PLAYING_BUILT_HEAD"',
+                      source)
+        self.assertIn('[[ "$PIN" == "head" && -z "${PLAYING_BUILT_HEAD:-}" ]]',
+                      _between("  # >>> head recheck\n", "  # <<< head recheck\n"))
+        self.assertIn("BUILT_HEAD_REPLAY_S=${CIVVIS_BUILT_HEAD_REPLAY_S:-21600}", source)
+        self.assertIn("HEAD_FETCH_GRACE_S=${CIVVIS_HEAD_FETCH_GRACE_S:-21600}", source)
 
 
 if __name__ == "__main__":

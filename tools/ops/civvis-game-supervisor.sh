@@ -743,6 +743,116 @@ build_stamp_matches() {
   [[ "$stamp" == "$revision $digests" ]]
 }
 
+# ★ A HOST THAT TAKES HOURS TO BUILD PLAYED NOTHING BETWEEN GAMES. On
+# 2026-12-12 this Mac shared its cores with some forty other compiles of the
+# crate (load average 150-200). Its boundary builds took 10m31s, 34m14s,
+# 1h49m and then more than two hours, each with the lane idle, for games that
+# last about a quarter of an hour: from 06:36Z to past 12:00Z it played none.
+# The prebuild above could not help. It is adopted only for the exact head,
+# main took a merge every six minutes, and each launch restarted it.
+#
+# So a host whose last build ran past HEAD_CHASE_LIMIT_S does not build at
+# the boundary. It plays the newest head it already holds a vouched build of
+# (what $REPO built last, or a finished prebuild ahead of that) and leaves
+# the next head compiling beside the game, at the supervisor's own priority.
+# The stamp still vouches for every byte played and the game is filed under
+# the revision it ran (`CIVVIS_COMMIT`). A build is replayed for at most
+# BUILT_HEAD_REPLAY_S after this tree got it, the staleness a dropped network
+# is already allowed (HEAD_FETCH_GRACE_S); past that the boundary builds the
+# exact head as before. A host that builds in a minute never enters this:
+# its last build is under the limit. `0` never replays.
+BUILT_HEAD_REPLAY_S=${CIVVIS_BUILT_HEAD_REPLAY_S:-21600}
+PREBUILD_SLOW_NICE=${CIVVIS_PREBUILD_SLOW_NICE:-0}
+BUILD_SECONDS_FILE=${CIVVIS_BUILD_SECONDS_FILE:-$LOGS/last-head-build-seconds}
+# A cargo run that found nothing to compile says nothing about the host.
+BUILD_SECONDS_FLOOR=30
+# Where a finished prebuild is kept. The loop unstamps target/release the
+# moment it starts on the next tip, hours before that build replaces it.
+PREBUILT_KEEP=$PREBUILD_TREE/target/built
+
+# Record how long a build that compiled something took.
+note_build_seconds() {
+  local seconds=$1
+  [[ "$seconds" == <-> ]] && (( seconds >= BUILD_SECONDS_FLOOR )) || return 0
+  print -r -- "$seconds" > "$BUILD_SECONDS_FILE.$$.tmp" 2>/dev/null || return 0
+  mv -f "$BUILD_SECONDS_FILE.$$.tmp" "$BUILD_SECONDS_FILE" 2>/dev/null || true
+}
+
+# True when the last recorded build ran past HEAD_CHASE_LIMIT_S.
+host_builds_slowly() {
+  local seconds=""
+  (( ${HEAD_CHASE_LIMIT_S:-0} > 0 )) || return 1
+  [[ -r "$BUILD_SECONDS_FILE" ]] || return 1
+  seconds=$(<"$BUILD_SECONDS_FILE")
+  [[ "$seconds" == <-> ]] && (( seconds >= HEAD_CHASE_LIMIT_S ))
+}
+
+# The revision a release directory's stamp vouches for, bytes re-hashed.
+stamped_revision() {
+  local dir=$1 revision=""
+  [[ -f "$dir/$BUILD_STAMP_NAME" ]] || return 1
+  revision=$(cut -d' ' -f1 "$dir/$BUILD_STAMP_NAME" 2>/dev/null)
+  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+  build_stamp_matches "$dir" "$revision" || return 1
+  print -r -- "$revision"
+}
+
+# True when `$1`'s stamp was written within BUILT_HEAD_REPLAY_S.
+build_stamp_is_young() {
+  local dir=$1 written=""
+  zmodload zsh/datetime 2>/dev/null
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  written=$(zstat +mtime -- "$dir/$BUILD_STAMP_NAME" 2>/dev/null) || return 1
+  [[ "$written" == <-> ]] || return 1
+  (( EPOCHSECONDS - written <= BUILT_HEAD_REPLAY_S ))
+}
+
+# Copy the pair the prebuild just stamped to $PREBUILT_KEEP, stamp last.
+keep_prebuilt() {
+  local revision=$1 src=$PREBUILD_TREE/target/release bin=""
+  build_stamp_matches "$src" "$revision" || return 1
+  mkdir -p "$PREBUILT_KEEP" || return 1
+  rm -f -- "$PREBUILT_KEEP/$BUILD_STAMP_NAME"
+  for bin in civvis_orders civvis; do
+    cp -c "$src/$bin" "$PREBUILT_KEEP/.$bin.$$.tmp" 2>/dev/null \
+      || cp "$src/$bin" "$PREBUILT_KEEP/.$bin.$$.tmp" || return 1
+    mv -f "$PREBUILT_KEEP/.$bin.$$.tmp" "$PREBUILT_KEEP/$bin" || return 1
+  done
+  write_build_stamp "$PREBUILT_KEEP" "$revision"
+}
+
+# The newest head this host holds a vouched build of, when it is too slow to
+# build `$1` (the origin/main just checked out) at this boundary. Prints the
+# revision; its binaries are then in `$2`. A kept prebuild ahead of what `$2`
+# holds is installed there first. Fails, touching nothing, on a host that
+# builds quickly, when `$1` itself is built, or when nothing young enough
+# that main once was is held.
+built_head_to_replay() {
+  local head=$1 dest=$2 held="" kept=""
+  (( BUILT_HEAD_REPLAY_S > 0 )) || return 1
+  host_builds_slowly || return 1
+  held=$(stamped_revision "$dest") || held=""
+  kept=$(stamped_revision "$PREBUILT_KEEP") || kept=""
+  [[ "$held" == "$head" || "$kept" == "$head" ]] && return 1
+  build_stamp_matches "$PREBUILD_TREE/target/release" "$head" && return 1
+  if [[ -n "$kept" && "$kept" != "$held" ]] \
+      && git -C "$REPO" merge-base --is-ancestor "$kept" "$head" 2>/dev/null \
+      && { [[ -z "$held" ]] \
+           || git -C "$REPO" merge-base --is-ancestor "$held" "$kept" 2>/dev/null; } \
+      && build_stamp_is_young "$PREBUILT_KEEP"; then
+    if install_prebuilt "$kept" "$dest" "$PREBUILT_KEEP"; then
+      print -r -- "$kept"
+      return 0
+    fi
+    # A copy that did not verify may have replaced what `$dest` held.
+    held=$(stamped_revision "$dest") || held=""
+  fi
+  [[ -n "$held" ]] || return 1
+  git -C "$REPO" merge-base --is-ancestor "$held" "$head" 2>/dev/null || return 1
+  build_stamp_is_young "$dest" || return 1
+  print -r -- "$held"
+}
+
 # The revision an in-flight prebuild is compiling, when its loop is alive.
 prebuild_building() {
   [[ -n "$PREBUILD_PID" ]] && kill -0 "$PREBUILD_PID" 2>/dev/null || return 1
@@ -762,7 +872,7 @@ prebuild_stop() {
 # One pass: fetch the tip into this worktree's FETCH_HEAD and, when it is
 # neither the revision being played nor already built, build it.
 prebuild_once() {
-  local playing=$1 tip="" rc=0 started=$SECONDS
+  local playing=$1 tip="" rc=0 started=$SECONDS priority=$PREBUILD_NICE
   git -C "$PREBUILD_TREE" -c gc.auto=0 fetch --quiet --no-tags --refmap= \
       origin main >>"$PREBUILD_LOG" 2>&1 || return 1
   tip=$(git -C "$PREBUILD_TREE" rev-parse FETCH_HEAD 2>/dev/null) || return 1
@@ -779,7 +889,10 @@ prebuild_once() {
   rm -f -- "$PREBUILD_TREE/target/release/$BUILD_STAMP_NAME"
   print -r -- "$tip" > "$PREBUILD_TREE/target/.civvis-prebuilding"
   print -r -- "[$(date -u +%FT%TZ)] building ${tip:0:7} (playing ${playing:0:7})" >>"$PREBUILD_LOG"
-  ( cd "$PREBUILD_TREE" && exec nice -n "$PREBUILD_NICE" \
+  # On a slow host this is the only build that will finish; see "A HOST THAT
+  # TAKES HOURS TO BUILD" above.
+  host_builds_slowly && priority=$PREBUILD_SLOW_NICE
+  ( cd "$PREBUILD_TREE" && exec nice -n "$priority" \
       cargo build --release --bin civvis_orders --bin civvis ) >>"$PREBUILD_LOG" 2>&1 &
   PREBUILD_CHILD=$!
   wait "$PREBUILD_CHILD"; rc=$?
@@ -787,6 +900,9 @@ prebuild_once() {
   if (( rc == 0 )) && [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$tip" ]] \
       && write_build_stamp "$PREBUILD_TREE/target/release" "$tip"; then
     print -r -- "[$(date -u +%FT%TZ)] built ${tip:0:7} in $(( SECONDS - started ))s" >>"$PREBUILD_LOG"
+    note_build_seconds $(( SECONDS - started ))
+    keep_prebuilt "$tip" \
+      || print -r -- "[$(date -u +%FT%TZ)] could not keep the ${tip:0:7} pair for a replay" >>"$PREBUILD_LOG"
     PREBUILD_BUILT=1
   else
     print -r -- "[$(date -u +%FT%TZ)] build of ${tip:0:7} FAILED (rc=$rc)" >>"$PREBUILD_LOG"
@@ -866,9 +982,10 @@ prebuild_cpu_seconds() {
     }'
 }
 
-# Copy a proven pair from the prebuild worktree into the runtime worktree.
+# Copy a proven pair from the prebuild worktree (or from `$3`) into the
+# runtime worktree.
 install_prebuilt() {
-  local revision=$1 dest=$2 src=$PREBUILD_TREE/target/release bin=""
+  local revision=$1 dest=$2 src=${3:-$PREBUILD_TREE/target/release} bin=""
   build_stamp_matches "$src" "$revision" || return 1
   mkdir -p "$dest" || return 1
   for bin in civvis_orders civvis; do
@@ -1191,6 +1308,27 @@ while true; do
       continue
     fi
   fi
+  # >>> built head replay
+  # See "A HOST THAT TAKES HOURS TO BUILD" under "next-head prebuild". The
+  # tree moves to the head being played before anything is read from it: the
+  # force files, the control mod and the harness are that revision's.
+  PLAYING_BUILT_HEAD=""
+  if [[ "$PIN" == "head" ]]; then
+    EXACT_HEAD=$(git rev-parse HEAD 2>/dev/null || true)
+    if [[ "$EXACT_HEAD" =~ ^[0-9a-f]{40}$ ]] \
+        && BUILT_HEAD=$(built_head_to_replay "$EXACT_HEAD" "$REPO/target/release"); then
+      if git checkout --quiet --detach "$BUILT_HEAD" >>"$SUP" 2>&1 \
+          && [[ "$(git rev-parse HEAD 2>/dev/null)" == "$BUILT_HEAD" ]]; then
+        PLAYING_BUILT_HEAD=$BUILT_HEAD
+        say "origin/main is ${EXACT_HEAD:0:7}, which is not built here, and the last build took $(<"$BUILD_SECONDS_FILE")s (a boundary build is only made under ${HEAD_CHASE_LIMIT_S}s); playing ${BUILT_HEAD:0:7}, the newest head this host has built, while the next compiles beside the game"
+      else
+        # Back to the exact head; the check below refuses the cycle if even
+        # that fails.
+        git checkout --quiet --detach "$EXACT_HEAD" >>"$SUP" 2>&1 || true
+      fi
+    fi
+  fi
+  # <<< built head replay
   HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || true)
   if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
     say "could not resolve the batch checkout HEAD; refusing to run an unverified batch; retrying in 120s"
@@ -1205,7 +1343,7 @@ while true; do
   HEAD_COMMIT_TIME=$(git show -s --format=%cI HEAD 2>/dev/null || true)
   if [[ "$PIN" == "head" ]]; then
     ORIGIN_MAIN_SHA=$(git rev-parse origin/main 2>/dev/null || true)
-    if [[ "$HEAD_SHA" != "$ORIGIN_MAIN_SHA" ]]; then
+    if [[ "$HEAD_SHA" != "$ORIGIN_MAIN_SHA" && "$HEAD_SHA" != "$PLAYING_BUILT_HEAD" ]]; then
       say "checkout $HEAD_SHA does not equal fetched origin/main ${ORIGIN_MAIN_SHA:-<unresolved>}; refusing to run a stale head batch; retrying in 120s"
       sleep 120
       continue
@@ -1232,11 +1370,14 @@ while true; do
     CLIMB_BUILD_ARGS=(--no-build)
   else
     prebuild_stop
+    HEAD_BUILD_STARTED=$SECONDS
     if ! cargo build --release --bin civvis_orders --bin civvis >>"$SUP" 2>&1; then
       say "build FAILED at $HEAD_SHA; retrying in 120s"
       sleep 120
       continue
     fi
+    # What the next boundary reads to tell a slow host; see "built head replay".
+    note_build_seconds $(( SECONDS - HEAD_BUILD_STARTED ))
     if [[ "$PIN" == "head" ]] && write_build_stamp "$REPO/target/release" "$HEAD_REVISION"; then
       CLIMB_BUILD_ARGS=(--no-build)
     fi
@@ -1260,7 +1401,9 @@ while true; do
   # or a wait on a prebuild still compiling that runs past
   # HEAD_RECHECK_AFTER_S, is rechecked exactly as before, and so is a cycle
   # that somehow holds no fetch moment.
-  if [[ "$PIN" == "head" ]] && { [[ -z "${HEAD_FETCHED_AT:-}" ]] \
+  # A replayed built head is not origin/main by design, and nothing was built
+  # here to recheck: see "built head replay".
+  if [[ "$PIN" == "head" && -z "${PLAYING_BUILT_HEAD:-}" ]] && { [[ -z "${HEAD_FETCHED_AT:-}" ]] \
       || (( SECONDS - HEAD_FETCHED_AT >= HEAD_RECHECK_AFTER_S )); }; then
     if ! git -c gc.auto=0 fetch --quiet origin main >>"$SUP" 2>&1; then
       # The build we are about to launch was cut from a checkout this cycle
@@ -1435,8 +1578,19 @@ while true; do
   # play log written after the mark can vouch for this cycle.
   CYCLE_MARK=$LOGS/.cycle-start
   : > "$CYCLE_MARK"
-  # The next head compiles beside this game (see "next-head prebuild").
-  [[ "$PIN" == "head" ]] && prebuild_start "$HEAD_REVISION"
+  # >>> prebuild beside the game
+  # The next head compiles beside this game (see "next-head prebuild"). A
+  # replayed head keeps a build already in flight: restarted at every
+  # boundary, a slow host's build would never finish.
+  if [[ "$PIN" == "head" ]]; then
+    if [[ -n "${PLAYING_BUILT_HEAD:-}" && -n "$PREBUILD_PID" ]] \
+        && kill -0 "$PREBUILD_PID" 2>/dev/null; then
+      :
+    else
+      prebuild_start "$HEAD_REVISION"
+    fi
+  fi
+  # <<< prebuild beside the game
   # The climb retires the follower above and starts its own fresh one before
   # the attempt.  Carry the exact selected revision under mirror-only names;
   # the climb promotes them only into that replacement follower, so the game
