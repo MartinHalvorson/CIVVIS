@@ -5878,6 +5878,10 @@ pub struct AdvancedAi {
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
+    /// leaves a healthy land soldier within two of any city of ours on its
+    /// post. See `advanced/city_rings_hold_the_one_blow.rs`. Off by default.
+    city_rings_hold_the_one_blow: bool,
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
     /// or fields at least our power. See
@@ -7482,6 +7486,11 @@ pub struct AdvancedAi {
     /// took Settlers before scars it twice as long per earlier capture. See
     /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
     capture_scar_deepens_on_the_ground: bool,
+    /// `doomed-capture-reads-the-host`: a capture the host reads losing
+    /// `doomed_capture_reads_the_host::DOOMED_RATE` Loyalty a turn or worse is
+    /// razed under any plan and at any size. See
+    /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
+    doomed_capture_reads_the_host: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8444,6 +8453,10 @@ pub struct AdvancedAi {
     /// claim and the air surge's hold. See
     /// `advanced/every_launch_holds_the_pad.rs`. Off by default.
     every_launch_holds_the_pad: bool,
+    /// `edge-raid-spares-a-richer-neighbour`: the edge raid is not opened
+    /// on a neighbour whose score is over 4/3 of ours. See
+    /// `advanced/edge_raid_spares_a_richer_neighbour.rs`. Opt-in.
+    edge_raid_spares_a_richer_neighbour: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -8963,9 +8976,9 @@ pub struct AdvancedAi {
     /// `advanced/medina_quarter.rs`. Off by default.
     medina_quarter_houses_the_districts: bool,
     /// `neighborhood-houses-the-capped-city`: after Urbanization, the most
-    /// housing-capped city with no Aqueduct left to claim puts its
-    /// best-housing Neighborhood at the head of its queue, one in flight per
-    /// five cities. See `advanced/neighborhood_houses_the_capped_city.rs`.
+    /// housing-capped city with no Aqueduct left to claim reserves a new
+    /// Neighborhood when it advances the next citizen in time, one in flight
+    /// per five cities. See `advanced/neighborhood_houses_the_capped_city.rs`.
     /// Off by default.
     neighborhood_houses_the_capped_city: bool,
     /// `merchant-confederation-earns-its-slot`: the base deck's
@@ -9716,6 +9729,11 @@ pub struct AdvancedAi {
     /// `declaration-needs-a-capture`: that war is fought for the pad. See
     /// `advanced/launcher_war/raids_without_a_capture.rs`. Opt-in.
     launcher_war_raids_without_a_capture: bool,
+    /// `outgunned-peace-learns-the-upgrade`: at peace, while a met major whose
+    /// city stands within ten tiles of ours fields twice our power, research
+    /// takes the standing army's upgrade the wartime modernization would. See
+    /// `advanced/outgunned_peace_learns_the_upgrade.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -10506,6 +10524,11 @@ pub struct AdvancedAi {
     /// Retainers garrison walk before the reserve's hold. See
     /// `advanced/reserve_garrisons_the_short_cities.rs`. Opt-in.
     reserve_garrisons_the_short_cities: bool,
+    /// `retainers-leads-an-amenity-crisis`: Retainers leads the policy
+    /// portfolio while it would repair three or more cities short of
+    /// Amenities. See `advanced/retainers_leads_an_amenity_crisis.rs`.
+    /// Opt-in.
+    retainers_leads_an_amenity_crisis: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -11472,6 +11495,11 @@ pub struct AdvancedAi {
     /// two tiles out. Acts only through `anvil-spares-the-one-blow`. See
     /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
     spared_soldiers_come_to_the_capital: bool,
+    /// `spared-soldiers-come-to-every-city`: the capital's two-tile limit on
+    /// the Anvil's one-blow rewrite at every city of ours. Acts only through
+    /// `anvil-spares-the-one-blow`. See
+    /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
+    spared_soldiers_come_to_every_city: bool,
     /// `score-seat-sprints-to-the-tally-2`: version 2 of
     /// `score-seat-sprints-to-the-tally`. A Great Person is priced with its
     /// Historic Moment, each class goes to the currency that is idle and
@@ -11666,6 +11694,11 @@ pub struct AdvancedAi {
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
     stalled_surge_takes_the_peace: bool,
+    /// `surge-arm-yields-to-the-capture`: while the air surge arms its wing,
+    /// a Domination seat's ground war on its target is not held once the
+    /// ground corps forecasts a capture. See
+    /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
+    surge_arm_yields_to_the_capture: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12577,6 +12610,11 @@ mod treatment_flags;
 
 mod age_closer;
 mod domination_research_commitment;
+/// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
+mod doomed_capture_reads_the_host;
+/// `edge-raid-spares-a-richer-neighbour`: see
+/// `advanced/edge_raid_spares_a_richer_neighbour.rs`.
+mod edge_raid_spares_a_richer_neighbour;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
 /// `founding-waits-out-the-raiders`: see
@@ -12625,6 +12663,9 @@ mod religion_lane_outlasts_the_denial;
 /// `religion-lane-spreads-from-founding`: see `advanced/religion_lane_spreads.rs`.
 mod religion_lane_spreads;
 mod religion_majorities;
+/// `surge-arm-yields-to-the-capture`: see
+/// `advanced/surge_arm_yields_to_the_capture.rs`.
+mod surge_arm_yields_to_the_capture;
 /// A short, defender-only declaration shock. See
 /// `advanced/surprise_defense.rs`.
 mod surprise_defense;
@@ -12719,6 +12760,9 @@ mod religion_race_expands;
 mod religious_seat_dedicates_to_the_evangelists;
 /// `reserve-garrisons-the-short-cities`: see `advanced/reserve_garrisons_the_short_cities.rs`.
 mod reserve_garrisons_the_short_cities;
+/// `retainers-leads-an-amenity-crisis`: see
+/// `advanced/retainers_leads_an_amenity_crisis.rs`.
+mod retainers_leads_an_amenity_crisis;
 /// `rival-launch-outranks-the-army-upgrade`: see
 /// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
 mod rival_launch_outranks_the_army_upgrade;
@@ -12938,6 +12982,10 @@ mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
 
+/// `city-rings-hold-the-one-blow`: see the module.
+mod city_rings_hold_the_one_blow;
+#[cfg(test)]
+mod city_rings_hold_the_one_blow_tests;
 /// `diplo-seat-allies-every-friend`: see
 /// `advanced/diplo_allies_every_friend.rs`.
 mod diplo_allies_every_friend;
@@ -13178,6 +13226,9 @@ mod outgrown_army_holds_the_claims;
 /// also reaches a neighbour we cannot see within ten tiles. See
 /// `advanced/outgrown_army_holds_the_claims_2.rs`.
 mod outgrown_army_holds_the_claims_2;
+/// `outgunned-peace-learns-the-upgrade`: see
+/// `advanced/outgunned_peace_learns_the_upgrade.rs`.
+mod outgunned_peace_learns_the_upgrade;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -28818,6 +28869,10 @@ impl AdvancedAi {
                     if hopeless_occupation {
                         value += 120.0 + -loyalty_delta * 8.0;
                     }
+                    // `doomed-capture-reads-the-host`: the host's own Loyalty
+                    // rate dooms the city under any plan. 0 with the gene
+                    // off.
+                    value += self.doomed_capture_raze_value(before, pid, city_id);
                 }
                 Action::LiberateCity { .. } => {
                     if strategy == GrandStrategy::Diplomacy {
