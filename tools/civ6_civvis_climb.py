@@ -2436,6 +2436,8 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         + (["--wc-join-cast"] if getattr(args, "wc_join_cast", False) else [])
         + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
         + (["--wc-carry-tie"] if getattr(args, "wc_carry_tie", False) else [])
+        + (["--wc-carry-offered"] if getattr(args, "wc_carry_offered", False) else [])
+        + (["--wc-join-competitions"] if getattr(args, "wc_join_competitions", False) else [])
         + (["--dv-claim-cast"] if getattr(args, "dv_claim_cast", False) else [])
         + (["--wc-military-edge"] if getattr(args, "wc_military_edge", False) else [])
         + [word for player, last_turn in sorted((quarantine or {}).items())
@@ -3323,6 +3325,38 @@ def wc_carry_tie_mode(requested: bool | None, environ=None,
     return policy_switch("CIVVIS_WC_CARRY_TIE", requested, environ, path)
 
 
+def wc_carry_offered_mode(requested: bool | None, environ=None,
+                          path: Path | None = None) -> bool:
+    """Whether a regular resolution our vote would miss buys the fewest votes
+    that carry a target the ballot offers (`civ6_play.py --wc-carry-offered`,
+    `CivvisWcJoinCast`, choice `offer`).
+
+    `--wc-carry-offered` / `--no-wc-carry-offered`, else
+    `CIVVIS_WC_CARRY_OFFERED` (see `policy_switch`). Opt-in: it takes what the
+    join and the tie rules leave, a target the rivals carry that we have not
+    met, a tie we are one of, and an option tie. Recorded as
+    `wc_ballot_context.wc_cast_join` (`offer`, `offer_option`,
+    `offer_target`, `offer_votes`, `offer_price`); `loaded.wc_carry_offered`.
+    """
+    return policy_switch("CIVVIS_WC_CARRY_OFFERED", requested, environ, path)
+
+
+def wc_join_competitions_mode(requested: bool | None, environ=None,
+                              path: Path | None = None) -> bool:
+    """Whether a Science, Culture or Religious seat votes itself into every
+    scored competition while the Diplomatic victory is on
+    (`civ6_play.py --wc-join-competitions`, `CivvisCongressJoin.choose`).
+
+    `--wc-join-competitions` / `--no-wc-join-competitions`, else
+    `CIVVIS_WC_JOIN_COMPETITIONS` (see `policy_switch`). Opt-in: without it
+    only a Diplomatic seat or a Congress racer joins them all, and the armed
+    `racer-seat-claims-the-competition` has no competition to act on.
+    Recorded as `wc_join_vote` (`votes`, `skipped`);
+    `loaded.wc_join_competitions`.
+    """
+    return policy_switch("CIVVIS_WC_JOIN_COMPETITIONS", requested, environ, path)
+
+
 def operator_victory_lane(requested: str, path: Path | None = None,
                           warn=None) -> str:
     """The lane to play: the operator's file when it names one, else `requested`."""
@@ -4013,6 +4047,22 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--no-wc-carry-tie", dest="wc_carry_tie",
                     action="store_const", const=False,
                     help="leave target ties to the host, whatever the policy says")
+    ap.add_argument("--wc-carry-offered", dest="wc_carry_offered",
+                    action="store_const", const=True, default=None,
+                    help="forwarded to civ6_play.py: a regular resolution our vote would "
+                         "miss buys the fewest votes that carry a target the ballot offers "
+                         "(default: CIVVIS_WC_CARRY_OFFERED, else off)")
+    ap.add_argument("--no-wc-carry-offered", dest="wc_carry_offered",
+                    action="store_const", const=False,
+                    help="leave a missed resolution missed, whatever the policy says")
+    ap.add_argument("--wc-join-competitions", dest="wc_join_competitions",
+                    action="store_const", const=True, default=None,
+                    help="forwarded to civ6_play.py: a Science, Culture or Religious seat "
+                         "votes itself into every scored competition while the Diplomatic "
+                         "victory is on (default: CIVVIS_WC_JOIN_COMPETITIONS, else off)")
+    ap.add_argument("--no-wc-join-competitions", dest="wc_join_competitions",
+                    action="store_const", const=False,
+                    help="join only the lane's own competitions, whatever the policy says")
     ap.add_argument("--tile-export-every", type=int, default=4,
                     help="turns between map exports; the operator watches this against the game")
     ap.add_argument("--combat-frames", type=int, default=0,
@@ -4066,6 +4116,8 @@ def _main(resources: ExitStack) -> int:
     args.wc_join_cast = wc_join_cast_mode(args.wc_join_cast)
     args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
     args.wc_carry_tie = wc_carry_tie_mode(args.wc_carry_tie)
+    args.wc_carry_offered = wc_carry_offered_mode(args.wc_carry_offered)
+    args.wc_join_competitions = wc_join_competitions_mode(args.wc_join_competitions)
     args.dv_claim_cast = dv_claim_cast_mode(args.dv_claim_cast)
     args.wc_military_edge = wc_military_edge_mode(args.wc_military_edge)
     # The game's score clock: the speed's own limit unless `--max-turns` names
