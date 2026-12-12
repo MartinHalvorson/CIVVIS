@@ -377,6 +377,32 @@ fn a_harbor_site_without_room_for_the_statue_is_passed_over() {
     assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
 }
 
+/// A reef takes no wonder: a Harbor with nothing but reefs beside it leaves
+/// the Statue no site, and the Statue itself is offered none there.
+#[test]
+fn a_reef_is_no_site_for_the_statue() {
+    let (mut game, ranked) = coastal_empire();
+    let cid = *ranked
+        .iter()
+        .find(|cid| AdvancedAi::statue_harbor_site(&game, 0, **cid).is_some())
+        .unwrap();
+    let (item, _) = AdvancedAi::statue_harbor_site(&game, 0, cid).unwrap();
+    let Item::District { pos, district } = item else {
+        unreachable!()
+    };
+    game.players[0]
+        .civics
+        .insert(crate::name!("civil_engineering"));
+    game.map.tiles.get_mut(&pos).unwrap().district = Some(district);
+    let open = game.wonder_sites(cid, "statue_of_liberty");
+    assert!(!open.is_empty(), "a plain coast tile beside the Harbor");
+    for site in open {
+        game.map.tiles.get_mut(&site).unwrap().feature = Some(crate::name!("reef"));
+    }
+    assert!(game.wonder_sites(cid, "statue_of_liberty").is_empty());
+    assert!(!AdvancedAi::statue_room(&game, &game.cities[&cid], pos));
+}
+
 #[test]
 fn racer_seat_statue_civic_first_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
