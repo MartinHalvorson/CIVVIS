@@ -272,6 +272,120 @@ class EveryScriptParses(unittest.TestCase):
             )
 
 
+@unittest.skipUnless(NODE, "no node on this host")
+class StandingsUpdates(unittest.TestCase):
+    """Run the page's own standings code on a table whose boxes count reads."""
+
+    def setUp(self):
+        self.standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        self.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+    def run_node(self, script):
+        done = subprocess.run([NODE, "-e", 'const assert = require("node:assert/strict");\n' + script],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+
+    def test_scores_keep_the_heading_and_observation_until_their_inputs_change(self):
+        start = self.standings.index("const playerHudHeadingHtml =")
+        end = self.standings.index("\n}\n", self.standings.index("function observePlayerRibbon(")) + 3
+        self.run_node(self.standings[start:end] + r"""
+let ribbon = {}, heading = {};
+const hud = {querySelector: selector => selector === ".diplomacy-ribbon" ? ribbon : heading};
+const document = {getElementById: () => hud};
+let watched = [], patches = [], resets = 0;
+const playerRibbonSizeObserver = {
+  observe(box) { watched.push(box); },
+  disconnect() { watched = []; resets++; },
+};
+function patchHudMarkup(node, html) { patches.push([node, html]); }
+function paint(html) { syncPlayerHudHeading(hud, html); observePlayerRibbon(); }
+const original = heading;
+for (let turn = 0; turn < 150; turn++) paint("score");
+assert.deepEqual(patches, [[original, "score"]]);
+assert.equal(resets, 1);
+paint("score descending");
+assert.equal(patches.length, 2);
+assert.equal(resets, 1);
+heading = {replacement: true};
+paint("score descending");
+assert.deepEqual(patches[2], [heading, "score descending"]);
+assert.deepEqual(watched, [ribbon, heading]);
+assert.equal(resets, 2);
+ribbon = {newList: true};
+paint("score descending");
+assert.equal(patches.length, 3);
+assert.deepEqual(watched, [ribbon, heading]);
+assert.equal(resets, 3);
+ribbon = heading = null;
+paint("hidden");
+assert.deepEqual(watched, []);
+""")
+
+    def test_autofit_places_bars_even_if_both_columns_are_at_their_floors(self):
+        start = self.app.index("function autofitPlayerHudColumn(")
+        end = self.app.index("\n}\n", start) + 3
+        self.run_node(self.app[start:end] + r"""
+const document = {getElementById: () => ({})}, playerHudColumnMinPx = new Map();
+const getComputedStyle = () => ({getPropertyValue: () => "35px"});
+const playerHudColumnContentWidth = () => 84;
+const savePlayerHudColumns = () => {}, savePlayerHudColumnLayout = () => {};
+let flexible = false, placements = 0;
+function syncPlayerHudColumnGrips() { placements++; }
+function syncPlayerHudColumns(place = true) { if (place) syncPlayerHudColumnGrips(); }
+function aimPlayerHudSeam() {
+  if (flexible) syncPlayerHudColumnGrips();
+  return flexible;
+}
+const seam = {left: {key: "player", min: "--hud-player-min"}};
+autofitPlayerHudColumn(seam);
+assert.equal(playerHudColumnMinPx.get("player"), 84);
+assert.equal(placements, 1);
+flexible = true;
+autofitPlayerHudColumn(seam);
+assert.equal(placements, 2);
+""")
+
+    def test_shared_columns_are_measured_once_and_measured_again_after_resize(self):
+        seams = self.standings.index("function playerHudColumnSeams(")
+        start = self.app.index("function playerHudHeadingCell(")
+        end = self.app.index("\n}\n", self.app.index("function syncPlayerHudColumnGrips(")) + 3
+        self.run_node(self.standings[seams:self.standings.index("\n}\n", seams) + 3]
+                      + self.app[start:end] + r"""
+const visiblePlayerHudColumns = () => columns;
+const col = (key, fixed=false) => ({key, fixed});
+const columns = [col("lock", true), col("a"), col("watch", true), col("b"), col("c")];
+assert.deepEqual(playerHudColumnSeams().map(s => [s.left.key, s.right.key, s.index]),
+                 [["a", "b", 0], ["b", "c", 1]]);
+const bars = [0, 1].map(i => ({dataset: {hudColumnSeam: String(i)}, style: {},
+                               setAttribute(name, value) { this[name] = value; }}));
+let reads = 0, middle = 30;
+const box = (width, right) => ({getBoundingClientRect() { reads++; return {width, right}; }});
+const heading = {
+  getBoundingClientRect: () => ({left: 20}),
+  querySelector: selector => ({
+    ".hud-col-grips": {children: bars},
+    '[data-hud-col="a"]': box(20, 40),
+    '[data-hud-col="b"]': box(middle, 50 + middle),
+    '[data-hud-col="c"]': box(70, 120 + middle)
+  })[selector]
+};
+const document = {getElementById: () => ({querySelector: () => heading})};
+const positions = () => bars.map(b => [b.style.left, b["aria-valuenow"]]);
+syncPlayerHudColumnGrips();
+assert.equal(reads, 3);
+assert.deepEqual(positions(), [["20px", "40"], ["60px", "30"]]);
+middle = 70;
+syncPlayerHudColumnGrips();
+assert.equal(reads, 6);
+assert.deepEqual(positions(), [["20px", "22"], ["100px", "50"]]);
+middle = 0;
+syncPlayerHudColumnGrips();
+assert.deepEqual(positions(), [["20px", "22"], ["100px", "50"]]);
+columns.splice(1);
+assert.deepEqual(playerHudColumnSeams(), []);
+""")
+
+
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
 class StandingsRowsWearTheirCivilization(unittest.TestCase):
     """A standings row is its civilization's colour from edge to edge.

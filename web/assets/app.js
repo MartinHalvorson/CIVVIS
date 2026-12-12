@@ -2595,22 +2595,6 @@ function refreshPlayerHudShedColumns() {
   if (state && hudLayoutGesture?.name !== "players") drawPlayerHud();
 }
 
-// One bar per seam between two adjacent flexible columns. A fixed track such
-// as Watch-as owns no bar of its own: the bar on its left edge belongs to the
-// boundary before it and trades width between its flexible neighbors, exactly
-// as the old two-block layout drew that seam on Leader's edge.
-function playerHudColumnSeams() {
-  const columns = visiblePlayerHudColumns();
-  const seams = [];
-  for (let index = 0; index < columns.length - 1; index++) {
-    const left = columns[index];
-    if (left.fixed) continue;
-    const right = columns.slice(index + 1).find(column => !column.fixed);
-    if (!right) break;
-    seams.push({left, right, index: seams.length});
-  }
-  return seams;
-}
 try {
   const saved = JSON.parse(localStorage.getItem(HUD_SORT_STORAGE_KEY) || "{}");
   if (PLAYER_HUD_SORTABLE_COLUMNS.has(saved?.key) &&
@@ -3093,10 +3077,19 @@ function syncPlayerHudColumnGrips() {
   // readings makes the browser lay the whole masthead out again for each grip,
   // once per seam per turn.
   const placed = [];
+  // Adjacent seams share one flexible column, even across a fixed track.
+  // Keep the measurements for this pass only. A drag can change them again
+  // before the next frame.
+  const bounds = new Map();
+  function measure(column) {
+    if (!bounds.has(column))
+      bounds.set(column, playerHudHeadingCell(heading, column)?.getBoundingClientRect());
+    return bounds.get(column);
+  }
   for (const grip of layer.children) {
     const seam = seams[Number(grip.dataset.hudColumnSeam)];
-    const left = seam && playerHudHeadingCell(heading, seam.left)?.getBoundingClientRect();
-    const right = seam && playerHudHeadingCell(heading, seam.right)?.getBoundingClientRect();
+    const left = seam && measure(seam.left);
+    const right = seam && measure(seam.right);
     // A hidden masthead, or one whose heading has not been laid out yet,
     // measures zero everywhere. Leave those bars where they are instead of
     // stacking all fifteen of them against the left edge.
@@ -3247,7 +3240,9 @@ function autofitPlayerHudColumn(seam) {
   if (target > cssFloor) playerHudColumnMinPx.set(seam.left.key, target);
   else playerHudColumnMinPx.delete(seam.left.key);
   syncPlayerHudColumns(false);
-  aimPlayerHudSeam(seam, target);
+  // The new floor can move other columns even if this pair has no width
+  // left to trade. In that case the drag routine returns before placing bars.
+  if (!aimPlayerHudSeam(seam, target)) syncPlayerHudColumnGrips();
   savePlayerHudColumns();
   savePlayerHudColumnLayout();
 }
@@ -3265,19 +3260,6 @@ function resetPlayerHudColumns(persist = true) {
     savePlayerHudColumnLayout();
     if (state) drawPlayerHud();
   }
-}
-
-// Rebuilt with the heading it rides in, so a repaint can never leave a stale
-// bar standing where its columns no longer meet.
-function playerHudColumnGrips() {
-  return `<div class="hud-col-grips">` + playerHudColumnSeams().map(seam =>
-    `<button class="hud-col-grip" type="button" data-hud-column-seam="${seam.index}" ` +
-    `role="separator" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" ` +
-    `title="Drag to divide ${seam.left.label} and ${seam.right.label} · ` +
-    `arrow keys also move it · double-click to fit ${seam.left.label} to its contents · ` +
-    `Home resets the pair" ` +
-    `aria-label="Width divider between the ${seam.left.label} and ${seam.right.label} ` +
-    `columns; drag or use the arrow keys"></button>`).join("") + `</div>`;
 }
 
 function beginPlayerHudColumnGesture(event, grip) {
@@ -28784,7 +28766,9 @@ function patchHudChildren(live, fresh) {
     else live.insertBefore(held, cursor);
     if (held.nodeType === Node.ELEMENT_NODE) {
       patchHudAttributes(held, want);
-      patchHudChildren(held, want);
+      // This slot's children belong to syncPlayerHudHeading. The row itself
+      // still moves with the standings and gets a fresh patch if replaced.
+      if (key !== "standings-heading") patchHudChildren(held, want);
       if (held.nodeName === "SELECT") patchHudSelect(held);
     } else if (held.nodeValue !== want.nodeValue) {
       held.nodeValue = want.nodeValue;
@@ -28929,6 +28913,7 @@ function drawPlayerHud() {
   const jersey = playerHudJerseySpan(visibleColumns);
   const hudWindow = playerHudWindow = planPlayerHudWindow(
     majors, seats, lockedKeys, openCityPlayer, cityRows);
+  const headingHtml = visibleColumns.map(playerHudColumnHead).join("") + playerHudColumnGrips();
   // The corner ✕ folds the standings in place and leaves the turn box; the
   // whole masthead is still switched from Display Settings. Each collapsed
   // half leaves a slim strip that brings it back.
@@ -28941,11 +28926,7 @@ function drawPlayerHud() {
     `aria-orientation="vertical" aria-label="Turn plate width; drag or use arrow keys, double-click resets" ` +
     `title="Drag to size the turn plate · double-click resets"></button>` +
     `<div class="player-standings" tabindex="0" aria-label="Player statistics; scroll horizontally for every column">` +
-    `<div class="ribbon-stat-heading">` +
-    visibleColumns.map(playerHudColumnHead).join("") +
-    // The bars stand on the seams of the heading they are laid over, and are
-    // rebuilt with it so that a repaint can never orphan one.
-    playerHudColumnGrips() + `</div>` +
+    `<div class="ribbon-stat-heading" data-key="standings-heading"></div>` +
     `<div class="diplomacy-ribbon${hudWindow ? " hud-windowed" : ""}" role="list" aria-label="Player statistics" ` +
     `style="--hud-rows:${rows}">` + majors.map((p, seatIndex) => {
       const color = pcol(p.id);
@@ -29172,6 +29153,10 @@ function drawPlayerHud() {
         (citiesOpen ? playerHudCityRows(p, openCities, hiddenCities, visibleColumns) : "");
     }).join("") + `</div>` + hudResizeHandles("player standings", ["n", "s"]);
   drawDossierWindows(scoreRankedMajors, rankById, relationById);
+  // Sorting tied rows can change the heading alone. Invalidate the table
+  // stamp so that change goes through the same gesture and focus guards.
+  if (html === hudHtml && playerHudHeadingHtml.get(hud.querySelector(".ribbon-stat-heading")) !== headingHtml)
+    hudHtml = null;
   // A repaint mid-gesture would take the bar out from under the pointer along
   // with its pointer capture, so a column drag holds the table exactly as a
   // widget drag does. finishPlayerHudColumnGesture() catches it up on release.
@@ -29204,6 +29189,7 @@ function drawPlayerHud() {
   // patched in place, the rows that did not change are not touched at all, and
   // a press, a hover or the keyboard's place in the table outlives the turn.
   patchHudMarkup(hud, html);
+  syncPlayerHudHeading(hud, headingHtml);
   syncPlayerHudEloFloor();
   const playerRibbon = hud.querySelector(".diplomacy-ribbon");
   if (playerRibbon && playerScroll) playerRibbon.scrollTop = playerScroll;
@@ -29391,23 +29377,6 @@ function playerHudCityStat(city, key) {
       : [ribbonStat(count), `${name} · world wonders: ${exactStat(count)}`];
   }
   return null;
-}
-
-// Re-aim the size observer after a repaint. Kept apart from the sync so the
-// observer's own initial callback cannot re-enter this and loop.
-//
-// The heading is watched alongside the table because that is the box the
-// column bars are positioned against: the deck collapsing, the victory rail
-// being hidden or a dragged panel edge all move the seams without the table
-// itself ever changing height.
-function observePlayerRibbon() {
-  const hud = document.getElementById("playerhud");
-  const ribbon = hud?.querySelector(".diplomacy-ribbon");
-  const heading = hud?.querySelector(".ribbon-stat-heading");
-  if (!ribbon || !playerRibbonSizeObserver) return;
-  playerRibbonSizeObserver.disconnect();
-  playerRibbonSizeObserver.observe(ribbon);
-  if (heading) playerRibbonSizeObserver.observe(heading);
 }
 
 // Settle which locked rows hold at an edge and where they stack.
