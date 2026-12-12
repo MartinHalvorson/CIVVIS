@@ -3925,6 +3925,94 @@ fn invert(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
     Some(x)
 }
 
+/// Two regressions can have different outcomes yet exactly the same
+/// independent variables. The game timing fits share this inverse and the
+/// row partition used for their large matrix products.
+struct OlsDesign {
+    inverse: Vec<Vec<f64>>,
+    sets: Vec<Vec<usize>>,
+}
+
+impl OlsDesign {
+    fn new<R: AsRef<[f64]> + Sync>(design: &[R], k: usize) -> Option<Self> {
+        let sets = ols_column_sets(k, ols_threads(k));
+        let xtx = weighted_cross_product(design, k, &sets, |_| 1.0);
+        let inverse = invert(&xtx)?;
+        Some(Self { inverse, sets })
+    }
+
+    fn coefficients<R: AsRef<[f64]>>(&self, design: &[R], y: &[f64]) -> Vec<f64> {
+        let k = self.inverse.len();
+        let mut xty = vec![0.0; k];
+        for (row, &value) in design.iter().zip(y) {
+            let row = row.as_ref();
+            for i in 0..k {
+                xty[i] += row[i] * value;
+            }
+        }
+        self.inverse
+            .iter()
+            .map(|row| row.iter().zip(&xty).map(|(a, b)| a * b).sum())
+            .collect()
+    }
+
+    /// The diagonal of the sandwich covariance, for either a clustered
+    /// seat fit or HC1 on independent games. Each supplies its own scale.
+    fn estimates(&self, beta: &[f64], meat: &[Vec<f64>], scale: f64) -> Vec<(f64, f64)> {
+        let inverse = &self.inverse;
+        let k = inverse.len();
+        // Read inverse[b][i] along a row of the transpose.
+        let transposed: Vec<Vec<f64>> = (0..k)
+            .map(|i| (0..k).map(|b| inverse[b][i]).collect())
+            .collect();
+        let variances = ols_owned_values(k, &self.sets, |i| {
+            (0..k)
+                .map(|a| {
+                    (0..k)
+                        .map(|b| inverse[i][a] * meat[a][b] * transposed[i][b])
+                        .sum::<f64>()
+                })
+                .sum::<f64>()
+                * scale
+        });
+        variances
+            .into_iter()
+            .enumerate()
+            .map(|(i, variance)| (beta[i], variance.max(0.0).sqrt()))
+            .collect()
+    }
+}
+
+/// Xᵀ W X for diagonal W. The two halves are equal, so assign just the
+/// upper triangle by column and preserve input row order in every entry.
+/// The timing fit needs (xᵢ × xⱼ) × residual² in that exact order.
+fn weighted_cross_product<R: AsRef<[f64]> + Sync>(
+    design: &[R],
+    k: usize,
+    sets: &[Vec<usize>],
+    weight: impl Fn(usize) -> f64 + Sync,
+) -> Vec<Vec<f64>> {
+    let mut product = ols_owned_rows(k, sets, |mine, out| {
+        for (index, row) in design.iter().enumerate() {
+            let row = row.as_ref();
+            let w = weight(index);
+            for (&i, acc) in mine.iter().zip(out.iter_mut()) {
+                let value = row[i];
+                for j in i..k {
+                    acc[j] += value * row[j] * w;
+                }
+            }
+        }
+    });
+    for i in 1..k {
+        let (above, from_i) = product.split_at_mut(i);
+        for (j, row) in above.iter().enumerate() {
+            from_i[0][j] = row[i];
+        }
+    }
+    product
+}
+
 /// OLS of `y` on `design` — rows that already carry their intercept column —
 /// with cluster-robust (sandwich) standard errors: the seats of one game share
 /// a winner, so their residuals are correlated and a per-seat error would be
@@ -3949,36 +4037,8 @@ where
     // entries a core owns. `ols_clustered_reference` in the tests is the old
     // code, and the tests hold the two equal to the bit.
     let rows = design.len().min(n).min(clusters.len());
-    let sets = ols_column_sets(k, ols_threads(k));
-    let mut xtx = ols_owned_rows(k, &sets, |mine, out| {
-        for row in &design[..rows] {
-            let row = row.as_ref();
-            for (&i, acc) in mine.iter().zip(out.iter_mut()) {
-                let value = row[i];
-                for j in i..k {
-                    acc[j] += value * row[j];
-                }
-            }
-        }
-    });
-    let mut xty = vec![0.0; k];
-    for (row, &value) in design[..rows].iter().zip(y) {
-        let row = row.as_ref();
-        for i in 0..k {
-            xty[i] += row[i] * value;
-        }
-    }
-    // Mirror the upper triangle accumulated above into the lower one.
-    for i in 1..k {
-        let (above, from_i) = xtx.split_at_mut(i);
-        for (j, row) in above.iter().enumerate() {
-            from_i[0][j] = row[i];
-        }
-    }
-    let inverse = invert(&xtx)?;
-    let beta: Vec<f64> = (0..k)
-        .map(|i| (0..k).map(|j| inverse[i][j] * xty[j]).sum())
-        .collect();
+    let fit = OlsDesign::new(&design[..rows], k)?;
+    let beta = fit.coefficients(&design[..rows], y);
     let groups = cluster_groups(&clusters[..rows]);
     let (count, group_of) = (groups.0, &groups.1);
     if count < 2 {
@@ -3994,7 +4054,7 @@ where
             score[i] += row[i] * residual;
         }
     }
-    let meat = ols_owned_rows(k, &sets, |mine, out| {
+    let meat = ols_owned_rows(k, &fit.sets, |mine, out| {
         for score in scores.chunks_exact(k) {
             for (&i, acc) in mine.iter().zip(out.iter_mut()) {
                 let left = score[i];
@@ -4004,29 +4064,8 @@ where
             }
         }
     });
-    // `inverse[b][i]` read down a column is a stride through `k` rows; the
-    // transpose holds the same values in a row.
-    let transposed: Vec<Vec<f64>> = (0..k)
-        .map(|i| (0..k).map(|b| inverse[b][i]).collect())
-        .collect();
     let small_sample = count as f64 / (count - 1) as f64;
-    let variances = ols_owned_values(k, &sets, |i| {
-        (0..k)
-            .map(|a| {
-                (0..k)
-                    .map(|b| inverse[i][a] * meat[a][b] * transposed[i][b])
-                    .sum::<f64>()
-            })
-            .sum::<f64>()
-            * small_sample
-    });
-    Some(
-        variances
-            .into_iter()
-            .enumerate()
-            .map(|(i, variance)| (beta[i], variance.max(0.0).sqrt()))
-            .collect(),
-    )
+    Some(fit.estimates(&beta, &meat, small_sample))
 }
 
 /// Designs at least this wide split their `k × k` work across cores:
@@ -4289,6 +4328,14 @@ impl<'a> Seats<'a> {
         keys.len()
     }
 
+    fn overall_win(&self) -> f64 {
+        if self.wins.is_empty() {
+            0.0
+        } else {
+            self.wins.iter().sum::<f64>() / self.wins.len() as f64
+        }
+    }
+
     fn column(&self, column: usize) -> GeneColumn<'_> {
         GeneColumn {
             design: self.signs.iter().map(|row| [1.0, row[column]]).collect(),
@@ -4516,11 +4563,7 @@ struct Estimates {
 fn estimate(header: &Header, rows: &[Row]) -> Estimates {
     let seats = Seats::of(header, rows);
     let n = seats.rows.len();
-    let overall_win = if n > 0 {
-        seats.wins.iter().sum::<f64>() / n as f64
-    } else {
-        0.0
-    };
+    let overall_win = seats.overall_win();
     let overall_share = if n > 0 {
         seats.shares.iter().sum::<f64>() / n as f64
     } else {
@@ -4781,60 +4824,47 @@ impl CostEstimate {
 /// game's size and length even after taking logs, so a homoskedastic error
 /// would be optimistic here. Rows are one independent game each; no further
 /// clustering is required.
-fn robust_cost_regression(design: &[Vec<f64>], y: &[f64]) -> Option<Vec<(f64, f64)>> {
-    let n = y.len();
+fn robust_cost_regressions(
+    design: &[Vec<f64>],
+    compute: &[f64],
+    time: &[f64],
+) -> Option<Vec<CostPair>> {
+    let n = design.len();
     let k = design.first()?.len();
-    if k == 0 || n < 2 * k + 10 {
+    if k == 0 || n < 2 * k + 10 || compute.len() != n || time.len() != n {
         return None;
     }
-    let mut xtx = vec![vec![0.0; k]; k];
-    let mut xty = vec![0.0; k];
-    for (row, &d) in design.iter().zip(y) {
-        for i in 0..k {
-            xty[i] += row[i] * d;
-            for j in 0..k {
-                xtx[i][j] += row[i] * row[j];
-            }
-        }
-    }
-    let inverse = invert(&xtx)?;
-    let beta: Vec<f64> = (0..k)
-        .map(|i| (0..k).map(|j| inverse[i][j] * xty[j]).sum())
-        .collect();
-    let mut meat = vec![vec![0.0; k]; k];
-    for (row, &d) in design.iter().zip(y) {
-        let fitted: f64 = row.iter().zip(&beta).map(|(x, b)| x * b).sum();
-        let residual2 = (d - fitted).powi(2);
-        for i in 0..k {
-            for j in 0..k {
-                meat[i][j] += row[i] * row[j] * residual2;
-            }
-        }
-    }
+    let fit = OlsDesign::new(design, k)?;
     let hc1 = n as f64 / (n - k) as f64;
-    Some(
-        (0..k)
-            .map(|i| {
-                let variance: f64 = (0..k)
-                    .map(|a| {
-                        (0..k)
-                            .map(|b| inverse[i][a] * meat[a][b] * inverse[b][i])
-                            .sum::<f64>()
-                    })
-                    .sum::<f64>()
-                    * hc1;
-                (beta[i], variance.max(0.0).sqrt())
+    let regress = |y: &[f64]| {
+        let beta = fit.coefficients(design, y);
+        let squared: Vec<_> = design
+            .iter()
+            .zip(y)
+            .map(|(row, &d)| {
+                let fitted: f64 = row.iter().zip(&beta).map(|(x, b)| x * b).sum();
+                (d - fitted).powi(2)
             })
-            .collect(),
-    )
+            .collect();
+        let meat = weighted_cross_product(design, k, &fit.sets, |i| squared[i]);
+        fit.estimates(&beta, &meat, hc1)
+    };
+    Some(regress(compute).into_iter().zip(regress(time)).collect())
 }
+
+/// (log seconds per turn, log seconds per game), each as (coefficient, SE).
+type CostPair = ((f64, f64), (f64, f64));
 
 /// Fit the game timings on an intercept and every screened gene at once. The
 /// intercept absorbs machine-load drift; the gene coefficients therefore
 /// cannot inherit a small chance imbalance in which genomes happened to run
 /// first. When a short pilot cannot support the full matrix, fit each gene
 /// with the same intercept rather than publishing no measurement at all.
-fn adjusted_cost_effects(counts: &[Vec<f64>], y: &[f64]) -> Vec<Option<(f64, f64)>> {
+fn adjusted_cost_effects(
+    counts: &[Vec<f64>],
+    compute: &[f64],
+    time: &[f64],
+) -> Vec<Option<CostPair>> {
     let Some(k) = counts.first().map(Vec::len) else {
         return Vec::new();
     };
@@ -4842,13 +4872,13 @@ fn adjusted_cost_effects(counts: &[Vec<f64>], y: &[f64]) -> Vec<Option<(f64, f64
         .iter()
         .map(|row| std::iter::once(1.0).chain(row.iter().copied()).collect())
         .collect();
-    if let Some(all) = robust_cost_regression(&with_intercept, y) {
+    if let Some(all) = robust_cost_regressions(&with_intercept, compute, time) {
         return all.into_iter().skip(1).map(Some).collect();
     }
     (0..k)
         .map(|column| {
             let one: Vec<Vec<f64>> = counts.iter().map(|row| vec![1.0, row[column]]).collect();
-            robust_cost_regression(&one, y).and_then(|fit| fit.get(1).copied())
+            robust_cost_regressions(&one, compute, time).and_then(|fit| fit.get(1).copied())
         })
         .collect()
 }
@@ -4985,17 +5015,14 @@ fn estimate_costs(header: &Header, rows: &[Row]) -> BTreeMap<String, CostEstimat
     let counts: Vec<Vec<f64>> = games.values().map(|game| game.0.clone()).collect();
     let compute_y: Vec<f64> = games.values().map(|game| game.1).collect();
     let time_y: Vec<f64> = games.values().map(|game| game.2).collect();
-    let compute = adjusted_cost_effects(&counts, &compute_y);
-    let time = adjusted_cost_effects(&counts, &time_y);
+    let effects = adjusted_cost_effects(&counts, &compute_y, &time_y);
     seats
         .columns
         .iter()
         .enumerate()
         .filter_map(|(column, &index)| {
-            let ((compute_log_delta, compute_log_se), (time_log_delta, time_log_se)) = (
-                compute.get(column).copied().flatten()?,
-                time.get(column).copied().flatten()?,
-            );
+            let ((compute_log_delta, compute_log_se), (time_log_delta, time_log_se)) =
+                effects.get(column).copied().flatten()?;
             (compute_log_delta.is_finite()
                 && compute_log_se.is_finite()
                 && time_log_delta.is_finite()
@@ -5069,7 +5096,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
     WinTable {
         seats: n,
         games: seats.games(),
-        overall_win: seats.wins.iter().sum::<f64>() / n.max(1) as f64,
+        overall_win: seats.overall_win(),
         estimates,
     }
 }
@@ -10192,6 +10219,102 @@ mod tests {
         );
     }
 
+    // Original full-matrix serial timing fit, independent of the shared
+    // implementation. Guard both outcomes down to the last bit.
+    fn serial_cost_reference(design: &[Vec<f64>], y: &[f64]) -> Option<Vec<(f64, f64)>> {
+        let n = y.len();
+        let k = design.first()?.len();
+        if k == 0 || n < 2 * k + 10 {
+            return None;
+        }
+        let mut xtx = vec![vec![0.0; k]; k];
+        let mut xty = vec![0.0; k];
+        for (row, &d) in design.iter().zip(y) {
+            for i in 0..k {
+                xty[i] += row[i] * d;
+                for j in 0..k {
+                    xtx[i][j] += row[i] * row[j];
+                }
+            }
+        }
+        let inverse = invert(&xtx)?;
+        let beta: Vec<f64> = (0..k)
+            .map(|i| (0..k).map(|j| inverse[i][j] * xty[j]).sum())
+            .collect();
+        let mut meat = vec![vec![0.0; k]; k];
+        for (row, &d) in design.iter().zip(y) {
+            let fitted: f64 = row.iter().zip(&beta).map(|(x, b)| x * b).sum();
+            let residual2 = (d - fitted).powi(2);
+            for i in 0..k {
+                for j in 0..k {
+                    meat[i][j] += row[i] * row[j] * residual2;
+                }
+            }
+        }
+        let hc1 = n as f64 / (n - k) as f64;
+        Some(
+            (0..k)
+                .map(|i| {
+                    let variance: f64 = (0..k)
+                        .map(|a| {
+                            (0..k)
+                                .map(|b| inverse[i][a] * meat[a][b] * inverse[b][i])
+                                .sum::<f64>()
+                        })
+                        .sum::<f64>()
+                        * hc1;
+                    (beta[i], variance.max(0.0).sqrt())
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn both_timing_fits_match_the_serial_reference() {
+        for k in [2, 7, OLS_PARALLEL_COLUMNS + 1] {
+            let n = k * 4 + 20;
+            let design: Vec<Vec<f64>> = (0..n)
+                .map(|i| {
+                    let bits = draw_genome(19, i, 1, 0, &vec![0.5; k - 1], &[]);
+                    std::iter::once(1.0)
+                        .chain(bits.iter().map(|bit| f64::from(u8::from(*bit))))
+                        .collect()
+                })
+                .collect();
+            let time: Vec<_> = (0..n).map(|i| (4.0 + (i % 29) as f64 * 0.3).ln()).collect();
+            let compute: Vec<_> = time
+                .iter()
+                .enumerate()
+                .map(|(i, t)| t - (120.0 + (i % 31) as f64).ln())
+                .collect();
+            let expected = serial_cost_reference(&design, &compute)
+                .unwrap()
+                .into_iter()
+                .zip(serial_cost_reference(&design, &time).unwrap());
+            let got = robust_cost_regressions(&design, &compute, &time).unwrap();
+            assert_eq!(got.len(), k);
+            for ((a, b), (c, d)) in expected.zip(got) {
+                for (left, right) in [(a, c), (b, d)] {
+                    assert_eq!(left.0.to_bits(), right.0.to_bits());
+                    assert_eq!(left.1.to_bits(), right.1.to_bits());
+                }
+            }
+
+            // Two identical columns make the joint fit singular. Each
+            // single-gene fit must still use both outcomes.
+            let duplicated: Vec<_> = design.iter().map(|x| vec![x[1], x[1]]).collect();
+            let single: Vec<_> = design.iter().map(|x| x[..2].to_vec()).collect();
+            let expected = Some((
+                serial_cost_reference(&single, &compute).unwrap()[1],
+                serial_cost_reference(&single, &time).unwrap()[1],
+            ));
+            assert_eq!(
+                adjusted_cost_effects(&duplicated, &compute, &time),
+                vec![expected; 2]
+            );
+        }
+    }
+
     /// The cost column is the cost of enabling a gene on ONE seat: a game's
     /// seconds per turn grow with how many of its seats carry the gene.
     #[test]
@@ -10276,13 +10399,22 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(60));
         let slept = thread_cpu_seconds().unwrap() - before;
         assert!((0.0..0.03).contains(&slept), "sleeping cost {slept} CPU s");
-        let started = Instant::now();
+        // The tournament can leave a background test with much less than
+        // 20 ms on a core in a 60 ms window. Give it more windows if needed,
+        // still requiring real CPU time and a bounded wait for a broken clock.
         let mut sum = 0u64;
-        while started.elapsed().as_millis() < 60 {
-            sum = std::hint::black_box(sum.wrapping_mul(31).wrapping_add(7));
+        let mut worked = 0.0;
+        for _ in 0..10 {
+            let started = Instant::now();
+            while started.elapsed().as_millis() < 60 {
+                sum = std::hint::black_box(sum.wrapping_mul(31).wrapping_add(7));
+            }
+            worked = thread_cpu_seconds().unwrap() - before - slept;
+            if worked > 0.02 {
+                break;
+            }
         }
-        let worked = thread_cpu_seconds().unwrap() - before - slept;
-        assert!(worked > 0.02, "60 ms of work read {worked} CPU s");
+        assert!(worked > 0.02, "computation cost {worked} CPU s");
     }
 
     /// Rows without a timing publish no cost guess.
