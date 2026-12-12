@@ -58,6 +58,16 @@ fn board() -> (Game, Vec<u32>) {
         city.queue = vec![Item::Building {
             building: name!("monument"),
         }];
+        // Every city is a few turns from a Scout, as a turn-80 city is. Bare
+        // grassland gives a city without the Palace one Production, which
+        // puts a Scout past `LAND_EYE_MAX_STANDARD`.
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            *cid,
+            crate::rules::Yields {
+                production: 10.0,
+                ..Default::default()
+            },
+        );
     }
     g.record_contact(0, 1);
     g.record_contact(0, 2);
@@ -159,7 +169,9 @@ fn fog_behind_a_shut_border_or_across_water_is_no_frontier() {
     for tile in g.map.tiles.keys().copied().collect::<Vec<_>>() {
         g.players[0].explored.insert(tile);
     }
-    // A pocket of fog inside the first rival's borders, which are shut to us.
+    // A pocket of fog inside the first rival's borders, which are shut to us
+    // (borders stand open until their owner has Early Empire).
+    g.players[1].borders_enforced = Some(true);
     let rival_city = g
         .cities
         .values()
