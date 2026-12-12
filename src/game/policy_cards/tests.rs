@@ -120,6 +120,33 @@ fn a_host_menu_proves_the_unlock_but_does_not_open_a_closed_window() {
 }
 
 #[test]
+fn a_pillaged_only_campus_suspends_both_legacy_bonuses_until_repair() {
+    let (mut g, cid) = board();
+    complete(&mut g, cid, "ancestral_hall");
+    g.install_government(0, "monarchy");
+    let pos = crate::game::install_test_district(&mut g, cid, "campus");
+    for pillaged in [false, true, false] {
+        g.map.tiles.get_mut(&pos).unwrap().pillaged = pillaged;
+        g.board_written();
+        let mut with_card = g.clone();
+        slot(&mut with_card).unwrap();
+        let city = &g.cities[&cid];
+        let other = &with_card.cities[&cid];
+        assert_eq!(g.city_specialty_district_count(city), 1);
+        assert_eq!(g.city_earns_republican_legacy(city), !pillaged);
+        let bonus = i64::from(!pillaged);
+        assert_eq!(
+            with_card.city_housing(other) - g.city_housing(city),
+            bonus as f64
+        );
+        assert_eq!(
+            with_card.city_local_amenities(other) - g.city_local_amenities(city),
+            bonus
+        );
+    }
+}
+
+#[test]
 fn a_single_wildcard_gives_both_bonuses_once_per_eligible_city() {
     for (districts, bonus) in [
         (vec![], 0),

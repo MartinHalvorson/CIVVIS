@@ -14,6 +14,15 @@
 use super::*;
 
 impl Game {
+    /// Both Republican Legacy modifiers require CITY_HAS_1_SPECIALTY_DISTRICT.
+    /// A damaged Campus still uses a population slot, but earns neither bonus.
+    pub(crate) fn city_earns_republican_legacy(&self, city: &City) -> bool {
+        city.districts.iter().any(|(district, pos)| {
+            self.rules.districts[district].specialty
+                && self.district_is_active(city, district, *pos)
+        })
+    }
+
     /// The policy slot a host leader's own ability adds to every government,
     /// read from the leader the host reports for the seat: Frederick
     /// Barbarossa's Holy Roman Emperor adds a Military slot, Kublai Khan's

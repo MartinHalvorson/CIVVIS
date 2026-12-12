@@ -1175,7 +1175,7 @@ impl AdvancedAi {
         if available.contains(&crate::name!("gov_classical_republic"))
             && city_ids
                 .iter()
-                .any(|cid| g.city_specialty_district_count(&g.cities[cid]) > 0)
+                .any(|cid| g.city_earns_republican_legacy(&g.cities[cid]))
         {
             desired.push("gov_classical_republic");
         }

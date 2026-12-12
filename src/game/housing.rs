@@ -280,14 +280,15 @@ impl Game {
         // Collectivism's COLLECTIVISM_ADD_HOUSING: +2 in every city.
         s.civics += self.policy_effect(city.owner, crate::name!("city_housing"));
         let specialty_districts = self.city_specialty_district_count(city);
-        if specialty_districts >= 1 {
-            s.civics += self.policy_effect(city.owner, crate::name!("housing_at_1_district"));
-        }
         if specialty_districts >= 2 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_2_districts"));
         }
         if specialty_districts >= 3 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_3_districts"));
+        }
+        let legacy = self.policy_effect(city.owner, crate::name!("housing_at_1_district"));
+        if legacy != 0.0 && self.city_earns_republican_legacy(city) {
+            s.civics += legacy;
         }
         if governor_active {
             s.civics += self.policy_effect(city.owner, crate::name!("governor_housing"));
