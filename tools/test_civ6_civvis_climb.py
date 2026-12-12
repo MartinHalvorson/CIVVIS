@@ -3504,6 +3504,48 @@ class BatchRefreshSecondsTests(unittest.TestCase):
             self.assertIs(climb.wc_carry_tie_mode(
                 None, {"CIVVIS_WC_CARRY_TIE": "on"}, missing), True)
 
+    def test_carrying_an_offered_target_is_opt_in_and_reaches_the_play_command(self):
+        import tempfile
+        base = climb.play_command(self._play_args(), "t",
+                                  Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--wc-carry-offered", base)
+        armed = climb.play_command(self._play_args(wc_carry_offered=True), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual([word for word in armed if word != "--wc-carry-offered"], base)
+        self.assertEqual(armed.count("--wc-carry-offered"), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy"
+            missing = Path(tmp) / "absent"
+            self.assertIs(climb.wc_carry_offered_mode(None, {}, missing), False)
+            policy.write_text("CIVVIS_WC_JOIN_CAST=1\n")
+            self.assertIs(climb.wc_carry_offered_mode(None, {}, policy), False)
+            policy.write_text("CIVVIS_WC_CARRY_OFFERED=1\n")
+            self.assertIs(climb.wc_carry_offered_mode(None, {}, policy), True)
+            self.assertIs(climb.wc_carry_offered_mode(False, {}, policy), False)
+            self.assertIs(climb.wc_carry_offered_mode(
+                None, {"CIVVIS_WC_CARRY_OFFERED": "on"}, missing), True)
+
+    def test_joining_the_competitions_is_opt_in_and_reaches_the_play_command(self):
+        import tempfile
+        base = climb.play_command(self._play_args(), "t",
+                                  Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--wc-join-competitions", base)
+        armed = climb.play_command(self._play_args(wc_join_competitions=True), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual([word for word in armed if word != "--wc-join-competitions"], base)
+        self.assertEqual(armed.count("--wc-join-competitions"), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy"
+            missing = Path(tmp) / "absent"
+            self.assertIs(climb.wc_join_competitions_mode(None, {}, missing), False)
+            policy.write_text("CIVVIS_WC_JOIN_CAST=1\n")
+            self.assertIs(climb.wc_join_competitions_mode(None, {}, policy), False)
+            policy.write_text("CIVVIS_WC_JOIN_COMPETITIONS=1\n")
+            self.assertIs(climb.wc_join_competitions_mode(None, {}, policy), True)
+            self.assertIs(climb.wc_join_competitions_mode(False, {}, policy), False)
+            self.assertIs(climb.wc_join_competitions_mode(
+                None, {"CIVVIS_WC_JOIN_COMPETITIONS": "on"}, missing), True)
+
     def test_the_military_edge_is_opt_in_and_reaches_the_play_command(self):
         import tempfile
         base = climb.play_command(self._play_args(), "t",
