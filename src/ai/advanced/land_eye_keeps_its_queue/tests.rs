@@ -246,8 +246,9 @@ fn the_claim_spares_soldiers_and_settlers_and_waits_out_its_gap() {
     assert_eq!(g.players[0].counters["land_eye_claims"], 2);
 }
 
-/// A founder's Shrine is the Religion seat's own claim, made earlier in the
-/// same turn. The eye leaves it and a Science seat on the same board does not.
+/// A Religion seat's Holy Site chain is its own, claimed earlier in the same
+/// turn. The eye leaves a founder's Shrine; a Science seat on the same board
+/// has no such claim.
 #[test]
 fn a_religion_seats_faith_building_keeps_its_queue() {
     let (mut g, ours) = board();
@@ -277,6 +278,10 @@ fn a_religion_seats_faith_building_keeps_its_queue() {
         0,
         "every queue holds the founder's Shrine"
     );
+    // The chain is spared whichever faith gene placed it.
+    founder.religion_seat_builds_holy_sites = false;
+    founder.claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
+    assert_eq!(scout_heads(&g, &ours), 0);
 
     seat().claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
     assert_eq!(scout_heads(&g, &ours), 1, "no claim keeps a Science seat's");
