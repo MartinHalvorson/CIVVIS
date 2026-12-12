@@ -21,10 +21,14 @@ fn march(kind: &str) -> (Game, BasicAi, u32) {
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
+    // Both improving steps must cost one. The generated map puts a
+    // river on the alternate edge, which costs three with two left.
+    g.map.clear_rivers();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
         tile.hills = false;
+        tile.wonder = None;
         tile.owner_city = None;
         tile.improvement = None;
         tile.district = None;
