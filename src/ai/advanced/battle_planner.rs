@@ -391,7 +391,7 @@ pub(super) fn strike_reach_reading(
             relaxed.push(unit.pos);
             stands.extend(arrivals);
         }
-        None => stands.extend(g.approach_arrivals_on_a_fresh_turn(uid)),
+        None => g.approach_arrivals_on_a_fresh_turn(uid, &mut stands),
     }
     strikes_from_stands(g, pid, uid, stands)
 }
@@ -537,12 +537,9 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
     };
     let after_move = g.promotion_effect(unit, "attack_after_move") > 0.0;
     let host_sight = mirrored_board(g, pid);
-    let mut targets: Vec<Pos> = Vec::new();
-    // Tiles a ranged stand has already reached. The answer is the sorted,
-    // deduplicated union over every stand, and most stands around a unit
-    // offer the same tiles, so once one stand sees a tile no later stand can
-    // change it: its line of sight is not asked again.
-    let mut shot: crate::fast_map::FastSet<Pos> = crate::fast_map::FastSet::default();
+    // A reached tile belongs to the union whether the blow came from
+    // melee or range. Read the bits in Pos order just as attack_reach does.
+    let mut shot = crate::world::TileBits::with_capacity(g.map.tiles.len());
     for (from, kept) in stands {
         if kept <= 0.0 {
             continue;
@@ -554,28 +551,27 @@ fn strikes_from_stands(g: &Game, pid: usize, uid: u32, stands: Vec<(Pos, f64)>) 
         }
         if melee {
             for target in g.nbrs(from) {
-                if g.map.tiles.contains_key(&target) && g.unit_can_melee_target_domain(uid, target)
-                {
-                    targets.push(target);
+                if let Some(index) = g.map.tiles.index_of(target) {
+                    if !shot.contains(index) && g.unit_can_melee_target_domain(uid, target) {
+                        shot.insert(index);
+                    }
                 }
             }
         }
         if ranged && (!siege || from == unit.pos || after_move) {
             g.map.for_each_disk(from, range, |target| {
-                if target != from
-                    && !shot.contains(&target)
-                    && g.map.tiles.contains_key(&target)
-                    && (host_sight || g.unit_has_line_of_sight_from(uid, from, target))
-                {
-                    shot.insert(target);
-                    targets.push(target);
+                if let Some(index) = g.map.tiles.index_of(target) {
+                    if target != from
+                        && !shot.contains(index)
+                        && (host_sight || g.unit_has_line_of_sight_from(uid, from, target))
+                    {
+                        shot.insert(index);
+                    }
                 }
             });
         }
     }
-    targets.sort_unstable();
-    targets.dedup();
-    targets
+    g.map.tiles.positions(&shot).collect()
 }
 
 /// Each source's expected blow on one of our units at one tile: `None` is a

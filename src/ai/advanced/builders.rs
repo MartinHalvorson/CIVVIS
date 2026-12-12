@@ -773,7 +773,7 @@ impl AdvancedAi {
         // a job tile a raider could stand on next turn before it is assigned.
         let reach = self
             .builder_reach_safety_on()
-            .then(|| self.barbarian_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS));
+            .then(|| self.builder_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS));
         let job_out_of_reach = |pos: Pos| {
             reach
                 .as_ref()

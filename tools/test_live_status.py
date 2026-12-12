@@ -363,6 +363,57 @@ class FromALedgerTree(unittest.TestCase):
     """The ref path `beta/publish.sh` uses: results, run summaries and seat
     events all read out of one commit, as the ledger branch lays them out."""
 
+    def test_victory_settings_use_cached_counted_seats_only_within_the_requested_window(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as root:
+            ledger = Path(root) / "results.jsonl"
+            ledger.write_text("".join(json.dumps(row) + "\n" for row in ROWS))
+            folder = Path(root) / "runs"
+            # Two of four selected games have seat readbacks. The first
+            # game's winning seat was observed on a resume.
+            for row, value in ((ROWS[1], False), (ROWS[2], True)):
+                directory = folder / row["tag"]
+                directory.mkdir(parents=True)
+                (directory / "summary.json").write_text(json.dumps({
+                    "victories_off": [] if not value else ["diplomatic"],
+                    "seat": {"victories": {"diplomatic": value}}}))
+                (directory / "events.jsonl.gz").write_bytes(b"unneeded")
+            output = io.StringIO()
+            with patch.object(live_status, "seat_victories", side_effect=AssertionError("read log")), \
+                    patch.object(live_status, "diplomatic_settings", wraps=live_status.diplomatic_settings) as read, \
+                    contextlib.redirect_stdout(output):
+                live_status.main(["--ledger", str(ledger), "--runs", str(folder), "--raw-summaries", "0",
+                                  "--victory-settings", "--no-genes", "--json", "--tag", "civvis-t8-20261126T0"])
+            focus = json.loads(output.getvalue())["focus"]
+            self.assertEqual(focus["diplomatic"]["off"]["wins"], 1)
+            self.assertEqual(focus["diplomatic"]["on"]["games"], 1)
+            self.assertEqual(focus["diplomatic"]["unknown"], 2)
+            self.assertEqual([key for call in read.call_args_list for key in call.args[3]],
+                             [ROWS[3]["tag"], ROWS[4]["tag"]])
+
+    def test_unknown_switch_is_never_off_and_a_later_loss_cannot_change_a_win(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            for key, value in (("first", False), ("string", "false"), ("number", 0),
+                               ("missing", None), ("fallback", None)):
+                (folder / key).mkdir()
+                (folder / key / "summary.json").write_text(json.dumps(
+                    {"seat": {"victories": {"diplomatic": value}}}))
+                (folder / key / "events.jsonl.gz").write_bytes(gzip.compress(json.dumps({
+                    "kind": "seat", "victories": {"diplomatic": True} if key == "fallback" else {}
+                }).encode() + b"\n"))
+            self.assertEqual(live_status.diplomatic_settings(
+                folder, None, folder, ["string", "number", "missing", "fallback"]), {"fallback": True})
+            rows = [run("first", "win", utc="2026-11-26T03:00:00Z"),
+                    run("first-cont1", "defeat", utc="2026-11-26T04:00:00Z")]
+            cached = {"first": {"seat": {"victories": {"diplomatic": True}}}}
+            self.assertEqual(live_status.game_settings(folder, None, folder, live_status.games(rows), cached),
+                             {"first": False})
+            rows[0]["outcome"] = "unfinished"
+            self.assertEqual(live_status.game_settings(folder, None, folder, live_status.games(rows), {}),
+                             {"first": False})
+
     def test_results_settings_and_the_played_list_come_from_the_ref(self):
         import subprocess
         with tempfile.TemporaryDirectory() as root:
@@ -375,6 +426,9 @@ class FromALedgerTree(unittest.TestCase):
                 events = [{"kind": "loaded"}, {"kind": "seat", "victories": {"diplomatic": diplomatic}}]
                 (repo / "runs" / key / "events.jsonl.gz").write_bytes(
                     gzip.compress("".join(json.dumps(e) + "\n" for e in events).encode()))
+            (repo / "runs" / "civvis-t8-20261126T030000Z").mkdir()
+            (repo / "runs" / "civvis-t8-20261126T030000Z" / "summary.json").write_text(
+                json.dumps({"seat": {"victories": {"diplomatic": False}}}))
             (repo / "runs" / "civvis-t8-20261127T000000Z").mkdir(parents=True)
             (repo / "runs" / "civvis-t8-20261127T000000Z" / "summary.json").write_text(
                 json.dumps({"forced": ["beta", "gamma"], "genome_treatments": {"forced": ["gamma"],
@@ -386,7 +440,8 @@ class FromALedgerTree(unittest.TestCase):
             self.assertEqual(len(rows), len(ROWS))
             keys = [game["key"] for game in live_status.games(rows) if live_status.level(game["row"]["difficulty"]) == 8]
             settings = live_status.diplomatic_settings(repo, origin["ref"], None, keys)
-            self.assertEqual(settings, {"civvis-t8-20261126T010000Z": False, "civvis-t8-20261126T020000Z": True})
+            self.assertEqual(settings, {"civvis-t8-20261126T010000Z": False, "civvis-t8-20261126T020000Z": True,
+                                        "civvis-t8-20261126T030000Z": False})
             played = live_status.played_genome(repo, origin["ref"], None, rows)
             self.assertEqual((played["tag"], played["forced"], played["decider_treatments"]),
                              ("civvis-t8-20261127T000000Z", ["beta", "gamma"], 2))

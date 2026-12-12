@@ -10,9 +10,14 @@ fn agent(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_engine_repairs();
     ai.enable_settler_never_idles();
+    // Engine repairs apply the tournament ledger. Set both arms explicitly
+    // so a promotion still exercises the native exception with the gene off.
     if gene {
         ai.enable_settler_fallback_takes_seen_ground();
+    } else {
+        ai.disable_settler_fallback_takes_seen_ground();
     }
+    assert_eq!(ai.settler_fallback_takes_seen_ground, gene);
     ai
 }
 
@@ -42,7 +47,7 @@ fn fog(g: &mut Game, pos: Pos) {
 }
 
 #[test]
-fn the_gene_ships_off_and_the_toggles_are_twins() {
+fn the_stock_agent_starts_without_the_gene_and_the_toggles_are_twins() {
     assert!(!AdvancedAi::new().settler_fallback_takes_seen_ground);
     assert!(!AdvancedAi::legacy().settler_fallback_takes_seen_ground);
     let mut ai = AdvancedAi::new();

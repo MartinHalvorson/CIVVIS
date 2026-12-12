@@ -5185,9 +5185,9 @@ function restoreWorldSpin() {
   updateSpinButton();
 }
 // One tick of the turn. `dt` is milliseconds and a whole turn is the period,
-// so the pace holds however the frames fall — within the fifty-millisecond
-// clamp the caller puts on `dt`, which every motion out here already shares
-// and which keeps a backgrounded tab from returning half a world away.
+// so the pace holds however the frames fall — within the step the caller
+// allows (`worldSpinStep`, below), which keeps a backgrounded tab from
+// returning half a world away.
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
   if (planetMap()) {
@@ -5206,6 +5206,14 @@ function advanceWorldSpin(dt) {
   // every wrapped reading is taken about.
   cam.x -= WW() * dt / worldSpinPeriodMs;
   return true;
+}
+// The turn is a clock and not an ease, so a late frame owes it all the time
+// it took. Stepped by the camera's fifty milliseconds, a computer drawing
+// fifteen frames a second turned its world at 60% of the pace and stopped it
+// with every turn's paint (2026-12-11, docs/VIEWER_SMOOTHNESS.md).
+const WORLD_SPIN_MAX_STEP_MS = 250;
+function worldSpinStep(elapsed) {
+  return Math.max(1, Math.min(WORLD_SPIN_MAX_STEP_MS, elapsed));
 }
 // The button means every world, at the one pace, in the same direction a drag
 // to the right sends the ground. Only those showing their ground on the canvas
@@ -36817,6 +36825,7 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
 }
 function advanceUserCameraMotion(now = performance.now()) {
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
+  const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));
   cameraMotionLast = now;
   let active = false;
   if (cameraZoom) {
@@ -36917,7 +36926,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     // The world's own turn, under everything else here: it is what the camera
     // does when nobody is doing anything with it, and a throw still landing
     // rides on top of it rather than being replaced by it.
-    if (advanceWorldSpin(dt)) active = true;
+    if (advanceWorldSpin(spinDt)) active = true;
     // A globe glides as a turn about a fixed axis rather than as a drift in
     // columns and rows, so it coasts over a pole the same way the drag did.
     const spin = cameraInertia.spin, skyPan = cameraInertia.skyPan;

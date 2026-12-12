@@ -3876,22 +3876,20 @@ def _ledger_commit(repo: Path, tip: str | None, entries: list[tuple[str, bytes]]
     return _git(repo, "commit-tree", tree, *parents, "-m", message, env=env)
 
 
-_PERSONAL_MAILBOX = re.compile(
-    r"@(?:gmail|googlemail|icloud|yahoo|outlook|hotmail|live|proton|protonmail)\.(?:com|me)$",
-    re.IGNORECASE,
-)
-
-
 def _ledger_identity(repo: Path, env: dict) -> dict:
-    """A seat with no git identity (a fresh runner) must still be able to
-    publish; a configured identity is left alone."""
-    if "GIT_COMMITTER_EMAIL" not in {**os.environ, **env}:
-        configured = _git(repo, "config", "user.email", env=env, check=False)
-        # ...unless it is a personal mailbox: the ledger branch is public and a
-        # commit's address is on it for good (227 of its commits carry one).
-        if not configured or _PERSONAL_MAILBOX.search(configured):
-            return {**LEDGER_IDENTITY, **env}
-    return env
+    """The ledger is written as the fleet account, whatever the clone commits as.
+
+    The branch is public and a commit's name and address are on it for good.
+    A configured identity used to be left alone, then (2026-12-11) all but a
+    personal mailbox, which 227 of its commits carry. That was not enough: a
+    clone moved off its mailbox onto its account's noreply address still
+    signs with the account's name, and the 15 newest ledger commits of
+    2026-12-12 carry a person's name that way. A finished game is not
+    anybody's authorship, so neither the clone's configuration nor the
+    environment is asked; only an identity the caller passes is kept.
+    """
+    del repo
+    return {**LEDGER_IDENTITY, **env}
 
 
 def publish_results(ledger: Path, *, remote: str = "origin",

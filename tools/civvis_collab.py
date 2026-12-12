@@ -1900,7 +1900,28 @@ def merge_author_email() -> str:
     return _MERGE_AUTHOR_EMAIL
 
 
-def squash_merge_with_author(number: int, local_head: str) -> Optional[Dict[str, Any]]:
+def squash_message(pr: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """The title and body `main` records for this pull request, or None when
+    the caller never read them (GitHub then writes its default).
+
+    They are what GitHub writes by default, the title with the number and the
+    description, and they are passed for what the default adds. To a squash it
+    appends a `Co-authored-by` trailer for every commit author who is not the
+    merging account: the name and address a clone commits under, copied onto
+    `main`. 19 of the 41 commits merged in the six hours after 2026-12-11
+    carried one that named somebody. A message that is passed is recorded as
+    it is. Both parts go through `public_identifier`, because a description
+    written before the IDs were neutral still quotes them.
+    """
+    title = str(pr.get("title") or "").strip()
+    if not title or not pr.get("number"):
+        return None
+    body = str(pr.get("body") or "").replace("\r\n", "\n").strip()
+    return public_identifier(f"{title} (#{int(pr['number'])})"), public_identifier(body)
+
+
+def squash_merge_with_author(number: int, local_head: str,
+                             message: Optional[Tuple[str, str]] = None) -> Optional[Dict[str, Any]]:
     """Squash-merge through GraphQL, the one merge call that takes the author's
     address (REST's `PUT .../merge` has no field for it). The reply is shaped as
     REST's, so the caller reads either. None when the address is unknown or
@@ -1914,15 +1935,20 @@ def squash_merge_with_author(number: int, local_head: str) -> Optional[Dict[str,
     )
     if node.returncode or not node.stdout.strip():
         return None
+    worded = ("", "", ())
+    if message:
+        worded = (", $headline: String!, $body: String!",
+                  ", commitHeadline: $headline, commitBody: $body",
+                  ("-f", f"headline={message[0]}", "-f", f"body={message[1]}"))
     query = (
-        "mutation($id: ID!, $oid: GitObjectID!, $email: String!) { "
+        f"mutation($id: ID!, $oid: GitObjectID!, $email: String!{worded[0]}) {{ "
         "mergePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid, "
-        "mergeMethod: SQUASH, authorEmail: $email}) "
+        f"mergeMethod: SQUASH, authorEmail: $email{worded[1]}}}) "
         "{ pullRequest { merged mergeCommit { oid } } } }"
     )
     merged = subprocess.run(
         ("gh", "api", "graphql", "-f", f"query={query}", "-f", f"id={node.stdout.strip()}",
-         "-f", f"oid={local_head}", "-f", f"email={email}"),
+         "-f", f"oid={local_head}", "-f", f"email={email}", *worded[2]),
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     if merged.returncode:
@@ -1935,7 +1961,8 @@ def squash_merge_with_author(number: int, local_head: str) -> Optional[Dict[str,
 
 
 def merge_pr_or_observe_auto_merge(
-    repo: Path, *, number: int, local_head: str
+    repo: Path, *, number: int, local_head: str,
+    message: Optional[Tuple[str, str]] = None,
 ) -> Optional[str]:
     """Squash-merge a green PR, accepting auto-merge that wins the same race.
 
@@ -1945,14 +1972,18 @@ def merge_pr_or_observe_auto_merge(
     shipment or a brief propagation gap; re-read the PR, then let the caller
     poll again rather than reporting a false failure.
     """
-    merge_result = squash_merge_with_author(number, local_head)
+    merge_result = (squash_merge_with_author(number, local_head, message) if message
+                    else squash_merge_with_author(number, local_head))
     if not (isinstance(merge_result, dict) and merge_result.get("merged")):
         # Either the address could not be had, or GitHub refused: the plain
         # merge is what tells a real rejection from one that auto-merge won.
+        request: Dict[str, Any] = {"merge_method": "squash", "sha": local_head}
+        if message:
+            request.update(commit_title=message[0], commit_message=message[1])
         merge_result = gh_api_write(
             "PUT",
             f"repos/{REPOSITORY}/pulls/{number}/merge",
-            {"merge_method": "squash", "sha": local_head},
+            request,
             check=False,
         )
     if isinstance(merge_result, dict) and merge_result.get("merged"):
@@ -2244,6 +2275,11 @@ def ship_task(args: argparse.Namespace) -> int:
                     # noreply address, not its primary one (`merge_author_email`).
                     arm = ["gh", "pr", "merge", str(pr["number"]),
                            "--repo", REPOSITORY, "--squash", "--auto", "--delete-branch"]
+                    # The message auto-merge will write, if it wins the race
+                    # (`squash_message`): its default names the commit authors.
+                    worded = squash_message(pr)
+                    if worded and worded[1]:
+                        arm += ["--subject", worded[0], "--body", worded[1]]
                     author_email = merge_author_email()
                     armed = run(
                         arm + (["--author-email", author_email] if author_email else []),
@@ -2261,7 +2297,8 @@ def ship_task(args: argparse.Namespace) -> int:
                         auto_merge_armed = True
                         print(f"auto-merge armed on PR #{pr['number']}")
                 merged_sha = merge_pr_or_observe_auto_merge(
-                    root, number=int(pr["number"]), local_head=local_head
+                    root, number=int(pr["number"]), local_head=local_head,
+                    message=squash_message(pr),
                 )
                 if not merged_sha:
                     print("GitHub is still publishing the auto-merge result; rechecking")
@@ -2601,22 +2638,37 @@ PERSONAL_MAILBOX_RE = re.compile(
 )
 
 
-def impersonal_identity(root: Path) -> Optional[str]:
-    """Make a clone that commits as a personal mailbox commit as its account's
-    noreply address instead, and return that address; None when nothing changed.
+def names_somebody(text: str) -> bool:
+    """Does the check on tracked files (`tools/test_no_personal_information.py`)
+    refuse `text`?"""
+    import test_no_personal_information as rules  # here: only `start` asks
 
-    A commit's addresses are public for good once pushed. The setting is the
-    clone's own (every worktree of it shares it); the machine's global identity
-    is left alone, as is a clone whose address is already not a mailbox.
+    return any(True for _ in rules.findings(text.encode("utf-8")))
+
+
+def impersonal_identity(root: Path) -> Optional[str]:
+    """Make a clone whose commits would name somebody commit as the fleet
+    account, and return the address it commits as now; None when nothing
+    changed.
+
+    A commit's name and addresses are public for good once pushed. A personal
+    mailbox names its owner. So does the noreply address of an account that is
+    named after a person (`<id>+<login>@users.noreply.github.com`), which is
+    what this used to put in the mailbox's place, and so does the name beside
+    it. The setting is the clone's own (every worktree of it shares it); the
+    machine's global identity is left alone, as is a clone that already
+    commits under a name and an address the check accepts.
     """
-    current = git(root, "config", "--get", "user.email", check=False)
-    if not current or not PERSONAL_MAILBOX_RE.search(current):
+    import commit_identity
+
+    name = git(root, "config", "--get", "user.name", check=False)
+    email = git(root, "config", "--get", "user.email", check=False)
+    if not (email and PERSONAL_MAILBOX_RE.search(email)) and not names_somebody(f"{name} <{email}>"):
         return None
-    noreply = merge_author_email()
-    if not noreply:
-        return None
-    git(root, "config", "user.email", noreply)
-    return noreply
+    fleet = commit_identity.FLEET_IDENTITY
+    git(root, "config", "user.name", fleet["GIT_AUTHOR_NAME"])
+    git(root, "config", "user.email", fleet["GIT_AUTHOR_EMAIL"])
+    return fleet["GIT_AUTHOR_EMAIL"]
 
 
 def configure_clone(root: Path) -> None:
@@ -2728,8 +2780,9 @@ def start_task(args: argparse.Namespace) -> int:
         git(root, "config", "civvis.machine", machine)
     configure_clone(root)
     if impersonal_identity(root):
-        print("note: this clone was committing as a personal mailbox, which is public for "
-              "good once pushed; it now commits as its GitHub account's noreply address")
+        print("note: this clone was committing under a name or an address that names "
+              "somebody, which is public for good once pushed; it now commits as the "
+              "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
     report = refresh_repository(root, wait_seconds=30.0)
     failure = (
