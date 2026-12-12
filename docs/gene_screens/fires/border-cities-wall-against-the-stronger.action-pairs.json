@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 15 peacetime boards from five live T11 benchmark games of 2026-12-05/06 in which a city fell with no Walls 2-3 turns after a stronger neighbour declared: civvis-t11-20261205T220742Z Ethiopia t92 t98 t104 (Jimma, Hungary declared t107, fell t110), -T234131Z Arabia t68 t76 t82 (Damascus, Vietnam t85/t87), -20261206T032408Z Hungary t36 t40 t44 (Eger, Sweden t49/t52), -T001209Z Mali t98 t104 t110 (Walata, Norway t116/t119), -T015426Z China t84 t90 t97 (Shenyang, Norway t102/t105). Each board is the run's events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one frozen ci-profile civvis_orders --resumed built from the branch with the run's own requested genome (why.log line 1 forced); the on arm adds --with border-cities-wall-against-the-stronger. 15 of 15 boards completed in both arms; orders differ on 12. Every lost city starts Walls before its war in the on arm: Jimma t92 (3 turns, Hungary 2.4x, city 7 tiles off), Damascus t76 (7 turns, Vietnam 2.6x, 8 tiles), Eger t36 (12 turns, Sweden 1.8x, 4 tiles), Walata t104 (2 turns, Norway 1.4x, 9 tiles), Shenyang t84 (9 turns, Norway 1.2x, 5 tiles); also Homs, Debrecen, Jiaodong and Xi'an. The on arms journal 16 'border-cities-wall-against-the-stronger:' lines, the off arms 0. Unchanged: Jimma t104 and Walata t98 (another claim or the two-at-a-time cap), Damascus t68.",
  "archive": {
   "path": "docs/eval/2026-12-06-border-cities-wall-against-the-stronger.native-queries.tar.xz",
-  "sha256": "4a3a5bbfcf471061907fa000c49021b2c295b81c3ca50e2e9e7418ac2dfa9595"
+  "sha256": "56929ee74f95ad6bb8314547f22bf7b521af6c8716a73069098b956d0fe227e6"
  },
  "members": [
   "native-queries-01/0000/result.json",

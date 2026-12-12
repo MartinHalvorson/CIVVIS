@@ -422,7 +422,7 @@ Recompute rather than quoting, the way that column was:
 ```sh
 python3 - <<'PY'
 import json, statistics, collections, datetime
-rows = [json.loads(l) for l in open('/Users/martin/civvis-civ6-runs/civvis_ladder.jsonl') if l.strip()]
+rows = [json.loads(l) for l in open('/Users/civvis/civvis-civ6-runs/civvis_ladder.jsonl') if l.strip()]
 by = collections.defaultdict(list)
 for r in rows:
     if (r.get('last_turn') or 0) < 200: continue

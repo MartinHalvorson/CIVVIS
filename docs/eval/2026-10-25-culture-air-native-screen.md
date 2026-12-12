@@ -1,7 +1,7 @@
 # Native Culture air-interception: fixed 16-start trial complete
 
 Register the protocol before its starts in
-[PR #4123 comment 6400300434](https://github.com/MartinHalvorson/CIVVIS/pull/4123#issuecomment-6400300434).
+[PR #4123 comment 6400300434](https://civvis.ai/github/pull/4123#issuecomment-6400300434).
 The candidate is a default-off implementation with constructed action/adapter
 coverage and two changed modeled air actions on real observations. Neither the
 original eighteen-prefix census nor 24 internal compatibility games demonstrates
@@ -57,7 +57,7 @@ mirror with an explicit Domination lane and v2 force flag. It never opens the
 real orders channel. The real old frozen binary rejects the tag; the compiled
 candidate accepts it and reports v2 in its actual genome. These are capability
 controls, not native execution or strength. The 15-member observer validation
-archive is 16,460 bytes, SHA-256 `ff91e860f86ee56a2da6de4e5edccda2eeb5a6f61836641050bc4e49961d4386`; every member
+archive is 16,460 bytes, SHA-256 `fa06f97bd8a3fd88344e363ec698b7b59b1ad79da3bbfdc0dff9782eb077c361`; every member
 is read back against its source. Five isolated observer controls still pass.
 
 ## Activated after actual delivered-source qualification
@@ -67,7 +67,7 @@ unchanged v2 lease after qualifying unarmed `civvis-20261025T172407Z`.
 The source is `b4dfb57ea13b5d1bc08918d71769a94c88b690f7`, with actual
 binary SHA-256 `5d36cd9e3a67caf278b0b4812b1e7e33ecc66d50e378f8eb59b602f08a7c3991`.
 Seventeen actual reads share one byte snapshot: 31,195 bytes, SHA-256
-`5f6042bc228d23637d9772ec9f0389dc5267651019ac202ac083346413c9a797`. V1 is present and v2 absent.
+`3ea43d09f8b99b0718b5b107b98920b446ee236b8ea51a56a3c9a815efb3dec0`. V1 is present and v2 absent.
 
 The generic disposable probe proves forceability, not profile equivalence.
 A separate empty-mirror probe repeats all 186 actual startup force flags and
@@ -77,7 +77,7 @@ the future native games can prove execution. The qualification is excluded
 and 1 future stems are assigned at this interim readback.
 
 The 11-member activation archive is 123,340 bytes, SHA-256
-`e2f326be94aab1818b2c9a4eb34c12ac1b8824ea12160f96235fad4d0c4e1928`; every member is verified on readback. The actual lease
+`5d8a08cf37e63f40c8cf038a6aa2a32e24702fdcdabb2194edd720662415a29d`; every member is verified on readback. The actual lease
 identity and content are checked against the observer state. The loader-byte
 identity remains unverified despite the separately retained installed-byte hash.
 All sixteen future outcomes, failures, continuations and protocol deviations
@@ -109,7 +109,7 @@ Live-file collection is not an atomic cross-file snapshot. Its first revision
 measured maximum Bomber count on first states only; the second uses all states
 and separately inventories v2 journal lines. Both reports are retained.
 The six-member `collection-01.tar.xz` archive is 67,648 bytes, SHA-256
-`bb3f37d8132683d5a0391e106b1c1c52210d20971d9dc18d66043d8d75bdf279`,
+`d3733289ae44d5d3914d2b955d12646142c3f3a9f677a6eabc042006abf4989b`,
 with every member verified. Full terminal raw captures and outcomes will be
 archived through the registered cutoff, including continuations and overruns.
 
@@ -143,7 +143,7 @@ reads, plus assignment/driver manifests. All source file hashes were checked
 again after compression, and every archived member was checked against its
 manifest. The first-fourteen compressed manifest records 22,294,084 bytes of
 raw archives; the manifest itself is 987 bytes, SHA-256
-`2ce362ca9e67c0242a639f2cd584524e11f1b346418eda3701e81095419c6134`.
+`1155dad740fc84018ae455a0c52285b858bb23d953bb61effa3091714a6e3461`.
 The last two assignments and final outcome/activation census remain pending.
 
 ## Final observed outcomes
@@ -200,18 +200,18 @@ our own original capital. Bogotá in start 193342 falls at turn 26 before the
 turn-34 elimination. No `city_occupation` event has `ours_now: true`; that is
 an event census, not an asserted deduplicated capture count. The capital
 report is 3,172 bytes, SHA-256
-`019d2fdbbda3e587ac19bd614cf4395c16cedf5796e7d8051c1b10f0c86a119d`.
+`757f729e3e014c1697f776fe5af32a7792c7a90503ab61325e4859bcc1b660ed`.
 Its source script, all source event hashes and complete observations are
 retained. Zero malformed event/decision/runtime rows occur in the final
 collection.
 
 All 16 raw cohort archives are now frozen and verified, totaling 25,795,592
 bytes. The final compressed manifest is 1,104 bytes, SHA-256
-`ab52d1c7e1755f54ebe5be11398db808942ca7549bf7e3ee37f8c9d32d0bf0f0`.
+`7ad5004f1249d8c6d6da179cf373946f12cfa1f861e2c9d5aaa108ef76f2d5bf`.
 Each archive has 13 members including actual captured input bytes. The
 10-member final-collection archive retains the earlier interim collections,
 final read-only census, observer cutoff state, driver observations,
 qualification and collector source: 288,960 bytes, SHA-256
-`b5cf477ebf9811c535d51258c912d01fcf0e69ea86fcde6914a494da3c34fb85`.
+`3e2ab2437f90a494e7ed33d6564ecda4ab883377ad7feea529563a0f9a5cbd8a`.
 Every member was checked. The observer removed its owned lease at the
 registered cutoff and did not assign replacements or restart the trial.

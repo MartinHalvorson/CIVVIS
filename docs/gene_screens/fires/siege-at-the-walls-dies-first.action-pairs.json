@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 114 boards of nine live Deity Online Kristina (Sweden) Culture games of 2026-11-10 (civvis-20261110T141854Z, 144009Z, 155215Z, 165607Z, 171451Z, 173141Z, 175553Z, 180102Z, 181508Z), each the run's events.jsonl cut at frame 0 of a turn before t130 whose first state frame shows a hostile siege gun of a rival at war within three tiles of a city of ours. Both arms run one frozen civvis_orders --resumed built from the branch at 88a2acd948 with the run's own requested genome; the on arm adds --with siege-at-the-walls-dies-first. Orders differ on 31/114 boards and combat orders on 15: blows on a wall threat 62 -> 75 (12 boards more, none fewer), and the units the board sends to a Siege task force while a gun stands at our walls 167 -> 5 unit-boards (173141Z t51-t64: the four to seven that staged on Jambi hold for the reserve at Stockholm instead).",
  "archive": {
   "path": "docs/eval/2026-11-10-siege-at-the-walls-dies-first.native-queries.tar.xz",
-  "sha256": "ce513e1a94eccc6dbb2a3bcdd25bc4428675254f7b1078614fcb2f2ae900ab6e"
+  "sha256": "fd92c9ec2436d1db3a2708cf1696e1176a14a8d1afecbc1fae03d6026dcafacf"
  },
  "members": [
   "native-queries-01/0000/result.json",

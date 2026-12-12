@@ -5,8 +5,8 @@
   "task_head": "f7e2c40afbac293b4c1a65ad2fdeb2052f98f553",
   "scope": "Offline replay fidelity only; no survival, policy quality, win rate or highest-difficulty evidence.",
   "selection": "Run outcome was known before selection. This abandoned Emperor attempt is selected for its preserved exact decider snapshot and complete 394-frame history, not favorable performance.",
-  "source_run": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z",
-  "original_binary": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders",
+  "source_run": "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z",
+  "original_binary": "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders",
   "original_revision": "712a48e638dcdd2464b321f9fff9acbb4ee4eb23",
   "binary_sha256": "d66c8d1a3950592633e1a3d4ba3c1b996dbe6b722ea92dfca0d82605c30a0164",
   "forced_count": 282,
@@ -71,12 +71,12 @@
     }
   },
   "immutable_source_hashes": {
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/events.jsonl": "ddac57587b9865b4f6b9dca63d4b623997c00bcfef2d234900200a3e6a815d6d",
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/decisions.jsonl": "79a03a75d0ec6789893a25302381cdf2e42556734941877f355a0d690038fd2c",
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/summary.json": "83546de5962fa25d8e15c7924ee32975a1b2f116e7841068bff649c8e23bf8ec",
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261017T072826Z/brain.log": "ec1ea0d9b13d811e4af6265ad0133aa12054de1fbe11ecbc3d6bf57bbad7c97b",
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders": "d66c8d1a3950592633e1a3d4ba3c1b996dbe6b722ea92dfca0d82605c30a0164",
-    "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders.provenance.json": "32c98b644f7c7f7db44fdb60319ace791731bf0b4c950f237f93afc2365fa594"
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/events.jsonl": "ddac57587b9865b4f6b9dca63d4b623997c00bcfef2d234900200a3e6a815d6d",
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/decisions.jsonl": "79a03a75d0ec6789893a25302381cdf2e42556734941877f355a0d690038fd2c",
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/summary.json": "83546de5962fa25d8e15c7924ee32975a1b2f116e7841068bff649c8e23bf8ec",
+    "/Users/civvis/civvis-civ6-runs/control/civvis-20261017T072826Z/brain.log": "ec1ea0d9b13d811e4af6265ad0133aa12054de1fbe11ecbc3d6bf57bbad7c97b",
+    "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders": "d66c8d1a3950592633e1a3d4ba3c1b996dbe6b722ea92dfca0d82605c30a0164",
+    "/Users/civvis/civvis-civ6-runs/decider-snapshots/civvis-20261017T072826Z/civvis_orders.provenance.json": "32c98b644f7c7f7db44fdb60319ace791731bf0b4c950f237f93afc2365fa594"
   },
   "not_changed": [
     "Native game, brain, orders database, runtime",

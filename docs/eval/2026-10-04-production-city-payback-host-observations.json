@@ -1,5 +1,5 @@
 {
-  "source_run": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261004T070716Z-cont1",
+  "source_run": "/Users/civvis/civvis-civ6-runs/control/civvis-20261004T070716Z-cont1",
   "state_selection": "First complete state of each requested turn; read-only archived observations; another writer controls this game.",
   "checkpoints": [
     {

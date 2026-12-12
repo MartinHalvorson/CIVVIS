@@ -27,7 +27,7 @@
     {
       "run": "civvis-20261102T071430Z",
       "game_family": "civvis-20261102T071430Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T071430Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T071430Z",
       "source_hashes": {
         "summary.json": "d04f217de536ec5f1d8c4e886216ca5f9f8e090367d08453dad31ee122dff035",
         "events.jsonl": "de3e36008aaf8459f4201a3da9ea713045179e1d482f063a5a87edc95976dc9a"
@@ -1224,7 +1224,7 @@
     {
       "run": "civvis-20261102T075400Z",
       "game_family": "civvis-20261102T075400Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T075400Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T075400Z",
       "source_hashes": {
         "summary.json": "6055337b33b4a947723aa5d4c311f6f4c0e20205c0764d707d9aa06a5bfd0f24",
         "events.jsonl": "2a80c348b5806a952f8916f78426c2be1db53fa2e7ff5cdc435dee1c09aa734e"
@@ -2362,7 +2362,7 @@
     {
       "run": "civvis-20261102T084807Z",
       "game_family": "civvis-20261102T084807Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T084807Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T084807Z",
       "source_hashes": {
         "summary.json": "7975b2db8c4a956ffdf945a78ca7dd9ff089429b95b08cfb66c88ee39d06a581",
         "events.jsonl": "df87eb88ee9a265f0b66f4da2a4bd781d8287b2537747356166a041f974d69a4"
@@ -3494,7 +3494,7 @@
     {
       "run": "civvis-20261102T092756Z",
       "game_family": "civvis-20261102T092756Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T092756Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T092756Z",
       "source_hashes": {
         "summary.json": "7c64c4326fec93721106bccb072f8dec36f3d8f9634350bb0811563f488f0758",
         "events.jsonl": "2f9b62a5b1c0b71fa11c28ed2548dd58072bdc124932a8a0a66bb8a1ff451ebc"
@@ -4638,7 +4638,7 @@
     {
       "run": "civvis-20261102T120037Z",
       "game_family": "civvis-20261102T120037Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T120037Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T120037Z",
       "source_hashes": {
         "summary.json": "dadd478de6c6b8ae87ab6b1d9c6eec73b42a656d75e6ec81fa21fd260152ea48",
         "events.jsonl": "668e84653109b2c7facd4cd1066dae0d867082ffca0b5feaed607517a6488ea6"
@@ -5781,7 +5781,7 @@
     {
       "run": "civvis-20261102T123721Z",
       "game_family": "civvis-20261102T123721Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T123721Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T123721Z",
       "source_hashes": {
         "summary.json": "6f324612db5fd8f93d7a21ebe461d4958d3e987f6ba3d3406564c5b5aa9bde02",
         "events.jsonl": "0bc5d90ad1f4e6d4c96c8f237ea70e915c74e2c5956f313cab5ee0dc72c5c269"
@@ -6909,7 +6909,7 @@
     {
       "run": "civvis-20261102T133053Z",
       "game_family": "civvis-20261102T133053Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T133053Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T133053Z",
       "source_hashes": {
         "summary.json": "3acbef3a23b89ef429bb75feb3a75a2ed2eb4b9e2d800189daeacc46d82c434a",
         "events.jsonl": "92ce9d3268cc4e039413b3a8ee87a13980c351a7e47e743f668f2933495b47aa"
@@ -8073,7 +8073,7 @@
     {
       "run": "civvis-20261102T140434Z",
       "game_family": "civvis-20261102T140434Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T140434Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T140434Z",
       "source_hashes": {
         "summary.json": "8f6f508ecd98b34ed34e93ead8774a046ea1bf2aaac1244bc5a20d51bf17ac9b",
         "events.jsonl": "3de93f610eceb3c82ffd602b9919999bfb97d611607fe65361b1dd9819a9d940"
@@ -9211,7 +9211,7 @@
     {
       "run": "civvis-20261102T151945Z",
       "game_family": "civvis-20261102T151945Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T151945Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T151945Z",
       "source_hashes": {
         "summary.json": "2847c8f65de1db680d18a4785dbd5841d04ccb95707176205b8b4416d64454d2",
         "events.jsonl": "db16f76fb481a5bcae1e0e5a55908708d5d3ee048471802a4a8604d4e8f2b536"
@@ -10371,7 +10371,7 @@
     {
       "run": "civvis-20261102T155307Z",
       "game_family": "civvis-20261102T155307Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T155307Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T155307Z",
       "source_hashes": {
         "summary.json": "88800d69f5b19793a61f9d942374466a35fb8f6bf281012b3528e6be6e3475de",
         "events.jsonl": "aa2552d26ddb932b64b72bf52bb5c29078c489f0b7118a73ba2043c1990f6888"
@@ -11406,7 +11406,7 @@
     {
       "run": "civvis-20261102T160202Z",
       "game_family": "civvis-20261102T160202Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T160202Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T160202Z",
       "source_hashes": {
         "summary.json": "ec7d0f2c6cbb62440aea5ef0f7cebdc2dc2b0357d1655ab198f771505369c9bd",
         "events.jsonl": "582c6c348ffa175533d9490d65a0caa377eeddd50ff088cdc632317fe0cb4e6c"
@@ -12539,7 +12539,7 @@
     {
       "run": "civvis-20261102T180614Z",
       "game_family": "civvis-20261102T180614Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T180614Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T180614Z",
       "source_hashes": {
         "summary.json": "c329c2394399e003970a1d87582e514a10f4adf70e40f84060c3c11b303777b0",
         "events.jsonl": "f9411f796c3d5066aa7f1ae83841d2e846a76a74646934d23df567f03c08f72d"
@@ -13698,7 +13698,7 @@
     {
       "run": "civvis-20261102T182121Z",
       "game_family": "civvis-20261102T182121Z",
-      "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261102T182121Z",
+      "source": "/Users/civvis/civvis-civ6-runs/control/civvis-20261102T182121Z",
       "source_hashes": {
         "summary.json": "968612a841f90a7a77e3a050f940edd255f6c37df1faff18dfaa744c6cf1563a",
         "events.jsonl": "79ad967c2457557e389b7d7129e52bc7fc337bf604c06d6558a622c2b7ee723d"

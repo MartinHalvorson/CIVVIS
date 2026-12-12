@@ -119,7 +119,7 @@ selected active-case statistic into a native or whole-game claim.
 `measurements.tar.gz` retains both complete result ledgers, canonical replies
 and semantics, qualifications, library/compiler fingerprints and probe build
 receipts. Its SHA256 is
-`138f880a2366ab5f4f77b28a437bbc357c929251de71bf4f11388bfa62ab5d47`.
+`3a96c0ad573312040388fc282ee71c0971e18caf4b574a8606ebad24e82e7b8d`.
 The exact parent library was rebuilt at a605bd591 with the matching default
 features and `ci` profile. The two library fingerprints match on compiler,
 features, profile, target and rustflags; both probes use identical source and
@@ -336,11 +336,11 @@ Both helper versions and the failure record remain attached.
 Receipts are self-contained archives with a SHA-256 inventory of every member:
 
 - `hoisted-results.tar.xz`: 2,136,116 bytes, SHA-256
-  `8fedae96e7473f8817a8b26f9238aa720d31eb2716e08fd9f2f8eccea1f2a34e`.
+  `27fb7c2280a05a8cb0cd85dacf4846b78de144e160b25a890350c38bc3f18877`.
   Contains all three batches, raw samples, complete semantic outputs, captured
   harness source, input/build identities and source receipts.
 - `hoisted-validation.tar.xz`: 119,064 bytes, SHA-256
-  `455b4a7947f6f2f74428fdc78827d2c20eb14460f3b1c5a5b951782bb4d0f370`.
+  `53056b39fc401ff34638026fcf92793fb802f6f3c24b01723da7170fea48e41e`.
   Contains complete raw check/build/test logs, completed stage ledger and the
   metadata-helper failure and recovery. Every member digest was verified
   before commit.

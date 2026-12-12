@@ -87,4 +87,4 @@ hash records the built candidate; the executable is retained in the operator
 archive rather than this Git artifact.
 
 Archive: 5,293,532 bytes. SHA-256:
-`d4fd940c6c9433167d5b4fe731524e2509d9d97ad9ad8f10fec9f7c1f30d50c2`.
+`66cf3f212cdd700984c6220a372b8b38d76cfb80a509d77c7a5d2b090b19d33d`.

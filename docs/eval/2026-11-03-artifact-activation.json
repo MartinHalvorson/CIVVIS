@@ -12,7 +12,7 @@
       "src/ai/advanced/artifact_activation_tests.rs": "b9a9cd31f10cbc44412bfff4fcf2a0aa032c2fc7cf60181e31ed2081bb069079"
     },
     "binary_sha256": "3fb991cd28ba9a85499ac28bac2d28af92de526a448989e30767771d9ddbecb9",
-    "binary": "/Users/martbot-mbp-m5-max-128/civvis-runs/2026-11-03-artifact-activation/frozen-candidate-ci-orders",
+    "binary": "/Users/civvis/civvis-runs/2026-11-03-artifact-activation/frozen-candidate-ci-orders",
     "build_command": "cargo build --profile ci --locked --bin civvis_orders"
   },
   "scope": "Four selected disposable native captured-board proposal comparisons from one historical loss. No persistent replay qualification, native execution, artifact delivery, person activation or strength estimate.",
@@ -21,7 +21,7 @@
   "cases": [
     {
       "turn": 153,
-      "input_sha256": "b8c215b1f2628c79abe335ff7358ce717a8312387b0553798634402472ace5eb",
+      "input_sha256": "97f2e93a0806e0646da8233a92001fa2b8a0e1e64fff1134cb18b3d0f0361b41",
       "before_off_full_payload_matches": true,
       "off_repeat_full_payload_matches": true,
       "on_repeat_full_payload_matches": true,
@@ -74,7 +74,7 @@
     },
     {
       "turn": 160,
-      "input_sha256": "e093e55f38b3fa58aad00f51f6f6d20f4a4688162567effa49a8e9cd8dc2baec",
+      "input_sha256": "d66a79dfca87259435854a18b52e119e6f939d1e40a9e1c8b3bb3fa4a799b3c1",
       "before_off_full_payload_matches": true,
       "off_repeat_full_payload_matches": true,
       "on_repeat_full_payload_matches": true,
@@ -127,7 +127,7 @@
     },
     {
       "turn": 175,
-      "input_sha256": "1faa16b6acf43450a8b03ad118e0cd2e26061a1cc19287e3f724f1a5c9c88fac",
+      "input_sha256": "a0ac1040b557b0442aa5cfece816167d7a4f88d23a2a3aedd5b3794d7b2b8e4a",
       "before_off_full_payload_matches": true,
       "off_repeat_full_payload_matches": true,
       "on_repeat_full_payload_matches": true,
@@ -152,7 +152,7 @@
     },
     {
       "turn": 176,
-      "input_sha256": "5d1a37bb680330da92ae2a1e69602ff844da480b73738aceb8116565946445a8",
+      "input_sha256": "19cfcba0e1d09019279b12e91bed2a7aa39b494807b71531d444c369d5db9deb",
       "before_off_full_payload_matches": true,
       "off_repeat_full_payload_matches": true,
       "on_repeat_full_payload_matches": true,
@@ -191,8 +191,8 @@
   ],
   "archive": {
     "path": "docs/eval/2026-11-03-artifact-activation.raw.tar.xz",
-    "bytes": 2888580,
-    "sha256": "d9b5e2e9e9162485c796a218b692b2300b92a66707f1d763b84357165ec77cd1",
+    "bytes": 1729896,
+    "sha256": "ad8b5f0733a200c92156f4bf010a145c8d554f769b43c92c02a8d079eccdc630",
     "members": 76
   },
   "validation_after_packaging": {

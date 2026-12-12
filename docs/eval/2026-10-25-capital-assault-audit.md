@@ -115,5 +115,5 @@ search. Only the final report is authoritative. Six controls pass. No Rust,
 Lua, runtime setting or deployment genome changes in this PR.
 
 `2026-10-25-capital-assault-audit.evidence.tar.xz`: **313,712 bytes**, SHA-256
-`0841cd64de8f266c8efe6e5f5d399dbb6efc6c8703ae287dc2830b5259b41343`.
+`d145f2ec349eaebd31374903b4917779d3d11955aaf18c2d73c8c92d22fae74b`.
 All 17 archive members were verified against their source bytes.

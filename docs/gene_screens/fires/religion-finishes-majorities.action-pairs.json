@@ -5,7 +5,7 @@
   "source_commit": "6a52677831c7f75e983f3f2aed0f6d57752cbdb2",
   "archive": {
     "path": "docs/eval/2026-11-09-religion-finishes-majorities.native-queries.tar.xz",
-    "sha256": "5a4bfbadcef35e45d74130638fc1c74bdaf609512f252343a31cbbd6cb9a1a88"
+    "sha256": "b17a1a5f63d47dc198fbe6e59e53a6410baba8b59cfd0508fac854d9b5f8e27b"
   },
   "members": [
     "native-target-pairs-01/t50-f0/result.json",

@@ -41,7 +41,7 @@ or runtime override is changed.
 
 The witness request was selected as the first explicit near-rival Campus-hold
 turn before any query; all 18 original reads had identical captured bytes:
-`25697f442ec2099339b133e493e5192e75559be800117f8f98995423bf42fd23`.
+`1d02bbaded9913701f8e7ddfab4233b13fa419dace3156bb45a91df14d6e606c`.
 Four successful cold proposals used that exact input and the original source:
 
 | Role | Near-rival setting | Jeonju production | Actual reads |
@@ -93,7 +93,7 @@ initial GitHub gates:7050 Rust tests passed/53 skipped, including16 Campus
 and4 near-rival tests. Separate doctests passed with0 examples and4 ignored;
 controller isolation suites passed79+21+24 tests. All three new tests passed.
 
-[Mac run42067971064](https://github.com/MartinHalvorson/CIVVIS/actions/runs/42067971064)
+[Mac run42067971064](https://civvis.ai/github/actions/runs/42067971064)
 passed both focused modules (16+4 tests), built both native binaries and ran
 their smokes. The downloaded artifact's source hashes matched the clean pinned
 checkout before any candidate query. The orders executable SHA256 is
@@ -112,8 +112,8 @@ The [raw candidate archive](2026-11-05-korea-campus-parity.candidate.native.tar.
 also includes the original18 sealed native reads, the Mac artifact's metadata,
 raw replies/captures and a standalone verifier. An extracted copy passes its
 verifier. Archive SHA256:
-`13015ff8f1e9ad1647baf403995bb11ffd8e2dabef9840b115c5170f4740c37d`
-(314364 bytes).
+`0a3dbeb236aa176394c8c42d719e069f64374dfad9a387a9a5382e14d217aa55`
+(349884 bytes).
 
 These are cold, fresh-private, same-candidate activation results. Updated
 source defaults are recorded; original-source genome/private-state parity

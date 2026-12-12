@@ -50,7 +50,7 @@ The adjusted rounds range from −7.024% to +4.949%, including a reversal. Toget
 
 The first semantic splitter assumed the payload was the last JSON field. A genuine failing control and an actual retained reply expose the trailing `turn` field. The corrected UTF-8/JSON boundary parser preserves every literal numeric/escape byte. Three semantic controls pass, including Unicode, trailing fields, signed zero, exponent spelling and malformed input rejection; a real 3,834,078-byte reply reconstructs exactly.
 
-The first model qualification then fails because `copyfile` preserved baseline probe bytes but omitted its execute permission. Every failure is retained; no timing round executes. Restoring mode 0644 to the original 0755 leaves SHA-256 `09d9616bfe8c1cfb4bb051be4149db29d054e38d5d64d6bb38cbd6d1e3f26dd8` unchanged. The runner now checks executable permissions before creating an output run. The fresh successful retry and later confirmation use the same fixed inputs and binary bytes. Candidate replies from the unanchored failed qualification are retained without treating them as an equivalence or timing result.
+The first model qualification then fails because `copyfile` preserved baseline probe bytes but omitted its execute permission. Every failure is retained; no timing round executes. Restoring mode 0644 to the original 0755 leaves SHA-256 `83897d150642435c32d47dad5a295d3e2e0502d3e3bafee701c845a703b35e97` unchanged. The runner now checks executable permissions before creating an output run. The fresh successful retry and later confirmation use the same fixed inputs and binary bytes. Candidate replies from the unanchored failed qualification are retained without treating them as an equivalence or timing result.
 
 Historical executed helper versions are hash-bound to each registration, including the failed run, the successful initial run and both Native profiles. Complete error stdout/stderr and timeout streams are retained. No failed case or result is replaced.
 
@@ -60,4 +60,4 @@ The evidence packet contains both complete successful runs, the failed qualifica
 
 All archive members are read back against sealed bytes/hashes and independent read timestamps. Binary hashes, complete semantics and production restoration are verified separately from timing. The measurement belongs to this fixed workload; it does not estimate a Native or full-game effect. Retain this negative result so the same unproven guard is not rediscovered as a measured optimization.
 
-The sealed packet has **3,839 byte-verified members, 26,593,724 bytes**, SHA-256 `46a3d2e56d99d85786d6bf6004723ac053928d062dfc75527ccd5a7013b474d5`.
+The sealed packet has **3,839 byte-verified members, 26,593,724 bytes**, SHA-256 `e2a1c7c62ca66fe9603adf3522c624d37c670f7eb48276a41acef36803241ac0`.

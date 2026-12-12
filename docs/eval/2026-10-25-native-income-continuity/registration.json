@@ -20,19 +20,19 @@
   "source_binary_sha256": "576a56620e02a31d2ab50df54718af9788e6202f1d2b659c537b2371422c1d00",
   "diagnostic_binary_sha256": "d7b308a60150d1ad1bcd50728c09b1c8d04c9f8bb091e50489fd9fe0a884a3cb",
   "external_roots": [
-    "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/income-district-funnel",
-    "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/native-market-continuity"
+    "/Users/civvis/civvis-tactics-results/2026-10-25/income-district-funnel",
+    "/Users/civvis/civvis-tactics-results/2026-10-25/native-market-continuity"
   ],
   "existing_harnesses": [
     "../2026-10-25-native-income-callers/constant-read-control.py",
     "../2026-10-25-native-income-callers/diagnostic-replay.py"
   ],
   "artifacts": {
-    "complete-market-traces.json.gz": "3c619fb37ea8d44fa7f4bddf62e17eed154876383f27945684e13d355bbc98de",
-    "completion-continuity.py": "a54fd57829108414837a0e9a78966c9a10ce781c8cb88b85160c004d7d191a1c",
-    "income-eight.json.gz": "c9d8eec3e378799ac61b7106de357f2c4750bd46cd95ad134df729ba6cf1849a",
-    "qualified-market.json.gz": "f264168bb331c65eabc43c1173b29a6160465ffb8374642825c470bfe7fb8037",
-    "source-manifest.json.gz": "1382e1fe6e2c59efe2c4227cba662521d1937523b48debcf7621173027a3ba2a",
+    "complete-market-traces.json.gz": "c3100bb9d68ccab6b77e40fd66e6409cec79bef1e29f99200efea77e3fa8a377",
+    "completion-continuity.py": "2d19d98e77c60acf8c8eec284f3d6b1eb86cddae8354f765a8155aed220f0095",
+    "income-eight.json.gz": "9aff48367996a032aefdd5d8decbc78a48b3193ac38d990b3d6ab7b3e1bd05f7",
+    "qualified-market.json.gz": "bea59874c995191909ad968fd45f945c46a8b5252216e843cde425d95531045f",
+    "source-manifest.json.gz": "a394a8abeb73e5fa679ac674cfd1590b36be2f7eda49786d471e4650ee940613",
     "diagnostic-root.patch.gz": "3c25561ecda155f86786c374718de33956c67273ebca321f635c279641ce93e1"
   }
 }

@@ -36,7 +36,7 @@ WRAPPER = OPS / "civvis-verified-head-launcher.sh"
 HAS_ZSH = shutil.which("zsh") is not None
 HAS_OSACOMPILE = shutil.which("osacompile") is not None
 HARDCODED_HOME = re.compile(r"/Users/(?!\$)[A-Za-z][A-Za-z0-9._-]*/")
-GITHUB = "https://github.com/MartinHalvorson/CIVVIS.git"
+GITHUB = "https://github.com/someone/CIVVIS.git"
 
 
 def applescript_of(script: Path) -> str:

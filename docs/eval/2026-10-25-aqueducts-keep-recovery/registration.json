@@ -20,17 +20,17 @@
     "Candidate Hub is transported in replay and independently offered by native quotes; no counterfactual native execution/completion/win measured.",
     "Native cohorts span source changes and overlaps;0/8industrial outcomes do not isolate a treatment effect."
   ],
-  "external_root": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery",
+  "external_root": "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery",
   "artifact_sha256": {
     "first-change.py": "e5a32940629b349a1376d1c94ac935b6d4803f335f541319d51b565a5d50ff5d",
-    "industrial-first-eight-context.json.gz": "e236b9535f2ce164e7216d4eaaa33d856355f82b022a2121e397ba4f3a3af5e6",
-    "qualified-first-change.json.gz": "99fcbf5e262be5a075e37e5a48585e475186dc87cb0a6d3de35a3b8f1e42bbd6",
-    "qualified-helper-control.json.gz": "9d784911a0f7a3af54114ccc39536d842f9a3041309956ac5cccad19048f0575",
-    "regression-history.json.gz": "55c2c3fbbd9fd4a36b3f059a1398bcd71f7d2a6e7376f83013e301fc6f65b91f",
-    "rejected-first-change.json.gz": "64df712c5ae5d38253b3d9f6e66c57b11f74c417da86408c31bc62ba5562fbc3",
-    "native-observer.py": "b2c7c361effb19db5e1fd1fdd73a46527bf0ba195c42ea3a9650076e59e50ffe",
-    "validation.json": "b3b1220332c5095f6c353a3683754bbb6291d17b183f3cec0b11c7980b679e76",
-    "final-state-name.json.gz": "94d7b3ca11387183881258d816dce64985eb8e07fab3b6660ea1b7ab1a83b0a1"
+    "industrial-first-eight-context.json.gz": "9ffb3d3f7c8c251565e4f2acaab2be7bd63e7d7af216d4d312ab59cd386d1e2b",
+    "qualified-first-change.json.gz": "ab9a4278c56865a18d87f95738ddcbad103889c3146120d9ed161e76a7a3414a",
+    "qualified-helper-control.json.gz": "593e636bcbd72167713b1828dfbbd6d0c36402b8bae10516c6760ab4c5628389",
+    "regression-history.json.gz": "9ab7d465c699cff621083aef90dce482155678284a05c285516cb005b2214042",
+    "rejected-first-change.json.gz": "f62bbe6b4f2fe92ff8d946c44daae755b58f058c3cd0f5c2761dd6fc0bb6c98f",
+    "native-observer.py": "c92eeeff1cf58574e5e178f524df23b08f16804363ffab52accc8f88ea56f9a2",
+    "validation.json": "b06e310f83586caead0c9a6f264eb444516c84e2706b88727a755950734b4c04",
+    "final-state-name.json.gz": "15d6f9f8f5b605343722537450be55d1dc7149e9a533477f7466c3f0dfe439a6"
   },
   "native_protocol": "Run once after confirmed merge. First eight attempt stems starting at first exact delivered AQ module+private map state, frozen binary/provenance and executing decision. Retain source changes, failures, continuations, missing outcomes and overlaps. Read back actual Immortal/GranColombia/Tiny/Pangaea/Online/all victories/assigned Domination. No gameplay/config/lane/lease changes; observational, not causal win-rate evidence.",
   "source_hashes_note": "Exact integrated final v4 source after private identifier rename and one whitespace-only line wrap; all14, quality, cargo check and final strict comparisons requalified. Prior versions and failures remain archived."

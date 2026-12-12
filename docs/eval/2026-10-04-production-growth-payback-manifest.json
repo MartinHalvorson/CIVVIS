@@ -33,9 +33,9 @@
       "--extern",
       "civvis=/tmp/libcivvis-production-growth-control.rlib",
       "-L",
-      "dependency=/Users/martbot-mbp-m5-max-128/civvis-spectator-src/target/release/deps",
+      "dependency=/Users/civvis/civvis-spectator-src/target/release/deps",
       "-L",
-      "native=/Users/martbot-mbp-m5-max-128/civvis-spectator-src/target/release/build/libmimalloc-sys-68aeae1879bcd8b3/out",
+      "native=/Users/civvis/civvis-spectator-src/target/release/build/libmimalloc-sys-68aeae1879bcd8b3/out",
       "-o",
       "/tmp/civvis-production-growth-granary2-probe"
     ]

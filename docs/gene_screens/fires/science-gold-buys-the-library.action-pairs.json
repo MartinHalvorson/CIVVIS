@@ -4,7 +4,7 @@
   "scope": "Recorded proposal activation on captured live input only, not host execution or strength. Each board is a live Deity Science-lane run's events.jsonl (6p Continents, Online, 2026-11-23..25) cut after turn N+1 and replayed at N. Both arms run one frozen civvis_orders --resumed built by hotseat-bundle run 46207078010 from this branch at a713f8b9, with the run's own requested genome (summary.json forced, each as --with), victory target and civilization; the on arm adds --with science-gold-buys-the-library. 24 boards: 20 games' first board from t40 on where the host sold a Library or University and the treasury held 250 Gold or more, and 4 controls at t20 (no Campus standing). The on arm buys a Library on 10 of the 20 (journal 'science-gold-buys-the-library:', 180 Gold each, 75-133 Gold kept); the off arm buys none. The 4 controls are unchanged.",
   "archive": {
     "path": "docs/eval/2026-11-28-science-gold-buys-the-library.native-queries.tar.xz",
-    "sha256": "250868f85463f85b764f9cf903d83843638020f208414b875160c2ac73cda781"
+    "sha256": "ded5dbdd4b68ce7b5543c98f8ab18a2fc3445e720006062f10ba12ff0b53c5c7"
   },
   "members": [
     "native-queries-01/0000/result.json",

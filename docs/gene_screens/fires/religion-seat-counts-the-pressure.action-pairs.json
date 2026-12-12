@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 11 boards of three live Deity Russia Religious-target games recorded after the host began exporting city banner rows (civvis-20261110T041019Z at t60, t80, t100, t120, t135, t145; civvis-20261110T034253Z at t100, t130, t150; civvis-20261110T031523Z at t70, t100), each the run's events.jsonl cut at frame 0 of the turn. Both arms run one frozen civvis_orders --resumed built from the branch (2a6baf57b1) with the run's own requested genome; the on arm adds --with religion-seat-counts-the-pressure. Orders differ on 8 of 11 boards, all of them spreader orders. At t60 of 041019Z a Missionary on its last charge beside Noviodunum, which the rows put at three Missionary charges, spends it there in the off arm and in the on arm walks toward Kul Oba, which they put at one. The three unchanged boards had no spreader with a priced target in reach (two of them had two or no spreaders).",
  "archive": {
   "path": "docs/eval/2026-11-10-religion-seat-counts-the-pressure.native-queries.tar.xz",
-  "sha256": "f8f01e8baa6c2032bb6a0f3e1d002bd50a3b735f34dfeeab881ca4cc960ab8d1"
+  "sha256": "ac19e965ad365335ee82c824a6f5d7dc2b1659c6ff1e64c039d2c17f67265f59"
  },
  "members": [
   "native-queries-01/0000/result.json",

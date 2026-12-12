@@ -1,7 +1,7 @@
 {
   "recorded_utc": "2026-10-26T01:07:15.749227+00:00",
   "quality_log": "rust-quality: checking src/ai/advanced/aqueduct_claims_the_capped_queue/tests.rs, src/ai/advanced/aqueduct_claims_the_capped_queue.rs, src/ai/advanced.rs\nrust-quality: the changed lines are formatted and warning-free\n",
-  "check_log": "    Checking civvis v0.6.0 (/Users/martbot-mbp-m5-max-128/civvis-aqueducts-keep-recovery-68bc)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.93s\n",
+  "check_log": "    Checking civvis v0.6.0 (/Users/civvis/civvis-aqueducts-keep-recovery-68bc)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.93s\n",
   "focused_regressions": "14 passed, 0 failed on module/tests identical to these integrated bytes; exact RED/GREEN test/hash/logs in regression-history archive. Full hosted suite remains authoritative for final integration.",
   "archive_verifier": "Complete payload, ordered-read, regression, quote and cohort verifier exits0 after merge; no comparison expectation weakened.",
   "scope": "Only private reservation state, AQ module, focused tests and evidence; no gene/default/native setup changes. Native passive observer prepared, not launched.",
@@ -52,7 +52,7 @@
           "--",
           "--nocapture"
         ],
-        "cwd": "/Users/martbot-mbp-m5-max-128/civvis-aqueducts-keep-recovery-68bc",
+        "cwd": "/Users/civvis/civvis-aqueducts-keep-recovery-68bc",
         "exit_code": 0,
         "finished_utc": "2026-10-26T01:02:04.825586+00:00"
       },
@@ -66,7 +66,7 @@
           "--head",
           "5098702750275d901346c944af94a5f132bd2e65"
         ],
-        "cwd": "/Users/martbot-mbp-m5-max-128/civvis-aqueducts-keep-recovery-68bc",
+        "cwd": "/Users/civvis/civvis-aqueducts-keep-recovery-68bc",
         "exit_code": 0,
         "finished_utc": "2026-10-26T01:02:41.930047+00:00"
       },
@@ -77,7 +77,7 @@
           "check",
           "--locked"
         ],
-        "cwd": "/Users/martbot-mbp-m5-max-128/civvis-aqueducts-keep-recovery-68bc",
+        "cwd": "/Users/civvis/civvis-aqueducts-keep-recovery-68bc",
         "exit_code": 0,
         "finished_utc": "2026-10-26T01:02:53.937235+00:00"
       },
@@ -90,7 +90,7 @@
           "--bin",
           "civvis_orders"
         ],
-        "cwd": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/historical-source",
+        "cwd": "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/historical-source",
         "exit_code": 0,
         "finished_utc": "2026-10-26T01:03:54.517593+00:00"
       },
@@ -99,23 +99,23 @@
         "command": [
           "python3",
           "-u",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change.py",
+          "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change.py",
           "--harness",
-          "/Users/martbot-mbp-m5-max-128/civvis-main-managed/docs/eval/2026-10-25-native-income-callers/constant-read-control.py",
+          "/Users/civvis/civvis-main-managed/docs/eval/2026-10-25-native-income-callers/constant-read-control.py",
           "--context",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/native-income-caller-replay/reconstructed-context-v2.json",
+          "/Users/civvis/civvis-tactics-results/2026-10-25/native-income-caller-replay/reconstructed-context-v2.json",
           "--qualification",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/native-income-caller-replay/original-control-t100/qualification.json",
+          "/Users/civvis/civvis-tactics-results/2026-10-25/native-income-caller-replay/original-control-t100/qualification.json",
           "--decisions",
-          "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T174828Z/decisions.jsonl",
+          "/Users/civvis/civvis-civ6-runs/control/civvis-20261025T174828Z/decisions.jsonl",
           "--binary",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/historical-candidate-v4-binary/civvis_orders",
+          "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/historical-candidate-v4-binary/civvis_orders",
           "--registration",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4-registration.json",
+          "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4-registration.json",
           "--out",
-          "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4"
+          "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4"
         ],
-        "cwd": "/Users/martbot-mbp-m5-max-128/civvis-aqueducts-keep-recovery-68bc",
+        "cwd": "/Users/civvis/civvis-aqueducts-keep-recovery-68bc",
         "exit_code": 0,
         "finished_utc": "2026-10-26T01:05:17.809550+00:00"
       }
@@ -124,21 +124,21 @@
     "command": [
       "python3",
       "-u",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change.py",
+      "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change.py",
       "--harness",
-      "/Users/martbot-mbp-m5-max-128/civvis-main-managed/docs/eval/2026-10-25-native-income-callers/constant-read-control.py",
+      "/Users/civvis/civvis-main-managed/docs/eval/2026-10-25-native-income-callers/constant-read-control.py",
       "--context",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/native-income-caller-replay/reconstructed-context-v2.json",
+      "/Users/civvis/civvis-tactics-results/2026-10-25/native-income-caller-replay/reconstructed-context-v2.json",
       "--qualification",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/native-income-caller-replay/original-control-t100/qualification.json",
+      "/Users/civvis/civvis-tactics-results/2026-10-25/native-income-caller-replay/original-control-t100/qualification.json",
       "--decisions",
-      "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261025T174828Z/decisions.jsonl",
+      "/Users/civvis/civvis-civ6-runs/control/civvis-20261025T174828Z/decisions.jsonl",
       "--binary",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/historical-candidate-v4-binary/civvis_orders",
+      "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/historical-candidate-v4-binary/civvis_orders",
       "--registration",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4-registration.json",
+      "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4-registration.json",
       "--out",
-      "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4"
+      "/Users/civvis/civvis-tactics-results/2026-10-25/aqueducts-keep-recovery/first-change-v4"
     ],
     "child_pid": 25649,
     "binary_sha256": "6abbe8635df7176fe024ec2d5fef1605f1acb6b483aa41ca46c02c85f542b8e3",

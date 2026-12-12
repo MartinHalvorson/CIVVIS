@@ -572,7 +572,24 @@ fi
 # single request handler, which routes both lanes, so there cannot be one of
 # it per lane. Always the invoking tree's copy, and the deploy workflow keeps
 # only the root copy when it stacks two lanes.
-cp "$repo_root/beta/_worker.js" "$out/_worker.js"
+# One substitution on the way: the handler forwards civvis.ai/github/... to
+# the repository, and the repository's `owner/name` is read here rather than
+# written in the tree (an owner is an account, and an account is a person's).
+# A workflow knows it as GITHUB_REPOSITORY; a checkout knows it as its origin.
+repository="${GITHUB_REPOSITORY:-}"
+if [ -z "$repository" ]; then
+  repository="$(git -C "$repo_root" config --get remote.origin.url 2>/dev/null \
+    | sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#(\.git)?/?$##' || true)"
+fi
+case "$repository" in
+  */*) sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_worker.js" > "$out/_worker.js" ;;
+  *)
+    # A scratch clone with no GitHub origin (the tests make them). The handler
+    # answers 404 at /github while it still holds its placeholder.
+    echo "   no GITHUB_REPOSITORY and no github origin: civvis.ai/github is left unanswered in this build" >&2
+    cp "$repo_root/beta/_worker.js" "$out/_worker.js"
+    ;;
+esac
 # Its very existence switches Pages from single-page-app fallback (unknown
 # path -> the front page, 200) to honest 404s. See the comment inside it.
 cp "$repo_root/beta/404.html" "$out/404.html"

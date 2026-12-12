@@ -3,7 +3,7 @@
   "tag": "science-chain-crosses-window",
   "archive": {
     "path": "docs/eval/2026-11-06-science-chain-window.action-pairs.tar.xz",
-    "sha256": "52cebd261de3e8782b18732d1d72e3f80410930ae0f3dca504ee543181bcc95a"
+    "sha256": "714fdb65965ccfb79f79f494d6599b6cec4deee6ba85f2e99dc29ab85407a29c"
   },
   "members": [
     "pair-0.json",

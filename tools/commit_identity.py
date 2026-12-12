@@ -30,7 +30,14 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-ALLOWED_ACCOUNTS: Tuple[str, ...] = ("MartinHalvorson", "martbot-1", "claude")
+ALLOWED_ACCOUNTS: Tuple[str, ...] = ("martbot-1", "claude")
+
+#: The repository owner's own account, by the number GitHub gives it and not
+#: by its name. The name is a person's and this file is public
+#: (`test_no_personal_information`); the number is also the half of an
+#: account that survives a rename. GitHub reports it as `id` beside `login`
+#: on every commit row, and it leads the account's noreply address.
+ALLOWED_ACCOUNT_IDS: Tuple[int, ...] = (12651154,)
 
 # GitHub's committer for squash merges and web edits. It is never an author.
 MERGE_COMMITTER = "web-flow"
@@ -40,7 +47,6 @@ MERGE_COMMITTER = "web-flow"
 # in a public file, and are accepted only where the PR itself shows GitHub
 # resolving them (see ``resolved_addresses``).
 ACCOUNT_NOREPLY: Dict[str, str] = {
-    "12651154+martinhalvorson@users.noreply.github.com": "MartinHalvorson",
     "285244636+martbot-1@users.noreply.github.com": "martbot-1",
     "noreply@anthropic.com": "claude",
 }
@@ -55,6 +61,11 @@ FLEET_IDENTITY: Dict[str, str] = {
     "GIT_COMMITTER_EMAIL": "285244636+martbot-1@users.noreply.github.com",
 }
 
+#: `<number>+<login>@users.noreply.github.com`, the address GitHub gives every
+#: account. Trusted when the number is one of `ALLOWED_ACCOUNT_IDS`, whatever
+#: the login beside it says: GitHub resolves these by the number.
+ID_NOREPLY_RE = re.compile(r"^(?P<id>[0-9]+)\+[a-z0-9-]+@users\.noreply\.github\.com$")
+
 TRAILER_RE = re.compile(
     r"^[ \t]*co-authored-by:[ \t]*(?P<name>[^<\n]*?)[ \t]*<(?P<email>[^<>\n]*)>[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
@@ -62,7 +73,7 @@ TRAILER_RE = re.compile(
 
 HOW_TO_FIX = (
     "Every author, committer and Co-authored-by on a CIVVIS pull request must "
-    "be an account GitHub credits to martbot-1, MartinHalvorson or claude: the "
+    "be an account GitHub credits to martbot-1, the repository owner or claude: the "
     "squash merge copies them onto main and GitHub lists each one as a "
     "contributor. Never commit under a made-up identity (`-c user.email=...`, "
     "`GIT_AUTHOR_EMAIL=...`); tools that need a fallback use "
@@ -91,6 +102,27 @@ def _login(person: Optional[Mapping[str, Any]]) -> Optional[str]:
     return str(login) if login else None
 
 
+def _allowed(person: Optional[Mapping[str, Any]], allowed: Set[str]) -> bool:
+    """Is this GitHub account one that may be credited?"""
+    if not person:
+        return False
+    if _login(person) in allowed:
+        return True
+    try:
+        return int(person.get("id") or 0) in ALLOWED_ACCOUNT_IDS
+    except (TypeError, ValueError):
+        return False
+
+
+def known_address(email: str) -> bool:
+    """An address that is an allowed account's wherever it appears."""
+    address = (email or "").strip().lower()
+    if address in {known.lower() for known in ACCOUNT_NOREPLY}:
+        return True
+    numbered = ID_NOREPLY_RE.match(address)
+    return bool(numbered) and int(numbered.group("id")) in ALLOWED_ACCOUNT_IDS
+
+
 def _ident(person: Optional[Mapping[str, Any]]) -> str:
     person = person or {}
     return f"{person.get('name') or '?'} <{person.get('email') or '?'}>"
@@ -106,7 +138,7 @@ def resolved_addresses(
     for row in commits:
         commit = row.get("commit") or {}
         for role in ("author", "committer"):
-            if _login(row.get(role)) in allowed_set:
+            if _allowed(row.get(role), allowed_set):
                 email = str((commit.get(role) or {}).get("email") or "").lower()
                 if email:
                     found.add(email)
@@ -135,15 +167,14 @@ def identity_errors(
             "could be checked for who GitHub credits; squash it to fewer "
             "commits so every one can be checked"
         )
-    trusted = {address.lower() for address in ACCOUNT_NOREPLY}
-    trusted |= resolved_addresses(commits, allowed)
+    trusted = resolved_addresses(commits, allowed)
 
     def check_trailers(message: str, where: str) -> None:
         for name, email in co_authors(message):
-            if email.lower() not in trusted:
+            if email.lower() not in trusted and not known_address(email):
                 errors.append(
                     f"{where} has 'Co-authored-by: {name} <{email}>', an address "
-                    "not known to belong to martbot-1, MartinHalvorson or "
+                    "not known to belong to martbot-1, the repository owner or "
                     "claude, so GitHub could credit anyone who owns it"
                 )
 
@@ -158,11 +189,11 @@ def identity_errors(
                 f"{where} is authored by '{_ident(commit.get('author'))}', an "
                 "address GitHub ties to no allowed account"
             )
-        elif author not in allowed_set:
+        elif not _allowed(row.get("author"), allowed_set):
             errors.append(
                 f"{where} is credited by GitHub to @{author} "
                 f"('{_ident(commit.get('author'))}'), who is not martbot-1, "
-                "MartinHalvorson or claude"
+                "the repository owner or claude"
             )
         committer = _login(row.get("committer"))
         if committer is None:
@@ -170,10 +201,10 @@ def identity_errors(
                 f"{where} is committed by '{_ident(commit.get('committer'))}', "
                 "an address GitHub ties to no allowed account"
             )
-        elif committer not in allowed_set and committer != MERGE_COMMITTER:
+        elif not _allowed(row.get("committer"), allowed_set) and committer != MERGE_COMMITTER:
             errors.append(
                 f"{where} is committed by @{committer}, who is not martbot-1, "
-                "MartinHalvorson or claude"
+                "the repository owner or claude"
             )
         check_trailers(str(commit.get("message") or ""), where)
     # The squash merge uses the PR body as the commit message.

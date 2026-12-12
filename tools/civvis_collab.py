@@ -37,7 +37,42 @@ import urllib.request
 # `test_the_freshness_worker_runs_as_a_lone_copy` holds the line.
 
 
-REPOSITORY = "MartinHalvorson/CIVVIS"
+_GITHUB_ORIGIN_RE = re.compile(
+    r"^(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    r"(?P<slug>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$"
+)
+
+
+def origin_repository() -> str:
+    """This repository's `owner/name` on GitHub, asked for rather than written.
+
+    An owner is an account and an account's name is a person's, so nothing in
+    the tree spells it (`tools/test_no_personal_information.py`). A workflow is
+    told which repository it runs for; a clone reads its own `origin` — from
+    beside this file, which also works for the lone copy the freshness service
+    runs out of the clone's git directory, and then from where it was called.
+    "" when neither says: every GitHub call then fails naming nothing.
+    `_common.repository_slug` is the same answer for tools that can import.
+    """
+    told = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if told:
+        return told
+    for where in (Path(__file__).resolve().parent, Path.cwd()):
+        try:
+            asked = subprocess.run(
+                ("git", "-C", str(where), "config", "--get", "remote.origin.url"),
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                check=False, timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        match = _GITHUB_ORIGIN_RE.match(asked.stdout.strip())
+        if match:
+            return match.group("slug")
+    return ""
+
+
+REPOSITORY = origin_repository()
 DEFAULT_BRANCH = "main"
 #: Checks `ship` will not merge without. ⚠ THERE IS NO BRANCH PROTECTION AND NO
 #: RULESET ON THIS REPOSITORY — both API reads come back empty — so this tuple
@@ -558,6 +593,38 @@ def validation_errors(body: str) -> List[str]:
 
 
 MACHINE_REGISTRY = Path("docs/MACHINES.md")
+
+#: Machine IDs the fleet used until 2026-12-11 that were built from a person's
+#: name, each with the canonical ID of the same box ("" where the old ID fitted
+#: more than one). A branch name is public and permanent, so the names
+#: themselves are not written here or in the registry: an ID is recognised by
+#: the first 16 hex digits of its SHA-256. `start` swaps a retired ID for its
+#: canonical one, so a machine whose Git config or habit still says the old
+#: name starts its next branch under the new one without anybody editing it.
+RETIRED_MACHINE_IDS: Dict[str, str] = {
+    "24598d75aec58659": "mbp-m5-max-128",
+    "87f5319bf9258687": "mbp-m5-max-128",
+    "a21a374a711221a1": "mbp-m5-max-128",
+    "54fe37a4149faa37": "mbp-m5-max-128",
+    "4d868d0f286a1ad7": "mbp-m4-max-128-1",
+    "5764d4f0c4bade11": "mbp-m4-max-128-1",
+    "f85ee87a55f42e75": "mbp-m4-max-128-1",
+    "6148353970d0f626": "mbp-m5-pro-64",
+    "f6803d96eeecb5d0": "mbp-m5-pro-64",
+    "232184b2b1c52172": "m4-air",
+    "c37ac8d9f8c9534a": "win-desktop",
+    "76ee36dd17388977": "threadripper-9985",
+    "6d1fd5100de944fa": "",
+    "7d14d178e67efcb6": "",
+    "6833fc952caf8727": "",
+    "12841baab23eff49": "",
+}
+
+
+def retired_machine(machine: str) -> Optional[str]:
+    """The canonical ID a retired one stands for, "" if it fitted several
+    machines, None if `machine` was never retired."""
+    return RETIRED_MACHINE_IDS.get(hashlib.sha256(machine.encode("utf-8")).hexdigest()[:16])
 
 
 def machine_registry(path: Path = MACHINE_REGISTRY) -> Optional[Set[str]]:
@@ -1208,7 +1275,8 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     registry = machine_registry()
     if branch_match and registry is not None:
         machine = branch_match.group("machine")
-        if machine not in registry:
+        # A retired ID is known, and is not repeated into a public log.
+        if machine not in registry and retired_machine(machine) is None:
             advisories.append(
                 f"machine ID '{machine}' is not in docs/MACHINES.md. If this "
                 "is a new computer, add it to the canonical table; if it is "
@@ -1784,6 +1852,66 @@ def finish_ship(
     return 0
 
 
+_MERGE_AUTHOR_EMAIL: Optional[str] = None
+
+
+def merge_author_email() -> str:
+    """The address a squash merge made from here is authored with.
+
+    GitHub authors a squash merge with the merging account's *primary* address
+    unless it is told another, and until 2026-12-11 that put a personal mailbox
+    on every commit `main` gained (6,800 of them). The account's own noreply
+    address, `<number>+<login>@users.noreply.github.com`, credits the same
+    account and says nothing else. "" when GitHub cannot be asked who is
+    signed in; the merge then goes ahead as it always did.
+    """
+    global _MERGE_AUTHOR_EMAIL
+    if _MERGE_AUTHOR_EMAIL is None:
+        asked = subprocess.run(
+            ("gh", "api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+        answer = asked.stdout.strip() if asked.returncode == 0 else ""
+        _MERGE_AUTHOR_EMAIL = (
+            answer if re.fullmatch(r"[0-9]+\+[A-Za-z0-9-]+@users\.noreply\.github\.com", answer) else ""
+        )
+    return _MERGE_AUTHOR_EMAIL
+
+
+def squash_merge_with_author(number: int, local_head: str) -> Optional[Dict[str, Any]]:
+    """Squash-merge through GraphQL, the one merge call that takes the author's
+    address (REST's `PUT .../merge` has no field for it). The reply is shaped as
+    REST's, so the caller reads either. None when the address is unknown or
+    GitHub refuses the call, and the caller falls back to REST."""
+    email = merge_author_email()
+    if not email:
+        return None
+    node = subprocess.run(
+        ("gh", "api", f"repos/{REPOSITORY}/pulls/{number}", "--jq", ".node_id"),
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+    )
+    if node.returncode or not node.stdout.strip():
+        return None
+    query = (
+        "mutation($id: ID!, $oid: GitObjectID!, $email: String!) { "
+        "mergePullRequest(input: {pullRequestId: $id, expectedHeadOid: $oid, "
+        "mergeMethod: SQUASH, authorEmail: $email}) "
+        "{ pullRequest { merged mergeCommit { oid } } } }"
+    )
+    merged = subprocess.run(
+        ("gh", "api", "graphql", "-f", f"query={query}", "-f", f"id={node.stdout.strip()}",
+         "-f", f"oid={local_head}", "-f", f"email={email}"),
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if merged.returncode:
+        return None
+    try:
+        pull = json.loads(merged.stdout)["data"]["mergePullRequest"]["pullRequest"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return {"merged": bool(pull.get("merged")), "sha": (pull.get("mergeCommit") or {}).get("oid") or ""}
+
+
 def merge_pr_or_observe_auto_merge(
     repo: Path, *, number: int, local_head: str
 ) -> Optional[str]:
@@ -1795,12 +1923,16 @@ def merge_pr_or_observe_auto_merge(
     shipment or a brief propagation gap; re-read the PR, then let the caller
     poll again rather than reporting a false failure.
     """
-    merge_result = gh_api_write(
-        "PUT",
-        f"repos/{REPOSITORY}/pulls/{number}/merge",
-        {"merge_method": "squash", "sha": local_head},
-        check=False,
-    )
+    merge_result = squash_merge_with_author(number, local_head)
+    if not (isinstance(merge_result, dict) and merge_result.get("merged")):
+        # Either the address could not be had, or GitHub refused: the plain
+        # merge is what tells a real rejection from one that auto-merge won.
+        merge_result = gh_api_write(
+            "PUT",
+            f"repos/{REPOSITORY}/pulls/{number}/merge",
+            {"merge_method": "squash", "sha": local_head},
+            check=False,
+        )
     if isinstance(merge_result, dict) and merge_result.get("merged"):
         merged_sha = str(merge_result.get("sha") or "")
         if merged_sha:
@@ -2086,15 +2218,23 @@ def ship_task(args: argparse.Namespace) -> int:
                     time.sleep(max(0.1, args.poll_seconds))
                     continue
                 if not auto_merge_armed:
+                    # The squash commit is authored with the account's
+                    # noreply address, not its primary one (`merge_author_email`).
+                    arm = ["gh", "pr", "merge", str(pr["number"]),
+                           "--repo", REPOSITORY, "--squash", "--auto", "--delete-branch"]
+                    author_email = merge_author_email()
                     armed = run(
-                        (
-                            "gh", "pr", "merge", str(pr["number"]),
-                            "--repo", REPOSITORY, "--squash", "--auto",
-                            "--delete-branch",
-                        ),
+                        arm + (["--author-email", author_email] if author_email else []),
                         cwd=root,
                         check=False,
                     )
+                    if armed.returncode and author_email:
+                        # An account that will not take the address is still
+                        # allowed to merge; say so once, where it is read.
+                        print("note: GitHub would not author the merge with the noreply "
+                              "address; arming without it (turn on 'Keep my email "
+                              "addresses private' in the account's email settings)")
+                        armed = run(arm, cwd=root, check=False)
                     if armed.returncode == 0:
                         auto_merge_armed = True
                         print(f"auto-merge armed on PR #{pr['number']}")
@@ -2431,6 +2571,32 @@ def install_hooks_command(args: argparse.Namespace) -> int:
     return 0
 
 
+#: A personal mailbox (`civvis_push_guard.PERSONAL_MAILBOX_RE`, which tells a
+#: clone that still pushes commits made under one).
+PERSONAL_MAILBOX_RE = re.compile(
+    r"@(?:gmail|googlemail|icloud|yahoo|outlook|hotmail|live|proton|protonmail)\.(?:com|me)$",
+    re.IGNORECASE,
+)
+
+
+def impersonal_identity(root: Path) -> Optional[str]:
+    """Make a clone that commits as a personal mailbox commit as its account's
+    noreply address instead, and return that address; None when nothing changed.
+
+    A commit's addresses are public for good once pushed. The setting is the
+    clone's own (every worktree of it shares it); the machine's global identity
+    is left alone, as is a clone whose address is already not a mailbox.
+    """
+    current = git(root, "config", "--get", "user.email", check=False)
+    if not current or not PERSONAL_MAILBOX_RE.search(current):
+        return None
+    noreply = merge_author_email()
+    if not noreply:
+        return None
+    git(root, "config", "user.email", noreply)
+    return noreply
+
+
 def configure_clone(root: Path) -> None:
     for key, value in (
         ("fetch.prune", "true"),
@@ -2478,6 +2644,17 @@ def start_task(args: argparse.Namespace) -> int:
     agent = args.agent or os.environ.get("CIVVIS_AGENT_ID", "")
     if not machine:
         raise CommandError("pass --machine once or set: git config civvis.machine <stable-id>")
+    canonical = retired_machine(machine)
+    if canonical == "":
+        raise CommandError(
+            "that machine ID is retired (it was built from a person's name, and a "
+            "branch name is public) and it fitted more than one computer: pass "
+            "--machine with this computer's canonical ID from docs/MACHINES.md"
+        )
+    if canonical:
+        print(f"note: that machine ID is retired; this computer is '{canonical}' "
+              "(docs/MACHINES.md), and its branches are named so from here on")
+        machine = canonical
     if not agent:
         raise CommandError("pass --agent or set CIVVIS_AGENT_ID")
     validate_identifier("machine", machine, ID_RE)
@@ -2518,9 +2695,12 @@ def start_task(args: argparse.Namespace) -> int:
         print(json.dumps({"branch": branch, "worktree": str(worktree), "paths": paths}, indent=2))
         return 0
 
-    if args.machine and machine != configured_machine:
+    if machine != configured_machine:
         git(root, "config", "civvis.machine", machine)
     configure_clone(root)
+    if impersonal_identity(root):
+        print("note: this clone was committing as a personal mailbox, which is public for "
+              "good once pushed; it now commits as its GitHub account's noreply address")
     install_push_guard(root)
     report = refresh_repository(root, wait_seconds=30.0)
     failure = (
@@ -3848,7 +4028,7 @@ def enforce_github_command(args: argparse.Namespace) -> int:
     if permission is not True:
         raise CommandError(
             "the active GitHub account is not a repository administrator; "
-            "authenticate the MartinHalvorson owner account, then rerun"
+            "authenticate the repository owner's account, then rerun"
         )
 
     gh_api_write(

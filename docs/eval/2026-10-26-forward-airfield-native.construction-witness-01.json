@@ -2117,7 +2117,7 @@
       "input_capture": {
         "archive": "bytes.bin",
         "complete": true,
-        "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/input-captures/process-siol4y28/reads",
+        "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/input-captures/process-siol4y28/reads",
         "error": null,
         "index": "snapshots.jsonl",
         "reads": [
@@ -2127,9 +2127,9 @@
           }
         ],
         "schema": 1,
-        "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/events.jsonl"
+        "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/events.jsonl"
       },
-      "binary_sha256": "85d5a904f8df01055d13775e5285fe41737a7a02d96abe61dfe3105ab0f53a09"
+      "binary_sha256": "9541b47f83f9b6ef70ba1c2547f7670bc8af15dd17667ca486e63ea897049673"
     },
     {
       "turn": 140,
@@ -4187,7 +4187,7 @@
       "input_capture": {
         "archive": "bytes.bin",
         "complete": true,
-        "directory": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/input-captures/process-siol4y28/reads",
+        "directory": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/input-captures/process-siol4y28/reads",
         "error": null,
         "index": "snapshots.jsonl",
         "reads": [
@@ -4201,20 +4201,20 @@
           }
         ],
         "schema": 1,
-        "source": "/Users/martbot-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/events.jsonl"
+        "source": "/Users/machine-mbp-m5-max-128/civvis-civ6-runs/control/civvis-20261026T083924Z/events.jsonl"
       },
-      "binary_sha256": "85d5a904f8df01055d13775e5285fe41737a7a02d96abe61dfe3105ab0f53a09"
+      "binary_sha256": "9541b47f83f9b6ef70ba1c2547f7670bc8af15dd17667ca486e63ea897049673"
     }
   ],
   "scope": "Observed support-stage requests and later host completion; no Engineer, Airstrip or incremental strength attribution.",
   "files": {
     "events.jsonl": {
       "bytes": 54704702,
-      "sha256": "624b2f0de4f1f7ac74fdca1318c3732448caab3f70ac6b483680fd112dac54de"
+      "sha256": "bf9de5567153f03c3720fb34e4ee3f305c237ddabed2a69bc1eab857ee78bc0b"
     },
     "decisions.jsonl": {
       "bytes": 2324298,
-      "sha256": "74762754a2b80cea972497ad9f586a101c7c2508e33191e808a925d0c2f09c5e"
+      "sha256": "a8ecd9fe26797487f65a89b95b434de2bc90e63f760eab8dc0cd102f6ad04d6b"
     },
     "why.log": {
       "bytes": 1962945,
@@ -4222,11 +4222,11 @@
     },
     "summary.json": {
       "bytes": 46463,
-      "sha256": "81f33f7beb28996989bcefaaa3f9273987b8d26da092e6fdfd841db1e12c8f62"
+      "sha256": "134812cb95333c54127dabe69d113da98a970437ed1fbf56d0224797b6dd6344"
     },
     "runtime_updates.jsonl": {
       "bytes": 504,
-      "sha256": "140bc5e8dba8bf825720422304b60f67f3a98032dabea217617bb04e3477883d"
+      "sha256": "479f3f63ba144b8c46001bd380bd833e7027329678e9164d93692f290b32fe09"
     }
   }
 }

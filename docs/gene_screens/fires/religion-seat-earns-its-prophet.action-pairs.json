@@ -5,7 +5,7 @@
   "source_commit": "21b1a9885d322985c877407baf840f728aff98fe",
   "archive": {
     "path": "docs/eval/2026-11-09-religion-seat-earns-its-prophet.native-queries.tar.xz",
-    "sha256": "442f6082a77a4922ffc5db57ba53f6032515089c7f55050cc098998f926dea00"
+    "sha256": "7ad98ac41a029f20a5787d8d0c72d70adb4556ba5ba1d5bb3cc7bf9e882216f3"
   },
   "members": [
     "native-prophet-pairs-04/t17-f0/result.json",

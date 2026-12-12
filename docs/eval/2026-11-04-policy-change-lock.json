@@ -117,12 +117,12 @@
       {
         "fixture": "policy_change_lock_test.lua",
         "old_source_exit": 1,
-        "tail": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/toolchains/lua-5.1.5/src/lua: ...pr8c0000gn/T/tmpueduld5b/policy_change_lock_test.lua:26: attempt to call field 'changeWindow' (a nil value)\nstack traceback:\n\t...pr8c0000gn/T/tmpueduld5b/policy_change_lock_test.lua:26: in function 'window'\n\t...pr8c0000gn/T/tmpueduld5b/policy_change_lock_test.lua:29: in main chunk\n\t[C]: ?\n"
+        "tail": "/Users/civvis/civvis-tactics-results/toolchains/lua-5.1.5/src/lua: ...pr8c0000gn/T/tmpueduld5b/policy_change_lock_test.lua:26: attempt to call field 'changeWindow' (a nil value)\nstack traceback:\n\t...pr8c0000gn/T/tmpueduld5b/policy_change_lock_test.lua:26: in function 'window'\n\t...pr8c0000gn/T/tmpueduld5b/policy_change_lock_test.lua:29: in main chunk\n\t[C]: ?\n"
       },
       {
         "fixture": "policy_deck_repair_test.lua",
         "old_source_exit": 1,
-        "tail": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/toolchains/lua-5.1.5/src/lua: ...pr8c0000gn/T/tmpueduld5b/policy_deck_repair_test.lua:307: assertion failed!\nstack traceback:\n\t[C]: in function 'assert'\n\t...pr8c0000gn/T/tmpueduld5b/policy_deck_repair_test.lua:307: in main chunk\n\t[C]: ?\n"
+        "tail": "/Users/civvis/civvis-tactics-results/toolchains/lua-5.1.5/src/lua: ...pr8c0000gn/T/tmpueduld5b/policy_deck_repair_test.lua:307: assertion failed!\nstack traceback:\n\t[C]: in function 'assert'\n\t...pr8c0000gn/T/tmpueduld5b/policy_deck_repair_test.lua:307: in main chunk\n\t[C]: ?\n"
       }
     ],
     "files": {

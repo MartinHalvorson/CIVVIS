@@ -2860,7 +2860,7 @@ lane candidate set, not stickiness for its own sake.
 ## 2026-07-28 — the routing headroom is a property of the fallback genome, not of the agent
 
 `src/bin/commit_curve.rs`, pre-registered at
-`/Users/martin/civvis-commit-curve-preregistration.md` with a calibration gate
+`/Users/civvis/civvis-commit-curve-preregistration.md` with a calibration gate
 fixed before the run: *if committing at turn 0 is not at least 10 points above
 the adaptive control, the oracle result does not reproduce on this harness and
 nothing may be built on it.* **The gate fired.**
@@ -3099,7 +3099,7 @@ this same path, so whatever it is worth, the search is already paying it.
 
 ## 2026-07-28 — ★ the expansion "bypass" is load-bearing: repairing it costs 53 Elo
 
-Pre-registered at `/Users/martin/civvis-religion-expand-preregistration.md`,
+Pre-registered at `/Users/civvis/civvis-religion-expand-preregistration.md`,
 prediction recorded as **NULL**, decision rule fixed in advance: anything short
 of a gate PASS ships the flag off with the result recorded and no seed re-rolls.
 
@@ -3453,7 +3453,7 @@ behaviour, with the fires-check recorded and no evaluation spent.
 
 ## 2026-07-28 — routing the opportunistic war behind the Prophet race: mechanism fires, wins do not move
 
-Pre-registered at `/Users/martin/civvis-prophet-first-preregistration.md`.
+Pre-registered at `/Users/civvis/civvis-prophet-first-preregistration.md`.
 The former `advanced_prophet_first` tested `religious_opening_viable` **before** the arm that
 fires Conquest on a bare power ratio, instead of after. `at_war` keeps its
 priority, so only the *opportunity* to start a war is deferred, never a war
@@ -3774,7 +3774,7 @@ unanswered. **That is the obvious next work, and it is cheap.**
 ## 2026-07-28 — the live league rates the legacy agent above the current one, and speed does not explain it
 
 The live pool the spectator writes to
-(`/Users/martin/civvis-spectator-src/league/league.json`, round 2271, 2211
+(`/Users/civvis/civvis-spectator-src/league/league.json`, round 2271, 2211
 matches) rates its three builtin entries:
 
 | entrant | rating | games |
@@ -4281,7 +4281,7 @@ Against a **~250 ms** budget. `strategic_cheap` is 6× cheaper in situ than
 `strategic` and lands just inside it with **three** of six seats searching; a
 single searching seat would be nearer 75 ms.
 
-### Strength, pre-registered (`/Users/martin/civvis-strategic-cheap-preregistration.md`)
+### Strength, pre-registered (`/Users/civvis/civvis-strategic-cheap-preregistration.md`)
 
 ```
 ai_eval strategic_cheap advanced --players 4 --pairs 300 --turns 250
@@ -4583,7 +4583,7 @@ target profile matches the deployment.
 ## 2026-07-28 — ★★★★★ SYNTHESIS: every promoted gain evaporates at the deployment profile; the one unpromoted difference does not
 
 The last of the deployment-profile measurements, pre-registered at
-`/Users/martin/civvis-strategic-exhibition-preregistration.md`:
+`/Users/civvis/civvis-strategic-exhibition-preregistration.md`:
 
 ```
 ai_eval strategic advanced --players 6 --width 74 --height 46 --city-states 6
@@ -4665,7 +4665,7 @@ ai_eval strategic advanced --players 6 --width 74 --height 46 --city-states 6
 — and **stopped incomplete** when this PR was closed out, at 27 minutes of wall
 against a projected ~6.4 hours (480 games at ~202 s each, ~4.2 effective cores).
 **No result from it is recorded, because none exists.** The log at
-`/Users/martin/strategic-exhibition-240.log` contains only its header.
+`/Users/civvis/strategic-exhibition-240.log` contains only its header.
 
 **So the deployment-profile evidence on `strategic` remains exactly the 60-map
 run**, and its limits are the ones already stated:
@@ -7039,7 +7039,7 @@ That is the situation `docs/SUPERHUMAN.md` records for warm branches — *"Gate
 INCONCLUSIVE **only** on the fixed-n Wilson bound (48.3%); 54.6% needs ~450 maps
 to clear it arithmetically"* — which passed once the maps were bought. An
 extension of the same prefix to 300 maps is pre-registered at
-`/Users/martin/civvis-r3-extension-preregistration.md` under the **unmodified**
+`/Users/civvis/civvis-r3-extension-preregistration.md` under the **unmodified**
 rule, with the limits stated there: no third extension, no new seed, no pooling,
 and a PASS there would be a **discovery estimate biased upward** by having been
 commissioned after an inconclusive read — the verdict would travel, the number

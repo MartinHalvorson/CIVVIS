@@ -10,7 +10,7 @@ Nested queries reuse the outer scope. Dropping it clears both caches; retained s
 
 The revised source `76f3afd5774a0424c12d70499d3acb4b3f16b0d0` passed 3,678 CI Rust tests (49 skipped), 71 tournament tests, 21 live-divergence tests, and documentation checks. The seven focused local Great Work tests also passed. The new regressions cover ordered metadata, nested sharing, retained snapshots across pillage/repair, and the first work arriving after an empty query. Existing tests cover typed/universal housing, legacy Artists, mirror housing, theming, theft and capture.
 
-[CI validation](https://github.com/MartinHalvorson/CIVVIS/actions/runs/34815570881)
+[CI validation](https://civvis.ai/github/actions/runs/34815570881)
 
 ## Native paired timing
 
@@ -23,6 +23,6 @@ Frozen baseline `7cfc65a953704b3aa14567ce7775b7079cf7483c` has the same build in
 
 All 1,786 completed turns per arm produced identical reports. The early-game reduction is small; the late-game estimate is within its measured noise. An independent CI sample of five 120-turn pairs measured +0.11%, within its 1% noise floor and ±0.47 pp resolution. These results do not establish a tournament speed gain.
 
-[CI timing](https://github.com/MartinHalvorson/CIVVIS/actions/runs/34815573403)
+[CI timing](https://civvis.ai/github/actions/runs/34815573403)
 
 Raw local logs and binary hashes are retained under `civvis-runs/0913-great-work-empty-*` and `0913-great-work-76f3afd57.json`. The preregistered run counts and seeds are in `0913-great-work-empty-timing-plan.json`.

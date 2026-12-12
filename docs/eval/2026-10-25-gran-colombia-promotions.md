@@ -20,7 +20,7 @@ orders and intervening events before treating them as execution witnesses.
 
 The complete native audit is `2026-10-25-gran-colombia-promotions.native.json.gz`
 (4,688,889 bytes; SHA-256
-`95c22b8670ceafdb5cabc3d22bc5276523e99ddc6de881944c7ea99d25b0cd49`).
+`2716c706fc95b817dd05a34d76f61fa158674d9f7be3c8f142873a7abec390ea`).
 Its companion `.native-audit.py` documents selection and classification. It
 includes all 134 unit-promotion requests in the four pre-existing pilots, in
 fixed chronology: 032555Z, 034102Z, 035310Z, 040737Z. Each observed seat is
@@ -145,7 +145,7 @@ Mac debug-linker unwind-size warning; no warning-free Mac build is claimed.
 
 `2026-10-25-gran-colombia-promotions.validation.json.gz` preserves 37 entries
 (1,193,918 bytes; SHA-256
-`eae99f50811bc5f84b2853c76744df840b8abde5b0cad28989f5c43de7d139c5`).
+`2d2434b5ab5277d2ef54db8293e73ad10480a51e0bbc536d3a485e6e33493663`).
 It contains the initial compile error, genuine three-failure behavioral RED,
 passing controls, both intermediate hosted failures, local loader and
 fingerprint reproducers, deliberate cancellation manifests and exit receipts,

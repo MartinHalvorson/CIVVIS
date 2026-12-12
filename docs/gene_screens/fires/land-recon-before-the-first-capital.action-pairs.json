@@ -4,7 +4,7 @@
   "scope": "Development inputs; same-input proposal activation only. No host execution, counterfactual training/captures, survival or native win-rate estimate. Captured fresh/resumed Macedon Deity turn30 keeps the Scout instead of a Settler; turns40/60 are unchanged. Persistent history replay first changes at53 and matches all130 native baseline replies.",
   "archive": {
     "path": "docs/eval/2026-11-11-land-recon-before-the-first-capital.native-queries.tar.xz",
-    "sha256": "e9399cbd5a7fd45eee043778ffe3aeebf8ecdee561be822c7d134384cd2ae378"
+    "sha256": "19a4c5ddca810cc71537e06c466def18ba156c0c770bc03b81be7579c80a33de"
   },
   "members": [
     "captured/t30/pair.json",

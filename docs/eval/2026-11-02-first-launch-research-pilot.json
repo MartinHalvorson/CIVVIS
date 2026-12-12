@@ -2026,15 +2026,15 @@
   ],
   "archive": {
     "path": "docs/eval/2026-11-02-first-launch-research-pilot.raw.tar.xz",
-    "sha256": "a52f01e29f0d768cfa0cef483f9383373568f7a280797b462dac8f905f96840c",
+    "sha256": "9cbf1a888ae653351b1d7fc907af2237223897192516e625814ac6bad3660aae",
     "members_sha256": {
       "rows.jsonl": "b7af481e0fdac48d07b0fa9a78ac6916f9f399a8c1cc3c4ffe78bee2ecbaf48f",
       "analysis-machine.json": "b7581b6009d3fee3ae386daef81a9977497a25d1ceae005fc5db5d6493f8e97f",
       "analysis-original.txt": "01960b4babd6d9c06204a914d7d709d70cbae1c87acfc03149fa9a066ee4e70e",
-      "screen.log": "0209999f27218022b0a2413fea6aad6650f5c81c0f5a3bc46126f2935adde468",
-      "source-manifest.json": "ad0b0f643ca1e6b843569dc266de37b5d3c5da7001f851d032ed4484c8d0d6c6",
+      "screen.log": "926db60e424a651a278f51b6f2d559eca60179e95cde7c0d6eeee61759d37291",
+      "source-manifest.json": "304d3d7a7d30c9e0da121df0e447da3ed5c66a24d0d52e59419071a784ad2f19",
       "build-receipt.json": "0211b91c50fe7f628fbcc3f1d99c3b4ff0367d24cc95aaff51208ca65e2d31bf",
-      "focused-tests.log": "fbb8300314e2ea28938a55746b28fb633480ef53752dd61fce98bcba2a54f529"
+      "focused-tests.log": "c9f220be7ba6dede55272aaa36345ea3c59c91f44108c259329a6543d99ce858"
     }
   },
   "decision": {

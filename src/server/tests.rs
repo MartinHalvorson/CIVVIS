@@ -2001,7 +2001,7 @@ fn an_arriving_page_is_not_held_up_by_another_viewers_paint() {
     let _ = watcher.join();
 }
 
-/// Martin's requirement is a simulation gate, not merely an audit after
+/// The operator's requirement is a simulation gate, not merely an audit after
 /// the fact. Once a turn has reached the socket, the game must remain on
 /// that turn until the viewer reports that the complete frame rendered.
 #[test]
@@ -2394,9 +2394,9 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("native: \"Size of the running game server\","));
     assert!(EMBEDDED_INDEX.contains("commit.slice(0, 7)"));
     assert!(EMBEDDED_INDEX.contains("id=\"buildmark-commit\""));
-    assert!(EMBEDDED_INDEX.contains(
-        "https://github.com/MartinHalvorson/CIVVIS/commit/${encodeURIComponent(commit)}"
-    ));
+    assert!(
+        EMBEDDED_INDEX.contains("https://civvis.ai/github/commit/${encodeURIComponent(commit)}")
+    );
     assert!(EMBEDDED_INDEX.contains("View commit ${shortCommit} on GitHub"));
     // The age is one unit at one decimal ("1.5h", "2.3d"), never a
     // two-unit chain — the marker has to stay one short line.
@@ -4059,7 +4059,7 @@ fn exhibition_countdown_paints_between_full_state_responses() {
 fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let requirement = include_str!("../../docs/SPECTATOR_DEPLOY.md");
     assert!(
-        requirement.contains("**Martin-requested simulation requirement:**")
+        requirement.contains("**Operator-requested simulation requirement:**")
             && requirement.contains("must be shown in at least one complete frame")
             && requirement.contains("HUD, player")
             && requirement.contains("victory tracker, world map, minimap"),
@@ -5996,7 +5996,7 @@ fn the_lobby_can_ask_for_the_modified_future_era() {
     assert_eq!(modified.future_era, future_era_from_id("modified").unwrap());
     assert_eq!(simulation_settings(&modified)["future_era"], "modified");
 
-    for refused in ["martin", "gathering_storm", ""] {
+    for refused in ["modern", "gathering_storm", ""] {
         let asked = new_game_params(&modified, &json!({"future_era": refused}));
         assert_eq!(
             asked.future_era, modified.future_era,
@@ -15641,7 +15641,7 @@ fn browser_offers_a_strategy_and_a_turn_count_to_auto_play() {
 
 /// Every turn auto-play simulates has to reach the screen as a frame.
 ///
-/// This is Martin's standing requirement, and auto-play was the one loop
+/// This is the operator's standing requirement, and auto-play was the one loop
 /// that broke it. It asked the engine for a *batch* of turns and got back
 /// only the state after the last one, so a batch of ten played ten turns
 /// and drew one — nine turns simulated, delivered to nobody, gone. The

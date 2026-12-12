@@ -1150,8 +1150,8 @@ class TournamentsPage(unittest.TestCase):
             'if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!moved) end(); say(); }).observe(reel);',
             "overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;",
             # Scheduling is adding a definition, and the page says where.
-            'href="https://github.com/MartinHalvorson/CIVVIS/blob/main/data/tournaments.json"',
-            'href="https://github.com/MartinHalvorson/CIVVIS/blob/ledger/results.jsonl"',
+            'href="https://civvis.ai/github/blob/main/data/tournaments.json"',
+            'href="https://civvis.ai/github/blob/ledger/results.jsonl"',
             # The publish check finds the page by its slot (`beta/verify.py`).
             'id="tournaments-data"',
         ):

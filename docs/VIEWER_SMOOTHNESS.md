@@ -106,7 +106,7 @@ README there). It is not in the tree; the method is what matters:
 A turn's paint is one `render(st)` inside one animation frame: it writes the
 map, the GPU textures, the standings, the minimap and the deck. The operator's
 rule: every turn gets a complete frame with all of them showing that turn
-(`render`, "Martin-required complete frame"). At Blitz and slower paces every
+(`render`, "Operator-required complete frame"). At Blitz and slower paces every
 seat's move is such a frame (`advance_one_frame` in `src/wasm.rs`).
 
 On the efficiency cores, late in a game, that paint is ~80 ms. The work is

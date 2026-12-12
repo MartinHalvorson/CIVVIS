@@ -59,8 +59,8 @@ and per-query paths. Different source versions remain a limitation: these are
 not an isolated-source strength contrast or original private-planner replay.
 
 The independently verified portable raw archive is
-`2026-11-05-siege-scout.candidate.native.tar.xz` (245452 bytes), SHA256
-`14abf3024fa9c981268d8cf9cfcab89d678fd79df13bfe3c9ef217226ece9b64`.
+`2026-11-05-siege-scout.candidate.native.tar.xz` (263048 bytes), SHA256
+`b4af7de4e02da1981b2c971594ff1d9216774c66e68886c96a330200f1211c4f`.
 It includes the original18 actual reads, all68 proposal reads, full replies,
 genome/command logs, source/build receipt and standalone verifier. The extracted
 archive verifier passed. Executable bytes are not packaged; receipts identify

@@ -98,7 +98,7 @@
     "difficulty": "deity",
     "fresh_strength_samples": 0,
     "actual_Firaxis_verification": false,
-    "reference_evidence": "/Users/martbot-mbp-m5-max-128/civvis-production-evidence/2026-10-04/capacity/diagnostic",
+    "reference_evidence": "/Users/civvis/civvis-production-evidence/2026-10-04/capacity/diagnostic",
     "limitations": [
       "Initial-turn snapshots precede focal troop movement and combat.",
       "Accepted clone move and improvement do not establish future capture safety.",

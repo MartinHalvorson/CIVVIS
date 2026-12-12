@@ -4,7 +4,7 @@
   "scope": "Integrated production source f3a9a0e6b. Development inputs; proposal activation and exact actual-read controls only. No native execution, survival or strength result.",
   "archive": {
     "path": "docs/eval/2026-11-04-first-capital-defense.integration.tar.xz",
-    "sha256": "43500d1201b4f44dd83b7f488c7159a9f6cf90043de4da6b4c97aa852217dc7d"
+    "sha256": "471970c547b16b969e6b9d4926c070b054e6b0ac494128f47ccba64a86d54190"
   },
   "members": [
     "integrated-queries/civvis-20261104T060224Z-12/result.json",

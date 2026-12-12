@@ -6,7 +6,7 @@ Local amenity evaluation used to ask whether a city was powered for every active
 
 Source `aa9e1b76003d76d3137dac866844028a1a059a80` passed 3,676 CI Rust tests (49 skipped), 71 tournament tests, 21 live-divergence tests, and documentation checks. The new Shopping Mall regression follows power loss, building pillage, district pillage, and repair through uncached and repeated cached queries. Existing tests compare regional effects against the original algorithm for every stock building.
 
-[CI validation](https://github.com/MartinHalvorson/CIVVIS/actions/runs/34814535152)
+[CI validation](https://civvis.ai/github/actions/runs/34814535152)
 
 ## Native paired timing
 
@@ -19,6 +19,6 @@ The frozen baseline is `7cfc65a953704b3aa14567ce7775b7079cf7483c`, whose build i
 
 All 1,886 completed turns per arm produced identical reports. Early timing was unchanged. All four late pairs used less CPU, but the median reduction was within the run's measured noise. Independent CI timing measured -0.48% across five 120-turn pairs, below its 1% noise threshold. This is a cleanup of redundant queries; these samples do not establish a speed gain.
 
-[CI timing](https://github.com/MartinHalvorson/CIVVIS/actions/runs/34814535154)
+[CI timing](https://civvis.ai/github/actions/runs/34814535154)
 
 The preregistered counts and seeds, raw logs, and binary hashes are retained under `civvis-runs/0913-local-amenity-*`.

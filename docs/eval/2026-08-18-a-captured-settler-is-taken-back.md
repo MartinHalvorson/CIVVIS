@@ -17,7 +17,7 @@ for seven turns on its way to a naval camp near (30,15). The two times a
 unit stood adjacent at decision time — the scout at t27, the slinger at
 t33 — `decline_settlers` in `BasicAi::military_step` keyed on "we already
 own a settler / no practical settle site" and ordered a **fortify** (its
-freeze branch; origin martbot commit `9cb45510`, one comment line of
+freeze branch; origin fleet-repository commit `9cb45510`, one comment line of
 rationale, never measured). The pursuing slinger meanwhile targeted the
 tile *beside* the settler every turn — ranged attack positioning, and the
 engine rejects `Attack` on an undefended civilian — so the stern chase

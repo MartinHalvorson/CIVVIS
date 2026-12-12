@@ -50,7 +50,7 @@ current-head protection features therefore do not promise to cover that case.
 
 The corrected candidate is source
 `e6380fe51a31c413e28074e0a7f5da58069ceb95`. Hosted Mac run
-[42122126276](https://github.com/MartinHalvorson/CIVVIS/actions/runs/42122126276)
+[42122126276](https://civvis.ai/github/actions/runs/42122126276)
 passed37 focused tests:12 University,8 producer-queue,7 Factory,6 Campus-building
 and4 near-done cases. Both native executables and their smoke outputs are
 retained. The independent verifier matches4056 tracked source-file hashes,
@@ -70,7 +70,7 @@ passes after extracting the archive into a different directory.
 
 The [firing artifact](../gene_screens/fires/universities-before-the-forge.action-pairs.json)
 checks raw replies in a43-file archive of1761204 bytes, SHA256
-`cbfcda6e6972d362c06d0f71fdd01c7d5a5cd883688a2cfea6cb510f212f1ccc`.
+`0c02a1b3870736a4df8447f42db7d9328cf516516aa5e947ca3ef10592a934a8`.
 It contains commands, replies, raw captures, the original seal, executed probe,
 independent checker and review instructions. Executables and source checkout
 are retained separately. This proves proposal activation on this input only.

@@ -822,11 +822,11 @@
         "src/wasm.rs": "f4afdc1d824aae8e855bef3d8578d3c9508d6b62f7e407a3b1aa97093060e801",
         "src/world.rs": "9eb9985d48b3a0d9aec9a7a0c568f7f6c3d4757d010cee7ca68516889f57c40b"
       },
-      "binary": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-siege-route-artifact-cost/candidate-civvis_orders",
+      "binary": "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-siege-route-artifact-cost/candidate-civvis_orders",
       "binary_sha256": "49a42789f1ef475ad2509aefe820eb0b3f24538948e1ea9469ef35187cd56c30",
-      "simulation_binary": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-siege-route-artifact-cost/candidate-civvis",
+      "simulation_binary": "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-siege-route-artifact-cost/candidate-civvis",
       "simulation_binary_sha256": "338549ce6942496089b78294a5aedc1a808c3a8c1b46b0c2b8aec57bad3ad8be",
-      "reference_pin": "/Users/martbot-mbp-m5-max-128/civvis-pins/codex-1014-route-native-candidate-e593",
+      "reference_pin": "/Users/civvis/civvis-pins/codex-1014-route-native-candidate-e593",
       "profile": {
         "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16",
         "CARGO_PROFILE_RELEASE_LTO": "false",
@@ -1143,9 +1143,9 @@
     },
     "reused_committed_input": {
       "path": "docs/performance/2026-10-15-native-base-world-cost.input.events.jsonl.gz",
-      "compressed_sha256": "54c741b3ed20750b6d48be4b7857aa8c41ed8e58c0a30759d70be82538abf08c",
+      "compressed_sha256": "a96c25a91ee358f7892d1daa9fa3de3b22f512971145843bd638ba595b34c54c",
       "uncompressed_bytes": 61648701,
-      "uncompressed_sha256": "e3439f662dc59d2f1e4fc6fbd1c0d7ff9caeca9ba4d705995d9ddce2c83464f8"
+      "uncompressed_sha256": "b77347ccd7c76284b2b1bad035f8433b20b1a8d409a138fc922efe037d0ff775"
     }
   },
   "registration": {
@@ -1155,7 +1155,7 @@
     "pr": 4079,
     "claim_head": "6ee527e211a6db4249c99bbbceb0dd0ca3274454",
     "start_main": "0cc28cc2f8609ea874b980a4be78ece92aceb3f0",
-    "worktree": "/Users/martbot-mbp-m5-max-128/civvis-native-siege-route-artifact-cost-ade4",
+    "worktree": "/Users/civvis/civvis-native-siege-route-artifact-cost-ade4",
     "branch": "agent/mbp-m5-max-128/codex-goal-1014/native-siege-route-artifact-cost-20261016T111903Z-ade4",
     "sources": {
       "baseline": "553822d9a74f82fffd8331c76c50b8f97bf6bf96",
@@ -1163,10 +1163,10 @@
     },
     "source_relation": "Baseline production is byte-identical to0cc main, plus cfg(test)-only route controls. Candidate is the archived4078measured implementation. No new source change or policy/gene tuning in this docs-only task.",
     "private_sources": {
-      "baseline": "/Users/martbot-mbp-m5-max-128/civvis-pins/codex-1014-route-native-baseline-553",
-      "candidate": "/Users/martbot-mbp-m5-max-128/civvis-pins/codex-1014-route-native-candidate-e593"
+      "baseline": "/Users/civvis/civvis-pins/codex-1014-route-native-baseline-553",
+      "candidate": "/Users/civvis/civvis-pins/codex-1014-route-native-candidate-e593"
     },
-    "lead_profile": "/Users/martbot-mbp-m5-max-128/civvis-tactics-results/2026-10-14/performance-leads/native-decider-c0-profile",
+    "lead_profile": "/Users/civvis/civvis-tactics-results/2026-10-14/performance-leads/native-decider-c0-profile",
     "workload": {
       "kind": "41originalincreasingcapturedNativeopeningprefixes160..200,onehistoricalworld",
       "cases": [
@@ -1239,7 +1239,7 @@
           "frame": 0,
           "largest_original_snapshot": 482,
           "bytes": 42748904,
-          "sha256": "7e431337a3d4d888bbcabe9d98d4008808529517596f7e8e284038bd20675708",
+          "sha256": "9c0b67422ea6c4478064e4e5d5ae3c53cb044d416caaaae7070cc277aeef7788",
           "original_prefix_verified": true
         },
         {
@@ -1319,7 +1319,7 @@
           "frame": 0,
           "largest_original_snapshot": 516,
           "bytes": 47876534,
-          "sha256": "90ea6d78384a84998bb1de07fa6dd03e1c6238f353cb55869b82737e746ada14",
+          "sha256": "d756736d08e08fa151369eb7652eb28aa1791017329675d7b09d6e37482443dc",
           "original_prefix_verified": true
         },
         {
@@ -1335,7 +1335,7 @@
           "frame": 0,
           "largest_original_snapshot": 523,
           "bytes": 49081984,
-          "sha256": "c96412211596a9d653332c66f0df63be7884046318333dc6ba0d6a84efe0e7d7",
+          "sha256": "d6436979729469b94a3deb12af12149783869bbe0ee0a981b50e8f85e871edbc",
           "original_prefix_verified": true
         },
         {
@@ -1495,7 +1495,7 @@
           "frame": 0,
           "largest_original_snapshot": 599,
           "bytes": 61648701,
-          "sha256": "e3439f662dc59d2f1e4fc6fbd1c0d7ff9caeca9ba4d705995d9ddce2c83464f8",
+          "sha256": "b77347ccd7c76284b2b1bad035f8433b20b1a8d409a138fc922efe037d0ff775",
           "original_prefix_verified": true
         }
       ],
@@ -2096,7 +2096,7 @@
     },
     "artifact": {
       "workflow": ".github/workflows/release.yml",
-      "repo": "MartinHalvorson/CIVVIS",
+      "repo": "OWNER/CIVVIS",
       "workflow_ref": "agent/mbp-m5-max-128/codex-goal-1014/native-siege-route-artifact-cost-20261016T111903Z-ade4",
       "tests": {
         "lib": [
@@ -2218,7 +2218,7 @@
     "arms": {
       "baseline": {
         "source": "553822d9a74f82fffd8331c76c50b8f97bf6bf96",
-        "source_cwd": "/Users/martbot-mbp-m5-max-128/civvis-pins/codex-1014-route-native-baseline-553",
+        "source_cwd": "/Users/civvis/civvis-pins/codex-1014-route-native-baseline-553",
         "workflow_run": 38893602344,
         "complete_source_files_verified": 2692,
         "runtime_input_files_verified": 759,
@@ -2235,7 +2235,7 @@
       },
       "candidate": {
         "source": "e593eb9cbeb20d2b4384e31a512f367b4bc2a13f",
-        "source_cwd": "/Users/martbot-mbp-m5-max-128/civvis-pins/codex-1014-route-native-candidate-e593",
+        "source_cwd": "/Users/civvis/civvis-pins/codex-1014-route-native-candidate-e593",
         "workflow_run": 38897295560,
         "complete_source_files_verified": 2692,
         "runtime_input_files_verified": 759,

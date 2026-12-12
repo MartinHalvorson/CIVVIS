@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 37 boards of live Deity Online Small Continents runs of 2026-11-10 (Russia Religion and Sweden Culture seats), each the run's events.jsonl cut before the second state frame of turn 48, 62 or 76. Both arms run one frozen ci-profile civvis_orders (sha256 prefix a8722eb5a89f) built from origin/main 21d2ba563f with this branch at f4374a49fb (plus #5021 and a draft, both off in both arms), with the run's own requested genome (summary.json forced, each as --with), --victory domination and --resumed; the on arm adds --with domination-charts-every-capital. Orders differ on 2/37 boards: civvis-20261110T183027Z t76 lays a Galley down for the contact fleet (the hull at Buttress), and civvis-20261110T205256Z t62 researches Buttress, the road to Cartography, instead of Iron Working.",
  "archive": {
   "path": "docs/eval/2026-11-10-domination-charts-every-capital.native-queries.tar.xz",
-  "sha256": "c1e204f0041a9c0c6cfe047458692d458435429ae8d86a7f88d67da14ec69582"
+  "sha256": "bb533d2b9dc804fc1801150ea2eac9cc9b2cde275287d329cbf7c661b814ed83"
  },
  "members": [
   "native-queries-01/0000/result.json",
