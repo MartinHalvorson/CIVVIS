@@ -1405,10 +1405,18 @@ function animateDiff(prev, next) {
   const prevU = new Map(prev.units.map(u => [u.id, u]));
   const nextU = new Map(next.units.map(u => [u.id, u]));
   let movingTiles;
+  const adjustStack = (unit, dur = unitMoveDuration(unit.id, 1)) => {
+    const tile = key(unit.pos);
+    movingTiles ??= new Map();
+    movingTiles.set(tile, Math.max(dur, movingTiles.get(tile) || 0));
+  };
   detonate(prev, next);
   for (const nu of next.units) {
     const pu = prevU.get(nu.id);
-    if (!pu) continue;
+    if (!pu) {
+      adjustStack(nu);
+      continue;
+    }
     if (pu.pos[0] !== nu.pos[0] || pu.pos[1] !== nu.pos[1]) {
       const cur = anim.moves.get(nu.id);
       const route = (next.movement_paths && next.movement_paths[nu.id])
@@ -1420,6 +1428,8 @@ function animateDiff(prev, next) {
       if (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1) {
         anim.moves.delete(nu.id);
         anim.slotMoves.delete(nu.id);
+        adjustStack(pu);
+        adjustStack(nu);
       } else {
         const positions = hasRoute ? route : [pu.pos, nu.pos];
         const current = cur ? sampleUnitMove(cur, now) : null;
@@ -1434,11 +1444,8 @@ function animateDiff(prev, next) {
         const steps = Math.max(1, mapPoints.length - 1);
         // A second step can arrive while the first is still in flight.
         const dur = unitMoveDuration(nu.id, steps);
-        movingTiles ??= new Map();
-        for (const pos of [pu.pos, nu.pos]) {
-          const k = key(pos);
-          movingTiles.set(k, Math.max(dur, movingTiles.get(k) || 0));
-        }
+        adjustStack(pu, dur);
+        adjustStack(nu, dur);
         anim.moves.set(nu.id, {mapX:start.x, mapY:start.y, mapLift:start.lift,
                                 mapPoints, steps, positions, fromClearance:current?.clearance,
                                 t0: now, dur, turn: end.turn || 0 });
@@ -1452,24 +1459,13 @@ function animateDiff(prev, next) {
       anim.sparks.push({ x, y, t0: now, pos: nu.pos });
     }
   }
-  if (movingTiles) {
-    // A departing escort also changes the size and position of the flag
-    // left behind. Sample both at their current offsets even mid-step.
-    const before = strategicUnitStackSlots(prev.units, now);
-    for (const u of next.units) {
-      const dur = movingTiles.get(key(u.pos));
-      if (!dur || !prevU.has(u.id)) continue;
-      const move = anim.moves.get(u.id);
-      anim.slotMoves.set(u.id, {from:before.get(u.id) || UNIT_STACK_SINGLE_SLOT,
-                                t0:now, dur:move?.t0 === now ? move.dur : dur});
-    }
-  }
   for (const pu of prev.units) {
     if (nextU.has(pu.id)) continue;
     // Only a drawn unit retires its own move on the flat map. A scout
     // crossing into fog must not resume an old step when it returns.
     anim.moves.delete(pu.id);
     anim.slotMoves.delete(pu.id);
+    adjustStack(pu);
     // An injured rival can simply leave sight. Keep the casualty effect
     // for our own losses, direct strikes and the full spectator map.
     const lossInView = (next.spectate && next.view_player == null) ||
@@ -1483,6 +1479,19 @@ function animateDiff(prev, next) {
                          dur:320, pos: pu.pos });
       anim.floats.push({ x, y: y - 16, txt: "☠", col: "#ffd0c0", t0: deathAt,
                          pos: pu.pos, rise: 16 });
+    }
+  }
+  if (movingTiles) {
+    // Even when a partner simply goes out of sight, ease the surviving
+    // flag from the offset it had at that instant. Never retain a ghost.
+    const before = strategicUnitStackSlots(prev.units, now);
+    const after = strategicUnitStackSlots(next.units);
+    for (const u of next.units) {
+      const dur = movingTiles.get(key(u.pos));
+      if (!dur || !prevU.has(u.id) || before.get(u.id) === after.get(u.id)) continue;
+      const move = anim.moves.get(u.id);
+      anim.slotMoves.set(u.id, {from:before.get(u.id) || UNIT_STACK_SINGLE_SLOT,
+                                t0:now, dur:move?.t0 === now ? move.dur : dur});
     }
   }
   const prevC = new Map((prev.cities || []).map(c => [c.id, c]));
@@ -15574,7 +15583,7 @@ function planetGpuEligible(camera = planetCamera(), radius = planetEarthRadius()
   if (cam.scale > PLANET_GPU_SURFACE_MAX_SCALE) return false;
   if (mapLens || sel || selCity || tacks.length || mapSearchQuery || mapSearchCivId ||
       SHOW_YIELDS || SHOW_GRID || state?.arena_flags?.length) return false;
-  if (anim.moves.size || anim.floats.length || anim.sparks.length || anim.deaths.length ||
+  if (anim.moves.size || anim.slotMoves.size || anim.floats.length || anim.sparks.length || anim.deaths.length ||
       anim.strike || anim.blasts.length || activeSkyLaunches().length) return false;
   // Satellites and expeditions have their own clock.  Keep them on the full
   // painter so the GPU surface never leaves a moving craft frozen in space.
@@ -25223,6 +25232,7 @@ function drawPlanetCombatEffects(cellByKey, onSheet, now) {
 // finishes its pulse, and a watched world must not fill these for ever.
 function retirePlanetEffects(now) {
   for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+  for (const [id, move] of anim.slotMoves) if (now - move.t0 >= move.dur) anim.slotMoves.delete(id);
   const live = (list, life) => {
     for (let i = list.length - 1; i >= 0; i--)
       if (now - list[i].t0 >= life(list[i])) list.splice(i, 1);
@@ -39928,7 +39938,7 @@ function animTick(now) {
     drawMini(); lastMiniDraw = now;
   }
   const spinning = spinRunning();
-  const active = cameraMoving || anim.moves.size > 0 || anim.floats.length > 0 ||
+  const active = cameraMoving || anim.moves.size > 0 || anim.slotMoves.size > 0 || anim.floats.length > 0 ||
     anim.sparks.length > 0 || anim.deaths.length > 0 || anim.strike ||
     anim.blasts.length > 0 ||
     planetEmpireLabelsSettling() || planetSkyAnimating() || flatSkyAnimating();

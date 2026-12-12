@@ -378,6 +378,8 @@ assert.deepEqual(offset(1, clock + duration/2), [-3.5,8.9]);
     def test_stacked_flags_share_the_arrival_and_departure(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         code = self.movement_script(app)
+        retire = app.index("function retirePlanetEffects(")
+        code += app[retire:app.index("\n}", retire)+2]
         flat = app[app.index("  const strategicUnitStacks = "):].split(";", 1)[0]
         globe = app[app.index("  const planetUnitStacks = "):].split(";", 1)[0]
         code += """
@@ -414,6 +416,38 @@ animateDiff(pair, split);
 assert.deepEqual(flags(split.units), together);
 clock += duration;
 assert.deepEqual(flags(split.units), alone);
+
+// A partner can drop out of sight in the middle of a step. Its marker
+// goes immediately. The visible unit must finish settling without a jump.
+const single = {...pair, units:pair.units.slice(0,1)};
+animateDiff(split, pair);
+clock += duration/2;
+assert.deepEqual(flags(pair.units), halfway);
+animateDiff(pair, single);
+assert.equal(anim.moves.size, 0);
+assert.equal(anim.slotMoves.has(1178), false);
+assert.deepEqual(flags(single.units)[0], halfway[0]);
+clock += duration;
+assert.deepEqual(flags(single.units)[0], alone[0]);
+assert.equal(anim.slotMoves.size, 0);
+animateDiff(single, pair);
+assert.deepEqual(flags(pair.units)[0], alone[0]);
+clock += duration;
+assert.deepEqual(flags(pair.units), together);
+animateDiff(pair, single);
+assert.deepEqual(flags(single.units)[0], together[0]);
+clock += duration/2;
+assert.deepEqual(flags(single.units)[0], halfway[0]);
+clock += duration/2;
+assert.deepEqual(flags(single.units)[0], alone[0]);
+// The globe can suppress effects for an entire move. Unpainted offsets
+// still expire so the map can go idle.
+animateDiff(single, pair);
+anim.claims = [];
+assert.equal(anim.moves.size, 0);
+assert.equal(anim.slotMoves.size, 1);
+retirePlanetEffects(clock + duration);
+assert.equal(anim.slotMoves.size, 0);
 """
         result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
