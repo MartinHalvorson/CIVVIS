@@ -3517,7 +3517,45 @@ LEDGER_FETCH_LOW_SPEED = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedT
 #: at 13:13:53), five and a half hours for the branch. The lock below keeps
 #: one such download per clone, and the low-speed abort is what ends a dead
 #: one, so a long bound costs nothing while the download is still moving.
+#:
+#: ★★ ...AND THE SERVER ENDS IT AT AN HOUR. That fetch died at 3,625 s,
+#: 14:06:18Z, after 8.08 GB: "unexpected disconnect while reading sideband
+#: packet", "early EOF". GitHub closes the transfer, so no bound of ours lets a
+#: 34 GB first fetch finish on a line under about 9.5 MB/s. Hence
+#: [`LEDGER_FIRST_FETCH_FILTER`]: the bound stays for a server that ignores it.
 LEDGER_FIRST_FETCH_TIMEOUT_S = 12 * 3600.0
+
+#: ★★ A FIRST FETCH TAKES THE BRANCH WITHOUT ITS BLOBS. The 34 GB is the tip
+#: tree itself (13,155 blobs, nearly all `runs/*/events.jsonl.gz`;
+#: `gh api .../git/trees/ledger?recursive=1`), so a shallow fetch saves
+#: nothing. A publish reads none of them: the tip's trees for `read-tree`,
+#: `results.jsonl`, and the summary of any run that has no result line yet
+#: (`add_branch_results`). Measured from mbp-m4-max-128-1 at 14:07:57Z: the
+#: whole branch with `--filter=blob:none` is 26,479 objects, 3.9 MiB, in 3.5 s.
+#: Git (2.25+) then marks the remote a promisor, so any blob a reader asks for
+#: is fetched on demand, and objects already in the clone are untouched.
+LEDGER_FIRST_FETCH_FILTER = "--filter=blob:none"
+
+#: ★★ ...THROUGH A REMOTE OF ITS OWN. A filtered fetch records the filter as
+#: its remote's default (`remote.<name>.partialclonefilter`), and so does every
+#: on-demand fetch of a missing blob afterwards: unsetting it after the fetch
+#: does not hold (the first `git show` of `results.jsonl` writes it back,
+#: git 2.54). On `origin` that would make every later `git fetch origin main`
+#: in every worktree of the clone blobless. So the first fetch, and every
+#: ledger fetch after it, goes through this remote: the same URL, no fetch
+#: refspec of its own, and `skipFetchAll`, so nothing but `ledger_tip` fetches
+#: from it. The tracking ref stays `refs/remotes/<remote>/ledger`, and a clone
+#: whose ledger came whole (no such remote) fetches from `<remote>` as before.
+LEDGER_PROMISOR_SUFFIX = "-ledger"
+
+#: ★★ ...SO THE TREE IS WRITTEN WITHOUT ASKING FOR EVERY BLOB. `git
+#: write-tree` checks that each blob its index names exists, and in a clone
+#: whose ledger came blobless that check fetches every missing one, one at a
+#: time: the whole 34 GB again, through the back door. Every entry is either
+#: the tip's own (the server holds it) or a blob this publish just wrote with
+#: `hash-object -w`, so the check proves nothing here; `push` sends only what
+#: the tip lacks and reads none of the rest.
+LEDGER_WRITE_TREE = ("--missing-ok",)
 
 #: One ledger fetch at a time per clone: a directory in the clone's common git
 #: dir holding the fetching process's pid. A first fetch runs for an hour, and
@@ -3594,13 +3632,33 @@ def ledger_tip(repo: Path, remote: str = "origin",
     pack_dir = _git_dir_path(repo, "--git-path", "objects/pack", env=env)
     with _ledger_fetch_lock(repo, env):
         before = _tmp_packs(pack_dir)
+        source = _ledger_fetch_remote(repo, remote, first, env)
         try:
-            _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q", remote,
-                 f"+refs/heads/{branch}:{tracking}", env=env, timeout=timeout)
+            _git(repo, *LEDGER_FETCH_LOW_SPEED, "fetch", "-q",
+                 *((LEDGER_FIRST_FETCH_FILTER,) if source != remote and first else ()),
+                 source, f"+refs/heads/{branch}:{tracking}", env=env, timeout=timeout)
         except RuntimeError:
             _remove_abandoned_tmp_packs(pack_dir, before)
             raise
     return _git(repo, "rev-parse", tracking, env=env)
+
+
+def _ledger_fetch_remote(repo: Path, remote: str, first: bool,
+                         env: dict | None = None) -> str:
+    """The remote the ledger is fetched through (`LEDGER_PROMISOR_SUFFIX`):
+    the clone's own ledger remote if it has one, a new one for a first fetch
+    when `remote` is a named remote, else `remote` itself."""
+    name = f"{remote}{LEDGER_PROMISOR_SUFFIX}"
+    if _git(repo, "config", "--get", f"remote.{name}.url", env=env, check=False):
+        return name
+    if not first:
+        return remote
+    url = _git(repo, "config", "--get", f"remote.{remote}.url", env=env, check=False)
+    if not url:
+        return remote
+    _git(repo, "config", f"remote.{name}.url", url, env=env)
+    _git(repo, "config", f"remote.{name}.skipFetchAll", "true", env=env)
+    return name
 
 
 def _git_dir_path(repo: Path, *query: str, env: dict | None = None) -> Path:
@@ -3996,7 +4054,7 @@ def _ledger_commit(repo: Path, tip: str | None, entries: list[tuple[str, bytes]]
             sha = _git(repo, "hash-object", "-w", "--stdin", env=env, stdin=blob)
             _git(repo, "update-index", "--add", "--cacheinfo",
                  f"100644,{sha},{path}", env=index_env)
-        tree = _git(repo, "write-tree", env=index_env)
+        tree = _git(repo, "write-tree", *LEDGER_WRITE_TREE, env=index_env)
     finally:
         try:
             index.unlink()
@@ -4189,7 +4247,7 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
                 sha = _git(repo, "hash-object", "-w", "--stdin", env=env, stdin=blob)
                 _git(repo, "update-index", "--add", "--cacheinfo",
                      f"100644,{sha},{path}", env=index_env)
-            tree = _git(repo, "write-tree", env=index_env)
+            tree = _git(repo, "write-tree", *LEDGER_WRITE_TREE, env=index_env)
         finally:
             try:
                 index.unlink()
