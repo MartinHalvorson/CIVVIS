@@ -32,6 +32,8 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
+/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
+mod banked_settler_resumes;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -5818,6 +5820,10 @@ pub struct AdvancedAi {
     /// while the package still wants it. See
     /// `advanced/air_surge_holds_its_queue.rs`. Off by default.
     air_surge_holds_its_queue: bool,
+    /// `banked-settler-resumes`: an idle city with Settler work banked takes
+    /// the Settler back first. See `advanced/banked_settler_resumes.rs`.
+    /// Opt-in.
+    banked_settler_resumes: bool,
     /// `border-cities-wall-against-the-stronger-2`: version 2 of
     /// `border-cities-wall-against-the-stronger` (which it carries). A walled
     /// city near a hostile stronger major's city researches and raises its
@@ -14656,6 +14662,7 @@ impl AdvancedAi {
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
             barbarian_research_prices_the_field: false,
+            banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,

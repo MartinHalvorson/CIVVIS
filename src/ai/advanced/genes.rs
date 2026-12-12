@@ -5591,6 +5591,12 @@ pub const GENES: &[Gene] = &[
     // airfield or Bomber goes back to its city's head after the claims while
     // the package still wants it. See `advanced/air_surge_holds_its_queue.rs`.
     Gene { tag: "air-surge-holds-its-queue", field: "air_surge_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_air_surge_holds_its_queue, disable: AdvancedAi::disable_air_surge_holds_its_queue },
+    // Live Deity, ten traced games to t110: 22 Settler builds displaced after
+    // they started, six never ordered again (6-84 production abandoned).
+    // Rome 232732Z: Settler t31 -> Walls t32 at peace -> Builder t38 ->
+    // Granary t42 -> Settler t45. An idle queue with Settler work banked takes
+    // the Settler back first. See `advanced/banked_settler_resumes.rs`.
+    Gene { tag: "banked-settler-resumes", field: "banked_settler_resumes", kind: Kind::OptIn, enable: AdvancedAi::enable_banked_settler_resumes, disable: AdvancedAi::disable_banked_settler_resumes },
     // `border-cities-wall-against-the-stronger-2`: version 2 of
     // `border-cities-wall-against-the-stronger` (which it carries). 12-11
     // Deity: Rome (232732Z) and Thang Long (222952Z) fell 3 and 9 turns after
