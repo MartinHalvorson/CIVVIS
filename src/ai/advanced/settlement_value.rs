@@ -755,6 +755,7 @@ impl AdvancedAi {
             g,
             pid,
             pos,
+            self.settlement_atlas_value(g, pid, pos),
             self.site_safety_penalty(g, pid, pos, 0.0, support_distance),
         )
     }
