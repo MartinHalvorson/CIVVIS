@@ -2784,6 +2784,70 @@ class PublishRunTests(unittest.TestCase):
         self.assertEqual(buffer.getvalue().split(), ["published", "already"])
 
 
+class BoundedLedgerFetchTests(unittest.TestCase):
+    """A stalled ledger fetch ends: its whole process group is killed."""
+
+    def test_a_timeout_kills_the_grandchild_too(self):
+        # `git fetch` leaves `git-remote-https` running when only `git` is
+        # killed; a shell that backgrounds a sleeper stands in for it.
+        with TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "grandchild.pid"
+            script = f"sleep 30 & echo $! > {pidfile}; wait"
+            started = time.monotonic()
+            with self.assertRaisesRegex(RuntimeError, "process group was killed"):
+                civ6_ladder._run_bounded(["sh", "-c", script], env=dict(os.environ),
+                                         stdin=None, timeout=0.5)
+            self.assertLess(time.monotonic() - started, 10)
+            grandchild = int(pidfile.read_text())
+            for _ in range(40):
+                try:
+                    os.kill(grandchild, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail(f"the backgrounded child {grandchild} outlived the timeout")
+
+    def test_without_a_timeout_git_runs_as_before(self):
+        with TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            self.assertEqual(civ6_ladder._git(Path(tmp), "rev-parse", "--is-inside-work-tree"),
+                             "true")
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                civ6_ladder._git(Path(tmp), "rev-parse", "--verify", "no-such-ref")
+            self.assertEqual(civ6_ladder._git(Path(tmp), "hash-object", "--stdin",
+                                              stdin=b"x\n"),
+                             "587be6b4c3f93f93c489c0111bba5596147a26cb")
+
+    def test_the_ledger_fetch_is_bounded_and_aborts_a_stalled_transfer(self):
+        seen = []
+        real = civ6_ladder._run_bounded
+
+        def recording(argv, **kwargs):
+            seen.append((argv, kwargs["timeout"]))
+            return real(argv, **kwargs)
+
+        with TemporaryDirectory() as tmp:
+            origin, work = Path(tmp) / "origin.git", Path(tmp) / "work"
+            subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+            _git(work, "remote", "add", "origin", str(origin))
+            _git(work, "commit", "-q", "--allow-empty", "-m", "seed")
+            _git(work, "push", "-q", "origin", "HEAD:refs/heads/ledger")
+            with patch.object(civ6_ladder, "_run_bounded", recording):
+                tip = civ6_ladder.ledger_tip(work, env=PROBE)
+        self.assertEqual(len(tip), 40)
+        network = [(argv, timeout) for argv, timeout in seen
+                   if "fetch" in argv or "ls-remote" in argv]
+        self.assertEqual(len(network), 2, seen)
+        for argv, timeout in network:
+            self.assertEqual(timeout, civ6_ladder.LEDGER_FETCH_TIMEOUT_S)
+            self.assertIn("http.lowSpeedLimit=1000", argv)
+            self.assertIn("http.lowSpeedTime=60", argv)
+        local = [timeout for argv, timeout in seen if argv not in [a for a, _ in network]]
+        self.assertTrue(all(timeout is None for timeout in local), seen)
+
+
 class ResultRowTests(unittest.TestCase):
     """A result line says how the game ended in the ledger's own words."""
 
