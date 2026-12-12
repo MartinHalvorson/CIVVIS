@@ -5878,6 +5878,10 @@ pub struct AdvancedAi {
     /// `advanced/builders_dodge_the_war_reach.rs`. Opt-in.
     builders_dodge_the_war_reach: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
+    /// leaves a healthy land soldier within two of any city of ours on its
+    /// post. See `advanced/city_rings_hold_the_one_blow.rs`. Off by default.
+    city_rings_hold_the_one_blow: bool,
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
     /// or fields at least our power. See
@@ -7482,6 +7486,11 @@ pub struct AdvancedAi {
     /// took Settlers before scars it twice as long per earlier capture. See
     /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
     capture_scar_deepens_on_the_ground: bool,
+    /// `doomed-capture-reads-the-host`: a capture the host reads losing
+    /// `doomed_capture_reads_the_host::DOOMED_RATE` Loyalty a turn or worse is
+    /// razed under any plan and at any size. See
+    /// `advanced/doomed_capture_reads_the_host.rs`. Opt-in.
+    doomed_capture_reads_the_host: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12582,6 +12591,8 @@ mod treatment_flags;
 
 mod age_closer;
 mod domination_research_commitment;
+/// `doomed-capture-reads-the-host`: see `advanced/doomed_capture_reads_the_host.rs`.
+mod doomed_capture_reads_the_host;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
 /// `founding-waits-out-the-raiders`: see
@@ -12943,6 +12954,10 @@ mod culture_work_purchase;
 /// `curator-sits-with-the-works`: see `advanced/curator_sits_with_the_works.rs`.
 mod curator_sits_with_the_works;
 
+/// `city-rings-hold-the-one-blow`: see the module.
+mod city_rings_hold_the_one_blow;
+#[cfg(test)]
+mod city_rings_hold_the_one_blow_tests;
 /// `diplo-seat-allies-every-friend`: see
 /// `advanced/diplo_allies_every_friend.rs`.
 mod diplo_allies_every_friend;
@@ -28823,6 +28838,10 @@ impl AdvancedAi {
                     if hopeless_occupation {
                         value += 120.0 + -loyalty_delta * 8.0;
                     }
+                    // `doomed-capture-reads-the-host`: the host's own Loyalty
+                    // rate dooms the city under any plan. 0 with the gene
+                    // off.
+                    value += self.doomed_capture_raze_value(before, pid, city_id);
                 }
                 Action::LiberateCity { .. } => {
                     if strategy == GrandStrategy::Diplomacy {

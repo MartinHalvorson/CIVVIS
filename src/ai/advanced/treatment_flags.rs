@@ -207,6 +207,9 @@ impl AdvancedAi {
         /// `advanced/builders_dodge_the_war_reach.rs`.
         builders_dodge_the_war_reach => enable_builders_dodge_the_war_reach, disable_builders_dodge_the_war_reach;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `city-rings-hold-the-one-blow`; see
+        /// `advanced/city_rings_hold_the_one_blow.rs`.
+        city_rings_hold_the_one_blow => enable_city_rings_hold_the_one_blow, disable_city_rings_hold_the_one_blow;
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
         diplo_wonder_takes_skyscrapers => enable_diplo_wonder_takes_skyscrapers, disable_diplo_wonder_takes_skyscrapers;
@@ -492,6 +495,9 @@ impl AdvancedAi {
         /// Opt-in gene `capture-scar-deepens-on-the-ground`; see
         /// [`Self::capture_scar_deepens_on_the_ground`].
         capture_scar_deepens_on_the_ground => enable_capture_scar_deepens_on_the_ground, disable_capture_scar_deepens_on_the_ground;
+        /// Opt-in gene `doomed-capture-reads-the-host`; see
+        /// `advanced/doomed_capture_reads_the_host.rs`.
+        doomed_capture_reads_the_host => enable_doomed_capture_reads_the_host, disable_doomed_capture_reads_the_host;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
