@@ -241,14 +241,28 @@ impl BasicAi {
                 }
             });
         }
-        let struck = |position: Pos| struck_tiles.contains(&position);
+        let covered_or_struck =
+            |position: Pos| covered.contains(&position) || struck_tiles.contains(&position);
         let mut cities = crate::fast_map::FastSet::default();
         let mut friendly_tiles = crate::fast_map::FastSet::default();
         let mut neutral_tiles = crate::fast_map::FastSet::default();
+        // A planning view includes the entire fogged map. Most of it goes
+        // into this set. Route search only tests membership or sorts a copy.
+        neutral_tiles.reserve(g.map.tiles.len().saturating_sub(covered.len()));
         for position in g.map.tiles.keys().copied() {
             let Some(tile) = g.map.get(position) else {
                 continue;
             };
+            let city_here = g.city_at(position);
+            // Without a territory claim, a city centre or a district, this
+            // is neutral ground and cannot shelter a garrison. Avoid asking
+            // healing_location and defending_district_at for the same facts.
+            if tile.owner_city.is_none() && city_here.is_none() && tile.district.is_none() {
+                if !covered_or_struck(position) {
+                    neutral_tiles.insert(position);
+                }
+                continue;
+            }
             let friendly_owner = tile
                 .owner_city
                 .and_then(|city| g.cities.get(&city))
@@ -257,9 +271,8 @@ impl BasicAi {
             if (friendly_owner && healing < 15) || (!friendly_owner && healing != 10) {
                 continue;
             }
-            let city_here = g.city_at(position);
             let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
-            if !garrisoned && (covered.contains(&position) || struck(position)) {
+            if !garrisoned && covered_or_struck(position) {
                 continue;
             }
             let city = city_here.is_some_and(|city| {
@@ -3409,3 +3422,6 @@ impl BasicAi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
