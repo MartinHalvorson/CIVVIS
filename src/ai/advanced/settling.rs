@@ -3164,11 +3164,10 @@ impl AdvancedAi {
         // returned 249 events, 100% military, **zero settlers**. So the cause is
         // here, on our own board, and this is the only place that can say it.
         //
-        // Gated on the journal level: the reason costs a second `route_step`, and
-        // A* is not worth paying for on a turn nobody is reading.
         // A second hold can trigger a founding even when the journal is
-        // off, filtered or out of space. Both checks need the same route
-        // on the unchanged board. Skip it if neither has work to do.
+        // off, filtered or out of space. Both checks use the same route
+        // on the unchanged board. Skip the extra A* search if neither
+        // needs it.
         let report_hold = !moved && self.journal().wants(crate::reasoning::Level::Detail);
         let consider_founding = !moved
             && self.settler_founds_under_raiders
