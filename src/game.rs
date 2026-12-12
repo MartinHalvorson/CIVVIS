@@ -12,7 +12,7 @@ pub use host_policy_windows::HostPolicyWindow;
 pub use native_settlement_loyalty::NativeSettlementPressure;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::idmap::IdMap;
@@ -508,6 +508,7 @@ mod growth;
 mod policy_ledger;
 mod research_quotes;
 mod route_avoidance;
+mod route_frontier;
 pub(crate) use route_avoidance::RouteReach;
 
 /// Amenities: luxuries, required and local amenities, war weariness. See
@@ -3148,15 +3149,9 @@ struct ZocTest {
     peer: Option<u32>,
 }
 
-/// One `route_step` frontier entry: `(estimate, Reverse(traveled), pos,
-/// index)` packed into one integer that orders the same way, so the heap
-/// compares one number rather than a four-field tuple (the pops and pushes
-/// were 2.6% of a gene-screen game). See [`Game::astar_key`].
-type AStarEntry = Reverse<u128>;
-
 #[derive(Default)]
 struct RouteScratch {
-    astar_frontier: BinaryHeap<AStarEntry>,
+    astar_frontier: route_frontier::RouteFrontier,
     bfs_frontier: VecDeque<(Pos, usize)>,
     path: Vec<Pos>,
     parent: Vec<u32>,
