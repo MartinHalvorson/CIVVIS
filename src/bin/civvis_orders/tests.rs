@@ -9,7 +9,20 @@ fn startup_genome_keeps_default_and_forced_identity_without_withholds() {
     for selected in [&[][..], forced.as_slice()] {
         let mut ai = civvis::ai::AdvancedAi::new();
         super::configure_live_bridge(&mut ai, selected, &[]).expect("valid default arm");
-        let reported = super::configured_live_treatments(selected, &[]);
+        let (reported, production) = super::configured_live_genome(selected, &[]);
+        assert_eq!(
+            production.contains(&"strategic-wonders"),
+            ai.strategic_wonders
+        );
+        assert_eq!(
+            production.contains(&"opportunistic-war"),
+            ai.opportunistic_war
+        );
+        assert_eq!(
+            production.contains(&"great-person-housing"),
+            ai.great_person_housing
+        );
+        assert!(production.iter().all(|tag| !reported.contains(tag)));
         assert_eq!(
             reported,
             civvis::ai::gene_ledger::deployment_treatments_with_forced_live(selected),
@@ -124,7 +137,7 @@ fn startup_genome_tracks_multiple_repeated_host_withholds_without_forcing() {
     ];
     let mut ai = civvis::ai::AdvancedAi::new();
     super::configure_live_bridge(&mut ai, &[], &withheld).expect("valid repeated controls");
-    let reported = super::configured_live_treatments(&[], &withheld);
+    let (reported, _) = super::configured_live_genome(&[], &withheld);
     assert!(!ai.counter_in_lane && !reported.contains(&"counter-in-lane"));
     assert!(!ai.parallel_settlers && !reported.contains(&"parallel-settlers"));
     assert!(ai.era_paced_expansion && reported.contains(&"era-paced-expansion"));
@@ -151,7 +164,7 @@ fn startup_genome_reports_mixed_host_and_forced_repair_withholds() {
     ];
     let mut ai = civvis::ai::AdvancedAi::new();
     super::configure_live_bridge(&mut ai, &forced, &withheld).expect("valid mixed arm");
-    let reported = super::configured_live_treatments(&forced, &withheld);
+    let (reported, _) = super::configured_live_genome(&forced, &withheld);
     assert!(!ai.counter_in_lane && !reported.contains(&"counter-in-lane"));
     assert!(!ai.siege_commitment && !reported.contains(&"siege-commitment"));
     assert!(ai.parallel_settlers && reported.contains(&"parallel-settlers"));
@@ -177,7 +190,9 @@ fn startup_genome_reports_a_withheld_counter_response_under_the_force_bundle() {
         Some(civvis::ai::VictoryTarget::Domination)
     );
     assert!(
-        !super::configured_live_treatments(&forced, &withheld).contains(&"counter-in-lane"),
+        !super::configured_live_genome(&forced, &withheld)
+            .0
+            .contains(&"counter-in-lane"),
         "startup identity must describe the configured OFF controller"
     );
 }

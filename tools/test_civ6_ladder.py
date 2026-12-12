@@ -2083,7 +2083,13 @@ class LatestCodeGuarantee(LedgerCase):
             {"strategy": "stock", "source": "AdvancedAi::new", "lane": None,
              "civ": None, "strength_bound": None,
              # The played lists ride along; this old record carries only one.
-             "treatments": ["a", "b"], "ledger_withheld": None, "forced": None})
+             "treatments": ["a", "b"], "production_on": None,
+             "ledger_withheld": None, "forced": None})
+        # An empty list is a measured all-off production arm. An old record
+        # without that list leaves the production flags unknown.
+        for rows in ([], ["strategic-wonders"]):
+            why.write_text(json.dumps({"kind": "genome", "production_on": rows}) + "\n")
+            self.assertEqual(civ6_ladder.decider_genome(why)["production_on"], rows)
         resolved = self.runs / "why2.log"
         resolved.write_text(
             '{"civ":"Rome","kind":"genome","lane":null,"source":"data/league",'

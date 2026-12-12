@@ -731,43 +731,93 @@ struct Gene {
     /// the best; see `best_version`.
     tracked_wins: Option<f64>,
     flip: fn(&mut AdvancedAi),
+    /// A recorded restore that the registry order alone would erase.
+    restore_order: Option<usize>,
 }
 
-/// The tags a `--live-genome` file turns on: a live run's genome header (a
-/// JSON object whose `treatments` array is the genome the live seat played,
-/// as the first line of a run's `why.log` carries it) or a plain list of tags
-/// separated by commas or whitespace (`~/.civvis-live-force-on`).
-fn live_genome_tags(text: &str) -> Result<BTreeSet<String>, String> {
+/// A literal tag list just sets the bits. A live header may also need
+/// explicit restores after the registry pass, in the recorded caller order.
+type LiveGenome = BTreeMap<String, Option<usize>>;
+
+fn live_genome_tags(text: &str) -> Result<LiveGenome, String> {
+    use civvis::ai::gene_ledger::active_treatment_versions;
+
     let text = text.trim();
-    if text.starts_with('{') {
-        let line = text.lines().next().unwrap_or(text);
-        let header: serde_json::Value =
-            serde_json::from_str(line).map_err(|error| format!("not a genome header: {error}"))?;
-        let treatments = header
-            .get("treatments")
-            .and_then(|value| value.as_array())
-            .ok_or("the genome header has no `treatments` array")?;
-        return Ok(treatments
-            .iter()
-            .filter_map(|tag| tag.as_str().map(str::to_string))
+    if !text.starts_with('{') {
+        return Ok(text
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .map(|tag| (tag.to_string(), None))
             .collect());
     }
-    Ok(text
-        .split(|c: char| c == ',' || c.is_whitespace())
-        .map(str::trim)
-        .filter(|tag| !tag.is_empty())
-        .map(str::to_string)
-        .collect())
+    // Read one genome event from why.log, or a whole (possibly pretty
+    // printed) run summary. Trailing diagnostic records are not JSON.
+    let record = serde_json::Deserializer::from_str(text)
+        .into_iter::<serde_json::Value>()
+        .next()
+        .ok_or("missing genome header")?
+        .map_err(|error| format!("not a genome header: {error}"))?;
+    let header = record.get("genome_treatments").unwrap_or(&record);
+    let treatments = header["treatments"]
+        .as_array()
+        .ok_or("the genome header has no `treatments` array")?;
+    let strings = |key: &str| {
+        header[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|tag| tag.as_str())
+            .collect::<Vec<_>>()
+    };
+    let mut tags = strings("production_on");
+    let legacy = header["production_on"].is_null()
+        && header["ledger_withheld"].is_array()
+        && !treatments.is_empty();
+    if legacy {
+        // The old live event listed repairs, host adapters and opt-ins
+        // only. Its missing stock rows do not mean every one was off.
+        eprintln!(
+            "legacy live genome has no production_on list, using this build's production defaults"
+        );
+        tags.extend(
+            civvis::ai::GENES
+                .iter()
+                .filter(|gene| gene.production() && ledger_default(gene.tag, true))
+                .map(|gene| gene.tag),
+        );
+    }
+    tags.extend(treatments.iter().filter_map(|tag| tag.as_str()));
+    let forced = strings("forced");
+    if forced.is_empty() && !legacy && header["production_on"].is_null() {
+        return Ok(tags
+            .into_iter()
+            .map(|tag| (tag.to_string(), None))
+            .collect());
+    }
+    // Older headers could name an inactive sibling beside the winner.
+    // Preserve both when the later restore did not clear its sibling.
+    let active = active_treatment_versions(tags, &forced);
+    let mut on: LiveGenome = active.iter().map(|tag| (tag.to_string(), None)).collect();
+    let registry: BTreeSet<_> = active_treatment_versions(active, &[]).into_iter().collect();
+    for (order, tag) in forced.into_iter().enumerate() {
+        if !registry.contains(tag) {
+            if let Some(restore) = on.get_mut(tag) {
+                *restore = Some(order);
+            }
+        }
+    }
+    Ok(on)
 }
 
-/// `--live-genome`: every gene plays on iff `on` names it, in place of its
-/// ledger default, so an unscreened gene holds the live seat's state. The
-/// tags `on` names that no gene in this build carries.
-fn apply_live_genome(genes: &mut [Gene], on: &BTreeSet<String>) -> Vec<String> {
+/// Hold unscreened genes at the recorded defaults. Report any names this
+/// build cannot vary, including the fixed host adapters.
+fn apply_live_genome(genes: &mut [Gene], on: &LiveGenome) -> Vec<String> {
     for gene in genes.iter_mut() {
-        gene.default_on = on.contains(gene.tag);
+        gene.default_on = on.contains_key(gene.tag);
+        gene.restore_order = on.get(gene.tag).copied().flatten();
     }
-    on.iter()
+    on.keys()
         .filter(|tag| !genes.iter().any(|gene| gene.tag == tag.as_str()))
         .cloned()
         .collect()
@@ -794,6 +844,7 @@ fn gene_table() -> Vec<Gene> {
             stock_on: gene.stock_on(),
             default_on: ledger_default(gene.tag, gene.universe_on()),
             tracked_wins: civvis::ai::ledger_verdict(gene.tag).and_then(|row| row.win_diff_pp),
+            restore_order: None,
             flip: if gene.universe_on() {
                 gene.disable
             } else {
@@ -2865,9 +2916,21 @@ fn seat_with_genome(genes: &[Gene], genome: &[bool]) -> AdvancedAi {
     // The universe, not the deployment genome: every gene is set explicitly
     // below, and `after_setup_on` describes the universe.
     ai.enable_engine_repairs_universe();
+    let mut restores = Vec::new();
     for (gene, &on) in genes.iter().zip(genome) {
         if on != gene.after_setup_on {
             (gene.flip)(&mut ai);
+        }
+        if on {
+            if let Some(order) = gene.restore_order {
+                restores.push((order, gene.tag));
+            }
+        }
+    }
+    restores.sort_unstable();
+    for (_, tag) in restores {
+        if let Some(gene) = civvis::ai::gene(tag) {
+            (gene.enable)(&mut ai);
         }
     }
     ai
@@ -9365,6 +9428,81 @@ mod tests {
         assert!(live_genome_tags(r#"{"forced":[]}"#).is_err());
     }
 
+    #[test]
+    fn live_header_keeps_the_recorded_winners_and_independent_generations() {
+        let header = r#"{"treatments":[
+            "culture-seat-theater-first", "culture-seat-theater-first-2",
+            "first-granary-reserve", "first-granary-reserve-3",
+            "builder-before-the-army-2", "builder-before-the-army-3",
+            "culture-defense-theater", "culture-defense-theater-2",
+            "bankruptcy-exits-the-drain", "bankruptcy-exits-the-drain-2"],
+            "forced":["first-granary-reserve","culture-seat-theater-first",
+                "builder-before-the-army-2","builder-before-the-army-3",
+                "bankruptcy-exits-the-drain","absent"]}"#;
+        let tags = live_genome_tags(header).unwrap();
+        assert_eq!(
+            tags.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "bankruptcy-exits-the-drain",
+                "bankruptcy-exits-the-drain-2",
+                "builder-before-the-army-3",
+                "culture-defense-theater",
+                "culture-defense-theater-2",
+                "culture-seat-theater-first",
+                "first-granary-reserve",
+            ]
+        );
+        assert_eq!(tags["bankruptcy-exits-the-drain"], Some(4));
+    }
+
+    #[test]
+    fn live_header_restores_only_a_drawn_bit_after_its_one_way_sibling() {
+        let mut genes = gene_table();
+        let tags = live_genome_tags(
+            r#"{"treatments":["air-surge","air-surge-2"],"forced":["air-surge"]}"#,
+        )
+        .unwrap();
+        assert!(apply_live_genome(&mut genes, &tags).is_empty());
+        let mut bits: Vec<_> = genes.iter().map(|gene| gene.default_on).collect();
+        assert!(seat_with_genome(&genes, &bits).air_surge);
+        let first = genes
+            .iter()
+            .position(|gene| gene.tag == "air-surge")
+            .unwrap();
+        bits[first] = false;
+        assert!(!seat_with_genome(&genes, &bits).air_surge);
+        let literal = live_genome_tags("air-surge,air-surge-2").unwrap();
+        apply_live_genome(&mut genes, &literal);
+        bits[first] = true;
+        assert!(!seat_with_genome(&genes, &bits).air_surge);
+    }
+
+    #[test]
+    fn live_headers_distinguish_recorded_production_from_an_old_missing_list() {
+        let mut genes = gene_table();
+        let old = live_genome_tags(
+            r#"{"treatments":["siege-commitment"],"forced":[],"ledger_withheld":[]}
+[why] further lines are diagnostics"#,
+        )
+        .unwrap();
+        for gene in genes.iter().filter(|gene| gene.stock_on) {
+            assert_eq!(old.contains_key(gene.tag), gene.default_on, "{}", gene.tag);
+        }
+        for rows in [vec![], vec!["strategic-wonders"]] {
+            let summary = serde_json::json!({"genome_treatments":{
+                "treatments":["siege-commitment"],
+                "production_on":rows, "ledger_withheld":[], "forced":[]
+            }});
+            let tags = live_genome_tags(&serde_json::to_string_pretty(&summary).unwrap()).unwrap();
+            assert!(apply_live_genome(&mut genes, &tags).is_empty());
+            let bits: Vec<_> = genes.iter().map(|gene| gene.default_on).collect();
+            let ai = seat_with_genome(&genes, &bits);
+            assert!(ai.siege_commitment);
+            assert_eq!(ai.strategic_wonders, !rows.is_empty());
+            assert!(!ai.great_person_housing);
+        }
+    }
+
     fn test_header(genes: &[&str]) -> Header {
         Header {
             target_mix: civvis::ai::player::TRAINING_TARGETS.to_string(),
@@ -11642,7 +11780,7 @@ mod tests {
         // ...and `--live-genome` rewrites every `default_on`, but the faithful
         // genome is read from the ledger, not from the table it rewrote.
         let mut rewritten = gene_table();
-        apply_live_genome(&mut rewritten, &BTreeSet::new());
+        apply_live_genome(&mut rewritten, &LiveGenome::new());
         assert!(rewritten.iter().all(|gene| !gene.default_on));
         assert_eq!(faithful_genome(&rewritten), deployment);
     }
@@ -12539,6 +12677,7 @@ mod tests {
             stock_on: false,
             default_on,
             tracked_wins,
+            restore_order: None,
             flip: |_| {},
         };
         let close = |p: &[f64], want: &[f64]| {
@@ -12811,6 +12950,7 @@ mod tests {
                 stock_on: false,
                 default_on: false,
                 tracked_wins: None,
+                restore_order: None,
                 flip: |_| {},
             },
             Gene {
@@ -12820,6 +12960,7 @@ mod tests {
                 stock_on: false,
                 default_on: false,
                 tracked_wins: None,
+                restore_order: None,
                 flip: |_| {},
             },
         ];

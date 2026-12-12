@@ -4171,7 +4171,7 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         self.assertIn('"screen_arm": args.screen_arm if args.civvis_decides else None', source)
         self.assertIn('ap.add_argument("--screen-arm", default=None, choices=("on", "off")', source)
         self.assertIn('summary["genome_treatments"] = {', source)
-        for key in ("treatments", "ledger_withheld", "forced"):
+        for key in ("treatments", "production_on", "ledger_withheld", "forced"):
             self.assertIn(f'"{key}"', source[source.index('summary["genome_treatments"]'):
                                              source.index('summary["genome"] = genome')])
 

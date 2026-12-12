@@ -94,7 +94,7 @@
 //! the membership tests.
 
 use super::AdvancedAi;
-use crate::fast_map::FastSet;
+use crate::fast_map::{FastMap, FastSet};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,22 +367,12 @@ pub fn forceable_treatments() -> Vec<&'static str> {
 /// covered automatically by its base name.
 const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "pingala-follows-research",
-    "naval-recon",
-    "settler-guard-holds",
-    "amenity-project-preemption",
-    "district-coverage",
-    "settler-target-hysteresis",
-    "holy-site-where-the-threat-is",
     "recovery-reads-the-war",
     "conversion-majority-alarm",
     "diplomatic-lane-forecast",
-    "air-surge",
-    "power-the-laboratory",
-    "campus-adjacency-threshold",
     "district-planning",
     "missionary-last-charge-explores",
     "city-campaign",
-    "science-victory-drive",
     "opening-warrior-recon",
     "eureka-chasing-builder",
     "coalition-before-war",
@@ -395,20 +385,44 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "skip-the-prophet-race",
     "boost-wait-research",
     "swap-rotation",
-    "coastal-city-sites",
-    "capture-go-or-stand-down",
     "enter-the-prophet-race",
     "settler-backlog-brake",
     "border-parity",
     "boosted-bargain-first",
     "early-project-restraint",
-    "battle-planner",
     "chase-every-boost",
     "treasury-at-work-2",
     "builder-workforce-recovery",
     "culture-building-catchup",
     "research-building-catchup",
     "lane-delegates-production",
+    "age-closer",
+    "boost-first-research",
+    "builder-before-the-army",
+    "campus-before-harbor",
+    "campus-before-the-army",
+    "colonization-earns-its-slot",
+    "connect-the-luxury",
+    "culture-keeps-every-border-open",
+    "culture-lane-forecast",
+    "culture-seat-theater-first",
+    "district-buildings-first",
+    "domination-siege-research",
+    "doomed-blow-veto",
+    "early-contact-window",
+    "expansion-best-idle-city",
+    "first-granary-reserve",
+    "granary-before-the-army",
+    "hostile-memory",
+    "housing-research",
+    "industry-before-the-army",
+    "opportunistic-war",
+    "pass-picket",
+    "policy-deck-hysteresis",
+    "threatened-city-reserve",
+    "trade-building-before-bankruptcy",
+    "wonder-ring-recon",
+    "wounded-out-of-reach",
 ];
 
 /// The family of versions a tag belongs to, when its versions clear one
@@ -433,49 +447,94 @@ pub fn mutually_exclusive_family(tag: &str) -> Option<&'static str> {
         .find(|family| *family == candidate)
 }
 
-/// Keep the startup identity in lockstep with the final flag state. The
-/// registry rows are applied in registry order, and explicit `--with` names
-/// are reapplied in caller order; the last member seen in either sequence is
-/// therefore the member whose enable function can still be active.
+/// Some generations clear predecessors only in one direction. In particular,
+/// enabling bankruptcy v2 clears v1, but explicitly restoring v1 leaves both
+/// on. Neither a last-version rule nor grouping every numbered tag as a
+/// family describes those flags. Independent versions clear nothing here.
+pub(crate) fn cleared_treatments(tag: &str) -> &'static [&'static str] {
+    match tag {
+        "air-surge-2" => &["air-surge"],
+        "amenity-project-preemption-2" => &["amenity-project-preemption"],
+        "amphibious-siege-train-2" => &["amphibious-siege-train"],
+        "bankruptcy-exits-the-drain-2" => &["bankruptcy-exits-the-drain"],
+        "battle-planner-2" => &["battle-planner"],
+        "battle-planner-3" => &["battle-planner", "battle-planner-2"],
+        "camps-close-the-age-2" => &["camps-close-the-age"],
+        "camps-close-the-age-3" => &["camps-close-the-age", "camps-close-the-age-2"],
+        "campus-adjacency-threshold-2" => &["campus-adjacency-threshold"],
+        "capital-keeps-its-defender-2" => &["capital-keeps-its-defender"],
+        "capital-keeps-its-defender-3" => {
+            &["capital-keeps-its-defender", "capital-keeps-its-defender-2"]
+        }
+        "capture-go-or-stand-down-2" => &["capture-go-or-stand-down"],
+        "coastal-city-sites-2" => &["coastal-city-sites"],
+        "declaration-needs-the-edge-2" => &["declaration-needs-the-edge"],
+        "defend-force-holds-the-city-2" => &["defend-force-holds-the-city"],
+        "denial-spies-fill-every-slot-2" => &["denial-spies-fill-every-slot"],
+        "denial-spies-fill-every-slot-3" => &[
+            "denial-spies-fill-every-slot",
+            "denial-spies-fill-every-slot-2",
+        ],
+        "district-coverage-2" => &["district-coverage"],
+        "government-ladder" => &["government-ladder-3"],
+        "government-ladder-2" => &["government-ladder-3"],
+        "government-ladder-3" => &["government-ladder", "government-ladder-2"],
+        "guns-stay-out-of-reach-2" => &["guns-stay-out-of-reach", "guns-stay-out-of-reach-3"],
+        "guns-stay-out-of-reach-3" => &["guns-stay-out-of-reach", "guns-stay-out-of-reach-2"],
+        "holy-site-where-the-threat-is-2" => &["holy-site-where-the-threat-is"],
+        "military-alliance-shield-2" => &["military-alliance-shield"],
+        "naval-recon-2" => &["naval-recon"],
+        "naval-recon-3" => &["naval-recon", "naval-recon-2"],
+        "power-the-laboratory-2" => &["power-the-laboratory"],
+        "science-victory-drive-2" => &["science-victory-drive"],
+        "score-seat-raises-wonders-2" => &["score-seat-raises-wonders"],
+        "score-seat-raises-wonders-3" => {
+            &["score-seat-raises-wonders", "score-seat-raises-wonders-2"]
+        }
+        "score-seat-sprints-to-the-tally-2" => &["score-seat-sprints-to-the-tally"],
+        "settler-guard-holds-2" => &["settler-guard-holds"],
+        "settler-shelters-from-the-war-2" => &["settler-shelters-from-the-war"],
+        "settler-target-hysteresis-2" => &["settler-target-hysteresis"],
+        _ => &[],
+    }
+}
+
+/// Resolve the tags a genome reported, including a header from before it
+/// accounted for sibling switches. The header carries the held restores in
+/// caller order. Never consult today's ledger about a recorded restore, or
+/// resurrect a tag missing from the recorded treatments (e.g. --without).
+pub fn active_treatment_versions<'a>(mut tags: Vec<&'a str>, restored: &[&str]) -> Vec<&'a str> {
+    let requested: FastSet<_> = tags.iter().copied().collect();
+    let mut winners = FastMap::default();
+    let mut inactive = FastSet::default();
+    for tag in tags.iter().chain(restored).copied() {
+        if !requested.contains(tag) {
+            continue;
+        }
+        if let Some(family) = mutually_exclusive_family(tag) {
+            if let Some(old) = winners.insert(family, tag) {
+                inactive.insert(old);
+            }
+        }
+        inactive.extend(cleared_treatments(tag).iter().copied());
+        inactive.remove(tag);
+    }
+    tags.retain(|tag| !inactive.contains(tag));
+    tags
+}
+
+/// For a new live arm only the held names are restores. A name already
+/// deployed has no effect on the order in which the live seat enables rows.
 fn collapse_mutually_exclusive_treatments(
     tags: Vec<&'static str>,
     forced_on: &[&str],
 ) -> Vec<&'static str> {
-    let mut winners: Vec<(&'static str, &'static str)> = Vec::new();
-    for tag in tags.iter().copied() {
-        let Some(family) = mutually_exclusive_family(tag) else {
-            continue;
-        };
-        if let Some((_, winner)) = winners.iter_mut().find(|(key, _)| *key == family) {
-            *winner = tag;
-        } else {
-            winners.push((family, tag));
-        }
-    }
-    for forced in forced_on {
-        if !(ledger_held_live_treatment(forced) || ledger_held_opt_in(forced)) {
-            continue;
-        }
-        let Some(tag) = tags.iter().copied().find(|candidate| *candidate == *forced) else {
-            continue;
-        };
-        let Some(family) = mutually_exclusive_family(tag) else {
-            continue;
-        };
-        if let Some((_, winner)) = winners.iter_mut().find(|(key, _)| *key == family) {
-            *winner = tag;
-        }
-    }
-    tags.into_iter()
-        .filter(|tag| {
-            let Some(family) = mutually_exclusive_family(tag) else {
-                return true;
-            };
-            winners
-                .iter()
-                .any(|(key, winner)| *key == family && *winner == *tag)
-        })
-        .collect()
+    let restored: Vec<_> = forced_on
+        .iter()
+        .copied()
+        .filter(|tag| ledger_held_live_treatment(tag) || ledger_held_opt_in(tag))
+        .collect();
+    active_treatment_versions(tags, &restored)
 }
 
 pub fn ledger_held_live_treatments() -> Vec<&'static str> {
@@ -487,29 +546,34 @@ pub fn ledger_held_live_treatments() -> Vec<&'static str> {
         .collect()
 }
 
-/// The treatments a live arm actually plays: every live treatment the ledger
-/// does not hold off, plus any explicitly forced ledger-held live treatment,
-/// and every opt-in the ledger turns on. This is what the live seat's `genome`
-/// event reports — the list that used to be `LIVE_BRIDGE_TREATMENTS` whole,
-/// which the ledger makes untrue.
-pub fn deployment_treatments_with_forced_live(forced_on: &[&str]) -> Vec<&'static str> {
-    let mut tags: Vec<&'static str> = super::GENES
+/// The two parts of the live seat's genome. Production rows are already
+/// present in `AdvancedAi::new` and are not live treatments. Include them
+/// while resolving versions (an opt-in can clear a production row), then
+/// keep their separate identity in the genome event.
+pub fn deployment_genes_with_forced_live(
+    forced_on: &[&str],
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let forced: FastSet<_> = forced_on.iter().copied().collect();
+    let genes = super::GENES;
+    let tags = genes
         .iter()
-        .filter(|gene| gene.live())
-        .map(|gene| gene.tag)
-        .filter(|tag| {
-            ledger_default_on(tag) != Some(false)
-                || (ledger_held_live_treatment(tag) && forced_on.contains(tag))
+        .filter(|gene| gene.production())
+        .chain(genes.iter().filter(|gene| gene.live()))
+        .chain(genes.iter().filter(|gene| gene.opt_in()))
+        .filter(|gene| {
+            ledger_default_on(gene.tag) != Some(false)
+                || (!gene.production() && forced.contains(gene.tag))
         })
+        .map(|gene| gene.tag)
         .collect();
-    for gene in super::GENES.iter().filter(|gene| gene.opt_in()) {
-        let seated = ledger_default_on(gene.tag) == Some(true)
-            || (ledger_held_opt_in(gene.tag) && forced_on.contains(&gene.tag));
-        if seated && !tags.contains(&gene.tag) {
-            tags.push(gene.tag);
-        }
-    }
     collapse_mutually_exclusive_treatments(tags, forced_on)
+        .into_iter()
+        .partition(|tag| !super::gene(tag).is_some_and(|gene| gene.production()))
+}
+
+/// The live treatments and enabled opt-ins, excluding stock production rows.
+pub fn deployment_treatments_with_forced_live(forced_on: &[&str]) -> Vec<&'static str> {
+    deployment_genes_with_forced_live(forced_on).0
 }
 
 /// The unmodified deployment genome. Kept as a wrapper so every ordinary
@@ -1394,5 +1458,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod forced_family_tests;
 #[cfg(test)]
 mod pingala_family_tests;

@@ -5235,10 +5235,14 @@ fn configure_live_bridge(
 }
 
 /// The configured arm, after validated explicit withholds, recorded at startup.
-fn configured_live_treatments(forced_on: &[&str], withheld: &[String]) -> Vec<&'static str> {
-    let mut treatments = civvis::ai::gene_ledger::deployment_treatments_with_forced_live(forced_on);
+fn configured_live_genome(
+    forced_on: &[&str],
+    withheld: &[String],
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let (mut treatments, production) =
+        civvis::ai::gene_ledger::deployment_genes_with_forced_live(forced_on);
     treatments.retain(|tag| !withheld.iter().any(|treatment| treatment.as_str() == *tag));
-    treatments
+    (treatments, production)
 }
 
 /// The immutable live-arm identity. Keeping it as one value prevents a new
@@ -10317,6 +10321,7 @@ fn main() {
     // turn the brain recorded zero orders.
     //
     // Anything this binary emits that is not a response belongs on stderr.
+    let (treatments, production_on) = configured_live_genome(&forced_on, &withheld);
     eprintln!(
         "{}",
         serde_json::json!({
@@ -10357,7 +10362,10 @@ fn main() {
             // genome, the registry's live genes name what COULD be on; this
             // names what IS — the helpers the screens proved, the opt-ins they
             // proved, and the host-only flags no screen can price.
-            "treatments": configured_live_treatments(&forced_on, &withheld),
+            "treatments": treatments,
+            // These stock rows are variable in self-play but have never
+            // belonged to the live treatment list.
+            "production_on": production_on,
             "ledger_withheld": civvis::ai::GENES
                 .iter()
                 .filter(|gene| gene.live())
