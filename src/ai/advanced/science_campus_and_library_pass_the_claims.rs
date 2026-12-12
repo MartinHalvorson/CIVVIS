@@ -79,6 +79,14 @@
 //! and `science-universities-pass-the-claims`'s own passes stay open beside
 //! it.
 //!
+//! **One quick Builder.** On the t64 board of `civvis-t11-20261212T012206Z`,
+//! Angkor Wat answered eleven unimproved worked tiles and no charges. Its
+//! Library passed the Builder and the Ancestral Hall passed the Library.
+//! The Plaza already yields to a backlog Builder if it can still see it.
+//! With two Builders' worth of work and less than one in reserve, keep the
+//! last quick Builder ahead of an unstarted Library or Eureka build. A first Campus still
+//! takes its slot. A paid Library and the other cities keep their claims.
+//!
 //! **What keeps its queue.** Every soldier, at peace or at war: the reach is
 //! never [`ScienceFirstReach::EconomyAndArmy`], so the near-rival deterrent,
 //! a routine unit and a siege reservation's gun all stay first, and Walls,
@@ -99,6 +107,38 @@ use super::campus_and_library_before_the_claims::ScienceFirstReach;
 use super::*;
 
 impl AdvancedAi {
+    /// Count a Builder at this city's head separately from other queues and
+    /// field units. Keep the ordinary time limit even for a large backlog.
+    pub(super) fn science_keeps_scarce_builder(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        head: &Item,
+        proposed: &Item,
+    ) -> bool {
+        if !matches!(head, Item::Unit { unit } if *unit == "builder")
+            || !self.science_campus_and_library_pass_the_claims
+            || !self.base.builders_cover_the_worked_backlog
+            || !self.base.the_worked_backlog_gets_its_builder_first
+            || !self.backlog_builder_takes_the_queue
+            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || g.item_invested_production(cid, proposed) > 0.0
+        {
+            return false;
+        }
+        let _memo = g.query_memo();
+        let charges = g.builder_charges(pid).max(1);
+        let other = BasicAi::builder_charge_cover(g, pid) - charges;
+        if other >= charges || BasicAi::unimproved_worked_tiles(g, pid) < 2 * charges as usize {
+            return false;
+        }
+        self.backlog_builder_holds(g, pid, cid, plan, head)
+            && self.production_build_turns(g, pid, cid, head)
+                <= g.standard_duration(BasicAi::WORKED_BACKLOG_BUILDER_MAX_TURNS) as f64
+    }
+
     /// Whether either gene that plays `campus-and-library-before-the-claims`'s
     /// rules is on: that gene or this one. The rules' writers and holds read
     /// this; the seat test is [`Self::campus_and_library_seat_reach`].

@@ -266,6 +266,17 @@ impl AdvancedAi {
             let Some((turns, cost, cid)) = choice else {
                 continue;
             };
+            // Defer the boost after choosing its producer. Filtering out
+            // Buda first sent the three-turn Galley to Kőszeg for five
+            // turns over a Trader with 21/29 paid (20261206T073307Z t62).
+            if g.cities[&cid].queue.first().is_some_and(|head| {
+                self.science_keeps_scarce_builder(g, pid, cid, plan, head, &item)
+            }) {
+                think!(self.journal(), Cities, Detail,
+                    "{} keeps its Builder ahead of the Eureka", g.cities[&cid].name;
+                    "science-road-builds-its-eurekas: the fastest city needs the only quick Builder before {}", Self::plain_item(&item));
+                continue;
+            }
             if g.apply(
                 pid,
                 &Action::Produce {

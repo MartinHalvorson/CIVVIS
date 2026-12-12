@@ -235,8 +235,120 @@ fn a_science_seats_first_campus_passes_a_builder() {
     let mut control = g.clone();
     off.claim_free_slot_campus(&mut control, 0, &plan);
     assert_eq!(head(&control, cid), Some(unit("builder")), "off");
+    let mut ai = ai;
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
     assert_eq!(head(&g, cid), Some(campus));
+}
+
+fn scarce_builder() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
+    let (mut g, ids, mut ai, plan) = science_library_board();
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    for tile in g.map.tiles.values_mut() {
+        if tile.district.is_none() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = true;
+            tile.resource = None;
+            tile.improvement = None;
+            tile.feature = None;
+        }
+    }
+    let cid = ids[0];
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.queue = vec![unit("builder")];
+    city.production = 0.0;
+    assert!(BasicAi::unimproved_worked_tiles(&g, 0) >= 2 * g.builder_charges(0) as usize);
+    assert!(ai.backlog_builder_holds(&g, 0, cid, &plan, &unit("builder")));
+    (g, ids, ai, plan)
+}
+
+#[test]
+fn the_library_cannot_silently_hand_the_only_quick_builder_to_the_plaza() {
+    let (mut g, ids, mut ai, plan) = scarce_builder();
+    let cid = ids[0];
+    crate::game::install_test_district(&mut g, cid, "government_plaza");
+    g.players[0].civics.insert(crate::name!("state_workforce"));
+    ai.enable_plaza_serves_the_scientist_2();
+    ai.enable_plaza_waits_for_the_backlog_builder();
+
+    let mut control = g.clone();
+    let mut off = ai.clone();
+    off.disable_the_worked_backlog_gets_its_builder_first();
+    off.claim_campus_building(&mut control, 0, &plan);
+    assert_eq!(head(&control, cid), Some(library()));
+    off.claim_queue_for_the_plaza_tier(&mut control, 0, &plan);
+    assert_eq!(
+        head(&control, cid),
+        Some(Item::Building {
+            building: crate::name!("ancestral_hall")
+        })
+    );
+
+    let details = journalled(&mut ai, &mut g, |ai, g| {
+        ai.claim_campus_building(g, 0, &plan);
+        ai.claim_queue_for_the_plaza_tier(g, 0, &plan);
+    });
+    assert_eq!(head(&g, cid), Some(unit("builder")));
+    assert!(
+        details.iter().any(|d| d.contains("two Builders' worth")),
+        "{details:?}"
+    );
+    assert_eq!(
+        head(&g, ids[1]),
+        Some(library()),
+        "other cities keep building science"
+    );
+}
+
+#[test]
+fn library_passes_slow_builders_and_spare_capacity_and_resumes_paid_work() {
+    let (g, ids, ai, plan) = scarce_builder();
+    let cid = ids[0];
+    let builder = unit("builder");
+    let charge = g.builder_charges(0);
+    let mut last = g.clone();
+    let uid = last.spawn_unit("builder", 0, last.cities[&ids[1]].pos);
+    last.units.get_mut(&uid).unwrap().charges = charge - 1;
+    ai.claim_campus_building(&mut last, 0, &plan);
+    assert_eq!(head(&last, cid), Some(builder.clone()));
+    last.units.get_mut(&uid).unwrap().charges = charge;
+    ai.claim_campus_building(&mut last, 0, &plan);
+    assert_eq!(head(&last, cid), Some(library()));
+
+    let mut queued = g.clone();
+    queued.cities.get_mut(&ids[1]).unwrap().queue = vec![builder.clone()];
+    ai.claim_campus_building(&mut queued, 0, &plan);
+    assert_eq!(head(&queued, cid), Some(library()));
+    assert_eq!(head(&queued, ids[1]), Some(builder.clone()));
+
+    let mut slow = g.clone();
+    // The Online duration of eight Standard turns is six, not the
+    // production cost multiplier. The host already quoted actual turns.
+    quote(&mut slow, cid, &builder, 6.0, 35.0);
+    quote(&mut slow, cid, &library(), 4.0, 45.0);
+    ai.claim_campus_building(&mut slow, 0, &plan);
+    assert_eq!(head(&slow, cid), Some(builder.clone()));
+    quote(&mut slow, cid, &builder, 7.0, 35.0);
+    ai.claim_campus_building(&mut slow, 0, &plan);
+    assert_eq!(
+        head(&slow, cid),
+        Some(library()),
+        "use the host's seven-turn quote"
+    );
+
+    let mut paid = g;
+    paid.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&library()), 13.0);
+    ai.claim_campus_building(&mut paid, 0, &plan);
+    assert_eq!(head(&paid, cid), Some(library()));
+    assert_eq!(paid.item_invested_production(cid, &library()), 13.0);
 }
 
 #[test]
