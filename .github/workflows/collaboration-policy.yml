@@ -32,6 +32,15 @@ jobs:
         # binary played. Keep this routine checkout shallow, but fetch each
         # source the ledger says is independently verifiable; an explicit
         # `unverified` exception stays an exception instead of a broken fetch.
+        #
+        # ⚠ Without their blobs. `genes.py` reads one to three source files at
+        # each commit, and Git fetches those on demand. A plain `--depth=1`
+        # fetch brings the commit's whole tree, evidence archives included.
+        # While the archives at those commits were the ones at HEAD that cost
+        # nothing; since 2026-12-11 (#6961 rewrote all 572) they are not, and
+        # each of the four fetches brought its commit's archives again: about
+        # 2.2 GB a run that nothing read, 65-99 s of a job with a ten-minute
+        # limit, which put pull requests at 530-584 s.
         run: |
           python3 - <<'PY'
           import json
@@ -55,7 +64,7 @@ jobs:
                   commits.add(commit)
           for commit in sorted(commits):
               subprocess.run(
-                  ["git", "fetch", "--no-tags", "--depth=1", "origin", commit],
+                  ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit],
                   check=True,
               )
           PY
