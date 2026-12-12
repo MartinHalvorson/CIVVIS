@@ -129,7 +129,7 @@ pub(super) struct ChopCandidate {
     pub(super) pos: Pos,
     pub(super) payout: f64,
     /// What the ordinary Builder ranking thinks this tile is worth improved.
-    /// Lower is a cheaper tile to spend, and breaks a tie on payout.
+    /// Lower is a cheaper tile to spend, and breaks a tie on turns saved.
     pub(super) improvement_value: f64,
     pub(super) distance: i32,
     /// Turns by which the Settler starts earlier, less Builder travel.
@@ -658,6 +658,34 @@ mod tests {
         assert!(ai
             .best_chop_candidate(&g, 0, builder, GrandStrategy::Expansion)
             .is_some());
+    }
+
+    #[test]
+    fn the_first_builders_chop_can_close_the_deadline_for_the_second() {
+        let (mut g, mut ai, city, first, here) = fixture();
+        let other = (5, 6);
+        g.map.tiles.get_mut(&other).unwrap().feature = Some(crate::name!("forest"));
+        let second = g.spawn_test_unit("builder", 0, other);
+        build_a_settler(&mut g, city);
+        let cost = g.item_cost_for_city(0, city, &g.cities[&city].queue[0]);
+        g.cities.get_mut(&city).unwrap().production = cost - 1.5 * g.city_yields(city).production;
+        let charges = g.units[&second].charges;
+        assert!(ai
+            .best_chop_candidate(&g, 0, second, GrandStrategy::Expansion)
+            .is_some());
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, first, GrandStrategy::Expansion),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&here].feature, None);
+        // The queue still holds the Settler until the end of the turn.
+        assert!(!g.cities[&city].queue.is_empty());
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, second, GrandStrategy::Expansion),
+            None
+        );
+        assert_eq!(g.units[&second].charges, charges);
+        assert_eq!(g.map.tiles[&other].feature, Some(crate::name!("forest")));
     }
 
     #[test]
