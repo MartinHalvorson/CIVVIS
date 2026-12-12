@@ -10818,8 +10818,8 @@ fn the_builder_opens_the_empires_first_luxury_before_the_iron() {
         Some("plantation".to_string()),
         "fixture: the Plantation is the job the Silk tile is waiting for"
     );
-    let plantation = ai.improvement_value(&game, silk, "plantation", GrandStrategy::Expansion);
-    let farm = ai.improvement_value(&game, farmland, "farm", GrandStrategy::Expansion);
+    let plantation = ai.improvement_value(&game, 0, silk, "plantation", GrandStrategy::Expansion);
+    let farm = ai.improvement_value(&game, 0, farmland, "farm", GrandStrategy::Expansion);
     assert_eq!(
         ai.improvement_value_for(&game, 0, silk, "plantation", GrandStrategy::Expansion),
         plantation,
