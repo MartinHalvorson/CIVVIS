@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -61,6 +62,29 @@ class PushGuardTests(unittest.TestCase):
         error, calls = self.validate(f"refs/heads/{BRANCH}")
         self.assertIsNone(error)
         self.assertEqual(calls, [])
+
+    def test_a_new_branch_that_spells_a_name_is_rejected_and_an_old_one_is_not(self):
+        import test_no_personal_information as rules
+
+        named = f"refs/heads/agent/mbp-m5-max-128/claude-{rules.GIVEN}-61/task-20261212T060632Z-7ca9"
+        error, _ = self.validate(named)
+        self.assertEqual(error, guard.NAMED_BRANCH)
+        self.assertFalse(list(rules.findings(guard.NAMED_BRANCH.encode())))
+        # The same branch already on the remote has a pull request to finish.
+        error, _ = self.validate(named, remote_sha=OLD)
+        self.assertIsNone(error)
+
+    def test_a_hook_that_cannot_read_the_rules_refuses_nothing(self):
+        import test_no_personal_information as rules
+
+        named = f"agent/mbp-m5-max-128/claude-{rules.GIVEN}-61/task-20261212T060632Z-7ca9"
+        self.assertTrue(guard.names_somebody(named))
+        self.assertFalse(guard.names_somebody(BRANCH))
+        with mock.patch.object(guard.subprocess, "run", side_effect=OSError("no git")):
+            self.assertFalse(guard.names_somebody(named))
+        nowhere = mock.Mock(stdout="/nonexistent/worktree\n")
+        with mock.patch.object(guard.subprocess, "run", return_value=nowhere):
+            self.assertFalse(guard.names_somebody(named))
 
     def test_malformed_new_branch_is_rejected(self):
         error, _ = self.validate("refs/heads/feature/shared")

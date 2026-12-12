@@ -59,7 +59,7 @@ def style() -> str:
 
 
 class ThePage(unittest.TestCase):
-    def test_it_is_under_charts_before_project_chronology_and_ringed(self):
+    def test_it_is_under_charts_before_project_chronology_and_general_and_ringed(self):
         self.assertIn("<title>Unreviewed Gen AI Charts · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
@@ -68,11 +68,14 @@ class ThePage(unittest.TestCase):
         # The last page under Charts/ until 2026-11-28, when Project
         # Chronology was put after it (operator: "add a project chronology
         # to charts/ at the end for now").
-        self.assertEqual(names[-2:], [("./", "Unreviewed Gen AI Charts"), ("../project-chronology/", "Project Chronology")])
+        # And General after that on 2026-12-11 ("Add the live charts for
+        # these over time a new chart/General").
+        self.assertEqual(names[-3:], [("./", "Unreviewed Gen AI Charts"), ("../project-chronology/", "Project Chronology"),
+                                      ("../general/", "General")])
         self.assertEqual(
             [name for _, name in names],
             ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
-             "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
+             "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology", "General"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
