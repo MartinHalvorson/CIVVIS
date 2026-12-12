@@ -2456,6 +2456,12 @@ pub const GENES: &[Gene] = &[
     // and the Trader: live King turn 60 to 100, only 54-57% of cities older
     // than 20 turns held one and culture trailed 10.6 against 27.3. See
     // `BasicAi::monument_first`.
+    // 2026-12-12 (operator, playtesting): inside the opening book the
+    // capital's Monument follows its first build, and past the book a city
+    // with no Monument takes its idle queue for one and keeps it through
+    // the routine claims (`ai/monument_opens_the_city.rs`,
+    // `advanced/monument_first.rs`). The screens this row was measured on
+    // predate both.
     Gene { tag: "monument-first", field: "monument_first", kind: Kind::OptIn, enable: AdvancedAi::enable_monument_first, disable: AdvancedAi::disable_monument_first },
     Gene { tag: "shared-danger", field: "shared_danger", kind: Kind::OptIn, enable: AdvancedAi::enable_shared_danger, disable: AdvancedAi::disable_shared_danger },
     // V2 also gives the capital's Library the slot campus-before-harbor-2
@@ -6629,6 +6635,12 @@ pub const GENES: &[Gene] = &[
     // walls can be taken. Opt-in; see
     // `advanced/hopeless_duel_plays_for_score.rs`.
     Gene { tag: "hopeless-duel-plays-for-score", field: "hopeless_duel_plays_for_score", kind: Kind::OptIn, enable: AdvancedAi::enable_hopeless_duel_plays_for_score, disable: AdvancedAi::disable_hopeless_duel_plays_for_score },
+    // 79 live games 2026-12-11/12: in 38 the holdable-land Settler claim was
+    // refused for 15 turns or more, every city passed over with "its queue
+    // keeps its item"; 19 ran 30 or more (173807Z, Deity Science: 5 cities
+    // against the leaders' 11-14 from t63 to t102). Opt-in; see
+    // `advanced/holdable_land_outwaits_the_queue.rs`.
+    Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel
@@ -6870,6 +6882,12 @@ pub const GENES: &[Gene] = &[
     // our soldiers reach is fought for the pad, so the capture gate waives it.
     // Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
     Gene { tag: "launcher-war-raids-without-a-capture", field: "launcher_war_raids_without_a_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_launcher_war_raids_without_a_capture, disable: AdvancedAi::disable_launcher_war_raids_without_a_capture },
+    // Live Emperor duel 135429Z researched toward Advanced Flight while Rome
+    // fielded 3.6 to 4.2 times our power, and met its Line Infantry with
+    // Archers at the turn-97 declaration. At peace beside a neighbour of twice
+    // our power, research takes the standing army's upgrade. Opt-in; see
+    // `advanced/outgunned_peace_learns_the_upgrade.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade", field: "outgunned_peace_learns_the_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the
@@ -7676,6 +7694,12 @@ pub const GENES: &[Gene] = &[
     // campaign progress in 12 offers peace and accepts it. See
     // `advanced/stalled_surge_takes_the_peace.rs`.
     Gene { tag: "stalled-surge-takes-the-peace", field: "stalled_surge_takes_the_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_surge_takes_the_peace, disable: AdvancedAi::disable_stalled_surge_takes_the_peace },
+    // Live Emperor duel 145918Z read a Go capture on Batavia at turn 165 and
+    // declared nothing to turn 251: the arming air surge spent every turn's
+    // war decision waiting for bombers it never held. An arming wing yields
+    // the war to a ground capture that reads Go. Opt-in; see
+    // `advanced/surge_arm_yields_to_the_capture.rs`.
+    Gene { tag: "surge-arm-yields-to-the-capture", field: "surge_arm_yields_to_the_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_surge_arm_yields_to_the_capture, disable: AdvancedAi::disable_surge_arm_yields_to_the_capture },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

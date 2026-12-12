@@ -676,6 +676,10 @@ impl AdvancedAi {
         /// Domination seat whose offensive reads hopeless past mid-game plays
         /// Score; see `advanced/hopeless_duel_plays_for_score.rs`.
         hopeless_duel_plays_for_score => enable_hopeless_duel_plays_for_score, disable_hopeless_duel_plays_for_score;
+        /// A holdable-land Settler claim refused by queue holds for five
+        /// Online turns at peace takes the next safe queue; see
+        /// `advanced/holdable_land_outwaits_the_queue.rs`.
+        holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
@@ -797,6 +801,10 @@ impl AdvancedAi {
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
         launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
+        /// `outgunned-peace-learns-the-upgrade`: research takes the standing
+        /// army's upgrade at peace beside a neighbour of twice our power.
+        /// Opt-in; see `advanced/outgunned_peace_learns_the_upgrade.rs`.
+        outgunned_peace_learns_the_upgrade => enable_outgunned_peace_learns_the_upgrade, disable_outgunned_peace_learns_the_upgrade;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -1207,6 +1215,10 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-surge-takes-the-peace`; see
         /// `advanced/stalled_surge_takes_the_peace.rs`.
         stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
+        /// `surge-arm-yields-to-the-capture`: an arming air surge yields the
+        /// war to a ground capture that reads Go. Opt-in; see
+        /// `advanced/surge_arm_yields_to_the_capture.rs`.
+        surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

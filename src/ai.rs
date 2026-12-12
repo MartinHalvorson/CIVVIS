@@ -448,6 +448,9 @@ mod gold_spending;
 mod great_people;
 mod industrial_zones;
 mod launch_pad_resume;
+/// `monument-first`: the capital's Monument is the opening's second build.
+/// See `ai/monument_opens_the_city.rs`.
+mod monument_opens_the_city;
 mod movement_risk;
 mod native_duel_chapel_reserve;
 /// The navy: which ships, where they can launch and chart, and the water
@@ -1651,10 +1654,12 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor-2`.
     pub(crate) capital_campus_first: bool,
-    /// A city's Monument ahead of the military floor and the Settler step;
-    /// the capital first sends out two Settlers. This governor reached
-    /// the Monument only after the floor, the Settler, the Builders and the
-    /// Trader, so across the 14 live King Gran Colombia games of 2026-10-01/02
+    /// A city's Monument ahead of the military floor and the Settler step.
+    /// In the opening book the capital's Monument is its second build
+    /// (`ai/monument_opens_the_city.rs`); past the book this governor's step
+    /// lets the capital stop for it once two Settlers are out. This governor
+    /// reached the Monument only after the floor, the Settler, the Builders
+    /// and the Trader, so across the 14 live King Gran Colombia games of 2026-10-01/02
     /// only 54-57% of our cities older than 20 turns held one from turn 60 to
     /// 100 (27% at turn 30). A new city's first 40 turns went 3.5% to the
     /// Monument against 6.9% to Walls and about a quarter to soldiers and
@@ -6173,6 +6178,12 @@ impl BasicAi {
             // `scout-scout-opening`: the second Scout follows the first, ahead
             // of the book's next slot. See `ai/scout_scout.rs`.
             if self.play_scout_scout_opening(g, pid, *cid) {
+                continue;
+            }
+            // `monument-first`: the capital's Monument follows the opening's
+            // first build, ahead of the population-two Settler genes and the
+            // book's next slot. See `ai/monument_opens_the_city.rs`.
+            if self.play_monument_after_the_first_build(g, pid, *cid) {
                 continue;
             }
             // `opening-builder-after-the-first-settler`: the capital's first

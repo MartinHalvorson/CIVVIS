@@ -437,6 +437,9 @@ impl AdvancedAi {
             None => queued > 0 || walkers > 1 || n_cities + walkers >= target,
         };
         if n_cities == 0 || full {
+            // `holdable-land-outwaits-the-queue`: a Settler in flight or
+            // the target met ends the wait.
+            self.note_holdable_land_queue_wait(g, false);
             return;
         }
         // `no-city-limit`: Recovery is a war like any other. The soldier for
@@ -449,6 +452,7 @@ impl AdvancedAi {
                 g,
                 &format!("{n_cities} cities against {target}, but the plan defends a city"),
             );
+            self.note_holdable_land_queue_wait(g, false);
             return;
         }
         let at_major_war = g.players.iter().any(|other| {
@@ -467,8 +471,18 @@ impl AdvancedAi {
                 g,
                 &format!("{n_cities} cities against {target}, but we are at war with a major"),
             );
+            self.note_holdable_land_queue_wait(g, false);
             return;
         }
+        // `holdable-land-outwaits-the-queue`: at peace, a claim refused by
+        // its cities' queues for five Online turns reads only the short list
+        // of heads that still keep their place. See
+        // `advanced/holdable_land_outwaits_the_queue.rs`.
+        let outwaited = if fighting {
+            None
+        } else {
+            self.holdable_land_outwaited(g)
+        };
         let opening_capital = self
             .conquest_reservation_open(g)
             .then(|| {
@@ -534,18 +548,20 @@ impl AdvancedAi {
                 None => Self::early_settler_raider_near(g, city.pos),
             } {
                 Some("a raider in its ring")
-            } else if self.science_campus_holds_repeat_settler(g, pid, cid, plan)
-                || (core_is_settling_in_peace
-                    && self.first_religion_temple_holds_queue(g, pid, cid, plan))
-                // `score-seat-expands-hard`: the Ancestral Hall its claim
-                // raised is not this claim's to displace either.
-                || (self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid))
-                // `score-seat-builds-the-bath`: nor is the Bath.
-                || self.score_bath_holds(g, pid, cid)
-                // `nearly-built-keeps-its-queue`: nor a build a few turns
-                // from done. See `advanced/nearly_built_keeps_its_queue.rs`.
-                || self.nearly_built_holds(g, pid, cid)
-                || !Self::holdable_land_may_displace(g, pid, cid)
+            } else if (outwaited.is_none()
+                && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                    || (core_is_settling_in_peace
+                        && self.first_religion_temple_holds_queue(g, pid, cid, plan))
+                    // `score-seat-expands-hard`: the Ancestral Hall its claim
+                    // raised is not this claim's to displace either.
+                    || (self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid))
+                    // `score-seat-builds-the-bath`: nor is the Bath.
+                    || self.score_bath_holds(g, pid, cid)
+                    // `nearly-built-keeps-its-queue`: nor a build a few turns
+                    // from done. See `advanced/nearly_built_keeps_its_queue.rs`.
+                    || self.nearly_built_holds(g, pid, cid)
+                    || !Self::holdable_land_may_displace(g, pid, cid)))
+                || (outwaited.is_some() && self.holdable_land_outwait_holds(g, pid, cid))
             {
                 Some("its queue keeps its item")
             } else if !g.can_produce(pid, cid, &item) {
@@ -611,6 +627,7 @@ impl AdvancedAi {
             }
         }
         let Some((turns, cid, site, worth)) = best else {
+            self.note_holdable_land_queue_wait(g, passed.contains_key("its queue keeps its item"));
             let passed: Vec<String> = passed.iter().map(|(why, n)| format!("{n} {why}")).collect();
             self.journal_holdable_land_decline(
                 g,
@@ -625,13 +642,17 @@ impl AdvancedAi {
         };
         let displaced = g.cities[&cid].queue.first().cloned();
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+            self.note_holdable_land_queue_wait(g, false);
             think!(self.journal(), Expansion, Decision,
                 "{} starts a Settler for holdable land", g.cities[&cid].name;
                 "holdable-land-keeps-settling: {n_cities} cities and {walkers} walking against a \
                  target of {target}; the best holdable seat {site:?} is worth {worth:.1}, \
-                 {turns:.1} turns{}",
+                 {turns:.1} turns{}{}",
                 displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))); site);
+                    "; {} keeps its progress", Self::plain_item(&item))),
+                outwaited.map_or(String::new(), |waited| format!(
+                    "; holdable-land-outwaits-the-queue: the claim waited {waited} turns behind \
+                     its cities' queues")); site);
         }
     }
 }
