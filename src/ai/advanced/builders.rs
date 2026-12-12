@@ -14,9 +14,11 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::OnceCell;
 
 mod culture_ski_resorts;
 mod diagnostics;
+mod last_charge;
 mod native_strategic_repair;
 mod nearby_work;
 
@@ -24,12 +26,12 @@ impl AdvancedAi {
     pub(super) fn improvement_value(
         &self,
         g: &Game,
+        pid: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
     ) -> f64 {
-        let appeal = g.tile_appeal(pos).max(0) as f64;
-        self.improvement_value_with_appeal(g, pos, improvement, strategy, appeal)
+        self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &OnceCell::new())
     }
 
     /// See `improvement_upgrades_count`: what `pid`'s researched techs and
@@ -68,21 +70,31 @@ impl AdvancedAi {
     pub(super) fn improvement_value_with_appeal(
         &self,
         g: &Game,
+        pid: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
-        appeal: f64,
+        appeal: &OnceCell<f64>,
     ) -> f64 {
         let tile = &g.map.tiles[&pos];
         let spec = &g.rules.improvements[improvement];
+        // The current improvement and all alternatives share this site.
+        // A Farm, Mine or any other choice without an Appeal effect can
+        // be priced without walking the six neighbours.
+        let from_appeal = |key: &str| match spec.effects.get(key) {
+            Some(&rate) if rate != 0.0 => {
+                rate * *appeal.get_or_init(|| f64::from(g.tile_appeal(pos).max(0)))
+            }
+            _ => 0.0,
+        };
         let mut yields = spec.yields;
-        yields.gold += spec.effects.get("appeal_gold").copied().unwrap_or(0.0) * appeal;
+        yields.gold += from_appeal("appeal_gold");
+        let owner = tile
+            .owner_city
+            .and_then(|city| g.cities.get(&city))
+            .map(|city| city.owner);
         if self.improvement_upgrades_count {
-            if let Some(owner) = tile
-                .owner_city
-                .and_then(|city| g.cities.get(&city))
-                .map(|city| city.owner)
-            {
+            if let Some(owner) = owner {
                 yields.add(Self::improvement_tree_yields(g, owner, improvement));
             }
         }
@@ -96,14 +108,14 @@ impl AdvancedAi {
             // dozens of turns loses visitors that cannot be recovered by an
             // equivalent late-game yield. Treat it as a durable strategic
             // yield so builders seek tourist sites as soon as they unlock.
-            let tourism = spec.effects.get("tourism").copied().unwrap_or(0.0)
-                + spec.effects.get("appeal_tourism").copied().unwrap_or(0.0) * appeal;
+            let tourism =
+                spec.effects.get("tourism").copied().unwrap_or(0.0) + from_appeal("appeal_tourism");
             value += tourism * 35.0;
         }
         // `sweden-builds-open-air-museums`: the museum's Culture and Tourism,
         // which its spec does not carry. Zero with the gene off. See
         // `advanced/sweden_builds_open_air_museums.rs`.
-        value += self.open_air_museum_value(g, pos, improvement, strategy);
+        value += self.open_air_museum_value(g, pid, pos, improvement, strategy);
         if let Some(resource) = &tile.resource {
             // Only the improvement that actually works the resource connects
             // it. A Farm on an Iron hill was scoring the same premium as the
@@ -122,14 +134,21 @@ impl AdvancedAi {
                 _ => 4.0,
             };
         }
+        // A suzerain may improve a city-state deposit and a Nau may build
+        // abroad. Game::boost_progress counts only our own tiles. Pricing
+        // the owner's research here would also replace our commitments
+        // with theirs, even when inspecting an existing improvement.
+        let site_value = value + self.conversion_land_penalty(g, pos, improvement);
+        if owner != Some(pid) {
+            return site_value;
+        }
         // `eureka_chasing_builder`: the boost this improvement on this tile
         // earns. See `advanced/deity_habits.rs`.
         // `quest_boost`: the Envoy a city-state pays for the Eureka or
         // Inspiration this improvement completes — beside the research the
         // line above prices, and independent of it. See
         // `advanced/city_state_quests.rs`.
-        value
-            + self.conversion_land_penalty(g, pos, improvement)
+        site_value
             + self.builder_boost_premium(g, pos, improvement, value)
             // `boost-planner`: the deadlined side objective this Builder job
             // satisfies, as a share of the job's own value. Zero with the
@@ -237,7 +256,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> f64 {
         let spec = &g.rules.improvements[improvement];
-        let mut value = self.improvement_value(g, pos, improvement, strategy);
+        let mut value = self.improvement_value(g, pid, pos, improvement, strategy);
         value += spec
             .effects
             .get("foreign_route_gold")
@@ -403,25 +422,25 @@ impl AdvancedAi {
         pos: Pos,
         strategy: GrandStrategy,
     ) -> Vec<Name> {
-        let appeal = g.tile_appeal(pos).max(0) as f64;
+        let appeal = OnceCell::new();
         // `first-luxury-first`: zero for every tile with the gene off, and
         // zero for any improvement that does not open the empire's first copy
         // of a luxury, so the ranking below is the shipped one until it fires.
         // Priced on BOTH sides — a plantation already standing here is not an
         // upgrade to itself — see `advanced/first_luxury.rs`.
+        let price = |improvement: &str| {
+            self.improvement_value_with_appeal(g, pid, pos, improvement, strategy, &appeal)
+                + self.first_luxury_premium(g, pid, pos, improvement)
+                + self.growth_farm_premium(g, pid, pos, improvement)
+                + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
+                + self.worked_production_premium(g, pid, pos, improvement, strategy)
+        };
+        // Pricing our own current job also refreshes the boost planner's
+        // commitments. Keep that visit even when there is no replacement.
         let current_value = g.map.tiles[&pos]
             .improvement
             .as_deref()
-            .map(|improvement| {
-                self.improvement_value_with_appeal(g, pos, improvement, strategy, appeal)
-                    + self.first_luxury_premium(g, pid, pos, improvement)
-                    + self.growth_farm_premium(g, pid, pos, improvement)
-                    // `growth-prices-the-farm-2`: zero with the gene off.
-                    + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
-                    // `builders-improve-the-worked-for-production`: zero with
-                    // the gene off. See `advanced/worked_production.rs`.
-                    + self.worked_production_premium(g, pid, pos, improvement, strategy)
-            })
+            .map(price)
             .unwrap_or(0.0);
         // Score each candidate once and sort the scores. The comparator used
         // to re-derive both sides of every comparison, so ranking eight
@@ -430,15 +449,7 @@ impl AdvancedAi {
         let mut choices: Vec<(f64, Name)> = g
             .valid_builder_improvements(pid, pos)
             .into_iter()
-            .map(|improvement| {
-                let value =
-                    self.improvement_value_with_appeal(g, pos, &improvement, strategy, appeal)
-                        + self.first_luxury_premium(g, pid, pos, &improvement)
-                        + self.growth_farm_premium(g, pid, pos, &improvement)
-                        + self.growing_city_food_premium(g, pid, pos, &improvement, strategy)
-                        + self.worked_production_premium(g, pid, pos, &improvement, strategy);
-                (value, improvement)
-            })
+            .map(|improvement| (price(&improvement), improvement))
             .filter(|(value, _)| *value > current_value + 0.5)
             .collect();
         choices.sort_by_shared(|(a_value, a), (b_value, b)| {
@@ -451,16 +462,17 @@ impl AdvancedAi {
     }
 
     /// If a Builder is already in a visible Barbarian capture envelope, use
-    /// its turn to reach the safest legal neighbouring tile before considering
-    /// an improvement. A friendly city is an absolute refuge and breaks ties;
+    /// its turn to reach the safest legal neighbouring tile, unless it can
+    /// finish its last improvement here. A friendly city breaks ties;
     /// otherwise return toward the nearest own city. `Some(false)` is
     /// intentional: when every neighbour is still capturable, the Builder
-    /// must not fall through and spend a charge on the doomed tile.
+    /// must not spend a charge that leaves it on the doomed tile.
     fn builder_retreat_from_barbarian_capture(
         &mut self,
         g: &mut Game,
         pid: usize,
         uid: u32,
+        strategy: GrandStrategy,
     ) -> Option<bool> {
         if !self.builder_barbarian_safety {
             return None;
@@ -472,6 +484,9 @@ impl AdvancedAi {
             .builder_barbarian_capture_risk_with_threats(g, pid, uid, current, &visible, &threats);
         if current_risk <= BUILDER_BARBARIAN_CAPTURE_RISK_LIMIT {
             return None;
+        }
+        if self.finish_exposed_builder(g, pid, uid, strategy) {
+            return Some(true);
         }
         self.builder_targets.remove(&uid);
         let retreat = g
@@ -581,13 +596,16 @@ impl AdvancedAi {
             return acted;
         }
         let current = g.units[&uid].pos;
-        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid) {
+        if let Some(retreated) = self.builder_retreat_from_barbarian_capture(g, pid, uid, strategy)
+        {
             return retreated;
         }
         // The native opt-in and the live capture lessons share the exact
-        // reach response: a builder inside it leaves before it takes a job.
+        // reach response. Only the native opt-in can also finish the last
+        // charge here. The host-only lessons keep their existing retreat.
         if self.builder_reach_safety_on() {
-            if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
+            let last_job = self.civilian_out_of_reach.then_some(strategy);
+            if let Some(acted) = self.flee_or_finish_builder(g, pid, uid, last_job) {
                 return acted;
             }
         }
@@ -1056,3 +1074,6 @@ impl AdvancedAi {
         false
     }
 }
+
+#[cfg(test)]
+mod value_tests;

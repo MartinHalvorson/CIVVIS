@@ -373,7 +373,7 @@ fn autocracy_counts_active_government_buildings_and_boosts_wonders() {
 }
 
 #[test]
-fn classical_republic_requires_a_completed_district() {
+fn classical_republic_housing_requires_a_working_specialty_district() {
     let (mut game, city) = one_city(774_502);
     game.players[0].government = Some("classical_republic".to_string());
     let baseline = without_government(&game);
@@ -397,14 +397,54 @@ fn classical_republic_requires_a_completed_district() {
         baseline.city_local_amenities(&baseline.cities[&city]) + 1
     );
 
-    // A pillaged district still exists, so it continues satisfying the
-    // government's city-level eligibility condition.
+    // A completed Aqueduct cannot take the pillaged Campus's place.
+    install_test_district(&mut game, city, "aqueduct");
     game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+    assert_eq!(game.city_specialty_district_count(&game.cities[&city]), 1);
+    let baseline = without_government(&game);
+    assert_eq!(
+        game.city_housing(&game.cities[&city]),
+        baseline.city_housing(&baseline.cities[&city])
+    );
+    game.map.tiles.get_mut(&district).unwrap().pillaged = false;
     let baseline = without_government(&game);
     assert_eq!(
         game.city_housing(&game.cities[&city]),
         baseline.city_housing(&baseline.cities[&city]) + 1.0
     );
+}
+
+#[test]
+fn housing_cards_lose_and_regain_their_bonus_at_the_working_district_threshold() {
+    let (mut game, city) = one_city(774_512);
+    let campus = install_test_district(&mut game, city, "campus");
+    install_test_district(&mut game, city, "holy_site");
+    let housing = |g: &Game| g.city_housing_sources(&g.cities[&city]).civics;
+    let base = housing(&game);
+    game.players[0].policies.insert(crate::name!("insulae"));
+    assert_eq!(housing(&game), base + 1.0);
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    assert_eq!(housing(&game), base);
+    game.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+    assert_eq!(housing(&game), base + 1.0);
+    game.players[0].policies.remove(&crate::name!("insulae"));
+    let third = install_test_district(&mut game, city, "encampment");
+    for (card, bonus) in [
+        (crate::name!("medina_quarter"), 2.0),
+        (crate::name!("new_deal"), 4.0),
+    ] {
+        game.players[0].policies.insert(card);
+        assert_eq!(housing(&game), base + bonus);
+        game.cities.get_mut(&city).unwrap().encampment_pillaged = true;
+        assert_eq!(housing(&game), base);
+        game.cities.get_mut(&city).unwrap().encampment_pillaged = false;
+        game.map.tiles.get_mut(&third).unwrap().pillaged = true;
+        assert_eq!(housing(&game), base);
+        assert_eq!(game.city_specialty_district_count(&game.cities[&city]), 3);
+        game.map.tiles.get_mut(&third).unwrap().pillaged = false;
+        assert_eq!(housing(&game), base + bonus);
+        game.players[0].policies.remove(&card);
+    }
 }
 
 #[test]

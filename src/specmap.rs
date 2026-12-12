@@ -22,6 +22,9 @@ use crate::name::Name;
 const EMPTY: u32 = u32::MAX;
 /// An empty slot of [`SpecMap::table`]: no entry index, no tag.
 const EMPTY_SLOT: u64 = u64::MAX;
+/// The largest name table has at most `u16::MAX` distinct keys, so
+/// every zero-based entry index fits below this sentinel.
+const EMPTY_INDEX: u16 = u16::MAX;
 
 #[derive(Clone, Debug)]
 pub struct SpecMap<T> {
@@ -36,11 +39,10 @@ pub struct SpecMap<T> {
     /// reading that key's text — and a miss, which is most of what the
     /// engine asks of the effect tables, then reads no text at all.
     table: Vec<u64>,
-    /// Entry index by [`Name::id`], so a caller holding an interned name
+    /// Entry index by [`Name::slot`], so a caller holding an interned name
     /// answers its lookup with one array read — no hash, no string compare.
-    /// Sized to the largest id this table holds; an id past the end simply
-    /// names something that is not in it.
-    by_id: Vec<u32>,
+    /// Slot zero stays empty. A slot past the end is a miss.
+    by_slot: Vec<u16>,
 }
 
 /// A multiply-shift hash over whole eight-byte words, seeded with `state`.
@@ -186,7 +188,7 @@ impl<T> Default for SpecMap<T> {
             values: Vec::new(),
             texts: Vec::new(),
             table: Vec::new(),
-            by_id: Vec::new(),
+            by_slot: Vec::new(),
         }
     }
 }
@@ -220,14 +222,15 @@ impl<T> SpecMap<T> {
             self.table[slot] = slot_value(hash, index);
         }
         self.texts = self.keys.iter().map(|key| key.as_str()).collect();
-        // Interning every key here is what lets `Index<Name>` skip the hash
-        // entirely. It costs one registry lock per entry, and reindexing
-        // happens when a ruleset is loaded or a mod patches it — never in play.
-        let ids: Vec<u32> = self.keys.iter().map(|key| key.id()).collect();
-        let span = ids.iter().copied().max().map_or(0, |top| top as usize + 1);
-        self.by_id = vec![EMPTY; span];
-        for (index, id) in ids.into_iter().enumerate() {
-            self.by_id[id as usize] = index as u32;
+        let span = self
+            .keys
+            .iter()
+            .map(|key| key.slot())
+            .max()
+            .map_or(0, |top| top + 1);
+        self.by_slot = vec![EMPTY_INDEX; span];
+        for (index, key) in self.keys.iter().enumerate() {
+            self.by_slot[key.slot()] = index as u16;
         }
     }
 
@@ -235,8 +238,8 @@ impl<T> SpecMap<T> {
     /// comparison.
     #[inline]
     fn position_of(&self, key: Name) -> Option<usize> {
-        match self.by_id.get(key.id() as usize) {
-            Some(&index) if index != EMPTY => Some(index as usize),
+        match self.by_slot.get(key.slot()) {
+            Some(&index) if index != EMPTY_INDEX => Some(index as usize),
             _ => None,
         }
     }
@@ -361,7 +364,7 @@ impl<T> SpecMap<T> {
         self.values.clear();
         self.texts.clear();
         self.table.clear();
-        self.by_id.clear();
+        self.by_slot.clear();
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&Name, &T)> + ExactSizeIterator {
@@ -478,7 +481,7 @@ impl<T> From<BTreeMap<String, T>> for SpecMap<T> {
             texts: Vec::new(),
             values: Vec::with_capacity(entries.len()),
             table: Vec::new(),
-            by_id: Vec::new(),
+            by_slot: Vec::new(),
         };
         for (key, value) in entries {
             map.keys.push(Name::new(&key));
@@ -509,7 +512,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for SpecMap<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_bytes, Name, SpecMap};
+    use super::{same_bytes, Name, SpecMap, EMPTY_INDEX};
 
     #[test]
     fn keeps_entries_in_key_order() {
@@ -520,6 +523,27 @@ mod tests {
         let keys: Vec<&str> = map.keys().map(|name| name.as_str()).collect();
         assert_eq!(keys, ["archer", "slinger", "warrior"]);
         assert_eq!(map.values().copied().collect::<Vec<_>>(), [2, 3, 1]);
+    }
+
+    #[test]
+    fn sparse_name_slots_survive_removal_and_reindexing() {
+        let early = Name::new("early_test_slot");
+        let gap = Name::new("unused_test_slot");
+        let late = Name::new("late_test_slot");
+        let mut map = SpecMap::new();
+        map.insert(late.to_string(), 3);
+        map.insert(early.to_string(), 1);
+        assert_eq!(map.by_slot[0], EMPTY_INDEX);
+        assert_eq!(map.by_slot[gap.slot()], EMPTY_INDEX);
+        assert_eq!((map[early], map[late]), (1, 3));
+        assert_eq!(map.remove(early.as_str()), Some(1));
+        assert_eq!(map.get_interned(early), None);
+        assert_eq!(map[late], 3);
+        map.clear();
+        assert_eq!(map.get_interned(late), None);
+        map.insert(gap.to_string(), 2);
+        assert_eq!(map[gap], 2);
+        assert_eq!(map.get_interned(late), None);
     }
 
     #[test]

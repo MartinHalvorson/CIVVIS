@@ -269,6 +269,147 @@ def elapsed_hours(etime: str) -> float | None:
     return (int(days or 0) * 86400 + seconds) / 3600
 
 
+def cpu_seconds(clock: str) -> float | None:
+    """`ps -o time` (`[dd-][hh:]mm:ss[.ff]`) as seconds; `None` for anything else."""
+    days, dash, rest = clock.strip().rpartition("-")
+    parts = rest.split(":")
+    if not 2 <= len(parts) <= 3 or (dash and not days.isdigit()):
+        return None
+    seconds = 0.0
+    for part in parts:
+        try:
+            value = float(part)
+        except ValueError:
+            return None
+        if value < 0 or not part[:1].isdigit():
+            return None
+        seconds = seconds * 60 + value
+    return int(days or 0) * 86400 + seconds
+
+
+#: The file a supervisor keeps in its lock directory while it makes the
+#: binaries a launch needs. See "stop request" in `civvis-game-supervisor.sh`.
+BOUNDARY_BUILD_MARKER = "boundary-build"
+
+#: Two looks at a build closer together than this say nothing about it.
+BUILD_LOOK_SECONDS = 120.0
+
+#: CPU a build must have used between two looks to count as working. A compile
+#: sharing eighteen cores with two hundred runnable threads still uses tens of
+#: seconds in a ten-minute interval; a hung one uses none.
+BUILD_PROGRESS_CPU_SECONDS = 1.0
+
+
+def boundary_build(supervisor: int, lock: Path | None = None,
+                   runner=None) -> tuple[int, float] | None:
+    """The build the supervisor is waiting on before it can launch: its
+    `cargo` pid and the CPU seconds that process tree has used so far. `None`
+    when it is waiting on none, or when `ps` cannot say.
+
+    ⚠⚠ A SUPERVISOR THAT IS COMPILING IS NOT WEDGED, AND STOPPING IT THREW THE
+    BUILD AWAY. Live 2026-12-12 this Mac shared its cores with some forty other
+    compiles and a boundary build took 193m53s. The supervisor was 3.1 h old,
+    the ledger 6.7 h, the newest run quiet, so at 12:56:28Z this keeper called
+    pid 17466 wedged and sent SIGTERM. The shell took the signal the moment
+    cargo returned, at 13:04:46Z, before it had stamped the binaries; the
+    replacement found no build it could vouch for and began the same three
+    hours again. With the two-hour cooldown that repeats for as long as a
+    build outlasts the limit, and the lane never launches.
+
+    Two things have to be true, and neither is enough alone:
+
+    * the supervisor says it is making a launch's binaries: its lock directory
+      holds `boundary-build` naming it. A `cargo build` under the supervisor
+      does not say that by itself. The next-head prebuild is one too, it
+      compiles beside a game for as long as `main` moves, and counting it
+      would shelter a game that has wedged for good;
+    * a `cargo build` is running under it. The marker is a claim; the compiler
+      is the evidence.
+
+    `build_is_working` then compares the CPU seconds with the last look's. A
+    compiler that has used none since is hung, and that is still a wedge.
+    """
+    marker = (lock or SUPERVISOR_LOCK) / BOUNDARY_BUILD_MARKER
+    try:
+        if int(marker.read_text().strip()) != supervisor:
+            return None
+    except (OSError, ValueError):
+        return None
+    runner = runner or subprocess.run
+    try:
+        done = runner(["ps", "-axo", "pid=,ppid=,time=,command="],
+                      capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    parent: dict[int, int] = {}
+    used: dict[int, float] = {}
+    cargo: set[int] = set()
+    for line in (done.stdout or "").splitlines():
+        fields = line.split(None, 3)
+        if len(fields) < 4 or not fields[0].isdigit() or not fields[1].isdigit():
+            continue
+        seconds = cpu_seconds(fields[2])
+        if seconds is None:
+            continue
+        pid = int(fields[0])
+        parent[pid], used[pid] = int(fields[1]), seconds
+        argv = fields[3].split()
+        if Path(argv[0]).name == "cargo" and argv[1:2] == ["build"]:
+            cargo.add(pid)
+
+    def under(pid: int, roots: set[int]) -> bool:
+        for _ in range(256):
+            if pid in roots:
+                return True
+            above = parent.get(pid)
+            if above is None or above == pid:
+                return False
+            pid = above
+        return False
+
+    builds = {pid for pid in cargo if under(parent[pid], {supervisor})}
+    if not builds:
+        return None
+    return min(builds), sum(used[pid] for pid in parent if under(pid, builds))
+
+
+def build_is_working(memory: dict, supervisor: int, build: tuple[int, float],
+                     now: datetime) -> tuple[bool, str]:
+    """Whether the boundary build has used CPU since the last look, and what to
+    say about it. Keeps the look in `memory["boundary_build"]` for the next.
+
+    The first look at a build cannot tell, so it is given the benefit: one
+    interval. The total can fall as well as rise (a compiler exits and takes
+    its seconds with it, the next starts from none), so it is the change that
+    is measured, in either direction. A look that finds none is not recorded:
+    the build stays measured against the last look that saw it move.
+    """
+    cargo, used = build
+    seen = memory.get("boundary_build")
+    earlier = waited = None
+    if isinstance(seen, dict) and seen.get("supervisor") == supervisor \
+            and seen.get("cargo") == cargo \
+            and isinstance(seen.get("cpu_s"), (int, float)):
+        waited = hours_since(seen.get("utc"), now)
+        if waited is not None:
+            earlier = float(seen["cpu_s"])
+    look = {"supervisor": supervisor, "cargo": cargo, "cpu_s": used,
+            "utc": now.isoformat(timespec="seconds")}
+    if earlier is None:
+        memory["boundary_build"] = look
+        return True, f"{used:.0f} CPU-seconds so far"
+    if waited * 3600 < BUILD_LOOK_SECONDS:
+        return True, (f"{used:.0f} CPU-seconds so far, last looked at "
+                      f"{waited * 3600:.0f}s ago")
+    moved = abs(used - earlier)
+    if moved >= BUILD_PROGRESS_CPU_SECONDS:
+        memory["boundary_build"] = look
+        return True, (f"{used:.0f} CPU-seconds so far, {moved:.0f} of them in "
+                      f"the {waited * 60:.0f} minutes since the last look")
+    return False, (f"no CPU used in the {waited * 60:.0f} minutes since the "
+                   f"last look ({used:.0f} CPU-seconds)")
+
+
 def start_supervisor(script: Path | None = None, runner=None) -> tuple[bool, str]:
     """Start the loop THROUGH Terminal, which is the only context that can play.
 
@@ -459,6 +600,23 @@ def main(argv: list[str] | None = None) -> int:
                       f"{quiet:.0f}s ago, so supervisor pid {alive} is playing, "
                       f"not wedged; leaving it alone")
         return 1
+
+    # ⚠ Nor is one that is compiling the binaries its launch needs. See
+    # `boundary_build`. The look is kept so the next tick can tell a compiler
+    # at work from one that hangs; keeping it starts no cooldown.
+    compiling = boundary_build(alive, args.lock)
+    if compiling is not None:
+        working, detail = build_is_working(memory, alive, compiling, now)
+        if not args.dry_run:
+            write_state(args.state, memory)
+        if working:
+            log(args.log, f"STALE {problem} — but supervisor pid {alive} is "
+                          f"compiling its boundary build (cargo pid "
+                          f"{compiling[0]}, {detail}), so it is building, not "
+                          f"wedged; leaving it alone")
+            return 1
+        log(args.log, f"  the boundary build (cargo pid {compiling[0]}) is "
+                      f"hung: {detail}")
 
     log(args.log, f"STALE {problem} — supervisor pid {alive} is alive but not "
                   f"finishing games"

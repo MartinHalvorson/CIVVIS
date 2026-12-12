@@ -1653,6 +1653,53 @@ class PublicationOverlap(unittest.TestCase):
             self.assertEqual(state["current"]["id"], ident)
             self.assertFalse((root / "publishing").exists())
 
+    def test_a_late_cut_does_not_stop_the_successor_before_its_first_game(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = self.complete_state(root)
+            ident = state["current"]["id"]
+            # The last game finished between the poll for a cut and hand-off.
+            scheduler.write_cut_request(root, deadline_at=dt.datetime.now(dt.timezone.utc))
+            scheduler.refresh_status(root, state)
+            scheduler.hand_off_publication(root, path, state)
+            restarted = scheduler.read_state(root)
+            self.assertNotEqual(restarted["current"]["id"], ident)
+            before = path.read_bytes()
+            self.assertIsNone(scheduler.adopt_cut_request(root, path, restarted))
+            self.assertEqual(path.read_bytes(), before)
+            self.assertNotIn("deadline", restarted["current"])
+            self.assertFalse(scheduler.cut_request_path(root).exists())
+            [rejected] = root.glob("cut-request.rejected-*.json")
+            record = json.loads(rejected.read_text(encoding="utf-8"))
+            self.assertIn(ident, record["rejected"])
+            self.assertEqual(json.loads(record["request"])["batch_id"], ident)
+
+    def test_a_second_cut_cannot_replace_a_sealed_snapshot_before_hand_off(self):
+        from contextlib import redirect_stderr
+        import io
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            past = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=10)
+            state = self.complete_state(root, deadline_at=past)
+            scheduler.seal_deadline_cutoff(root, path, state, analyze=False)
+            state = scheduler.read_state(root)
+            before = path.read_bytes()
+            self.assertEqual(state["current"]["phase"], "running")
+            errors = io.StringIO()
+            with redirect_stderr(errors):
+                self.assertEqual(scheduler.main(["cut", "--state-dir", str(root)]), 2)
+            self.assertIn("sealed", errors.getvalue())
+            self.assertFalse(scheduler.cut_request_path(root).exists())
+            # A request may already be on disk when the daemon restarts.
+            scheduler.write_cut_request(root, deadline_at=past)
+            self.assertIsNone(scheduler.adopt_cut_request(root, path, state))
+            self.assertEqual(path.read_bytes(), before)
+            scheduler.check_ready_to_hand_off(state["current"])
+            self.assertEqual(state, scheduler.read_state(root))
+            self.assertEqual(len(list(root.glob("cut-request.rejected-*.json"))), 1)
+
     def test_a_sealed_deadline_is_handed_off_before_analysis(self):
         for resume_sealed in (False, True):
             with self.subTest(resume_sealed=resume_sealed), tempfile.TemporaryDirectory() as temporary:
@@ -3010,6 +3057,18 @@ class OperatorCommands(unittest.TestCase):
             self.assertTrue((root / state["current"]["directory"] / scheduler.CUT_REQUEST_NAME).is_file())
             self.assertIsNone(scheduler.adopt_cut_request(root, path, state))
 
+    def test_a_pending_request_from_an_older_cut_command_still_applies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, path = self.running_state(root)
+            scheduler.atomic_json(scheduler.cut_request_path(root), {
+                "schema": scheduler.CUT_REQUEST_SCHEMA,
+                "deadline_at": scheduler.utc_timestamp(self.DEADLINE),
+                "requested_at": scheduler.utc_now(),
+            })
+            self.assertEqual(scheduler.adopt_cut_request(root, path, state), self.DEADLINE)
+            self.assertEqual(scheduler.batch_deadline(state["current"]), self.DEADLINE)
+
     def test_cut_request_that_cannot_apply_is_set_aside_with_its_reason(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -3100,6 +3159,7 @@ class OperatorCommands(unittest.TestCase):
                 self.assertEqual(scheduler.main(["cut", "--state-dir", str(root), "--in", "0"]), 0)
             request = json.loads(scheduler.cut_request_path(root).read_text(encoding="utf-8"))
             self.assertEqual(request["schema"], scheduler.CUT_REQUEST_SCHEMA)
+            self.assertEqual(request["batch_id"], state["current"]["id"])
             scheduler.parse_utc_timestamp(request["deadline_at"], name="request deadline")
             scheduler.cut_request_path(root).unlink()
 
