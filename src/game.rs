@@ -2013,6 +2013,11 @@ struct KeptThreatReach {
     /// The occupants of `region`, tile by tile in its order.
     occupants: Vec<Arc<Unit>>,
     patrols: AirPatrols,
+    /// For a kept [`Game::reachable`] answer, the parents of its flood once
+    /// someone walked back from it (`Game::pass_through_destination`). They
+    /// are read from the same board by the same relaxation as the stops, so
+    /// they hold exactly when the stops do.
+    parents: Option<Arc<pathfinding::FloodParents>>,
 }
 
 impl KeptThreatReach {
