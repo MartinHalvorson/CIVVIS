@@ -737,6 +737,29 @@ impl AdvancedAi {
         )
     }
 
+    /// [`Self::settle_value`] with no visible hostile counted: the site's
+    /// worth once the threat on it has gone. Isolation and a rival's border
+    /// still count; only the tile's own risk is read as zero. The walk
+    /// standard reads it, so a threat defers a site without cheapening it.
+    /// See `advanced/settler_walk_standard.rs`.
+    pub(super) fn settle_value_unthreatened(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
+        if !self.settlement_safety {
+            return self.legacy_settle_value(g, pid, pos);
+        }
+        let support_distance = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.wdist(pos, g.cities[&cid].pos))
+            .min();
+        self.settle_value_with_safety(
+            g,
+            pid,
+            pos,
+            self.settlement_atlas_value(g, pid, pos),
+            self.site_safety_penalty(g, pid, pos, 0.0, support_distance),
+        )
+    }
+
     /// A site scan can ask about hundreds of plots without moving anything.
     /// Only the ranges, coastline and local support depend on the plot.
     /// This closure borrows the board and this seat's visibility together.

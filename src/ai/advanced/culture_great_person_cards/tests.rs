@@ -111,7 +111,7 @@ fn both_cards_take_the_wildcards_from_cards_the_plan_does_not_want() {
     }
     let ai = seat(VictoryTarget::Culture, true, &g);
     assert_eq!(
-        ai.culture_great_person_cards(&g, &g.player_city_ids(0)),
+        ai.culture_great_person_cards(&g, 0, &g.player_city_ids(0)),
         vec!["literary_tradition", "frescoes"]
     );
     ai.strategic_policies(&mut g, 0, GrandStrategy::Culture);
@@ -139,7 +139,7 @@ fn off_the_deck_keeps_its_wildcards() {
     let mut g = monarchy(false);
     let ai = seat(VictoryTarget::Culture, false, &g);
     assert!(ai
-        .culture_great_person_cards(&g, &g.player_city_ids(0))
+        .culture_great_person_cards(&g, 0, &g.player_city_ids(0))
         .is_empty());
     ai.strategic_policies(&mut g, 0, GrandStrategy::Culture);
     assert!(!slotted(&g, "literary_tradition"));
@@ -160,7 +160,7 @@ fn one_wildcard_goes_to_frescoes_once_an_art_museum_stands() {
     let mut g = board("classical_republic", &deck, true);
     let ai = seat(VictoryTarget::Culture, true, &g);
     assert_eq!(
-        ai.culture_great_person_cards(&g, &g.player_city_ids(0)),
+        ai.culture_great_person_cards(&g, 0, &g.player_city_ids(0)),
         vec!["frescoes", "literary_tradition"]
     );
     ai.strategic_policies(&mut g, 0, GrandStrategy::Culture);
@@ -185,11 +185,87 @@ fn another_lane_or_a_released_lane_wants_neither_card() {
     let g = monarchy(true);
     let ids = g.player_city_ids(0);
     assert!(seat(VictoryTarget::Science, true, &g)
-        .culture_great_person_cards(&g, &ids)
+        .culture_great_person_cards(&g, 0, &ids)
         .is_empty());
     let mut released = seat(VictoryTarget::Culture, true, &g);
     released.lane_lost = true;
-    assert!(released.culture_great_person_cards(&g, &ids).is_empty());
+    assert!(released.culture_great_person_cards(&g, 0, &ids).is_empty());
+}
+
+#[test]
+fn a_writer_with_the_price_banked_lends_the_wildcard_until_both_works_fit() {
+    let mut g = board(
+        "classical_republic",
+        &[
+            "urban_planning",
+            "natural_philosophy",
+            "charismatic_leader",
+            "literary_tradition",
+        ],
+        false,
+    );
+    let ids = g.player_city_ids(0);
+    let ai = seat(VictoryTarget::Culture, true, &g);
+    let wanted = |g: &Game| ai.culture_great_person_cards(g, 0, &ids);
+    let cost = g.gp_cost(0, "writer");
+    assert!(g.can_house_additional_great_work(0, "writing"));
+    assert!(!g.can_activate_current_great_person(0, "writer"));
+    g.players[0].gpp.insert("writer".into(), cost - 0.5);
+    assert_eq!(wanted(&g), ["literary_tradition", "frescoes"]);
+    g.players[0].gpp.insert("writer".into(), cost);
+    assert_eq!(wanted(&g), ["frescoes"]);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Culture);
+    assert!(slotted(&g, "frescoes"));
+    assert!(!slotted(&g, "literary_tradition"));
+    assert_eq!(g.players[0].gpp["writer"], cost);
+
+    let city = g.cities.get_mut(&ids[0]).unwrap();
+    city.districts
+        .insert(crate::name!("theater_square"), city.pos);
+    city.buildings.push(crate::name!("amphitheater"));
+    assert!(g.can_activate_current_great_person(0, "writer"));
+    assert_eq!(wanted(&g), ["literary_tradition", "frescoes"]);
+}
+
+#[test]
+fn release_each_funded_creator_separately_and_respect_the_next_price() {
+    let mut g = monarchy(false);
+    let ids = g.player_city_ids(0);
+    let ai = seat(VictoryTarget::Culture, true, &g);
+    for kind in ["artist", "writer"] {
+        assert!(!g.can_activate_current_great_person(0, kind));
+        let price = g.gp_cost(0, kind);
+        g.players[0].gpp.insert(kind.into(), price + 1.0);
+    }
+    assert!(ai.culture_great_person_cards(&g, 0, &ids).is_empty());
+    let offer = g.current_great_person("artist").unwrap().0.to_string();
+    g.great_person_offer_costs
+        .insert(offer, g.players[0].gpp["artist"] + 10.0);
+    assert_eq!(ai.culture_great_person_cards(&g, 0, &ids), ["frescoes"]);
+    while let Some((name, _)) = g.current_great_person("artist") {
+        let name = name.to_owned();
+        g.retired_great_people.insert(name);
+    }
+    assert!(ai.culture_great_person_cards(&g, 0, &ids).is_empty());
+}
+
+#[test]
+fn a_physical_creator_can_wait_for_slots_and_only_the_host_ends_the_class() {
+    let mut g = monarchy(false);
+    let ai = seat(VictoryTarget::Culture, true, &g);
+    let ids = g.player_city_ids(0);
+    let price = g.gp_cost(0, "writer");
+    g.players[0].gpp.insert("writer".into(), price);
+    g.players[0].live_great_person_offers = Some(Default::default());
+    assert_eq!(
+        ai.culture_great_person_cards(&g, 0, &ids),
+        ["literary_tradition", "frescoes"]
+    );
+    g.players[0].live_great_person_exhausted = Some(["artist".into()].into());
+    assert_eq!(
+        ai.culture_great_person_cards(&g, 0, &ids),
+        ["literary_tradition"]
+    );
 }
 
 #[test]

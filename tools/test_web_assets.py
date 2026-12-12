@@ -1710,9 +1710,17 @@ eq(built(deep).filter(i => i > 2)[0], 22, "the list's rows shift every later sea
 const live = plan(100, 0, 320);
 eq(live.w.stale({scrollTop:0, clientHeight:320}), false, "top of a fresh window");
 eq(live.w.stale({scrollTop:15 * 32, clientHeight:320}), true, "two rows from the unbuilt part");
-// The masthead takes its share of a 900px map in whole rows and never more.
-eq(playerHudSeatHeight(100, 900), 370, "ten rows and the chrome");
-eq(playerHudSeatHeight(8, 900), 306, "a table that fits stays whole");
+// The masthead opens on four rows (operator 2026-12-06), in whole rows and
+// never more than its share of the map. Before a table is drawn its chrome
+// is the 50px guess.
+eq(playerHudSeatHeight(100, 900), 178, "four rows and the guessed chrome");
+eq(playerHudSeatHeight(8, 900), 178, "a longer table scrolls past the fourth row");
+// Once the drawn table is read, the fourth row ends at the masthead's edge.
+playerHudChrome = 32;
+eq(playerHudSeatHeight(4, 900), 160, "four seats, no room past the fourth row");
+eq(playerHudSeatHeight(12, 900), 160, "twelve seats open on four rows");
+eq(playerHudSeatHeight(3, 900), 128, "three seats take three rows");
+eq(playerHudSeatHeight(100, 300), 106, "a short map keeps its share, down to the two-seat floor");
 console.log("hud window checks passed");
 """
 
@@ -2037,9 +2045,10 @@ class AHundredSeatMastheadStaysOnItsShare(unittest.TestCase):
     def test_the_window(self):
         source = (ASSETS / "app.js").read_text(encoding="utf-8")
         consts = source[source.index("const PLAYER_HUD_ROW_GAP = 2;"):
-                        source.index("function playerHudRowPitch()")]
-        heights = source[source.index("function playerHudSeatHeight"):
-                         source.index("const HUD_WIDGETS = {")]
+                        source.index("// The masthead's height helpers")]
+        # The height helpers moved to app_standings.js, which ends with them.
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        heights = standings[standings.index("function playerHudSeatHeight"):]
         window = source[source.index("function planPlayerHudWindow"):
                         source.index("function refillPlayerHudWindow")]
         chrome = source[source.index("const PLAYER_HUD_CHROME_HEIGHT ="):

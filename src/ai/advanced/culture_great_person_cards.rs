@@ -33,10 +33,14 @@
 //! the timed Settler and Builder cards, the contest and emergency cards and
 //! every other wanted card keep theirs, and so does a held production card
 //! that boosts a city's queue head this turn (`deck_queue`'s queue-card
-//! signature: Colonization under a queued Settler, Agoge under a Spearman). The host offers each card only while
-//! its Great Person class is still available, so an exhausted class drops
-//! out by itself. Off, nothing changes.
+//! signature: Colonization under a queued Settler, Agoge under a Spearman).
 //!
+//! In self-play the claim needs space for all of the person's works and
+//! consumes the entire point bank. Once the bank covers an offer that cannot
+//! be activated, lend the wildcard to the rest of the deck until space opens
+//! or the next offer needs more points. A host can recruit a physical unit
+//! before its slots are ready. Only its own exhausted-class list ends that
+//! reservation. Off, nothing changes.
 //!
 //! **Replays.** On 60 live policy windows of six Culture games (three weak,
 //! Gorgo and the two wins), Drama and Poetry to t160, the on arm of the first
@@ -57,6 +61,7 @@ impl AdvancedAi {
     pub(super) fn culture_great_person_cards(
         &self,
         g: &Game,
+        pid: usize,
         city_ids: &[u32],
     ) -> Vec<&'static str> {
         if !self.culture_deck_seats_the_great_person_cards
@@ -66,18 +71,39 @@ impl AdvancedAi {
             return Vec::new();
         }
         let museums = Self::art_museums(g, city_ids);
-        let cards = if museums > 0 {
-            vec!["frescoes", "literary_tradition"]
-        } else {
-            vec!["literary_tradition", "frescoes"]
-        };
+        let mut order = [("literary_tradition", "writer"), ("frescoes", "artist")];
+        if museums > 0 {
+            order.reverse();
+        }
+        let cards: Vec<_> = order
+            .into_iter()
+            .filter_map(|(card, kind)| Self::creator_card_can_help(g, pid, kind).then_some(card))
+            .collect();
         think!(self.journal(), Policies, Detail,
-               "Great Person cards for the Culture deck";
-               "culture-deck-seats-the-great-person-cards: {} wanted; Literary Tradition is \
-                +2 Great Writer points a turn, Frescoes +2 Great Artist points and +2 for each \
-                of our {museums} Art Museums",
-               cards.iter().map(|card| plain(card)).collect::<Vec<_>>().join(" then "));
+        "Great Person cards for the Culture deck";
+        "culture-deck-seats-the-great-person-cards: {} wanted with {museums} Art Museums",
+        if cards.is_empty() {
+            "neither card".to_owned()
+        } else {
+            cards.iter().map(|card| plain(card)).collect::<Vec<_>>().join(" then ")
+        });
         cards
+    }
+
+    fn creator_card_can_help(g: &Game, pid: usize, kind: &str) -> bool {
+        let player = &g.players[pid];
+        if let Some(exhausted) = &player.live_great_person_exhausted {
+            return !exhausted.contains(kind);
+        }
+        if player.live_great_person_offers.is_some() || player.live_open_great_work_slots.is_some()
+        {
+            // An older host may omit exhaustion. A gap between offers does
+            // not end a class, and CIVVIS's local offer can be a different one.
+            return true;
+        }
+        g.great_person_class_earnable(pid, kind)
+            && (player.gpp.get(kind).copied().unwrap_or_default() < g.gp_cost(pid, kind)
+                || g.can_activate_current_great_person(pid, kind))
     }
 
     /// Art Museums (or a civilization's replacement) standing in our cities.
