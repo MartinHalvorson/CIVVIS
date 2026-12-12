@@ -480,8 +480,8 @@ mod tests {
         let plain = AdvancedAi::new();
         let mut chasing = AdvancedAi::new();
         chasing.enable_eureka_chasing_builder();
-        let off = plain.improvement_value(&game, pos, "quarry", strategy);
-        let on = chasing.improvement_value(&game, pos, "quarry", strategy);
+        let off = plain.improvement_value(&game, 0, pos, "quarry", strategy);
+        let on = chasing.improvement_value(&game, 0, pos, "quarry", strategy);
         let expected = game.game_speed.scale(game.rules.techs["masonry"].cost)
             * 0.4
             * EUREKA_BUILDER_VALUE_PER_POINT;
@@ -491,8 +491,8 @@ mod tests {
         );
         // A farm on the stone is itself a step: Irrigation's farm-on-a-resource
         // and one of Feudalism's six farms — the gene prices both, nothing else.
-        let farm = chasing.improvement_value(&game, pos, "farm", strategy)
-            - plain.improvement_value(&game, pos, "farm", strategy);
+        let farm = chasing.improvement_value(&game, 0, pos, "farm", strategy)
+            - plain.improvement_value(&game, 0, pos, "farm", strategy);
         let farm_expected = (game.game_speed.scale(game.rules.techs["irrigation"].cost) * 0.4
             + game.game_speed.scale(game.rules.civics["feudalism"].cost) * 0.4 / 6.0)
             * EUREKA_BUILDER_VALUE_PER_POINT;
@@ -503,8 +503,8 @@ mod tests {
         game.players[0].boosted_techs.insert(name!("masonry"));
         game.turn += 1;
         assert_eq!(
-            chasing.improvement_value(&game, pos, "quarry", strategy),
-            plain.improvement_value(&game, pos, "quarry", strategy),
+            chasing.improvement_value(&game, 0, pos, "quarry", strategy),
+            plain.improvement_value(&game, 0, pos, "quarry", strategy),
             "a boost in hand is not chased"
         );
     }
@@ -531,9 +531,9 @@ mod tests {
         let mut v2 = AdvancedAi::new();
         v2.enable_eureka_chasing_builder_2();
 
-        let off = plain.improvement_value(&game, pos, "quarry", strategy);
-        let v1_idle = v1.improvement_value(&game, pos, "quarry", strategy);
-        let v2_idle = v2.improvement_value(&game, pos, "quarry", strategy);
+        let off = plain.improvement_value(&game, 0, pos, "quarry", strategy);
+        let v1_idle = v1.improvement_value(&game, 0, pos, "quarry", strategy);
+        let v2_idle = v2.improvement_value(&game, 0, pos, "quarry", strategy);
         assert!(v1_idle > off, "v1 still prices the future Masonry boost");
         assert_eq!(
             v2_idle, off,
@@ -541,7 +541,7 @@ mod tests {
         );
 
         game.players[0].research = Some("masonry".to_string());
-        let v2_active = v2.improvement_value(&game, pos, "quarry", strategy);
+        let v2_active = v2.improvement_value(&game, 0, pos, "quarry", strategy);
         let premium = v2_active - off;
         assert!(
             premium > 0.0,
@@ -554,8 +554,8 @@ mod tests {
 
         game.players[0].research = None;
         game.players[0].civic = Some("feudalism".to_string());
-        let v2_partial = v2.improvement_value(&game, pos, "farm", strategy)
-            - plain.improvement_value(&game, pos, "farm", strategy);
+        let v2_partial = v2.improvement_value(&game, 0, pos, "farm", strategy)
+            - plain.improvement_value(&game, 0, pos, "farm", strategy);
         assert_eq!(
             v2_partial, 0.0,
             "one of six Feudalism farms is not paid before it can actually trigger the boost"

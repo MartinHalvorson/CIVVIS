@@ -67,8 +67,8 @@ fn a_mine_beside_a_seowon_earns_korea_a_science() {
         "only a Mine or a Farm"
     );
     assert!(
-        on.improvement_value(&game, site, "mine", GrandStrategy::Science)
-            > off.improvement_value(&game, site, "mine", GrandStrategy::Science),
+        on.improvement_value(&game, 0, site, "mine", GrandStrategy::Science)
+            > off.improvement_value(&game, 0, site, "mine", GrandStrategy::Science),
         "the Builder prices the Science"
     );
     // A Seowon of no city of ours, and a civilization other than Korea, pay

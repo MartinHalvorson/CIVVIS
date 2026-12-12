@@ -7216,6 +7216,14 @@ pub const GENES: &[Gene] = &[
     // (36 seats): win +5.7 pp (SE 14.7), civilians lost +1.3 (z +2.7);
     // opt-in, unarmed. See `advanced/reserve_garrisons_the_short_cities.rs`.
     Gene { tag: "reserve-garrisons-the-short-cities", field: "reserve_garrisons_the_short_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_garrisons_the_short_cities, disable: AdvancedAi::disable_reserve_garrisons_the_short_cities },
+    // `retainers-leads-an-amenity-crisis` (2026-12-12): no victory portfolio
+    // names Retainers, so every plan swapped it for a wanted card. Live T11/T12
+    // snapshots with half our cities short of Amenities slotted it in 2 of 55
+    // duel snapshots at t150-199 and 0 of 48 after, while 9.7 cities stood
+    // short, 3.2 of them garrisoned. Emperor civvis-t12-20261212T145918Z:
+    // "Slotted total war over retainers" at t155; all 12 cities short by
+    // t200. See `advanced/retainers_leads_an_amenity_crisis.rs`.
+    Gene { tag: "retainers-leads-an-amenity-crisis", field: "retainers_leads_an_amenity_crisis", kind: Kind::OptIn, enable: AdvancedAi::enable_retainers_leads_an_amenity_crisis, disable: AdvancedAi::disable_retainers_leads_an_amenity_crisis },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
