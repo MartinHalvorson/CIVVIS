@@ -42,6 +42,50 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
     }
     let targets = BasicAi::new().safe_healing_targets(g, pid, &envelopes);
     assert_eq!(*targets, expected);
+    assert_eq!(BasicAi::healing_cities(g, pid), expected.cities);
+    assert!(g.on_map_city_positions().eq(g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&pos| g.city_at(pos).is_some())));
+}
+
+#[test]
+fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds() {
+    let mut branches = [false; 2];
+    for seed in 91_485..=91_487 {
+        let mut g = Game::new_full(3, 24, 16, seed, 120, 1, false);
+        let centre = g
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == "settler")
+            .unwrap()
+            .pos;
+        g.place_city(0, centre, None);
+        // Hostile coverage reaches the city, which still shelters a unit.
+        let reach = EnvelopeReach::from_tiles(vec![centre]);
+        let envelopes = Arc::new(vec![(1, Arc::new(reach))]);
+        for board in [&g, &g.player_decision_view(0)] {
+            let targets = BasicAi::new().safe_healing_targets(board, 0, &envelopes);
+            assert!(targets.cities.contains(&centre));
+            for u in board.units.values().filter(|unit| unit.owner == 0) {
+                let first = board.route_step_to_any(u.id, &targets.cities);
+                let expected = first
+                    .or_else(|| board.route_step_to_any(u.id, &targets.friendly_tiles))
+                    .or_else(|| board.route_step_to_any(u.id, &targets.neutral_tiles))
+                    .filter(|next| board.can_move(u.id, *next));
+                let ai = BasicAi::new();
+                assert_eq!(ai.safe_healing_step(board, 0, u.id, &envelopes), expected);
+                assert_eq!(
+                    ai.safe_healing_targets_cache.lock().is_none(),
+                    first.is_some()
+                );
+                branches[usize::from(first.is_some())] = true;
+            }
+        }
+    }
+    assert_eq!(branches, [true, true]);
 }
 
 #[test]

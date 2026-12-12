@@ -86,6 +86,20 @@ impl CityIndex {
     }
 }
 
+impl super::Game {
+    /// Positions on this board where `city_at` finds a centre, in tile
+    /// order. The index can end before the last tile. Off-grid positions
+    /// never participate in a tile scan.
+    pub(crate) fn on_map_city_positions(&self) -> impl Iterator<Item = crate::Pos> + '_ {
+        self.city_by_pos
+            .slots()
+            .iter()
+            .zip(self.map.tiles.values().as_slice())
+            .filter(|(slot, _)| CityIndex::names_a_city(Some(slot)))
+            .map(|(_, tile)| tile.pos)
+    }
+}
+
 /// The units standing on each tile, in the order they arrived, read through
 /// the tile grid's own index.
 ///
