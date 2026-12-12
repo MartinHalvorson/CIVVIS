@@ -489,23 +489,13 @@ impl Game {
             if other == pid || !self.has_met(pid, other) {
                 continue;
             }
-            let mut observed = self.player_yield_extras(other);
-            for id in self.player_city_ids(other) {
-                observed.add(self.city_yields(id));
-            }
-            let modeled = {
-                let _memo = view.query_memo();
-                let mut modeled = view.player_yield_extras(other);
-                for id in view.player_city_ids(other) {
-                    modeled.add(view.city_yields(id));
-                }
-                modeled
-            };
+            let (science, culture) = self.public_science_and_culture(other);
+            let (modeled_science, modeled_culture) = view.public_science_and_culture(other);
             let correction = Arc::make_mut(&mut view.observed_yield_adjustments)
                 .entry(other)
                 .or_default();
-            correction.science += observed.science - modeled.science;
-            correction.culture += observed.culture - modeled.culture;
+            correction.science += science - modeled_science;
+            correction.culture += culture - modeled_culture;
             if let Some(religion) = self.majority_religion_of(other) {
                 Arc::make_mut(&mut view.observed_majority_religion)
                     .insert(other, religion.to_string());
@@ -513,6 +503,20 @@ impl Game {
         }
         view.set_fog_memory(false);
         view
+    }
+
+    /// A met rival's two public rates. Keep the same order on both boards
+    /// and return only the two columns that the observer can read.
+    fn public_science_and_culture(&self, pid: usize) -> (f64, f64) {
+        let _memo = self.query_memo();
+        let extras = self.player_yield_extras_inner(pid, false);
+        let (mut science, mut culture) = (extras.science, extras.culture);
+        for id in self.player_city_ids(pid) {
+            let yields = self.city_yields(id);
+            science += yields.science;
+            culture += yields.culture;
+        }
+        (science, culture)
     }
 
     /// Domain-specific exploration priors, derived only from known terrain.
@@ -713,3 +717,6 @@ mod envoy_readback_tests;
 
 #[cfg(test)]
 mod strategic_income_tests;
+
+#[cfg(test)]
+mod public_yield_tests;
