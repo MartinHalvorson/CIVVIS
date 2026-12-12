@@ -269,13 +269,14 @@ function CivvisPersonBoard.plot(seat, player, plot, x, y, seen, built)
 end
 
 -- Every plot the seat has revealed whose record changed since it was last
--- told (`whole`: every revealed plot). Returns the records and the map's size.
+-- told (`whole`: every revealed plot). Returns the records, the map's size
+-- and how many plots the seat has revealed.
 function CivvisPersonBoard.plots(pid, seat, player, whole)
 	local width, height = 0, 0;
 	pcall(function() width, height = Map.GetGridSize(); end);
-	local changed = {};
+	local changed, revealed = {}, 0;
 	if type(width) ~= "number" or type(height) ~= "number" or width <= 0 or height <= 0 then
-		return changed, 0, 0;
+		return changed, 0, 0, 0;
 	end
 	local sight = PlayersVisibility[pid];
 	seat.resources = {};
@@ -284,6 +285,7 @@ function CivvisPersonBoard.plots(pid, seat, player, whole)
 			if try(function() return sight:IsRevealed(x, y); end, false) == true then
 				local plot = try(function() return Map.GetPlot(x, y); end, nil);
 				if plot ~= nil then
+					revealed = revealed + 1;
 					local key = y * width + x;
 					local told = seat.told[key];
 					local seen = try(function() return sight:IsVisible(x, y); end, false) == true;
@@ -302,7 +304,7 @@ function CivvisPersonBoard.plots(pid, seat, player, whole)
 			end
 		end
 	end
-	return changed, width, height;
+	return changed, width, height, revealed;
 end
 
 -- ------------------------------------------------------ cities and units
@@ -492,7 +494,7 @@ function CivvisPersonBoard.publish(pid, why)
 	local run = P.run(pid);
 	local now = P.now();
 	local whole = seat.swept == nil or (seat.swept ~= turn and turn % P.SWEEP == 0);
-	local plots, width, height = P.plots(pid, seat, player, whole);
+	local plots, width, height, revealed = P.plots(pid, seat, player, whole);
 	if width <= 0 then return false; end
 	local state = P.state(pid, seat, player);
 	local mark = P.encode(state);
@@ -529,7 +531,8 @@ function CivvisPersonBoard.publish(pid, why)
 	seat.mark, seat.wrote = mark, now;
 	P.emit(run, "person_board", {
 		turn = turn, frame = seat.frame, why = why, whole = whole, plots = #plots,
-		cities = #state.cities, units = #state.units,
+		-- None revealed is a board nobody can draw: the sight could not be read.
+		revealed = revealed, cities = #state.cities, units = #state.units,
 		-- What the last look cost and how long the next waits (`look`).
 		seconds = P.cost, wait = P.wait,
 	});
