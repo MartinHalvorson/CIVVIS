@@ -411,6 +411,7 @@ class Repository(unittest.TestCase):
 
 SECTION = """(() => {
   const box = document.getElementById("self-play");
+  const tournaments = box.querySelector("[data-tournaments]");
   const text = (node) => (node ? node.textContent : null);
   const root = document.documentElement;
   return {
@@ -420,14 +421,14 @@ SECTION = """(() => {
     bars: box.querySelectorAll(".sp-plot svg rect.sp-bar").length,
     values: [...box.querySelectorAll(".sp-plot svg .sp-value")].map(text),
     marks: [...box.querySelectorAll(".sp-marks li b")].map(text),
-    rows: box.querySelectorAll(".sp-table tbody tr:not(.sp-more)").length,
-    first: [...box.querySelectorAll(".sp-table tbody tr")[0].children].map(text),
-    second: [...box.querySelectorAll(".sp-table tbody tr:not(.sp-more):not(.is-now)")[0].children].map(text),
+    rows: tournaments.querySelectorAll("tbody tr:not(.sp-more)").length,
+    first: [...tournaments.querySelector("tbody tr").children].map(text),
+    second: [...tournaments.querySelector("tbody tr:not(.sp-more):not(.is-now)").children].map(text),
     shows: [...box.querySelectorAll("[data-show]")].map((button) => [text(button), button.getAttribute("aria-pressed")]),
-    open: box.querySelectorAll(".sp-table tr.sp-more:not([hidden])").length,
+    open: tournaments.querySelectorAll("tr.sp-more:not([hidden])").length,
     tip: box.querySelector("[data-tip]").hidden ? null : text(box.querySelector("[data-tip]")),
     page: [root.scrollWidth, root.clientWidth],
-    table: [box.querySelector(".sp-table").offsetWidth, box.querySelector(".sp-scroll").clientWidth],
+    table: [tournaments.offsetWidth, tournaments.parentElement.clientWidth],
     empty: !document.getElementById("tour-empty").hidden,
   }; })()"""
 
@@ -522,15 +523,40 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
 
+    def test_the_separate_lane_table_shows_each_win_rate_by_victory_mask(self):
+        self.section(1440)
+        lanes = self.record["lanes"]
+        shown = self.dev.evaluate("""(() => {
+          const box = document.querySelector("#self-play [data-lanes]");
+          return box.hidden ? null : [...box.querySelectorAll("tbody tr")].map(
+            row => [...row.cells].map(cell => cell.textContent));
+        })()""")
+        if not lanes:
+            self.assertIsNone(shown)
+            return
+        self.assertEqual(len(shown), len(lanes["all"]))
+        columns = [dict((key, win) for key, _, win in rows)
+                   for rows in [lanes["all"], *lanes["masks"].values()]]
+        for (lane, _, _), (name, *cells) in zip(lanes["all"], shown):
+            self.assertEqual(name, "Unassigned (picks its own)" if lane == "civvis" else lane.capitalize())
+            self.assertEqual(len(cells), len(columns))
+            for cell, rates in zip(cells, columns):
+                if lane not in rates:
+                    self.assertEqual(cell, "")
+                else:
+                    self.assertRegex(cell, r"^\d+\.\d%$")
+                    self.assertAlmostEqual(float(cell[:-1]), 100 * rates[lane], delta=0.050001)
+
     def test_every_tournament_is_listed_and_a_change_opens_on_its_genes(self):
         self.section(1440)
         opened = self.dev.evaluate("""(() => {
           const box = document.getElementById("self-play");
           box.querySelector('[data-show="all"]').click();
-          const now = box.querySelector(".sp-table tr.is-now");
+          const tournaments = box.querySelector("[data-tournaments]");
+          const now = tournaments.querySelector("tr.is-now");
           const button = now.querySelector(".sp-move");
-          const seen = { rows: box.querySelectorAll(".sp-table tbody tr:not(.sp-more)").length,
-            probes: box.querySelectorAll(".sp-table tr.is-probe").length, moves: now.children[5].textContent };
+          const seen = { rows: tournaments.querySelectorAll("tbody tr:not(.sp-more)").length,
+            probes: tournaments.querySelectorAll("tr.is-probe").length, moves: now.children[5].textContent };
           if (button) {
             button.click();
             const more = document.getElementById(button.getAttribute("aria-controls"));
@@ -540,7 +566,7 @@ class Drawn(unittest.TestCase):
               on: [...more.querySelectorAll(".sp-gene.is-on")].map((gene) => gene.textContent),
               off: [...more.querySelectorAll(".sp-gene.is-off")].map((gene) => gene.textContent) });
           }
-          seen.table = [box.querySelector(".sp-table").offsetWidth, box.querySelector(".sp-scroll").clientWidth];
+          seen.table = [tournaments.offsetWidth, tournaments.parentElement.clientWidth];
           return seen; })()""")
         now = self.record["now"]
         self.assertEqual(opened["rows"], self.record["totals"]["tournaments"] + 1)

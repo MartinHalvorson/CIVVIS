@@ -26,6 +26,31 @@ ranking = genes
 
 PLAYERS = gene_ledger.SCREEN["players"]
 
+
+def _reference_doc_search(pattern: str, text: str, literal: str) -> re.Match | None:
+    """The per-gene regex, bounded to places that can contain a match.
+
+    Both reference patterns end with a literal on a single declaration
+    line, followed by at most one delimiter. Every preceding line consumed
+    by the pattern has to contain ///. Keep even malformed or inline
+    comments in that window and let the original regex decide.
+    """
+    search = re.compile(pattern).search
+    at = text.find(literal)
+    while at != -1:
+        start = text.rfind("\n", 0, at) + 1
+        while start:
+            previous = text.rfind("\n", 0, start - 1) + 1
+            if text.find("///", previous, start) == -1:
+                break
+            start = previous
+        match = search(text, start, at + len(literal) + 1)
+        if match:
+            return match
+        at = text.find(literal, at + 1)
+    return None
+
+
 def batch(genes: list[dict], **profile) -> dict:
     """One reporting batch — what the batch rule reads. Built so that each
     gene's cell in the ranking's batch column (`total_seat_batch_wins`: the
@@ -2378,16 +2403,28 @@ class TheTableIsDerived(unittest.TestCase):
         self.assertTrue(desc["recon-replacement"].startswith("Rebuild the recon arm"))
         self.assertTrue(desc["loyalty-rate-alarm"].startswith("Rank loyalty emergencies"))
 
+    def test_reference_doc_windows_keep_the_first_full_match(self):
+        """Check the window against unrestricted searches on tricky inputs."""
+        for literal, pattern in [
+            ("enable_x", r"((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:pub fn |[a-z0-9_.]+ => )enable_x[(,]"),
+            ("x: bool,", r"((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:pub(?:\(crate\))? )?x: bool,"),
+        ]:
+            for prefix, declaration in itertools.product(
+                ("", "unrelated\n", "\n\n", " trailing /// first\n", "/// enable_x( x: bool,\n",
+                 " /// one\n\t/// two\n", "/// separated\n\n", "/// first\npub x: bool,\n"),
+                ("pub fn enable_x(", "field => enable_x,", "pub fn enable_xy(",
+                 "pub(crate) x: bool,", "xx: bool,", " x: bool,", ""),
+            ):
+                for tail in ("", "\n/// later\npub fn enable_x(\n/// later\nx: bool,"):
+                    text = prefix + declaration + tail
+                    expected = re.search(pattern, text)
+                    got = _reference_doc_search(pattern, text, literal)
+                    self.assertEqual(got and got.regs, expected and expected.regs, text)
+
     def test_descriptions_matches_the_slow_per_gene_regex_search(self):
-        """`descriptions()` was rewritten from one `re.search` pair per gene
-        (426 calls on the real registry — 10.9 s of the 14.45 s `check`
-        baseline; the nested-quantifier doc-comment group backtracks badly
-        on every miss) into two `re.finditer` passes with a dict lookup per
-        gene. This runs the ORIGINAL per-gene implementation over the real
-        registry and the real `treatment_flags.rs` / `advanced.rs` / `ai.rs`
-        sources and checks every tag's sentence is identical to the new
-        implementation's — so the rewrite is proven output-preserving, not
-        just plausible."""
+        """Use the original per-tag regexes on the real sources. Compare
+        every tag with the production index, including first-match order,
+        missing documentation and fallback to a field's own comment."""
 
         def descriptions_slow() -> dict[str, str]:
             reg = genes.registry()
@@ -2396,14 +2433,14 @@ class TheTableIsDerived(unittest.TestCase):
             out: dict[str, str] = {}
             for tag, (field, toggle) in reg.items():
                 candidates = []
-                m = re.search(
+                m = _reference_doc_search(
                     r"((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:pub fn |[a-z0-9_.]+ => )enable_"
-                    + re.escape(toggle) + r"[(,]", flags)
+                    + re.escape(toggle) + r"[(,]", flags, "enable_" + toggle)
                 if m:
                     candidates.append(genes._first_sentence(m.group(1)))
-                m = re.search(
+                m = _reference_doc_search(
                     r"((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:pub(?:\(crate\))? )?"
-                    + re.escape(field) + r": bool,", fields)
+                    + re.escape(field) + r": bool,", fields, field + ": bool,")
                 if m:
                     candidates.append(genes._first_sentence(m.group(1)))
                 usable = [c for c in candidates if c and not c.startswith("See ")]
