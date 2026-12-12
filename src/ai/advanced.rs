@@ -6376,6 +6376,9 @@ pub struct AdvancedAi {
     culture_defense_theater: bool,
     /// `culture-defense-theater-2`: version 1, but the reservation leaves a
     /// housing-bound city whose next housing is a Granary to the governor.
+    /// Also leave the governor fresh defensive Theaters when two other
+    /// sides set a Culture victory target well beyond our domestic count
+    /// or Culture victory is disabled.
     /// See `reserve_culture_defense_theater`.
     culture_defense_theater_2: bool,
     /// `domination-specializes-earlier`: an assigned Domination lane's

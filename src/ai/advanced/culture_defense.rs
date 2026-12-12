@@ -26,6 +26,12 @@
 //! Granary) were building this Theater at t75; 41 of the 45 capped cities at
 //! t75 had no Granary, and the mean housing growth multiplier at t100 was 0.58.
 //!
+//! Version two also asks whether more domestic tourists here could raise
+//! another player's victory target. When two other sides are far ahead,
+//! each faces at least the other side's count. Leave a new defensive
+//! Theater to the ordinary governor then. A Culture plan still wants Great
+//! Works, and an already placed district has already cost a slot.
+//!
 //! Under `campus-buildings-first` the claimed city builds its next Campus
 //! building (Library, University, Research Lab) in the Theater's slot: live
 //! Emperor 2026-10-06 (35 games) started 71 of these Theaters in a city whose
@@ -36,12 +42,36 @@
 //! next idle city: the reservation claims the most productive idle Campus
 //! city, which is the zone's city.
 
-use super::{AdvancedAi, StrategicPlan};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::ai::BasicAi;
 use crate::game::{Action, Game};
 use crate::think;
 
 impl AdvancedAi {
+    /// Use the same three-quarters threshold as `culture_defense_urgency`.
+    /// One high domestic count alone proves nothing: that player can win
+    /// against our smaller count. Two players on the same team can too.
+    fn can_raise_culture_target(g: &Game, pid: usize) -> bool {
+        if !g.victory_conditions.culture {
+            return false;
+        }
+        let ours = g.domestic_tourists(pid) as f64;
+        let mut ahead = g.players.iter().filter(|p| {
+            p.id != pid
+                && p.alive
+                && !p.is_minor
+                && !p.is_barbarian
+                && !p.is_free_city
+                && !g.same_team(pid, p.id)
+                && g.has_met(pid, p.id)
+                && ours < 0.75 * g.domestic_tourists(p.id) as f64
+        });
+        let Some(first) = ahead.next() else {
+            return true;
+        };
+        ahead.all(|other| g.same_team(first.id, other.id))
+    }
+
     pub(super) fn reserve_culture_defense_theater(
         &self,
         g: &mut Game,
@@ -158,6 +188,21 @@ impl AdvancedAi {
                     BasicAi::item_label(&campus);
                     "campus-buildings-first: the culture reservation's city builds its Campus building first");
             }
+            return;
+        }
+        // Keep a Campus building or a race district that took this slot.
+        // Only the extra reservation of a fresh Theater is discretionary.
+        if theater
+            && self.culture_defense_theater_2
+            && plan.strategy != GrandStrategy::Culture
+            && self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            && g.item_invested_production(cid, &item) <= 0.0
+            && !g.city_has_district_or_foundation_family(
+                &g.cities[&cid],
+                crate::name!("theater_square"),
+            )
+            && !Self::can_raise_culture_target(g, pid)
+        {
             return;
         }
         let item = self.seowon_protection_reserved_site(g, pid, cid, item, plan);
