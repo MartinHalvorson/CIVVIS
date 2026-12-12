@@ -41,6 +41,17 @@
 //!   game's rung, victories science, culture, domination and score (the
 //!   Tournament 7 tables switch Diplomatic and Religious off).
 //!
+//! ## Reading a Culture seat
+//!
+//! Use `--victory culture --stop-at-first-victory`. `won_culture` counts an
+//! actual Culture win. `first_victory.our_culture` and the fixed-turn marks
+//! carry the visiting tourists and target from the game's victory tracker.
+//! `first_victory.our_alive` distinguishes losses by elimination at that
+//! point from later deaths in play-on. `culture` in a mark is civic yield.
+//! `finish` still times only Science. `milestones` gives our first observed
+//! turn with each unlock or with targeted Tourism (concerts, including
+//! nearby pressure). Observations stop at the first decision even in play-on.
+//!
 //! ## What one row records
 //!
 //! The first decided result (who won, how and when: the live outcome), then,
@@ -79,7 +90,7 @@
 //!                [--speed online] [--map continents]
 //!                [--victories science,culture,domination,score]
 //!                [--stop-at-first-victory]
-//!   science_race --arm --with FILE [--without FILE]   (print the arm and exit)
+//!   science_race --arm --with FILE [--without FILE]   (print the arm with its active tags and exit)
 use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
 use civvis::game::{Action, Game, GameOptions, PlayOnMode, VictoryConditions};
 use civvis::setup::MapScript;
@@ -408,6 +419,12 @@ impl Arm {
         format!("{hash:016x}")
     }
 
+    fn manifest(&self) -> Value {
+        let mut manifest = self.as_json();
+        manifest["active"] = json!(self.treatments());
+        manifest
+    }
+
     fn as_json(&self) -> Value {
         json!({
             "label": self.label,
@@ -691,6 +708,47 @@ fn parse(args: &[String]) -> Result<(Config, Arm, bool), String> {
     Ok((config, arm, flags.contains_key("--arm")))
 }
 
+fn record_milestones(g: &Game, pid: usize, seen: &mut BTreeMap<&'static str, u32>) {
+    let player = &g.players[pid];
+    for (key, reached) in [
+        (
+            "humanism",
+            player.civics.contains(&civvis::name!("humanism")),
+        ),
+        (
+            "cold_war",
+            player.civics.contains(&civvis::name!("cold_war")),
+        ),
+        (
+            "targeted_tourism",
+            player.targeted_tourism.values().any(|&amount| amount > 0.0),
+        ),
+        (
+            "chemistry",
+            player.techs.contains(&civvis::name!("chemistry")),
+        ),
+        (
+            "rocketry",
+            player.techs.contains(&civvis::name!("rocketry")),
+        ),
+    ] {
+        if reached {
+            seen.entry(key).or_insert(g.turn);
+        }
+    }
+}
+
+fn culture_race(g: &Game, pid: usize) -> Value {
+    // The leading score normalizes only the Score race.
+    let races = g.victory_races(pid, 0);
+    json!({
+        "tourists": races.foreign_tourists,
+        "target": races.culture_target,
+        "targeted_tourism": round1(g.players[pid].targeted_tourism.values().sum()),
+        "percent": round1(races.culture),
+    })
+}
+
 /// One major's economy at a mark, and whether seat `us` has met it (the
 /// live marks read the best MET rival).
 fn sample(g: &Game, pid: usize, us: usize) -> Value {
@@ -698,6 +756,7 @@ fn sample(g: &Game, pid: usize, us: usize) -> Value {
     let cities = g.player_city_ids(pid);
     let mut yields = g.player_yield_extras(pid);
     let (mut population, mut campuses, mut districts) = (0i64, 0usize, 0usize);
+    let mut theaters = 0;
     for cid in &cities {
         yields.add(g.city_yields(*cid));
         if let Some(city) = g.cities.get(cid) {
@@ -710,6 +769,9 @@ fn sample(g: &Game, pid: usize, us: usize) -> Value {
             if g.city_has_district_family(city, civvis::name!("campus")) {
                 campuses += 1;
             }
+            if g.city_has_district_family(city, civvis::name!("theater_square")) {
+                theaters += 1;
+            }
         }
     }
     let player = &g.players[pid];
@@ -720,6 +782,10 @@ fn sample(g: &Game, pid: usize, us: usize) -> Value {
         "science": round1(yields.science),
         "production": round1(yields.production),
         "culture": round1(yields.culture),
+        "theaters": theaters,
+        "faith": round1(yields.faith),
+        "tourism": round1(g.tourism_per_turn(pid)),
+        "culture_race": culture_race(g, pid),
         "gold": round1(yields.gold),
         "techs": player.techs.len(),
         "boosted_techs": player.boosted_techs.len(),
@@ -897,6 +963,7 @@ fn run_one(cfg: &Config, arm: &Arm, seed: u64) -> Value {
     let mut first: Option<Value> = None;
     let mut finish: Option<u32> = None;
     let mut observed = None;
+    let mut milestones = BTreeMap::new();
 
     g.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));
     g.set_war_ledger(false);
@@ -910,6 +977,8 @@ fn run_one(cfg: &Config, arm: &Arm, seed: u64) -> Value {
                     "civ": g.players[winner].civ,
                     "victory": kind,
                     "ours": winner == us,
+                    "our_alive": g.players[us].alive,
+                    "our_culture": culture_race(&g, us),
                     "our_projected_finish": projected_finish(&g, us, projects.entry(us).or_default()),
                     "our_progress": round1(progress(&g, us) * 100.0) / 100.0,
                 }));
@@ -928,6 +997,9 @@ fn run_one(cfg: &Config, arm: &Arm, seed: u64) -> Value {
         }
         if observed != Some(g.turn) {
             observed = Some(g.turn);
+            if first.is_none() && g.players[us].alive {
+                record_milestones(&g, us, &mut milestones);
+            }
             for &pid in &majors {
                 for project in SPACE_PROJECTS {
                     if g.players[pid].science_projects.contains(project) {
@@ -1020,8 +1092,10 @@ fn run_one(cfg: &Config, arm: &Arm, seed: u64) -> Value {
         "civs": civs,
         "commit": std::env::var("CIVVIS_COMMIT").ok(),
         "first_victory": first,
+        "milestones": milestones,
         "won": first["ours"] == true,
         "won_science": first["ours"] == true && first["victory"] == "science",
+        "won_culture": first["ours"] == true && first["victory"] == "culture",
         "finish": finish,
         "finish_censored": censored,
         "eliminated": !alive,
@@ -1085,7 +1159,7 @@ fn main() {
         }
     );
     if arm_only {
-        println!("{}", arm.as_json());
+        println!("{}", arm.manifest());
         return;
     }
     if cfg.seeds.is_empty() {
@@ -1150,6 +1224,44 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn culture_marks_use_visitors_and_the_rival_bar_separately_from_civic_yield() {
+        let mut game = Game::new_full(2, 30, 20, 79_208, 250, 0, false);
+        game.players[0].met.insert(1);
+        game.players[1].met.insert(0);
+        game.players[1].culture_lifetime = 1_000.0;
+        game.players[0].tourism_lifetime = 2_000.0;
+        let mark = sample(&game, 0, 0);
+        assert_eq!(game.domestic_tourists(1), 5);
+        assert_eq!(
+            mark["culture_race"]["target"],
+            game.domestic_tourists(1) + 1
+        );
+        assert_eq!(mark["culture_race"]["tourists"], game.foreign_tourists(0));
+        assert_eq!(mark["culture_race"]["percent"], 83.3);
+        assert!(mark["culture"].is_number());
+        assert!(mark["tourism"].is_number());
+    }
+
+    #[test]
+    fn milestone_turns_are_first_observations_for_one_seat() {
+        let mut game = Game::new_full(2, 30, 20, 79_210, 250, 0, false);
+        let mut seen = BTreeMap::new();
+        game.turn = 120;
+        game.players[0].civics.insert(civvis::name!("cold_war"));
+        game.players[1].techs.insert(civvis::name!("rocketry"));
+        record_milestones(&game, 0, &mut seen);
+        game.turn = 125;
+        game.players[0].techs.insert(civvis::name!("chemistry"));
+        game.players[0].targeted_tourism.insert(1, 750.0);
+        record_milestones(&game, 0, &mut seen);
+        assert_eq!(seen["cold_war"], 120);
+        assert_eq!(seen["chemistry"], 125);
+        assert_eq!(seen["targeted_tourism"], 125);
+        assert!(!seen.contains_key("rocketry"));
+        assert_eq!(culture_race(&game, 0)["targeted_tourism"], 750.0);
+    }
 
     #[test]
     fn the_projection_is_clock_margins_rule() {
@@ -1243,6 +1355,9 @@ mod tests {
         let mut treatments = civvis::ai::gene_ledger::deployment_treatments();
         treatments.sort_unstable();
         assert_eq!(arm.treatments(), treatments);
+        assert_eq!(arm.manifest()["active"], json!(treatments));
+        assert_eq!(arm.manifest()["treatments"], treatments.len());
+        assert!(arm.as_json().get("active").is_none());
         assert!(Arm::resolve(
             "x".into(),
             "science".into(),
