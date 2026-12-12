@@ -181,17 +181,24 @@ fn a_new_eureka_build_leaves_the_last_quick_builder_alone() {
         unit: name!("builder"),
     };
     g.cities.get_mut(&cid).unwrap().queue = vec![builder.clone()];
-    let adjustment = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
-        .remove(&cid)
-        .unwrap_or_default();
-    let production = g.city_yields(cid).production;
-    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
-        cid,
-        crate::rules::Yields {
-            production: 18.0 - production,
-            ..adjustment
-        },
-    );
+    let other = cities[2];
+    crate::game::install_test_district(&mut g, other, "commercial_hub");
+    let city = g.cities.get_mut(&other).unwrap();
+    city.buildings.push(name!("market"));
+    city.queue.clear();
+    for id in [cid, other] {
+        let adjustment = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
+            .remove(&id)
+            .unwrap_or_default();
+        let production = g.city_yields(id).production;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            id,
+            crate::rules::Yields {
+                production: 18.0 - production,
+                ..adjustment
+            },
+        );
+    }
     let mut ai = science_ai(true);
     ai.enable_science_campus_and_library_pass_the_claims();
     ai.enable_builders_cover_the_worked_backlog();
@@ -207,11 +214,19 @@ fn a_new_eureka_build_leaves_the_last_quick_builder_alone() {
     );
 
     ai.enable_the_worked_backlog_gets_its_builder_first();
+    let bank = Item::Building {
+        building: name!("bank"),
+    };
+    assert!(g.can_produce(0, other, &bank));
     assert!(
         crate::ai::BasicAi::unimproved_worked_tiles(&g, 0) >= 2 * g.builder_charges(0) as usize
     );
     ai.claim_science_road_builds(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
+    assert!(
+        !g.cities[&other].queue.contains(&bank),
+        "defer rather than redirect the boost"
+    );
 }
 
 #[test]
