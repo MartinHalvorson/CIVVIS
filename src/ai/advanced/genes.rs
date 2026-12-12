@@ -7608,6 +7608,15 @@ pub const GENES: &[Gene] = &[
     // t165+ or never. The civic now runs beside the Harbor. See
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "statue-civic-beside-the-harbor", field: "statue_civic_beside_the_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_beside_the_harbor, disable: AdvancedAi::disable_statue_civic_beside_the_harbor },
+    // Live Immortal Phoenicia 12-12 (`civvis-t12-20261212T043304Z`, a duel
+    // against Canada): the air surge declared on Stratford at t157 at 1,065
+    // power against 2,323 and took nothing; the wing's front was exempt from
+    // every fatigue peace, war weariness cut every city's yields by up to
+    // 40% and Production fell from 208 to 111, and the first peace offer, at
+    // t219, was accepted the same turn. A surge war 24 turns old with no
+    // campaign progress in 12 offers peace and accepts it. See
+    // `advanced/stalled_surge_takes_the_peace.rs`.
+    Gene { tag: "stalled-surge-takes-the-peace", field: "stalled_surge_takes_the_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_surge_takes_the_peace, disable: AdvancedAi::disable_stalled_surge_takes_the_peace },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
