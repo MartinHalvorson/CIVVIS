@@ -499,6 +499,10 @@ impl AdvancedAi {
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
         let mut best: Option<(f64, u32, Pos, f64)> = None;
+        // `settler-trains-nearest-its-seat`: the ranking key, the founding
+        // time at the city's seat with the gene on and the production turns
+        // off. See `advanced/settler_trains_nearest_its_seat.rs`.
+        let mut best_key = f64::INFINITY;
         // Why each city was passed over, for the decline line.
         let mut passed: BTreeMap<&'static str, usize> = BTreeMap::new();
         let mut seat_miss: Option<String> = None;
@@ -569,9 +573,13 @@ impl AdvancedAi {
                 *passed.entry("too slow").or_default() += 1;
                 continue;
             }
-            if best.as_ref().is_some_and(|(old, old_city, _, _)| {
-                turns > *old + 1e-9 || ((turns - old).abs() <= 1e-9 && cid > *old_city)
-            }) {
+            // With `settler-trains-nearest-its-seat` a slower city may still
+            // found sooner, so every city's seat is read.
+            if !self.settler_trains_nearest_its_seat
+                && best.as_ref().is_some_and(|(old, old_city, _, _)| {
+                    turns > *old + 1e-9 || ((turns - old).abs() <= 1e-9 && cid > *old_city)
+                })
+            {
                 continue;
             }
             let seat = self.holdable_land_seat(g, pid, city.pos, seated, &threats);
@@ -598,7 +606,18 @@ impl AdvancedAi {
                         .entry("no good seat past the shared target")
                         .or_default() += 1;
                 }
-                Ok((site, worth)) => best = Some((turns, cid, site, worth)),
+                Ok((site, worth)) => {
+                    let key = if self.settler_trains_nearest_its_seat {
+                        Self::settler_seat_founding_turns(g, city.pos, turns, site)
+                    } else {
+                        turns
+                    };
+                    let current = best.map(|(_, old_city, _, _)| (best_key, old_city));
+                    if Self::settler_founds_sooner(key, cid, current) {
+                        best = Some((turns, cid, site, worth));
+                        best_key = key;
+                    }
+                }
                 Err(why) => {
                     *passed.entry("no holdable seat").or_default() += 1;
                     seat_miss.get_or_insert(format!("{}: {why}", city.name));
@@ -624,9 +643,15 @@ impl AdvancedAi {
                 "{} starts a Settler for holdable land", g.cities[&cid].name;
                 "holdable-land-keeps-settling: {n_cities} cities and {walkers} walking against a \
                  target of {target}; the best holdable seat {site:?} is worth {worth:.1}, \
-                 {turns:.1} turns{}",
+                 {turns:.1} turns{}{}",
                 displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))); site);
+                    "; {} keeps its progress", Self::plain_item(&item))),
+                if self.settler_trains_nearest_its_seat {
+                    format!("; settler-trains-nearest-its-seat: it founds in about \
+                             {best_key:.0} turns, walk included")
+                } else {
+                    String::new()
+                }; site);
         }
     }
 }

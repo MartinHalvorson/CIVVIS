@@ -336,6 +336,10 @@ impl AdvancedAi {
         let item = Self::early_settler_item();
         let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
         let mut best: Option<(f64, u32)> = None;
+        // `settler-trains-nearest-its-seat`: the ranking key, the founding
+        // time with the gene on and the production turns off. See
+        // `advanced/settler_trains_nearest_its_seat.rs`.
+        let mut best_key = f64::INFINITY;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
             if Some(cid) == opening_capital
@@ -394,10 +398,13 @@ impl AdvancedAi {
                     continue;
                 }
             }
-            if best.is_none_or(|(old, old_city)| {
-                turns + 1e-9 < old || ((turns - old).abs() <= 1e-9 && cid < old_city)
-            }) {
+            let key = self
+                .settler_founding_turns_from(g, pid, city.pos, turns)
+                .unwrap_or(turns);
+            if Self::settler_founds_sooner(key, cid, best.map(|(_, old_city)| (best_key, old_city)))
+            {
                 best = Some((turns, cid));
+                best_key = key;
             }
         }
         let Some((turns, cid)) = best else {
@@ -437,12 +444,18 @@ impl AdvancedAi {
                 return;
             }
             think!(self.journal(), Expansion, Decision,
-                "{} starts a Settler for the early city floor", g.cities[&cid].name;
-                "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \
-                 {floor} before turn {}, {turns:.1} turns{}",
-                g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN),
-                displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))));
+            "{} starts a Settler for the early city floor", g.cities[&cid].name;
+            "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \
+             {floor} before turn {}, {turns:.1} turns{}{}",
+            g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN),
+            displaced.map_or(String::new(), |item| format!(
+                "; {} keeps its progress", Self::plain_item(&item))),
+            if self.settler_trains_nearest_its_seat {
+                format!("; settler-trains-nearest-its-seat: it founds in about \
+                         {best_key:.0} turns, walk included")
+            } else {
+                String::new()
+            });
         }
     }
 }

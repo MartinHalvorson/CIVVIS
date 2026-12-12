@@ -189,6 +189,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
 | `retainers-leads-an-amenity-crisis` | off (unmeasured) | Opt-in gene `retainers-leads-an-amenity-crisis`; see `advanced/retainers_leads_an_amenity_crisis.rs`. | 1 \| 1 |
+| `settler-trains-nearest-its-seat` | off (unmeasured) | Opt-in gene `settler-trains-nearest-its-seat`; see `advanced/settler_trains_nearest_its_seat.rs`. | 1 \| 1 |
 | `spared-soldiers-come-to-every-city` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 1 |
 | `stalled-surge-takes-the-peace` | off (unmeasured) | Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`. | 1 \| 1 |
 | `war-in-hand-buys-the-gun-resource` | off (unmeasured) | Opt-in gene `war-in-hand-buys-the-gun-resource`; see `advanced/war_in_hand_buys_the_gun_resource.rs`. | 1 \| 1 |

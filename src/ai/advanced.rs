@@ -11689,6 +11689,11 @@ pub struct AdvancedAi {
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
     stalled_surge_takes_the_peace: bool,
+    /// `settler-trains-nearest-its-seat`: the early city floor and the
+    /// holdable-land claim queue their Settler in the city that founds
+    /// soonest, its production turns plus the walk to its seat. See
+    /// `advanced/settler_trains_nearest_its_seat.rs`. Opt-in.
+    settler_trains_nearest_its_seat: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13767,6 +13772,8 @@ mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
 /// `advanced/settler_pump_leans_on_production.rs`.
 mod settler_pump_leans_on_production;
+/// `settler-trains-nearest-its-seat`: see the module.
+mod settler_trains_nearest_its_seat;
 /// `shooters-man-the-capital`: see `advanced/shooters_man_the_capital.rs`.
 mod shooters_man_the_capital;
 /// `siege-shortfall-claims-the-projects`: see

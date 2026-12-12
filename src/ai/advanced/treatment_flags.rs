@@ -1204,6 +1204,9 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-surge-takes-the-peace`; see
         /// `advanced/stalled_surge_takes_the_peace.rs`.
         stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
+        /// Opt-in gene `settler-trains-nearest-its-seat`; see
+        /// `advanced/settler_trains_nearest_its_seat.rs`.
+        settler_trains_nearest_its_seat => enable_settler_trains_nearest_its_seat, disable_settler_trains_nearest_its_seat;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

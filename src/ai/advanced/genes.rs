@@ -7669,6 +7669,16 @@ pub const GENES: &[Gene] = &[
     // campaign progress in 12 offers peace and accepts it. See
     // `advanced/stalled_surge_takes_the_peace.rs`.
     Gene { tag: "stalled-surge-takes-the-peace", field: "stalled_surge_takes_the_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_surge_takes_the_peace, disable: AdvancedAi::disable_stalled_surge_takes_the_peace },
+    // `settler-trains-nearest-its-seat`: the early floor and the
+    // holdable-land claim queued every Settler in the city that trains it
+    // soonest, most often the capital, while the free land lay at the far
+    // frontier. Live 2026-12-12 (62 games, 349 foundings): a Settler founding
+    // 9 or more tiles from its birth city took a median 12 turns against 5 at
+    // 4 tiles, and 129 walked 7 or more tiles past a city of ours at least 3
+    // tiles nearer their seat. The claims rank by production turns plus a
+    // turn a tile to the city's seat. Opt-in; see
+    // `advanced/settler_trains_nearest_its_seat.rs`.
+    Gene { tag: "settler-trains-nearest-its-seat", field: "settler_trains_nearest_its_seat", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_trains_nearest_its_seat, disable: AdvancedAi::disable_settler_trains_nearest_its_seat },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
