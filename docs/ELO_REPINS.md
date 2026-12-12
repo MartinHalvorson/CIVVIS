@@ -2487,3 +2487,17 @@ The engine before this change measures **19,905 decisions /
 `0x5d64_96d0_4dbf_f564`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
+
+## v58 (2026-12-12) — Serfdom retires Ilkum
+
+Gathering Storm's `ObsoletePolicies` table retires Ilkum at Serfdom and
+both Serfdom and Bastions at Public Works. Both later economic cards give
+new Builders two additional charges. The shared rules now reflect those
+three retirements and the grant from Public Works.
+
+Changing only the Ilkum retirement reproduces the difference. On seed
+424242, seat 4 removes Ilkum after Feudalism at action 7,009. This game
+changes from 7,879 to 7,886 actions. The other four action streams are
+identical. The same five profiles and frozen planner go from **18,229
+decisions / `0x5d64_96d0_4dbf_f564`** to **18,236 decisions /
+`0xb51d_c65c_a1d4_d12a`**.
