@@ -2218,6 +2218,9 @@ pub struct QueryCache {
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
     amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
+    /// The city's modeled housing in this immutable query. Keep the
+    /// observed host adjustment separate, as in `Game::city_housing`.
+    housing: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, HousingSources>>>,
     // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
@@ -2669,6 +2672,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.passage_improvements.borrow_mut() = None;
             *self.game.query_memo.movement.borrow_mut() = None;
             *self.game.query_memo.amenities.borrow_mut() = None;
+            *self.game.query_memo.housing.borrow_mut() = None;
             *self.game.query_memo.purchase_price.borrow_mut() = None;
             *self.game.query_memo.unit_ids.borrow_mut() = None;
             *self.game.query_memo.worked_backlog.borrow_mut() = None;
@@ -4268,7 +4272,14 @@ mod city_roster {
 
         pub fn clear(&mut self) {
             self.invalidate();
-            Arc::make_mut(&mut self.map).clear();
+            // A decision view starts with the world's roster and replaces it
+            // with the cities the seat knows. Detaching with make_mut would
+            // clone every city just to drop it. Keep a unique map's buffers.
+            if let Some(map) = Arc::get_mut(&mut self.map) {
+                map.clear();
+            } else {
+                self.map = Arc::default();
+            }
         }
 
         pub fn into_values(self) -> crate::idmap::IntoValues<City> {
@@ -6311,6 +6322,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "every_pad_disrupts"
                 | "every_pad_posts"
                 | "kristina_plaza_claims"
+                | "land_eye_claims"
                 | "native_active_laser_disrupts"
                 | "plaza_district_claims"
                 | "plaza_tier_claims"
@@ -11737,9 +11749,8 @@ impl Game {
             return;
         }
         let text = self.attributed(pid, text.into());
-        // The chronicle dates an entry by the turn the world is reported on,
-        // which is the turn being played for all but the victory a score
-        // tiebreak declares on the wrap out of the final turn.
+        // Use the same date as the result screen when a world update or
+        // the score tiebreak decides the game at the final turn boundary.
         let turn = self.reported_turn();
         self.chronicle.events.push(Event {
             turn,
