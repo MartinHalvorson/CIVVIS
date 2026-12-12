@@ -661,8 +661,11 @@ gene_screen --start-seed 91000000 --games 625 --replay-game 417 \
 
 This runs one game. The JSON document contains the original index, map seed,
 batch size, header for this build, and the seat rows. The journal goes to
-`replay-417.json.journal.91000417.txt`. Compare the seats' civilizations,
-targets and genomes before interpreting a changed outcome. Timings can vary.
+`replay-417.json.journal.91000417.txt`. To investigate an archived result,
+first repeat it using the original logging settings. Check every seat's
+civilization, assigned target, genome, victory settings and outcome against
+the archive. Timings can vary. If adding a journal changes any other field,
+report the discrepancy before drawing conclusions from that journal.
 
 Replays use a new file and carry the kind `gene_screen_replay`. They cannot
 be appended to a tournament or read as additional games by `--analyze`.
