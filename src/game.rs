@@ -1669,6 +1669,10 @@ impl HeightField {
 /// Mix a few numbers into one, for cache keys that must change whenever any
 /// of their parts does.
 fn vision_key(parts: &[u64]) -> u64 {
+    vision_key_iter(parts.iter().copied())
+}
+
+fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut key = SEED;
     for part in parts {
@@ -4174,9 +4178,9 @@ mod city_roster {
         /// of the roster for the reason `vision` is one: it travels with the
         /// cities it describes through any assignment or swap.
         memory: std::cell::Cell<Option<u64>>,
-        /// City identity, owner and location for the AI's reach queries.
+        /// City identity, owner and location for fog memory and AI reach.
         /// Lives with the roster so even a whole-roster swap is safe.
-        envelope: std::cell::Cell<Option<u64>>,
+        locations: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -4193,7 +4197,7 @@ mod city_roster {
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
             *self.memory.get_mut() = None;
-            *self.envelope.get_mut() = None;
+            *self.locations.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -4233,13 +4237,25 @@ mod city_roster {
         /// One fold until any city can change, including through a mutable
         /// iterator. A speculative branch starts with its parent's answer.
         #[inline]
-        pub(crate) fn envelope_stamp(&self, fold: impl FnOnce() -> u64) -> u64 {
-            if let Some(stamp) = self.envelope.get() {
+        pub(crate) fn location_stamp(&self) -> u64 {
+            if let Some(stamp) = self.locations.get() {
                 return stamp;
             }
-            let stamp = fold();
-            self.envelope.set(Some(stamp));
+            let stamp = super::vision_key_iter(self.map.values().flat_map(|city| {
+                [
+                    u64::from(city.id),
+                    city.owner as u64,
+                    city.pos.0 as u64,
+                    city.pos.1 as u64,
+                ]
+            }));
+            self.locations.set(Some(stamp));
             stamp
+        }
+
+        #[cfg(test)]
+        pub(crate) fn cached_location_stamp(&self) -> Option<u64> {
+            self.locations.get()
         }
 
         /// Whether the folded sight inputs are currently installed. Only the
@@ -4302,7 +4318,7 @@ mod city_roster {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
                 memory: std::cell::Cell::new(self.memory.get()),
-                envelope: std::cell::Cell::new(self.envelope.get()),
+                locations: std::cell::Cell::new(self.locations.get()),
                 generation: self.generation,
             }
         }
@@ -4331,7 +4347,7 @@ mod city_roster {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
                 memory: std::cell::Cell::new(None),
-                envelope: std::cell::Cell::new(None),
+                locations: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
