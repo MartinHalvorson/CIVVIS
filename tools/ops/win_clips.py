@@ -978,6 +978,23 @@ class Keeper:
 
     # -- starting and stopping
 
+    def prepare(self, run=subprocess.run) -> None:
+        """Build the master's two programs now, so a host that cannot says so before its first win."""
+        if self.rule() is None:
+            return
+        try:
+            done = run([sys.executable, str(MASTER), "--build", str(self.work / "bin")],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1900)
+            said = ((done.stdout or "") + (done.stderr or "")).strip().splitlines()[-1:] or ["nothing was said"]
+            built, said = done.returncode == 0, said[0]
+        except (OSError, subprocess.SubprocessError) as error:
+            built, said = False, str(error)
+        if built:
+            self.say(f"the master's programs are ready ({said})")
+        else:
+            self.say(f"THE MASTER'S PROGRAMS CANNOT BE BUILT ({said}): until they can, a kept win is "
+                     "saved as it was recorded and not as a master")
+
     def end_stale_recorder(self) -> None:
         """End a recorder an earlier keeper left running; its film is settled like any other."""
         try:
@@ -1028,6 +1045,7 @@ def watch(args) -> int:
         signal.signal(signum, lambda *_: stopping.append(1))
     log(f"win-clip keeper started (pid {os.getpid()})")
     keeper.end_stale_recorder()
+    keeper.prepare()
     try:
         while not stopping:
             try:

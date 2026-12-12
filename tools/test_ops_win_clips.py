@@ -665,6 +665,40 @@ class TheMasterStep(KeeperCase):
         self.assertEqual(self.on_desktop(), [f"lv 8 Spain Culture {self.day()}.mp4", f"lv 8 Spain Culture {self.day()}.txt"])
 
 
+class TheMastersPrograms(KeeperCase):
+    """Built when the keeper starts: a host with no compiler says so then."""
+
+    def test_they_are_built_when_the_keeper_starts(self):
+        asked = []
+
+        def run(command, **how):
+            asked.append(command)
+            return mock.Mock(returncode=0, stdout="built: civvis-clip-tool-0a1b, civvis-youtube-master-2c3d\n", stderr="")
+        self.keeper.prepare(run=run)
+        self.assertEqual(asked, [[sys.executable, str(win_clips.MASTER), "--build",
+                                  str(self.runs / "win-clips" / "bin")]])
+        self.assertIn("the master's programs are ready (built: civvis-clip-tool-0a1b, civvis-youtube-master-2c3d)",
+                      self.said)
+
+    def test_a_host_that_cannot_build_them_says_what_that_means(self):
+        self.keeper.prepare(run=lambda command, **how: mock.Mock(
+            returncode=1, stdout="cannot build civvis-clip-tool: [Errno 2] No such file or directory: '/usr/bin/swiftc'\n",
+            stderr=""))
+        self.assertTrue(any(line.startswith("THE MASTER'S PROGRAMS CANNOT BE BUILT (cannot build civvis-clip-tool:")
+                            and line.endswith("saved as it was recorded and not as a master")
+                            for line in self.said), self.said)
+
+    def test_a_build_that_cannot_even_be_run(self):
+        def run(command, **how):
+            raise OSError("no python")
+        self.keeper.prepare(run=run)
+        self.assertTrue(any("CANNOT BE BUILT (no python)" in line for line in self.said), self.said)
+
+    def test_nothing_is_built_where_nothing_is_recorded(self):
+        self.rule_path.unlink()
+        self.keeper.prepare(run=lambda command, **how: self.fail("no rule, no build"))
+
+
 class ThePicturesInTheRecording(unittest.TestCase):
     """The recording is of the screen. The master shows the game's picture and
     the mirror's page, and neither window's title bar, tabs or address bar."""

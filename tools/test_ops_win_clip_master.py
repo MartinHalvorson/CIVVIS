@@ -585,6 +585,24 @@ class TheProgramsAreBuiltFromTheirSource(unittest.TestCase):
         with self.assertRaisesRegex(master.MasterError, "cannot read film.mov: no film at x"):
             self.tools.info("film.mov")
 
+    def test_the_keeper_can_ask_for_them_to_be_built(self):
+        out = io.StringIO()
+        with mock.patch.object(master, "SOURCES", self.tools.sources), \
+                mock.patch.object(master, "SWIFTC", str(self.swiftc)), redirect_stdout(out):
+            self.assertEqual(master.main(["--build", str(Path(self.tmp.name) / "bin")]), 0)
+            self.assertEqual(master.main(["--build", str(Path(self.tmp.name) / "bin")]), 0)
+        self.assertRegex(out.getvalue().splitlines()[0],
+                         r"^built: civvis-clip-tool-[0-9a-f]{12}, civvis-youtube-master-[0-9a-f]{12}$")
+        self.assertEqual(len(self.builds()), 2, "one build each, and none the second time")
+
+    def test_asked_to_build_what_cannot_be_built(self):
+        self.source.write_text("BROKEN")
+        out = io.StringIO()
+        with mock.patch.object(master, "SOURCES", self.tools.sources), \
+                mock.patch.object(master, "SWIFTC", str(self.swiftc)), redirect_stdout(out):
+            self.assertEqual(master.main(["--build", str(Path(self.tmp.name) / "bin")]), 1)
+        self.assertIn("cannot build civvis-clip-tool from", out.getvalue())
+
     def test_the_renderer_runs_below_the_live_game(self):
         with mock.patch.object(master.subprocess, "call", return_value=0) as call, \
                 mock.patch.object(master, "TASKPOLICY", str(self.swiftc)):

@@ -8,6 +8,7 @@ whatever the screen showed after the game was closed. This is the step between
 the recording and the Desktop.
 
     win_clip_master.py <the kept win's folder>
+    win_clip_master.py --build <win-clips/bin>     build the two programs now
 
 The folder holds what the keeper staged: the recording (`NN <tag>.mov`, one per
 run of a reloaded game), beside each a `.json` saying when it was filmed and
@@ -98,8 +99,8 @@ class MasterError(Exception):
 class Tools:
     """The renderer and the clip tool, built from `tools/recording` and kept by their source's hash."""
 
-    def __init__(self, bin_dir: Path, sources=None, swiftc: str = SWIFTC):
-        self.bin_dir, self.sources, self.swiftc = Path(bin_dir), dict(sources or SOURCES), swiftc
+    def __init__(self, bin_dir: Path, sources=None, swiftc=None):
+        self.bin_dir, self.sources, self.swiftc = Path(bin_dir), dict(sources or SOURCES), swiftc or SWIFTC
 
     def path(self, name: str) -> Path:
         source = self.sources[name]
@@ -501,6 +502,16 @@ def make(folder: Path, tools=None, say=print) -> dict:
 
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
+    if len(arguments) == 2 and arguments[0] == "--build":
+        # The keeper asks this when it starts: a host that cannot build them
+        # should say so then, not after its first win.
+        try:
+            tools = Tools(Path(arguments[1]))
+            print("built: " + ", ".join(tools.path(name).name for name in sorted(SOURCES)))
+            return 0
+        except MasterError as error:
+            print(str(error))
+            return 1
     if len(arguments) != 1:
         print(__doc__.split("\n\n")[0] + "\n\n    win_clip_master.py <the kept win's folder>", file=sys.stderr)
         return 2
