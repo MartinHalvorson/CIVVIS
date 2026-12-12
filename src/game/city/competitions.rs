@@ -407,14 +407,13 @@ impl Game {
     /// The `FromDistrict` and `FromBuilding` rows, which pay for *maintaining*
     /// what they name and therefore accrue every turn the competition runs.
     ///
-    /// The International Space Station counts Spaceports at 5 and Campuses at
-    /// 1. A completed Seowon or Observatory is a Campus for this purpose.
-    /// Pillaged districts still score on the live board. A foundation has
-    /// yet to earn its first point.
-    /// The World Games counts Stadiums and Aquatics Centers at 1. Without
-    /// them a competition seated over ground nobody chooses to spend production
-    /// on closes with an empty score table and pays nobody, which is exactly
-    /// what the first native trace recorded.
+    /// The International Space Station awards five points per Spaceport
+    /// and one per Campus each turn. A completed Seowon or Observatory is a
+    /// Campus for this purpose. Pillaged districts still score on the live
+    /// board. A foundation has yet to earn its first point.
+    ///
+    /// The World Games awards one point per Stadium or Aquatics Center.
+    /// These holdings can earn a prize even when nobody trains athletes.
     pub(in crate::game) fn score_competition_holdings(&mut self, pid: usize) {
         // ⚠ Majors only. `begin_turn` runs for every seat, and a city-state
         // holds Campuses like anyone else — but an emergency's members are the
