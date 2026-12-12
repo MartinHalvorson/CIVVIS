@@ -114,9 +114,16 @@ map seeds. Wins in this study count the assigned victory.
 | Culture | 2/125 | 0/50 |
 
 Dropping concessions changes November to 3/165 and 2/110. December
-has none. The cutover falls inside November. These crude rates describe
-the scale of the problem, with little evidence of a persistent decline
-in Science wins or a precise Culture trend.
+has none. The 45 missing summaries are all Science losses from
+November 4–6. The ledger tree itself lacks their final summaries.
+Even if every one qualified, November Science would move from 3/199
+(1.51%) to 3/244 (1.23%). December is 6/92 (6.52%). The cutover falls
+inside November, so these rates cannot identify the effect of the cut.
+
+The Culture drought is real in this sample but small counts leave a
+wide range of plausible rates. With 0/50, a two-sided exact binomial
+95% interval extends to 7.1% under independent games with a stable
+win probability. November's 1.6% lies comfortably inside it.
 
 For the narrower comparisons below, restrict to the specified periods
 and hosts. In Culture also require Religious off. The fixed-turn
@@ -228,6 +235,87 @@ games. The 42 policies include several never in the November cuts.
 These comparisons cannot separate any one member or other changes to
 the same live seats.
 
+### The December losing streak
+
+Monthly rates hide a real run without a win. Among the same 83 T11
+Science games, all six wins came by December 7. On the 40 maps since,
+a rival won by Science 35 times. The median ending turn for those
+rival wins moved only from 188 to 189.
+
+| T11 Science | Through December 7 | From December 8 |
+|---|---:|---:|
+| Religious enabled | 5/25 | 0/8 |
+| Religious disabled | 1/18 | 0/32 |
+| Mean reported policies back out of 234 | 220.02 | 219.65 |
+| Technology count at t150 | 44.38 (37) | 43.79 (38) |
+| Four launches completed | 8/43 | 8/40 |
+
+The settings mix changed sharply. If we held this date split fixed
+and allocated the six wins uniformly across the games, the chance
+that all six fell in the earlier group would be 1.6%. Hold the wins
+in each Religious setting fixed too and that chance becomes 8.1%.
+Most winners have few later games with the same leader and settings.
+The date follows the last win, so neither figure is a test for a
+change in performance. All 797 policies common to the six winners
+still appeared on at least one of the 40 later rosters.
+
+**What changed after getting into space?** The eight earlier expeditions
+launched on average at t181.0 and the eight later ones at t183.4. Six of
+the first eight accelerated beyond one light-year per turn. All six won.
+None of the later eight accelerated. Four never reached Offworld Mission,
+the technology for stations. Three first showed it on the final board
+or one turn earlier. In those seven games the earlier need was to reach
+that technology with time to use it.
+
+The exception is `civvis-t11-20261208T163606Z`. The first observed
+expedition was ours at t155, the first visible rival's at t169. We had
+Offworld Mission at t161, but the final t177 board showed 23 of 25
+light-years at a speed of one against a rival speed of eight. In one
+Spaceport city the reported power requirement rose from nine to 44,
+while the city stayed short of power. The fleet already had the hidden
+research goal policy on all 83 seats. It had
+`every-pad-holds-its-queue` on none. The new comparison tests whether
+protecting additional Spaceports would still help.
+
+### Could a restored switch have saved that flight?
+
+At t161 the seat had 11 Aluminum, no income and only the ground station
+in the menu. By t162 the first city had paid 208 of 300 Production but
+supplied eight Power against nine required. The ground station itself
+adds five to the demand. The orbital alternative costs 30 Aluminum up
+front on Standard, 15 on Online. Across the flights below, the minimum
+stock on any frame offering it was 15. See the shipped
+`DLC/Expansion2/Data/Expansion2_Projects.xml` rows 34–35, 78, 102–104,
+127–139 and 193–201, and `src/ai/advanced/science_endgame.rs`.
+
+* The actual log shows three requests for Coal, at t163, t167 and t172.
+  All three were declined. A rival advertising a resource need not sell.
+* Feed the first board of each turn from t161 through t167 back to the
+  starting decider, independently resuming each prefix. Every buy, sale
+  and station order, including amounts, matched for the live list,
+  `full` and `every-pad-holds-its-queue`. Historical orders can differ
+  from a resumed December build. These are conditional decisions, with
+  no replay of their consequences.
+
+Widen the sample to **all 66** completed expeditions in the broad
+Science sample with Online speed, a 250-turn clock, Science enabled and
+unmodified rivals, including games with Diplomatic on. All 17 Science
+wins showed acceleration. Of 49 losses, nine also accelerated and two
+lacked a flight frame. In the whole games there were 81 submitted Coal
+requests with no goods offered and no matching sent close in the log.
+For Aluminum all 32 requests offered goods and nine closes were sent.
+From the launch turn these figures were 19 and zero, six and one. The
+goods, sellers and reasons for each request differ. A sent close is
+still short of proof the resources changed hands.
+
+Five games had a power deficit, a slow flight and an apparent Aluminum
+supplier while the orbital station was missing. Just two also had time
+under a simple production estimate to try another station once a
+ground station was underway. One already won. The other was this game.
+That leaves little evidence for changing trade terms across the fleet.
+The eligibility assumptions and per-turn observations are in
+`stations.py` and `market/`.
+
 ## What the randomized screens can tell us
 
 The 21 clean standard batches started after #5994 through the control
@@ -273,7 +361,10 @@ the enabled victories and the same families still competed for seats.
 The November 9 rotation merits a separate test. It removed
 `culture-cold-war-window`, which changes the civic order, and
 `lane-culture-spending`. Two more removals have strong evidence of
-faster research at t150 but small effects on its scale. In the original
+faster early research but small effects on its scale. The tournament
+field `techs_150` uses the duration of 150 Standard turns, **turn 99
+on this Online clock**. It takes the final count if the game ends
+earlier. Live and paired-game t150 readings use turn 150. In the original
 21 batches `chase-every-boost` added 0.194 technologies (SE 0.017)
 with −0.45 points on wins (SE 0.18). `city-target-meets-the-map`
 added 0.092 technologies (SE 0.013) with +0.17 points (SE 0.14).
@@ -381,11 +472,12 @@ binary difference intervals bound each discordant probability separately
 with a 97.5% Clopper–Pearson interval and combine the extremes. This is
 conservative even if no pair changed winners.
 
-Two checks link these experiments. On five maps per lane the original
+Three checks link these experiments. On five maps per lane the original
 release and the instrumented release agreed on every original JSON field
 except elapsed seconds. On two maps per historical list and lane, the
 initial diagnostic build and the release agreed on every shared gameplay
-field. The historical rows predate first-turn milestones and survival
+field. On two early diagnostic maps per lane, every mark through t125
+agreed with a full-length run. The historical rows predate milestones and survival
 at the first result. Do not use end-of-play-on survival in their place.
 
 ### What each list asks
@@ -401,6 +493,9 @@ at the first result. Do not use end-of-play-on survival in their place.
 | `withdraw` | Remove the recovered live names from the current seat |
 | `support` | Withhold the five positive discoveries the live force list can control |
 | `risk` | Withhold eight active negative discoveries, leaving the Campus policy in place |
+| `trimEcon` | Withhold four of those eight, covering the Plaza, expansion and housing |
+| `returnCampus`, `returnDeterrence` | Add just the Campus or deterrence policy to `withdraw` |
+| `no_`, `swap_` | Withhold specified tags or put the named version in place of its siblings |
 
 These are interventions on the present code. Replaying a historical list
 does not restore that month's game engine. A bundle can switch off siblings
@@ -408,6 +503,29 @@ or expose fallbacks. For example, `full` clears the fields for
 `age-closer-2` and `city-campaign-3`. `withdraw` turns off 217 or 218
 fields and turns four others on. See the ordered inputs and field changes
 in the evidence for the exact resulting seats.
+
+The two per-lane deployment files have their own history. Since their
+creation each has dropped one policy still absent from its starting seat.
+Test these separately from the 439 tournament candidates.
+
+* Science dropped `every-pad-holds-its-queue` in #6125. It protects the
+  construction of later Spaceports. The original estimate of 0.2 turns
+  saved was uncertain. The lane file called for another test after the
+  fix for hidden future technologies. The policy appeared in 20 of the
+  first 21 tournaments with an estimated +0.33 points on any win (SE 0.14).
+* Culture dropped `parity-upgrades-before-it-buys-3` in #6930. The host
+  already selected the original, so a lane request normally had no
+  effect. Test the actual version substitution.
+
+Two policies get a second check. Only two of the six positive tournament
+discoveries were in both host losses. With the recovered group withdrawn,
+`naval-recon-2` reverts to an older version, while
+`deterrence-trusts-a-friend` has no such fallback. Test that policy and
+`campus-claims-the-free-slot-2` individually on both backgrounds. On a
+given map compare the seat with the single switch on to the same seat
+with it off, then repeat with the rest of the recovered group removed.
+The difference between those effects measures how much the value of
+returning the switch depends on the other policies.
 
 ### Separate player strength from the share of games ending in Culture
 
@@ -478,9 +596,19 @@ play-on, and the intervals are descriptive across many outcomes.
 
 One of the removed policies, `campus-claims-the-free-slot-2`, is back on
 all 83 T11 Science seats and all 28 Culture seats in the live tables.
-It has a large t150 research signal in the tournaments (z = 55.9) and
+It has a large t99 research signal in the tournaments (z = 55.9) and
 a negative overall win estimate (−0.54 points, SE 0.18). This motivates
 a separate check with that policy withheld.
+
+The distinction matters for a deployment decision. In the 21 batches,
+version two added 0.96 technologies by turn 99 and 0.82 by the end
+(SE 0.02 and 0.05). Final Science from cities rose by 3.32 per turn
+(SE 0.79). CPU time per turn fell by 0.83% per enabled seat (SE 0.11%).
+Those contrasts compare against seats without version two, including
+seats with version one. The direct version-two win comparison is
+−0.56 points (SE 0.18) against neither policy and −0.42 (SE 0.23)
+against version one. A seat can research faster, simulate faster and
+win less often in the same set of games.
 
 ### Culture lost population, with little change in early Culture
 
@@ -505,3 +633,39 @@ Culture was far from the visitor threshold when the average race ended.
 The earlier live group's stronger t150 Culture did not reproduce on these
 matched maps. Turning back the whole list also changes survival, population
 and rival timing. It gives a poor estimate of any one Culture policy.
+
+## Early changes on the starting lists
+
+The first 456 short games cover 24 more maps, ten Science lists and
+nine Culture lists including their controls. They retain the t250
+planning horizon and stop at t125. All 24 pairs supplied both marks
+in each comparison below. The table shows differences per turn, with
+descriptive paired 95% intervals.
+
+| Treatment | Output | At t100 | At t125 |
+|---|---|---:|---:|
+| `clock` | Science | +4.6 [−2.9, +12.1] | +12.2 [+0.9, +23.5] |
+| `culture-cold-war-window` | Culture | +2.4 [−0.8, +5.6] | +8.9 [+0.6, +17.2] |
+| `culture-deck-seats-the-great-person-cards` | Culture | +1.8 [−2.3, +5.8] | +6.1 [−4.4, +16.7] |
+
+The Science list combines `boost-unlock-research`,
+`one-capped-city-calls-engineering`, `first-launch-keeps-research` and
+`spaceport-surplus-veto`. Only the last was a November 9 removal.
+The tech count at t125 moved by +0.79 [−0.28, +1.86]. Five other Science
+lists reproduced all 24 control trajectories through t125, including
+`science-multiplier-payoff`. A policy for late projects may simply
+have no early decision to change.
+
+The Culture window is another November 9 removal. None of the four
+historical winners or the 28 T11 Culture games above reported it.
+It brings Cold War forward in the civic goals after Conservation. In
+this build it can also seek Cultural Heritage after the unlock with
+eight government slots and at least three housed art or artifact works.
+At t125 the treatment added 11.0 Tourism per turn [+2.9, +19.1] and 4.0
+Faith per turn [−4.6, +12.6]. Eight trajectories were identical.
+The [September comparison](2026-09-10-culture-cold-war-window.md)
+reported a 4.5-turn delay on four maps where **every** player got it.
+Here the rivals keep their original policies.
+
+These are selections from multiple tests. They make the window worth
+checking on completed races. They cannot establish a change in wins.
