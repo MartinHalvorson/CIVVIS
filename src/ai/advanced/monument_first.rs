@@ -125,6 +125,30 @@ impl AdvancedAi {
                 .is_some_and(|(monument, _)| monument == *item)
     }
 
+    /// The live hint's half of the opening's Monument. Inside the opening
+    /// book the main path plays the capital's queue from `BasicAi::cities`,
+    /// which the hint never runs, so the hint asks here: the Monument when
+    /// the capital `cid`, idle on `board`, takes it after its first build
+    /// (`BasicAi::play_monument_after_the_first_build`). `None` with the gene
+    /// off, before the first build, past the book, for any other city, on a
+    /// filled queue and for a city the war can reach.
+    pub(super) fn hint_opening_monument(
+        &mut self,
+        board: &mut Game,
+        pid: usize,
+        cid: u32,
+        in_reach_of_war: bool,
+    ) -> Option<Item> {
+        if in_reach_of_war
+            || !self
+                .base
+                .play_monument_after_the_first_build(board, pid, cid)
+        {
+            return None;
+        }
+        board.cities.get(&cid)?.queue.first().cloned()
+    }
+
     /// See the module: every idle city of ours with no Monument starts one.
     /// Exact no-op with the gene off.
     pub(super) fn claim_opening_monuments(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {

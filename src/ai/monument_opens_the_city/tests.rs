@@ -3,8 +3,9 @@ use super::*;
 use crate::game::{HostMenuEntry, Item};
 
 /// A founded capital of two citizens on open grassland, one Warrior home,
-/// the live book (Scout, Settler, Builder, Monument), 40 Production banked
-/// on the Monument so it finishes inside the cap, and the gene as `on` says.
+/// the live book (Scout, Settler, Builder, Monument), 50 Production banked
+/// on the Monument so it finishes inside the cap whatever the tiles yield,
+/// and the gene as `on` says.
 fn opening(on: bool) -> (Game, BasicAi, u32) {
     opening_with(on, false)
 }
@@ -12,6 +13,8 @@ fn opening(on: bool) -> (Game, BasicAi, u32) {
 /// [`opening`], with a barbarian player on the board when asked.
 fn opening_with(on: bool, barbarians: bool) -> (Game, BasicAi, u32) {
     let mut g = Game::new_full(2, 24, 16, 91_780, 250, 0, barbarians);
+    // Rome's Trajan's Column founds every city with a Monument.
+    g.players[0].civ = "Gran Colombia".to_string();
     g.current = 0;
     let settler = g
         .player_unit_ids(0)
@@ -35,7 +38,7 @@ fn opening_with(on: bool, barbarians: bool) -> (Game, BasicAi, u32) {
     let city = g.cities.get_mut(&capital).unwrap();
     city.pop = 2;
     city.production_progress
-        .insert(Game::item_progress_key(&monument()), 40.0);
+        .insert(Game::item_progress_key(&monument()), 50.0);
     let mut ai = BasicAi::new();
     ai.recon_replacement = false;
     (ai.w.open0, ai.w.open1, ai.w.open2, ai.w.open3) = (0.0, 3.0, 2.0, 5.0);

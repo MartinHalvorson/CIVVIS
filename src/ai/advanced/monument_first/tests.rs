@@ -443,35 +443,43 @@ fn the_chain_gives_an_idle_city_its_monument_before_the_granary() {
 }
 
 /// The live hint never runs `BasicAi::cities`, so inside the opening book it
-/// asks the capital's Monument itself. With the book past its first slot the
-/// idle capital's hint is its Monument; with the gene off, or once the book
-/// is closed, the hint is the governor's, which leaves a two-city capital's
-/// Monument alone.
+/// asks the capital's Monument itself. The stock governor names the Monument
+/// on this bare board too, so each arm is read on the hint's own step: the
+/// idle capital past its first build takes its Monument; with the gene off,
+/// before the first build, past the book, for another city or in reach of a
+/// war it asks nothing.
 #[test]
-fn the_live_hint_gives_the_capital_its_monument_inside_the_book() {
-    let (mut game, capital, _second) = two_cities();
+fn the_live_hint_asks_the_capital_monument_inside_the_book() {
+    let (mut game, capital, second) = two_cities();
     game.turn = 5;
-    // A third of the Monument is paid: inside the cap, far from done.
-    game.cities
-        .get_mut(&capital)
-        .unwrap()
-        .production_progress
-        .insert(Game::item_progress_key(&monument()), 20.0);
-    let hint = |gene: bool, book_pos: usize| {
+    let ask = |gene: bool, book_pos: usize, cid: u32, in_reach_of_war: bool| {
         let mut ai = if gene { armed() } else { AdvancedAi::new() };
         ai.base.book_pos = book_pos;
-        ai.plan = Some(ai.assess(&game, 0));
-        ai.preview_live_production(&game, 0, capital)
+        let mut board = game.clone();
+        ai.hint_opening_monument(&mut board, 0, cid, in_reach_of_war)
     };
     assert_eq!(
-        hint(true, 1),
+        ask(true, 1, capital, false),
         Some(monument()),
-        "inside the book: the Monument"
+        "inside the book"
     );
-    assert_ne!(hint(false, 1), Some(monument()), "off: the governor's hint");
-    assert_ne!(
-        hint(true, 4),
+    assert_eq!(ask(false, 1, capital, false), None, "off");
+    assert_eq!(ask(true, 0, capital, false), None, "before the first build");
+    assert_eq!(ask(true, 4, capital, false), None, "past the book");
+    assert_eq!(ask(true, 1, second, false), None, "another city");
+    assert_eq!(
+        ask(true, 1, capital, true),
+        None,
+        "a city the war can reach"
+    );
+
+    // Wired into the hint itself.
+    let mut ai = armed();
+    ai.base.book_pos = 1;
+    ai.plan = Some(ai.assess(&game, 0));
+    assert_eq!(
+        ai.preview_live_production(&game, 0, capital),
         Some(monument()),
-        "past the book the hint is the governor's again"
+        "the capital's hint inside the book"
     );
 }

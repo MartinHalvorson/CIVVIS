@@ -24399,13 +24399,11 @@ impl AdvancedAi {
         // so the Monument that follows the first build is asked here too.
         // Exact no-op with the gene off, past the book, for any other city
         // and on a queue a claim above has filled. See
-        // `ai/monument_opens_the_city.rs`.
-        if !in_reach_of_war
-            && preview
-                .base
-                .play_monument_after_the_first_build(&mut board, pid, city)
+        // `advanced/monument_first.rs`.
+        if let Some(monument) =
+            preview.hint_opening_monument(&mut board, pid, city, in_reach_of_war)
         {
-            return board.cities.get(&city)?.queue.first().cloned();
+            return Some(monument);
         }
         preview.advanced_production(&mut board, pid, &plan, false);
         // `hint-runs-the-claims`: the defensive writers that follow the
