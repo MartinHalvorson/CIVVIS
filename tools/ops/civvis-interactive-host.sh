@@ -25,6 +25,19 @@ POPUP_KEEPER_LOCK=${CIVVIS_POPUP_KEEPER_LOCK:-$HOME/.civvis-popup-keeper.lock}
 POPUP_KEEPER_PID_FILE=$POPUP_KEEPER_LOCK/pid
 MIRROR_KEEPER=${CIVVIS_MIRROR_KEEPER:-${SELF_DIR}/civvis-mirror-keeper.sh}
 WEDGE_WATCHDOG=${CIVVIS_WEDGE_WATCHDOG:-${SELF_DIR}/civvis-agent-wedge-watchdog.sh}
+# The keeper that records the games an operator asked to keep and saves the
+# wins to the Desktop (win_clips.py). It is a child of this shell for the same
+# reason the supervisor is: Screen Recording and Desktop access are the
+# Terminal's, and a launchd job has neither. A host with no rule file runs none.
+WIN_CLIPS=${CIVVIS_WIN_CLIPS:-${SELF_DIR}/win_clips.py}
+WIN_CLIPS_RULE=${CIVVIS_WIN_CLIPS_RULE:-$HOME/.civvis-win-clips}
+WIN_CLIPS_PID_FILE=${CIVVIS_WIN_CLIPS_LOCK:-$HOME/.civvis-win-clips.lock}/pid
+# One start a minute at most: a keeper that will not stay up is not restarted
+# every poll (see the wedge watchdog's 52,000 restarts below).
+WIN_CLIPS_RETRY_S=${CIVVIS_WIN_CLIPS_RETRY_S:-60}
+win_clips_pid=""
+win_clips_owned=0
+win_clips_started_at=""
 GAMELOCK=${CIVVIS_GAMELOCK:-${SELF_DIR:h}/civ6_control/gamelock.py}
 GAMELOCK_PYTHON=${CIVVIS_GAMELOCK_PYTHON:-python3}
 LOG=${CIVVIS_INTERACTIVE_HOST_LOG:-$HOME/civvis-civ6-runs/interactive_host.log}
@@ -148,6 +161,11 @@ stop_children() {
       && stop_owned_process_tree TERM "$wedge_watchdog_pid"
   (( popup_keeper_owned )) && [[ -n "$popup_keeper_pid" ]] \
       && stop_owned_process_tree TERM "$popup_keeper_pid"
+  # The keeper alone, never its tree: a terminated `screencapture -v` leaves no
+  # film at all, and the keeper interrupts its own recorder so the film of a
+  # game in play is finished rather than lost.
+  (( win_clips_owned )) && [[ -n "$win_clips_pid" ]] \
+      && kill -TERM "$win_clips_pid" 2>/dev/null
   (( supervisor_owned )) && [[ -n "$supervisor_pid" ]] \
       && stop_owned_process_tree TERM "$supervisor_pid"
 }
@@ -279,6 +297,35 @@ start_managed_helpers() {
   fi
   start_mirror_keeper || true
   start_wedge_watchdog || true
+  start_win_clips || true
+}
+
+# Called at start and from the poll loop while no keeper is alive, so a rule
+# file written while the lane runs takes effect without restarting the lane.
+start_win_clips() {
+  local holder=""
+  [[ -f "$WIN_CLIPS_RULE" ]] || return 0
+  [[ -f "$WIN_CLIPS_PID_FILE" ]] && holder=$(<"$WIN_CLIPS_PID_FILE")
+  if pid_is_live "$holder"; then
+    if [[ "$win_clips_pid" != "$holder" ]]; then
+      win_clips_pid=$holder
+      win_clips_owned=0
+      say "adopted win-clip keeper pid $win_clips_pid"
+    fi
+    return 0
+  fi
+  [[ -n "$win_clips_started_at" ]] && (( SECONDS - win_clips_started_at < WIN_CLIPS_RETRY_S )) && return 0
+  win_clips_started_at=$SECONDS
+  if [[ ! -f "$WIN_CLIPS" ]]; then
+    say "cannot start win-clip keeper: missing $WIN_CLIPS"
+    win_clips_pid=""
+    win_clips_owned=0
+    return 1
+  fi
+  python3 "$WIN_CLIPS" watch >>"$HOME/civvis-civ6-runs/win_clips.launch.log" 2>&1 &
+  win_clips_pid=$!
+  win_clips_owned=1
+  say "started win-clip keeper pid $win_clips_pid"
 }
 
 start_mirror_keeper() {
@@ -430,6 +477,7 @@ while true; do
     if ! pid_is_live "$wedge_watchdog_pid"; then
       restart_wedge_watchdog
     fi
+    pid_is_live "$win_clips_pid" || start_win_clips || true
   fi
   sleep "$POLL_S"
 done
