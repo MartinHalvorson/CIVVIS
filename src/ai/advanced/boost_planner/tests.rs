@@ -71,6 +71,96 @@ fn boost_planner_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-planner", |ai| ai.boost_planner);
 }
 
+#[test]
+fn pricing_an_existing_farm_advances_the_plan_without_a_replacement() {
+    let mut game = capital_board(64_001);
+    let pos = improve(&mut game, "farm");
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = name!("plains");
+    tile.feature = None;
+    tile.resource = None;
+    assert!(game.valid_builder_improvements(0, pos).is_empty());
+    let ai = armed();
+    assert_eq!(ai.boost_planner_frame.borrow().stamp, None);
+    assert!(ai
+        .worthwhile_improvements(&game, 0, pos, GrandStrategy::Science)
+        .is_empty());
+    assert_eq!(ai.boost_planner_frame.borrow().stamp, Some((game.turn, 0)));
+}
+
+#[test]
+fn a_suzerain_can_mine_foreign_iron_without_replacing_its_research_plan() {
+    let mut game = Game::new_full(3, 40, 24, 377_900, 300, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    let minor = 2;
+    game.players[minor].is_minor = true;
+    game.players[minor].civ = "Taruga".to_string();
+    let pos = (14, 10);
+    for site in [(8, 10), (15, 10), pos] {
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+        tile.improvement = None;
+        tile.pillaged = false;
+    }
+    game.found_city_for(0, (8, 10), None);
+    game.found_city_for(minor, (15, 10), None);
+    game.players[0].envoys.push((minor, 3));
+    game.players[minor].techs.insert(name!("mining"));
+    game.players[0]
+        .techs
+        .extend([name!("mining"), name!("bronze_working")]);
+    game.map.tiles.get_mut(&pos).unwrap().resource = Some(name!("iron"));
+    let builder = game.spawn_test_unit("builder", 0, pos);
+    game.current = 0;
+    let ai = armed();
+    let standing = objective_named("machinery", 50.0, game.turn + 7);
+    *ai.boost_planner_frame.borrow_mut() = BoostPlannerFrame {
+        stamp: Some((game.turn, 0)),
+        objectives: vec![standing.clone()],
+        defence_stand_down: false,
+    };
+    let jobs = ai.worthwhile_improvements(&game, 0, pos, GrandStrategy::Science);
+    assert!(jobs.contains(&name!("mine")));
+    assert_eq!(ai.boost_planner_frame.borrow().stamp, Some((game.turn, 0)));
+    assert_eq!(
+        ai.boost_planner_frame.borrow().objectives.as_slice(),
+        std::slice::from_ref(&standing)
+    );
+
+    let mut chasing = AdvancedAi::new();
+    chasing.enable_eureka_chasing_builder();
+    let price = |ai: &AdvancedAi, pid| {
+        ai.improvement_value(&game, pid, pos, "mine", GrandStrategy::Science)
+    };
+    let ordinary = price(&AdvancedAi::new(), 0);
+    assert_eq!(price(&chasing, 0), ordinary);
+    assert!(price(&chasing, minor) > ordinary);
+
+    game.apply(
+        0,
+        &Action::Improve {
+            unit: builder,
+            improvement: name!("mine"),
+        },
+    )
+    .unwrap();
+    let mine = trigger("improvement_on_resource:mine", 1);
+    assert_eq!(game.boost_progress(0, &mine), (0, 1));
+    assert_eq!(game.boost_progress(minor, &mine), (1, 1));
+    // Inspect the standing job while the board's active seat differs from
+    // the Builder's. Diagnostics use the caller's seat too.
+    game.current = minor;
+    let _ = ai.worthwhile_improvements(&game, 0, pos, GrandStrategy::Science);
+    let frame = ai.boost_planner_frame.borrow();
+    assert_eq!(frame.stamp, Some((game.turn, 0)));
+    assert_eq!(frame.objectives, [standing]);
+}
+
 // ---- the horizon ----------------------------------------------------
 
 #[test]

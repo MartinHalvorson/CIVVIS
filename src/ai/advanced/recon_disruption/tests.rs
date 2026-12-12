@@ -320,6 +320,30 @@ fn settler_picket_versions_are_independent_opt_ins() {
     assert!(ai.pass_picket);
 }
 
+/// The live seat lays `deploy/live-force-on.txt` over the deployment genome
+/// and re-applies the forced names last. Until 2026-12-12 the list named
+/// `pass-picket`, whose switch clears version two: the genome line of a seat
+/// on that day's ledger listed both names while no Scout could block a pass.
+#[test]
+fn the_live_list_seats_the_settler_block() {
+    let forced: Vec<&str> = include_str!("../../../../deploy/live-force-on.txt")
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_bridge_universe();
+    ai.apply_gene_ledger_with_forced_live(&forced);
+    assert!(
+        ai.pass_picket_2,
+        "the live list must leave the Settler block on"
+    );
+    assert!(
+        !ai.pass_picket,
+        "version one's switch clears version two, so the list names only one"
+    );
+}
+
 #[test]
 fn a_scout_can_cross_its_own_column_to_block_the_pass_this_turn() {
     let (mut game, walk, home, _) = corridor_board();

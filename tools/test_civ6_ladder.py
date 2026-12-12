@@ -2083,7 +2083,13 @@ class LatestCodeGuarantee(LedgerCase):
             {"strategy": "stock", "source": "AdvancedAi::new", "lane": None,
              "civ": None, "strength_bound": None,
              # The played lists ride along; this old record carries only one.
-             "treatments": ["a", "b"], "ledger_withheld": None, "forced": None})
+             "treatments": ["a", "b"], "production_on": None,
+             "ledger_withheld": None, "forced": None})
+        # An empty list is a measured all-off production arm. An old record
+        # without that list leaves the production flags unknown.
+        for rows in ([], ["strategic-wonders"]):
+            why.write_text(json.dumps({"kind": "genome", "production_on": rows}) + "\n")
+            self.assertEqual(civ6_ladder.decider_genome(why)["production_on"], rows)
         resolved = self.runs / "why2.log"
         resolved.write_text(
             '{"civ":"Rome","kind":"genome","lane":null,"source":"data/league",'
@@ -2784,6 +2790,127 @@ class PublishRunTests(unittest.TestCase):
         self.assertEqual(buffer.getvalue().split(), ["published", "already"])
 
 
+class CatchUpPublishTests(unittest.TestCase):
+    """A publish also writes the earlier runs a failed publish left behind."""
+
+    # The same origin, clone and two runs, without rerunning those tests.
+    setUp = PublishRunTests.setUp
+    tearDown = PublishRunTests.tearDown
+    publish = PublishRunTests.publish
+    ledger_files = PublishRunTests.ledger_files
+
+    def failed(self, tag: str) -> None:
+        (self.runs / tag / civ6_ladder.LEDGER_PUBLISH_LOG).write_text(
+            "RuntimeError: another ledger fetch is in flight\n")
+
+    def pending(self, **kwargs):
+        return civ6_ladder.publish_pending(self.runs, repo=self.work, env=PROBE, **kwargs)
+
+    def log(self, tag: str) -> str:
+        return (self.runs / tag / civ6_ladder.LEDGER_PUBLISH_LOG).read_text()
+
+    def test_the_runs_a_failed_publish_left_behind_are_written_oldest_first(self):
+        self.failed("civvis-2")
+        self.failed("civvis-1")
+        self.assertEqual(self.pending(), [("civvis-1", "published"), ("civvis-2", "published")])
+        files = self.ledger_files()
+        for tag in ("civvis-1", "civvis-2"):
+            self.assertIn(f"runs/{tag}/summary.json", files)
+            self.assertIn(f"runs/{tag}/events.jsonl.gz", files)
+            self.assertIn("published (caught up by a later publish)", self.log(tag))
+        rows = _git(self.origin, "show", "refs/heads/ledger:results.jsonl")
+        self.assertIn('"civvis-1"', rows)
+        self.assertIn('"civvis-2"', rows)
+        # Nothing left: a second pass publishes nothing.
+        self.assertEqual(self.pending(), [])
+
+    def test_a_run_no_publish_was_started_for_stays_here(self):
+        self.failed("civvis-1")
+        self.assertEqual(self.pending(), [("civvis-1", "published")])
+        self.assertNotIn("runs/civvis-2/summary.json", self.ledger_files())
+        self.assertFalse((self.runs / "civvis-2" / civ6_ladder.LEDGER_PUBLISH_LOG).exists())
+
+    def test_a_run_already_on_the_branch_is_not_pending(self):
+        self.assertEqual(self.publish("civvis-1"), "published")
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        tip = _git(self.work, "rev-parse", "refs/remotes/origin/ledger")
+        self.assertEqual(civ6_ladder.pending_runs(self.runs, self.work, tip, env=PROBE),
+                         ["civvis-2"])
+        self.assertEqual(civ6_ladder.pending_runs(self.runs, self.work, None, env=PROBE),
+                         ["civvis-1", "civvis-2"])
+
+    def test_the_catch_up_is_bounded(self):
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        self.assertEqual(self.pending(limit=1), [("civvis-1", "published")])
+        self.assertNotIn("runs/civvis-2/summary.json", self.ledger_files())
+        self.assertEqual(self.pending(limit=0), [])
+
+    def test_the_first_failure_stops_the_rest(self):
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        calls = []
+
+        def refused(tag, *args, **kwargs):
+            calls.append(tag)
+            raise RuntimeError("another ledger fetch is in flight")
+
+        with patch.object(civ6_ladder, "publish_run", refused):
+            done = self.pending()
+        self.assertEqual(calls, ["civvis-1"])
+        self.assertEqual(done, [("civvis-1", "failed: another ledger fetch is in flight")])
+        self.assertIn("catch-up publish failed", self.log("civvis-1"))
+        self.assertNotIn("catch-up", self.log("civvis-2"))
+
+    def test_publish_run_catches_up_after_its_own_run(self):
+        calls = []
+
+        def own(tag, runs, **kwargs):
+            calls.append(("run", tag))
+            return "published"
+
+        def catch_up(runs, **kwargs):
+            calls.append(("pending", kwargs["limit"]))
+            return [("civvis-1", "published")]
+
+        out = io.StringIO()
+        with patch.object(civ6_ladder, "publish_run", own), \
+                patch.object(civ6_ladder, "publish_pending", catch_up), \
+                redirect_stdout(out):
+            self.assertEqual(civ6_ladder.main(
+                ["--runs", str(self.runs), "publish-run", "civvis-2"]), 0)
+            self.assertEqual(civ6_ladder.main(
+                ["--runs", str(self.runs), "publish-run", "civvis-2", "--catch-up", "0"]), 0)
+        self.assertEqual(calls, [("run", "civvis-2"),
+                                 ("pending", civ6_ladder.LEDGER_CATCH_UP_LIMIT),
+                                 ("run", "civvis-2")])
+        self.assertIn("caught up civvis-1: published", out.getvalue())
+
+    def test_a_failed_own_publish_does_not_catch_up(self):
+        calls = []
+
+        def own(tag, runs, **kwargs):
+            raise RuntimeError("no network")
+
+        with patch.object(civ6_ladder, "publish_run", own), \
+                patch.object(civ6_ladder, "publish_pending",
+                             lambda *a, **k: calls.append(k) or []):
+            with self.assertRaises(RuntimeError):
+                civ6_ladder.main(["--runs", str(self.runs), "publish-run", "civvis-2"])
+        self.assertEqual(calls, [])
+
+    def test_publish_pending_says_whether_the_backlog_drained(self):
+        out = io.StringIO()
+        with patch.object(civ6_ladder, "publish_pending",
+                          lambda *a, **k: [("civvis-1", "published")]), redirect_stdout(out):
+            self.assertEqual(civ6_ladder.main(["--runs", str(self.runs), "publish-pending"]), 0)
+        with patch.object(civ6_ladder, "publish_pending",
+                          lambda *a, **k: [("civvis-1", "failed: no network")]), redirect_stdout(out):
+            self.assertEqual(civ6_ladder.main(["--runs", str(self.runs), "publish-pending"]), 1)
+        self.assertIn("civvis-1: published", out.getvalue())
+
+
 class BoundedLedgerFetchTests(unittest.TestCase):
     """A stalled ledger fetch ends: its whole process group is killed."""
 
@@ -2942,6 +3069,152 @@ class BoundedLedgerFetchTests(unittest.TestCase):
                 self.assertFalse(civ6_ladder._file_is_open(pack / "tmp_pack_x"))
                 with open(pack / "tmp_pack_x", "rb"):
                     self.assertTrue(civ6_ladder._file_is_open(pack / "tmp_pack_x"))
+
+
+class BloblessFirstFetchTests(unittest.TestCase):
+    """A clone with no ledger copy fetches the branch without its blobs, and
+    still publishes; later fetches from the remote stay whole."""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.origin = root / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.origin)], check=True)
+        # GitHub serves filtered fetches and fetches of a single object; a
+        # local bare repository does only when told to.
+        _git(self.origin, "config", "uploadpack.allowFilter", "true")
+        _git(self.origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self.runs = root / "runs"
+        for tag, finished in (("civvis-1", "2026-08-20T10:00:00Z"),
+                              ("civvis-2", "2026-08-21T10:00:00Z")):
+            run = self.runs / tag
+            run.mkdir(parents=True)
+            (run / "summary.json").write_text(json.dumps(summary(tag, finished=finished)))
+            (run / "events.jsonl").write_text(
+                json.dumps({"kind": "turn", "turn": 1, "pad": tag * 4000}) + "\n")
+        # Another seat, with a whole clone, has already published civvis-1.
+        seat = root / "seat"
+        self.clone(seat)
+        civ6_ladder.publish_run("civvis-1", self.runs, repo=seat, env=PROBE)
+        # This host: the same repository, never fetched the ledger.
+        self.work = root / "work"
+        self.clone(self.work)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def clone(self, path: Path) -> None:
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+        _git(path, "remote", "add", "origin", str(self.origin))
+        (path / "tracked.txt").write_text("tracked\n")
+        _git(path, "add", "--", "tracked.txt")
+        _git(path, "commit", "-q", "-m", "seed")
+
+    def config_keys(self, prefix: str) -> set[str]:
+        listing = _git(self.work, "config", "--list", "--local")
+        return {line.split("=", 1)[0] for line in listing.splitlines()
+                if line.startswith(prefix)}
+
+    def missing(self, repo: Path, rev: str) -> set[str]:
+        """Objects reachable from `rev` that the clone does not hold, read
+        without fetching any of them."""
+        listing = _git(repo, "rev-list", "--objects", "--missing=print", rev)
+        return {line[1:].split()[0] for line in listing.splitlines() if line.startswith("?")}
+
+    def test_a_first_fetch_takes_no_blobs_and_the_run_still_publishes(self):
+        self.assertEqual(civ6_ladder.publish_run("civvis-2", self.runs, repo=self.work, env=PROBE),
+                         "published")
+        tip = _git(self.origin, "rev-parse", "refs/heads/ledger")
+        on_branch = _git(self.origin, "ls-tree", "-r", "--name-only",
+                         "refs/heads/ledger").splitlines()
+        self.assertIn("runs/civvis-1/summary.json", on_branch)
+        self.assertIn("runs/civvis-2/summary.json", on_branch)
+        rows = [json.loads(line)["tag"] for line in _git(
+            self.origin, "show", f"refs/heads/ledger:{civ6_ladder.RESULTS_PATH}").splitlines()]
+        self.assertEqual(sorted(rows), ["civvis-1", "civvis-2"])
+        # The other seat's run log never came down to this host.
+        theirs = [line.split()[2] for line in _git(
+            self.origin, "ls-tree", "-r", "refs/heads/ledger", "runs/civvis-1").splitlines()
+            if line.endswith("events.jsonl.gz")]
+        self.assertTrue(theirs)
+        # The ledger's own remote lends what is missing; `origin` is left as
+        # it was, so nothing else fetched from it is filtered.
+        ledger_remote = "origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX
+        self.assertEqual(_git(self.work, "config", "--get", f"remote.{ledger_remote}.promisor"),
+                         "true")
+        self.assertEqual(_git(self.work, "config", "--get", f"remote.{ledger_remote}.url"),
+                         str(self.origin))
+        self.assertEqual(_git(self.work, "config", "--get",
+                              f"remote.{ledger_remote}.skipFetchAll"), "true")
+        self.assertEqual(self.config_keys("remote.origin."),
+                         {"remote.origin.url", "remote.origin.fetch"})
+        # Publishing fetched none of what it did not read: the other seat's
+        # run log is still missing after the commit and the push.
+        self.assertTrue(set(theirs) <= self.missing(self.work, tip))
+        # A missing ledger blob is still read on demand.
+        self.assertEqual(json.loads(_git(self.work, "show", f"{tip}:runs/civvis-1/summary.json"))
+                         ["tag"], "civvis-1")
+
+    def test_a_later_fetch_of_another_branch_stays_whole(self):
+        tip = civ6_ladder.ledger_tip(self.work, env=PROBE)
+        # An on-demand read of a missing ledger blob: git writes the filter
+        # back onto whichever remote it fetched that blob from.
+        _git(self.work, "show", f"{tip}:runs/civvis-1/summary.json")
+        self.assertNotIn("remote.origin.partialclonefilter", self.config_keys("remote.origin."))
+        self.assertNotIn("remote.origin.promisor", self.config_keys("remote.origin."))
+        other = Path(self.tmp.name) / "other"
+        self.clone(other)
+        (other / "fresh.txt").write_text("a new file on main\n")
+        _git(other, "add", "--", "fresh.txt")
+        _git(other, "commit", "-q", "-m", "fresh")
+        _git(other, "push", "-q", "origin", "HEAD:refs/heads/main")
+        _git(self.work, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+        self.assertEqual(self.missing(self.work, "refs/remotes/origin/main"), set())
+
+    def test_every_later_ledger_fetch_goes_through_the_ledger_remote(self):
+        seen = []
+        real = civ6_ladder._run_bounded
+
+        def recording(argv, **kwargs):
+            seen.append(argv)
+            return real(argv, **kwargs)
+
+        with patch.object(civ6_ladder, "_run_bounded", recording):
+            first = civ6_ladder.ledger_tip(self.work, env=PROBE)
+            # Another seat publishes; this clone's next fetch picks it up.
+            seat = Path(self.tmp.name) / "seat"
+            civ6_ladder.publish_run("civvis-2", self.runs, repo=seat, env=PROBE)
+            second = civ6_ladder.ledger_tip(self.work, env=PROBE)
+        self.assertNotEqual(first, second)
+        self.assertEqual(second, _git(self.origin, "rev-parse", "refs/heads/ledger"))
+        fetches = [argv for argv in seen if "fetch" in argv and "-C" in argv
+                   and argv[argv.index("-C") + 1] == str(self.work)]
+        self.assertEqual(len(fetches), 2, seen)
+        ledger_remote = "origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX
+        self.assertIn(civ6_ladder.LEDGER_FIRST_FETCH_FILTER, fetches[0])
+        for argv in fetches:
+            self.assertIn(ledger_remote, argv)
+            self.assertNotIn("origin", argv[argv.index("fetch"):])
+        # The listing still asks `origin`.
+        listings = [argv for argv in seen if "ls-remote" in argv]
+        self.assertTrue(listings and all("origin" in argv for argv in listings))
+
+    def test_a_whole_ledger_keeps_fetching_from_origin(self):
+        _git(self.work, "fetch", "-q", "origin", "+refs/heads/ledger:refs/remotes/origin/ledger")
+        seen = []
+        real = civ6_ladder._run_bounded
+
+        def recording(argv, **kwargs):
+            seen.append(argv)
+            return real(argv, **kwargs)
+
+        with patch.object(civ6_ladder, "_run_bounded", recording):
+            civ6_ladder.ledger_tip(self.work, env=PROBE)
+        fetch = [argv for argv in seen if "fetch" in argv][0]
+        self.assertEqual(fetch[fetch.index("fetch") + 2], "origin")
+        self.assertNotIn(civ6_ladder.LEDGER_FIRST_FETCH_FILTER, fetch)
+        self.assertEqual(self.config_keys("remote.origin" + civ6_ladder.LEDGER_PROMISOR_SUFFIX),
+                         set())
 
 
 class ResultRowTests(unittest.TestCase):

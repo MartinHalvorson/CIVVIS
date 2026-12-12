@@ -206,6 +206,13 @@ pub(super) fn spare_the_one_blow_calling(
 }
 
 impl AdvancedAi {
+    /// Whether the one-blow rewrite runs: `anvil-spares-the-one-blow`, or
+    /// `spared-soldiers-come-to-every-city-2`, which carries the rewrite with
+    /// its limit because the two help only together.
+    pub(super) fn anvil_rewrite_on(&self) -> bool {
+        self.anvil_spares_the_one_blow || self.spared_soldiers_come_to_every_city_2
+    }
+
     /// `anvil-spares-the-one-blow`: rewrite this turn's Anvil posts for city
     /// `cid`. Called right after the posts are drawn; nothing with the gene
     /// off.
@@ -216,7 +223,7 @@ impl AdvancedAi {
         cid: u32,
         members: &[u32],
     ) {
-        if !self.anvil_spares_the_one_blow {
+        if !self.anvil_rewrite_on() {
             return;
         }
         let Some(city) = g.cities.get(&cid).map(|c| c.pos) else {
@@ -280,6 +287,13 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Decision,
                     "Anvil at {name}: the {kind} {out} tiles out comes in to {to:?}";
                     "spared-soldiers-come-to-every-city: no city of ours leaves a posted soldier standing off past {CAPITAL_STAND_OFF} tiles";
+                    to);
+                continue;
+            }
+            if self.stand_off_gene(g, pid, cid) == Some("spared-soldiers-come-to-every-city-2") {
+                think!(self.journal(), Military, Decision,
+                    "Anvil at {name}: the {kind} {out} tiles out comes in to {to:?}";
+                    "spared-soldiers-come-to-every-city-2: the one-blow rewrite runs and no city of ours leaves a posted soldier standing off past {CAPITAL_STAND_OFF} tiles";
                     to);
                 continue;
             }
