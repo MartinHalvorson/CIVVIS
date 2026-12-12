@@ -1049,7 +1049,7 @@
         <p class="sp-legend" data-victories></p>
       </div>
       <div class="sp-scroll" tabindex="0" role="region" aria-labelledby="self-play-title">
-        <table class="sp-table">
+        <table class="sp-table" data-tournaments>
           <thead><tr>
             <th scope="col">Reported</th><th scope="col">Tournament</th><th scope="col" class="is-num">Games</th><th scope="col" class="is-num">Genes</th>
             <th scope="col" class="is-num">On by default</th><th scope="col">Genome change</th><th scope="col">Won by</th><th scope="col">Table</th><th scope="col" class="is-num">Wall time</th>
@@ -2023,8 +2023,9 @@
     const named = (kind) => kind.charAt(0).toUpperCase() + kind.slice(1);
     const key = box.querySelector("[data-victories]");
     for (const kind of VICTORIES) { const item = el("span"); item.append(el("span", "sp-key is-" + kind), named(kind)); key.append(item); }
-    const body = box.querySelector(".sp-table tbody");
-    const columns = box.querySelectorAll(".sp-table thead th").length;
+    const tournamentTable = box.querySelector("[data-tournaments]");
+    const body = tournamentTable.tBodies[0];
+    const columns = tournamentTable.tHead.rows[0].cells.length;
     const lasted = (hours) => (hours == null ? "" : hours < 48 ? hours.toFixed(hours < 10 ? 1 : 0) + " h" : (hours / 24).toFixed(1) + " d");
     let opened = 0;
     const change = (cell, genome, tr) => {
