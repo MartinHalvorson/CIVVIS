@@ -12994,7 +12994,6 @@ mod culture_road_inspirations;
 mod culture_road_triggers;
 /// `culture-routes-reach-every-rival`: see `advanced/culture_routes.rs`.
 mod culture_routes;
-mod native_route_offers;
 /// `culture-seat-allies`: see `advanced/culture_seat_allies.rs`.
 mod culture_seat_allies;
 /// `heritage-tourism-takes-the-held-art`: Heritage Tourism first, and it may
@@ -13413,6 +13412,7 @@ mod land_grab_outlasts;
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
 mod native_breach_garrison_upgrade;
+mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
