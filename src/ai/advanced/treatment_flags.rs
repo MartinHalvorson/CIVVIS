@@ -794,6 +794,10 @@ impl AdvancedAi {
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
         launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
+        /// `outgunned-peace-learns-the-upgrade`: research takes the standing
+        /// army's upgrade at peace beside a neighbour of twice our power.
+        /// Opt-in; see `advanced/outgunned_peace_learns_the_upgrade.rs`.
+        outgunned_peace_learns_the_upgrade => enable_outgunned_peace_learns_the_upgrade, disable_outgunned_peace_learns_the_upgrade;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
@@ -975,6 +979,9 @@ impl AdvancedAi {
         /// Opt-in gene `reserve-garrisons-the-short-cities`; see
         /// `advanced/reserve_garrisons_the_short_cities.rs`.
         reserve_garrisons_the_short_cities => enable_reserve_garrisons_the_short_cities, disable_reserve_garrisons_the_short_cities;
+        /// Opt-in gene `retainers-leads-an-amenity-crisis`; see
+        /// `advanced/retainers_leads_an_amenity_crisis.rs`.
+        retainers_leads_an_amenity_crisis => enable_retainers_leads_an_amenity_crisis, disable_retainers_leads_an_amenity_crisis;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1201,6 +1208,10 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-surge-takes-the-peace`; see
         /// `advanced/stalled_surge_takes_the_peace.rs`.
         stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
+        /// `surge-arm-yields-to-the-capture`: an arming air surge yields the
+        /// war to a ground capture that reads Go. Opt-in; see
+        /// `advanced/surge_arm_yields_to_the_capture.rs`.
+        surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

@@ -68,6 +68,7 @@ impl AdvancedAi {
     pub(super) fn open_air_museum_value(
         &self,
         g: &Game,
+        actor: usize,
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
@@ -106,7 +107,9 @@ impl AdvancedAi {
             .filter(|other| {
                 other.as_str() != OPEN_AIR_MUSEUM && g.rules.improvements[other].builder_buildable
             })
-            .map(|other| self.improvement_value_with_appeal(g, pos, &other, strategy, &appeal))
+            .map(|other| {
+                self.improvement_value_with_appeal(g, actor, pos, &other, strategy, &appeal)
+            })
             .fold(0.0_f64, f64::max);
         worth - given_up
     }

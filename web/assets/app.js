@@ -7867,23 +7867,25 @@ function stateFrameSequence(st) {
 function adoptTiles(st) {
   const map = st && st.map;
   if (!map) return st;
-  if (Array.isArray(map.tiles)) {
-    tileStore = {seed: st.seed, turn: st.turn,
-                 finished:gameFinished(st),
-                 sequence:stateFrameSequence(st),
-                 tiles: map.tiles};
-    return st;
+  if (!Array.isArray(map.tiles)) {
+    const patch = map.tiles_changed;
+    if (!Array.isArray(patch)) return st;
+    if (!tileStore || tileStore.seed !== st.seed)
+      throw new Error("tile patch for a world this page is not holding");
+    const tiles = tileStore.tiles.slice();
+    for (const [at, tile] of patch) tiles[at] = tile;
+    map.tiles = tiles;
   }
-  const patch = map.tiles_changed;
-  if (!Array.isArray(patch)) return st;
-  if (!tileStore || tileStore.seed !== st.seed)
-    throw new Error("tile patch for a world this page is not holding");
-  const tiles = tileStore.tiles.slice();
-  for (const [at, tile] of patch) tiles[at] = tile;
+  if (map.sight_from_tiles === true) {
+    // Only a full-map spectator gets this marker. Use this frame's tile
+    // order, including any replacements, and keep both lists independent.
+    st.visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    st.turn_visible = map.tiles.map(tile => [tile.pos[0], tile.pos[1]]);
+    delete map.sight_from_tiles;
+  }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
-               sequence:stateFrameSequence(st), tiles};
-  map.tiles = tiles;
+               sequence:stateFrameSequence(st), tiles: map.tiles};
   return st;
 }
 // Operator-requested simulation requirement: every published boundary is owed
@@ -7939,7 +7941,7 @@ function paintedQuery() {
   // server to hold the answer back until there is a next turn, and the human
   // game's one-off boot read wants the state that exists now.
   const held = SPEC && tileStore
-    ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}` : "";
+    ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}&sight=tiles` : "";
   const who = `&viewer=${VIEWER_ID}`;
   // The last thought this page holds. Naming it is what asks for the AI
   // reasoning delta and what keeps it to the handful of lines recorded since,
