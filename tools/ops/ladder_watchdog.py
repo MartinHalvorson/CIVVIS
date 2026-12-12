@@ -50,6 +50,8 @@ Two failure modes, one keeper
   game?* Stop the wedged supervisor and let the next tick start a fresh one.
   A supervisor that started more recently than the staleness limit is not
   wedged yet, whatever the ledger's age: it has not had time to finish a game.
+  If its foreground compiler is still working, check again next tick, up
+  to twice the game limit for one build.
 
 Both rules live in one interval job rather than two, because they are the same
 question asked in two directions and splitting them needs an ordering between
@@ -269,6 +271,61 @@ def elapsed_hours(etime: str) -> float | None:
     return (int(days or 0) * 86400 + seconds) / 3600
 
 
+def release_compilers(pid: int, max_hours: float) -> dict[tuple[int, int], str] | None:
+    """CPU clocks for the supervisor's direct release build, or None on a ps error.
+
+    On December 12 a 193 minute build outlasted the three hour game limit.
+    The keeper sent TERM at 12:56 UTC. When cargo returned at 13:04 the
+    pending signal ended the supervisor before it could start a single game.
+    Only the foreground build blocks play. The supervisor can also have a
+    background prebuild, and other worktrees run their own cargo commands.
+    """
+    try:
+        result = subprocess.run(
+            ["ps", "-axww", "-o", "pid=,ppid=,etime=,time=,command="],
+            capture_output=True, text=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode:
+        return None
+    builds = set()
+    clocks = {}
+    for row in result.stdout.splitlines():
+        fields = row.split(None, 5)
+        if len(fields) != 6:
+            continue
+        child, parent, elapsed, cpu, exe, args = fields
+        if not (child.isdecimal() and parent.isdecimal()):
+            continue
+        # Match the foreground command in civvis-game-supervisor.sh.
+        if (int(parent) == pid and os.path.basename(exe) == "cargo"
+                and args.split() == ["build", "--release", "--bin", "civvis_orders",
+                                     "--bin", "civvis"]):
+            age = elapsed_hours(elapsed)
+            if age is not None and age < max_hours:
+                builds.add(int(child))
+        if (os.path.basename(exe) == "rustc"
+                and args.split(None, 2)[:2] in (["--crate-name", "civvis"],
+                                                ["--crate-name", "civvis_orders"])
+                and elapsed_hours(cpu.partition(".")[0]) is not None):
+            clocks[int(parent), int(child)] = cpu
+    return {key: clock for key, clock in clocks.items() if key[0] in builds}
+
+
+def release_build_advancing(pid: int, stale_hours: float) -> bool:
+    """Grant one tick for measured work, bounded even for a spinning compiler."""
+    before = release_compilers(pid, 2 * stale_hours)
+    if not before:
+        return False
+    time.sleep(2)
+    after = release_compilers(pid, 2 * stale_hours)
+    if after is None:
+        return False
+    # A changed compiler set includes cargo finishing between reads. Let the
+    # supervisor start the game. An absent build gets no grace next tick.
+    return before != after
+
+
 def start_supervisor(script: Path | None = None, runner=None) -> tuple[bool, str]:
     """Start the loop THROUGH Terminal, which is the only context that can play.
 
@@ -458,6 +515,11 @@ def main(argv: list[str] | None = None) -> int:
         log(args.log, f"STALE {problem} — but the newest run wrote an event "
                       f"{quiet:.0f}s ago, so supervisor pid {alive} is playing, "
                       f"not wedged; leaving it alone")
+        return 1
+
+    if release_build_advancing(alive, args.stale_hours):
+        log(args.log, f"STALE {problem} — supervisor pid {alive} is making "
+                      "progress on the release build, checking again next tick")
         return 1
 
     log(args.log, f"STALE {problem} — supervisor pid {alive} is alive but not "

@@ -346,6 +346,70 @@ class ASupervisorThatJustStarted(KeeperTestCase):
             self.assertEqual(self.stopped, [os.getpid()])
 
 
+class AForegroundReleaseBuild(KeeperTestCase):
+    """Reproduce the stop eight minutes before the December 12 build finished."""
+
+    supervisor_age = 3.1
+
+    def sample(self, clock="8:48.00", *, age="03:05:42", pid=None,
+               parent=302, crate="civvis", command="build --release"):
+        owner = os.getpid() if pid is None else pid
+        # ps has no guaranteed parent-first ordering.
+        return (f"303 {parent} 01:01:15 {clock} /rust/bin/rustc --crate-name "
+                f"{crate} --edition=2021 src/lib.rs\n"
+                f"302 {owner} {age} 0:00.73 /rust/bin/cargo {command} "
+                "--bin civvis_orders --bin civvis\n")
+
+    def run_tick(self, *samples):
+        def ps(output):
+            if isinstance(output, Exception):
+                return output
+            return subprocess.CompletedProcess(["ps"], 0, stdout=output)
+
+        with (TemporaryDirectory() as raw,
+              mock.patch.object(ladder_watchdog, "notify"),
+              mock.patch.object(ladder_watchdog.subprocess, "run",
+                                side_effect=[ps(s) for s in samples]) as probe,
+              mock.patch.object(ladder_watchdog.time, "sleep") as pause):
+            tmp = Path(raw)
+            code = ladder_watchdog.main([
+                "--runs", str(ledger_with(tmp, [6.7])), "--stale-hours", "3",
+                "--lock", str(self.live_lock(tmp)), "--state", str(tmp / "state.json"),
+                "--log", str(tmp / "log")])
+            self.assertEqual(code, 1)
+            self.assertEqual(probe.call_count, len(samples))
+            self.assertEqual(pause.call_count, len(samples) - 1)
+            return (tmp / "log").read_text(), (tmp / "state.json").exists()
+
+    def test_compiling_either_host_binary_defers_a_stop_without_a_cooldown(self):
+        for crate in ("civvis", "civvis_orders"):
+            log, acted = self.run_tick(self.sample(crate=crate),
+                                       self.sample("8:48.19", crate=crate))
+            self.assertFalse(acted)
+            self.assertIn("progress on the release build", log)
+            self.assertEqual(self.stopped, [])
+
+    def test_return_from_cargo_gets_one_tick_to_launch(self):
+        self.run_tick(self.sample(), "")
+        self.assertEqual(self.stopped, [])
+        self.run_tick("")
+        self.assertEqual(self.stopped, [os.getpid()])
+
+    def test_a_stuck_compiler_or_a_failed_probe_does_not_hide_a_wedge(self):
+        for last in (self.sample(), OSError("ps failed")):
+            self.stopped.clear()
+            self.run_tick(self.sample(), last)
+            self.assertEqual(self.stopped, [os.getpid()])
+
+    def test_only_the_bounded_foreground_build_can_defer_recovery(self):
+        for row in (self.sample(pid=0), self.sample(parent=999),
+                    self.sample(crate="gene_screen"), self.sample(command="test"),
+                    self.sample(age="06:00:00"), self.sample(age="?"), "bad row"):
+            self.stopped.clear()
+            self.run_tick(row)
+            self.assertEqual(self.stopped, [os.getpid()])
+
+
 class TheAgeIsReadFromPs(unittest.TestCase):
     def test_every_shape_ps_prints(self):
         for etime, hours in (("00:28", 28 / 3600), ("  17:42\n", 1062 / 3600),
