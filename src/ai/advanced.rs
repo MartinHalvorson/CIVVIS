@@ -12193,6 +12193,11 @@ pub struct AdvancedAi {
     /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
     /// Opt-in.
     war_learns_the_castle: bool,
+    /// `war-in-hand-buys-the-gun-resource`: the Niter or Oil purchase and the
+    /// deposit buy run for a campaign whose target we are at war with under
+    /// any victory target, not only Domination. See
+    /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
+    war_in_hand_buys_the_gun_resource: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12660,6 +12665,9 @@ mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
+/// `war-in-hand-buys-the-gun-resource`: see
+/// `advanced/war_in_hand_buys_the_gun_resource.rs`.
+mod war_in_hand_buys_the_gun_resource;
 /// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
 mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
