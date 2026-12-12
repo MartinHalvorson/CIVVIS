@@ -2456,6 +2456,12 @@ pub const GENES: &[Gene] = &[
     // and the Trader: live King turn 60 to 100, only 54-57% of cities older
     // than 20 turns held one and culture trailed 10.6 against 27.3. See
     // `BasicAi::monument_first`.
+    // 2026-12-12 (operator, playtesting): inside the opening book the
+    // capital's Monument follows its first build, and past the book a city
+    // with no Monument takes its idle queue for one and keeps it through
+    // the routine claims (`ai/monument_opens_the_city.rs`,
+    // `advanced/monument_first.rs`). The screens this row was measured on
+    // predate both.
     Gene { tag: "monument-first", field: "monument_first", kind: Kind::OptIn, enable: AdvancedAi::enable_monument_first, disable: AdvancedAi::disable_monument_first },
     Gene { tag: "shared-danger", field: "shared_danger", kind: Kind::OptIn, enable: AdvancedAi::enable_shared_danger, disable: AdvancedAi::disable_shared_danger },
     // V2 also gives the capital's Library the slot campus-before-harbor-2

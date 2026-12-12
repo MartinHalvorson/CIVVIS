@@ -247,8 +247,11 @@ fn a_monument_past_the_cap_is_not_claimed() {
     }
 }
 
-/// The bound Granary claim takes a Monument's queue (live: Argos at turn 18);
-/// with the gene it leaves the Monument the city opened on.
+/// The bound Granary claim takes a Monument's queue. Live, Deity
+/// (`civvis-t11-20261211T192702Z`): Thessalonica started its Monument the
+/// turn it was founded (36), the Granary took the queue at turn 41 and the
+/// Monument came back at turn 62. With the gene the Granary leaves the
+/// Monument the city opened on.
 #[test]
 fn the_bound_granary_leaves_the_opening_monument() {
     let (mut game, _capital, second) = two_cities();
