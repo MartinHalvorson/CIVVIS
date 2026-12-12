@@ -207,6 +207,24 @@ the active `naval-recon-2`'s +0.85 (SE 0.23) both compare a version
 with a mixture of other versions and no policy. These estimates cannot
 resolve which version is better head to head.
 
+**A separate tournament** (#7048, build `82055fde3b`) supplied 8,769 more
+games on disjoint seeds. Leave these out of the rankings. Five of the
+six positive results and nine of the ten negative results had the same
+sign. The exceptions were `strategic-wonders` (−0.01) and
+`open-city-is-the-objective` (+0.48). The Great Person card policy
+scored −1.22 points (SE 0.37) and the original `naval-recon` scored
++0.86 (SE 0.33). Directions alone are a weak check. This batch rotated
+the enabled victories and the same families still competed for seats.
+
+The November 9 rotation merits a separate test. It removed
+`culture-cold-war-window`, which changes the civic order, and
+`lane-culture-spending`. Two more removals have strong evidence of
+faster research at t150 but small effects on its scale. In the original
+21 batches `chase-every-boost` added 0.194 technologies (SE 0.017)
+with −0.45 points on wins (SE 0.18). `city-target-meets-the-map`
+added 0.092 technologies (SE 0.013) with +0.17 points (SE 0.14).
+These are all-seat averages.
+
 ### Which victories ended the tournaments?
 
 | Standard six-seat batches | Games | Science ended game | Culture ended game |
@@ -224,3 +242,113 @@ Culture came **after** an initial increase following the cut. #6574
 stopped awarding passive Tourism for turns before contact. #6608 added
 Inspiration progress to lifetime Culture, which increases domestic
 tourists. Other game and AI changes landed in the same period.
+
+## How to test a return
+
+Keep three questions separate. A ledger change can leave the decider
+unchanged. A decider change can leave a particular game's orders unchanged.
+A changed game can end earlier and still be a loss.
+
+### Paired maps
+
+Use `science_race` at the benchmark's six-player Deity settings, with
+both Diplomatic and Religious off. Seat 0 plays its assigned victory
+without the AI handicap and moves first. The five rivals are the
+[calibrated stand-ins](2026-11-28-science-race.md). They have the
+handicap, a 62-tech floor for space and 175% space project costs.
+Their city counts differ from Firaxis. Pair map, civilizations, seat,
+rivals and code. Count the first actual winner, by assigned route and
+by any route. Retain early eliminations.
+
+* **Science** continues after a rival wins to measure the flight. Cap
+  landings at t251, assigning 251 to unfinished and eliminated seats.
+  A landing after the first result earns no win. Remaining-turn logic
+  changes during play-on.
+* **Culture** stops at the first result. Measure visitors as a percentage
+  of the target at that point, which can change with the rival or end
+  turn. Also count Cold War by t145 and targeted Tourism by t155 in all
+  games. The latter includes concert spillover. The observer samples
+  the start of a world turn, so it can miss a final-turn performance.
+* Fixed-turn means compare pairs still alive with a mark on both sides,
+  at or before the decision. These estimates condition on survival.
+  First-result wins and deadline counts keep the entire denominator.
+
+| Purpose | First seed | Maps per list | Comparison |
+|---|---:|---:|---|
+| Historical | 121280000 | 48 | Before, host cut, both cuts on identical game code |
+| Early diagnostic | 121285000 | 24 | Stop after observing t125 with the original t250 horizon |
+| Discovery | 121288000 | 48 | Each challenger against the same starting live list |
+| Independent check | 121300000 | Chosen before the run | One leading challenger per supported lane against its own control |
+
+The registration used two-sided exact McNemar tests of first **assigned**
+wins for the independent check, with a threshold of 0.025 per lane. A gain
+is a map the challenger alone won by the assigned route. A loss is the
+reverse. Inspect any-route wins and survival for harm. Discovery maps,
+other outcomes and later scenario checks are exploratory. Secondary
+continuous intervals use the paired mean ±1.96 standard errors. The
+binary difference intervals bound each discordant probability separately
+with a 97.5% Clopper–Pearson interval and combine the extremes. This is
+conservative even if no pair changed winners.
+
+Two checks link these experiments. On five maps per lane the original
+release and the instrumented release agreed on every original JSON field
+except elapsed seconds. On two maps per historical list and lane, the
+initial diagnostic build and the release agreed on every shared gameplay
+field. The historical rows predate first-turn milestones and survival
+at the first result. Do not use end-of-play-on survival in their place.
+
+### What each list asks
+
+| Label | Change to the starting live seat |
+|---|---|
+| `full` | Return the 14 Science or 19 Culture names still absent after the live cuts |
+| `firstReview`, `defaults` | Return the remaining two or eight names from that November default change |
+| `rotation` | Seat the 27 missing November 9 fields and remove five siblings |
+| `laneFields` | Return missing fields from both November default cuts and this lane's live difference, replacing siblings |
+| `quietFields` | Restore the four overridden fields in the study |
+| `positiveFields` | Keep eight missing fields with positive raw and adjusted estimates and raw z above 0.5 |
+| `withdraw` | Remove the recovered live names from the current seat |
+| `support` | Withhold the five positive discoveries the live force list can control |
+| `risk` | Withhold eight active negative discoveries, leaving the Campus policy in place |
+
+These are interventions on the present code. Replaying a historical list
+does not restore that month's game engine. A bundle can switch off siblings
+or expose fallbacks. For example, `full` clears the fields for
+`age-closer-2` and `city-campaign-3`. `withdraw` turns off 217 or 218
+fields and turns four others on. See the ordered inputs and field changes
+in the evidence for the exact resulting seats.
+
+### Separate player strength from the share of games ending in Culture
+
+Two additional experiments use six random Prince seats and all victory
+types. Keep the control's civilizations and targets on every map. Count
+each ending once. A game that switches from Culture to Science tells us
+which path won. It can leave the winning seat unchanged.
+
+1. Vary **only the scoring rules** on identical seat genomes. Compare
+   backfilled Tourism without Inspiration credit, contact-gated Tourism
+   without credit, and current rules. The tests change these two mechanisms
+   in the December engine. They do not reconstruct any complete older
+   engine. Use all 192 maps from seed 121810000. The diagnostic switches
+   live in an offline patch in the evidence.
+2. On current rules, compare **the probabilities of drawing a policy**.
+   Start with the 311 deployment defaults. Add missing families from #5994
+   alone or both reviews. Move 64 or 106 independent policy or family
+   probabilities from 25% to 75%, across all six seats. Keep the five
+   low-frequency cost caps. This tests a tournament returning to those
+   defaults. It cannot measure a single restored player against five
+   unchanged opponents.
+
+For the second experiment, keep the current version in every already-on
+family. Where two absent versions qualify, choose the one with the higher
+win estimate from the 21 batches. This can select different versions
+for the two interventions. A naive union of lists failed a three-map
+check. Some unpriced families changed their preferred version and
+displaced existing selections. Exclude those maps from the probability
+comparisons. Use 189 further maps, nine blocks of 21 starting at 121810003.
+
+Hold every original on-bit fixed. For a newly selected family, assign its
+additional probability to each version in proportion to the increase in
+that version's marginal probability. Use the original draw to do this
+without advancing the random stream for any unrelated family. Check the
+result one seat at a time.
