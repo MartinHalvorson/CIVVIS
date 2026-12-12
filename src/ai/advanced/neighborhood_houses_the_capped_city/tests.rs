@@ -168,13 +168,27 @@ fn kongo_keeps_the_mbanza_claim_without_a_food_surplus() {
     }
     g.players[0].civ = "Kongo".to_string();
     g.players[0].civics.insert(crate::name!("guilds"));
+    // A forest site also requires the feature removal technology.
+    g.players[0].techs.insert(crate::name!("mining"));
     let ai = armed();
     let plan = ai.assess(&g, 0);
     let mbanza = BasicAi::civ_district(&g, 0, "neighborhood");
     assert_eq!(mbanza, crate::name!("mbanza"));
     assert!(g.rules.districts[mbanza].yields.food > 0.0);
+    assert!(g.district_sites(cid, mbanza).into_iter().any(|pos| {
+        g.can_produce(
+            0,
+            cid,
+            &Item::District {
+                district: mbanza,
+                pos,
+            },
+        )
+    }));
     assert!(g.city_yields(cid).food <= 2.0 * g.cities[&cid].pop as f64);
-    let claim = ai.capped_neighborhood_item(&g, 0, cid, &plan).unwrap();
+    let claim = ai
+        .capped_neighborhood_item(&g, 0, cid, &plan)
+        .expect("a legal Mbanza retains priority even without a food surplus");
     assert!(matches!(claim.item, Item::District { district, .. } if district == mbanza));
 }
 
