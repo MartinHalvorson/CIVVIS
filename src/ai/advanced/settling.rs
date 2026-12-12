@@ -591,6 +591,7 @@ impl AdvancedAi {
             let atlas_positions = candidates.iter().map(|(pos, _)| *pos).collect::<Vec<_>>();
             self.settlement_atlas_values(g, pid, &atlas_positions);
         }
+        let score_visible = self.settlement_scan_scorer(g, pid, &visible);
         let mut score_site = |pos| {
             // The local and global radius passes in `best_settler_target` can
             // contain the same plot. Their distance penalties differ, but
@@ -603,10 +604,12 @@ impl AdvancedAi {
             {
                 value
             } else {
-                let value = if self.settlement_safety {
+                let value = if !self.settlement_safety {
+                    self.legacy_settle_value(g, pid, pos)
+                } else if stop_at_first {
                     self.settle_value_visible(g, pid, pos, &visible)
                 } else {
-                    self.legacy_settle_value(g, pid, pos)
+                    score_visible(pos)
                 };
                 if let Some(cache) = score_cache.as_deref_mut() {
                     cache.insert(pos, value);

@@ -327,6 +327,75 @@ def branch_pr_settled_heads(repo: str, branch: str) -> list[str] | None:
     return heads
 
 
+def public_branch(branch: str) -> str:
+    """`branch` as a ref on the remote may spell it.
+
+    A ref's name is public and permanent. Until 2026-12-11 a machine ID could
+    be built from a person's name, and a worktree started before then still
+    sits on such a branch: every rescue of it put the name back on the remote.
+    `civvis_collab start` swaps a retired ID for the canonical one of the same
+    machine, and this does the same to the `<machine>` of `agent/<machine>/...`
+    ("machine" where the old ID fitted several).
+
+    ⚠ A rescue is never lost to this lookup. If the table cannot be read the
+    segment becomes a digest of itself, which is stable and names nobody.
+    """
+    parts = branch.split("/")
+    if len(parts) < 3 or parts[0] != "agent":
+        return branch
+    try:
+        import civvis_collab  # here, not at the top: it is only needed to name a rescue
+        canonical = civvis_collab.retired_machine(parts[1])
+    except Exception:  # noqa: BLE001 - see the docstring
+        canonical = "host-" + hashlib.sha256(parts[1].encode("utf-8")).hexdigest()[:10]
+    if canonical is not None:
+        parts[1] = canonical or "machine"
+    return "/".join(parts)
+
+
+def public_bytes(name: str, data: bytes) -> bytes:
+    """The bytes of the loose file `name` as the remote may hold them.
+
+    A loose file is a script, a log or a note that was never meant for a
+    repository, and it quotes the directory it was written in: 45 of the 546
+    files rescued from one machine by 2026-12-12 named its account. This is
+    the rewrite `tools/impersonal.py` gives evidence: each name becomes a
+    stand-in of the same length (inside a `.gz`, `.xz` or tar as well), and a
+    file that names nobody is returned as it is.
+
+    ⚠ Never at the price of the rescue: if the rewrite cannot run, the bytes
+    are saved as they are and the reason is printed.
+    """
+    try:
+        import impersonal  # here, not at the top: it is only needed by a rescue
+        return impersonal.transformed(name, data, impersonal.rewritten)
+    except Exception as error:  # noqa: BLE001 - see the docstring
+        print(f"civvis_worktree_audit: {name}: names not rewritten ({error!r}); "
+              "saved as it is", file=sys.stderr)
+        return data
+
+
+def public_blob(repo: str, blob: str, path: str) -> str:
+    """The blob to publish for the loose file at `path`, whose own is `blob`.
+
+    The file's own blob has already been written locally, and stays: it is
+    what tells the next scan the file is saved. Only this one is in the tree
+    that is pushed.
+    """
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return blob
+    shown = public_bytes(os.path.basename(path), data)
+    if shown == data:
+        return blob
+    written = subprocess.run(
+        ["git", "-C", repo, "-c", "gc.auto=0", "hash-object", "-w", "--stdin"],
+        input=shown, capture_output=True)
+    return written.stdout.decode("ascii", "replace").strip() or blob
+
+
 def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
     """Push the worktree's contents to `refs/civvis/wip/<branch>`, return the sha.
 
@@ -373,7 +442,6 @@ def snapshot(repo: str, tree_path: str, branch: str) -> str | None:
         if not commit:
             return None
     # See the module docstring: refs/heads/wip/* is rejected by the pre-push hook.
-    ref = f"refs/civvis/wip/{branch}"
     # ⚠ `--force`, not `--force-with-lease`. The lease needs a remote-tracking
     # ref to compare against, and nothing under refs/civvis/ is ever fetched by
     # the default refspec — so the FIRST rescue succeeds and every later one is
@@ -391,7 +459,7 @@ def push_wip(tree_path: str, sha: str, branch: str) -> bool:
     rejected for a lease it cannot know. This ref is a rolling snapshot this
     tool alone writes; overwriting our own previous snapshot is the point.
     """
-    ref = f"refs/civvis/wip/{branch}"
+    ref = f"refs/civvis/wip/{public_branch(branch)}"
     pushed = subprocess.run(
         ["git", "-C", tree_path, "-c", "gc.auto=0", "push", "--force",
          "origin", f"{sha}:{ref}"],
@@ -403,6 +471,29 @@ def push_wip(tree_path: str, sha: str, branch: str) -> bool:
     # before the push would let a failed push read as a rescue.
     git("update-ref", ref, sha, repo=tree_path)
     return True
+
+
+def fetch_wip(repo: str, branch: str) -> bool:
+    """Bring `refs/civvis/wip/<branch>` here as the remote holds it now.
+
+    Nothing under refs/civvis/ is fetched by the default refspec, so the local
+    ref is only this clone's memory of its own last push. The stranded ref is
+    a CHAIN, each rescue a child of the one before, and it is pushed with
+    `--force`: chained onto that memory, a clone puts back whatever it pushed
+    last. Two clones that share a label (one machine, two accounts) replace
+    each other's whole chain on every rescue, and a chain that was rewritten
+    on the remote on 2026-12-12 to take a home directory out of 298 commit
+    messages would have come back with the next rescue from the clone that
+    wrote it.
+
+    A fetch that fails (the ref does not exist yet, no network) leaves the
+    local ref as it was, which is what every rescue did before.
+    """
+    ref = f"refs/civvis/wip/{public_branch(branch)}"
+    return subprocess.run(
+        ["git", "-C", repo, "-c", "gc.auto=0", "fetch", "-q", "--no-tags",
+         "origin", f"+{ref}:{ref}"],
+        capture_output=True, text=True).returncode == 0
 
 
 def preserve_head(tree_path: str, head: str, branch: str) -> str | None:
@@ -574,7 +665,9 @@ def rescue_loose(repo: str, scan_root: str, paths: list[str], label: str) -> str
                 if rel.startswith(".."):
                     continue
                 mode = "100755" if os.access(path, os.X_OK) else "100644"
-                entries.append(f"{mode} {blob}\t{rel}")
+                shown = public_bytes("", rel.encode("utf-8", "surrogateescape"))
+                entries.append(f"{mode} {public_blob(repo, blob, path)}\t"
+                               f"{shown.decode('utf-8', 'surrogateescape')}")
         if not entries:
             return None
         proc = subprocess.run(
@@ -588,10 +681,14 @@ def rescue_loose(repo: str, scan_root: str, paths: list[str], label: str) -> str
         if not tree:
             return None
         ref = f"refs/civvis/wip/stranded/{label}"
+        # The parent is what the REMOTE holds, not what this clone last pushed.
+        fetch_wip(repo, f"stranded/{label}")
         parent = git("rev-parse", "--verify", "--quiet", ref, repo=repo)
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         msg = (f"stranded loose files on {label} at {stamp}\n\n"
-               f"{len(entries)} file(s) under {scan_root} whose content was in no\n"
+               # Not `scan_root` itself: it is a home directory, a commit
+               # message is public, and the label already says which machine.
+               f"{len(entries)} file(s) beside its worktrees whose content was in no\n"
                "git object. Written by tools/civvis_worktree_audit.py --rescue so\n"
                "that nothing outside a worktree exists only on one disk. NOT for\n"
                "review or merge; the files on disk were not touched.\n")
@@ -647,7 +744,7 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
                 "kind": "DIRTY-ACTIVE" if active else "DIRTY-ABANDONED",
                 "detail": f"{len(dirty)} uncommitted file(s), "
                           f"last edited {idle_for:.0f} min ago"
-                          + (f"; snapshot {saved[:8]} -> refs/civvis/wip/{branch}" if saved
+                          + (f"; snapshot {saved[:8]} -> refs/civvis/wip/{public_branch(branch)}" if saved
                              else "; NOT SNAPSHOTTED" if rescue else ""),
                 "active": active, "saved": saved,
             })
@@ -663,7 +760,7 @@ def audit(repo: str, idle_minutes: int, rescue: bool, scan_root: str | None = No
             findings.append({
                 "path": path, "branch": branch, "kind": "COMMIT-NOT-ON-GITHUB",
                 "detail": f"HEAD {head[:8]} is reachable from no remote ref"
-                          + (f"; preserved -> refs/civvis/wip/{branch}" if saved
+                          + (f"; preserved -> refs/civvis/wip/{public_branch(branch)}" if saved
                              else "; NOT PRESERVED" if rescue else ""),
                 "saved": saved,
             })
