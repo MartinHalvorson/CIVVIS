@@ -176,6 +176,7 @@ fn a_nearly_complete_hall_beats_only_an_unstarted_builder() {
         .insert(Game::item_progress_key(&hall), cost - 2.0);
     let mut ai = scientist(true);
     ai.disable_near_done_work_finishes();
+    ai.disable_science_campus_and_library_pass_the_claims();
     let mut off = g.clone();
     ai.claim_queue_for_the_plaza_tier(&mut off, 0, &plan());
     assert_eq!(head(&off, capital).as_deref(), Some("builder"));
@@ -188,6 +189,58 @@ fn a_nearly_complete_hall_beats_only_an_unstarted_builder() {
     ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
     assert_eq!(head(&g, capital).as_deref(), Some("ancestral_hall"));
     assert_eq!(g.item_invested_production(capital, &hall), cost - 2.0);
+}
+
+#[test]
+fn a_paid_hall_can_supply_the_settlers_builder_but_a_slow_hall_waits() {
+    let builder = unit("builder");
+    let (mut g, cid, _) = science_empire(true, builder.clone());
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let mut ai = scientist(true);
+    ai.enable_science_campus_and_library_pass_the_claims();
+    let quote = |g: &mut Game, item: &Item, turns: f64| {
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(item),
+                crate::game::HostMenuEntry {
+                    cost: Some(75.0),
+                    turns: Some(turns),
+                },
+            );
+    };
+    let waits = |g: &Game| ai.plaza_waits_for_the_backlog_builder(g, cid, &plan(), &hall);
+    quote(&mut g, &builder, 3.0);
+    quote(&mut g, &hall, 5.0);
+    assert!(waits(&g), "an unstarted Hall still waits");
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&hall), 14.0);
+    assert!(
+        !waits(&g),
+        "a Settler already in the field can earn a free Builder"
+    );
+    quote(&mut g, &hall, 12.0);
+    assert!(
+        waits(&g),
+        "a distant finish cannot keep starving the backlog"
+    );
+    quote(&mut g, &hall, 5.0);
+    for uid in g.player_unit_ids(0) {
+        if g.units[&uid].kind == "settler" {
+            g.remove_unit(uid);
+        }
+    }
+    assert!(waits(&g), "no Settler is out and the Builder is quicker");
+    quote(&mut g, &hall, 3.0);
+    assert!(!waits(&g), "the paid Hall completes as soon as the Builder");
+    g.cities.get_mut(&cid).unwrap().production = 1.0;
+    assert!(waits(&g), "only a fresh Builder gives way");
 }
 
 /// The wait lasts only while the backlog wants the Builder: once the charges

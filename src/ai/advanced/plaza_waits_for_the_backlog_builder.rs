@@ -39,6 +39,10 @@
 //! Sinope had paid 73 of 75. A prior writer had already changed its head,
 //! so the city's saved work is what identifies the nearly complete Hall.
 //! Its free Builder for every new city starts with the next founding.
+//! Use the quick Builder's time limit for a paid Hall with a Settler
+//! already out, too. Ulm in `civvis-t11-20261207T134427Z` t54 could finish
+//! the Hall in five turns. Training a three-turn Builder first would take
+//! it past the next founding on t61 at those rates.
 
 use super::*;
 
@@ -65,14 +69,27 @@ impl AdvancedAi {
         if !self.backlog_builder_holds(g, city.owner, cid, plan, head) {
             return false;
         }
-        if self.near_done_work_finishes
-            && matches!(item, Item::Building { building } if *building == "ancestral_hall")
+        if matches!(item, Item::Building { building } if *building == "ancestral_hall")
             && g.item_invested_production(cid, head) <= 0.0
             && g.item_invested_production(cid, item) > 0.0
-            && self.production_build_turns(g, city.owner, cid, item)
-                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
         {
-            return false;
+            let hall = self.production_build_turns(g, city.owner, cid, item);
+            let near_done = self.near_done_work_finishes
+                && hall <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS;
+            // Do not let a Library passing on the Builder postpone a free
+            // Builder. Compare both on the city's own production quotes.
+            let quick_hall = self.science_campus_and_library_pass_the_claims
+                && hall <= g.standard_duration(BasicAi::WORKED_BACKLOG_BUILDER_MAX_TURNS) as f64
+                && (hall <= self.production_build_turns(g, city.owner, cid, head)
+                    || g.player_unit_ids(city.owner)
+                        .into_iter()
+                        .any(|u| g.units[&u].kind == "settler"));
+            if near_done || quick_hall {
+                think!(self.journal(), Economy, Decision,
+                       "{} finishes its Ancestral Hall before a fresh Builder", city.name;
+                       "plaza-waits-for-the-backlog-builder: {hall:.1} turns of work left to unlock a free Builder in each new city");
+                return false;
+            }
         }
         let what = Self::plain_item(item);
         // The cover as the hold reads it: without this city's own Builder.
