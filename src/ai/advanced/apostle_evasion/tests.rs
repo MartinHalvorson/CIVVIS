@@ -146,6 +146,54 @@ fn the_probe_preview_matches_the_shipped_one_in_place() {
     );
 }
 
+/// A threat carries the rival's half of the exchange for the unit it was
+/// read for, read the first time a tile is weighed. Weighed on every tile
+/// around the rival, it answers as the full preview does; for any other unit
+/// it reads the full preview.
+#[test]
+fn a_threat_weighs_every_tile_as_the_full_preview_does() {
+    let Some((mut game, mine, rival, _)) = chased() else {
+        panic!("fixture: a land tile at the edge of the Apostle's reach");
+    };
+    let rival_at = game.units[&rival].pos;
+    let other_at =
+        game.wdisk(rival_at, 3)
+            .into_iter()
+            .find(|pos| {
+                game.units_at(*pos).is_empty()
+                    && game.map.get(*pos).is_some_and(|tile| {
+                        game.rules.is_passable(tile) && !game.rules.is_water(tile)
+                    })
+            })
+            .unwrap();
+    let other = game.spawn_unit("apostle", 0, other_at);
+    game.units.get_mut(&other).unwrap().religion = Some("buddhism".into());
+    let threats = armed().theological_threats(&game, 0, mine);
+    let threat = threats
+        .iter()
+        .find(|threat| threat.rival == rival)
+        .expect("the rival is a threat");
+    assert_eq!(threat.against, mine);
+    assert!(threat.attack.get().is_none(), "nothing is read up front");
+    let mut weighed = 0;
+    for at in game.wdisk(rival_at, 3) {
+        for ours in [mine, other] {
+            assert_eq!(
+                AdvancedAi::threat_exchange_at(&game, threat, ours, at),
+                game.theological_exchange_preview_with_defender_at(rival, ours, at),
+                "{ours} on {at:?}"
+            );
+        }
+        weighed += 1;
+    }
+    assert!(weighed > 6);
+    assert_eq!(
+        threat.attack.get().copied(),
+        Some(game.theological_attack_strength(rival, mine))
+    );
+    assert!(threat.attack.get().unwrap().is_some());
+}
+
 const DETOUR_START: Pos = (5, 5);
 const DETOUR_SIDE: Pos = (5, 6);
 const DETOUR_CENTER: Pos = (6, 6);
