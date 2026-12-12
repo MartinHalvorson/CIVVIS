@@ -33,7 +33,9 @@ use crate::setup::{
     BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, TacticsRules,
     TurnStructure,
 };
-use crate::world::{DistrictFoundation, RememberedTile, Tile, TileBits, TileMemory, WorldMap};
+use crate::world::{
+    DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
+};
 use crate::{hex, mapgen, Pos};
 
 pub use crate::leader_roster::LeaderPool;
@@ -1689,7 +1691,7 @@ fn vision_key(parts: &[u64]) -> u64 {
 struct VisionCacheEntries {
     units: Vec<u32>,
     keys: Vec<u64>,
-    seen: Vec<Arc<TileBits>>,
+    seen: Vec<SharedSight>,
 }
 
 /// What each unit could see, the last time anybody asked.
@@ -2772,17 +2774,17 @@ impl VisionCache {
         &self.built_wonders.as_ref().expect("just built").1
     }
 
-    fn lookup(&mut self, stamp: u64, uid: u32, key: u64) -> Option<&TileBits> {
+    fn lookup(&mut self, stamp: u64, uid: u32, key: u64) -> Option<&SharedSight> {
         if self.stamp != stamp {
             self.reset(stamp);
             return None;
         }
         let entries = self.entries.as_ref();
         let slot = entries.units.binary_search(&uid).ok()?;
-        (entries.keys[slot] == key).then(|| entries.seen[slot].as_ref())
+        (entries.keys[slot] == key).then(|| &entries.seen[slot])
     }
 
-    fn put_shared(&mut self, stamp: u64, uid: u32, key: u64, seen: Arc<TileBits>) {
+    fn put_shared(&mut self, stamp: u64, uid: u32, key: u64, seen: SharedSight) {
         if self.stamp != stamp {
             self.reset(stamp);
         }
@@ -2823,7 +2825,7 @@ impl VisionCache {
                 .zip(&other.entries.keys)
                 .zip(&other.entries.seen)
             {
-                self.put_shared(stamp, *unit, *key, Arc::clone(seen));
+                self.put_shared(stamp, *unit, *key, seen.clone());
             }
         }
         if let Some(wonders) = other.built_wonders {

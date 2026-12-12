@@ -874,9 +874,9 @@ impl Game {
         {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
-                into.union_with(seen);
+                seen.add_to(into);
                 if Self::ray_cache_audit_enabled() {
-                    let kept = seen.clone();
+                    let kept = Arc::clone(seen.bits());
                     drop(cache);
                     let fresh = self.visible_tiles_from(
                         heights,
@@ -887,7 +887,7 @@ impl Game {
                         flying,
                     );
                     assert!(
-                        kept == fresh,
+                        *kept == fresh,
                         "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
                          fresh one on turn {}",
                         self.turn
@@ -904,7 +904,8 @@ impl Game {
             see_through_woods,
             flying,
         );
-        into.union_with(&seen);
+        let seen = SharedSight::new(seen);
+        seen.add_to(into);
         self.vision
             .borrow_mut()
             .put_shared(heights.stamp, uid, key, seen);
