@@ -140,6 +140,130 @@ fn a_war_our_roster_can_win_is_kept() {
     assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
 }
 
+/// `UNCHOSEN_SIEGE_KEEP_RATIO`: the same roster that keeps a war against a
+/// weaker aggressor does not keep one against an aggressor it stands under
+/// 0.7 of; at 0.7 or more the siege still keeps the war.
+#[test]
+fn a_feasible_siege_is_not_kept_against_a_stronger_aggressor() {
+    use super::UNCHOSEN_SIEGE_KEEP_RATIO;
+    let (mut g, plan) = two_majors();
+    let mut ai = armed();
+    let journal = crate::reasoning::Journal::recording();
+    ai.base.attach_journal(journal.handle());
+    journal.begin_turn(g.turn, 0);
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    for _ in 0..24 {
+        g.spawn_test_unit("swordsman", 0, home);
+    }
+    assert!(
+        ai.war_policy_siege_against(&g, 0, 1).0,
+        "fixture: the roster meets the bill"
+    );
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "we out-gun the aggressor: the siege keeps the war"
+    );
+    // The aggressor musters far from the city the bill is read off, so the
+    // bill stands and only the power ratio moves.
+    let capital = g.cities[&g.player_city_ids(1)[0]].pos;
+    let muster = g
+        .wdisk(capital, 24)
+        .into_iter()
+        .filter(|pos| {
+            g.map
+                .get(*pos)
+                .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+        })
+        .max_by_key(|pos| (g.wdist(*pos, capital).min(g.wdist(*pos, home)), *pos))
+        .expect("land away from both capitals");
+    while g.military_power(0) >= g.military_power(1) * UNCHOSEN_SIEGE_KEEP_RATIO {
+        assert_eq!(
+            ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+            None,
+            "at 0.7 of the aggressor's power or more the siege still keeps the war"
+        );
+        g.spawn_test_unit("swordsman", 1, muster);
+    }
+    assert!(
+        ai.war_policy_siege_against(&g, 0, 1).0,
+        "fixture: the siege still reads feasible on paper"
+    );
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "under 0.7 of the aggressor's power the paper siege does not keep the war"
+    );
+    let trace = journal.since(0);
+    let detail = &trace.thoughts.last().unwrap().detail;
+    assert!(
+        detail.contains("eligible: a siege reads feasible"),
+        "{detail}"
+    );
+    assert!(detail.contains("does not keep the war"), "{detail}");
+}
+
+/// A war record opened this turn (what a blow does on a live frame's fresh
+/// board) restarts the simulator's minimum, and off a live frame that still
+/// holds the offer. On a live frame the seat's own record is the clock: the
+/// offer stands, and only a war younger than the host's minimum by that
+/// record waits.
+#[test]
+fn a_record_opened_this_frame_does_not_restart_the_host_minimum_on_a_live_frame() {
+    use super::PEACE_HOST_MINIMUM_STANDARD;
+    let (mut g, plan) = two_majors();
+    let mut ai = armed();
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    let minimum = g.standard_duration(PEACE_HOST_MINIMUM_STANDARD);
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE.max(minimum) + 20);
+    assert_eq!(g.peace_available_at(0, 1), None, "fixture: no war record");
+    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), Some(declared));
+    g.sync_war_log();
+    assert!(
+        g.peace_available_at(0, 1).is_some(),
+        "fixture: the record opened this turn reads the war as too young"
+    );
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "off a live frame the simulator's record is read as before"
+    );
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(home);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "on a live frame the seat's own record says the minimum passed long ago"
+    );
+    // By the seat's own record a young war still waits on a live frame.
+    let (mut young, plan) = two_majors();
+    let mut ai = armed();
+    std::sync::Arc::make_mut(&mut young.host_observed).insert(home);
+    ai.observe_unchosen_wars(&young, 0);
+    young.turn += 1;
+    young.at_war.insert((0, 1));
+    let declared = young.turn;
+    watch(&mut ai, &mut young, UNCHOSEN_WAR_PEACE_AGE.max(minimum) - 1);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&young, 0, 1, &plan),
+        None,
+        "one turn short by the seat's own record"
+    );
+    watch(&mut ai, &mut young, 1);
+    assert_eq!(
+        ai.unchosen_war_peace_since(&young, 0, 1, &plan),
+        Some(declared)
+    );
+}
+
 /// Native 151911's journal had enough paper strength but no staged units.
 /// Keep this distinction explicit while evaluating a replacement siege veto.
 #[test]
