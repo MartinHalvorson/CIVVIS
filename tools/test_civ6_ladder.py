@@ -2784,6 +2784,127 @@ class PublishRunTests(unittest.TestCase):
         self.assertEqual(buffer.getvalue().split(), ["published", "already"])
 
 
+class CatchUpPublishTests(unittest.TestCase):
+    """A publish also writes the earlier runs a failed publish left behind."""
+
+    # The same origin, clone and two runs, without rerunning those tests.
+    setUp = PublishRunTests.setUp
+    tearDown = PublishRunTests.tearDown
+    publish = PublishRunTests.publish
+    ledger_files = PublishRunTests.ledger_files
+
+    def failed(self, tag: str) -> None:
+        (self.runs / tag / civ6_ladder.LEDGER_PUBLISH_LOG).write_text(
+            "RuntimeError: another ledger fetch is in flight\n")
+
+    def pending(self, **kwargs):
+        return civ6_ladder.publish_pending(self.runs, repo=self.work, env=PROBE, **kwargs)
+
+    def log(self, tag: str) -> str:
+        return (self.runs / tag / civ6_ladder.LEDGER_PUBLISH_LOG).read_text()
+
+    def test_the_runs_a_failed_publish_left_behind_are_written_oldest_first(self):
+        self.failed("civvis-2")
+        self.failed("civvis-1")
+        self.assertEqual(self.pending(), [("civvis-1", "published"), ("civvis-2", "published")])
+        files = self.ledger_files()
+        for tag in ("civvis-1", "civvis-2"):
+            self.assertIn(f"runs/{tag}/summary.json", files)
+            self.assertIn(f"runs/{tag}/events.jsonl.gz", files)
+            self.assertIn("published (caught up by a later publish)", self.log(tag))
+        rows = _git(self.origin, "show", "refs/heads/ledger:results.jsonl")
+        self.assertIn('"civvis-1"', rows)
+        self.assertIn('"civvis-2"', rows)
+        # Nothing left: a second pass publishes nothing.
+        self.assertEqual(self.pending(), [])
+
+    def test_a_run_no_publish_was_started_for_stays_here(self):
+        self.failed("civvis-1")
+        self.assertEqual(self.pending(), [("civvis-1", "published")])
+        self.assertNotIn("runs/civvis-2/summary.json", self.ledger_files())
+        self.assertFalse((self.runs / "civvis-2" / civ6_ladder.LEDGER_PUBLISH_LOG).exists())
+
+    def test_a_run_already_on_the_branch_is_not_pending(self):
+        self.assertEqual(self.publish("civvis-1"), "published")
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        tip = _git(self.work, "rev-parse", "refs/remotes/origin/ledger")
+        self.assertEqual(civ6_ladder.pending_runs(self.runs, self.work, tip, env=PROBE),
+                         ["civvis-2"])
+        self.assertEqual(civ6_ladder.pending_runs(self.runs, self.work, None, env=PROBE),
+                         ["civvis-1", "civvis-2"])
+
+    def test_the_catch_up_is_bounded(self):
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        self.assertEqual(self.pending(limit=1), [("civvis-1", "published")])
+        self.assertNotIn("runs/civvis-2/summary.json", self.ledger_files())
+        self.assertEqual(self.pending(limit=0), [])
+
+    def test_the_first_failure_stops_the_rest(self):
+        self.failed("civvis-1")
+        self.failed("civvis-2")
+        calls = []
+
+        def refused(tag, *args, **kwargs):
+            calls.append(tag)
+            raise RuntimeError("another ledger fetch is in flight")
+
+        with patch.object(civ6_ladder, "publish_run", refused):
+            done = self.pending()
+        self.assertEqual(calls, ["civvis-1"])
+        self.assertEqual(done, [("civvis-1", "failed: another ledger fetch is in flight")])
+        self.assertIn("catch-up publish failed", self.log("civvis-1"))
+        self.assertNotIn("catch-up", self.log("civvis-2"))
+
+    def test_publish_run_catches_up_after_its_own_run(self):
+        calls = []
+
+        def own(tag, runs, **kwargs):
+            calls.append(("run", tag))
+            return "published"
+
+        def catch_up(runs, **kwargs):
+            calls.append(("pending", kwargs["limit"]))
+            return [("civvis-1", "published")]
+
+        out = io.StringIO()
+        with patch.object(civ6_ladder, "publish_run", own), \
+                patch.object(civ6_ladder, "publish_pending", catch_up), \
+                redirect_stdout(out):
+            self.assertEqual(civ6_ladder.main(
+                ["--runs", str(self.runs), "publish-run", "civvis-2"]), 0)
+            self.assertEqual(civ6_ladder.main(
+                ["--runs", str(self.runs), "publish-run", "civvis-2", "--catch-up", "0"]), 0)
+        self.assertEqual(calls, [("run", "civvis-2"),
+                                 ("pending", civ6_ladder.LEDGER_CATCH_UP_LIMIT),
+                                 ("run", "civvis-2")])
+        self.assertIn("caught up civvis-1: published", out.getvalue())
+
+    def test_a_failed_own_publish_does_not_catch_up(self):
+        calls = []
+
+        def own(tag, runs, **kwargs):
+            raise RuntimeError("no network")
+
+        with patch.object(civ6_ladder, "publish_run", own), \
+                patch.object(civ6_ladder, "publish_pending",
+                             lambda *a, **k: calls.append(k) or []):
+            with self.assertRaises(RuntimeError):
+                civ6_ladder.main(["--runs", str(self.runs), "publish-run", "civvis-2"])
+        self.assertEqual(calls, [])
+
+    def test_publish_pending_says_whether_the_backlog_drained(self):
+        out = io.StringIO()
+        with patch.object(civ6_ladder, "publish_pending",
+                          lambda *a, **k: [("civvis-1", "published")]), redirect_stdout(out):
+            self.assertEqual(civ6_ladder.main(["--runs", str(self.runs), "publish-pending"]), 0)
+        with patch.object(civ6_ladder, "publish_pending",
+                          lambda *a, **k: [("civvis-1", "failed: no network")]), redirect_stdout(out):
+            self.assertEqual(civ6_ladder.main(["--runs", str(self.runs), "publish-pending"]), 1)
+        self.assertIn("civvis-1: published", out.getvalue())
+
+
 class BoundedLedgerFetchTests(unittest.TestCase):
     """A stalled ledger fetch ends: its whole process group is killed."""
 
