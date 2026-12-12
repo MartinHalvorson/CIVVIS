@@ -3024,6 +3024,10 @@ trait FloodArrival: Copy {
 /// so it can retain the dense flood's discovery order in one contiguous vector
 /// instead of materializing a temporary tree first.
 trait MovementFloodOutput<V> {
+    /// A strike needs movement left after arriving. Other callers also need
+    /// the last step, including a costly step taken on a full turn.
+    const NEEDS_MOVEMENT_LEFT: bool = false;
+
     fn reserve_reached(&mut self, count: usize);
     fn push_reached(&mut self, pos: Pos, value: V);
 }
