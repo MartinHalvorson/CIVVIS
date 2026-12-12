@@ -1620,15 +1620,27 @@ impl AdvancedAi {
                        "capture-scar-reads-the-new-city: the city stood there before the \
                         settler left the board, so it was taken, not spent"; pos);
             }
-            let until = g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS);
+            // `capture-scar-deepens-on-the-ground`: ground that took a Settler
+            // before is retired longer; 1 off the gene and on new ground.
+            let multiplier = self.capture_scar_multiplier(g, pos);
+            let avoid = SETTLER_DEAD_SITE_AVOID_TURNS * multiplier;
+            self.remember_capture_ground(pos);
+            let until = g.turn + g.standard_duration(avoid);
             for tile in g.wdisk(pos, SETTLER_CAPTURE_SCAR_RADIUS) {
                 let entry = self.settler_capture_scars.entry(tile).or_insert(until);
                 *entry = (*entry).max(until);
             }
-            think!(self.journal(), Expansion, Decision, "A settler was lost at {pos:?}";
-                   "every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
-                    {SETTLER_DEAD_SITE_AVOID_TURNS} standard turns for every settler — the ground \
-                    that took one settler takes the next"; pos);
+            if multiplier > 1 {
+                think!(self.journal(), Expansion, Decision, "A settler was lost again at {pos:?}";
+                       "capture-scar-deepens-on-the-ground: this ground has taken settlers before, \
+                        so every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
+                        {avoid} standard turns ({multiplier} times the first scar)"; pos);
+            } else {
+                think!(self.journal(), Expansion, Decision, "A settler was lost at {pos:?}";
+                       "every site within {SETTLER_CAPTURE_SCAR_RADIUS} tiles is retired for \
+                        {SETTLER_DEAD_SITE_AVOID_TURNS} standard turns for every settler — the ground \
+                        that took one settler takes the next"; pos);
+            }
         }
     }
 }
