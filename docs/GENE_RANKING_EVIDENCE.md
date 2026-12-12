@@ -186,6 +186,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 |---|---|---|---:|
 | `banked-settler-resumes` | off (unmeasured) | Opt-in gene `banked-settler-resumes`; see `advanced/banked_settler_resumes.rs`. | 1 \| 1 |
 | `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
+| `capture-scar-deepens-on-the-ground` | off (unmeasured) | Opt-in gene `capture-scar-deepens-on-the-ground`; see `Self::capture_scar_deepens_on_the_ground`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
 | `every-launch-holds-the-pad` | off (unmeasured) | Opt-in gene `every-launch-holds-the-pad`; see `advanced/every_launch_holds_the_pad.rs`. | 1 \| 1 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
@@ -201,6 +202,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-refuses-prepared-ground` | off (unmeasured) | Opt-in gene `napoleon-refuses-prepared-ground` (Napoleon's maxim XVI); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `napoleon-war-needs-its-objective` | off (unmeasured) | Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `reserve-garrisons-the-short-cities` | off (unmeasured) | Opt-in gene `reserve-garrisons-the-short-cities`; see `advanced/reserve_garrisons_the_short_cities.rs`. | 1 \| 1 |
+| `stalled-surge-takes-the-peace` | off (unmeasured) | Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`. | 1 \| 1 |
 | `statue-civic-beside-the-harbor` | off (unmeasured) | Opt-in gene `statue-civic-beside-the-harbor`; see `advanced/diplo_statue_harbor.rs`. | 1 \| 1 |
 | `war-learns-the-castle` | off (unmeasured) | Opt-in gene `war-learns-the-castle`; see `advanced/war_learns_the_castle.rs`. | 1 \| 1 |
 

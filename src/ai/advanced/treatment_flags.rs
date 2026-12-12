@@ -486,6 +486,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-statue-harbor-2`; see
         /// [`Self::diplo_seat_statue_harbor_2`].
         diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
+        /// Opt-in gene `capture-scar-deepens-on-the-ground`; see
+        /// [`Self::capture_scar_deepens_on_the_ground`].
+        capture_scar_deepens_on_the_ground => enable_capture_scar_deepens_on_the_ground, disable_capture_scar_deepens_on_the_ground;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -1180,6 +1183,9 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-beside-the-harbor`; see
         /// `advanced/diplo_statue_harbor.rs`.
         statue_civic_beside_the_harbor => enable_statue_civic_beside_the_harbor, disable_statue_civic_beside_the_harbor;
+        /// Opt-in gene `stalled-surge-takes-the-peace`; see
+        /// `advanced/stalled_surge_takes_the_peace.rs`.
+        stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
