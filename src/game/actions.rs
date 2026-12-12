@@ -4899,16 +4899,13 @@ impl Game {
     pub(super) fn install_government(&mut self, pid: usize, g: &str) {
         self.players[pid].government = Some(g.to_string());
         self.players[pid].past_governments.insert(g.to_string());
+        if self.government_tier(pid) == Some(1) && !self.players[pid].tier_one_legacy_unlocked {
+            self.players[pid].tier_one_government = Some(Name::new(g));
+        }
         self.note_government_tier_moment(pid, g);
         self.players[pid].pending_government = None;
         self.players[pid].anarchy_turns = 0;
-        // new slot layout: drop slotted cards until they fit again
-        while !self.policies_fit(pid, &self.players[pid].policies)
-            && !self.players[pid].policies.is_empty()
-        {
-            let drop = *self.players[pid].policies.iter().next_back().unwrap();
-            self.players[pid].policies.remove(&drop);
-        }
+        self.prune_policies_to_government(pid);
         self.note(pid, "General", format!("adopted {}", pretty(g)), None);
     }
 

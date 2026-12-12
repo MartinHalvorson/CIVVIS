@@ -1168,6 +1168,18 @@ impl AdvancedAi {
             let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
         }
 
+        // The base deck already prices Republican Legacy against competing
+        // yields. Give it one more chance after the strategic priorities, only
+        // in a free wildcard or in place of a strictly narrower benefit.
+        let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
+        if available.contains(&crate::name!("gov_classical_republic"))
+            && city_ids
+                .iter()
+                .any(|cid| g.city_specialty_district_count(&g.cities[cid]) > 0)
+        {
+            desired.push("gov_classical_republic");
+        }
+
         // The portfolio itself is a decision, and the order is the whole of
         // the reasoning behind every slot below: an observer who can see the
         // ranking can tell a card that was skipped from one that never made
@@ -1190,7 +1202,6 @@ impl AdvancedAi {
         }
 
         let wanted = desired.len();
-        let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
         // `solvent-or-hold`: each card kept this pass, and the first card it
         // kept out; journalled once after the pass.
         let mut solvency_kept: BTreeMap<Name, &str> = BTreeMap::new();
@@ -1245,6 +1256,17 @@ impl AdvancedAi {
                 .policies
                 .iter()
                 .filter(|current| {
+                    // Liberalism and Insulae each give one half of the
+                    // legacy, in fewer cities. Both can still stack with it.
+                    // The slot check below must have room for the wildcard.
+                    if card == "gov_classical_republic" {
+                        return matches!(current.as_str(), "liberalism" | "insulae");
+                    }
+                    if current.as_str() == "gov_classical_republic"
+                        && matches!(card, "liberalism" | "insulae")
+                    {
+                        return false;
+                    }
                     if capital_limes.is_some() && card == "limes" {
                         // Do not borrow a wildcard from a different lane or
                         // buy the wall tempo with disbanding or lost upgrades.
@@ -2122,3 +2144,6 @@ impl AdvancedAi {
 #[cfg(test)]
 #[path = "loyalty_policy_tests.rs"]
 mod loyalty_policy_tests;
+
+#[cfg(test)]
+mod tests;

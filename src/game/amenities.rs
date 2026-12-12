@@ -594,6 +594,9 @@ impl Game {
         if specialty_districts >= 3 {
             supply += self.policy_effect(city.owner, crate::name!("amenity_at_3_districts"));
         }
+        if specialty_districts >= 1 {
+            supply += self.policy_effect(city.owner, crate::name!("amenity_at_1_district"));
+        }
         if self.city_governor_active(city.owner, city.id) {
             supply += self.policy_effect(city.owner, crate::name!("governor_amenity"));
         }
