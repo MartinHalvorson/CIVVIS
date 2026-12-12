@@ -314,14 +314,38 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
+        self.paying_tile_yields(pos, tile, |_| {})
+    }
+
+    /// Both callers have checked the plot can pay. A player's forecast can
+    /// use the same neighbors for improvement effects. Read the center from
+    /// the argument because a Builder may be pricing a proposed improvement.
+    #[inline]
+    fn paying_tile_yields(
+        &self,
+        pos: Pos,
+        tile: &crate::world::Tile,
+        mut visit: impl FnMut(&crate::world::Tile),
+    ) -> Yields {
         let mut yields = self.rules.worked_tile_yields(tile);
-        for neighbor in self.nbrs(pos) {
-            if let Some(spec) = self.map.tiles[&neighbor]
+        let mut adjacent = |neighbor: &crate::world::Tile| {
+            if let Some(spec) = neighbor
                 .feature
-                .as_ref()
-                .and_then(|feature| self.rules.features.get_interned(*feature))
+                .and_then(|feature| self.rules.features.get_interned(feature))
             {
                 yields.add(spec.adjacent_yields);
+            }
+            visit(neighbor);
+        };
+        if let Some(index) = self.map.tiles.index_of(pos) {
+            let tiles = self.map.tiles.values().as_slice();
+            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                adjacent(&tiles[neighbor as usize]);
+            }
+        } else {
+            // A projection can supply a center outside the stored grid.
+            for neighbor in self.nbrs(pos) {
+                adjacent(&self.map.tiles[&neighbor]);
             }
         }
         yields.faith += tile.disaster_faith;
@@ -359,9 +383,22 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
-        // The ground first; everything below this line is the owner's own —
-        // their techs, their civics, their improvements.
-        let mut yields = self.ground_tile_yields(pos, tile);
+        // Count the player's active Nazca Lines while reading the ground.
+        // Apply each bonus after the improvement in the original yield order.
+        let nazca_line = crate::name!("nazca_line");
+        let mut lines = 0;
+        let mut yields = self.paying_tile_yields(pos, tile, |neighbor| {
+            if neighbor.improvement == Some(nazca_line)
+                && !neighbor.pillaged
+                && !tile.pillaged
+                && neighbor
+                    .owner_city
+                    .and_then(|city_id| self.cities.get(&city_id))
+                    .is_some_and(|city| city.owner == pid)
+            {
+                lines += 1;
+            }
+        });
         match tile.improvement.as_deref() {
             Some("mine") => yields.production += self.tree_effect(pid, "mine_production"),
             Some("pasture") => {
@@ -1269,20 +1306,9 @@ impl Game {
         // value is the pattern they create around them, so apply every active
         // neighbouring line to this tile rather than teaching the governor to
         // work an unworkable geoglyph.
-        if !tile.pillaged {
-            let nazca_line = crate::name!("nazca_line");
-            for neighbor in self.nbrs(pos) {
-                let adjacent = &self.map.tiles[&neighbor];
-                if adjacent.improvement != Some(nazca_line)
-                    || adjacent.pillaged
-                    || !adjacent
-                        .owner_city
-                        .and_then(|city_id| self.cities.get(&city_id))
-                        .is_some_and(|city| city.owner == pid)
-                {
-                    continue;
-                }
-                let effects = &self.rules.improvements[nazca_line].effects;
+        if lines > 0 {
+            let effects = &self.rules.improvements[nazca_line].effects;
+            for _ in 0..lines {
                 yields.faith += effects.get("adjacent_tile_faith").copied().unwrap_or(0.0);
                 if tile.resource.is_some() {
                     yields.faith += effects

@@ -3188,6 +3188,12 @@ impl AdvancedAi {
             if !wounded && self.duel_ring_holds(g, pid, uid, here) {
                 continue;
             }
+            // `city-rings-hold-the-one-blow`: nor, at war, a healthy soldier
+            // within two of any city of ours. See
+            // `advanced/city_rings_hold_the_one_blow.rs`.
+            if !wounded && self.city_ring_holds(g, pid, uid, here) {
+                continue;
+            }
             // `wounded-ship-sails-on`: neutral water heals a ship nothing, so
             // one with no friendly water in reach would wait here forever.
             // See `advanced/wounded_ship_sails_on.rs`.
