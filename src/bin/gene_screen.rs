@@ -3319,6 +3319,11 @@ fn play_game(
             }
         })
         .collect();
+    // A target guides this player's strategy. Every major still takes
+    // part in the regular World Congress, including field and rival seats.
+    for &pid in &majors {
+        ais[pid].enable_tournament_ballots();
+    }
     // ⭐ `--no-kept-yields` / `--audit-kept-yields`: see `VIEW_YIELDS`.
     if let Some(&mode) = VIEW_YIELDS.get() {
         for ai in &mut ais {

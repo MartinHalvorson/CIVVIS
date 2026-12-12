@@ -51,6 +51,16 @@ Seven **content** sources, against a threshold of 20
 All six are modelled, and the congress injection matches the shipped
 `InjectionOnly="true" EarliestEra="ERA_MODERN"`.
 
+Gathering Storm requires a direction, target and at least one vote on each
+regular resolution before advancing (`WorldCongressPopup.lua`,
+`CanMoveToNextPhase`). The first vote on each is free. In `gene_screen`,
+each major participates even when assigned a different victory goal or
+when Diplomatic Victory is disabled. Those assigned to another goal use
+the same choice policy and cast one free vote. Adaptive and Diplomatic
+players keep their existing spending decisions. Emergency proposals have
+their own membership checks. The live bridge and separate single-objective
+evaluations retain their own voting policies.
+
 ⚠ **The last two are not in `techs.json` or `civics.json`.** They are in
 `tree_effects.json`, the overlay `Rules::load` folds in with `add_effects`.
 Looking only at the first two files makes them appear missing, and *adding*
