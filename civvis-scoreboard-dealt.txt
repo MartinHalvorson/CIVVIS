@@ -62,3 +62,4 @@ civvis-t12-20261212T010543Z -> science c6nd DIFFICULTY_DEITY
 civvis-t11-20261212T012206Z -> science c6nd DIFFICULTY_EMPEROR real-strategy
 civvis-t12-20261212T015807Z -> domination duel DIFFICULTY_EMPEROR real-strategy
 civvis-t12-20261212T022540Z -> science c6nd DIFFICULTY_DEITY rhai
+civvis-t12-20261212T023847Z -> science c6ndr DIFFICULTY_PRINCE ai-plus

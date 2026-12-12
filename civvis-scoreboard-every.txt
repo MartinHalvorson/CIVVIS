@@ -1,2 +1,0 @@
-# N lane kind difficulty [mod] | N pick ARGS: every Nth deal (civvis-3c; 12-12 operator: mods to <±100 -> Lv 8 deals are the picker's Lv 8 mod cells, filmable columns)
-3 pick --lv8
