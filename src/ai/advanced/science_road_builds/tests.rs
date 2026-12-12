@@ -174,6 +174,47 @@ fn economics_one_bank_short_claims_the_bank() {
 }
 
 #[test]
+fn a_new_eureka_build_leaves_the_last_quick_builder_alone() {
+    let (mut g, cities) = bank_board();
+    let cid = cities[0];
+    let builder = Item::Unit {
+        unit: name!("builder"),
+    };
+    g.cities.get_mut(&cid).unwrap().queue = vec![builder.clone()];
+    let adjustment = std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .remove(&cid)
+        .unwrap_or_default();
+    let production = g.city_yields(cid).production;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            production: 18.0 - production,
+            ..adjustment
+        },
+    );
+    let mut ai = science_ai(true);
+    ai.enable_science_campus_and_library_pass_the_claims();
+    ai.enable_builders_cover_the_worked_backlog();
+    ai.enable_backlog_builder_takes_the_queue();
+    let plan = ai.assess(&g, 0);
+    let mut control = g.clone();
+    ai.claim_science_road_builds(&mut control, 0, &plan);
+    assert_eq!(
+        control.cities[&cid].queue.first(),
+        Some(&Item::Building {
+            building: name!("bank")
+        })
+    );
+
+    ai.enable_the_worked_backlog_gets_its_builder_first();
+    assert!(
+        crate::ai::BasicAi::unimproved_worked_tiles(&g, 0) >= 2 * g.builder_charges(0) as usize
+    );
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
+}
+
+#[test]
 fn two_banks_short_another_target_or_off_claims_nothing() {
     let (mut g, cities) = bank_board();
     g.cities

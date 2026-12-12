@@ -34,7 +34,11 @@
 //! A city whose head is not that Builder is unaffected, and the gene never
 //! queues a Builder itself.
 //!
-//! Off, nothing changes.
+//! Under `near-done-work-finishes` an Ancestral Hall within two turns
+//! finishes before a fresh Builder. In `civvis-t11-20261209T002910Z` t74
+//! Sinope had paid 73 of 75. A prior writer had already changed its head,
+//! so the city's saved work is what identifies the nearly complete Hall.
+//! Its free Builder for every new city starts with the next founding.
 
 use super::*;
 
@@ -47,7 +51,7 @@ impl AdvancedAi {
         g: &Game,
         cid: u32,
         plan: &StrategicPlan,
-        what: &str,
+        item: &Item,
     ) -> bool {
         if !self.plaza_waits_for_the_backlog_builder {
             return false;
@@ -61,6 +65,16 @@ impl AdvancedAi {
         if !self.backlog_builder_holds(g, city.owner, cid, plan, head) {
             return false;
         }
+        if self.near_done_work_finishes
+            && matches!(item, Item::Building { building } if *building == "ancestral_hall")
+            && g.item_invested_production(cid, head) <= 0.0
+            && g.item_invested_production(cid, item) > 0.0
+            && self.production_build_turns(g, city.owner, cid, item)
+                <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
+        {
+            return false;
+        }
+        let what = Self::plain_item(item);
         // The cover as the hold reads it: without this city's own Builder.
         let backlog = BasicAi::unimproved_worked_tiles(g, city.owner);
         let cover =

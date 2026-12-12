@@ -163,6 +163,33 @@ fn the_tier_building_waits_for_the_backlog_builder() {
     );
 }
 
+#[test]
+fn a_nearly_complete_hall_beats_only_an_unstarted_builder() {
+    let (mut g, capital, _) = science_empire(true, unit("builder"));
+    let hall = Item::Building {
+        building: crate::name!("ancestral_hall"),
+    };
+    let cost = g.item_cost_for_city(0, capital, &hall);
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.production = 0.0;
+    city.production_progress
+        .insert(Game::item_progress_key(&hall), cost - 2.0);
+    let mut ai = scientist(true);
+    ai.disable_near_done_work_finishes();
+    let mut off = g.clone();
+    ai.claim_queue_for_the_plaza_tier(&mut off, 0, &plan());
+    assert_eq!(head(&off, capital).as_deref(), Some("builder"));
+
+    ai.enable_near_done_work_finishes();
+    let mut paid = g.clone();
+    paid.cities.get_mut(&capital).unwrap().production = 1.0;
+    ai.claim_queue_for_the_plaza_tier(&mut paid, 0, &plan());
+    assert_eq!(head(&paid, capital).as_deref(), Some("builder"));
+    ai.claim_queue_for_the_plaza_tier(&mut g, 0, &plan());
+    assert_eq!(head(&g, capital).as_deref(), Some("ancestral_hall"));
+    assert_eq!(g.item_invested_production(capital, &hall), cost - 2.0);
+}
+
 /// The wait lasts only while the backlog wants the Builder: once the charges
 /// in hand cover it, the tier building goes ahead as before.
 #[test]

@@ -242,6 +242,18 @@ impl AdvancedAi {
                     if *item == building {
                         continue;
                     }
+                    // A Library can otherwise take the only quick Builder
+                    // and immediately lose the queue to the Plaza.
+                    if rank == 0
+                        && self.science_keeps_scarce_builder(g, pid, cid, plan, item, &building)
+                    {
+                        if !science_first_only && exclude.is_none() {
+                            think!(self.journal(), Economy, Detail,
+                                   "{} keeps its Builder ahead of the Library", g.cities[&cid].name;
+                                   "science-campus-and-library-pass-the-claims: two Builders' worth of worked tiles need improvements and less than one Builder's charges remain elsewhere");
+                        }
+                        continue;
+                    }
                     if self.deterrence_unit_holds(g, pid, item)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
                         || self.idle_route_trader_holds(g, pid, cid, plan, item)

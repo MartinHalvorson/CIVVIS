@@ -247,7 +247,11 @@ impl AdvancedAi {
                         return None;
                     }
                     if let Some(head) = city.queue.first() {
-                        if !Self::science_road_head_may_defer(g, pid, cid, head, at_major_war) {
+                        // The Galley for Shipbuilding could otherwise take the
+                        // Builder the Library yielded to earlier this turn.
+                        if !Self::science_road_head_may_defer(g, pid, cid, head, at_major_war)
+                            || self.science_keeps_scarce_builder(g, pid, cid, plan, head, &item)
+                        {
                             return None;
                         }
                     }
