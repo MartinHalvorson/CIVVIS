@@ -68,14 +68,13 @@
 //! - the payout covers at least [`CHOP_MIN_SHARE`] of what that Settler still
 //!   has left to pay, so the charge is spent on a real acceleration rather
 //!   than on a rounding error;
-//! - the Settler would **not finish this turn anyway**, which is the one case
-//!   where the whole payout is wasted.
+//! - the chop advances the Settler's completion by at least a turn. Walking
+//!   must save more turns than the Builder spends getting there. A chop can
+//!   leave overflow for the next build without advancing this Settler.
 //!
-//! Among qualifying tiles the errand takes the largest payout, then the tile
-//! whose ordinary improvement value is **lowest** — a Builder charge spent
-//! here is a charge not spent improving, so of two equal chops it takes the
-//! one that costs the empire least — then the nearest, then the lowest
-//! position for determinism.
+//! Prefer the most turns saved after travel, then preserve the most valuable
+//! improvement, then prefer the nearer tile. A Builder already working on a
+//! tile gets to keep it.
 //!
 //! ## What it deliberately does not do
 //!
@@ -104,7 +103,7 @@ use crate::think;
 ///
 /// An Ancient-era Forest pays 20 Production and a Settler's shipped cost is
 /// 80, so the first chop of a game clears this bar with room to spare while a
-/// Jungle's 10 Production against a nearly-finished Settler does not.
+/// Jungle's 10 Production against a fresh Settler does not.
 pub(super) const CHOP_MIN_SHARE: f64 = 0.20;
 
 /// How far a Builder will walk to run this errand, in tiles.
@@ -130,9 +129,27 @@ pub(super) struct ChopCandidate {
     pub(super) pos: Pos,
     pub(super) payout: f64,
     /// What the ordinary Builder ranking thinks this tile is worth improved.
-    /// Lower is a cheaper tile to spend, and breaks a tie on payout.
+    /// Lower is a cheaper tile to spend, and breaks a tie on turns saved.
     pub(super) improvement_value: f64,
     pub(super) distance: i32,
+    /// Turns by which the Settler starts earlier, less Builder travel.
+    net_turns: u32,
+}
+
+struct SettlerBuild {
+    remaining: f64,
+    production: f64,
+    turns: u32,
+}
+
+impl SettlerBuild {
+    /// Production continues while the Builder walks. Even a chop that pays
+    /// the balance in full can only finish the unit at the end of that turn.
+    fn net_turns(&self, payout: f64, walk: u32) -> u32 {
+        let after = ((self.remaining - payout) / self.production).ceil() as u32;
+        let finish = after.max(walk + 1);
+        self.turns.saturating_sub(finish).saturating_sub(walk)
+    }
 }
 
 impl AdvancedAi {
@@ -187,14 +204,12 @@ impl AdvancedAi {
                 .is_some_and(|cid| g.city_citizen_plan(cid).worked_tiles.contains(&pos))
     }
 
-    /// What the Settler in this city still owes, or `None` when the city is
-    /// not building one, or would finish it this turn regardless.
-    ///
-    /// The whole payout of a chop is wasted on a Settler that completes
-    /// anyway, so that case is not a weak candidate — it is not a candidate.
-    pub(super) fn chop_settler_shortfall(&self, g: &Game, pid: usize, cid: u32) -> Option<f64> {
+    /// Match the turn processor, including Colonization and other Settler
+    /// bonuses. A shorter host quote is a deadline, even if our model says
+    /// there is time. Recompute remaining work after each Builder acts.
+    fn chop_settler_build(g: &Game, pid: usize, cid: u32) -> Option<SettlerBuild> {
         let city = g.cities.get(&cid)?;
-        if city.owner != pid {
+        if city.owner != pid || city.pop < 2 {
             return None;
         }
         let item = city.queue.first()?;
@@ -202,9 +217,21 @@ impl AdvancedAi {
             Item::Unit { unit } if unit == "settler" => {}
             _ => return None,
         }
-        let cost = g.item_cost_for_city(pid, cid, item);
-        let remaining = cost - city.production;
-        (remaining > g.city_yields(cid).production).then_some(remaining)
+        let remaining = g.item_remaining_cost_for_city(pid, cid, item);
+        let production = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+        if production <= 0.0 || remaining <= production {
+            return None;
+        }
+        let modeled = (remaining / production).ceil();
+        let turns = g
+            .host_production_turns(cid, item)
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .map_or(modeled, |t| modeled.min(t.ceil())) as u32;
+        (turns > 1).then_some(SettlerBuild {
+            remaining,
+            production,
+            turns,
+        })
     }
 
     /// Every tile this errand would accept, unranked.
@@ -215,12 +242,14 @@ impl AdvancedAi {
         &self,
         g: &Game,
         pid: usize,
-        from: Pos,
+        uid: u32,
         strategy: GrandStrategy,
     ) -> Vec<ChopCandidate> {
         let mut found: Vec<ChopCandidate> = Vec::new();
+        let from = g.units[&uid].pos;
+        let mut arrivals = None;
         for cid in g.player_city_ids(pid) {
-            let Some(remaining) = self.chop_settler_shortfall(g, pid, cid) else {
+            let Some(build) = Self::chop_settler_build(g, pid, cid) else {
                 continue;
             };
             for pos in &g.cities[&cid].owned_tiles {
@@ -234,7 +263,36 @@ impl AdvancedAi {
                     .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
                     .map(|operation| self.chop_production_payout(g, pid, *pos, &operation))
                     .fold(0.0_f64, f64::max);
-                if payout <= 0.0 || payout < remaining * CHOP_MIN_SHARE {
+                if payout <= 0.0 || payout < build.remaining * CHOP_MIN_SHARE {
+                    continue;
+                }
+                let walk = if *pos == from {
+                    0
+                } else {
+                    if build.net_turns(payout, 0) == 0
+                        || !g.can_stop(uid, *pos)
+                        || self.builder_targets.iter().any(|(other, target)| {
+                            *other != uid && target == pos && g.units.contains_key(other)
+                        })
+                        || self
+                            .builder_avoid
+                            .get(&uid)
+                            .is_some_and(|(tile, until)| tile == pos && g.turn < *until)
+                    {
+                        continue;
+                    }
+                    // At most one movement search, shared by every tile that
+                    // cleared the payout floor. The operation needs movement
+                    // left on arrival. Beyond today's reach, budget a turn per
+                    // hex and check again after each step.
+                    arrivals
+                        .get_or_insert_with(|| g.approach_arrivals(uid))
+                        .iter()
+                        .find(|(at, _)| at == pos)
+                        .map_or(distance as u32, |(_, left)| u32::from(*left <= 0.0))
+                };
+                let net_turns = build.net_turns(payout, walk);
+                if net_turns == 0 {
                     continue;
                 }
                 let improvement_value = self
@@ -256,28 +314,29 @@ impl AdvancedAi {
                     payout,
                     improvement_value,
                     distance,
+                    net_turns,
                 });
             }
         }
         found
     }
 
-    /// The candidate this errand takes: biggest payout, then the tile the
+    /// The candidate this errand takes: most turns saved, then the tile the
     /// empire can most afford to spend, then the nearest, then the lowest
     /// position so two identical boards choose identically.
     pub(super) fn best_chop_candidate(
         &self,
         g: &Game,
         pid: usize,
-        from: Pos,
+        uid: u32,
         strategy: GrandStrategy,
     ) -> Option<ChopCandidate> {
-        self.chop_candidates(g, pid, from, strategy)
+        self.chop_candidates(g, pid, uid, strategy)
             .into_iter()
             .min_by(|left, right| {
                 right
-                    .payout
-                    .total_cmp(&left.payout)
+                    .net_turns
+                    .cmp(&left.net_turns)
                     .then(left.improvement_value.total_cmp(&right.improvement_value))
                     .then(left.distance.cmp(&right.distance))
                     .then(left.pos.cmp(&right.pos))
@@ -297,7 +356,7 @@ impl AdvancedAi {
             return None;
         }
         let from = g.units.get(&uid)?.pos;
-        let best = self.best_chop_candidate(g, pid, from, strategy)?;
+        let best = self.best_chop_candidate(g, pid, uid, strategy)?;
         if best.pos == from {
             let operation = g
                 .builder_operations(pid, from)
@@ -310,8 +369,8 @@ impl AdvancedAi {
                 })?;
             think!(self.journal(), Expansion, Detail,
                    "Clearing {} at {from:?} for the Settler", plain(&operation);
-                   "it pays {:.0} production, and the Settler still owes more than {:.0}",
-                   best.payout, best.payout / CHOP_MIN_SHARE; from);
+                   "it pays {:.0} production and saves an estimated {} turn(s)",
+                   best.payout, best.net_turns; from);
             // ⚠ The Builder is retired by the engine when this spends its last
             // charge, so nothing may touch `uid` after the operation lands.
             let acted = g
@@ -328,7 +387,6 @@ impl AdvancedAi {
             }
             return Some(acted);
         }
-        self.builder_targets.insert(uid, best.pos);
         let stepped = if self.builder_reach_safety_on() {
             self.builder_step_out_of_reach(g, pid, uid, best.pos)
         } else {
@@ -337,6 +395,9 @@ impl AdvancedAi {
         // A destination we cannot step toward must not eat the turn: falling
         // through lets the ordinary Builder decision run, exactly as the
         // shipped sweep does when its own target is unreachable.
+        if stepped {
+            self.builder_targets.insert(uid, best.pos);
+        }
         stepped.then_some(true)
     }
 }
@@ -446,7 +507,8 @@ mod tests {
 
     #[test]
     fn a_builder_walks_to_the_chop_it_is_not_standing_on() {
-        let (mut g, mut ai, city, _, _) = fixture();
+        let (mut g, mut ai, city, nearby, _) = fixture();
+        g.remove_unit(nearby);
         build_a_settler(&mut g, city);
         let away = (4, 4);
         let builder = g.spawn_test_unit("builder", 0, away);
@@ -456,6 +518,26 @@ mod tests {
         );
         assert_ne!(g.units[&builder].pos, away, "it set off for the Forest");
         assert_eq!(ai.builder_targets[&builder], (6, 5));
+    }
+
+    #[test]
+    fn a_smaller_chop_here_can_beat_a_bigger_one_too_late() {
+        let (mut g, mut ai, city, builder, here) = fixture();
+        let away = (5, 6);
+        g.players[0].techs.insert(crate::name!("bronze_working"));
+        g.map.tiles.get_mut(&here).unwrap().feature = Some(crate::name!("jungle"));
+        g.map.tiles.get_mut(&away).unwrap().feature = Some(crate::name!("forest"));
+        build_a_settler(&mut g, city);
+        let cost = g.item_cost_for_city(0, city, &g.cities[&city].queue[0]);
+        g.cities.get_mut(&city).unwrap().production = cost - 2.1 * g.city_yields(city).production;
+        let small = ai.chop_production_payout(&g, 0, here, "chop_rainforest");
+        assert!(small > 0.0 && small < ai.chop_production_payout(&g, 0, away, "chop_woods"));
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&here].feature, None);
+        assert_eq!(g.map.tiles[&away].feature, Some(crate::name!("forest")));
     }
 
     #[test]
@@ -471,7 +553,7 @@ mod tests {
         );
     }
 
-    /// The whole payout is wasted on a Settler that completes anyway.
+    /// Overflow is not a reason to spend a charge on this Settler.
     #[test]
     fn a_settler_finishing_this_turn_is_not_chopped_for() {
         let (mut g, mut ai, city, builder, _) = fixture();
@@ -490,6 +572,143 @@ mod tests {
         );
     }
 
+    #[test]
+    fn colonization_can_finish_the_settler_without_a_charge() {
+        let (mut g, mut ai, city, builder, wood) = fixture();
+        build_a_settler(&mut g, city);
+        let settler = &g.cities[&city].queue[0];
+        let base = g.city_yields(city).production;
+        let cost = g.item_cost_for_city(0, city, settler);
+        g.cities.get_mut(&city).unwrap().production = cost - 1.25 * base;
+        let choose = |g: &Game| ai.best_chop_candidate(g, 0, builder, GrandStrategy::Expansion);
+        assert!(choose(&g).is_some());
+        g.players[0].policies.insert(crate::name!("colonization"));
+        assert!(choose(&g).is_none());
+        let charges = g.units[&builder].charges;
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
+            None
+        );
+        assert_eq!(g.units[&builder].charges, charges);
+        assert_eq!(g.map.tiles[&wood].feature, Some(crate::name!("forest")));
+    }
+
+    #[test]
+    fn a_one_turn_host_quote_closes_the_errand_but_a_missing_quote_does_not() {
+        let (mut g, ai, city, builder, _) = fixture();
+        build_a_settler(&mut g, city);
+        let key = Game::production_block_key(&g.cities[&city].queue[0]);
+        for (turns, allowed) in [(Some(1.0), false), (Some(-1.0), true), (None, true)] {
+            std::sync::Arc::make_mut(&mut g.host_buildable)
+                .entry(city)
+                .or_default()
+                .insert(
+                    key.clone(),
+                    crate::game::HostMenuEntry { cost: None, turns },
+                );
+            assert_eq!(
+                ai.best_chop_candidate(&g, 0, builder, GrandStrategy::Expansion)
+                    .is_some(),
+                allowed
+            );
+        }
+    }
+
+    #[test]
+    fn the_charge_must_advance_completion_after_walking() {
+        let build = SettlerBuild {
+            remaining: 20.0,
+            production: 10.0,
+            turns: 2,
+        };
+        assert_eq!(build.net_turns(4.0, 0), 0, "20% still leaves two turns");
+        assert_eq!(build.net_turns(20.0, 0), 1, "overflow buys no extra turn");
+        assert_eq!(build.net_turns(20.0, 1), 0, "too late to advance it");
+        assert_eq!(
+            SettlerBuild {
+                remaining: 40.0,
+                turns: 4,
+                ..build
+            }
+            .net_turns(20.0, 1),
+            1
+        );
+    }
+
+    #[test]
+    fn an_exhausted_arrival_is_too_late_for_a_two_turn_settler() {
+        let (mut g, mut ai, city, nearby, wood) = fixture();
+        g.remove_unit(nearby);
+        let builder = g.spawn_test_unit("builder", 0, (6, 4));
+        build_a_settler(&mut g, city);
+        let cost = g.item_cost_for_city(0, city, &g.cities[&city].queue[0]);
+        g.cities.get_mut(&city).unwrap().production = cost - 1.5 * g.city_yields(city).production;
+        assert!(g.approach_arrivals(builder).contains(&(wood, 0.0)));
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, builder, GrandStrategy::Expansion),
+            None
+        );
+        assert!(!ai.builder_targets.contains_key(&builder));
+        assert_eq!(g.units[&builder].pos, (6, 4));
+        g.units.get_mut(&builder).unwrap().moves_left = 3.0;
+        assert!(g
+            .approach_arrivals(builder)
+            .iter()
+            .any(|(pos, left)| *pos == wood && *left > 0.0));
+        assert!(ai
+            .best_chop_candidate(&g, 0, builder, GrandStrategy::Expansion)
+            .is_some());
+    }
+
+    #[test]
+    fn the_first_builders_chop_can_close_the_deadline_for_the_second() {
+        let (mut g, mut ai, city, first, here) = fixture();
+        let other = (5, 6);
+        g.map.tiles.get_mut(&other).unwrap().feature = Some(crate::name!("forest"));
+        let second = g.spawn_test_unit("builder", 0, other);
+        build_a_settler(&mut g, city);
+        let cost = g.item_cost_for_city(0, city, &g.cities[&city].queue[0]);
+        g.cities.get_mut(&city).unwrap().production = cost - 1.5 * g.city_yields(city).production;
+        let charges = g.units[&second].charges;
+        assert!(ai
+            .best_chop_candidate(&g, 0, second, GrandStrategy::Expansion)
+            .is_some());
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, first, GrandStrategy::Expansion),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&here].feature, None);
+        // The queue still holds the Settler until the end of the turn.
+        assert!(!g.cities[&city].queue.is_empty());
+        assert_eq!(
+            ai.chop_for_expansion_step(&mut g, 0, second, GrandStrategy::Expansion),
+            None
+        );
+        assert_eq!(g.units[&second].charges, charges);
+        assert_eq!(g.map.tiles[&other].feature, Some(crate::name!("forest")));
+    }
+
+    #[test]
+    fn a_chop_does_not_send_two_builders_after_one_forest() {
+        let (mut g, mut ai, city, nearby, wood) = fixture();
+        build_a_settler(&mut g, city);
+        let second = g.spawn_test_unit("builder", 0, (6, 4));
+        let choose = |ai: &AdvancedAi, g: &Game| {
+            ai.best_chop_candidate(g, 0, second, GrandStrategy::Expansion)
+        };
+        assert!(choose(&ai, &g).is_none(), "occupied");
+        g.remove_unit(nearby);
+        let first = g.spawn_test_unit("builder", 0, (4, 5));
+        ai.builder_targets.insert(first, wood);
+        assert!(choose(&ai, &g).is_none(), "reserved");
+        g.remove_unit(first);
+        assert!(choose(&ai, &g).is_some(), "the reservation expired");
+        ai.builder_avoid.insert(second, (wood, g.turn + 1));
+        assert!(choose(&ai, &g).is_none(), "parked");
+        g.turn += 1;
+        assert!(choose(&ai, &g).is_some());
+    }
+
     /// A payout too small to matter is not worth a Builder charge.
     #[test]
     fn a_chop_below_the_share_floor_is_refused() {
@@ -503,16 +722,19 @@ mod tests {
         let wood = g.units[&builder].pos;
         let remaining = ai.chop_production_payout(&g, 0, wood, "chop_woods") / CHOP_MIN_SHARE + 1.0;
         assert!(
-            ai.chop_settler_shortfall(&g, 0, city).unwrap() < remaining,
+            AdvancedAi::chop_settler_build(&g, 0, city)
+                .unwrap()
+                .remaining
+                < remaining,
             "the fixture's Settler is inside the floor, so the gene fires"
         );
         assert!(ai
-            .best_chop_candidate(&g, 0, g.units[&builder].pos, GrandStrategy::Expansion)
+            .best_chop_candidate(&g, 0, builder, GrandStrategy::Expansion)
             .is_some());
         // Now make the same Settler far too expensive for one Forest.
         g.cities.get_mut(&city).unwrap().production = -1_000.0;
         assert_eq!(
-            ai.best_chop_candidate(&g, 0, g.units[&builder].pos, GrandStrategy::Expansion),
+            ai.best_chop_candidate(&g, 0, builder, GrandStrategy::Expansion),
             None,
             "20 Production is a rounding error against that shortfall"
         );
