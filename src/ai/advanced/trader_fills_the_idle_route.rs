@@ -25,8 +25,9 @@
 //! Trader queued t73 and displaced, the first route at t104).
 //!
 //! The claim runs after the deterrent and before the Prophet race and the
-//! routine claims, so a due Settler, the Granary and the deterrent keep their
-//! order; the governor's rescoring then leaves the claimed Trader alone
+//! routine claims. A repeat Settler can leave a short paid first Trader to
+//! finish while another city expands. The Granary and deterrent keep their
+//! order. The governor's rescoring then leaves the claimed Trader alone
 //! ([`AdvancedAi::idle_route_trader_holds`]). Off, nothing runs.
 
 use super::*;
@@ -119,6 +120,54 @@ impl AdvancedAi {
             && self
                 .idle_route_trader_item(g, pid, cid, plan)
                 .is_some_and(|(trader, _)| trader == *item)
+    }
+
+    /// Mycenae, turn 24, had a Settler walking and 12 of 23 production in
+    /// its only Trader. A fresh fourteen-turn Settler displaced the last
+    /// three turns of that build. Keep a safe first route within reach when
+    /// another Settler is already on the way. Four standard turns scale to
+    /// three on Online. A paused Settler with paid work still takes priority.
+    pub(super) fn first_trader_before_repeat_settler(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        settler_turns: f64,
+    ) -> Option<f64> {
+        if !self.trader_fills_the_idle_route || !settler_turns.is_finite() {
+            return None;
+        }
+        let head = g.cities[&cid].queue.first()?;
+        if !matches!(head, Item::Unit { unit } if *unit == "trader") {
+            return None;
+        }
+        let settler = Self::early_settler_item();
+        if g.item_invested_production(cid, &settler) > 0.0
+            || g.host_saved_work
+                .get(&cid)
+                .and_then(|saved| saved.get(&Game::item_progress_key(&settler)))
+                .is_some_and(|work| *work > 0.0)
+        {
+            return None;
+        }
+        let paid = g.item_invested_production(cid, head);
+        let cost = g.item_cost_for_city(pid, cid, head);
+        if !cost.is_finite() || cost <= 0.0 || !paid.is_finite() || paid < cost * 0.25 {
+            return None;
+        }
+        // Compare two quotes on a live board, or two estimates in simulation.
+        if g.host_buildable.contains_key(&cid) {
+            g.host_production_turns(cid, &settler)?;
+            g.host_production_turns(cid, head)?;
+        }
+        let capacity = g.trade_capacity(pid);
+        if capacity <= 0 || Self::empty_trade_slots(g, pid, Some(cid)) != capacity {
+            return None;
+        }
+        let (_, turns) = self.idle_route_trader_item(g, pid, cid, plan)?;
+        (turns > 0.0 && turns <= g.standard_duration(4) as f64 && turns * 2.0 <= settler_turns)
+            .then_some(turns)
     }
 
     /// Whether the queue head `item` may wait for the Trader: not a Settler
