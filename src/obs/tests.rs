@@ -2717,6 +2717,37 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     assert_eq!(second, observation_spectator(&game, 0));
 }
 
+#[test]
+fn only_full_spectator_frames_can_derive_both_sight_lists_from_tiles() {
+    let seed = crate::rng::fixture_seed("TILESIGHT", 77_003);
+    let game = Game::new(3, 32, 20, seed, 60, 0);
+    let plain = observation_spectator(&game, 0);
+    let (compact, marked) = with_frame_tiles(None, true, || observation_spectator(&game, 0));
+    let mut marked = marked.unwrap();
+    let held = marked.marks.clone();
+    let tiles: Vec<_> = (0..held.len()).map(|at| marked.take(at)).collect();
+    let (patch, _) = with_frame_tiles(Some(held), true, || observation_spectator(&game, 0));
+    for mut frame in [compact, patch] {
+        assert!(frame.get("visible").is_none() && frame.get("turn_visible").is_none());
+        let map = frame["map"].as_object_mut().unwrap();
+        assert_eq!(map.remove("sight_from_tiles"), Some(json!(true)));
+        let sight: Vec<_> = tiles.iter().map(|tile| tile["pos"].clone()).collect();
+        frame["map"]["tiles"] = Value::Array(tiles.clone());
+        frame["visible"] = Value::Array(sight.clone());
+        frame["turn_visible"] = Value::Array(sight);
+        assert_eq!(frame, plain);
+    }
+
+    let observers: [fn(&Game, usize) -> Value; 3] =
+        [observation, observation_player_view, observation_revealed];
+    for observe in observers {
+        let (ordinary, _) = with_tile_marks(None, || observe(&game, 0));
+        let (asked, _) = with_frame_tiles(None, true, || observe(&game, 0));
+        assert!(ordinary["visible"].is_array() && ordinary["turn_visible"].is_array());
+        assert_eq!(asked, ordinary);
+    }
+}
+
 /// The result screen draws the whole game from `game_stats`: one turn axis and,
 /// per major civilization, a series for each figure that lines up with it. A
 /// running game sends none of it, and a planning copy of the world records
