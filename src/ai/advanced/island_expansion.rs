@@ -6,9 +6,9 @@
 //! marginal home-island site consumes the remaining expansion window.
 
 use super::{AdvancedAi, SETTLEMENT_SPACING, SETTLER_STEP_RISK_LIMIT};
+use crate::ai::landmass::CapitalLandmass;
 use crate::game::Game;
 use crate::Pos;
-use std::collections::BTreeSet;
 
 /// Do not leave the capital's landmass while it still has more than this many
 /// independently usable city sites. The matching exploration policy lives in
@@ -28,7 +28,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
         avoid: Option<Pos>,
-        home_landmass: &BTreeSet<Pos>,
+        home_landmass: &CapitalLandmass,
     ) -> Option<Pos> {
         if !self.overseas_settlement
             || home_landmass.is_empty()
@@ -85,7 +85,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         uid: u32,
-        home_landmass: &BTreeSet<Pos>,
+        home_landmass: &CapitalLandmass,
     ) -> bool {
         let Some(unit) = g.units.get(&uid) else {
             return true;

@@ -1590,7 +1590,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         dry_only: bool,
-    ) -> Option<BTreeSet<Pos>> {
+    ) -> Option<landmass::CapitalLandmass> {
         if dry_only
             || !(self.island_exploration || self.contact_fleet)
             || g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
@@ -1624,7 +1624,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         target: Pos,
-        home_landmass: &BTreeSet<Pos>,
+        home_landmass: &landmass::CapitalLandmass,
     ) -> usize {
         g.map.disk_count(target, g.unit_sight(uid), |pos| {
             !home_landmass.contains(&pos)

@@ -350,11 +350,11 @@ impl BasicAi {
         &self,
         g: &Game,
         pid: usize,
-        landmass: &BTreeSet<Pos>,
+        landmass: &landmass::CapitalLandmass,
         wanted: usize,
     ) -> usize {
         let mut sites = Vec::new();
-        for pos in landmass {
+        for pos in landmass.iter() {
             if self.valid_settle_site(g, pid, *pos)
                 && sites.iter().all(|taken| {
                     let cap = self.w.min_city_dist.ceil() as i32;
