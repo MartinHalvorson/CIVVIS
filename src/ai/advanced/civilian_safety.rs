@@ -1082,7 +1082,14 @@ impl AdvancedAi {
 
     /// Could the bound guard, stacked on `from`, stand on `to` with the
     /// settler after this step?
-    fn guard_can_follow(&self, g: &Game, pid: usize, settler: u32, from: Pos, to: Pos) -> bool {
+    pub(super) fn guard_can_follow(
+        &self,
+        g: &Game,
+        pid: usize,
+        settler: u32,
+        from: Pos,
+        to: Pos,
+    ) -> bool {
         let visible = self
             .settler_guard_holds_on()
             .then(|| self.battlefront_visibility(g, pid));
@@ -1251,6 +1258,27 @@ impl AdvancedAi {
         }
         let founds_on_arrival =
             next == target && g.units[&uid].moves_left - g.step_cost_for(uid, current, next) > 1e-9;
+        use super::settler_route_recovery::RaiderLeg;
+        match self.settler_raider_detour(g, pid, uid, next, target, &reach) {
+            RaiderLeg::Around { step, .. } if self.base.path_move(g, pid, uid, step) => {
+                self.pull_guard_along(g, pid, uid, current, step);
+                think!(self.journal(), Expansion, Detail, "Settler routes around a visible raider";
+                       "the host can hold {next:?} even with a guard. {step:?} still leads to {target:?}"; step);
+                return true;
+            }
+            // The same-turn trail or the risk check can still refuse the
+            // detour. On safe ground that is a hold. An exposed Settler
+            // retains the usual emergency options below.
+            RaiderLeg::Stop
+            | RaiderLeg::Around {
+                safe_here: true, ..
+            } => {
+                think!(self.journal(), Expansion, Detail, "Settler ends its move outside a visible raider's reach";
+                       "the host can hold {next:?} and the pair has no clear detour from {current:?}"; current);
+                return false;
+            }
+            _ => {}
+        }
         let next_safe = (self.civilian_safe_at(g, pid, uid, next, &reach) && !scarred_next)
             || self.guard_can_follow(g, pid, uid, current, next)
             || founds_on_arrival;
@@ -1399,7 +1427,7 @@ impl AdvancedAi {
     /// Ground within `SETTLER_CAPTURE_SCAR_RADIUS` of a settler's capture,
     /// still under its retirement, and not one of our own cities. Under
     /// `live_settler_capture_lessons` only (the scar map is empty otherwise).
-    fn scarred_ground(&self, g: &Game, pid: usize, pos: Pos) -> bool {
+    pub(super) fn scarred_ground(&self, g: &Game, pid: usize, pos: Pos) -> bool {
         self.live_settler_capture_lessons
             && self.settler_capture_scars.contains_key(&pos)
             && !g
