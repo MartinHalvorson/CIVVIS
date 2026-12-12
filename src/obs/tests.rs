@@ -2356,6 +2356,52 @@ fn arc_shared_host_imports_keep_the_save_format_they_had() {
     assert!(restored.blocked_city_sites.is_empty());
 }
 
+#[test]
+fn a_world_discovery_names_horses_before_their_owner_can_work_the_bonus() {
+    let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
+    let center = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find_map(|id| {
+            let unit = &game.units[&id];
+            (unit.kind == "settler").then_some(unit.pos)
+        })
+        .unwrap();
+    let cid = game.found_city_for(0, center, None);
+    let pos = *game.cities[&cid]
+        .owned_tiles
+        .iter()
+        .find(|&&p| p != center)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    *tile = Tile::new(pos);
+    tile.terrain = crate::name!("plains");
+    tile.resource = Some(crate::name!("horses"));
+    tile.owner_city = Some(cid);
+    let husbandry = crate::name!("animal_husbandry");
+    game.players[0].techs.remove(&husbandry);
+    game.players[1].techs.insert(husbandry);
+
+    let view = observation_spectator(&game, 0);
+    let world = observed_tile(&view, pos);
+    assert_eq!(world["resource"], "horses");
+    assert_eq!(world["resource_inactive"], true);
+    assert_eq!(world["yields"]["food"], 1.0);
+    assert_eq!(world["yields"]["production"], 1.0);
+    let view = observation(&game, 0);
+    let local = observed_tile(&view, pos);
+    assert!(local["resource"].is_null());
+    assert!(local.get("resource_inactive").is_none());
+
+    game.players[0].techs.insert(husbandry);
+    let view = observation_spectator(&game, 0);
+    let world = observed_tile(&view, pos);
+    assert_eq!(world["resource"], "horses");
+    assert!(world.get("resource_inactive").is_none());
+    assert_eq!(world["yields"]["food"], 2.0);
+    assert_eq!(world["yields"]["production"], 2.0);
+}
+
 fn observed_tile(observation: &Value, position: Pos) -> &Value {
     observation["map"]["tiles"]
         .as_array()

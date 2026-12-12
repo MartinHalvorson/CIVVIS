@@ -2033,6 +2033,8 @@ struct TileDoc<'a> {
     planned_district: Option<PlannedDoc<'a>>,
     pos: [i32; 2],
     resource: Option<&'a str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    resource_inactive: bool,
     river: bool,
     river_edges: [bool; 6],
     road: u8,
@@ -2121,6 +2123,14 @@ fn tile_doc<'a>(
         planned_district,
         pos: [tile.pos.0, tile.pos.1],
         resource,
+        // The world map can name a deposit as soon as one major knows
+        // it. Only the owner can unlock the payment. Never infer a rival's
+        // missing research from an incomplete host roster or a fog memory.
+        resource_inactive: live
+            && g.observed_leader_types.is_empty()
+            && resource
+                .zip(owner)
+                .is_some_and(|(name, pid)| !g.resource_visible_to(pid, name)),
         river: tile.has_river(),
         river_edges: tile.river_edges,
         road: tile.road,
