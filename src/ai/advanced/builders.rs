@@ -411,10 +411,6 @@ impl AdvancedAi {
         pos: Pos,
         strategy: GrandStrategy,
     ) -> Vec<Name> {
-        let candidates = g.valid_builder_improvements(pid, pos);
-        if candidates.is_empty() {
-            return candidates;
-        }
         let appeal = OnceCell::new();
         // `first-luxury-first`: zero for every tile with the gene off, and
         // zero for any improvement that does not open the empire's first copy
@@ -428,6 +424,8 @@ impl AdvancedAi {
                 + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
                 + self.worked_production_premium(g, pid, pos, improvement, strategy)
         };
+        // Pricing the current job also refreshes the boost planner's
+        // commitments. Keep that visit even when there is no replacement.
         let current_value = g.map.tiles[&pos]
             .improvement
             .as_deref()
@@ -437,7 +435,8 @@ impl AdvancedAi {
         // to re-derive both sides of every comparison, so ranking eight
         // improvements valued a tile's appeal and resource close to sixty
         // times instead of eight. Same order, same ties.
-        let mut choices: Vec<(f64, Name)> = candidates
+        let mut choices: Vec<(f64, Name)> = g
+            .valid_builder_improvements(pid, pos)
             .into_iter()
             .map(|improvement| (price(&improvement), improvement))
             .filter(|(value, _)| *value > current_value + 0.5)
