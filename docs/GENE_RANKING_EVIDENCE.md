@@ -187,6 +187,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `air-surge-holds-its-queue` | off (unmeasured) | Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield or Bomber goes back to its city's head after the ordinary claims. | 1 \| 1 |
 | `amenity-stages-match-the-shortage` | off (unmeasured) | Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches. | 1 \| 1 |
 | `army-edge-raids-the-neighbour` | off (unmeasured) | Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`. | 1 \| 1 |
+| `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
 | `byzantium-plays-its-lane` | off (unmeasured) | Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`. | 1 \| 1 |
 | `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
