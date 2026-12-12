@@ -773,7 +773,11 @@ fn live_genome_tags(text: &str) -> Result<LiveGenome, String> {
     let mut tags = strings("production_on");
     let legacy = header["production_on"].is_null()
         && header["ledger_withheld"].is_array()
-        && !treatments.is_empty();
+        && !treatments.is_empty()
+        && !treatments
+            .iter()
+            .filter_map(|tag| tag.as_str())
+            .any(|tag| civvis::ai::gene(tag).is_some_and(|gene| gene.production()));
     if legacy {
         // The old live event listed repairs, host adapters and opt-ins
         // only. Its missing stock rows do not mean every one was off.
@@ -1066,7 +1070,7 @@ fn faithful_genome(genes: &[Gene]) -> Vec<bool> {
 /// takes no genome argument on purpose — nothing a measured arm drew, and no
 /// `--live-genome` file, can reach the opposition.
 fn faithful_rival_seat(genes: &[Gene], seed: u64, offset: usize, pace: bool) -> AdvancedAi {
-    let mut ai = seat_with_genome(genes, &faithful_genome(genes));
+    let mut ai = seat_from_bits(genes, &faithful_genome(genes), false);
     if let Some(target) = faithful_lane(seed, offset) {
         ai.retarget(target);
     }
@@ -2912,6 +2916,12 @@ fn genome_string(genome: &[bool]) -> String {
 /// set to the genome bit. The genome string carries every gene, held ones
 /// included, so a seat's row says exactly what it played.
 fn seat_with_genome(genes: &[Gene], genome: &[bool]) -> AdvancedAi {
+    seat_from_bits(genes, genome, true)
+}
+
+/// Fixed faithful rivals ignore the measured arm's restore order just as
+/// they ignore its defaults.
+fn seat_from_bits(genes: &[Gene], genome: &[bool], live_order: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     // The universe, not the deployment genome: every gene is set explicitly
     // below, and `after_setup_on` describes the universe.
@@ -2921,8 +2931,8 @@ fn seat_with_genome(genes: &[Gene], genome: &[bool]) -> AdvancedAi {
         if on != gene.after_setup_on {
             (gene.flip)(&mut ai);
         }
-        if on {
-            if let Some(order) = gene.restore_order {
+        if let Some(order) = gene.restore_order {
+            if live_order && on {
                 restores.push((order, gene.tag));
             }
         }
@@ -8301,7 +8311,7 @@ fn usage() -> ! {
          on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
          Diplomatic Victory Points that lane needs)\n       \
          the fidelity run, NOT a screen: [--deployment-genome] every measured seat plays the genome the ledger ships, no gene is screened, and the file prices nothing — the shape `civ6_trajectory_fidelity.py` compares against the live seat\n       \
-         the background: [--live-genome FILE] every unscreened gene plays as FILE says — a live run's genome header (why.log line 1) or a list of tags (on iff named) — instead of at its ledger default
+         [--live-genome FILE] set unscreened genes from why.log, a run summary or a literal tag list. Older live records lack production flags and use this build's production defaults.
        gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions] [--denial] [--top N] [--by-civ TAG] [--mask KEY]\n       \
          --mask KEY reads only the games that closed exactly those lanes: none, diplomatic, diplomatic+religious, ...\n       \
          gene_screen --list",
@@ -9465,6 +9475,7 @@ mod tests {
         assert!(apply_live_genome(&mut genes, &tags).is_empty());
         let mut bits: Vec<_> = genes.iter().map(|gene| gene.default_on).collect();
         assert!(seat_with_genome(&genes, &bits).air_surge);
+        assert!(!seat_from_bits(&genes, &bits, false).air_surge);
         let first = genes
             .iter()
             .position(|gene| gene.tag == "air-surge")
@@ -9488,6 +9499,11 @@ mod tests {
         for gene in genes.iter().filter(|gene| gene.stock_on) {
             assert_eq!(old.contains_key(gene.tag), gene.default_on, "{}", gene.tag);
         }
+        let explicit = live_genome_tags(
+            r#"{"treatments":["strategic-wonders"],"ledger_withheld":[],"forced":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(explicit.len(), 1);
         for rows in [vec![], vec!["strategic-wonders"]] {
             let summary = serde_json::json!({"genome_treatments":{
                 "treatments":["siege-commitment"],
