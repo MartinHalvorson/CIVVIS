@@ -190,6 +190,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `byzantium-plays-its-lane` | off (unmeasured) | Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`. | 1 \| 1 |
 | `declared-capture-is-the-objective` | off (unmeasured) | Opt-in gene `declared-capture-is-the-objective`; see `advanced/declaration_needs_a_capture/declared_objective.rs`. | 1 \| 1 |
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
+| `every-launch-holds-the-pad` | off (unmeasured) | Opt-in gene `every-launch-holds-the-pad`; see `advanced/every_launch_holds_the_pad.rs`. | 1 \| 1 |
 | `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
 | `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
 | `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |
