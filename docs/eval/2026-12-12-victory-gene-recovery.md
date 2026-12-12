@@ -615,6 +615,33 @@ that version's marginal probability. Use the original draw to do this
 without advancing the random stream for any unrelated family. Check the
 result one seat at a time.
 
+## Repeating the November experiment
+
+The [original study](2026-11-28-science-race.md) used a pre-cut host
+force list with the defaults of its own binary. That combination
+reported 738 names, whereas the actual earlier live roster had 767.
+Both reconstructions are useful. They answer different questions.
+
+Rebuild `97a6dbd1acca1cc2eddc0295038c5f2c6dac1d64` and repeat the
+original comparison on seeds 61129001–61129020. Specify the oldguard
+rivals, space floor 62 and project cost 175% explicitly and read them
+back. The old binary's default field differs. These three cells reproduce
+the November win counts, landings and early Science.
+
+| Original 20 maps on November code | Wins | Landed by t250 | Median finish, capped | Science t100 |
+|---|---:|---:|---:|---:|
+| Before, 738 reported | 4 | 19 | 208 | 116.7 |
+| After, 544 | 2 | 17 | 216 | 93.2 |
+| After plus 18 Science policies, 562 | 1 | 18 | 214 | 110.8 |
+
+The cut cost 6.89 turns averaged over the 19 pairs without an elimination.
+Keep all 20 and the penalty is 8.25 turns [1.37, 15.13] with a t251 cap.
+One new win and three lost wins give exact p = 0.625. Bringing the 18
+back gained 17.58 Science per turn at t100 but lost 10.36 Production.
+The capped landing change was −4.30 turns [−10.96, +2.36]. The seat
+gained one win and lost two. The original timing regression is
+reproducible. The few changed wins are weak evidence of its size.
+
 ## Replaying the historical lists
 
 ### The early tech lead came with lower production
@@ -709,6 +736,26 @@ lists reproduced all 24 control trajectories through t125, including
 `science-multiplier-payoff`. A policy for late projects may simply
 have no early decision to change.
 
+After seeing the Science change, run another 72 games on those same
+maps. Separate the two early policies from the two space policies.
+
+| Change to the starting list, read at t125 | Science per turn | Production per turn |
+|---|---:|---:|
+| Give credit for unlocking boosts | +0.9 [−11.7, +13.5] | −2.9 [−16.6, +10.9] |
+| Pursue Engineering for one capped city | +9.9 [−3.0, +22.8] | +13.3 [+4.0, +22.5] |
+| Both together | +12.2 [+0.9, +23.5] | +5.9 [−7.7, +19.6] |
+
+The last row reproduced the four-policy list on all 24 maps through
+t125, down to every recorded field except treatment metadata and time.
+**The removed Spaceport policy cannot explain this early gain.**
+The earlier policies adjust the value of a research choice. The
+November cut had removed `engineering-for-capped-fresh-water`. It
+already runs again, calling for Engineering for two eligible cities.
+The single-city rule is a separate opt-in. Test both removing the
+recovered rule and extending it to one city on the full discovery maps.
+Isolate the Spaceport policy both on the starting list and alongside
+the other three changes in `clock`.
+
 The Culture window is another November 9 removal. None of the four
 historical winners or the 28 T11 Culture games above reported it.
 It brings Cold War forward in the civic goals after Conservation. In
@@ -722,3 +769,68 @@ Here the rivals keep their original policies.
 
 These are selections from multiple tests. They make the window worth
 checking on completed races. They cannot establish a change in wins.
+
+## Which policies changed orders in recorded games?
+
+The native check selects all **73 single-segment T11 games** in the
+restored cohort with both Diplomatic and Religious off, 46 Science and
+27 Culture. A single segment avoids ambiguity about memory after a
+reload. For the first four in each lane, start a separate copy of the
+decider on each list at turn one. Feed each the actual state and host
+responses through every request. It retains memory between calls.
+Repeating the control in the first game of each lane gave exactly the
+same orders at all 674 requests.
+
+| Policy change | Science, out of 1,821 requests | Culture, out of 1,744 |
+|---|---:|---:|
+| Return all missing names | 507 | 347 |
+| Wait for a persistent stall, queue 3 for 2 | 0 | 0 |
+| Remove Campus 2 | 223 | 25 |
+| Put the original Campus policy in its place | 64 | 11 |
+| `clock` in Science or the earlier Cold War window in Culture | 42 | 11 |
+| Restore the policy removed from the lane file | 7 | 27 |
+
+Count requests with a different set of orders including multiplicities,
+ignoring differences only in previews and combat policy. These requests
+span 1,392 game turns. Consecutive requests can repeat a decision. In
+particular, all 11 Culture changes for the window were civic choices
+in just two games. Protecting additional Spaceports changed production
+in three games. The queue version changed no orders even if we include
+previews, combat policy and order sequence.
+
+Each request conditions on what happened in the real game. A different
+order at t80 cannot change the t81 board in this test. The comparison
+identifies a point of influence. Only a played game can price the result.
+
+### What can the older civic policy add?
+
+Check all 73 games again. At each selected turn, give a fresh decider
+the log through its first board and use the resumed-game path. Select
+the first turns from t40 and t145, free policy changes from t60 and
+t100, and up to two opportunities specific to each lane. For Science
+look for a research choice after Industrialization but before Chemistry,
+and a board with Rocketry. For Culture look for a civic choice after
+Humanism but before Cold War, and a board with a Rock Band. Select at
+most one marker per turn, giving 260 Science and 145 Culture decisions.
+These include some of the same turns as the continuous replay.
+
+* Restoring the missing live names changed concrete orders at 67 Science
+  and 68 Culture decisions. The two missing names from the first review
+  changed none. The queue version again changed none.
+* The Science list `clock` changed 28 research or civic choices across
+  23 games. In Culture, the Great Person card switch changed 50 policy
+  decks across 22 games.
+* **The earlier Cold War window changed 25 civic choices in 17 games.**
+  All 25 were in Classical Republic, from t81 to t124, after Humanism
+  and before Conservation or Cold War. The new choice was Mercantilism
+  24 times, including 16 in place of the Enlightenment. The other
+  choice was Conservation.
+
+All those governments had four slots (23) or five (2). The
+[`cold-war-before-conservation` priority](../../src/ai/advanced/cold_war_before_conservation.rs)
+takes precedence starting at six. It and `cold-war-then-heritage`
+were on in 28/28 pre-cut Culture games, 0/59 after the cut and 28/28
+in T11. The older window can influence the *approach* to six slots
+even with the newer priorities restored. To test their interaction,
+repeat the discovery maps with the newer pair off, both with and
+without the window. Keep those two additional lists out of selection.
