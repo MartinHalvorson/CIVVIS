@@ -8,3 +8,13 @@
 # Domination seat wants the war the raid opens: both duels that raided went on
 # to a Conquest victory.
 army-edge-raids-the-neighbour
+
+# A Domination seat's Tanks, Modern Armor and oil ships spend only the Oil
+# its siege guns do not need (`advanced/guns_keep_the_oil.rs`). On the host a
+# unit whose fuel goes unpaid does not heal (STRATEGIC_RESOURCE_MINIMUM_FOR_
+# UNIT_HEALING 1), which the engine does not model, so the screen reads it
+# flat (-0.14 pp, n=36,817). Live Domination duel 191501Z: Oil hit 0 at t204
+# and stayed there; from then four Rocket Artillery sat at 37-57 hp in our
+# cities, never healed, and the Siege of Istanbul read "0 gun(s) fit" until
+# the score loss at t251 with 1.5-3x the Ottoman army.
+guns-keep-the-oil
