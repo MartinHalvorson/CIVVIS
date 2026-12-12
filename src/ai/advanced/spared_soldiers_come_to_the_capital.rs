@@ -41,6 +41,26 @@
 //! are unchanged. With
 //! `anvil-spares-the-one-blow` off there is no rewrite, so nothing changes.
 //! One journal line per soldier called in.
+//!
+//! **`spared-soldiers-come-to-every-city`** (opt-in) lifts the scope to every
+//! city of ours, the same [`CAPITAL_STAND_OFF`] limit at each.
+//!
+//! *Why (Deity proxy 2026-12-12).* `gene_screen` with five Deity chairs
+//! declaring at the live odds (`--rival-war-pace 100`), 400 games: cities lost
+//! read at r -0.77 against the seat's score share, and the 112 games that lost
+//! three or more cities lost 28.4 units to majors against 4.5 in the 145 that
+//! lost none, from the same walls, production, cities and military at t50 and
+//! t100. The journal of one such game (seed 2026121290262, Mali): Maya
+//! declared at t110 with 1.4 times our power; the Anvil posted seven soldiers
+//! around Walata, and the one-blow rewrite sent each back to its own tile, up
+//! to seven out ("the swordsman posted at (1, 29) takes (-5, 35)"), leaving
+//! "1 on the ring, crossbowman in the city". Walata fell by t111. That is the
+//! capital's failure at a city this gene's sibling does not cover: against
+//! Deity soldiers nearly every post on a ring reads one blow from death.
+//!
+//! *Scope.* Every city we own, under the same rewrite and the same limit; the
+//! capital's own gene and `duel-capital-calls-the-garrisons` are unchanged.
+//! Off, nothing changes.
 
 use super::*;
 
@@ -52,13 +72,27 @@ impl AdvancedAi {
     /// The stand-off limit for the Anvil's one-blow rewrite at city `cid`:
     /// [`CAPITAL_STAND_OFF`] with the gene on and `cid` our original capital,
     /// else `None` (the rewrite as it was).
+    ///
+    /// With `spared-soldiers-come-to-every-city` on, every city of ours reads
+    /// the same limit.
     pub(super) fn capital_stand_off(&self, g: &Game, pid: usize, cid: u32) -> Option<i32> {
-        if !self.spared_soldiers_come_to_the_capital {
+        self.stand_off_gene(g, pid, cid).map(|_| CAPITAL_STAND_OFF)
+    }
+
+    /// The gene that sets the stand-off limit at city `cid`, for the journal:
+    /// the capital's own where it applies, else `spared-soldiers-come-to-every-city`
+    /// at any city of ours, else `None`.
+    pub(super) fn stand_off_gene(&self, g: &Game, pid: usize, cid: u32) -> Option<&'static str> {
+        let city = g.cities.get(&cid)?;
+        if city.owner != pid {
             return None;
         }
-        let city = g.cities.get(&cid)?;
-        (city.is_capital && city.original_owner == pid && city.owner == pid)
-            .then_some(CAPITAL_STAND_OFF)
+        if self.spared_soldiers_come_to_the_capital && city.is_capital && city.original_owner == pid
+        {
+            return Some("spared-soldiers-come-to-the-capital");
+        }
+        self.spared_soldiers_come_to_every_city
+            .then_some("spared-soldiers-come-to-every-city")
     }
 }
 
