@@ -48,6 +48,38 @@ fn campus_heads(game: &Game) -> Vec<u32> {
 }
 
 #[test]
+fn a_routine_monument_cannot_undo_the_opening_campus_in_the_same_pass() {
+    let (mut game, ids, mut ai) = opening();
+    ai.enable_culture_seat_monuments();
+    for &cid in &ids[1..] {
+        let monument = BasicAi::civ_building(&game, 0, cid, "monument").unwrap();
+        quote(&mut game, cid, Some(6.0));
+        Arc::make_mut(&mut game.host_buildable)
+            .get_mut(&cid)
+            .unwrap()
+            .insert(
+                Game::production_block_key(&monument),
+                crate::game::HostMenuEntry {
+                    cost: Some(30.0),
+                    turns: Some(4.0),
+                },
+            );
+    }
+    run_pass(&ai, &mut game);
+    let first = campus_heads(&game);
+    assert_eq!(first.len(), 1);
+    let cid = first[0];
+    let mut plan = ai.assess(&game, 0);
+    plan.threatened_city = None;
+    plan.rush = false;
+    assert!(ai.culture_monument_item(&game, 0, cid, &plan).is_some());
+    ai.claim_culture_monuments(&mut game, 0, &plan);
+    assert_eq!(campus_heads(&game), first);
+    game.players[0].techs.insert(crate::name!("flight"));
+    assert!(!ai.culture_theater_holds(&game, 0, cid, &plan, &game.cities[&cid].queue[0]));
+}
+
+#[test]
 fn one_first_campus_survives_the_next_theater_pass() {
     let (mut game, ids, ai) = opening();
     for &cid in &ids[1..] {

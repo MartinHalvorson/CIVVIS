@@ -274,9 +274,8 @@ impl AdvancedAi {
         Some((item, turns))
     }
 
-    /// Whether `item` at the head of `cid` is the Theater Square this gene
-    /// claims: the delegated governor's rescoring leaves it alone. Always
-    /// false with the gene off.
+    /// Whether this claim protects the current queue against later routine
+    /// decisions, including the Culture seat's Monument pass.
     pub(super) fn culture_theater_holds(
         &self,
         g: &Game,
@@ -294,6 +293,18 @@ impl AdvancedAi {
             return true;
         }
         match item {
+            Item::District { district, .. } if g.district_family(*district) == "campus" => {
+                self.culture_seat_theater_first
+                    && self.free_slot_campus_holds(g, pid, cid, plan, item)
+                    && g.cities[&cid].queue.first() == Some(item)
+                    && !g.city_has_district_family(&g.cities[&cid], crate::name!("theater_square"))
+                    && self.culture_opening_campus_window(
+                        g,
+                        pid,
+                        plan,
+                        Self::theater_major_war(g, pid),
+                    )
+            }
             Item::Building { building } => {
                 [crate::name!("amphitheater"), crate::name!("art_museum")]
                     .into_iter()
@@ -408,6 +419,44 @@ impl AdvancedAi {
         Some(turns)
     }
 
+    fn theater_major_war(g: &Game, pid: usize) -> bool {
+        g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_barbarian
+                && !other.is_minor
+                && g.is_at_war(pid, other.id)
+        })
+    }
+
+    /// Version two already balances the two district families. Version
+    /// one could take every available slot while the empire had no Campus.
+    fn culture_opening_campus_window(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        at_major_war: bool,
+    ) -> bool {
+        if !self.culture_seat_theater_first
+            || !(self.campus_claims_the_free_slot || self.campus_claims_the_free_slot_2)
+            || !g.victory_conditions.culture
+            || at_major_war
+            || plan.rush
+            || g.players[pid].techs.contains(&crate::name!("flight"))
+        {
+            return false;
+        }
+        let mut theater = false;
+        for city in g.cities.values().filter(|city| city.owner == pid) {
+            if g.city_has_district_family(city, crate::name!("campus")) {
+                return false;
+            }
+            theater |= g.city_has_district_family(city, crate::name!("theater_square"));
+        }
+        theater
+    }
+
     /// Claim each eligible city's first Theater Square, allowing one early
     /// Campus alongside the Theater economy when both claims are enabled.
     pub(super) fn claim_culture_theaters(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
@@ -416,28 +465,9 @@ impl AdvancedAi {
         {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = Self::theater_major_war(g, pid);
         let city_ids = g.player_city_ids(pid);
-        // Version two already balances the two district families. Version
-        // one could take every available slot while the empire had no Campus.
-        let first_campus = self.culture_seat_theater_first
-            && (self.campus_claims_the_free_slot || self.campus_claims_the_free_slot_2)
-            && g.victory_conditions.culture
-            && !at_major_war
-            && !plan.rush
-            && !g.players[pid].techs.contains(&crate::name!("flight"))
-            && city_ids.iter().any(|cid| {
-                g.city_has_district_family(&g.cities[cid], crate::name!("theater_square"))
-            })
-            && !city_ids
-                .iter()
-                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("campus")));
+        let first_campus = self.culture_opening_campus_window(g, pid, plan, at_major_war);
         let mut can_start_campus = first_campus && !Self::empire_has_a_campus(g, pid);
         for cid in city_ids {
             let Some((theater, turns)) = self.culture_theater_item(g, pid, cid, plan) else {
