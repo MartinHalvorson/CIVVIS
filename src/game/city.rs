@@ -1718,6 +1718,7 @@ impl Game {
             *self.query_memo.tile_yields.borrow_mut() = Some(Default::default());
             *self.query_memo.district_yields.borrow_mut() = Some(Default::default());
             *self.query_memo.traversal.borrow_mut() = Some(Default::default());
+            *self.query_memo.strength.borrow_mut() = Some(Default::default());
             *self.query_memo.air_patrols.borrow_mut() = None;
             *self.query_memo.passage_improvements.borrow_mut() = None;
             *self.query_memo.movement.borrow_mut() = Some(Default::default());

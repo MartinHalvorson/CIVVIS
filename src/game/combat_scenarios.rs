@@ -212,6 +212,44 @@ fn fascism_pays_its_combat_strength_only_on_the_attack() {
     assert_eq!(game.unit_strength(&unit, true) - bare_defend, 4.0);
 }
 
+#[test]
+fn strength_memo_distinguishes_defense_copies_and_search_branches() {
+    let (mut game, center, _) = controlled_game(41_061);
+    let id = game.spawn_test_unit("warrior", 0, center);
+    game.players[0].government = Some("fascism".to_string());
+    let unit = &game.units[&id];
+    let attack = game.unit_strength(unit, false);
+    let defense = game.unit_strength(unit, true);
+    let mut probe = unit.clone();
+    probe.fortify_turns = 2;
+    {
+        let _memo = game.query_memo();
+        // A probe can arrive first and must never fill the board's slot.
+        assert_eq!(game.unit_strength(&probe, true), defense + 6.0);
+        assert_eq!(game.unit_strength(unit, true), defense);
+        assert_eq!(game.unit_strength(unit, false), attack);
+        {
+            let _nested = game.query_memo();
+            assert_eq!(game.unit_strength(&probe, true), defense + 6.0);
+            assert_eq!(game.unit_strength(unit, true), defense);
+        }
+        assert_eq!(game.query_memo.strength.borrow().as_ref().unwrap().len(), 2);
+        let mut branch = game.clone();
+        assert!(branch.query_memo.strength.borrow().is_none());
+        branch.players[0].government = None;
+        let _other = branch.query_memo();
+        assert_eq!(
+            branch.unit_strength(&branch.units[&id], false),
+            attack - 5.0
+        );
+        assert_eq!(game.unit_strength(unit, false), attack);
+    }
+    assert!(game.query_memo.strength.borrow().is_none());
+    game.units.get_mut(&id).unwrap().fortify_turns = 1;
+    let _memo = game.query_memo();
+    assert_eq!(game.unit_strength(&game.units[&id], true), defense + 3.0);
+}
+
 /// `tile_defense_bonus` used to carry a hand-written list of features and
 /// none of the Natural Wonders, so Ha Long Bay's shipped +15, Gobustan's
 /// and Chocolate Hills' +3 and Ubsunur Hollow's -2 never reached a

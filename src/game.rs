@@ -2187,6 +2187,9 @@ pub struct QueryCache {
     district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
     /// Includes the domain check, so a repeated terrain query need only read the memo.
     traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
+    /// Strength of units on this board by unit id and defending flag.
+    /// Probes with a substituted unit bypass the table even if the id matches.
+    strength: std::cell::RefCell<Option<crate::fast_map::FastMap<(u32, bool), f64>>>,
     /// Every unit currently flying a patrol, as `(owner, tile)`.
     ///
     /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
@@ -2683,6 +2686,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.tile_yields.borrow_mut() = None;
             *self.game.query_memo.district_yields.borrow_mut() = None;
             *self.game.query_memo.traversal.borrow_mut() = None;
+            *self.game.query_memo.strength.borrow_mut() = None;
             *self.game.query_memo.air_patrols.borrow_mut() = None;
             *self.game.query_memo.passage_improvements.borrow_mut() = None;
             *self.game.query_memo.movement.borrow_mut() = None;
@@ -13240,6 +13244,23 @@ impl Game {
     }
 
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
+        // The same unit can be priced in a threat survey, a response and
+        // several local forecasts in a single read-only pass. A forecast
+        // can also pass a copy with different terrain or fortification.
+        if self.query_memo.strength.borrow().is_some()
+            && self
+                .units
+                .get(&u.id)
+                .is_some_and(|on_board| std::ptr::eq(u, on_board))
+        {
+            return remembered(&self.query_memo.strength, (u.id, defending), || {
+                self.unit_strength_uncached(u, defending)
+            });
+        }
+        self.unit_strength_uncached(u, defending)
+    }
+
+    fn unit_strength_uncached(&self, u: &Unit, defending: bool) -> f64 {
         if self.is_embarked(u) {
             // Embarked strength climbs the shipped era ladder: 10 in the
             // Ancient era up to 55 from the Atomic era on.
