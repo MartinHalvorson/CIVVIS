@@ -489,12 +489,13 @@ class Cards(unittest.TestCase):
         a = read([SEAT, turn(1, *seowon, 4),
                   turn(2, *seowon, 6, ["POLICY_NATURAL_PHILOSOPHY"]),
                   turn(3, *maya, 8, ["POLICY_FIVE_YEAR_PLAN"])])
-        b = read([SEAT, turn(1, *maya, 4, ["POLICY_FIVE_YEAR_PLAN"])])
+        b = read([SEAT, turn(1, *maya, 4, ["POLICY_FIVE_YEAR_PLAN"]),
+                  dict(turn(2, *seowon, 4, ["POLICY_NATURAL_PHILOSOPHY"]), policy_slots=3)])
         self.assertEqual(a["rationalism_turns"], {"eligible": 2, "no_recipient": 1, "unknown": 0})
         totals = science_race.batch([a, b])
         self.assertEqual(totals["rationalism_turns"],
-                         {"eligible": 2, "no_recipient": 2, "unknown": 0})
-        self.assertIn("Rationalism held for 4 observed turns", science_race.batch_text(totals))
+                         {"eligible": 2, "no_recipient": 2, "unknown": 1})
+        self.assertIn("Rationalism held for 5 observed turns", science_race.batch_text(totals))
 
     def test_turns_a_card_was_held_of_the_turns_it_could_be(self):
         card = "POLICY_RATIONALISM"

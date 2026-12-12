@@ -324,6 +324,12 @@ def _rationalism_status(board: dict) -> str:
             if key in sources), None)
         if adjacency is not None and adjacency >= (8 if doubled else 4):
             return "eligible"
+        # An incomplete deck can list Natural Philosophy while a government
+        # change suspends the multiplier. Swenett on t133 showed +4, then
+        # +8 in the same turn once the empty slot was filled.
+        if (doubled and adjacency is not None and adjacency >= 4
+                and (board.get("policy_slots") or 0) > len(board["policies"])):
+            unknown = True
         # An English breakdown without a Districts line reports no adjacency.
         # A missing breakdown or an unreadable Districts line proves nothing.
         if not city["pop"] or (adjacency is None and (
@@ -440,6 +446,7 @@ def read_events(events: Iterable[dict]) -> dict:
                 "research": event.get("research") or None,
                 "government": event.get("government"),
                 "policies": list(event.get("policies") or []),
+                "policy_slots": _num(event.get("policy_slots")),
                 "available_policies": set(event.get("available_policies") or []),
                 "trade_routes": len(event.get("trade_routes") or []),
                 "trade_capacity": event.get("trade_capacity"),

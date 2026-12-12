@@ -83,6 +83,32 @@ fn rationalism_needs_the_building_and_the_threshold_in_the_same_active_city() {
 }
 
 #[test]
+fn an_unpaid_rationalism_does_not_leave_a_vacancy_after_the_base_deck() {
+    let (mut g, _, _) = research_city();
+    let planning = crate::name!("urban_planning");
+    let rationalism = crate::name!("rationalism");
+    g.players[0].policies.remove(&planning);
+    g.players[0].civics.insert(crate::name!("code_of_laws"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.research_economy = true;
+
+    let mut choice = g.clone();
+    std::sync::Arc::make_mut(&mut choice.host)
+        .host_policy_choices
+        .get_mut(&0)
+        .unwrap()
+        .insert(planning);
+    ai.strategic_policies(&mut choice, 0, VictoryTarget::Science.strategy());
+    assert!(choice.players[0].policies.contains(&planning));
+    assert!(!choice.players[0].policies.contains(&rationalism));
+    assert_eq!(choice.players[0].policies.len(), 6);
+
+    ai.strategic_policies(&mut g, 0, VictoryTarget::Science.strategy());
+    assert!(g.players[0].policies.contains(&rationalism));
+    assert_eq!(g.players[0].policies.len(), 6);
+}
+
+#[test]
 fn a_dead_incumbent_gives_its_slot_to_natural_philosophy() {
     let (mut g, cid, site) = research_city();
     let mountain = g

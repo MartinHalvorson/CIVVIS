@@ -955,7 +955,7 @@ impl AdvancedAi {
         // A plan can otherwise override the base deck's measured yields and
         // spend a policy window on zero Science. Domination already prices
         // these cards above. Leave the untargeted evaluation seats unchanged.
-        if desired.contains(&"rationalism")
+        let defer_rationalism = desired.contains(&"rationalism")
             && g.rules.policies.get("rationalism").is_some_and(|policy| {
                 policy
                     .civic
@@ -966,8 +966,8 @@ impl AdvancedAi {
                 .is_some_and(|target| target != VictoryTarget::Domination)
             && !city_ids
                 .iter()
-                .any(|cid| g.city_qualifies_for_rationalism(&g.cities[cid]))
-        {
+                .any(|cid| g.city_qualifies_for_rationalism(&g.cities[cid]));
+        if defer_rationalism {
             desired.retain(|card| *card != "rationalism");
             unproductive_economic_cards.insert("rationalism".to_string());
             think!(self.journal(), Policies, Detail, "Rationalism waits";
@@ -1650,6 +1650,31 @@ impl AdvancedAi {
                 // the old card back before trying another candidate so policy
                 // reassessment can never silently empty a government.
                 let _ = g.apply(pid, &Action::SlotPolicy { policy: current });
+            }
+        }
+        // Dropping a Dark Age card after the base deck has run can leave a
+        // vacancy (Constantinople, t130, Collectivism). Fill the one slot
+        // Rationalism could have taken. Never evict a card to do it.
+        if defer_rationalism && available.contains(&crate::name!("rationalism")) {
+            let slots = g.gov_slots(pid);
+            let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+            if (g.players[pid].policies.len() as i64) < capacity {
+                for candidate in crate::ai::policy_deck::POLICY_PRIORITY
+                    .into_iter()
+                    .chain(["rationalism"])
+                {
+                    let policy = Name::new(candidate);
+                    if available.contains(&policy)
+                        && g.rules.policies[policy].slot == "economic"
+                        && !g.players[pid].policies.contains(&policy)
+                        && g.apply(pid, &Action::SlotPolicy { policy }).is_ok()
+                    {
+                        think!(self.journal(), Policies, Decision,
+                               "Slotted {} in an open economic seat", plain(candidate);
+                               "The plan left a vacancy and Rationalism has no current Science recipient.");
+                        break;
+                    }
+                }
             }
         }
         for (current, card) in solvency_kept {
