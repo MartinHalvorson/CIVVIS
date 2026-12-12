@@ -2392,28 +2392,6 @@ The engine before this change measures **18,921 decisions /
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
 
-## v58 (2026-12-12) — City Centers retain permanent features
-
-`Game::found_city_for` used to clear every feature. In the Gathering Storm
-`Features` table only Woods, Rainforest and Marsh have `Removable = 1`.
-In 1,472 recorded foundations the host retained all 148 floodplains, 12
-geothermal fissures and seven volcanic soils. The same rule now applies to
-every seat, including `AdvancedAi::legacy()`.
-
-With the old founding rule, the settlement planning changes reproduced the
-five original action streams byte for byte, **18,229 decisions /
-`0x5d64_96d0_4dbf_f564`**. Changing only the shared founding rule reproduced
-the full change, **18,149 decisions / `0xba16_40b8_23ab_b9cc`**. The
-profiles and legacy planner are unchanged.
-
-| Seed | Old decisions | New decisions | First differing action (one-based) | Retained feature |
-|---|---:|---:|---:|---|
-| 73 | 861 | 861 | — | — |
-| 31337 | 2,391 | 2,361 | 431 | Grassland floodplains at Athens and Memphis |
-| 95000000 | 3,847 | 3,751 | 204 | Geothermal fissure at Rome, grassland floodplains at Thebes |
-| 424242 | 7,879 | 7,925 | 3,557 | Grassland floodplains at Sparta |
-| 8675309 | 3,251 | 3,251 | — | — |
-
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),
@@ -2509,3 +2487,25 @@ The engine before this change measures **19,905 decisions /
 `0x5d64_96d0_4dbf_f564`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
+
+## v58 (2026-12-12) — City Centers retain permanent features
+
+`Game::found_city_for` used to clear every feature. In the Gathering Storm
+`Features` table only Woods, Rainforest and Marsh have `Removable = 1`.
+In 1,472 recorded foundations the host retained all 148 floodplains, 12
+geothermal fissures and seven volcanic soils. The same rule now applies to
+every seat, including `AdvancedAi::legacy()`.
+
+With the old founding rule, the settlement planning changes reproduced the
+five original action streams byte for byte, **18,229 decisions /
+`0x5d64_96d0_4dbf_f564`**. Changing only the shared founding rule reproduced
+the full change, **18,149 decisions / `0xba16_40b8_23ab_b9cc`**. The
+profiles and legacy planner are unchanged.
+
+| Seed | Old decisions | New decisions | First differing action (one-based) | Retained feature |
+|---|---:|---:|---:|---|
+| 73 | 861 | 861 | — | — |
+| 31337 | 2,391 | 2,361 | 431 | Grassland floodplains at Athens and Memphis |
+| 95000000 | 3,847 | 3,751 | 204 | Geothermal fissure at Rome, grassland floodplains at Thebes |
+| 424242 | 7,879 | 7,925 | 3,557 | Grassland floodplains at Sparta |
+| 8675309 | 3,251 | 3,251 | — | — |
