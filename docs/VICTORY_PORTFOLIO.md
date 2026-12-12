@@ -112,6 +112,20 @@ Missing targets remain unknown; missing telemetry remains missing. Finish
 error is reported only for realized same-lane wins, with losing games treated
 as censored rather than assigned the opponent's finish turn.
 
+Add `--by-mask` to compare the same target under different victory settings.
+The pooled `targets` table stays intact. Each entry in `by_mask` contains
+game and seat counts and its own `targets` table, including the contrasts
+for `--gene` when requested. For example, compare
+`by_mask.none.targets.diplomatic` with
+`by_mask.diplomatic.targets.diplomatic` to see how seats assigned Diplomacy
+fare when the lobby removes that victory. A seat keeps its original assignment
+even if it changes plans during play.
+
+The keys come from each game's `victories_off` list, sorted and joined with
+`+`. Empty or absent lists use `none`. The header's `victories` still defines
+the underlying set of victories. Check that set when combining files.
+Treat subgroup differences as leads for a separate trial on fresh seeds.
+
 ## Completed comparisons
 
 Both predeclared batches completed all twelve games and all 72 intended seats:

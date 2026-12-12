@@ -40,6 +40,38 @@ def is_zero_sha(value: str) -> bool:
     return bool(value) and not value.strip("0")
 
 
+#: What a push is told when it would put a person's name in a new branch's name.
+NAMED_BRANCH = (
+    "a branch name is public and permanent, and this new one spells a name that "
+    "tools/test_no_personal_information.py refuses; start the task with "
+    "`python3 tools/civvis_collab.py start` from a current checkout (it writes "
+    "neutral IDs), or rename the branch with `git branch -m <new-name>`"
+)
+
+
+def names_somebody(text: str) -> bool:
+    """Does the check on tracked files refuse `text`?
+
+    This hook is a copy in `.git/hooks`, so it reads the rules from the
+    worktree the push comes from (`tools/test_no_personal_information.py`).
+    A worktree cut before the rules existed has none, and then nothing is
+    refused here: the hook must never stop a push because it could not look.
+    """
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True).stdout.strip()
+        tools = os.path.join(top, "tools")
+        if not top or not os.path.isfile(os.path.join(tools, "test_no_personal_information.py")):
+            return False
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import test_no_personal_information as rules
+
+        return any(True for _ in rules.findings(text.encode("utf-8")))
+    except Exception:  # noqa: BLE001 - see the docstring
+        return False
+
+
 def validate_push_update(
     local_ref: str,
     local_sha: str,
@@ -71,7 +103,9 @@ def validate_push_update(
         )
 
     if is_zero_sha(remote_sha):
-        return None
+        # Only a NEW name is refused. A branch that is already on the remote
+        # under such a name has an open pull request to finish.
+        return NAMED_BRANCH if names_somebody(branch) else None
     if not is_ancestor(remote_sha, local_sha):
         return "non-fast-forward task-branch pushes are forbidden; never force-push"
     return None

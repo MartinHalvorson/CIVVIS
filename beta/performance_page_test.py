@@ -790,6 +790,7 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "./", "CIVVIS Performance"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
+                ("site-link sub-link", "../general/", "General"),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
@@ -842,7 +843,8 @@ class TheSiteList(unittest.TestCase):
                 re.findall(r'<a class="site-link sub-link" href="\.\./charts/([^"]+)/"[^>]*>([^<]+)</a>', menu),
                 [("civ-analytics", "Civ Analytics"), ("win-analytics", "Win Analytics"), ("elo-rankings", "ELO Rankings"),
                  ("civ-ai-interpretability", "Civ AI Interpretability"), ("civvis-performance", "CIVVIS Performance"),
-                 ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"), ("project-chronology", "Project Chronology")],
+                 ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"), ("project-chronology", "Project Chronology"),
+                 ("general", "General")],
             )
         self.assertNotIn("Performance</a>", VIEWER)
         for name in (">Win Analytics</a>", ">ELO Rankings</a>", ">Civ Analytics</a>", ">AI Insights</a>"):

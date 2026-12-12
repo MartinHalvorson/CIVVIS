@@ -21,6 +21,62 @@
 // +20 or +5 ot -7). avg of those").
 // FOOD keeps its key, so a saved layout or sort carries over to the new figure.
 
+// Values move every turn. The headings and the controls between them only
+// change when the visible columns, sort or viewing seat do. Patch that row
+// separately so the HTML parser never has to rebuild it just to compare it.
+const playerHudHeadingHtml = new WeakMap();
+function syncPlayerHudHeading(hud, markup) {
+  const heading = hud.querySelector(".ribbon-stat-heading");
+  if (!heading || playerHudHeadingHtml.get(heading) === markup) return;
+  patchHudMarkup(heading, markup);
+  playerHudHeadingHtml.set(heading, markup);
+}
+
+// One bar per seam between two adjacent flexible columns. A fixed track such
+// as Watch-as owns no bar of its own: the bar on its left edge belongs to the
+// boundary before it and trades width between its flexible neighbors, exactly
+// as the old two-block layout drew that seam on Leader's edge.
+function playerHudColumnSeams() {
+  const seams = [];
+  let left = null;
+  for (const right of visiblePlayerHudColumns()) {
+    if (right.fixed) continue;
+    if (left) seams.push({left, right, index: seams.length});
+    left = right;
+  }
+  return seams;
+}
+
+// A change of columns changes the bars that stand between them.
+function playerHudColumnGrips() {
+  return `<div class="hud-col-grips">` + playerHudColumnSeams().map(seam =>
+    `<button class="hud-col-grip" type="button" data-hud-column-seam="${seam.index}" ` +
+    `role="separator" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" ` +
+    `title="Drag to divide ${seam.left.label} and ${seam.right.label} · ` +
+    `arrow keys also move it · double-click to fit ${seam.left.label} to its contents · ` +
+    `Home resets the pair" ` +
+    `aria-label="Width divider between the ${seam.left.label} and ${seam.right.label} ` +
+    `columns; drag or use the arrow keys"></button>`).join("") + `</div>`;
+}
+
+// The heading can change width when the deck or the victory rail folds,
+// even if the list of players stays the same height. Watch both boxes.
+// Re-observing either asks for another initial size report, which would
+// repeat the column measurements on each turn that updates a score.
+let observedPlayerRibbon = null, observedPlayerHeading = null;
+function observePlayerRibbon() {
+  if (!playerRibbonSizeObserver) return;
+  const hud = document.getElementById("playerhud");
+  const ribbon = hud?.querySelector(".diplomacy-ribbon") ?? null;
+  const heading = hud?.querySelector(".ribbon-stat-heading") ?? null;
+  if (ribbon === observedPlayerRibbon && heading === observedPlayerHeading) return;
+  playerRibbonSizeObserver.disconnect();
+  observedPlayerRibbon = ribbon;
+  observedPlayerHeading = heading;
+  if (ribbon) playerRibbonSizeObserver.observe(ribbon);
+  if (heading) playerRibbonSizeObserver.observe(heading);
+}
+
 // Every unit a civilization fields, of any kind. A world that does not say —
 // a replay recorded before the count existed, or a mirrored game whose host
 // has not sent one — has no figure, which is not the same as having no units.
