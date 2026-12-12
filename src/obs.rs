@@ -325,6 +325,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let totals = yield_totals(g);
     let revealed = revealed_resources(g, pid, omniscient);
     let marks_asked = tile_marks_asked();
+    let as_marks = marks_asked.is_some();
     // In a full spectator frame, both sight lists are the positions of the
     // tiles in this very order. Only a reader that can restore the lists
     // after applying its tile patch may use this representation.
@@ -333,73 +334,84 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         && marks_asked
             .as_ref()
             .is_some_and(|request| request.sight_from_tiles);
-    let tile_docs = explored.iter().filter_map(|pos| {
-        let live = omniscient || vis.contains(pos);
-        let (tile, owner) = if live {
-            let tile = g.map.get(*pos)?;
-            let owner = tile
-                .owner_city
-                .and_then(|city| g.cities.get(&city))
-                .map(|city| city.owner);
-            (tile, owner)
-        } else {
-            // Whose memory of this hex is the freshest. The stamp sits
-            // beside the remembered map rather than inside it.
-            let (memory, _) = viewers
-                .iter()
-                .filter_map(|viewer| {
-                    let seat = &g.players[*viewer];
-                    seat.remembered_tiles
-                        .get(pos)
-                        .map(|memory| (memory, seat.remembered_tiles.seen_turn(pos)))
-                })
-                .max_by_key(|(_, seen)| *seen)?;
-            (&memory.tile, memory.owner)
-        };
-        let planned = planned.get(pos).copied().filter(|_| live);
-        let doc = tile_doc(g, tile, owner, &revealed, live, &tourism_by_tile, planned);
-        Some((tile.pos == *pos, doc))
-    });
-
-    // Mark each document while it is hot and keep only the tiles the page
-    // needs. A full spectator frame used to buffer the entire map of typed
-    // documents, including all the unchanged tiles, and walk it twice more.
-    let mut camps = Vec::new();
-    let documents = tile_docs.clone().inspect(|(_, doc)| {
-        if doc.improvement.is_some_and(|kind| kind == "barbarian_camp") {
-            camps.push(json!(doc.pos));
-        }
-    });
-
-    let tiles: Vec<Value> = if let Some(request) = marks_asked {
-        let held = request.held.as_deref();
-        let mut marks = Vec::with_capacity(explored.len());
-        let mut values = Vec::with_capacity(explored.len());
-        for (at, (same_pos, doc)) in documents.enumerate() {
-            sight_from_tiles &= same_pos;
-            let mark = tile_mark::mark_of(&doc);
-            marks.push(mark);
-            let changed = held.and_then(|previous| previous.get(at)) != Some(&mark);
-            values.push(changed.then(|| doc.to_value()));
-        }
-        sight_from_tiles &= marks.len() == vis.len();
-        // Fog can omit an explored position without a live or remembered
-        // tile. Only the emitted count decides whether a patch is legal.
-        // On a size change, fill in even a matching prefix for a full frame.
-        if held.is_some_and(|previous| previous.len() != marks.len())
-            && values.iter().any(Option::is_none)
-        {
-            for (value, (_, doc)) in values.iter_mut().zip(tile_docs) {
-                value.get_or_insert_with(|| doc.to_value());
+    if omniscient {
+        g.prepare_map_tile_queries();
+    }
+    let mut tile_docs: Vec<TileDoc> = Vec::new();
+    let tiles: Vec<Value> = explored
+        .iter()
+        .filter_map(|pos| {
+            let live = omniscient || vis.contains(pos);
+            let (tile, owner) = if live {
+                let tile = g.map.get(*pos)?;
+                let owner = tile
+                    .owner_city
+                    .and_then(|city| g.cities.get(&city))
+                    .map(|city| city.owner);
+                (tile, owner)
+            } else {
+                // Whose memory of this hex is the freshest. The stamp sits
+                // beside the remembered map rather than inside it.
+                let (memory, _) = viewers
+                    .iter()
+                    .filter_map(|viewer| {
+                        let seat = &g.players[*viewer];
+                        seat.remembered_tiles
+                            .get(pos)
+                            .map(|memory| (memory, seat.remembered_tiles.seen_turn(pos)))
+                    })
+                    .max_by_key(|(_, seen)| *seen)?;
+                (&memory.tile, memory.owner)
+            };
+            let planned = planned.get(pos).copied().filter(|_| live);
+            if as_marks {
+                sight_from_tiles &= tile.pos == *pos;
+                tile_docs.push(tile_doc(
+                    g,
+                    tile,
+                    owner,
+                    &revealed,
+                    live,
+                    &tourism_by_tile,
+                    planned,
+                ));
+                return None;
             }
-        }
+            Some(tile_json(
+                g,
+                tile,
+                owner,
+                &revealed,
+                live,
+                &tourism_by_tile,
+                planned,
+            ))
+        })
+        .collect();
+    let mut camps_from_docs: Vec<Value> = Vec::new();
+    if let Some(request) = marks_asked {
+        sight_from_tiles &= tile_docs.len() == vis.len();
+        let marks: Vec<u64> = tile_docs.iter().map(tile_mark::mark_of).collect();
+        let held = request.held.filter(|held| held.len() == marks.len());
+        let values = tile_docs
+            .iter()
+            .enumerate()
+            .map(|(at, doc)| {
+                if doc
+                    .improvement
+                    .is_some_and(|improvement| improvement == "barbarian_camp")
+                {
+                    camps_from_docs.push(json!(doc.pos));
+                }
+                held.as_ref()
+                    .is_none_or(|held| held[at] != marks[at])
+                    .then(|| serde_json::to_value(doc).unwrap_or(Value::Null))
+            })
+            .collect();
         TILE_MARKS.with(|slot| {
             *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks { marks, values }))
         });
-        Vec::new()
-    } else {
-        documents.map(|(_, doc)| doc.to_value()).collect()
-    };
+    }
     let mut known_units: BTreeMap<u32, &Unit> = g
         .units
         .values()
@@ -531,6 +543,15 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             KnownCity::Live(city) => live_city_json(g, pid, city, omniscient, &vis),
         })
         .collect();
+    let camps: Vec<Value> = if as_marks {
+        camps_from_docs
+    } else {
+        tiles
+            .iter()
+            .filter(|tile| tile["improvement"] == "barbarian_camp")
+            .map(|tile| tile["pos"].clone())
+            .collect()
+    };
     let leading_score = g
         .players
         .iter()
@@ -2130,10 +2151,25 @@ fn tile_doc<'a>(
     }
 }
 
-impl TileDoc<'_> {
-    fn to_value(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
-    }
+fn tile_json(
+    g: &Game,
+    tile: &Tile,
+    owner: Option<usize>,
+    revealed: &BTreeSet<&str>,
+    live: bool,
+    tourism_by_tile: &BTreeMap<Pos, f64>,
+    planned: Option<&str>,
+) -> Value {
+    serde_json::to_value(tile_doc(
+        g,
+        tile,
+        owner,
+        revealed,
+        live,
+        tourism_by_tile,
+        planned,
+    ))
+    .unwrap_or(Value::Null)
 }
 
 /// A frame's tiles for delivery: every tile's mark, and the tile itself as a

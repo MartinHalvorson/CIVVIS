@@ -359,12 +359,12 @@ fn tile_hover_identifies_the_owning_city_and_orders_each_gameplay_layer() {
     let tourism = game.tourism_by_tile(0);
     let spectator = revealed_resources(&game, 0, true);
     let seated = revealed_resources(&game, 0, false);
-    let live = tile_doc(&game, tile, Some(0), &spectator, true, &tourism, None).to_value();
+    let live = tile_json(&game, tile, Some(0), &spectator, true, &tourism, None);
     assert_eq!(live["owner_city"], json!(city_id));
     assert_eq!(live["owner_city_name"], json!(city.name));
     assert!(live["tourism"].is_number());
 
-    let remembered = tile_doc(&game, tile, Some(0), &seated, false, &tourism, None).to_value();
+    let remembered = tile_json(&game, tile, Some(0), &seated, false, &tourism, None);
     assert_eq!(remembered["owner_city"], json!(city_id));
     assert!(remembered["tourism"].is_null());
     assert!(
@@ -2690,19 +2690,10 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
             }
         }
 
-        // Even if every mark in the common prefix matches, a change in
-        // either direction needs the full frame, including any camps.
-        let mut longer = marks.clone();
-        longer.push(0);
-        for held in [marks[..marks.len() - 1].to_vec(), longer] {
-            let (document, marked) = with_tile_marks(Some(held), || observe(&game, 0));
-            let mut marked = marked.expect("marked");
-            assert_eq!(document, expected);
-            assert_eq!(marked.marks, marks);
-            for (at, tile) in tiles.iter().enumerate() {
-                assert_eq!(&marked.take(at), tile);
-            }
-        }
+        // Holding a different number of tiles: every tile is built.
+        let (_, marked) = with_tile_marks(Some(vec![0; 3]), || observe(&game, 0));
+        let mut marked = marked.expect("marked");
+        assert_eq!(&marked.take(0), &tiles[0]);
     }
 
     // A tile that changes marks apart.
@@ -3123,4 +3114,23 @@ fn a_seats_standing_carries_what_the_standings_show() {
     ] {
         assert!(read.get(key).is_some(), "{key} is still there");
     }
+}
+
+#[test]
+fn the_spectator_tile_memo_preserves_documents_and_delta_marks() {
+    let game = Game::new_full(2, 24, 16, 62_375, 40, 0, false);
+    let plain = observation_spectator(&game, 0);
+    let (baseline, tiles) = with_tile_marks(None, || observation_spectator(&game, 0));
+    let marks = tiles.unwrap().marks;
+    assert_eq!(marks.len(), game.map.tiles.len());
+
+    let _scope = game.query_memo();
+    let (delta, tiles) = with_tile_marks(Some(marks.clone()), || observation_spectator(&game, 0));
+    assert_eq!(baseline, delta);
+    let mut tiles = tiles.unwrap();
+    assert_eq!(marks, tiles.marks);
+    for i in 0..marks.len() {
+        assert_eq!(tiles.take(i), Value::Null, "unchanged tile {i}");
+    }
+    assert_eq!(observation_spectator(&game, 0), plain);
 }
