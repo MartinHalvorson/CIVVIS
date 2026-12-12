@@ -145,6 +145,8 @@ mod host_tactics_tests;
 #[cfg(test)]
 #[path = "gene_screen/one_upgrade_lifts_every_city_tests.rs"]
 mod one_upgrade_lifts_every_city_tests;
+#[path = "gene_screen/replay.rs"]
+mod replay;
 #[path = "gene_screen/rival_war_pace.rs"]
 mod rival_war_pace;
 #[path = "gene_screen/unit_ledger.rs"]
@@ -8207,6 +8209,8 @@ fn usage() -> ! {
          tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
          measured-seat reasoning (strategy, war, diplomacy and research decisions) to <out>.journal.<seed>.txt\n       \
+         [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
+         Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          the same games the slow way: [--no-kept-yields] derives every city yield a planning view is asked \
          for instead of keeping it between the plan's passes; [--audit-kept-yields] keeps them, derives every \
          reused one again and panics on a difference; neither changes a row\n       \
@@ -8242,6 +8246,13 @@ fn main() {
         );
         std::process::exit(2);
     }
+    let games_to_play = number(&args, "--games", 200).max(1) as usize;
+    let replay_game = present(&args, "--replay-game").then(|| {
+        replay::index(&args, games_to_play).unwrap_or_else(|error| {
+            eprintln!("gene_screen: {error}");
+            std::process::exit(2);
+        })
+    });
     let mut genes = gene_table();
     // `--live-genome`: price genes against the genome the live seat plays.
     // The live seat forces some 300 tags beside the ledger's defaults, and a
@@ -8394,7 +8405,6 @@ fn main() {
         }
     }
 
-    let games_to_play = number(&args, "--games", 200).max(1) as usize;
     let start_seed = number(&args, "--start-seed", 26_081_900) as u64;
     // ⭐ PRE-REGISTER THE SIZE. A single-session batch declares it by playing
     // it, so `--games` is the default target and no operator has to remember a
@@ -8904,10 +8914,13 @@ fn main() {
     }
     let probabilities = on_probabilities(&genes, &screened, p_on, p_default_on, &families);
 
-    let out_path =
-        text(&args, "--out").unwrap_or_else(|| format!("gene_screen-{start_seed}.jsonl"));
+    let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
+        Some(game) => format!("gene_screen-replay-{start_seed}-{game}.json"),
+        None => format!("gene_screen-{start_seed}.jsonl"),
+    });
     let append = present(&args, "--append");
-    if !append
+    if replay_game.is_none()
+        && !append
         && std::fs::metadata(&out_path)
             .map(|meta| meta.len() > 0)
             .unwrap_or(false)
@@ -8919,6 +8932,7 @@ fn main() {
     }
     let mut out = std::fs::OpenOptions::new()
         .create(true)
+        .create_new(replay_game.is_some())
         .append(true)
         .open(&out_path)
         .unwrap_or_else(|error| {
@@ -9087,12 +9101,14 @@ fn main() {
     println!("{}", mask_line(&header));
     println!("{}", difficulty_line(&header));
     println!("{}", rivals_line(&header));
-    writeln!(
-        out,
-        "{}",
-        serde_json::to_string(&header).expect("header serializes")
-    )
-    .expect("write header");
+    if replay_game.is_none() {
+        writeln!(
+            out,
+            "{}",
+            serde_json::to_string(&header).expect("header serializes")
+        )
+        .expect("write header");
+    }
 
     let profile = Profile {
         target_mix,
@@ -9132,6 +9148,41 @@ fn main() {
         journal_seeds,
         journal_base: out_path.clone(),
     };
+    let uniform: Vec<f64> = probabilities
+        .iter()
+        .zip(&screened)
+        .map(|(&p, &s)| if s { 0.5 } else { p })
+        .collect();
+    // The game index controls the draw and rival seats as well as the map seed.
+    let play = |game: usize| {
+        let seed = start_seed + game as u64;
+        let genomes: Vec<Vec<bool>> = (0..players)
+            .map(|seat| {
+                // ⭐ A `random` rival plays every screened gene at one
+                // half — the draw's own machinery, a flat prior.
+                if rivals
+                    && !faithful
+                    && !oldguard
+                    && rival_kind(seed) == "random"
+                    && rival_offset(players, game, rival_chairs, seat).is_some()
+                {
+                    draw_genome(start_seed, game, players, seat, &uniform, &families)
+                } else {
+                    draw_genome(start_seed, game, players, seat, probabilities, &families)
+                }
+            })
+            .collect();
+        play_game(&profile, &genes, game, seed, &genomes)
+    };
+    if let Some(game) = replay_game {
+        let seed = start_seed + game as u64;
+        println!("replaying game {game} of {games_to_play}, seed {seed}");
+        let rows = play(game);
+        replay::write(&mut out, &header, games_to_play, game, &rows).expect("write replay");
+        out.flush().expect("flush replay");
+        println!("diagnostic replay written to {out_path}");
+        return;
+    }
     println!(
         "gene screen: {games_to_play} games ({} measured seats of {} chairs, every drawn seat its own genome, on at p={p_on} / {p_default_on} default-on) · {} of {} genes screened · {players}p {width}x{height} {} · {} · {turns} turns · {city_states} city-states · {} civs · seeds {start_seed}..{} · {jobs} jobs · rows → {out_path}",
         games_to_play * drawn,
@@ -9147,34 +9198,10 @@ fn main() {
     let started = Instant::now();
     let done = std::sync::atomic::AtomicUsize::new(0);
     let out = std::sync::Mutex::new(out);
-    let uniform: Vec<f64> = probabilities
-        .iter()
-        .zip(&screened)
-        .map(|(&p, &s)| if s { 0.5 } else { p })
-        .collect();
     let played: Vec<Vec<Row>> = civvis::parallel::map_reporting(
         games_to_play,
         jobs,
-        |game| {
-            let seed = start_seed + game as u64;
-            let genomes: Vec<Vec<bool>> = (0..players)
-                .map(|seat| {
-                    // ⭐ A `random` rival plays every screened gene at one
-                    // half — the draw's own machinery, a flat prior.
-                    if rivals
-                        && !faithful
-                        && !oldguard
-                        && rival_kind(seed) == "random"
-                        && rival_offset(players, game, rival_chairs, seat).is_some()
-                    {
-                        draw_genome(start_seed, game, players, seat, &uniform, &families)
-                    } else {
-                        draw_genome(start_seed, game, players, seat, probabilities, &families)
-                    }
-                })
-                .collect();
-            play_game(&profile, &genes, game, seed, &genomes)
-        },
+        play,
         |_game, game_rows| {
             let mut out = out.lock().expect("row writer");
             for row in game_rows {
@@ -9591,6 +9618,24 @@ mod tests {
             rival_mix: String::new(),
             rival_target: String::new(),
         }
+    }
+
+    #[test]
+    fn a_replay_preserves_the_batch_draw_without_becoming_a_screen_row() {
+        let header = test_header(&["sample"]);
+        let mut row = test_row(17, 0, "1", true);
+        row.seed = header.start_seed + 17;
+        let mut bytes = Vec::new();
+        replay::write(&mut bytes, &header, 625, 17, &[row]).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["kind"], "gene_screen_replay");
+        assert_eq!(doc["batch_games"], 625);
+        assert_eq!(doc["game"], 17);
+        assert_eq!(doc["seed"], doc["rows"][0]["seed"]);
+        assert_eq!(doc["header"]["start_seed"], header.start_seed);
+        assert_eq!(doc["rows"][0]["genome"], "1");
+        assert!(serde_json::from_slice::<Row>(&bytes).is_err());
+        assert!(serde_json::from_slice::<Header>(&bytes).is_err());
     }
 
     /// A synthetic screen: `games` games of three seats over `k` genes, every
