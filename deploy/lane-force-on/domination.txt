@@ -1,0 +1,10 @@
+# Added to the native host's resolved treatments for the assigned Domination lane.
+
+# The edge raid: a surprise war on a neighbour we out-power 1.5 to 1 for what
+# stands unguarded. deploy/live-force-on.txt armed it for every lane from
+# 2026-12-11 and no longer does: the 14 raids its six-player Science seats
+# opened took 2 tiles and no Settler or Builder, and 4 of the wars ran 44 turns
+# or longer (`advanced/army_edge_raids_the_neighbour.rs`, "Live verdict"). A
+# Domination seat wants the war the raid opens: both duels that raided went on
+# to a Conquest victory.
+army-edge-raids-the-neighbour

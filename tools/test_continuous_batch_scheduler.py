@@ -2399,6 +2399,41 @@ class ValidatedRows(unittest.TestCase):
 
 
 class PublicationRecovery(unittest.TestCase):
+    def test_sync_failure_reopens_only_the_unclaimed_report(self):
+        from civvis_collab import StartSyncError
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state = scheduler.new_state(3_000, 1)
+            batch = state["current"]
+            batch.update(phase="frozen", complete_games=1, complete_seats=6)
+            scheduler.atomic_json(path, state)
+            original = path.read_bytes()
+
+            def publish():
+                scheduler.publish_batch(root, path, json.loads(path.read_text()), repo=root,
+                                        machine="test-machine", agent="continuous-batch")
+
+            with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                    mock.patch.object(scheduler, "validate_analysis") as validate, \
+                    mock.patch.object(scheduler.subprocess, "run") as launch:
+                # Both errors can say "cannot lock ref". Only the launcher's
+                # explicit pre-worktree refusal proves there is no claim.
+                launch.side_effect = [subprocess.CompletedProcess([], code, "", "cannot lock ref")
+                                      for code in (StartSyncError.exit_code, 2)]
+                with self.assertRaisesRegex(scheduler.SchedulerError, "cannot lock ref"):
+                    publish()
+                self.assertEqual(path.read_bytes(), original)
+                with self.assertRaisesRegex(scheduler.SchedulerError, "cannot lock ref"):
+                    publish()
+                self.assertEqual(json.loads(path.read_text())["current"]["publication"]["stage"],
+                                 "claiming")
+                with self.assertRaisesRegex(scheduler.SchedulerError, "duplicate PR"):
+                    publish()
+                self.assertEqual(validate.call_count, 3)
+                self.assertEqual(launch.call_count, 2)
+
     def pushed_publication(self, root: Path) -> tuple[dict, dict, Path]:
         state = scheduler.new_state(2_000, 1)
         batch = state["current"]

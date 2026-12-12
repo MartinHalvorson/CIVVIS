@@ -124,7 +124,7 @@ const env = {
 window.githubCalls = [];
 window.githubReply = {
   status: 201,
-  body: { html_url: "https://civvis.ai/github/issues/999", number: 999 },
+  body: { html_url: "https://github.com/someone/civvis/issues/999", number: 999 },
 };
 const realFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (resource, init) => {
@@ -1031,8 +1031,9 @@ def main(argv: list[str] | None = None) -> int:
               f"got {wrong_verb['status']}")
 
         filed = hit(path="/report", method="POST", json=report, env=tokened)
-        check(problems, "a report is filed as an issue",
-              filed["status"] == 201 and "issues/999" in filed["body"],
+        check(problems, "a report is filed as an issue, linked under /github and not by its owner",
+              filed["status"] == 201 and "/github/issues/999" in filed["body"]
+              and "someone" not in filed["body"] and "github.com" not in filed["body"],
               f"got {filed['status']} {filed['body'][:80]!r}")
         call = dev.evaluate("githubCalls[0]") or {}
         payload = call.get("payload") or {}
@@ -1111,7 +1112,8 @@ def main(argv: list[str] | None = None) -> int:
         lane_filed = hit(path="/test/report", method="POST", json=report, env=tokened)
         lane_body = (dev.evaluate(f"githubCalls[{calls_before}]") or {}).get("payload", {}).get("body", "")
         check(problems, "a report from the test lane is filed",
-              lane_filed["status"] == 201 and "issues/999" in lane_filed["body"],
+              lane_filed["status"] == 201 and "/github/issues/999" in lane_filed["body"]
+              and "someone" not in lane_filed["body"],
               f"got {lane_filed['status']} {lane_filed['body'][:80]!r}")
         check(problems, "a report from the test lane names the test build",
               "Build: `head0002`" in lane_body and "stable01" not in lane_body

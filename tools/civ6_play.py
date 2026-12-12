@@ -2841,6 +2841,12 @@ def build_config(args: argparse.Namespace) -> dict:
         # A regular resolution our own target ties for the most votes buys the
         # one vote that carries it (`CivvisWcJoinCast`, `carry`). Off unless set.
         "WcCarryTie": bool(getattr(args, "wc_carry_tie", False)),
+        # A regular resolution our vote would miss buys the fewest votes that
+        # carry a target the ballot offers (`CivvisWcJoinCast`, `offer`).
+        "WcCarryOffered": bool(getattr(args, "wc_carry_offered", False)),
+        # A Science, Culture or Religious seat votes itself into every scored
+        # competition while the Diplomatic victory is on (`CivvisCongressJoin`).
+        "WcJoinCompetitions": bool(getattr(args, "wc_join_competitions", False)),
         # The Diplomatic Victory resolution claims A on us with the fewest
         # votes the rivals' cast votes leave winning, when the bank pays it
         # (`CivvisWcJoinCast`, `claim`). Off unless set.
@@ -8147,6 +8153,8 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "WcJoinCast": getattr(args, "wc_join_cast", False),
             "DvJoinCast": getattr(args, "dv_join_cast", False),
             "WcCarryTie": getattr(args, "wc_carry_tie", False),
+            "WcCarryOffered": getattr(args, "wc_carry_offered", False),
+            "WcJoinCompetitions": getattr(args, "wc_join_competitions", False),
             "DvClaimCast": getattr(args, "dv_claim_cast", False),
             "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
@@ -9766,6 +9774,8 @@ def _play(args: argparse.Namespace) -> int:
             "WcJoinCast": getattr(args, "wc_join_cast", False),
             "DvJoinCast": getattr(args, "dv_join_cast", False),
             "WcCarryTie": getattr(args, "wc_carry_tie", False),
+            "WcCarryOffered": getattr(args, "wc_carry_offered", False),
+            "WcJoinCompetitions": getattr(args, "wc_join_competitions", False),
             "DvClaimCast": getattr(args, "dv_claim_cast", False),
             "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
@@ -10616,6 +10626,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", action="store_true",
                     help="a regular resolution our own target ties for the most votes buys "
                          "the one vote that carries it (opt-in)")
+    ap.add_argument("--wc-carry-offered", dest="wc_carry_offered", action="store_true",
+                    help="a regular resolution our vote would miss buys the fewest votes that "
+                         "carry a target the ballot offers (opt-in)")
+    ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", action="store_true",
+                    help="a Science, Culture or Religious seat votes itself into every scored "
+                         "competition while the Diplomatic victory is on (opt-in)")
     ap.add_argument("--wc-military-edge", dest="wc_military_edge", action="store_true",
                     help="in a two-major game, Military Advisory votes B on the rival's own "
                          "class (or A on ours) with the votes that carry it (opt-in)")

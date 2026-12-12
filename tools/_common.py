@@ -79,6 +79,42 @@ def repository_slug(root: Path | str | None = None) -> str:
     return slug_of_origin(git("config", "--get", "remote.origin.url", cwd=root or repo_root()))
 
 
+_GITHUB_PAGE = re.compile(
+    r"^https://github\.com/(?P<slug>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)(?P<rest>(?:[/?#].*)?)$"
+)
+
+
+def source_link(url: str | None, root: Path | str | None = None) -> str | None:
+    """`url` as a reader is shown it: a page of this repository on GitHub
+    becomes the same page under `SOURCE_URL`.
+
+    GitHub's API answers with `html_url`, which spells the repository's owner.
+    A report, a receipt or a log line that passes it on publishes the name
+    `repository_slug` exists to keep out of the tree: the tree stays clean and
+    what it writes does not. Any other address, and None, comes back as given.
+    """
+    match = _GITHUB_PAGE.match(url or "")
+    if not match or match.group("slug").lower() != repository_slug(root).lower():
+        return url
+    return SOURCE_URL + match.group("rest")
+
+
+def public_text(text: str) -> str:
+    """`text` as it may be published in an issue, a comment or a summary.
+
+    A report quotes what it finds: branch names, commit subjects, pull request
+    titles. Those were written before 2026-12-11, when a machine ID could be
+    built from a person's name, and a commit subject cannot be edited after
+    the fact. The check on tracked files never sees a report's output, so the
+    report passes it through the rewrite `tools/impersonal.py` applies to
+    evidence: each name becomes a stand-in of the same length, and text that
+    names nobody comes back unchanged.
+    """
+    import impersonal  # here, not at the top: that module is not needed to import this one
+
+    return impersonal.rewritten(text.encode("utf-8")).decode("utf-8", "replace")
+
+
 def run(
     cmd,
     *,

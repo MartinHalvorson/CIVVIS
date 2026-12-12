@@ -452,6 +452,19 @@ impl AdvancedAi {
                 wartime_modernization_goal.as_deref(),
             );
             let rival_launch_goal = rival_launch_goal.or(rocketry_race_goal);
+            // Both alarms can put Rocketry above the usual Campus building
+            // goal. Keep the alarm's priority, but once the mines and
+            // factories have Industrialization, open Labs on the way.
+            let urgent_rocket_path = match (rival_launch_goal, chemistry_goal) {
+                (Some("rocketry"), Some("chemistry"))
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("industrialization")) =>
+                {
+                    chemistry_goal
+                }
+                _ => rival_launch_goal,
+            };
             // `war-upgrade-outranks-the-far-rocket`: the wartime army upgrade a
             // few turns of research away takes a far Rocketry goal's slot while
             // a city of ours is under attack. `None` with the gene off. See
@@ -717,7 +730,7 @@ impl AdvancedAi {
                         *air_research.get_or_init(air_research_init),
                     ) =>
                 {
-                    rocketry_race_goal
+                    urgent_rocket_path
                 }
                 _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
@@ -783,7 +796,7 @@ impl AdvancedAi {
                 _ if far_rocket_upgrade.is_some() => {
                     far_rocket_upgrade.map(|pick| pick.tech.as_str())
                 }
-                _ if rival_launch_goal.is_some() => rival_launch_goal,
+                _ if urgent_rocket_path.is_some() => urgent_rocket_path,
                 // `education-follows-the-library`: Education (or a step at
                 // most two short of it) takes the modernization's slot, behind
                 // every arm above. See `research/domination_education.rs`.

@@ -10444,6 +10444,11 @@ pub struct AdvancedAi {
     /// `launcher-war-raids-without-a-capture`: the turn and the targets
     /// already journaled that turn, so the waiver is told once a turn.
     pad_raid_waiver_memo: RefCell<(u32, BTreeSet<usize>)>,
+    /// `reserve-garrisons-the-short-cities`: while Retainers is slotted
+    /// and no city is threatened, a soldier of the land reserve takes the
+    /// Retainers garrison walk before the reserve's hold. See
+    /// `advanced/reserve_garrisons_the_short_cities.rs`. Opt-in.
+    reserve_garrisons_the_short_cities: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12634,6 +12639,8 @@ mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
+/// `reserve-garrisons-the-short-cities`: see `advanced/reserve_garrisons_the_short_cities.rs`.
+mod reserve_garrisons_the_short_cities;
 /// `rival-launch-outranks-the-army-upgrade`: see
 /// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
 mod rival_launch_outranks_the_army_upgrade;
@@ -14703,6 +14710,7 @@ impl AdvancedAi {
             parity_upgrades_before_it_buys_3: false,
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
+            reserve_garrisons_the_short_cities: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
