@@ -269,6 +269,21 @@ fn a_specialist_placed_by_hand_takes_its_slot() {
 }
 
 #[test]
+fn the_policy_deck_still_sees_amenity_reads_at_the_housing_cap() {
+    let (mut game, city) = settler_city();
+    let capital = game.cities.get_mut(&city).unwrap();
+    capital.queue.clear();
+    capital.pop = 25;
+    game.board_written();
+    assert!(game.city_housing(&game.cities[&city]) - 25.0 <= 1.0);
+    let expected = game.citizen_strategy(city);
+    let _memo = game.query_memo();
+    let trace = game.trace_policy_reads(0);
+    assert_eq!(game.citizen_strategy(city), expected);
+    assert!(trace.finish().effects.contains("city_amenities"));
+}
+
+#[test]
 fn tile_and_specialist_placements_share_the_population_and_only_active_slots() {
     let (mut game, city, site) = campus_city();
     game.cities

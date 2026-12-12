@@ -359,7 +359,12 @@ impl Game {
         }
 
         let housing_headroom = self.city_housing(city) - city.pop as f64;
-        let growth_surplus = if housing_headroom > 1.0 && self.city_amenity_surplus(city) >= -2 {
+        let room_to_grow = housing_headroom > 1.0;
+        // The policy deck also consumes the record of the cards read by
+        // this stage. Keep that record even when Housing settles the choice.
+        let amenities_allow_growth = (room_to_grow || self.query_memo.policy_reads_on.get())
+            && self.city_amenity_surplus(city) >= -2;
+        let growth_surplus = if room_to_grow && amenities_allow_growth {
             (0.75 + housing_headroom * 0.25).min(2.0)
         } else {
             // Do not sacrifice useful production/science to grow into a hard
