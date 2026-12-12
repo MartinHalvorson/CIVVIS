@@ -110,6 +110,13 @@ impl Game {
     /// iteration cannot depend on insertion history.
     pub(crate) fn prune_policies_to_government(&mut self, pid: usize) -> usize {
         let mut dropped = 0;
+        if self.players[pid].government.as_deref() == Some("classical_republic")
+            && self.players[pid]
+                .policies
+                .remove(&crate::name!("gov_classical_republic"))
+        {
+            dropped += 1;
+        }
         loop {
             let cards = self.players[pid].policies.clone();
             if cards.is_empty() || self.policies_fit(pid, &cards) {
@@ -147,6 +154,14 @@ impl Game {
         if p.is_minor {
             return vec![];
         }
+        // The host's menu records the earned legacy even on a fresh mirror
+        // without earlier governments or buildings. The menu filter below
+        // still has to admit the card, and it cannot stack with its source.
+        let menu = self.host_policy_choices.get(&pid);
+        let republican_legacy = p.government.as_deref() != Some("classical_republic")
+            && (menu.is_some()
+                || (p.tier_one_legacy_unlocked
+                    && p.tier_one_government.as_deref() == Some("classical_republic")));
         // A card is retired by ANY unlocked successor, and one successor can retire
         // several — Public Works kills both Bastions and Serfdom — so this flattens
         // rather than taking one name per card.
@@ -171,7 +186,8 @@ impl Game {
                     // A card the HOST ruleset has retired, learned from its own
                     // refusals. Empty in an ordinary game; see `blocked_policies`.
                     && !self.blocked_policies.contains(*name)
-                    && self.host_policy_choices.get(&pid).is_none_or(|choices| choices.contains(*name))
+                    && menu.is_none_or(|choices| choices.contains(*name))
+                    && (name.as_str() != "gov_classical_republic" || republican_legacy)
                     && s.offered(&p.age, self.world_era)
                     && s.civic
                         .as_ref()
@@ -186,3 +202,6 @@ impl Game {
 #[cfg(test)]
 #[path = "leader_policy_slots_tests.rs"]
 mod leader_policy_slots_tests;
+
+#[cfg(test)]
+mod tests;
