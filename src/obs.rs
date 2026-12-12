@@ -2026,6 +2026,8 @@ struct TileDoc<'a> {
     flooded: bool,
     hills: bool,
     improvement: Option<Name>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    improvement_yields: Option<Box<crate::rules::Yields>>,
     owner: Option<usize>,
     owner_city: Option<u32>,
     owner_city_name: Option<&'a str>,
@@ -2114,6 +2116,10 @@ fn tile_doc<'a>(
         flooded: tile.flooded,
         hills: tile.hills,
         improvement: tile.improvement,
+        // Only a live Pasture needs a research-aware override. Do not send
+        // a current owner's research through a remembered tile.
+        improvement_yields: (live && tile.improvement == Some(crate::name!("pasture")))
+            .then(|| Box::new(g.pasture_yields(tile, owner))),
         owner,
         owner_city: tile.owner_city,
         owner_city_name,
@@ -2129,8 +2135,13 @@ fn tile_doc<'a>(
         terrain: tile.terrain,
         tourism: live.then(|| round1(tourism_by_tile.get(&tile.pos).copied().unwrap_or(0.0))),
         wonder: tile.wonder,
-        yields: (live && g.map.tiles.contains_key(&tile.pos))
-            .then(|| g.workable_tile_yields(tile.pos)),
+        yields: (live && g.map.tiles.contains_key(&tile.pos)).then(|| {
+            if tile.resource.is_some() && resource.is_none() {
+                g.unrevealed_tile_yields(tile)
+            } else {
+                g.workable_tile_yields(tile.pos)
+            }
+        }),
     }
 }
 
