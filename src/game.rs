@@ -2981,8 +2981,10 @@ impl Clone for RoutingCache {
 struct ReverseFlowField {
     class: TraversalClass,
     access_key: u64,
-    goals: Arc<Vec<Pos>>,
+    goals: Vec<Pos>,
     distance: Arc<Vec<i32>>,
+    /// The last complete distance layer. Empty once the field is exhausted.
+    frontier: VecDeque<usize>,
 }
 
 const MAX_REVERSE_FLOW_FIELDS: usize = 8;
