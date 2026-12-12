@@ -528,6 +528,9 @@ status)
   else
     say "mirror:    manual — no Chrome window is opened or restored; opt in with: printf 'managed\\n' > ${mirror_intent/#$HOME/~}"
   fi
+  # Which wins are recorded and saved to the Desktop, and whether anything is
+  # doing it (win_clips.py). A host nobody asked says so, and how to ask.
+  say "win clips: $(python3 "$OPS/win_clips.py" status 2>&1 | head -1)"
   say "live pause: $(python3 "$LIVE_PAUSE" status 2>&1)"
   if halt=$(python3 "$GAMELOCK" --halt-status 2>&1); then
     say "switch:    OFF — ${halt}"

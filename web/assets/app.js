@@ -7770,6 +7770,8 @@ function adoptLivePause(status) {
   if (livePause.available !== wasAvailable) drawLaunchBar();
   // The turn plate's level row belongs to a live game (`hudTurnPlate`).
   if (livePause.available !== wasAvailable && state) drawPlayerHud();
+  // And a live game shows who is winning it (app_standings.js).
+  if (livePause.available) showLiveStandings();
 }
 async function pollLivePause() {
   clearTimeout(livePause.timer);
