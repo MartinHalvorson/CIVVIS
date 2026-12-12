@@ -460,6 +460,29 @@ class BranchTests(unittest.TestCase):
 
 
 class FreshnessTests(unittest.TestCase):
+    def test_start_identifies_a_sync_failure_only_before_creating_the_worktree(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(collab, "repo_root", return_value=Path(directory)), \
+                mock.patch.object(collab.shutil, "which", return_value="gh"), \
+                mock.patch.object(collab, "run"), \
+                mock.patch.object(collab, "git", return_value="machine") as git, \
+                mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
+                mock.patch.object(collab, "configure_clone"), \
+                mock.patch.object(collab, "impersonal_identity", return_value=False), \
+                mock.patch.object(collab, "install_push_guard"), \
+                mock.patch.object(collab, "install_managed_services"), \
+                mock.patch.object(collab, "refresh_repository") as refresh, \
+                mock.patch.object(sys, "stderr"):
+            args = ["start", "publish-continuous-batch", "--machine", "machine",
+                    "--agent", "publisher", "--parent", directory, "--path", "report.json"]
+            refresh.return_value = {"fetch_error": "cannot lock ref"}
+            self.assertEqual(collab.main(args), collab.StartSyncError.exit_code)
+            self.assertFalse(any("worktree" in call.args for call in git.call_args_list))
+            refresh.return_value = {}
+            git.side_effect = ["machine", collab.CommandError("cannot lock ref")]
+            self.assertEqual(collab.main(args), 2)
+            self.assertEqual(git.call_args.args[1:3], ("worktree", "add"))
+
     def git(self, repo, *args):
         return subprocess.run(
             ("git", "-C", str(repo), *args),
