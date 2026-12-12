@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The host fault marker: hold the lane until a restart, a configured game, or an hour."""
+"""The host fault marker: hold the lane until a restart, a configured game, or an hour.
+And the measured hold: a host too slow to play is held, and told what to fix."""
 
 from __future__ import annotations
 
@@ -107,12 +108,28 @@ class BootTimeTest(unittest.TestCase):
 class CommandLineTest(unittest.TestCase):
     """The supervisor reads `--hold` by exit status; status reads `--show`."""
 
-    def run_main(self, path: Path, *argv: str) -> tuple[int, str]:
+    def run_main(self, path: Path, *argv: str, share: float = 1.0,
+                 found: dict | None = None) -> tuple[int, str]:
+        """`share` is what every speed measurement reads; a fast host by default."""
         out = io.StringIO()
+        self.measured = 0
+
+        def measure(*args, **kwargs) -> float:
+            self.measured += 1
+            return share
+
         with mock.patch.object(host_health, "MARKER", path), \
                 mock.patch.object(host_health, "boot_time", return_value=1_000), \
+                mock.patch.object(host_health, "core_share", measure), \
+                mock.patch.object(host_health, "power", lambda runner=None: dict(found or {})), \
                 redirect_stdout(out):
-            return host_health.main(list(argv)), out.getvalue()
+            # `too_slow` bound its defaults at import; give it the patched ones.
+            slow = host_health.too_slow
+            with mock.patch.object(
+                    host_health, "too_slow",
+                    lambda *a, **k: slow(*a, share=measure,
+                                         powered=lambda: dict(found or {}), **k)):
+                return host_health.main(list(argv)), out.getvalue()
 
     def test_hold_exits_zero_and_prints_only_while_holding(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -126,6 +143,146 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(self.run_main(path, "--show")[0], 0)
             self.assertEqual(self.run_main(path, "--clear"), (0, "cleared\n"))
             self.assertEqual(self.run_main(path, "--show")[0], 1)
+
+
+    def test_a_slow_host_holds_with_no_marker_at_all(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            code, text = self.run_main(path, "--hold", share=0.10, found=THIRTY_WATTS)
+            self.assertEqual(code, 0)
+            self.assertIn("an ordinary thread gets 10% of a core at best", text)
+            self.assertIn("It is on a 30 W adapter, battery 7% charging.", text)
+            self.assertIn("plug in the charger it shipped with", text)
+            self.assertEqual(self.measured, host_health.SPEED_PROBES)
+            self.assertFalse(path.exists(), "a slow host records nothing")
+            shown = self.run_main(path, "--show", share=0.10, found=THIRTY_WATTS)
+            self.assertEqual(shown, (0, text))
+
+    def test_a_fast_host_is_measured_once_and_launches(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            self.assertEqual(self.run_main(path, "--hold", share=0.97), (1, ""))
+            self.assertEqual(self.measured, 1)
+            self.assertEqual(self.run_main(path, "--show", share=0.97), (1, ""))
+
+    def test_a_recorded_fault_is_said_first_and_nothing_is_measured(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            with mock.patch.object(host_health, "boot_time", return_value=1_000):
+                host_health.record(GONE, path=path)
+            code, text = self.run_main(path, "--hold", share=0.10)
+            self.assertEqual(code, 0)
+            self.assertIn("-1728", text)
+            self.assertNotIn("too slow", text)
+            self.assertEqual(self.measured, 0)
+
+    def test_speed_prints_the_measurement_and_exits_by_it(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m"
+            self.assertEqual(
+                self.run_main(path, "--speed", share=0.09, found=THIRTY_WATTS),
+                (1, "an ordinary thread gets 9% of a core (a game needs 33%); this Mac is "
+                    "on a 30 W adapter, battery 7% charging\n"))
+            code, text = self.run_main(path, "--speed", share=1.0)
+            self.assertEqual((code, text),
+                             (0, "an ordinary thread gets 100% of a core (a game needs 33%)\n"))
+
+
+# What `pmset` printed on 2026-12-12, on the adapter that emptied the battery.
+THIRTY_WATTS = {"watts": 30, "source": "AC Power", "percent": 7, "state": "charging"}
+PMSET_AC = " Wattage = 30W\n Current = 1500mA\n Voltage = 20000mV\n AdapterID = 28675\n"
+PMSET_BATT = ("Now drawing from 'AC Power'\n -InternalBattery-0 (id=7209059)\t7%; charging; "
+              "20:00 remaining present: true\n")
+PMSET_ON_BATTERY = ("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=7209059)\t61%; "
+                    "discharging; 1:12 remaining present: true\n")
+
+
+def pmset(ac: str, batt: str):
+    def run(argv, **kwargs):
+        return mock.Mock(stdout=ac if argv[-1] == "ac" else batt, returncode=0)
+    return run
+
+
+class SpeedTest(unittest.TestCase):
+    """2026-12-12: a 30 W adapter, an empty battery, a tenth of a core."""
+
+    def shares(self, *values: float):
+        left = list(values)
+        self.asked = 0
+
+        def share() -> float:
+            self.asked += 1
+            return left.pop(0)
+        return share
+
+    def test_the_share_is_cpu_time_over_wall_time(self) -> None:
+        ticks = iter(range(1_000_000))
+        clock = lambda: next(ticks) * 0.01          # noqa: E731  each look costs 10 ms
+        used = iter([5.0, 5.05])
+        self.assertAlmostEqual(
+            host_health.core_share(0.5, clock=clock, cpu=lambda: next(used)), 0.05 / 0.51,
+            places=3)
+
+    def test_this_process_gets_some_of_a_core(self) -> None:
+        share = host_health.core_share(0.05)
+        self.assertGreater(share, 0.0)
+        self.assertLess(share, 1.5)
+
+    def test_one_measurement_that_reaches_the_floor_is_enough(self) -> None:
+        asked_power = []
+        self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.97),
+                                               powered=lambda: asked_power.append(1) or {}))
+        self.assertEqual((self.asked, asked_power), (1, []))
+
+    def test_the_best_of_three_counts_so_one_busy_instant_is_not_a_slow_host(self) -> None:
+        self.assertIsNone(host_health.too_slow(0.33, share=self.shares(0.10, 0.12, 0.40),
+                                               powered=dict))
+        self.assertEqual(self.asked, 3)
+
+    def test_three_slow_measurements_hold_and_say_what_to_fix(self) -> None:
+        said = host_health.too_slow(0.33, share=self.shares(0.10, 0.12, 0.09),
+                                    powered=lambda: dict(THIRTY_WATTS))
+        self.assertEqual(
+            said,
+            "this host is too slow to play: an ordinary thread gets 12% of a core at best, "
+            "and under 33% the rivals' turns outlast the 30 s stall limit. It is on a 30 W "
+            "adapter, battery 7% charging. Fix: a 30 W adapter cannot carry this Mac under "
+            "load: plug in the charger it shipped with. Games resume by themselves once it "
+            "is fixed.")
+
+    def test_a_floor_of_zero_measures_nothing(self) -> None:
+        self.assertIsNone(host_health.too_slow(0, share=self.shares(), powered=dict))
+        self.assertEqual(self.asked, 0)
+
+    def test_the_remedy_follows_the_power(self) -> None:
+        on_battery = {"source": "Battery Power", "percent": 61, "state": "discharging"}
+        self.assertEqual(host_health.describe_power(on_battery),
+                         "on battery, battery 61% discharging")
+        self.assertIn("plug this Mac in", host_health.speed_remedy(on_battery))
+        full = {"watts": 140, "source": "AC Power", "percent": 100, "state": "charged"}
+        self.assertEqual(host_health.describe_power(full), "on a 140 W adapter, battery 100% charged")
+        self.assertIn("lower the load", host_health.speed_remedy(full))
+        self.assertIn("lower the load", host_health.speed_remedy({}))
+        self.assertEqual(host_health.describe_power({}), "")
+        said = host_health.too_slow(0.33, share=self.shares(0.2, 0.2, 0.2), powered=dict)
+        self.assertNotIn("It is", said)
+        self.assertIn("Fix: lower the load on this host", said)
+
+    def test_power_is_read_from_pmset(self) -> None:
+        self.assertEqual(host_health.power(runner=pmset(PMSET_AC, PMSET_BATT)), THIRTY_WATTS)
+        self.assertEqual(host_health.power(runner=pmset("No adapter attached.\n", PMSET_ON_BATTERY)),
+                         {"source": "Battery Power", "percent": 61, "state": "discharging"})
+
+    def test_a_host_with_no_pmset_says_nothing(self) -> None:
+        def missing(argv, **kwargs):
+            raise FileNotFoundError("pmset")
+        self.assertEqual(host_health.power(runner=missing), {})
+        self.assertEqual(host_health.power(runner=pmset("", "")), {})
+
+    def test_the_floor_leaves_the_slowest_ordinary_turn_inside_the_stall_limit(self) -> None:
+        """p99 of the rivals' turns was 8 s; the mod calls a turn stalled at 30 s."""
+        self.assertLessEqual(8.0 / host_health.SPEED_FLOOR, 30.0)
+        self.assertGreater(host_health.SPEED_FLOOR, 0.12, "2026-12-12 measured 9-12% and could not play")
 
 
 class SupervisorHoldTest(unittest.TestCase):
@@ -144,6 +301,11 @@ class SupervisorHoldTest(unittest.TestCase):
     def test_status_names_the_fault(self) -> None:
         script = (TOOLS / "ops" / "civvis-games.sh").read_text()
         self.assertIn('host_health.py" --show', script)
+
+    def test_the_same_hold_asks_whether_the_host_is_fast_enough(self) -> None:
+        source = (TOOLS / "civ6_control" / "host_health.py").read_text()
+        self.assertIn("reason = hold() or too_slow()", source)
+        self.assertIn("reason = describe(data) if data is not None else too_slow()", source)
 
 
 if __name__ == "__main__":

@@ -1219,6 +1219,13 @@ while true; do
   # 11-04, and only a restart of the Mac cured it. Setup now records the fault
   # (`civ6_control/host_health.py`) and stops its own child. Hold here until a
   # restart (a new boot), a configured game, or the hourly retry clears it.
+  #
+  # ★ NOR IS A HOST TOO SLOW TO PLAY. On 2026-12-12 this Mac sat on a 30 W
+  # adapter with an empty battery, macOS stopped using its fast cores, and an
+  # ordinary thread got a tenth of a core: setup took 26 minutes and the game's
+  # first rival turn outlasted the 30 s stall limit. `--hold` measures that
+  # share before every launch and names the power beside it; nothing is
+  # recorded, so the lane plays again at the first cycle that measures enough.
   if HOST_HOLD=$(python3 "$HEAD_REPO/tools/civ6_control/host_health.py" --hold 2>/dev/null); then
     say "HOST NEEDS AN OPERATOR: $HOST_HOLD"
     sleep 300
