@@ -11715,9 +11715,8 @@ impl Game {
             return;
         }
         let text = self.attributed(pid, text.into());
-        // The chronicle dates an entry by the turn the world is reported on,
-        // which is the turn being played for all but the victory a score
-        // tiebreak declares on the wrap out of the final turn.
+        // Use the same date as the result screen when a world update or
+        // the score tiebreak decides the game at the final turn boundary.
         let turn = self.reported_turn();
         self.chronicle.events.push(Event {
             turn,
