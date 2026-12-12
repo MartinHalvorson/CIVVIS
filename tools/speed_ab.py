@@ -56,6 +56,7 @@ The method is not the hard part. Remembering all of it, every time, is.
 
     tools/speed_ab.py --baseline target/ci/civvis --candidate /tmp/civvis-new
     tools/speed_ab.py --baseline a --candidate b --seeds 7311000 --games 8
+    tools/speed_ab.py --workload tournament --baseline old/gene_screen --candidate new/gene_screen
     tools/speed_ab.py --baseline a --candidate a      # what is the noise floor here?
     tools/speed_ab.py --baseline a --candidate a --record-ledger \\
         --ledger-machine mbp-m5-max-128 --note "after #2309"
@@ -161,6 +162,7 @@ import resource
 import statistics
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -265,20 +267,31 @@ DEFAULTS = dict(GATE_SHAPE)
 #:
 #: It is opt-in and by hand. The CI gate keeps the screen's shape, and the
 #: ledger refuses a site reading: one file of absolutes for one workload.
-WORKLOADS = ("screen", "site")
+#:
+#: The tournament workload also stays off the ledger. It runs gene_screen
+#: directly with the batch rotation, one fresh independent draw per seed.
+WORKLOADS = ("screen", "site", "tournament")
+TOURNAMENT_MASKS = ("none", "diplomatic", "diplomatic+religious")
+TOURNAMENT_ROTATION = "cycle:" + ",".join(TOURNAMENT_MASKS)
 
 
-def game_command(binary: Path, seed: int, opts: dict) -> list[str]:
+def game_command(binary: Path, seed: int, opts: dict, *, rows: Path | None = None) -> list[str]:
     """The one game an arm plays, for the workload asked for."""
     if opts.get("workload", "screen") == "site":
         return [str(binary), "site-bench",
                 "--seed", str(seed), "--turns", str(opts["turns"])]
-    return [str(binary), "simulate",
-            "--seed", str(seed), "--jobs", "1",
-            "--players", str(opts["players"]), "--turns", str(opts["turns"]),
-            "--width", str(opts["width"]), "--height", str(opts["height"]),
-            "--city-states", str(opts["city_states"]), "--speed", opts["speed"],
-            "--map", opts["map"], "--shape", opts["shape"]]
+    world = ["--players", str(opts["players"]), "--turns", str(opts["turns"]),
+             "--width", str(opts["width"]), "--height", str(opts["height"]),
+             "--city-states", str(opts["city_states"]), "--speed", opts["speed"],
+             "--map", opts["map"]]
+    if opts.get("workload") == "tournament":
+        if rows is None or opts["shape"] != "flat":
+            raise SystemExit("gene_screen needs a fresh output path and --shape flat")
+        return [str(binary), "--games", "1", "--start-seed", str(seed),
+                "--jobs", "1", "--quiet", "--out", str(rows), *world,
+                "--victory-mask", TOURNAMENT_ROTATION]
+    return [str(binary), "simulate", "--seed", str(seed), "--jobs", "1",
+            *world, "--shape", opts["shape"]]
 
 
 #: The site reading the gate prints beside its verdict, and never judges.
@@ -370,7 +383,8 @@ def civvis_processes() -> int:
     out = subprocess.run(["ps", "-Ao", "args="], capture_output=True,
                          text=True, check=False).stdout
     return sum(1 for line in out.splitlines()
-               if re.search(r"civvis\s+(simulate|soak|tournament|site-bench)|ai_eval",
+               if re.search(r"civvis\s+(simulate|soak|tournament|site-bench)|ai_eval|"
+                            r"^\s*(?:\S*/)?gene_screen\s+.*--games\b",
                             line))
 
 
@@ -382,6 +396,47 @@ def load_average() -> float:
         return 0.0
 
 
+def tournament_report(path: Path, seed: int, opts: dict) -> tuple[str, int]:
+    """Check the lobby and every seat. The native screen writes one JSON line per seat."""
+    try:
+        header, *rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        mask = TOURNAMENT_MASKS[seed % len(TOURNAMENT_MASKS)]
+        off = [] if mask == "none" else mask.split("+")
+        expected = {k: opts[k] for k in DEFAULTS if k != "shape"}
+        expected.update(kind="header", design="independent", all_seats=True,
+                        randomize_civs=True, start_seed=seed, victory_mask=TOURNAMENT_ROTATION,
+                        victory_mask_games={mask: 1})
+        if any(header[k] != value for k, value in expected.items()) or header["rivals"]:
+            raise ValueError("wrong tournament settings")
+        if not header["genes"] or len(header["prior"]) != len(header["genes"]):
+            raise ValueError("missing tournament genes or priors")
+        rows.sort(key=lambda row: row["seat"])
+        if [row["seat"] for row in rows] != list(range(opts["players"])):
+            raise ValueError("incomplete or duplicate seats")
+        turn, winner, victory = (rows[0][key] for key in ("turn", "winner", "victory"))
+        if (type(turn) is not int or not 0 < turn <= opts["turns"]
+                or victory not in header["victories"].split(",") or victory in off):
+            raise ValueError("invalid victory or turn count")
+        if type(winner) is not int or [r["seat"] for r in rows if r["win"]] != [winner]:
+            raise ValueError("inconsistent winner")
+        for row in rows:
+            if (row["kind"] != "game" or row["game"] != 0 or row["seed"] != seed
+                    or type(row["win"]) is not bool or type(row["seat"]) is not int
+                    or row.get("victories_off", []) != off
+                    or (row["turn"], row["winner"], row["victory"]) != (turn, winner, victory)
+                    or len(row["genome"]) != len(header["genes"]) or row["genome"].strip("01")):
+                raise ValueError("inconsistent seat or genome")
+            for clock in ("secs", "cpu_secs"):
+                row.pop(clock, None)
+        # Keep the gene fingerprint, priors, assignments and all outcome fields.
+        for key in ("commit", "commit_source", "dirty", "binary_sha256"):
+            header["build"].pop(key, None)
+        payload = json.dumps([header, *rows], sort_keys=True, allow_nan=False)
+        return hashlib.sha256(payload.encode()).hexdigest(), turn
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        raise SystemExit(f"invalid gene_screen output on seed {seed} ({error})") from error
+
+
 def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int]:
     """One game. Returns (user CPU seconds, report digest, completed turns).
 
@@ -390,16 +445,23 @@ def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int]:
     badly. `--jobs 1` because a thread pool turns the measurement into a
     scheduling experiment.
     """
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    done = subprocess.run(game_command(binary, seed, opts),
-                          capture_output=True, text=True, check=False)
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    if done.returncode != 0:
-        raise SystemExit(f"{binary} exited {done.returncode} on seed {seed}:\n"
-                         f"{done.stderr[-2000:]}")
-    return (after.ru_utime - before.ru_utime,
-            report_digest(done.stdout),
-            turns_played(done.stdout))
+    def measure(command):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        done = subprocess.run(command, capture_output=True, text=True, check=False)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        if done.returncode != 0:
+            raise SystemExit(f"{binary} exited {done.returncode} on seed {seed}:\n"
+                             f"{done.stderr[-2000:]}")
+        return after.ru_utime - before.ru_utime, done.stdout
+
+    if opts.get("workload") == "tournament":
+        with tempfile.TemporaryDirectory(prefix="speed-ab-") as folder:
+            path = Path(folder) / "rows.jsonl"
+            cpu, _ = measure(game_command(binary, seed, opts, rows=path))
+            digest, turns = tournament_report(path, seed, opts)
+            return cpu, digest, turns
+    cpu, text = measure(game_command(binary, seed, opts))
+    return cpu, report_digest(text), turns_played(text)
 
 
 def pct(before: float, after: float) -> float:
@@ -811,12 +873,12 @@ def build_parser() -> argparse.ArgumentParser:
                              "ledger row a later reader actually needs")
     for name, value in DEFAULTS.items():
         parser.add_argument(f"--{name.replace('_', '-')}",
-                            type=type(value), default=value)
+                            type=type(value), default=None if name == "turns" else value)
     parser.add_argument("--workload", choices=WORKLOADS, default="screen",
-                        help="'site' plays the stock opening world the way "
-                             "civvis.ai does (`civvis site-bench`): only "
-                             "--turns is read from the shape, and the ledger "
-                             "is not written")
+                        help="'screen' runs civvis simulate, 'site' runs civvis "
+                             "site-bench (only --turns applies). 'tournament' takes "
+                             "two gene_screen binaries and rotates victory settings "
+                             "(250 turns by default). Only 'screen' writes the ledger.")
     return parser
 
 
@@ -848,16 +910,18 @@ def transcribe(args: argparse.Namespace, shape: dict) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.turns is None:
+        args.turns = 250 if args.workload == "tournament" else DEFAULTS["turns"]
     opts = {name: getattr(args, name) for name in DEFAULTS}
     shape = ledger_shape(args.seeds, args.games, args.interleaves, opts)
     # After the ledger's shape is taken, so a screen reading's row is the row
     # it always was.
     opts["workload"] = args.workload
-    if args.workload == "site" and (args.record_ledger
-                                    or args.ledger_cpu is not None
-                                    or args.ledger_turns is not None):
-        raise SystemExit("the ledger holds the screen's shape; a --workload "
-                         "site reading is printed, not recorded")
+    if args.workload != "screen" and (args.record_ledger or args.ledger_cpu is not None
+                                      or args.ledger_turns is not None
+                                      or (args.workload == "tournament" and args.ledger_machine)):
+        raise SystemExit(f"the ledger holds the screen's shape and cannot take "
+                         f"a --workload {args.workload} reading")
 
     if args.ledger_cpu is not None or args.ledger_turns is not None:
         return transcribe(args, shape)
@@ -889,6 +953,8 @@ def main(argv: list[str] | None = None) -> int:
              f"{opts['players']}p {opts['width']}x{opts['height']} "
              f"{opts['city_states']}CS {opts['turns']}t {opts['speed']} "
              f"{opts['map']}, --jobs 1")
+    if args.workload == "tournament":
+        world = f"gene_screen, independent genomes, {TOURNAMENT_ROTATION}, {world}"
     print(f"seeds {seeds[0]}..{seeds[-1]} ({len(seeds)} games x "
           f"{result['interleaves']} interleave(s) = {len(result['deltas'])} "
           f"pairs), {world}")

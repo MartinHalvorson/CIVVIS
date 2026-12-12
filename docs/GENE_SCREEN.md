@@ -634,11 +634,59 @@ pairs collided, all of them on that line.
 | flag | meaning |
 |---|---|
 | `--games N` | the batch size; `--target-games N` declares the whole screen when it is split over `--append` sessions |
+| `--replay-game I` | play only zero-based index `I` from that worker's batch and write one diagnostic JSON file |
+| `--replay-flip SEAT:TAG` | with `--replay-game`, toggle one independent gene on one measured seat after drawing all genomes |
 | `--genes a,b,c` | screen only these; the rest are held at the deployment default. This is the single-gene run that confirms a flag |
 | `--p-on`, `--p-default-on` | the draw: ¼ and 0.75 by default (a default-off gene turns on one time in four, a default-on gene turns off one time in four), both strictly inside (0, 1) so every gene keeps both arms |
 | `--victories a,b,…` | **all six, and a batch that changes them is a probe.** The lanes decide which genes can act at all |
 | `--stock-civs` | stop shuffling every seat's civilization per map (a probe); stock seating is a FIXED civ per seat, and on the first 250-pair run seats 0 and 2 won twice as often as seat 3 whoever sat there |
 | `--players`, `--width`, `--height`, `--city-states`, `--speed`, `--map`, `--turns` | probe legs; the ledger refuses a batch that moved one |
+
+### Replaying one game
+
+The seat draw depends on the worker's starting seed and the game's index.
+Starting a new one-game batch at the map seed can change all six genomes.
+Use the original build, worker header, and setup flags. For concatenated
+files, find the header for the row's worker by checking that
+`start_seed + game == seed`. Read `game` directly from the row. Workers can
+finish games out of order.
+
+For example, to inspect game 417 from a 625-game worker starting at 91000000,
+run the following command with that worker's victory settings.
+
+```sh
+gene_screen --start-seed 91000000 --games 625 --replay-game 417 \
+  --victory-mask cycle:none,diplomatic,diplomatic+religious \
+  --journal 91000417 --out replay-417.json
+```
+
+This runs one game. The JSON document contains the original index, map seed,
+batch size, header for this build, and the seat rows. The journal goes to
+`replay-417.json.journal.91000417.txt`. To investigate an archived result,
+first repeat it using the original logging settings. Check every seat's
+civilization, assigned target, genome, victory settings and outcome against
+the archive. Timings can vary. If adding a journal changes any other field,
+report the discrepancy before drawing conclusions from that journal.
+
+Replays use a new file and carry the kind `gene_screen_replay`. They cannot
+be appended to a tournament or read as additional games by `--analyze`.
+
+### Test one strategy setting on the same draw
+
+First verify an unmodified replay against the original worker. Repeat its
+command with a fresh output path and, for example,
+`--replay-flip 2:science-drive-leads-beside-the-lane`. The zero-based seat is
+the `seat` on the original row. The tool draws the same genomes, then toggles
+only that seat's selected bit. A pinned field seat, a rival chair and a gene
+in a version family are refused. The original priors stay in the header.
+The new document has kind `gene_screen_replay_flip` and records the seat,
+tag and both Boolean values under `flip`. Its rows contain the genomes played.
+
+Check that the two sets of assignments differ in exactly that bit. The
+opponents can respond differently as play unfolds. For a paired estimate,
+choose games by their starting conditions before looking at results, orient
+each pair by the recorded on and off values, and count the game once. Keep
+both files out of the ledger.
 
 ## Versioning a gene: `war-economy-2` beside `war-economy`
 
@@ -881,6 +929,54 @@ behind its score share. ⚠ Read it as a census, never as a lever — within one
 arm wonders track score share, and so do cities, and wonders track cities;
 only the on−off contrast says which way the causation runs
 (`docs/eval/2026-08-24-the-wonder-lane-is-already-open-in-both-regimes.md`).
+
+### Comparing a recorded quantity
+
+Use the worker rows to check how a strategy affects a measured outcome.
+For example, compare technology counts among seats assigned Score with
+Diplomatic victory disabled.
+
+```sh
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric techs \
+  --genes science-drive-leads-beside-the-lane --target score --mask diplomatic
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test
+```
+
+Some switches only matter alongside another strategy. To compare their
+effects, name one unversioned gene and the prerequisites it needs. For
+example, test the early Science lead on seats assigned Score with either
+Science drive version and the response to a rival launch.
+
+```sh
+python3 tools/gene_quantity_contrast.py rows.jsonl --metric win --self-test \
+  --genes science-drive-leads-beside-the-lane --target score \
+  --requires science-drive-answers-the-launch \
+  --requires science-victory-drive,science-victory-drive-2
+```
+
+Each `--requires` group needs at least one enabled tag on the same seat.
+The report compares the gene's effect among seats meeting every group
+with its effect among the remaining seats. The interaction subtracts
+the second difference from the first. Its error combines contributions
+from the same game before squaring, since seats share opponents and a map.
+An absent arm gives no comparison. A binary cell with a single outcome
+leaves the interaction error unresolved. Use independent draws and choose
+the conditions before reading outcomes. An enabled switch may never fire.
+
+For independent draws the difference is the mean with the gene enabled
+minus the mean with it disabled, in the original units. Standard errors
+group seats by game. For wins, `--self-test` also prints percentage points
+to compare with `win_delta_pp` and `win_se_pp` in the screen report.
+With fewer than 12 seats or fewer than two games, the error is unresolved (`inf`).
+The older foldover design retains its matched estimator.
+
+`--target` reads the original assignment, including `civvis` for an adaptive
+seat. `--mask` selects the actual disabled conditions (`none`, `diplomatic`
+or `diplomatic+religious` in the standard rotation). Both filters are
+optional. Avoid selecting by eventual winner. A longer game can itself
+raise final technology counts. Check the speed-adjusted `techs_150` as
+well. It uses the final count if the game ended before that mark. Confirm
+subgroup findings on fresh seeds before changing deployment.
 
 ## Per-civilization effects — `--by-civ <tag>`
 
