@@ -2409,6 +2409,23 @@ Borders trade, which changes Tourism pressure. The duel, for instance,
 switched from offering to requesting access. This records a change to
 the economy shared by all controllers. It says nothing about win rates.
 
+## v59 (2026-12-12) — respect the Monopolies and Corporations setting
+
+The five profiles use standard Gathering Storm. The host loads the
+Monopolies and Corporations rules only when that mode is enabled.
+Granting those bonuses in ordinary games changed Gold balances, Tourism
+and Era Score. The shared rules now consult the mode before paying bonuses,
+awarding moments or offering the associated improvements and projects.
+
+I replayed the five profiles with just the mode correction and hashed
+their serialized actions. The reference reproduced **18,296 decisions /
+`0xe30d_69f3_2190_79bc`**. The corrected engine gave **17,934 decisions /
+`0xe4d9_1880_8f43_0d36`**. In profile order the first 365, 778, 793,
+1,577 and 680 actions matched. The first differences were two Builder
+purchases, a Trader purchase and two Monument purchases. In each case
+the corrected seat moved a unit instead. The profiles and legacy planner
+are unchanged. This measures a rules change and gives no win estimate.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),
