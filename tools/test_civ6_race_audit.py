@@ -56,6 +56,89 @@ class RaceAuditTests(unittest.TestCase):
     def test_empty_nonstate_stream_is_unknown(self):
         self.assertIsNone(audit.race_totals(self.write_events([{"kind": "orders"}])))
 
+    def test_culture_opening_and_native_visitor_gap_use_the_observed_frame(self):
+        district = {"type": "DISTRICT_ACROPOLIS", "complete": True}
+        building = "BUILDING_AMPHITHEATER"
+        city = {"id": 9, "districts": [district], "buildings": [building]}
+        cold = {"kind": "state", "turn": 150, "techs": ["TECH_FLIGHT", "TECH_RADIO"],
+                "civics": ["CIVIC_DRAMA_POETRY", "CIVIC_COLD_WAR"],
+                "foreign_tourists": 3, "culture_tourists_required": 98,
+                "faith": 275, "tourism_per_turn": 24, "cities": [city]}
+        rows = [{"kind": "state", "turn": 100,
+                 "cities": [{**city, "districts": [{**district, "pillaged": True}]}]},
+                {"kind": "state", "turn": 149,
+                 "cities": [{**city, "pillaged_buildings": [building]}]},
+                cold, {**cold, "faith": 1, "foreign_tourists": 100},
+                {"kind": "state", "turn": 130, "foreign_tourists": 1}]
+        reading = audit.race_totals(self.write_events(rows, "events.jsonl.gz"))
+        for name in ("amphitheater", "flight", "radio", "drama_poetry", "cold_war", "first_visitor"):
+            self.assertEqual(reading["milestones"][name]["observed_turn"], 150)
+        self.assertEqual(reading["cities"]["9"]["theater_observed_turn"], 149)
+        self.assertEqual(reading["checkpoints"]["100"]["theaters"], 0)
+        self.assertEqual(reading["checkpoints"]["150"]["amphitheaters"], 1)
+        self.assertEqual(reading["checkpoints"]["150"]["visitors_short"], 95)
+        self.assertEqual(reading["culture_race"]["at_cold_war"]["faith"], 275)
+        self.assertEqual(reading["culture_race"]["latest"]["visitors_short"], 0)
+
+    def test_partial_culture_readings_never_guess_a_target_from_met_opponents(self):
+        rows = [{"kind": "state", "turn": 180, "civics": ["CIVIC_COLD_WAR"],
+                 "foreign_tourists": -1, "culture_tourists_required": 0,
+                 "tourism_per_turn": False, "faith": float("inf")},
+                {"kind": "state", "turn": 190, "foreign_tourists": 0,
+                 "rivals": [{"domestic_tourists": 73}]}]
+        result = audit.race_totals(None, rows=iter(rows))
+        self.assertTrue(result["milestones"]["cold_war"]["present_at_first_frame"])
+        self.assertNotIn("first_visitor", result["milestones"])
+        culture = result["culture_race"]
+        for field in ("foreign_tourists", "culture_tourists_required", "visitors_short",
+                      "faith", "tourism_per_turn", "faith_per_turn"):
+            self.assertIsNone(culture["at_cold_war"][field])
+        self.assertEqual(culture["latest"]["foreign_tourists"], 0)
+        self.assertIsNone(culture["latest"]["visitors_short"])
+        self.assertIsNone(culture["concert_tourism_observed"])
+
+    def test_concert_receipts_and_waits_ignore_orders_repeats_stale_turns_and_gaps(self):
+        band = {"kind": "UNIT_ROCK_BAND", "id": 8}
+        frame = {"kind": "state", "turn": 151, "units": [band, {**band, "id": 9}]}
+        receipt = {"kind": "rock_band_concert", "turn": 155, "owner": 0,
+                   "unit": 8, "tourism": 2500}
+        rows = [frame, frame, {**frame, "turn": 153}, {**receipt, "turn": 152},
+                {**receipt, "kind": "concert_deferred", "unit": 9},
+                {**receipt, "kind": "concert_released", "unit": 9},
+                {**receipt, "kind": "order_refused", "unit": 9},
+                {**receipt, "unit": True}, {**receipt, "owner": -1},
+                {**frame, "turn": 155}, receipt, receipt, {**frame, "turn": 156, "units": []},
+                {**receipt, "turn": 156, "tourism": 0, "dies": True},
+                {**receipt, "turn": 156, "unit": 17, "tourism": -1}]
+        result = audit.race_totals(self.write_events(rows))
+        self.assertEqual(result, audit.race_totals(None, rows=rows))
+        self.assertEqual(result["milestones"]["rock_band"]["observed_turn"], 151)
+        self.assertEqual(result["milestones"]["concert"]["observed_turn"], 155)
+        culture = result["culture_race"]
+        self.assertEqual(culture["bands_observed"], 2)
+        self.assertEqual(culture["bands_observed_without_concert"], 1)
+        self.assertEqual(culture["bands_performed"], 2)
+        self.assertEqual(culture["band_turns_before_first_concert"], 5)
+        self.assertEqual(culture["longest_observed_wait"], 3)
+        self.assertEqual(culture["concerts_observed"], 3)
+        self.assertEqual(culture["concert_tourism_readings"], 2)
+        self.assertEqual(culture["concert_tourism_observed"], 2500)
+
+    def test_a_highlight_under_a_named_band_is_an_opportunity_once_per_turn(self):
+        band = {"kind": "UNIT_ROCK_BAND", "id": 8, "moves": 0.5, "x": 3, "y": 5,
+                "concert_plots": [{"x": 3, "y": 5}], "rock_band_name": "Band 8",
+                "promotions": ["PROMOTION_GLAM_ROCK"]}
+        frame = {"kind": "state", "turn": 175, "units": [band, {**band, "id": 9, "moves": 0},
+                 {**band, "id": 10, "concert_plots": None}, {**band, "id": 11, "y": 4},
+                 {**band, "id": 12, "rock_band_name": "LOC_UNIT_ROCK_BAND_NAME"}]}
+        rows = [frame, frame, {**frame, "turn": 176},
+                {"kind": "rock_band_concert", "turn": 176, "unit": 8, "owner": 0}]
+        reading = audit.race_totals(self.write_events(rows))["culture_race"]
+        self.assertEqual(reading["band_turns_on_offered_venue"], 2)
+        self.assertEqual(reading["band_turns_on_offer_without_concert"], 1)
+        self.assertEqual(reading["concerts_observed"], 1)
+        self.assertIsNone(reading["concert_tourism_observed"])
+
     def test_economy_uses_first_frame_and_preserves_missing_evidence(self):
         result = audit.race_totals(self.write_events([
             {"kind": "state", "turn": 99},
@@ -97,12 +180,14 @@ class RaceAuditTests(unittest.TestCase):
         path = run / "summary.json"
         path.write_text(json.dumps(summary))
         (run / "events.jsonl").write_text(json.dumps({
-            "kind": "state", "turn": 1, "techs": [], "cities": []}) + "\n")
+            "kind": "state", "turn": 1, "techs": [], "cities": [],
+            "foreign_tourists": 0, "culture_tourists_required": 1}) + "\n")
         ledger = self.root / "ladder.json"
         ledger.write_text('{"attempts": [], "wins": {}}')
         self.assertTrue(civ6_ladder.record_summary(path, ledger))
         entry = json.loads(ledger.read_text())["attempts"][0]
         self.assertEqual(entry["race"]["first_turn"], 1)
+        self.assertEqual(entry["race"]["culture_race"]["latest"]["visitors_short"], 1)
         self.assertEqual(entry["game_id"], "game")
         self.assertEqual(entry["genome_treatments"], summary["genome_treatments"])
         self.assertEqual(entry["boosts"], summary["boosts"])
