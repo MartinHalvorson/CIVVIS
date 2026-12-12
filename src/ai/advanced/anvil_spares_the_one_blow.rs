@@ -225,7 +225,8 @@ impl AdvancedAi {
         let mut field = DangerField::with_reach(g, pid, self.strike_reach);
         let mut orders = std::mem::take(&mut self.anvil_orders);
         // `spared-soldiers-come-to-the-capital`: `None` with the gene off or
-        // away from our original capital. `duel-capital-calls-the-garrisons`:
+        // away from our original capital; `spared-soldiers-come-to-every-city`
+        // gives every city of ours the same limit. `duel-capital-calls-the-garrisons`:
         // `None` with the gene off and outside a duel at war.
         let called = self.duel_garrisons_called(g, pid, cid);
         let stand_off = if called.is_some() {
@@ -272,6 +273,13 @@ impl AdvancedAi {
                 think!(self.journal(), Military, Decision,
                     "Anvil at {name}: the {kind} {out} tiles out{from} comes in to {to:?}";
                     "duel-capital-calls-the-garrisons: in a two-player game at war the original capital's fall ends the game; no member keeps a tile past {CAPITAL_STAND_OFF} out, nor a quiet city of ours";
+                    to);
+                continue;
+            }
+            if self.stand_off_gene(g, pid, cid) == Some("spared-soldiers-come-to-every-city") {
+                think!(self.journal(), Military, Decision,
+                    "Anvil at {name}: the {kind} {out} tiles out comes in to {to:?}";
+                    "spared-soldiers-come-to-every-city: no city of ours leaves a posted soldier standing off past {CAPITAL_STAND_OFF} tiles";
                     to);
                 continue;
             }
