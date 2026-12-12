@@ -397,12 +397,88 @@ impl Game {
         {
             return context.clone();
         }
-        let context = Arc::new(self.build_monopoly_context());
+        let last = self.query_memo.monopoly_last.borrow_mut().take();
+        let context = self.build_monopoly_context_keeping(last);
+        *self.query_memo.monopoly_last.borrow_mut() = Some(context.clone());
         *self.query_memo.monopoly_context.borrow_mut() = Some(context.clone());
         context
     }
 
-    fn build_monopoly_context(&self) -> MonopolyContext {
+    pub(super) fn build_monopoly_context(&self) -> MonopolyContext {
+        let minors = self.monopoly_minors();
+        let read = self.monopoly_inputs();
+        let connected = self.monopoly_connected_holdings();
+        let world_counts = self.monopoly_world_counts(&connected);
+        let held = self.monopoly_held(&world_counts, &minors, &connected);
+        MonopolyContext {
+            world_counts,
+            minors,
+            connected,
+            held,
+            read,
+        }
+    }
+
+    /// `build_monopoly_context`, keeping from `last` each walk whose inputs
+    /// are as they were when it was made. The suzerain lists are always
+    /// asked again: envoys live on players, which neither stamp covers, and
+    /// `suzerain_of` answers them from its own memo.
+    fn build_monopoly_context_keeping(
+        &self,
+        last: Option<Arc<MonopolyContext>>,
+    ) -> Arc<MonopolyContext> {
+        let Some(last) = last.filter(|last| {
+            last.connected.len() == self.players.len() && last.minors.len() == self.players.len()
+        }) else {
+            return Arc::new(self.build_monopoly_context());
+        };
+        let minors = self.monopoly_minors();
+        let read = self.monopoly_inputs();
+        let same_tiles = last.read.tiles == read.tiles;
+        if same_tiles && last.read.cities == read.cities {
+            if last.minors == minors {
+                return last;
+            }
+            let held = self.monopoly_held(&last.world_counts, &minors, &last.connected);
+            return Arc::new(MonopolyContext {
+                world_counts: last.world_counts.clone(),
+                minors,
+                connected: last.connected.clone(),
+                held,
+                read,
+            });
+        }
+        let connected = self.monopoly_connected_holdings();
+        // The world census is skipped while nobody holds a connected copy,
+        // so an empty `world_counts` is only a count when someone did.
+        let counted = last.connected.iter().any(|counts| !counts.is_empty());
+        let world_counts = if same_tiles && counted {
+            if connected.iter().all(|counts| counts.is_empty()) {
+                crate::fast_map::FastMap::default()
+            } else {
+                last.world_counts.clone()
+            }
+        } else {
+            self.monopoly_world_counts(&connected)
+        };
+        let held = self.monopoly_held(&world_counts, &minors, &connected);
+        Arc::new(MonopolyContext {
+            world_counts,
+            minors,
+            connected,
+            held,
+            read,
+        })
+    }
+
+    fn monopoly_inputs(&self) -> MonopolyInputs {
+        MonopolyInputs {
+            tiles: (self.map.tiles.epoch(), self.map.tiles.write_chain()),
+            cities: self.cities.generation(),
+        }
+    }
+
+    fn monopoly_minors(&self) -> Vec<Vec<usize>> {
         let mut minors: Vec<Vec<usize>> = vec![Vec::new(); self.players.len()];
         // The suzerain memo is guard-scoped, while this context is retained
         // across calls. Open one scope for the complete build so every
@@ -419,6 +495,10 @@ impl Game {
                 }
             }
         }
+        minors
+    }
+
+    fn monopoly_connected_holdings(&self) -> Vec<crate::fast_map::FastMap<Name, i32>> {
         // Walk each city's connected holdings once and count them for its owner.
         let mut connected = vec![crate::fast_map::FastMap::default(); self.players.len()];
         for city in self.cities.values() {
@@ -435,32 +515,64 @@ impl Game {
                 }
             }
         }
+        connected
+    }
+
+    fn monopoly_world_counts(
+        &self,
+        connected: &[crate::fast_map::FastMap<Name, i32>],
+    ) -> crate::fast_map::FastMap<Name, i32> {
         // The world total cannot qualify a player before anyone has a connected resource.
-        let world_counts = if connected.iter().all(|counts| counts.is_empty()) {
+        if connected.iter().all(|counts| counts.is_empty()) {
             crate::fast_map::FastMap::default()
         } else {
             self.world_resource_counts()
-        };
-        MonopolyContext {
-            world_counts,
-            minors,
-            connected,
         }
     }
 
     fn monopoly_connected_copies(context: &MonopolyContext, player: usize, resource: Name) -> i32 {
-        let copies = |owner: usize| {
-            context.connected[owner]
-                .get(&resource)
-                .copied()
-                .unwrap_or_default()
-        };
-        copies(player)
-            + context.minors[player]
-                .iter()
-                .copied()
-                .map(copies)
-                .sum::<i32>()
+        Self::connected_copies_in(&context.minors, &context.connected, player, resource)
+    }
+
+    fn connected_copies_in(
+        minors: &[Vec<usize>],
+        connected: &[crate::fast_map::FastMap<Name, i32>],
+        player: usize,
+        resource: Name,
+    ) -> i32 {
+        let copies = |owner: usize| connected[owner].get(&resource).copied().unwrap_or_default();
+        copies(player) + minors[player].iter().copied().map(copies).sum::<i32>()
+    }
+
+    /// [`MonopolyContext::held`]. The ruleset's luxuries with a copy on the
+    /// map are found once and every player is measured against them, rather
+    /// than each seat walking the whole resource table after every action.
+    fn monopoly_held(
+        &self,
+        world_counts: &crate::fast_map::FastMap<Name, i32>,
+        minors: &[Vec<usize>],
+        connected: &[crate::fast_map::FastMap<Name, i32>],
+    ) -> Vec<Vec<(Name, i32, i32)>> {
+        let mut held = vec![Vec::new(); connected.len()];
+        if world_counts.is_empty() {
+            return held;
+        }
+        for (&resource, spec) in self.rules.resources.iter() {
+            if spec.class != "luxury" {
+                continue;
+            }
+            let total = world_counts.get(&resource).copied().unwrap_or_default();
+            if total <= 0 {
+                continue;
+            }
+            for (player, list) in held.iter_mut().enumerate() {
+                let controlled = Self::connected_copies_in(minors, connected, player, resource);
+                if controlled * 100 >= total * 60 {
+                    list.push((resource, total, controlled));
+                }
+            }
+        }
+        held
     }
 
     fn luxury_monopolies<'a>(
@@ -468,24 +580,14 @@ impl Game {
         context: &'a MonopolyContext,
         pid: usize,
     ) -> impl Iterator<Item = (Name, i32, i32)> + 'a {
-        self.rules
-            .resources
+        context.held[pid]
             .iter()
-            .filter_map(move |(&resource, spec)| {
-                if spec.class != "luxury" {
-                    return None;
-                }
-                let total = context
-                    .world_counts
-                    .get(&resource)
-                    .copied()
-                    .unwrap_or_default();
-                if total <= 0 {
-                    return None;
-                }
-                let controlled = Self::monopoly_connected_copies(context, pid, resource);
-                (controlled * 100 >= total * 60 && self.unlocked(pid, &spec.tech, &spec.civic))
-                    .then_some((resource, total, controlled))
+            .copied()
+            .filter(move |(resource, _, _)| {
+                self.rules
+                    .resources
+                    .get_interned(*resource)
+                    .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
             })
     }
 
