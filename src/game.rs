@@ -2181,7 +2181,8 @@ pub struct QueryCache {
     /// read only the board, so the answer is kept for the memo scope like
     /// `tile_yields`.
     district_yields: std::cell::RefCell<Option<crate::fast_map::FastMap<(Name, Pos), Yields>>>,
-    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, TraversalClass>>>,
+    /// Includes the domain check, so a repeated terrain query need only read the memo.
+    traversal: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Option<TraversalClass>>>>,
     /// Every unit currently flying a patrol, as `(owner, tile)`.
     ///
     /// ★★★★ A WHOLE-BOARD FACT ASKED ONCE PER NEIGHBOUR. `can_enter_past`
@@ -2985,8 +2986,10 @@ impl Clone for RoutingCache {
 struct ReverseFlowField {
     class: TraversalClass,
     access_key: u64,
-    goals: Arc<Vec<Pos>>,
+    goals: Vec<Pos>,
     distance: Arc<Vec<i32>>,
+    /// The last complete distance layer. Empty once the field is exhausted.
+    frontier: VecDeque<usize>,
 }
 
 const MAX_REVERSE_FLOW_FIELDS: usize = 8;
@@ -13371,27 +13374,28 @@ impl Game {
     }
 
     fn city_building_effect(&self, city: &City, effect: impl crate::effect_map::EffectKey) -> f64 {
-        // The index both rules the effect out and names it: every building's
-        // effect map is then asked by interned name, an integer comparison per
-        // entry, where it was asked by text once per building in the city.
-        let Some((effect, ())) = self.rules.effect_index.buildings.get_key_value(effect) else {
+        let index = &self.rules.effect_index;
+        let Some((&effect, ())) = index.buildings.get_key_value(effect) else {
             return 0.0;
         };
-        let effect = *effect;
-        city.buildings
-            .iter()
-            .filter_map(|building| {
-                // Ask what a building grants before asking whether it is
-                // working. Most buildings grant nothing towards a given
-                // effect, and deciding whether one's district is standing
-                // means walking the city's districts — far dearer than the
-                // table lookup that rules it out.
-                let value = self.rules.buildings[building].effects.get_name(effect)?;
-                (!city.pillaged_buildings.contains(building)
-                    && self.building_district_is_active(city, building))
-                .then_some(value)
-            })
-            .sum()
+        let grant = |building: &Name| {
+            let value = self.rules.buildings[building].effects.get_name(effect)?;
+            (!city.pillaged_buildings.contains(building)
+                && self.building_district_is_active(city, building))
+            .then_some(value)
+        };
+        // Every workable plot asks about Palgum food. When only the Palgum
+        // grants it, compare names before looking up any building specs.
+        // Keep the city's order and multiplicity even for a projected roster.
+        match index.sole_building.get_interned(effect) {
+            Some(only) => city
+                .buildings
+                .iter()
+                .filter(|b| *b == only)
+                .filter_map(grant)
+                .sum(),
+            None => city.buildings.iter().filter_map(grant).sum(),
+        }
     }
 
     fn empire_wonder_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {

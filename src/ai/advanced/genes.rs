@@ -6206,6 +6206,14 @@ pub const GENES: &[Gene] = &[
     // that took Settlers before scars it twice as long per earlier capture,
     // up to eight times. See `advanced/capture_scar_deepens_on_the_ground.rs`.
     Gene { tag: "capture-scar-deepens-on-the-ground", field: "capture_scar_deepens_on_the_ground", kind: Kind::OptIn, enable: AdvancedAi::enable_capture_scar_deepens_on_the_ground, disable: AdvancedAi::disable_capture_scar_deepens_on_the_ground },
+    // `doomed-capture-reads-the-host` (2026-12-12): live T11/T12 runs of 12-11/12
+    // kept 16 non-capital captures the host read at -15 Loyalty a turn or
+    // worse; 11 were lost within eight turns (eight to a Free City revolt),
+    // three held, and four cities were taken and lost twice. The pressure-only forecast ran a
+    // median 8 a turn above the host, and v1 acts only under a Conquest plan
+    // and below a development of 50. Razes on the host's own reading under
+    // any plan. See `advanced/doomed_capture_reads_the_host.rs`.
+    Gene { tag: "doomed-capture-reads-the-host", field: "doomed_capture_reads_the_host", kind: Kind::OptIn, enable: AdvancedAi::enable_doomed_capture_reads_the_host, disable: AdvancedAi::disable_doomed_capture_reads_the_host },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6512,6 +6520,14 @@ pub const GENES: &[Gene] = &[
     // next unlanded launch at its head after the air surge's hold. See
     // `advanced/every_launch_holds_the_pad.rs`.
     Gene { tag: "every-launch-holds-the-pad", field: "every_launch_holds_the_pad", kind: Kind::OptIn, enable: AdvancedAi::enable_every_launch_holds_the_pad, disable: AdvancedAi::disable_every_launch_holds_the_pad },
+    // `edge-raid-spares-a-richer-neighbour` (2026-12-12): live T11/T12 runs of
+    // 12-10 to 12-12 opened the edge raid in 17 games; under 0.75 times the
+    // target's score 2 of 9 were won, at 0.75 or more 8 of 8. Our power
+    // against the target fell during 8 of 10 surprise raids opened under
+    // 0.75 times its score (3 of 24 above); King civvis-t12-20261212T000330Z
+    // raided the Maya at 2.1 times their power and 0.73 times their score
+    // and ended eliminated. See `advanced/edge_raid_spares_a_richer_neighbour.rs`.
+    Gene { tag: "edge-raid-spares-a-richer-neighbour", field: "edge_raid_spares_a_richer_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_edge_raid_spares_a_richer_neighbour, disable: AdvancedAi::disable_edge_raid_spares_a_richer_neighbour },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the

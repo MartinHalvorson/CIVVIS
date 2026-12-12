@@ -2,6 +2,7 @@
 """Record the Civilization VI games a host is asked to keep, and keep the wins.
 
 Operator, 2026-12-11: "make sure to save lv 8 non-diplo wins to desktop".
+Operator, 2026-12-12: "are you saving youtube quality win videos to desktop?"
 
 The recorder that saves wins on the recording host (`civvis_clip_keeper.py`,
 installed under ~/.local/share/civvis-clip-recorder) was never in this
@@ -30,13 +31,25 @@ Each poll:
     harness holds for. The film lands in
     ~/civvis-civ6-runs/win-clips/staging/<game>/ when the recorder is stopped.
  2. A game that is over is settled from its own `victory` event. A win by a
-    victory the rule keeps moves to ~/Desktop as
-    `lv 8 Spain Science 2026-12-12.mov`, with a `.txt` beside it saying what
-    was played. Anything else is deleted: a loss, a skipped victory, a game
-    that ended with no result.
+    victory the rule keeps is KEPT. Anything else is deleted: a loss, a
+    skipped victory, a game that ended with no result.
  3. A reload continues a game under `<tag>-contN`. Its recordings are kept
     together under the first tag, and a game with no result waits
     CONTINUATION_GRACE for a reload before it is given up.
+ 4. A kept win is made into a YouTube master by `win_clip_master.py`, one win
+    at a time and beside whatever game is being played: 3840x2160, 60 fps,
+    HEVC, the two pictures without their windows' title bar and tabs, a title
+    band, the turn-by-turn scoreboard, and every turn in real time. It is
+    saved as `~/Desktop/lv 8 Spain Science 2026-12-12.mp4` with a `.txt`
+    holding a YouTube title and description. The recording it was made from
+    stays under ~/civvis-civ6-runs/win-clips/mastered/ until KEEP_MASTERED
+    newer wins have been mastered.
+
+The screen recording is what the film is made of, and it is not what is saved:
+it shows the Civ VI window's title bar and the browser's tabs and address bar,
+it is not 16:9, and it runs on past the game. Only when a master cannot be
+made, MASTER_ATTEMPTS times, is the recording itself saved to the Desktop, as
+`.mov`, with a note saying why: a win is never lost to a renderer.
 
 Run it where the games run: under the Terminal that hosts the ladder
 (`civvis-interactive-host.sh` starts it when the rule file exists), so it has
@@ -88,6 +101,24 @@ MAX_RECORDING_S = 3 * 3600.0
 CONTINUATION_GRACE_S = 20 * 60.0
 #: `screencapture` writes the film's index when it is interrupted.
 STOP_WAIT_S = 60.0
+
+#: The step that makes the master of one kept win, and how often it is tried
+#: before the recording itself is saved instead.
+MASTER = Path(__file__).resolve().parent / "win_clip_master.py"
+MASTER_ATTEMPTS = 2
+#: A master is made at about the speed the game was played. One that has run
+#: this long is not going to finish.
+MASTER_LIMIT_S = 8 * 3600.0
+#: Recordings kept after their master is on the Desktop, newest first: enough
+#: to make a master again if one is found wrong, and about 5 GB each.
+KEEP_MASTERED = 6
+#: A macOS window's title bar, in points. The game's window has one and the
+#: game's picture starts under it.
+TITLE_BAR_PT = 28
+#: The mirror's window can come up after the game has loaded. Until the two
+#: pictures are found they are looked for again this often, this many times.
+MEASURE_EVERY_S = 60.0
+MEASURE_TRIES = 10
 
 LEVELS = {name: level for level, name in enumerate((
     "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_WARLORD", "DIFFICULTY_PRINCE",
@@ -255,6 +286,11 @@ def pid_alive(pid) -> bool:
     return True
 
 
+def work_of(runs) -> Path:
+    """Where films are staged, mastered and journalled."""
+    return Path(os.environ.get("CIVVIS_WIN_CLIPS_WORK") or Path(runs) / "win-clips")
+
+
 def live_game(lock: Path = GAME_LOCK):
     """The tag of the game being played now, or None."""
     try:
@@ -291,6 +327,150 @@ def recording_area(area: str):
     if area == "game" or not desktop:
         return left, top, width, height
     return 0, top, int(desktop[0]), height
+
+
+#: Chrome's page areas, without asking it for the page: the browser's own view
+#: tree holds one scroll area per window, the size of what the page draws in.
+#: Elements under 100 points are not walked, so this is a dozen questions.
+_PAGE_JXA = """
+function run() {
+  const out = [];
+  function walk(element, depth) {
+    let children = [];
+    try { children = element.uiElements(); } catch (error) { return; }
+    for (const child of children) {
+      let role = "", at = null, size = null;
+      try { role = child.role(); at = child.position(); size = child.size(); } catch (error) { continue; }
+      if (!at || !size || size[0] < 100 || size[1] < 100) continue;
+      if (role === "AXScrollArea") { out.push([at[0], at[1], size[0], size[1]].join(" ")); continue; }
+      if (role !== "AXWebArea" && depth < 10) walk(child, depth + 1);
+    }
+  }
+  let windows = [];
+  try { windows = Application("System Events").processes.byName("Google Chrome").windows(); } catch (error) { return ""; }
+  for (const each of windows) walk(each, 1);
+  return out.join("\\n");
+}
+"""
+
+
+def browser_pages():
+    """`(x, y, width, height)` in points of what each Chrome window shows of its page."""
+    out = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", _PAGE_JXA],
+                         capture_output=True, text=True, timeout=30).stdout
+    pages = []
+    for line in out.splitlines():
+        try:
+            x, y, width, height = (int(round(float(value))) for value in line.split())
+        except ValueError:
+            continue
+        pages.append((x, y, width, height))
+    return pages
+
+
+def _inside(inner, outer) -> bool:
+    return (inner[0] >= outer[0] - 1 and inner[1] >= outer[1] - 1
+            and inner[0] + inner[2] <= outer[0] + outer[2] + 1
+            and inner[1] + inner[3] <= outer[1] + outer[3] + 1)
+
+
+def _apart(a, b) -> bool:
+    return a[0] + a[2] <= b[0] + 1 or b[0] + b[2] <= a[0] + 1
+
+
+def choose_pictures(area, game, pages):
+    """The game's picture and the mirror's page inside `area`, or None.
+
+    The game's picture is its window without the title bar. The mirror's is the
+    largest browser page that is wholly inside the area and beside the game.
+    """
+    if not area or not game:
+        return None
+    picture = (game[0], game[1] + TITLE_BAR_PT, game[2], game[3] - TITLE_BAR_PT)
+    if picture[2] <= 0 or picture[3] <= 0 or not _inside(picture, area):
+        return None
+    beside = [page for page in pages if _inside(page, area) and _apart(page, picture)]
+    if not beside:
+        return None
+    return [list(picture), list(max(beside, key=lambda page: page[2] * page[3]))]
+
+
+def picture_rects(area):
+    """Where the two pictures are in the recorded `area`: `[game, mirror]` in points, or None.
+
+    The recording is of the screen, so it holds the game window's title bar and
+    the browser's tabs and address bar. The master shows only these two
+    rectangles. With no measurement the master shows the whole recording.
+    """
+    if not area:
+        return None
+    try:
+        from civ6_control import macos_window, popup_clear
+        game = macos_window.game_window(popup_clear.GAME_PROCESS)
+        game = tuple(int(round(value)) for value in game) if game else None
+        pictures = choose_pictures(area, game, browser_pages())
+    except Exception as error:  # noqa: BLE001  (a film with its window edges is better than none)
+        log(f"could not measure the pictures ({error}); the master will show the whole recording")
+        return None
+    if pictures is None:
+        log("the game's picture and the mirror's page were not both found beside each other; "
+            "the master will show the whole recording")
+    return pictures
+
+
+def start_master(folder: Path):
+    """Make the master of the kept win in `folder`, as a process of its own.
+
+    Its own session: stopping the keeper must not stop a master that is an hour
+    into its work. The next keeper finds it by `master.pid` and waits for it.
+    """
+    with (folder / "master.log").open("ab") as out:
+        return subprocess.Popen([sys.executable, str(MASTER), str(folder)], stdin=subprocess.DEVNULL,
+                                stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+
+
+class _Adopted:
+    """A master step an earlier keeper started: it can be waited for, not asked how it ended."""
+
+    def __init__(self, pid):
+        self.pid, self.returncode = int(pid), None
+
+    def poll(self):
+        if self.returncode is None and not master_runs(self.pid):
+            self.returncode = 0
+        return self.returncode
+
+    def terminate(self):
+        try:
+            os.kill(self.pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+    kill = terminate
+
+
+def master_runs(pid) -> bool:
+    if not pid_alive(pid):
+        return False
+    try:
+        command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True,
+                                 text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "win_clip_master" in command
+
+
+def read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path: Path, value) -> None:
+    partial = path.with_name(path.name + f".{os.getpid()}.part")
+    partial.write_text(json.dumps(value, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 #: Ends a recorder nobody is left to end: its keeper was killed outright, or it
@@ -382,7 +562,7 @@ def free_label(folder: Path, label: str) -> str:
     for n in range(1, 1000):
         candidate = label if n == 1 else f"{label} ({n})"
         try:
-            taken = any(entry.name == candidate + ".txt" or entry.name.startswith(candidate + ".mov")
+            taken = any(entry.name in (candidate + ".txt", candidate + ".mp4", candidate + ".mov")
                         or entry.name.startswith(candidate + " part ") for entry in folder.iterdir())
         except OSError:
             taken = False
@@ -398,18 +578,21 @@ class Keeper:
 
     def __init__(self, *, rule_path=RULE, off_switch=OFF_SWITCH, runs=RUNS, desktop=DESKTOP,
                  game_lock=GAME_LOCK, installed_keeper=INSTALLED_KEEPER, record=start_recorder,
-                 stop=stop_recorder, area=recording_area, clock=time.time,
+                 stop=stop_recorder, area=recording_area, pictures=picture_rects, master=start_master,
+                 work=None, clock=time.time,
                  free_bytes=lambda path: shutil.disk_usage(path).free, say=log):
         self.rule_path, self.off_switch = Path(rule_path), Path(off_switch)
         self.control = Path(runs) / "control"
-        self.work = Path(runs) / "win-clips"
+        self.work = Path(work) if work else work_of(runs)
         self.staging = self.work / "staging"
+        self.mastered = self.work / "mastered"
         self.journal = self.work / "win-clips.jsonl"
         self.desktop, self.game_lock = Path(desktop), Path(game_lock)
         self.installed_keeper = Path(installed_keeper)
-        self.record, self.stop, self.area = record, stop, area
+        self.record, self.stop, self.area, self.pictures, self.master = record, stop, area, pictures, master
         self.clock, self.free_bytes, self.say = clock, free_bytes, say
         self.recording = None        # {"tag", "base", "child", "path", "started"}
+        self.mastering = None        # {"base", "child", "started"}
         self.passed = set()          # tags this keeper has decided not to record (again)
         self.said = {}               # the standing condition last logged on each subject
 
@@ -453,6 +636,7 @@ class Keeper:
         if rule and tag and not self.recording and tag not in self.passed:
             self._consider(rule, tag)
         self._settle(rule, tag)
+        self._master()
 
     def _watch_recording(self, rule, tag) -> None:
         now, recording = self.clock(), self.recording
@@ -472,8 +656,22 @@ class Keeper:
             why = "the disk is nearly full"
             self.passed.add(recording["tag"])
         else:
+            self._measure_again(recording, now)
             return
         self._stop(why)
+
+    def _measure_again(self, recording, now) -> None:
+        """Look again for the two pictures of a recording that began without them."""
+        if (recording["pictures"] or not recording["area"] or recording["tries"] >= MEASURE_TRIES
+                or now - recording["measured"] < MEASURE_EVERY_S):
+            return
+        recording["measured"], recording["tries"] = now, recording["tries"] + 1
+        pictures = self.pictures(recording["area"])
+        if pictures:
+            recording["pictures"] = pictures
+            side = recording["path"].with_suffix(".json")
+            write_json(side, dict(read_json(side) or {}, pictures=pictures))
+            self.say(f"found the two pictures of {recording['tag']}: {pictures}")
 
     def _stop(self, why: str) -> None:
         recording, self.recording = self.recording, None
@@ -482,6 +680,10 @@ class Keeper:
             size = recording["path"].stat().st_size
         except OSError:
             size = 0
+        if size:
+            # When it was filmed is how the master finds each turn in it.
+            side = recording["path"].with_suffix(".json")
+            write_json(side, dict(read_json(side) or {}, stopped=self.clock()))
         how = f"{size / 1024 ** 2:.0f} MB" if size else "NO FILM WAS WRITTEN"
         self.say(f"stopped recording {recording['tag']}: {why} "
                  f"({how}{'' if finished else ', the recorder had to be ended'})")
@@ -517,8 +719,13 @@ class Keeper:
             return
         (self.staging / "recorder.pid").write_text(f"{child.pid}\n{path}\n")
         started = self.clock()
+        # Measured once the recorder runs: the first turn is not kept waiting for it.
+        pictures = self.pictures(area)
+        write_json(path.with_suffix(".json"), {"tag": tag, "started": started, "pictures": pictures,
+                                               "area": list(area) if area else None})
         late = started - seat["t"] if isinstance(seat.get("t"), (int, float)) else 0
-        self.recording = {"tag": tag, "base": base_of(tag), "child": child, "path": path, "started": started}
+        self.recording = {"tag": tag, "base": base_of(tag), "child": child, "path": path, "started": started,
+                          "area": area, "pictures": pictures, "measured": self.clock(), "tries": 1}
         self.say(f"recording {tag} (Lv {level} {civ_name(seat.get('civ'))}"
                  f"{f', {late / 60:.0f} min into the game' if late > 120 else ''}) "
                  f"{'the whole display' if not area else 'area ' + ','.join(map(str, area))} -> {path}")
@@ -534,6 +741,8 @@ class Keeper:
             base = folder.name
             if (tag and base_of(tag) == base) or (self.recording and self.recording["base"] == base):
                 continue  # still being played, or about to be played on
+            if (folder / "job.json").exists():
+                continue  # kept: `_master` has it from here
             clips = sorted(folder.glob("*.mov"))
             runs = runs_of(self.control, base)
             result = result_of(runs[-1]) if runs else None
@@ -561,7 +770,7 @@ class Keeper:
                 level = LEVELS.get(seat.get("difficulty"))
                 lane = victory_state.LANES[result["victory_type"]]
                 if rule.keeps(level, lane):
-                    self._save(folder, base, clips, seat, result, runs)
+                    self._keep(folder, base, seat, result, runs)
                 else:
                     self._discard(folder, base, f"a Lv {level} {lane.capitalize()} win is not one to keep")
 
@@ -570,30 +779,173 @@ class Keeper:
         self.say(f"discarded the recording of {base}: {why}")
         self._journal({"game": base, "kept": False, "why": why})
 
-    def _save(self, folder, base, clips, seat, result, runs) -> None:
+    def _keep(self, folder, base, seat, result, runs) -> None:
         when = result.get("t") if isinstance(result.get("t"), (int, float)) else self.clock()
+        level = LEVELS.get(seat.get("difficulty"))
+        lane = victory_state.LANES[result["victory_type"]].capitalize()
+        write_json(folder / "job.json", {
+            "base": base, "label": clip_label(seat, result, when), "seat": seat, "result": result,
+            "runs": [run.name for run in runs], "control": str(self.control), "attempts": 0})
+        self.say(f"KEPT {base}: a Lv {level} {lane} win on turn {result.get('turn')}; its master is next")
+
+    # -- a kept win becomes a master, and the master goes to the Desktop
+
+    def _kept(self):
+        try:
+            return sorted(folder for folder in self.staging.iterdir() if (folder / "job.json").exists())
+        except OSError:
+            return []
+
+    def _master(self) -> None:
+        # A second pass only when a master was done the moment it was started.
+        for _ in range(MASTER_ATTEMPTS + 1):
+            self._reap_master()
+            started = [folder for folder in self._kept() if self._advance(folder)]
+            if not (started and self.mastering and self.mastering["child"].poll() is not None):
+                return
+
+    def _reap_master(self) -> None:
+        job = self.mastering
+        if not job:
+            return
+        code = job["child"].poll()
+        if code is None:
+            if self.clock() - job["started"] <= MASTER_LIMIT_S:
+                return
+            for end in (job["child"].terminate, job["child"].kill):
+                try:
+                    end()
+                except OSError:
+                    pass
+            code = f"ended by the keeper after {MASTER_LIMIT_S / 3600:.0f} hours"
+        self.mastering = None
+        folder = self.staging / job["base"]
+        receipt = read_json(folder / "receipt.json")
+        if isinstance(receipt, dict) and receipt.get("ok") is True:
+            self.say(f"mastered {job['base']}: {receipt.get('summary')}")
+            return
+        if not isinstance(receipt, dict):
+            receipt = {"ok": False, "why": f"the master step stopped with no receipt ({code}); see {folder / 'master.log'}"}
+            try:
+                write_json(folder / "receipt.json", receipt)
+            except OSError:
+                pass
+        self.say(f"the master of {job['base']} was NOT made: {receipt.get('why')}")
+
+    def _advance(self, folder: Path) -> bool:
+        """One step for one kept win. True when its master step was started."""
+        base = folder.name
+        if self.mastering and self.mastering["base"] == base:
+            return False
+        job = read_json(folder / "job.json")
+        if not isinstance(job, dict):
+            return False
+        receipt = read_json(folder / "receipt.json")
+        if isinstance(receipt, dict) and receipt.get("ok") is True:
+            self._save_master(folder, job, receipt)
+            return False
+        attempts = job.get("attempts") if isinstance(job.get("attempts"), int) else 0
+        if not self.mastering and receipt is None and attempts:
+            holder = read_json(folder / "master.pid")
+            holder = holder.get("pid") if isinstance(holder, dict) else None
+            if master_runs(holder):  # an earlier keeper's, still at work
+                self.mastering = {"base": base, "child": _Adopted(holder), "started": self.clock()}
+                self.say(f"waiting for the master of {base} an earlier keeper started (pid {holder})")
+                return False
+        if attempts >= MASTER_ATTEMPTS:
+            why = (receipt or {}).get("why") or f"the master step did not finish; see {folder / 'master.log'}"
+            self._save_recording(folder, job, why)
+            return False
+        if self.mastering:
+            return False  # one master at a time
+        try:
+            (folder / "receipt.json").unlink(missing_ok=True)
+            write_json(folder / "job.json", dict(job, attempts=attempts + 1))
+            child = self.master(folder)
+        except OSError as error:
+            self._once("master " + base, f"cannot start the master of {base}: {error}")
+            return False
+        self.mastering = {"base": base, "child": child, "started": self.clock()}
+        self.say(f"making the master of {base} (attempt {attempts + 1} of {MASTER_ATTEMPTS}) -> {folder / 'master.log'}")
+        return True
+
+    def _save_master(self, folder: Path, job: dict, receipt: dict) -> None:
+        base, master = folder.name, folder / "master.mp4"
         try:
             self.desktop.mkdir(parents=True, exist_ok=True)
-            label = free_label(self.desktop, clip_label(seat, result, when))
-            saved = []
-            for number, clip in enumerate(clips, 1):
-                part = "" if len(clips) == 1 else f" part {number} of {len(clips)}"
+            label = job.get("saved_as")
+            if not label:
+                label = free_label(self.desktop, job["label"])
+                # Chosen once: a save the Desktop interrupts is finished under the same name.
+                write_json(folder / "job.json", dict(job, saved_as=label))
+            target = self.desktop / f"{label}.mp4"
+            if master.exists():
+                shutil.move(str(master), str(target))
+            elif not target.exists():
+                # The receipt says there is a master and there is none: make it again.
+                (folder / "receipt.json").unlink(missing_ok=True)
+                self.say(f"the master of {base} is gone from {folder}; it is made again")
+                return
+            try:
+                note = (folder / "note.txt").read_text(encoding="utf-8")
+            except OSError:
+                note = ""
+            (self.desktop / f"{label}.txt").write_text(note or f"{label}\n", encoding="utf-8")
+        except OSError as error:
+            # The Desktop refused. The master stays where it is and the next
+            # poll tries again; nothing is made twice and nothing is deleted.
+            self._once("save " + base, f"cannot save {base} to {self.desktop} ({error}); it stays in {folder}")
+            return
+        self._archive(folder)
+        self.say(f"SAVED {base}: {target.name} ({receipt.get('summary')})")
+        self._journal({"game": base, "kept": True, "master": True, "label": label, "files": [str(target)]})
+
+    def _archive(self, folder: Path) -> None:
+        """Keep the recording a master was made from, until KEEP_MASTERED newer ones are kept."""
+        try:
+            shutil.rmtree(folder / "work", ignore_errors=True)
+            (folder / "master.pid").unlink(missing_ok=True)
+            self.mastered.mkdir(parents=True, exist_ok=True)
+            shelf = self.mastered / folder.name
+            shutil.rmtree(shelf, ignore_errors=True)
+            os.utime(folder)
+            shutil.move(str(folder), str(shelf))
+            shelved = sorted((entry for entry in self.mastered.iterdir() if entry.is_dir()),
+                             key=lambda entry: entry.stat().st_mtime, reverse=True)
+            for old in shelved[KEEP_MASTERED:]:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError as error:
+            self.say(f"could not put away the recording of {folder.name} ({error}); it is deleted")
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _save_recording(self, folder: Path, job: dict, why: str) -> None:
+        """No master could be made: the win is still saved, as the recording itself."""
+        base, clips = folder.name, sorted(folder.glob("*.mov"))
+        try:
+            self.desktop.mkdir(parents=True, exist_ok=True)
+            label = job.get("saved_as")
+            if not label:
+                label = free_label(self.desktop, job["label"])
+                write_json(folder / "job.json", dict(job, saved_as=label))
+            saved = sorted(self.desktop.glob(f"{label} part *.mov")) + sorted(self.desktop.glob(f"{label}.mov"))
+            total = len(clips) + len(saved)
+            for number, clip in enumerate(clips, len(saved) + 1):
+                part = "" if total == 1 else f" part {number} of {total}"
                 target = self.desktop / f"{label}{part}.mov"
                 shutil.move(str(clip), str(target))
                 saved.append(target)
-            (self.desktop / f"{label}.txt").write_text(self._note(label, seat, result, runs, saved))
+            (self.desktop / f"{label}.txt").write_text(self._note(label, job, saved, why), encoding="utf-8")
         except OSError as error:
-            # The Desktop refused. The clips that have not moved stay staged
-            # and the next poll tries again; nothing is deleted on this path.
             self._once("save " + base, f"cannot save {base} to {self.desktop} ({error}); it stays in {folder}")
             return
         shutil.rmtree(folder, ignore_errors=True)
-        self.say(f"SAVED {base}: {', '.join(path.name for path in saved)}")
-        self._journal({"game": base, "kept": True, "label": label,
+        self.say(f"SAVED {base} AS RECORDED, not as a master ({why}): {', '.join(path.name for path in saved)}")
+        self._journal({"game": base, "kept": True, "master": False, "why": why, "label": label,
                        "files": [str(path) for path in saved]})
 
     @staticmethod
-    def _note(label, seat, result, runs, saved) -> str:
+    def _note(label, job, saved, why) -> str:
+        seat, result = job["seat"], job["result"]
         lane = victory_state.LANES[result["victory_type"]].capitalize()
         level = LEVELS.get(seat.get("difficulty"), "?")
         lines = [
@@ -605,10 +957,13 @@ class Keeper:
             f"Score {result.get('score')}. Map {seat.get('map')}, {seat.get('max_turns')} turns at most.",
             f"Won at {result.get('utc')}.",
             "",
-            "Game: " + ", ".join(run.name for run in runs),
+            "Game: " + ", ".join(job["runs"]),
             "Recording: " + ", ".join(path.name for path in saved),
-            "The recording is the screen as the game was played, uncut. It starts when the seat was",
-            "loaded (or when the keeper started, if later) and ends after the victory film.",
+            "",
+            "THIS IS NOT A YOUTUBE MASTER. No master could be made:",
+            f"  {why}",
+            "It is the screen as the game was played, uncut: the windows' title bars and tabs are in",
+            "it, it starts when the seat was loaded and it runs on after the victory film.",
         ]
         return "\n".join(lines) + "\n"
 
@@ -622,6 +977,23 @@ class Keeper:
             pass
 
     # -- starting and stopping
+
+    def prepare(self, run=subprocess.run) -> None:
+        """Build the master's two programs now, so a host that cannot says so before its first win."""
+        if self.rule() is None:
+            return
+        try:
+            done = run([sys.executable, str(MASTER), "--build", str(self.work / "bin")],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1900)
+            said = ((done.stdout or "") + (done.stderr or "")).strip().splitlines()[-1:] or ["nothing was said"]
+            built, said = done.returncode == 0, said[0]
+        except (OSError, subprocess.SubprocessError) as error:
+            built, said = False, str(error)
+        if built:
+            self.say(f"the master's programs are ready ({said})")
+        else:
+            self.say(f"THE MASTER'S PROGRAMS CANNOT BE BUILT ({said}): until they can, a kept win is "
+                     "saved as it was recorded and not as a master")
 
     def end_stale_recorder(self) -> None:
         """End a recorder an earlier keeper left running; its film is settled like any other."""
@@ -640,6 +1012,8 @@ class Keeper:
         (self.staging / "recorder.pid").unlink(missing_ok=True)
 
     def close(self) -> None:
+        # The recorder is ended so that its film is written. A master step is
+        # left at its work: the next keeper waits for it by `master.pid`.
         if self.recording:
             self._stop("the keeper is stopping")
 
@@ -671,6 +1045,7 @@ def watch(args) -> int:
         signal.signal(signum, lambda *_: stopping.append(1))
     log(f"win-clip keeper started (pid {os.getpid()})")
     keeper.end_stale_recorder()
+    keeper.prepare()
     try:
         while not stopping:
             try:
@@ -716,7 +1091,7 @@ def status(args) -> int:
         holder = ""
     saved = 0
     try:
-        with (RUNS / "win-clips" / "win-clips.jsonl").open(encoding="utf-8") as rows:
+        with (work_of(RUNS) / "win-clips.jsonl").open(encoding="utf-8") as rows:
             saved = sum(1 for row in rows if '"kept": true' in row)
     except OSError:
         pass
@@ -724,12 +1099,18 @@ def status(args) -> int:
         print(f"NOT RUNNING — {rule.describe()} asked for, but no keeper is recording; "
               f"the ladder's Terminal starts one (civvis-games on)")
         return 0
+    staging = work_of(RUNS) / "staging"
     try:
-        doing = "recording " + Path((RUNS / "win-clips" / "staging" / "recorder.pid")
-                                    .read_text().splitlines()[1]).stem.split(" ", 1)[-1]
+        doing = "recording " + Path((staging / "recorder.pid").read_text().splitlines()[1]).stem.split(" ", 1)[-1]
     except (OSError, IndexError):
         doing = "waiting for a game to record"
-    print(f"{rule.describe()} -> {short(DESKTOP)} ({doing}; {saved} saved)")
+    try:
+        kept = sorted(folder.name for folder in staging.iterdir() if (folder / "job.json").exists())
+    except OSError:
+        kept = []
+    if kept:
+        doing += f"; making the master of {', '.join(kept)}"
+    print(f"{rule.describe()} -> {short(DESKTOP)} as 4K masters ({doing}; {saved} saved)")
     return 0
 
 
