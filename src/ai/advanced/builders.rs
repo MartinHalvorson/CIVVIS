@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::OnceCell;
 
 mod culture_ski_resorts;
 mod diagnostics;
@@ -27,8 +28,7 @@ impl AdvancedAi {
         improvement: &str,
         strategy: GrandStrategy,
     ) -> f64 {
-        let appeal = g.tile_appeal(pos).max(0) as f64;
-        self.improvement_value_with_appeal(g, pos, improvement, strategy, appeal)
+        self.improvement_value_with_appeal(g, pos, improvement, strategy, &OnceCell::new())
     }
 
     /// See `improvement_upgrades_count`: what `pid`'s researched techs and
@@ -70,12 +70,21 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
         strategy: GrandStrategy,
-        appeal: f64,
+        appeal: &OnceCell<f64>,
     ) -> f64 {
         let tile = &g.map.tiles[&pos];
         let spec = &g.rules.improvements[improvement];
+        // The current improvement and all alternatives share this site.
+        // A Farm, Mine or any other choice without an Appeal effect can
+        // be priced without walking the six neighbours.
+        let from_appeal = |key: &str| match spec.effects.get(key) {
+            Some(&rate) if rate != 0.0 => {
+                rate * *appeal.get_or_init(|| f64::from(g.tile_appeal(pos).max(0)))
+            }
+            _ => 0.0,
+        };
         let mut yields = spec.yields;
-        yields.gold += spec.effects.get("appeal_gold").copied().unwrap_or(0.0) * appeal;
+        yields.gold += from_appeal("appeal_gold");
         if self.improvement_upgrades_count {
             if let Some(owner) = tile
                 .owner_city
@@ -95,8 +104,8 @@ impl AdvancedAi {
             // dozens of turns loses visitors that cannot be recovered by an
             // equivalent late-game yield. Treat it as a durable strategic
             // yield so builders seek tourist sites as soon as they unlock.
-            let tourism = spec.effects.get("tourism").copied().unwrap_or(0.0)
-                + spec.effects.get("appeal_tourism").copied().unwrap_or(0.0) * appeal;
+            let tourism =
+                spec.effects.get("tourism").copied().unwrap_or(0.0) + from_appeal("appeal_tourism");
             value += tourism * 35.0;
         }
         // `sweden-builds-open-air-museums`: the museum's Culture and Tourism,
@@ -402,42 +411,35 @@ impl AdvancedAi {
         pos: Pos,
         strategy: GrandStrategy,
     ) -> Vec<Name> {
-        let appeal = g.tile_appeal(pos).max(0) as f64;
+        let candidates = g.valid_builder_improvements(pid, pos);
+        if candidates.is_empty() {
+            return candidates;
+        }
+        let appeal = OnceCell::new();
         // `first-luxury-first`: zero for every tile with the gene off, and
         // zero for any improvement that does not open the empire's first copy
         // of a luxury, so the ranking below is the shipped one until it fires.
         // Priced on BOTH sides — a plantation already standing here is not an
         // upgrade to itself — see `advanced/first_luxury.rs`.
+        let price = |improvement: &str| {
+            self.improvement_value_with_appeal(g, pos, improvement, strategy, &appeal)
+                + self.first_luxury_premium(g, pid, pos, improvement)
+                + self.growth_farm_premium(g, pid, pos, improvement)
+                + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
+                + self.worked_production_premium(g, pid, pos, improvement, strategy)
+        };
         let current_value = g.map.tiles[&pos]
             .improvement
             .as_deref()
-            .map(|improvement| {
-                self.improvement_value_with_appeal(g, pos, improvement, strategy, appeal)
-                    + self.first_luxury_premium(g, pid, pos, improvement)
-                    + self.growth_farm_premium(g, pid, pos, improvement)
-                    // `growth-prices-the-farm-2`: zero with the gene off.
-                    + self.growing_city_food_premium(g, pid, pos, improvement, strategy)
-                    // `builders-improve-the-worked-for-production`: zero with
-                    // the gene off. See `advanced/worked_production.rs`.
-                    + self.worked_production_premium(g, pid, pos, improvement, strategy)
-            })
+            .map(price)
             .unwrap_or(0.0);
         // Score each candidate once and sort the scores. The comparator used
         // to re-derive both sides of every comparison, so ranking eight
         // improvements valued a tile's appeal and resource close to sixty
         // times instead of eight. Same order, same ties.
-        let mut choices: Vec<(f64, Name)> = g
-            .valid_builder_improvements(pid, pos)
+        let mut choices: Vec<(f64, Name)> = candidates
             .into_iter()
-            .map(|improvement| {
-                let value =
-                    self.improvement_value_with_appeal(g, pos, &improvement, strategy, appeal)
-                        + self.first_luxury_premium(g, pid, pos, &improvement)
-                        + self.growth_farm_premium(g, pid, pos, &improvement)
-                        + self.growing_city_food_premium(g, pid, pos, &improvement, strategy)
-                        + self.worked_production_premium(g, pid, pos, &improvement, strategy);
-                (value, improvement)
-            })
+            .map(|improvement| (price(&improvement), improvement))
             .filter(|(value, _)| *value > current_value + 0.5)
             .collect();
         choices.sort_by_shared(|(a_value, a), (b_value, b)| {
@@ -1054,3 +1056,6 @@ impl AdvancedAi {
         false
     }
 }
+
+#[cfg(test)]
+mod value_tests;
