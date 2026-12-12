@@ -547,7 +547,8 @@ local farm = plotAt(own, 3, 1)
 assert(farm.vis == true and farm.o == 1 and farm.im == "IMPROVEMENT_FARM" and farm.p == true,
 	"in sight now: whose it is and what stands on it")
 assert(plotAt(own, 5, 1).t == "TERRAIN_GRASS" and plotAt(own, 5, 1).vis == nil, "the new plot's ground")
-assert(own[3].why == "tick" and own[3].plots == 2 and own[3].whole == false, "what the look wrote")
+assert(own[3].why == "tick" and own[3].plots == 2 and own[3].whole == false
+	and own[3].revealed == 20, "what the look wrote")
 
 -- 7. Out of sight again: what was last seen stands. ---------------------------
 w.visible[key(3, 1)] = false
