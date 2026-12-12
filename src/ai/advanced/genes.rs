@@ -6459,6 +6459,13 @@ pub const GENES: &[Gene] = &[
     // Builder with a charge now walks up to six tiles to clear into the
     // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
     Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
+    // Live Deity 12-05/08: five coastal cities were founded with barbarian
+    // Galleys one or two tiles away and every one fell within five turns,
+    // two of them twice on one tile. A ship cannot take a Settler on land;
+    // it can storm the city. A Settler waits up to four standard turns for
+    // the fleet, then retires the site. See
+    // `advanced/founding_waits_out_the_raiders.rs`.
+    Gene { tag: "founding-waits-out-the-raiders", field: "founding_waits_out_the_raiders", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_waits_out_the_raiders, disable: AdvancedAi::disable_founding_waits_out_the_raiders },
     // `faith-war-yields-at-our-walls`: live Deity 2026-12-11 060828Z kept a
     // faith war on Sweden 57 turns under `own-flip-faith-war-asks-no-power`
     // while its army took five of our six cities, the capital included. The

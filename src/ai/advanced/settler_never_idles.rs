@@ -538,6 +538,9 @@ impl AdvancedAi {
         self.settler_closest.remove(&uid);
         if self.early_settler_site_allowed(g, pid, uid, here)
             && g.can_found_city(uid)
+            // `founding-waits-out-the-raiders`: never beside a barbarian
+            // fleet. `false` with the gene off.
+            && !self.raiders_refuse_the_fallback_founding(g, pid, uid, here)
             && self.exhaustion_site_unpriceable(g, pid, here).is_none()
             && !((self.exhaustion_loyalty_guard || science_targeted)
                 && Self::inside_rival_sphere(g, pid, here))
@@ -784,6 +787,12 @@ impl AdvancedAi {
                 );
                 self.settler_targets.remove(&uid);
                 self.settler_relaxed_targets.remove(&uid);
+                return false;
+            }
+            // `founding-waits-out-the-raiders`: the watchdog's arrival waits
+            // for a barbarian fleet like the targeted one. `false` with the
+            // gene off.
+            if self.founding_waits_out_the_raiders_holds(g, pid, uid, current) {
                 return false;
             }
             let worth = self.settle_value(g, pid, current);

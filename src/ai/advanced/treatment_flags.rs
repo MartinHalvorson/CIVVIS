@@ -600,6 +600,9 @@ impl AdvancedAi {
         /// Opt-in gene `first-pad-calls-the-builders`; see
         /// `advanced/chop_feeds_the_long_build.rs`.
         first_pad_calls_the_builders => enable_first_pad_calls_the_builders, disable_first_pad_calls_the_builders;
+        /// Opt-in gene `founding-waits-out-the-raiders`; see
+        /// `advanced/founding_waits_out_the_raiders.rs`.
+        founding_waits_out_the_raiders => enable_founding_waits_out_the_raiders, disable_founding_waits_out_the_raiders;
         /// Opt-in gene `faith-war-yields-at-our-walls`; see
         /// `advanced/faith_war_yields_at_our_walls.rs`.
         faith_war_yields_at_our_walls => enable_faith_war_yields_at_our_walls, disable_faith_war_yields_at_our_walls;
