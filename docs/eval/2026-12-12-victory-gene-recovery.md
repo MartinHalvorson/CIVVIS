@@ -8,11 +8,20 @@ defaults, the checked-in host list and the additions for the assigned lane.
 The command-line decider resolves them together. A reported tag can still
 have no work to do in a particular game.
 
-There were three changes. The November 12 review (#5234, `fa29ddc336`)
-removed 68 defaults. The November 28 host change shortened the force list.
-Then #5994 (`28d24b3ee1`, November 28 at 02:44 UTC) removed 68 defaults.
+Three changes stand out. The November 12 review (#5234, `fa29ddc336`,
+merged November 13 at 07:19 UTC) reduced the default genome from 288 to 220.
+The November 28 host change shortened the force list. Then #5994
+(`28d24b3ee1`, November 28 at 02:44 UTC) cut the defaults from 267 to 199.
 Only two names occur in both sets of 68. #6501 released six holds. A release
 makes a tag eligible for selection again. It does not switch the tag on.
+
+**The first review barely touched the live seats.** Among November 4–21
+Deity games with a recorded genome, every one of the 480 before November 13
+and 331 after the merge still reported the same 67 of those 68 names. Before,
+none needed a force. After, the host forced 62–67 per game. The remaining
+name, `strategic-wonders`, is a production switch outside this list. The
+earlier November 9 tournament rotation (#4805) did change live arms. Of its
+55 demotions, 54 were reported on November 4–8 and 23–24 on November 13–21.
 
 The ledger captures the gap between the host change and #5994. The two
 Culture games on either side of #5994 have **identical 422-tag host lists**.
@@ -42,12 +51,42 @@ Science seat reports 876 treatments and Culture 872.
   `early-cities-keep-their-distance`, `industry-before-the-army-2`,
   `pingala-follows-research-2`, `research-building-catchup` and
   `walls-release-the-one-blow`. Several have a different version in play.
-* Restoring all 14 or 19 missing live treatments would displace
-  `capture-go-or-stand-down-2` and `city-campaign-3` on both seats.
+* Restoring all 14 or 19 missing live treatments drops
+  `capture-go-or-stand-down-2` and `city-campaign-3` from both reports.
   Culture lost three lane-specific tags that the Science pair misses,
   `culture-deck-seats-the-great-person-cards`, `culture-denial-heist`
   and `culture-seat-monuments-2`. The host already forces the original
   Monument policy. A normal lane addition cannot replace that version.
+
+### Check the flags after the last setter runs
+
+In a separate diagnostic build, read back the booleans after constructing
+each seat, applying the ledger, re-applying the explicitly requested versions
+in order and then withholding the requested exclusions. Ten reported tags
+per seat had their principal field off. Four are in the November study.
+
+| Reported on, field off | Version with the field on |
+|---|---|
+| `builder-before-the-army-2` | `builder-before-the-army-3` |
+| `declaration-needs-the-edge` | `declaration-needs-the-edge-2` |
+| `denial-spies-fill-every-slot-2` | `denial-spies-fill-every-slot-3` |
+| `policy-deck-hysteresis` | `policy-deck-hysteresis-2` |
+
+Two of the four are in each live difference. This leaves **218/234
+Science** and **219/240 Culture** with the exact named field on. Across
+the 292-name union the corresponding counts are 267 and 266, including
+production. These are initial switch states. The game can still use a
+shared branch, a higher-priority version or a separate condition for a
+specific seat. For example, forcing the first `science-victory-drive`
+can take version two out of the report while leaving its field on.
+
+Keep the ordered force and withhold files. The hash printed by
+`science_race` covers sorted reported names. The `full` test below asks
+for all missing live names. `laneFields` also covers both default cuts,
+asks for each missing field and explicitly removes its siblings. That
+changes 20 fields on and 12 off in Science, 25 on and 13 off in Culture.
+Some siblings also belonged to the cuts. This is a version swap on top of
+restoration. All three historical lists run on the same December game code.
 
 ## What happened against Firaxis
 
@@ -88,13 +127,52 @@ only from 43.57 to 43.89 (27 and 39 readings). Culture at t150 went from
 
 The earlier Culture wins were scarce. There were zero in 334 Deity games
 on November 6–15, including longer clocks, then four in 117 from November
-16 through T7 before, allowing all victory settings. Two came as Pericles,
+16 through T7 before, allowing all victory settings. The ledger counts
+concessions. Excluding those, these figures are 0/330 and 4/85. There are
+no concessions in the two tables above. Two of the wins came as Pericles,
 one as Lady Six Sky and one as Peter. In the four wins the first observed
 Cold War was t135–143 and the first concert t144–151. The winners averaged
 51 concerts. All 28 T11 Culture games in the table above already carried
 the three missing Culture policies. Only 20 reached Cold War, averaging
 t155 among those that did. A rival took Science in 23 of the 28 games.
 These timings suggest measuring the unlock and the first concert separately.
+
+### Where did the time go?
+
+For the same three cohorts, use the first state of each recorded turn.
+Keep the last segment's reading when a save resumes on an earlier turn.
+The summary marks above can differ slightly from these frames. A missed
+deadline includes games lost before it.
+
+| Science | Education by t90 | Chemistry by t125 | First Lab by t140 | Radio before Chemistry, both known | Median turns from Chemistry to Rocketry, both known |
+|---|---:|---:|---:|---:|---:|
+| T7 before | 72/93 | 25/93 | 37/93 | 3/71 | 19 (67) |
+| T7 cut | 32/39 | 4/39 | 6/39 | 16/27 | 8 (27) |
+| T11 restored | 76/83 | 6/83 | 16/83 | 68/69 | 4 (67) |
+
+The first Library actually arrived earlier, averaging t70, t65 and t57
+among games reaching one. Chemistry came later. Of the 39 cut games, 18
+lost both `chemistry-before-the-rocket` and `research-building-catchup-3`.
+None had a Lab by t140. The other 21 supplied all six early Labs.
+But **every** T11 Science game above had both policies back. They also
+all had `rocketry-before-the-landing`, absent in both T7 groups. The six
+T11 winners also took Radio first. The order alone cannot identify a win.
+
+All 83 T11 games precede the correction to the urgent Rocketry path
+(#7007, `e59bcea468`). It keeps Chemistry on that path after
+Industrialization if the Science seat already wants it as the next
+Campus unlock. Our control and challengers all include that change.
+That PR's 192 fresh proxy maps gained 6.86 Science at t150 among 189
+pairs but went from 24 wins to 23. This is a reason to count wins
+separately from improvements to research.
+
+In Culture the four earlier winners first played a concert at t146.8 on
+average. The 20 T11 concert players averaged t162.8. Of the 16-turn gap,
+14.3 turns preceded the Cold War unlock. The winners had 16.5 observed
+bands per game against 8.3, played 3.52 concerts per performing band
+against 2.67 and scored 5,602 Tourism per concert against 3,471. These
+ratios pool performances. Selecting winners also selects for lucky shows,
+survival and time to tour. It cannot put a value on any one policy.
 
 ## What the randomized screens can tell us
 
@@ -120,3 +198,29 @@ Among the missing tags the only discovery is the Great Person card policy,
 direct Culture test. `science-opening-band` illustrates the need to read
 the implementation. Its +0.34 points (z 2.51) come from a compatibility
 switch whose field is no longer read by the decision logic.
+
+As a second check, compare 101 default genome snapshots from October 9
+through December 11. This yields 305 distinct demotions including
+version changes. Of the six positive findings in this wider test, just
+one exact name is absent, `naval-recon`. Its +0.93 points (SE 0.15) and
+the active `naval-recon-2`'s +0.85 (SE 0.23) both compare a version
+with a mixture of other versions and no policy. These estimates cannot
+resolve which version is better head to head.
+
+### Which victories ended the tournaments?
+
+| Standard six-seat batches | Games | Science ended game | Culture ended game |
+|---|---:|---:|---:|
+| Before #5994, batches starting November 19 onward | 19,682 | 45.3% | 23.0% |
+| After #5994, before #6574 | 6,153 | 38.7% | 26.8% |
+| First-contact rule (#6574) | 2,007 | 44.7% | 18.8% |
+| Also count Inspirations for defense (#6608) | 52,495 | 48.2% | 12.0% |
+| Rotating enabled victories | 5,767 | 65.6% | 17.4% |
+
+Each game has six CIVVIS seats. A lower Culture share can coincide
+with the same chance of winning across all paths for a particular seat.
+The last row also changes the available ways to win. The sharp fall in
+Culture came **after** an initial increase following the cut. #6574
+stopped awarding passive Tourism for turns before contact. #6608 added
+Inspiration progress to lifetime Culture, which increases domestic
+tourists. Other game and AI changes landed in the same period.

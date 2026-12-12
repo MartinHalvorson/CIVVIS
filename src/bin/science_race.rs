@@ -48,9 +48,10 @@
 //! carry the visiting tourists and target from the game's victory tracker.
 //! `first_victory.our_alive` distinguishes losses by elimination at that
 //! point from later deaths in play-on. `culture` in a mark is civic yield.
-//! `finish` still times only Science. `milestones` gives our first observed
-//! turn with each unlock or with targeted Tourism (concerts, including
-//! nearby pressure). Observations stop at the first decision even in play-on.
+//! `finish` still times only Science. `milestones` samples the first frame
+//! of each world turn before a result. A concert's targeted Tourism
+//! (including nearby pressure) can appear at the next frame or only in
+//! the final result. The milestones stop even when Science plays on.
 //!
 //! ## What one row records
 //!
@@ -408,8 +409,9 @@ impl Arm {
         treatments
     }
 
-    /// FNV-1a of the sorted treatment list: two rows played the same arm
-    /// exactly when this agrees (on one binary).
+    /// FNV-1a of the sorted, reported treatment list. Preserve the input
+    /// order too. Some version setters clear a sibling even if both names
+    /// remain in the report.
     fn hash(&self) -> String {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for byte in self.treatments().join(",").bytes() {

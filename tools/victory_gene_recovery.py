@@ -5,6 +5,11 @@ Use --strict-arm and check --arm before the games. For a Culture seat pass
 --victory culture --stop-at-first-victory. The first winner is the result
 even when a Science seat goes on to land its own expedition.
 
+The plan reconstructs reported treatments. Some setters clear another
+version's field even when both tags still appear in the report. Repeat
+--restore TAG to add a separate trial with one requested version per
+family, removing competing names from both the host and deployment lists.
+
     python3 tools/victory_gene_recovery.py plan before.json after.json \
         --binary target/release/science_race --out arms
     python3 tools/victory_gene_recovery.py compare base.jsonl restore.jsonl
@@ -15,8 +20,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import lane_force
@@ -79,11 +86,44 @@ def sign_p(gained: int, lost: int) -> float:
     return min(1.0, (2 * tail) / (1 << n))
 
 
+@lru_cache(maxsize=512)
+def discordance_interval(count: int, n: int) -> tuple[float, float]:
+    """Clopper-Pearson interval for one direction, with 0.05/4 in each tail."""
+    # Invert the binomial CDF. Work in logs for large batches and use the
+    # smaller count to keep the sum short, including for unanimous outcomes.
+    if count > n // 2:
+        lo, hi = discordance_interval(n - count, n)
+        return 1 - hi, 1 - lo
+    log_choose = [math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+                  for i in range(count + 1)]
+
+    def invert(k: int, tail: float) -> float:
+        lo, hi = 0.0, 1.0
+        for _ in range(50):
+            p = (lo + hi) / 2
+            yes, no = math.log(p), math.log1p(-p)
+            cdf = math.fsum(math.exp(log_choose[i] + i * yes + (n - i) * no)
+                            for i in range(k + 1))
+            if cdf > tail:
+                lo = p
+            else:
+                hi = p
+        return (lo + hi) / 2
+
+    return (invert(count - 1, 0.9875) if count else 0.0, invert(count, 0.0125))
+
+
 def binary(pairs: list[tuple[bool, bool]]) -> dict:
     gained = sum(b and not a for a, b in pairs)
     lost = sum(a and not b for a, b in pairs)
+    # A map can gain, lose or tie. Simultaneous bounds on the two discordant
+    # probabilities give a conservative 95% interval for their difference,
+    # including when all games tied. The sign test above is still the test.
+    gl, gh = discordance_interval(gained, len(pairs))
+    ll, lh = discordance_interval(lost, len(pairs))
     return dict(base=sum(a for a, _ in pairs), trial=sum(b for _, b in pairs),
                 delta_pp=100 * (gained - lost) / len(pairs), gained=gained, lost=lost,
+                conservative_ci95_pp=[100 * (gl - lh), 100 * (gh - ll)],
                 exact_p=sign_p(gained, lost))
 
 
@@ -181,7 +221,21 @@ def historical(summary: dict, defaults: set[str]) -> tuple[list[str], list[str]]
     return extra + forced, sorted(defaults - targets)
 
 
-def plan(binary: Path, output: Path, snapshots: dict[str, dict]) -> dict:
+def replacements(current: list[str], defaults: set[str], requested: set[str]):
+    """Make the choice of version explicit, including any deployed sibling."""
+    if any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", t) for t in requested):
+        raise ValueError("each --restore takes one gene name")
+    families = {lane_force.family(t) for t in requested}
+    if len(families) != len(requested):
+        raise ValueError("request at most one version per family")
+    others = {t for t in defaults | set(current)
+              if lane_force.family(t) in families and t not in requested}
+    keep = [t for t in current if t not in others]
+    return keep + sorted(requested - set(keep)), sorted(defaults & others)
+
+
+def plan(binary: Path, output: Path, snapshots: dict[str, dict],
+         restore: tuple[str, ...] = ()) -> dict:
     """Write inputs for one offline comparison and check what the decider reports."""
     lane = snapshots["pre"]["victory_target"]
     if lane not in ("science", "culture") or any(
@@ -234,9 +288,19 @@ def plan(binary: Path, output: Path, snapshots: dict[str, dict]) -> dict:
                    sorted(defaults & dropped))
     if dropped & withdraw:
         raise ValueError(f"still present after withdrawal {sorted(dropped & withdraw)}")
-    return dict(target=lane, hashes=resolved, dropped=sorted(dropped),
-                already_present=len(dropped & base), missing=sorted(missing),
-                displaced=sorted(base - full), fallback=sorted(withdraw - base))
+    report = dict(target=lane, hashes=resolved, dropped=sorted(dropped),
+                  already_present=len(dropped & base), missing=sorted(missing),
+                  displaced=sorted(base - full), fallback=sorted(withdraw - base))
+    if restore:
+        requested = set(restore)
+        chosen = arm("selected", *replacements(current, defaults, requested))
+        siblings = {lane_force.family(t) for t in requested}
+        found = {t for t in chosen if lane_force.family(t) in siblings}
+        if found != requested:
+            raise ValueError(f"selected versions could not be isolated, got {sorted(found)}")
+        report["selected"] = dict(requested=sorted(requested), added=sorted(chosen - base),
+                                  displaced=sorted(base - chosen))
+    return report
 
 
 def main() -> None:
@@ -249,6 +313,8 @@ def main() -> None:
     arms.add_argument("pre", type=Path)
     arms.add_argument("post", type=Path)
     arms.add_argument("--middle", type=Path)
+    arms.add_argument("--restore", action="append", default=[], metavar="TAG",
+                      help="also test this version in place of siblings, repeatable")
     arms.add_argument("--binary", type=Path, required=True)
     arms.add_argument("--out", type=Path, required=True, help="new offline directory")
     args = parser.parse_args()
@@ -256,7 +322,7 @@ def main() -> None:
         if args.operation == "plan":
             snapshots = {k: json.loads(path.read_bytes()) for k in ("pre", "middle", "post")
                          if (path := getattr(args, k))}
-            report = plan(args.binary, args.out, snapshots)
+            report = plan(args.binary, args.out, snapshots, tuple(args.restore))
         else:
             report = compare(read(args.base), read(args.trial))
         print(json.dumps(report, indent=2, allow_nan=False))

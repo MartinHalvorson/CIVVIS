@@ -45,6 +45,16 @@ class PlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             study.historical(self.snapshot([]), set())
 
+    def test_isolate_selected_versions_before_resolving_the_arm(self):
+        current = ["other", "a-2", "b", "b-3", "last"]
+        defaults = {"keep", "a-3", "b"}
+        self.assertEqual(study.replacements(current, defaults, {"a", "b"}),
+                         (["other", "b", "last", "a"], ["a-3"]))
+        with self.assertRaisesRegex(ValueError, "one version"):
+            study.replacements(current, defaults, {"a-2", "a-3"})
+        with self.assertRaisesRegex(ValueError, "one gene name"):
+            study.replacements(current, defaults, {"a,b"})
+
     def test_replays_reported_treatments_and_detects_a_shadowed_version(self):
         def decider(cmd):
             self.assertIn("--strict-arm", cmd)
@@ -69,11 +79,13 @@ class PlanTest(unittest.TestCase):
                 patch.object(study.lane_force, "LANE_FORCE_DIR", Path(tmp) / "lane-force-on"):
             root = Path(tmp)
             (root / "live-force-on.txt").write_text("version,version-2\n")
-            result = study.plan(Path("race"), root / "arms", snapshots)
+            result = study.plan(Path("race"), root / "arms", snapshots, ("version",))
             self.assertEqual(result["missing"], ["absent", "version"])
             self.assertEqual(result["displaced"], ["version-2"])
             self.assertEqual(result["hashes"]["full"], "absent,default,version")
             self.assertEqual(result["hashes"]["withdraw"], "default,version-2")
+            self.assertEqual(result["hashes"]["selected"], "default,version")
+            self.assertEqual(result["selected"]["displaced"], ["version-2"])
             snapshots["pre"] = self.snapshot(["version", "version-2"])
             with self.assertRaisesRegex(ValueError, "cannot be reconstructed"):
                 study.plan(Path("race"), root / "conflict", snapshots)
@@ -93,7 +105,11 @@ class ComparisonTest(unittest.TestCase):
         y["first_victory"]["our_alive"] = False
         report = study.compare(rows(a, b, c), rows(y, x, z))
         self.assertEqual(report["n"], 3)
-        self.assertEqual(report["outcomes"]["won_science"], dict(
+        effect = report["outcomes"]["won_science"].copy()
+        low, high = effect.pop("conservative_ci95_pp")
+        self.assertLess(low, 0)
+        self.assertAlmostEqual(low, -high)
+        self.assertEqual(effect, dict(
             base=1, trial=1, delta_pp=0, gained=1, lost=1, exact_p=1))
         self.assertEqual(report["outcomes"]["won"]["gained"], 2)
         landing = report["metrics"]["landing_capped"]
@@ -140,6 +156,25 @@ class ComparisonTest(unittest.TestCase):
         low, high = study.paired([(5, 6), (25, 28)])["ci95"]
         self.assertAlmostEqual(low, 0.04)
         self.assertAlmostEqual(high, 3.96)
+
+    def test_tied_maps_still_allow_a_gain_or_loss(self):
+        outcome = study.binary([(False, False), (True, True)] * 24)
+        lo, hi = outcome["conservative_ci95_pp"]
+        self.assertAlmostEqual(hi, 100 * (1 - 0.0125 ** (1 / 48)))
+        self.assertAlmostEqual(lo, -hi)
+        self.assertEqual(outcome["exact_p"], 1)
+
+    def test_discordance_bounds_respect_symmetry_and_scale(self):
+        lo, hi = study.discordance_interval(1, 2)
+        self.assertAlmostEqual(lo, 1 - 0.9875 ** 0.5)
+        self.assertAlmostEqual(hi, 0.9875 ** 0.5)
+        self.assertEqual(study.discordance_interval(4096, 4096)[1], 1)
+        pairs = [(False, True)] * 40 + [(True, False)] * 2 + [(False, False)] * 58
+        a, b = study.binary(pairs)["conservative_ci95_pp"]
+        c, d = study.binary([(y, x) for x, y in pairs])["conservative_ci95_pp"]
+        self.assertTrue(0 < a < 38 < b < 100)
+        self.assertAlmostEqual(c, -b)
+        self.assertAlmostEqual(d, -a)
 
     def test_duplicate_seed_and_empty_input(self):
         with tempfile.TemporaryDirectory() as tmp:
