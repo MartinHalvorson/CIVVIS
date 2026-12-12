@@ -457,7 +457,7 @@ impl AdvancedAi {
         from: Pos,
         radius: i32,
         prefilter_limit: Option<usize>,
-        mut score_cache: Option<&mut BTreeMap<Pos, f64>>,
+        mut score_cache: Option<&mut SettlementScores>,
         stop_at_first: bool,
         include_emergency: bool,
         shared: Option<&mut SettlementScanShared>,
@@ -742,7 +742,7 @@ impl AdvancedAi {
         radius: i32,
         avoid: Option<Pos>,
     ) -> Option<(Pos, f64)> {
-        let mut score_cache = BTreeMap::new();
+        let mut score_cache = SettlementScores::default();
         let mut walk_costs = SettlerWalkCosts::new();
         self.best_reachable_settle_site_except_cached(
             g,
@@ -767,7 +767,7 @@ impl AdvancedAi {
         uid: u32,
         radius: i32,
         avoid: Option<Pos>,
-        score_cache: &mut BTreeMap<Pos, f64>,
+        score_cache: &mut SettlementScores,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
         self.rank_reachable_settle_site(
@@ -791,7 +791,7 @@ impl AdvancedAi {
         radius: i32,
         avoid: Option<Pos>,
         ground: SettlerSiteGround,
-        score_cache: &mut BTreeMap<Pos, f64>,
+        score_cache: &mut SettlementScores,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
@@ -1240,7 +1240,7 @@ impl AdvancedAi {
         if let Some(site) = self.wonder_clearance_site(g, pid, uid) {
             return Some((site, self.settle_value(g, pid, site)));
         }
-        let mut score_cache = BTreeMap::new();
+        let mut score_cache = SettlementScores::default();
         let local = self.best_reachable_settle_site_except_cached(
             g,
             pid,
@@ -1324,7 +1324,7 @@ impl AdvancedAi {
         site: Pos,
         radius: i32,
         avoid: Option<Pos>,
-        score_cache: &mut BTreeMap<Pos, f64>,
+        score_cache: &mut SettlementScores,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
