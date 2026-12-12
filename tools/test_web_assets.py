@@ -320,7 +320,9 @@ let pendingStrike = null;
 """
         code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
         code += app[app.index("function shouldDrawResourceBadges("):app.index("// Flat-map wrapping")]
-        code += app[app.index("function sampleUnitMove("):app.index("// Everything in flight:")]
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        code += camera[camera.index("function sampleUnitMove("):camera.index("function animatedUnitMapPoint(")]
+        code += app[app.index("function unitMoveDuration("):app.index("// Everything in flight:")]
         code += app[app.index("function ledgerRouteBetween("):app.index("\nconst cam = { x:")]
         code += app[app.index("const STRATEGIC_UNIT_ZOOM_OUT"):app.index("// The command counter is")]
         return code
@@ -448,6 +450,48 @@ assert.equal(anim.moves.size, 0);
 assert.equal(anim.slotMoves.size, 1);
 retirePlanetEffects(clock + duration);
 assert.equal(anim.slotMoves.size, 0);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_interrupted_walk_starts_where_the_flag_was_drawn(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = self.movement_script(app)
+        code += app[app.index("function planetUnitWalk("):app.index("function planetStrikeLunge(")]
+        code += """
+const cells = new Map();
+const points = [[0,0], [1,0], [1,1], [2,1]];
+const board = pos => ({units:[{id:80,pos,owner:1,type:"scout",hp:100}],map:{tiles:[]}});
+for (const [x,y] of points) {
+  cells.set(key([x,y]), {center:{x:30*x, y:30*y, z:1}});
+  TMAP.set(key([x,y]), {});
+}
+const at = () => {
+  const unit = {id:80}, flat = sampleUnitMove(anim.moves.get(80), clock);
+  const walk = planetUnitWalk(unit, cells, null, clock);
+  return [walk.x,walk.y,flat.x,flat.y].map(v=>+v.toFixed(6));
+};
+const [a,b,c,d] = points.map(board);
+animateDiff(a,b);
+const duration = anim.moves.get(80).dur;
+clock += duration/2;
+const first = at();
+assert.deepEqual(first, [15,-2.4,.5,0]);
+animateDiff(b,c);
+assert.deepEqual(at(), first, "turning preserves the flag centre and hop");
+clock += duration/2;
+const second = at();
+assert(second[0] > first[0] && second[0] < 30 && second[1] > 0);
+animateDiff(c,d);
+assert.deepEqual(at(), second);
+for (const {center} of cells.values()) { center.x += 11; center.y -= 5; }
+const shifted = at();
+assert.equal(shifted[0], second[0]+11);
+assert(Math.abs(shifted[1]-second[1]+5)<.00001, "a camera pan moves the whole path");
+clock += duration;
+assert.equal(planetUnitWalk(d.units[0], cells, null, clock), null);
+retireUnitMoves(clock);
+assert.equal(anim.moves.size, 0, "a walk hidden under a lens can finish offscreen");
 """
         result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1021,9 +1065,12 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
 
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        self.assertIn("mobiusFollowCut(subject);", camera)
+        self.assertIn("mobiusUnitMapPoint(p, nearX, nearY,", camera)
         for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
                      "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
-                     "mobiusVeilSeams();", "mobiusCameraCut(pos);", "mobiusFollowCut(subject);",
+                     "mobiusVeilSeams();", "mobiusCameraCut(pos);",
                      "mobiusSwap() ||", "mobiusPanCut(dragState);", "mobiusPanCut();",
                      "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):
             self.assertIn(call, app)

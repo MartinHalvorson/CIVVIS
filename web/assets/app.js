@@ -1248,45 +1248,14 @@ const anim = { moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], d
 // replay either of them.
 let seenBlasts = new Set();
 let pendingStrike = null;
-// A caller passing a nearby point is chaining a path together and wants each
-// leg drawn beside the last across either seam; everyone else wants the copy
-// the map itself drew nearest the camera.
-function unitMapPoint(p, nearX = null, nearY = null) {
-  const t = TMAP.get(key(p));
-  if (MOBIUS_H) return mobiusUnitMapPoint(p, nearX, nearY, t ? elev(t) : 0);
-  const x = wrapX(S * SQ3 * (p[0] + p[1] / 2), nearX);
-  const y = wrapY(S * 1.5 * p[1], nearY);
-  return {x, y, lift:t ? elev(t) : 0};
-}
-function mapPointToView(point) {
-  const wx = point.x - cam.x, wy = point.y - cam.y;
-  return [COSR * wx - SINR * wy,
-          (SINR * wx + COSR * wy) * YS - (point.lift || 0)];
-}
-function worldXY(p) {
-  return mapPointToView(unitMapPoint(p));
-}
-function sampleUnitMove(mv, now = performance.now()) {
-  const e = Math.min(1, Math.max(0, (now - mv.t0) / mv.dur));
-  const ee = easeIO(e);
-  const legFloat = Math.min(mv.steps - 1e-9, ee * mv.steps);
-  const leg = Math.floor(legFloat), local = legFloat - leg;
-  const from = mv.mapPoints[leg], to = mv.mapPoints[leg + 1];
-  return {
-    e, leg, local,
-    clearance: movingResourceClearance(mv, ee),
-    x:from.x + (to.x - from.x) * local,
-    y:from.y + (to.y - from.y) * local,
-    lift:from.lift + (to.lift - from.lift) * local,
-    headingX:to.x - from.x, headingY:to.y - from.y,
-  };
-}
-function animatedUnitMapPoint(unit, now = performance.now()) {
-  const movement = anim.moves.get(unit.id);
-  return movement ? sampleUnitMove(movement, now) : unitMapPoint(unit.pos);
-}
 function unitMoveDuration(unitId, steps) {
   return 90 + 90 * Math.min(4, steps);
+}
+function retireUnitMoves(now) {
+  // The empire lens skips all units. Even if it covers the entire walk,
+  // the animation loop must be able to stop and the next order start fresh.
+  for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+  for (const [id, move] of anim.slotMoves) if (now - move.t0 >= move.dur) anim.slotMoves.delete(id);
 }
 function hexDistUI(a, b) {
   const dq = a[0] - b[0], dr = a[1] - b[1];
@@ -1448,6 +1417,8 @@ function animateDiff(prev, next) {
         adjustStack(nu, dur);
         anim.moves.set(nu.id, {mapX:start.x, mapY:start.y, mapLift:start.lift,
                                 mapPoints, steps, positions, fromClearance:current?.clearance,
+                                fromArc:current && current.e < 1 ? current.arc : 0,
+                                fromCells:interruptedWalkOrigin(cur, current),
                                 t0: now, dur, turn: end.turn || 0 });
       }
     }
@@ -1461,8 +1432,7 @@ function animateDiff(prev, next) {
   }
   for (const pu of prev.units) {
     if (nextU.has(pu.id)) continue;
-    // Only a drawn unit retires its own move on the flat map. A scout
-    // crossing into fog must not resume an old step when it returns.
+    // A scout crossing into fog must not resume an old step when it returns.
     anim.moves.delete(pu.id);
     anim.slotMoves.delete(pu.id);
     adjustStack(pu);
@@ -25146,11 +25116,19 @@ function planetUnitWalk(unit, cellByKey, onSheet, now) {
   const to = cellByKey.get(key(move.positions[sample.leg + 1]));
   const horizon = onSheet ?? .025;
   if (!from || !to || from.center.z < horizon || to.center.z < horizon) return null;
+  let x = from.center.x, y = from.center.y;
+  if (!sample.leg && move.fromCells) {
+    for (const [id, weight] of move.fromCells) {
+      const center = cellByKey.get(id)?.center;
+      if (!center || center.z < horizon) continue;
+      x += (center.x - from.center.x) * weight;
+      y += (center.y - from.center.y) * weight;
+    }
+  }
   return {
     clearance: sample.clearance,
-    x: from.center.x + (to.center.x - from.center.x) * sample.local,
-    y: from.center.y + (to.center.y - from.center.y) * sample.local
-      - Math.abs(Math.sin(sample.local * Math.PI)) * 2.4,
+    x: x + (to.center.x - x) * sample.local,
+    y: y + (to.center.y - y) * sample.local - sample.hop,
   };
 }
 function planetStrikeLunge(unit, cellByKey, onSheet, now) {
@@ -25231,8 +25209,7 @@ function drawPlanetCombatEffects(cellByKey, onSheet, now) {
 // Whatever has run its time goes, drawn or not: a tile behind the planet still
 // finishes its pulse, and a watched world must not fill these for ever.
 function retirePlanetEffects(now) {
-  for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
-  for (const [id, move] of anim.slotMoves) if (now - move.t0 >= move.dur) anim.slotMoves.delete(id);
+  retireUnitMoves(now);
   const live = (list, life) => {
     for (let i = list.length - 1; i >= 0; i--)
       if (now - list[i].t0 >= life(list[i])) list.splice(i, 1);
@@ -26442,6 +26419,7 @@ function drawScene() {
     (hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1]) ||
     (CIVILIAN_UNITS.has(a.type) ? -1 : 1));
   const now = performance.now();
+  retireUnitMoves(now);
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
@@ -26460,11 +26438,10 @@ function drawScene() {
       trailPoints = mv.mapPoints.slice(0, moveSample.leg + 1)
         .map(toView);
       trailPoints.push([x, y]);
-      y -= Math.abs(Math.sin(moveSample.local * Math.PI)) * 2.4; // little hops
+      y -= moveSample.hop;
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
       mv.e = moveSample.e;
       moving = true;
-      if (moveSample.e >= 1) anim.moves.delete(u.id);
     }
     // A comet tail behind anything on the move. Watching a turn resolve, the
     // eye can otherwise only catch whichever unit it happened to be pointed
@@ -36554,9 +36531,6 @@ function clearCameraInertia() {
   cameraInertia = stoppedCameraInertia();
   cameraBounce.vx = cameraBounce.vy = 0;
 }
-function stopCameraFollow() {
-  cameraFollowUnitId = null; cameraFollowManual = false;
-}
 function takeCameraControl(preserveZoom = false) {
   watchedEmpireAutoFrame = pangaeaOverviewAutoFrame = false;
   cameraFlight = null;
@@ -36564,16 +36538,6 @@ function takeCameraControl(preserveZoom = false) {
   clearCameraInertia();
   stopCameraFollow();
 }
-function startCameraFollow(unitId) {
-  const unit = state?.units?.find(candidate => candidate.id === unitId);
-  if (!unit) return false;
-  cameraFlight = null; cameraZoom = null; clearCameraInertia();
-  cameraFollowUnitId = unit.id; cameraFollowManual = true;
-  cameraFollowScale = Math.max(cam.scale, 1.12);
-  cameraFollowMotionLast = performance.now();
-  return true;
-}
-
 // The map composes at the exact midpoint of the uncovered central stage. On a
 // wide screen its horizontal borders are the command deck's right edge and
 // the victory tracker's left edge. When the responsive layout turns that rail
@@ -36999,21 +36963,6 @@ function advanceUserCameraMotion(now = performance.now()) {
     if (settleCameraBounce(dt)) active = true;
   }
   return active;
-}
-function advanceCameraFollow(now = performance.now()) {
-  if (!cameraFollowManual || cameraFollowUnitId === null || dragState) return false;
-  const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
-  if (!unit) { stopCameraFollow(); return false; }
-  const subject = animatedUnitMapPoint(unit, now);
-  mobiusFollowCut(subject);
-  let gx = subject.x, gy = subject.y;
-  const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
-  cameraFollowMotionLast = now;
-  const ease = 1 - Math.pow(.025, dt / 1000);
-  const dx = gx - cam.x, dy = gy - cam.y;
-  cam.x += dx * ease; cam.y += dy * ease;
-  cam.scale += (cameraFollowScale - cam.scale) * ease;
-  return Math.abs(dx) + Math.abs(dy) > .35 || Math.abs(cameraFollowScale - cam.scale) > .001;
 }
 function centerWorld(pos, immediate = false) {
   if (immediate && tetraNetCenterOn(pos)) return;
