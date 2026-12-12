@@ -1,11 +1,10 @@
-//! `culture-seat-theater-first`: on a seat aiming at a Culture victory, every
-//! unthreatened city puts its first Theater Square (the civilization's
-//! replacement: Greece's Acropolis) at the head of its queue once the district
-//! is unlocked, and the free-slot Campus claim yields that city's slot to it.
-//! After one Theater stands, the same two claims can start one equally quick
-//! first Campus in peacetime. On 26 of 46 Deity Culture starts from December
-//! 6–12 another Theater entered a queue after Writing with no Campus standing
-//! or queued. Only four of 24 opening runs that reached turn 150 had Flight.
+//! `culture-seat-theater-first` gives eligible Culture cities priority for
+//! their first Theater Square or Acropolis. Once one stands, the free-slot
+//! Campus claim can take a single slot for an equally quick first Campus in
+//! peacetime. On 12 of 24 Deity Culture starts playing both claims from
+//! December 6–12, another Theater entered a queue after Writing with no
+//! Campus standing or queued. Of the 19 opening runs that reached turn 150,
+//! only three had Flight.
 //!
 //! **Why (live Prince Pericles, 2026-10-30, the first two Culture seats).**
 //! - Drama and Poetry came at t62 and t63, but the first Acropolis was started
@@ -472,7 +471,7 @@ impl AdvancedAi {
                     can_start_campus = false;
                     think!(self.journal(), Cities, Decision,
                            "{name} starts the first Campus before another Theater Square";
-                           "A Theater already stands. A Campus can help reach Flight in {eta:.1} build turns. Another Theater takes {turns:.1}.");
+                           "A Theater already stands. The Campus takes {eta:.1} turns and helps research Flight. Another Theater takes {turns:.1}.");
                     continue;
                 }
             }
