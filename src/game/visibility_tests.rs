@@ -417,6 +417,35 @@ fn vision_frames_reuse_city_border_stamps_and_invalidate_on_a_border_change() {
     );
 }
 
+#[test]
+fn clearing_a_shared_city_roster_invalidates_only_the_planning_branch() {
+    let (mut game, center) = controlled_game(63_105);
+    let city = game.place_city(0, center, None);
+    let sight = game.vision_input_stamp(0);
+    let memory = game.memory_world_stamp();
+    let initial = game.cities.generation();
+    let mut view = game.clone();
+
+    // First clear a shared map, then clear the view's own rebuilt map.
+    for _ in 0..2 {
+        let generation = view.cities.generation();
+        assert!(view.cities.vision_stamps_cached());
+        view.cities.clear();
+        assert_eq!(view.cities.generation(), generation.wrapping_add(1));
+        assert!(view.cities.is_empty());
+        assert!(!view.cities.contains_key(&city));
+        assert!(!view.cities.vision_stamps_cached());
+        assert_ne!(view.vision_input_stamp(0), sight);
+        assert_ne!(view.memory_world_stamp(), memory);
+
+        assert_eq!(game.cities.generation(), initial);
+        assert!(game.cities.vision_stamps_cached());
+        view.cities.insert(city, game.cities[&city].clone());
+        assert_eq!(view.vision_input_stamp(0), sight);
+        assert_eq!(view.memory_world_stamp(), memory);
+    }
+}
+
 /// Whole-roster replacement is the case an epoch counter beside the cache
 /// would get wrong: the counter travels with the new cities while the memo
 /// stays with the old. The fold is a field of the roster precisely so that
