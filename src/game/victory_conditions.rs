@@ -3269,9 +3269,8 @@ fn score_only_decides_the_game_after_the_turn_limit() {
     assert_eq!(g.victory_type.as_deref(), Some("score"));
 }
 
-/// A three-turn game is won on turn three. The count that settles the
-/// tiebreak is taken on the wrap into a fourth turn nobody ever plays, and
-/// that wrap is bookkeeping the result is never dated by.
+/// The final Culture check runs after the counter advances and before
+/// Score gets to break a tie. Play On can still continue past the cap.
 #[test]
 fn culture_on_the_last_wrap_reports_the_turn_that_was_played() {
     let mut game = game_with_capitals(2, 404, 3);
@@ -3300,6 +3299,9 @@ fn culture_on_the_last_wrap_reports_the_turn_that_was_played() {
     assert_eq!(game.reported_turn(), 4);
 }
 
+/// A three-turn game is won on turn three. The count that settles the
+/// tiebreak is taken on the wrap into a fourth turn nobody ever plays, and
+/// that wrap is bookkeeping the result is never dated by.
 #[test]
 fn a_score_victory_is_dated_on_the_turn_the_limit_names() {
     let mut g = game_with_capitals(2, 406, 3);
