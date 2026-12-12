@@ -1239,7 +1239,7 @@ applyOverlayVisibility();
 // blasts: nuclear detonations, which get their own layer rather than a bigger
 // burst — a device is the only event on this board that deserves several
 // seconds to itself.
-const anim = { moves: new Map(), floats: [], sparks: [], deaths: [],
+const anim = { moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [],
                claims: [], strike: null, blasts: [],
                skyLaunches: [], skySettledOrbits: new Map(), skyOrbitSlots: new Map() };
 // Detonations already shown. The engine gives every strike a unique id
@@ -1297,6 +1297,7 @@ function hexDistUI(a, b) {
 // nothing in another one.
 function resetAnim() {
   anim.moves.clear();
+  anim.slotMoves.clear();
   anim.floats.length = 0;
   anim.sparks.length = 0;
   anim.deaths.length = 0;
@@ -1403,6 +1404,7 @@ function animateDiff(prev, next) {
   if (!prev.units || !next.units) return;
   const prevU = new Map(prev.units.map(u => [u.id, u]));
   const nextU = new Map(next.units.map(u => [u.id, u]));
+  let movingTiles;
   detonate(prev, next);
   for (const nu of next.units) {
     const pu = prevU.get(nu.id);
@@ -1416,9 +1418,8 @@ function animateDiff(prev, next) {
       // across oceans or mountains even though every game step was legal.
       const hasRoute = Array.isArray(route) && route.length > 1;
       if (!hasRoute && hexDistUI(pu.pos, nu.pos) > 1) {
-        const start = unitMapPoint(pu.pos);
-        const end = unitMapPoint(nu.pos, start.x, start.y);
         anim.moves.delete(nu.id);
+        anim.slotMoves.delete(nu.id);
       } else {
         const positions = hasRoute ? route : [pu.pos, nu.pos];
         const current = cur ? sampleUnitMove(cur, now) : null;
@@ -1433,6 +1434,11 @@ function animateDiff(prev, next) {
         const steps = Math.max(1, mapPoints.length - 1);
         // A second step can arrive while the first is still in flight.
         const dur = unitMoveDuration(nu.id, steps);
+        movingTiles ??= new Map();
+        for (const pos of [pu.pos, nu.pos]) {
+          const k = key(pos);
+          movingTiles.set(k, Math.max(dur, movingTiles.get(k) || 0));
+        }
         anim.moves.set(nu.id, {mapX:start.x, mapY:start.y, mapLift:start.lift,
                                 mapPoints, steps, positions, fromClearance:current?.clearance,
                                 t0: now, dur, turn: end.turn || 0 });
@@ -1446,11 +1452,24 @@ function animateDiff(prev, next) {
       anim.sparks.push({ x, y, t0: now, pos: nu.pos });
     }
   }
+  if (movingTiles) {
+    // A departing escort also changes the size and position of the flag
+    // left behind. Sample both at their current offsets even mid-step.
+    const before = strategicUnitStackSlots(prev.units, now);
+    for (const u of next.units) {
+      const dur = movingTiles.get(key(u.pos));
+      if (!dur || !prevU.has(u.id)) continue;
+      const move = anim.moves.get(u.id);
+      anim.slotMoves.set(u.id, {from:before.get(u.id) || UNIT_STACK_SINGLE_SLOT,
+                                t0:now, dur:move?.t0 === now ? move.dur : dur});
+    }
+  }
   for (const pu of prev.units) {
     if (nextU.has(pu.id)) continue;
     // Only a drawn unit retires its own move on the flat map. A scout
     // crossing into fog must not resume an old step when it returns.
     anim.moves.delete(pu.id);
+    anim.slotMoves.delete(pu.id);
     // An injured rival can simply leave sight. Keep the casualty effect
     // for our own losses, direct strikes and the full spectator map.
     const lossInView = (next.spectate && next.view_player == null) ||
@@ -14297,13 +14316,9 @@ function unitStackIdOrder(left, right) {
   if (Number.isFinite(a) && Number.isFinite(b) && a !== b) return a - b;
   return String(left.id).localeCompare(String(right.id));
 }
-function strategicUnitStackSlots(units, movingIds = null) {
+function strategicUnitStackSlots(units, now = null) {
   const stacks = new Map(), slots = new Map();
   for (const unit of units) {
-    // A unit in transit is between cells, not occupying either stack. It joins
-    // the arrangement on the next settled frame rather than making a token
-    // already standing on its destination jump aside mid-move.
-    if (movingIds?.has(unit.id)) continue;
     const tile = key(unit.pos);
     if (!stacks.has(tile)) stacks.set(tile, []);
     stacks.get(tile).push(unit);
@@ -14313,6 +14328,20 @@ function strategicUnitStackSlots(units, movingIds = null) {
     stack.sort(unitStackIdOrder);
     const layout = unitStackSlots(stack.length);
     stack.forEach((unit, index) => slots.set(unit.id, layout[index]));
+  }
+  // Interpolate in units of the flag radius, so a zoom or tilt during the
+  // walk keeps the same spacing on both the flat map and the globe.
+  if (now != null) for (const [id, move] of anim.slotMoves) {
+    const e = (now - move.t0) / move.dur;
+    if (e >= 1) { anim.slotMoves.delete(id); continue; }
+    const from = move.from, to = slots.get(id) || UNIT_STACK_SINGLE_SLOT;
+    if (from === to) continue;
+    const t = easeIO(Math.max(0, e));
+    slots.set(id, {
+      x:from.x + (to.x - from.x) * t,
+      y:from.y + (to.y - from.y) * t,
+      r:from.r + (to.r - from.r) * t,
+    });
   }
   return slots;
 }
@@ -25504,11 +25533,9 @@ function drawPlanetMap() {
   drawSitePicksPlanet(cellByKey, onSheet);
   drawRoutePreviewPlanet(cellByKey, onSheet);
   if (!empireLens) drawPlanetUnitMovementTails(cellByKey, onSheet, unitAlpha);
-  // Use the same stable tile layout as the flat command map. A unit on the
-  // move is left out of the stacks, and a played game walks it along its route.
+  // The stack and its walker use the same clock as the flat map.
   const showEffects = planetEffectsShown();
-  const planetUnitStacks = strategicUnitStackSlots(visibleUnits,
-    showEffects ? anim.moves : undefined);
+  const planetUnitStacks = strategicUnitStackSlots(visibleUnits, showEffects ? now : null);
   for (const unit of visibleUnits) {
     const cell = cellByKey.get(key(unit.pos));
     if (!cell || cell.center.z < (onSheet ?? .025)) continue;
@@ -26404,11 +26431,8 @@ function drawScene() {
   const sorted = [...mobiusWithGhosts(drawnUnits)].sort((a, b) =>
     (hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1]) ||
     (CIVILIAN_UNITS.has(a.type) ? -1 : 1));
-  // Stationary units sharing a tile receive stable seats before this pass. A
-  // moving unit keeps its world-space animation and joins the stack only once
-  // it has settled, so a defender does not jump sideways during an arrival.
-  const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, anim.moves);
   const now = performance.now();
+  const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
   for (const u of sorted) {

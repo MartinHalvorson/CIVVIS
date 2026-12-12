@@ -312,17 +312,17 @@ const assert = require("node:assert/strict");
 let clock = 50, SHOW_RESOURCES = true;
 const performance = {now:() => clock}, TMAP = new Map(), mapLens = null;
 const SHOW_ARTIFACT_SITES = false, ARTIFACT_RESOURCES = new Set(), districtLensDistrict = () => null;
-const anim = {moves:new Map(), floats:[], sparks:[], deaths:[]};
+const anim = {moves:new Map(), slotMoves:new Map(), floats:[], sparks:[], deaths:[]};
 const key = p => p.join(","), worldXY = p => p;
 const queueSkyLaunches = () => {}, detonate = () => {}, territoryChanges = () => [];
-const unitMapPoint = ([x, y]) => ({x,y,lift:0}), cam = {x:0,y:0};
+const unitMapPoint = ([x, y]) => ({x,y,lift:0}), cam = {x:0,y:0,scale:1};
 let pendingStrike = null;
 """
         code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
         code += app[app.index("function shouldDrawResourceBadges("):app.index("// Flat-map wrapping")]
         code += app[app.index("function sampleUnitMove("):app.index("// Everything in flight:")]
         code += app[app.index("function ledgerRouteBetween("):app.index("\nconst cam = { x:")]
-        code += app[app.index("const RESOURCE_UNIT_CLEARANCE_SCALE"):app.index("// The command counter is")]
+        code += app[app.index("const STRATEGIC_UNIT_ZOOM_OUT"):app.index("// The command counter is")]
         return code
 
     def test_moves_ease_into_resource_clearance_on_both_maps(self):
@@ -375,6 +375,49 @@ assert.deepEqual(offset(1, clock + duration/2), [-3.5,8.9]);
         result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_stacked_flags_share_the_arrival_and_departure(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        code = self.movement_script(app)
+        flat = app[app.index("  const strategicUnitStacks = "):].split(";", 1)[0]
+        globe = app[app.index("  const planetUnitStacks = "):].split(";", 1)[0]
+        code += """
+const SQ3 = Math.sqrt(3);
+const board = x => ({units:[{id:19,pos:[8,21]}, {id:1178,pos:[8,x]}],map:{tiles:[]}});
+const split = board(20), pair = board(21);
+function flags(drawnUnits, showEffects = true) {
+  const now = clock, visibleUnits = drawnUnits;
+""" + flat + ";\n" + globe + """;
+  if (showEffects) assert.deepEqual(strategicUnitStacks, planetUnitStacks);
+  return drawnUnits.map(u => {
+    const p = strategicUnitStackPlacement(planetUnitStacks, u, 20, 1.2);
+    return [p.x,p.y,p.r].map(v => +v.toFixed(5));
+  });
+}
+const alone = flags(split.units), together = flags(pair.units);
+assert(together[0][0] < 0 && together[1][0] > 0 && together[1][2] < alone[1][2]);
+animateDiff(split, pair);
+const duration = anim.moves.get(1178).dur;
+assert.deepEqual(flags(pair.units), alone);
+assert.deepEqual(flags(pair.units, false), together);
+clock += duration/2;
+const halfway = flags(pair.units);
+halfway.forEach((p, i) => p.forEach((v, j) =>
+  assert(Math.abs(2*v - alone[i][j] - together[i][j]) < .00003)));
+animateDiff(pair, split);
+assert.deepEqual(flags(split.units), halfway, "a second order preserves both offsets");
+clock += duration;
+assert.deepEqual(flags(split.units), alone);
+animateDiff(split, pair);
+clock += duration;
+assert.deepEqual(flags(pair.units), together);
+animateDiff(pair, split);
+assert.deepEqual(flags(split.units), together);
+clock += duration;
+assert.deepEqual(flags(split.units), alone);
+"""
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_fog_ends_a_move_without_a_false_casualty(self):
         code = self.movement_script((ASSETS / "app.js").read_text(encoding="utf-8"))
         code += """
@@ -385,6 +428,7 @@ animateDiff(a, b);
 assert(anim.moves.has(41));
 animateDiff(b, fog);
 assert.equal(anim.moves.size, 0);
+assert.equal(anim.slotMoves.size, 0);
 assert.equal(anim.deaths.length, 0);
 assert.equal(anim.floats.length, 0);
 animateDiff(fog, a);
