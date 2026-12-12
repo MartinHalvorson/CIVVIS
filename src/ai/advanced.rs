@@ -2067,6 +2067,9 @@ struct SettlementPrefilterMemo {
 struct SettlementAtlas {
     turn: Option<u32>,
     map_epoch: u64,
+    /// Changes each time the atlas accepts a new view. A scan borrowing
+    /// one immutable board can reuse its validation until the next restart.
+    revision: u64,
     values: BTreeMap<Pos, f64>,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
@@ -2101,6 +2104,12 @@ impl SettlementAtlas {
                 .ground
                 .as_ref()
                 .is_some_and(|ground| ground.unchanged(g, inputs, explored))
+            && self.cities.len() == g.cities.len()
+            && self
+                .cities
+                .iter()
+                .copied()
+                .eq(g.cities.values().map(|c| (c.id, c.pos, c.owner)))
     }
 }
 

@@ -709,6 +709,9 @@ impl AdvancedAi {
     }
 
     pub(super) fn settlement_atlas_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
+        if self.battlefront_frame.is_none() {
+            return self.settlement_static_value_uncached(g, pid, pos);
+        }
         self.settlement_atlas_values(g, pid, &[pos]);
         self.settlement_atlas
             .borrow()
@@ -729,6 +732,7 @@ impl AdvancedAi {
             g,
             pid,
             pos,
+            self.settlement_atlas_value(g, pid, pos),
             self.settlement_safety_penalty(g, pid, pos, visible),
         )
     }
@@ -743,6 +747,7 @@ impl AdvancedAi {
         visible: &'a TileBits,
     ) -> impl Fn(Pos) -> f64 + 'a {
         let threats = std::cell::OnceCell::new();
+        let checked = std::cell::Cell::new(None);
         move |pos| {
             let threats = threats.get_or_init(|| SiteThreats {
                 units: self.settlement_threats(g, pid, visible, true).collect(),
@@ -762,21 +767,42 @@ impl AdvancedAi {
                 SettlementRiskRead::Sites(threats),
             );
             let distance = threats.support.iter().map(|&city| g.wdist(pos, city)).min();
+            // A different scan may have used the same controller between
+            // calls. Verify the first site after each such change as well
+            // as every miss. Never hold a RefCell borrow across a fill.
+            let hit = checked.get().and_then(|revision| {
+                let atlas = self.settlement_atlas.borrow();
+                if atlas.revision == revision && atlas.turn == Some(g.turn) {
+                    atlas.values.get(&pos).copied()
+                } else {
+                    None
+                }
+            });
+            let base = hit.unwrap_or_else(|| {
+                let value = self.settlement_atlas_value(g, pid, pos);
+                if self.battlefront_frame.is_some() {
+                    checked.set(Some(self.settlement_atlas.borrow().revision));
+                }
+                value
+            });
             self.settle_value_with_safety(
                 g,
                 pid,
                 pos,
+                base,
                 self.site_safety_penalty(g, pid, pos, risk, distance),
             )
         }
     }
 
-    fn settle_value_with_safety(&self, g: &Game, pid: usize, pos: Pos, safety: f64) -> f64 {
-        let mut value = if self.battlefront_frame.is_some() {
-            self.settlement_atlas_value(g, pid, pos)
-        } else {
-            self.settlement_static_value_uncached(g, pid, pos)
-        };
+    fn settle_value_with_safety(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        mut value: f64,
+        safety: f64,
+    ) -> f64 {
         value -= safety;
         // `early-cities-keep-their-distance`: zero with the gene off and from
         // the third city on. See `advanced/early_city_distance.rs`.
@@ -1518,12 +1544,12 @@ impl SettlementAtlas {
         inputs: SettlementInputs,
         explored: Option<&crate::explored_set::ExploredSet>,
     ) {
-        let mut cities: Vec<(u32, Pos, usize)> = g
+        // Cities uses IdMap, whose iteration is in ascending ID order.
+        let cities: Vec<(u32, Pos, usize)> = g
             .cities
             .values()
             .map(|city| (city.id, city.pos, city.owner))
             .collect();
-        cities.sort_unstable();
         let forget = SETTLEMENT_ATLAS_TEST.with(|test| test.get().forget);
         let changed = self
             .ground
@@ -1565,6 +1591,7 @@ impl SettlementAtlas {
         }
         self.turn = Some(g.turn);
         self.map_epoch = g.map.tiles.epoch();
+        self.revision += 1;
         self.ground = Some(SettlementGround::new(g, inputs, explored));
         self.cities = cities;
     }

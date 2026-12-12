@@ -2585,6 +2585,36 @@ fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
 }
 
 #[test]
+fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
+    let mut seen = Game::new_full(2, 24, 16, 91_332_018, 250, 0, false);
+    let capital = seen.found_city_for(1, (10, 8), None);
+    let site = (14, 8);
+    let mut hidden = seen.clone();
+    hidden.cities.remove(&capital);
+    assert!(seen.map.tiles.shares_tiles_with(&hidden.map.tiles));
+    let mut ai = AdvancedAi::new();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: seen.player_vision_frame(0),
+        units: Default::default(),
+    });
+    let visible = TileBits::with_capacity(seen.map.tiles.len());
+    let known = ai.settlement_static_value_uncached(&seen, 0, site);
+    let unknown = ai.settlement_static_value_uncached(&hidden, 0, site);
+    assert!(known < unknown);
+    let a = ai.settlement_scan_scorer(&seen, 0, &visible);
+    let b = ai.settlement_scan_scorer(&hidden, 0, &visible);
+    let first = a(site);
+    assert_eq!(a(site), first);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], known);
+    let second = b(site);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], unknown);
+    assert_eq!(a(site), first);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], known);
+    assert_eq!(b(site), second);
+    assert_eq!(ai.settlement_atlas.borrow().values[&site], unknown);
+}
+
+#[test]
 fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
     let mut game = Game::new_full(1, 24, 16, 91_332_017, 250, 0, false);
     let site = (11, 7);
