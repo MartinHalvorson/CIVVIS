@@ -1294,8 +1294,8 @@ impl ExpansionCensus {
 }
 
 /// A concrete game-ending objective. Unlike `GrandStrategy`, which may
-/// temporarily become Expansion or Recovery, this remains fixed for the
-/// lifetime of a deliberately targeted AI.
+/// temporarily become Expansion or Recovery, this stays put until the AI
+/// explicitly hands it over or finds the lobby disabled that victory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VictoryTarget {
@@ -15199,6 +15199,21 @@ impl AdvancedAi {
         })
     }
 
+    /// An assigned victory can be off in the lobby. Checking only the
+    /// active target still leaves the stored assignment in the way of
+    /// adaptive choices, e.g. a Diplomatic seat still refuses fossil power.
+    /// An explicit counter-campaign has a rival to stop even if our own
+    /// victory of that kind is unavailable.
+    fn release_disabled_target(&mut self, g: &Game) {
+        if self.victory_planning
+            && self.victory_target.is_some()
+            && self.forced_target_player.is_none()
+            && self.active_victory_target(g).is_none()
+        {
+            self.adapt();
+        }
+    }
+
     /// The seats the Domination lane's economy genes serve: the Domination
     /// target and a Score target, whose score counts the techs, civics,
     /// citizens, cities, districts and buildings those genes raise
@@ -28890,6 +28905,7 @@ impl AdvancedAi {
         // Stamp the context once, for every layer. Nothing below repeats the
         // turn number or the acting civilization.
         self.journal().begin_turn(g.turn, pid);
+        self.release_disabled_target(g);
         // `unchosen-war-takes-the-first-peace`: who began each war, read from
         // the board as the frame opens and from the frame's own declarations
         // as it closes. See `advanced/unchosen_war_peace.rs`.
