@@ -592,25 +592,22 @@ impl AdvancedAi {
             .extend(values.into_iter().map(|(pos, value)| (pos, (value, key))));
     }
 
-    /// What a site's static value reads that is neither its own ground nor
-    /// a city: the opening window's Granary price against the treasury, and
-    /// Mohenjo-Daro's fresh water. A value is kept across a restart only
-    /// under the key it was derived under.
-    /// Everything a seat's prefilter score reads beyond the plot's own
-    /// ground, folded: the turn, every tile (the grid's write chain), every
-    /// city's identity, owner and centre, the early-water and Mohenjo-Daro
-    /// inputs (`settlement_atlas_key`), and the seat's explored ground,
-    /// research, civics, government and policies. The scores read the map,
-    /// the cities that own it, what the seat has explored (the ring-three
-    /// science-wonder term) and whether a Granary can be bought; nothing in
-    /// them reads a unit, so a Settler's step keeps every one.
-    fn settlement_prefilter_key(g: &Game, pid: usize) -> u64 {
+    /// Cheap reasons to drop the shortlist. The write chain records the
+    /// positions opened for writing, so a match still needs a ground check.
+    /// Unit positions are absent because the prefilter never reads them.
+    fn settlement_prefilter_key(&self, g: &Game, pid: usize) -> u64 {
         use std::hash::{Hash, Hasher};
         let seat = &g.players[pid];
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         g.turn.hash(&mut hasher);
         g.map.tiles.write_chain().hash(&mut hasher);
         Self::settlement_atlas_key(g, pid).hash(&mut hasher);
+        seat.civ.hash(&mut hasher);
+        self.coastal_city_sites_on().hash(&mut hasher);
+        self.coastal_city_sites_2.hash(&mut hasher);
+        self.fresh_water_prices_the_site.hash(&mut hasher);
+        self.nusantara_settles_the_shore.hash(&mut hasher);
+        self.russia_settles_the_tundra.hash(&mut hasher);
         seat.explored.len().hash(&mut hasher);
         seat.techs.len().hash(&mut hasher);
         seat.civics.len().hash(&mut hasher);
@@ -638,12 +635,28 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> std::cell::RefMut<'_, SettlementPrefilterMemo> {
-        let key = (pid, Self::settlement_prefilter_key(g, pid));
+        let key = (pid, self.settlement_prefilter_key(g, pid));
+        // Only the third-ring science check reads the explored set directly.
+        let explored = self
+            .wonder_adjacent_sites_on()
+            .then_some(&g.players[pid].explored);
         let mut memo = self.settlement_prefilter.borrow_mut();
-        if memo.key != Some(key) {
-            memo.key = Some(key);
+        let same = memo.frame.as_ref().is_some_and(|held| {
+            held.key == key
+                && held.observed_water == g.observed_fresh_water
+                && held.explored.as_ref() == explored
+                && (held.ground.shares_tiles_with(&g.map.tiles) || held.ground == g.map.tiles)
+        });
+        if !same {
             memo.scores.clear();
         }
+        // A rebuilt but equal view can share its allocation on the next step.
+        memo.frame = Some(SettlementPrefilterFrame {
+            key,
+            ground: g.map.tiles.clone(),
+            observed_water: Arc::clone(&g.observed_fresh_water),
+            explored: explored.cloned(),
+        });
         memo
     }
 
@@ -675,6 +688,9 @@ impl AdvancedAi {
         score
     }
 
+    /// What a site's static value reads beyond ground and cities. Keep
+    /// Granary affordability and Mohenjo-Daro's fresh water across restarts
+    /// only while the inputs to both agree.
     fn settlement_atlas_key(g: &Game, pid: usize) -> u64 {
         let early = match Self::early_city_water_inputs(g, pid) {
             None => 0,

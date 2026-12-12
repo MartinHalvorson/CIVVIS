@@ -2535,6 +2535,71 @@ fn the_stock_denial_lanes_get_lead_time_and_refuse_an_inert_counter() {
 }
 
 #[test]
+fn settlement_prefilter_checks_the_ground_even_when_the_write_chains_match() {
+    let mut first = Game::new_full(1, 24, 16, 91_332_015, 250, 0, false);
+    let site = first
+        .units
+        .values()
+        .find(|u| u.kind == "settler")
+        .unwrap()
+        .pos;
+    let neighbor = first.nbrs(site).into_iter().next().unwrap();
+    let mut second = first.clone();
+    first.map.tiles.get_mut(&neighbor).unwrap().terrain = crate::name!("desert");
+    second.map.tiles.get_mut(&neighbor).unwrap().terrain = crate::name!("grassland");
+    assert_eq!(
+        first.map.tiles.write_chain(),
+        second.map.tiles.write_chain()
+    );
+
+    let ai = AdvancedAi::new();
+    let score = |game: &Game| {
+        let derived = ai.settlement_prefilter_score_with_water_science_wonder(game, 0, site);
+        let mut memo = ai.settlement_prefilter_memo(game, 0);
+        let kept = ai.kept_settlement_prefilter_score(game, 0, site, &mut memo);
+        assert_eq!(kept.to_bits(), derived.to_bits());
+        kept
+    };
+    let desert = score(&first);
+    assert!(ai
+        .settlement_prefilter_memo(&first, 0)
+        .scores
+        .contains_key(&site));
+    assert_ne!(score(&second), desert);
+    assert_eq!(score(&first), desert);
+
+    Arc::make_mut(&mut first.observed_fresh_water).insert(site, false);
+    let dry = score(&first);
+    Arc::make_mut(&mut first.observed_fresh_water).insert(site, true);
+    assert_ne!(score(&first), dry);
+}
+
+#[test]
+fn settlement_prefilter_checks_which_plots_are_explored_for_third_ring_science() {
+    let mut game = Game::new_full(1, 24, 16, 91_332_016, 250, 0, false);
+    let mut ai = AdvancedAi::new();
+    ai.enable_wonder_adjacent_sites_2();
+    let site = game
+        .units
+        .values()
+        .find(|u| u.kind == "settler")
+        .unwrap()
+        .pos;
+    game.players[0].explored = [site].into_iter().collect();
+    {
+        let mut memo = ai.settlement_prefilter_memo(&game, 0);
+        ai.kept_settlement_prefilter_score(&game, 0, site, &mut memo);
+    }
+    assert!(ai
+        .settlement_prefilter_memo(&game, 0)
+        .scores
+        .contains_key(&site));
+    let neighbor = game.nbrs(site).into_iter().next().unwrap();
+    game.players[0].explored = [neighbor].into_iter().collect();
+    assert!(ai.settlement_prefilter_memo(&game, 0).scores.is_empty());
+}
+
+#[test]
 fn settlement_atlas_parallel_misses_match_uncached_values_and_invalidate_on_map_write() {
     let mut game = Game::new_full(1, 60, 40, 8_123, 120, 0, false);
     let positions = game

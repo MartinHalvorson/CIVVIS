@@ -2018,6 +2018,23 @@ impl Clone for LaneProgressCache {
     }
 }
 
+/// A global shortlist can outlive a decision view. Two views may write
+/// different terrain to the same positions, even with the same write chain.
+/// Keep the shared snapshots so the next scan can check the actual ground.
+#[derive(Clone)]
+struct SettlementPrefilterFrame {
+    key: (usize, u64),
+    ground: crate::world::TileGrid,
+    observed_water: Arc<BTreeMap<Pos, bool>>,
+    explored: Option<crate::explored_set::ExploredSet>,
+}
+
+#[derive(Clone, Default)]
+struct SettlementPrefilterMemo {
+    frame: Option<SettlementPrefilterFrame>,
+    scores: crate::fast_map::FastMap<Pos, f64>,
+}
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2028,15 +2045,6 @@ impl Clone for LaneProgressCache {
 /// every value whose inputs provably did not move; see
 /// `SettlementAtlas::restart` in `advanced/settlement_value.rs`. Between
 /// restarts it answers exactly as it always did.
-/// A seat's prefilter score per plot
-/// (`settlement_prefilter_score_with_water_science_wonder`) and the key of
-/// everything those scores read (`AdvancedAi::settlement_prefilter_key`).
-#[derive(Clone, Default)]
-struct SettlementPrefilterMemo {
-    key: Option<(usize, u64)>,
-    scores: crate::fast_map::FastMap<Pos, f64>,
-}
-
 #[derive(Default)]
 struct SettlementAtlas {
     turn: Option<u32>,
