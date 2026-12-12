@@ -108,6 +108,7 @@ import sys
 import urllib.request
 import zlib
 from pathlib import Path
+from typing import Callable
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -394,7 +395,7 @@ def tally(labels: list[str]) -> list[list]:
     return [[label, count] for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
 
 
-def focus(counted: list[dict], lv: int, victory_settings: dict | None = None,
+def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None = None,
           read_summaries=None) -> dict:
     """The one level's detail: how it loses, when games end, how far behind.
 
@@ -431,8 +432,11 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None,
         "by_lane": by_lane(at),
         "by_day": by_day(at),
     }
+    summaries = read_summaries(at) if read_summaries is not None else None
+    if callable(victory_settings):
+        victory_settings = victory_settings(at, summaries["by_key"] if summaries else {})
     if victory_settings is not None:
-        known = {key: value for key, value in victory_settings.items() if value is not None}
+        known = {key: value for key, value in victory_settings.items() if type(value) is bool}
         out["diplomatic"] = {
             "off": record([game for game in at if known.get(game["key"]) is False]),
             "on": record([game for game in at if known.get(game["key"]) is True]),
@@ -444,8 +448,7 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None,
                 "off": record([game for game in mine if known.get(game["key"]) is False]),
                 "on": record([game for game in mine if known.get(game["key"]) is True]),
             }
-    if read_summaries is not None:
-        summaries = read_summaries(at)
+    if summaries is not None:
         out["summaries"] = summaries["source"]
         if summaries["by_key"]:
             lanes = [lane["lane"] for lane in out["by_lane"]]
@@ -597,27 +600,69 @@ def seat_victories(blob: bytes) -> dict | None:
     return None
 
 
+def diplomatic_switch(victories) -> bool | None:
+    """Only the game's explicit booleans distinguish off from unknown."""
+    value = victories.get("diplomatic") if isinstance(victories, dict) else None
+    return value if type(value) is bool else None
+
+
 def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
                         keys: list[str]) -> dict[str, bool | None]:
-    """Whether each game was played with the Diplomatic victory on, from its
-    root run's events: a local runs directory (`live_ledger.py pull` layout)
-    first, else the ledger tree at `ref` through one `git cat-file --batch`."""
+    """Look up seat readbacks by run tag, locally first, then on the tree.
+
+    civ6_play saves the seat event in summary.json. Older summaries may lack
+    it, so only those runs need the much larger gzipped event log.
+    """
     found: dict[str, bool | None] = {}
-    missing = []
-    for key in keys:
-        path = runs_dir / key / "events.jsonl.gz" if runs_dir else None
-        if path is not None and path.is_file():
-            victories = seat_victories(path.read_bytes())
-            found[key] = None if victories is None else bool(victories.get("diplomatic"))
-        else:
-            missing.append(key)
-    if not missing or not ref:
-        return found
-    paths = {f"runs/{key}/events.jsonl.gz": key for key in missing}
-    for path, blob in tree_blobs(repo, ref, list(paths)):
-        victories = seat_victories(blob)
-        found[paths[path]] = None if victories is None else bool(victories.get("diplomatic"))
+
+    def from_summary(blob):
+        return (_slim(blob) or {}).get("seat", {}).get("victories")
+
+    readers = (("summary.json", from_summary), ("events.jsonl.gz", seat_victories))
+    if runs_dir:
+        for key in keys:
+            for name, read in readers:
+                path = runs_dir / key / name
+                if path.is_file():
+                    value = diplomatic_switch(read(path.read_bytes()))
+                    if value is not None:
+                        found[key] = value
+                        break
+    if ref:
+        for name, read in readers:
+            paths = {f"runs/{key}/{name}": key for key in keys if key not in found}
+            if not paths:
+                break
+            for path, blob in tree_blobs(repo, ref, list(paths)):
+                value = diplomatic_switch(read(blob))
+                if value is not None:
+                    found[paths[path]] = value
     return found
+
+
+def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
+                  at: list[dict], by_key: dict) -> dict:
+    """Read the counted run's seat, falling back to the root for old resumes.
+
+    Clock readings use the *last* segment. Reuse them only when it is the
+    counted run, so a later replay cannot silently change a win's settings.
+    """
+    known = {}
+    missing = {}
+    for game in at:
+        key = game["key"]
+        tag = game["row"].get("tag") or key
+        if last_segment(game).get("tag") == tag:
+            value = diplomatic_switch(by_key.get(key, {}).get("seat", {}).get("victories"))
+            if value is not None:
+                known[key] = value
+                continue
+        missing[tag] = key
+    for tag, value in diplomatic_settings(repo, ref, runs_dir, list(missing)).items():
+        known[missing[tag]] = value
+    roots = [key for tag, key in missing.items() if key != tag and key not in known]
+    known.update(diplomatic_settings(repo, ref, runs_dir, roots))
+    return known
 
 
 def tree_blobs(repo: Path, ref: str, paths: list[str]):
@@ -1015,7 +1060,7 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 
 
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
-           focus_level: int = 8, victory_settings: dict | None = None, genes_section: dict | None = None,
+           focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
            source: dict | None = None, read_summaries=None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
@@ -1431,7 +1476,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="the level the detail sections read (default: deity)")
     parser.add_argument("--victory-settings", action="store_true",
                         help="split the level by the Diplomatic victory setting, read from each game's "
-                             "seat event on the ledger tree (one events blob per game)")
+                             "recorded seat (summary first, then the event log if needed)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
     parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
@@ -1458,8 +1503,8 @@ def main(argv: list[str] | None = None) -> int:
     focus_level = RUNGS.index(args.level) + 1
     settings = None
     if args.victory_settings:
-        keys = [game["key"] for game in games(rows) if level(game["row"].get("difficulty")) == focus_level]
-        settings = diplomatic_settings(repo, origin["ref"], runs_dir, keys)
+        def settings(at, by_key):
+            return game_settings(repo, origin["ref"], runs_dir, at, by_key)
     genes_section = None
     if not args.no_genes:
         try:
