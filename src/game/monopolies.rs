@@ -278,12 +278,22 @@ impl Game {
         })
     }
 
+    /// An inactive Product stays in the city and can still move. The active
+    /// prefix alone earns yields, resource modifiers and Tourism. With no
+    /// Products, none of those queries needs to walk the host buildings.
+    pub(super) fn housed_products<'a>(&self, city: &'a City) -> &'a [String] {
+        if city.products.is_empty() {
+            return &[];
+        }
+        &city.products[..city.products.len().min(self.product_capacity(city))]
+    }
+
     /// Complete city effect of Industries, Corporations and housed Products.
     /// The improvement is one Industry bundle (two for a Corporation); each
     /// active Product contributes its own shipped Product modifier bundle.
     pub(super) fn city_resource_industry_effects(&self, city: &City) -> ResourceIndustryEffects {
         let mut effects = ResourceIndustryEffects::default();
-        for product in city.products.iter().take(self.product_capacity(city)) {
+        for product in self.housed_products(city) {
             if let Some(resource) = self.rules.resources.get(product) {
                 effects.add_scaled(resource.product_effects, 1.0);
             }
@@ -301,7 +311,7 @@ impl Game {
 
     pub(super) fn city_product_yields(&self, city: &City) -> Yields {
         let mut yields = Yields::default();
-        for product in city.products.iter().take(self.product_capacity(city)) {
+        for product in self.housed_products(city) {
             if let Some(resource) = self.rules.resources.get(product) {
                 yields.add(resource.product_yields);
             }
@@ -326,17 +336,13 @@ impl Game {
         }
         city.buildings
             .iter()
-            .filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            })
-            .map(|building| {
-                self.rules.buildings[building]
+            .filter(|building| !city.pillaged_buildings.contains(*building))
+            .filter_map(|building| {
+                let slots = self.rules.buildings[building]
                     .effects
-                    .get("product_slots")
-                    .copied()
-                    .unwrap_or(0.0)
-                    .max(0.0) as usize
+                    .get("product_slots")?;
+                self.building_district_is_active(city, building)
+                    .then_some(slots.max(0.0) as usize)
             })
             .sum()
     }

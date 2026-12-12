@@ -13,6 +13,72 @@ fn game_with_city(seed: u64) -> (Game, u32) {
 }
 
 #[test]
+fn indexed_building_effects_match_a_scan_of_each_roster() {
+    let (mut game, id) = game_with_city(86_132);
+    let harbor = install_test_district(&mut game, id, "harbor");
+    let lighthouse = crate::name!("lighthouse");
+    let index = &game.rules.effect_index;
+    assert_eq!(
+        index.sole_building.get("coast_tile_food"),
+        Some(&lighthouse)
+    );
+    let mut city = game.cities[&id].clone();
+    let check = |game: &Game, city: &City| {
+        for key in game.rules.effect_index.buildings.keys() {
+            let expected: f64 = city
+                .buildings
+                .iter()
+                .filter_map(|building| {
+                    let grant = game.rules.buildings[building].effects.get_name(*key)?;
+                    (!city.pillaged_buildings.contains(building)
+                        && game.building_district_is_active(city, building))
+                    .then_some(grant)
+                })
+                .sum();
+            assert_eq!(
+                game.city_building_effect(city, *key).to_bits(),
+                expected.to_bits(),
+                "{key}"
+            );
+        }
+    };
+    city.buildings.clear();
+    check(&game, &city);
+    city.buildings.extend(game.rules.buildings.keys().copied());
+    check(&game, &city);
+    city.buildings.push(lighthouse);
+    check(&game, &city);
+    assert_eq!(game.city_building_effect(&city, "coast_tile_food"), 2.0);
+    city.pillaged_buildings.insert(lighthouse);
+    check(&game, &city);
+    assert_eq!(game.city_building_effect(&city, "coast_tile_food"), 0.0);
+    city.pillaged_buildings.remove(&lighthouse);
+    game.map.tiles.get_mut(&harbor).unwrap().pillaged = true;
+    check(&game, &city);
+    assert_eq!(game.city_building_effect(&city, "coast_tile_food"), 0.0);
+}
+
+#[test]
+fn a_mod_can_share_a_building_effect_and_keep_the_citys_sum_order() {
+    let mut files = Rules::shipped_values();
+    let buildings = files.get_mut("buildings").unwrap();
+    buildings["monument"]["effects"]["cereal_resource_food"] = json!(1e16);
+    buildings["granary"]["effects"]["cereal_resource_food"] = json!(-1e16);
+    let (mut game, id) = game_with_city(86_133);
+    game.rules = Arc::new(Rules::from_values(files).unwrap());
+    let effect = "cereal_resource_food";
+    assert!(game.rules.effect_index.buildings(effect));
+    assert!(!game.rules.effect_index.sole_building.contains_key(effect));
+    let mut city = game.cities[&id].clone();
+    city.buildings = ["monument", "granary", "water_mill"]
+        .map(Name::new)
+        .to_vec();
+    assert_eq!(game.city_building_effect(&city, effect), 1.0);
+    city.buildings.swap(1, 2);
+    assert_eq!(game.city_building_effect(&city, effect), 0.0);
+}
+
+#[test]
 fn tree_effect_index_matches_direct_researched_node_scans() {
     let (mut game, _) = game_with_city(86_130);
     // Discover effects from the source nodes, independently of the index.
