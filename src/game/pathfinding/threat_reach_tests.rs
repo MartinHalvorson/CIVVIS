@@ -365,8 +365,9 @@ fn the_reachable_flood_hands_its_parents_to_every_walk_back() {
             }
             assert_eq!(
                 seeded.reachable_with_parents(uid),
-                (stops, None),
-                "a second ask is answered from what was kept and floods nothing"
+                (stops, Some(parents)),
+                "a second ask is answered from what was kept, parents and all, \
+                 and floods nothing"
             );
             for target in &tiles {
                 for stop_range in [0, 1] {
@@ -386,4 +387,84 @@ fn the_reachable_flood_hands_its_parents_to_every_walk_back() {
         crossings > 0,
         "some target is only reached through our own units"
     );
+}
+
+/// ★ A unit asked again on a board nothing has moved on walks back on the
+/// parents kept with its stops. When `reachable` kept the stops without them,
+/// the first pass-through ask floods for them and keeps them; they are the
+/// parents a fresh flood records, every later ask answers as two fresh floods
+/// do, and a write to the unit lets them go with the stops.
+#[test]
+fn a_second_ask_walks_back_on_the_parents_the_first_kept() {
+    let mut asks = 0;
+    let mut crossings = 0;
+    let mut kept = 0;
+    for seed in [64_901_u64, 64_902, 64_903, 64_904] {
+        let Some((mut seeded, units)) = knot_game(seed) else {
+            continue;
+        };
+        let (fresh, _) = knot_game(seed).expect("the same seed builds the same game");
+        let tiles: Vec<Pos> = seeded.map.tiles.keys().copied().collect();
+        let ours: Vec<u32> = units
+            .iter()
+            .copied()
+            .filter(|uid| seeded.units[uid].owner == 0)
+            .collect();
+        for &uid in &ours {
+            let (start, moves) = (seeded.units[&uid].pos, seeded.units[&uid].moves_left);
+            seeded.reachable(uid);
+            assert_eq!(
+                seeded.reachable_with_parents(uid).1,
+                None,
+                "seed {seed} unit {uid}: `reachable` keeps its stops alone"
+            );
+            let mut kept_any = false;
+            for target in &tiles {
+                for stop_range in [0, 1] {
+                    let answer = seeded.pass_through_destination(uid, *target, stop_range);
+                    assert_eq!(
+                        answer,
+                        pass_through_by_two_floods(&fresh, uid, *target, stop_range),
+                        "seed {seed} unit {uid}: the way through toward {target:?}"
+                    );
+                    asks += 1;
+                    crossings += usize::from(answer.is_some());
+                    if let (_, Some(parents)) = seeded.reachable_with_parents(uid) {
+                        let (flooded, _) = fresh.flood_with_parents(uid, start, moves);
+                        assert!(
+                            *parents == flooded,
+                            "seed {seed} unit {uid}: the kept parents are a fresh flood's"
+                        );
+                        kept_any = true;
+                    }
+                }
+            }
+            if !kept_any {
+                continue;
+            }
+            kept += 1;
+            // A write to the unit: what was kept for it is let go, parents too.
+            seeded.units.get_mut(&uid).expect("ours").moves_left = 0.0;
+            let mut written = fresh.clone();
+            written.units.get_mut(&uid).expect("ours").moves_left = 0.0;
+            let (stops, parents) = seeded.reachable_with_parents(uid);
+            assert_eq!(
+                stops,
+                written.reachable(uid),
+                "seed {seed} unit {uid}: the stops of a unit written to"
+            );
+            assert_eq!(
+                parents.map(|parents| (*parents).clone()),
+                Some(written.flood_with_parents(uid, start, 0.0).0),
+                "seed {seed} unit {uid}: a unit written to floods again"
+            );
+            seeded.units.get_mut(&uid).expect("ours").moves_left = moves;
+        }
+    }
+    assert!(asks > 0, "a map had a dry knot to stand the units on");
+    assert!(
+        crossings > 0,
+        "some target is only reached through our own units"
+    );
+    assert!(kept > 0, "some unit walked back and kept its parents");
 }
