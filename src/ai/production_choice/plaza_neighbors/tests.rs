@@ -133,6 +133,25 @@ fn spare_worked_ground_only_on_idle_safe_ground_the_host_offers() {
 }
 
 #[test]
+fn the_farm_fallback_already_spares_a_richer_hill() {
+    let (mut g, cid) = choices();
+    beside(&mut g, cid, "campus");
+    let fallback = (8, 7);
+    Arc::make_mut(&mut g.host_district_plots)
+        .get_mut(&cid)
+        .unwrap()
+        .get_mut(&plaza())
+        .unwrap()
+        .insert(fallback);
+    g.map.tiles.get_mut(&WEST).unwrap().improvement = Some(crate::name!("farm"));
+    g.map.tiles.get_mut(&EAST).unwrap().hills = true;
+    let ground = |pos| g.workable_tile_yields(pos).total();
+    assert!(ground(fallback) < ground(EAST) && ground(EAST) <= ground(WEST));
+    assert!(gains(&g, 0, plaza(), EAST).science > gains(&g, 0, plaza(), fallback).science);
+    assert_eq!(pick(&g, cid), fallback);
+}
+
+#[test]
 fn a_paid_or_placed_plaza_does_not_move() {
     let (mut g, cid) = choices();
     beside(&mut g, cid, "campus");

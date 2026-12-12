@@ -38,10 +38,34 @@ pub(super) fn better_site(
     }
     let worked = g.city_citizen_plan(cid).worked_tiles;
     let old = &g.map.tiles[&first];
-    let occupied = worked.contains(&first) || old.improvement.is_some() || old.resource.is_some();
-    let ground = g.workable_tile_yields(first).total();
+    let bulldozes = old.improvement.is_some() || old.resource.is_some();
+    let occupied = worked.contains(&first) || bulldozes;
     let direct = g.district_site_yields(plaza, first);
     let baseline = gains(g, pid, plaza, first);
+    // At Puteoli (20261207T005415Z t71) the first site was a Farm,
+    // but districts-price-the-improvement already spared it. On tied
+    // Plaza yields that pass takes the lowest site without an improvement
+    // or resource. Protect its land and neighbors as well as the first's.
+    let fallback = if bulldozes {
+        sites
+            .iter()
+            .copied()
+            .filter(|pos| {
+                let tile = &g.map.tiles[pos];
+                tile.improvement.is_none() && tile.resource.is_none()
+            })
+            .min()
+    } else {
+        None
+    };
+    let ground = g.workable_tile_yields(first).total();
+    let (ground, alternate) = match fallback {
+        Some(pos) => (
+            ground.min(g.workable_tile_yields(pos).total()),
+            Some(gains(g, pid, plaza, pos)),
+        ),
+        None => (ground, None),
+    };
     sites
         .iter()
         .copied()
@@ -66,12 +90,16 @@ pub(super) fn better_site(
             let pay = gains(g, pid, plaza, pos);
             // Preserve each kind of output. A larger Gold total must not
             // take a point of Science away from a Campus, for instance.
-            let improves = pay.food >= baseline.food
-                && pay.production >= baseline.production
-                && pay.gold >= baseline.gold
-                && pay.science >= baseline.science
-                && pay.culture >= baseline.culture
-                && pay.faith >= baseline.faith
+            let preserves = |before: Yields| {
+                pay.food >= before.food
+                    && pay.production >= before.production
+                    && pay.gold >= before.gold
+                    && pay.science >= before.science
+                    && pay.culture >= before.culture
+                    && pay.faith >= before.faith
+            };
+            let improves = preserves(baseline)
+                && alternate.is_none_or(preserves)
                 && (occupied || pay != baseline);
             (improves && g.can_produce(pid, cid, &item(pos))).then_some((pay.total(), pos))
         })
