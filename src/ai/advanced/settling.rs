@@ -1458,6 +1458,10 @@ impl AdvancedAi {
         if self.reserve_wonder_clearance(g, pid, uid, target) {
             return None;
         }
+        // The walk standard remembers the site this detour is about to
+        // replace. Nothing while no reader is on. See
+        // `advanced/settler_walk_standard.rs`.
+        self.note_settler_plan_site(uid, target);
         let until = g.turn + g.standard_duration(SETTLER_THREAT_DETOUR_TURNS);
         let previous = self.settler_threat_deferrals.insert(target, until);
         let avoid = self.settler_avoid.get(&uid).map(|(position, _)| *position);
@@ -1538,8 +1542,14 @@ impl AdvancedAi {
                 return true;
             }
             let kept = self.settle_value(g, pid, target);
-            kept <= 0.0
-                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR
+            // The site being left is one link of the walk, and its worth is
+            // read with today's hostiles on it. The walk standard is the
+            // whole walk: under half the best site this Settler has been
+            // sent to, the alternate is refused too. See
+            // `advanced/settler_walk_standard.rs`.
+            (kept <= 0.0
+                || self.settle_value(g, pid, *candidate) >= kept * SETTLER_DETOUR_VALUE_FLOOR)
+                && self.detour_alternate_clears_walk_standard(g, pid, uid, target, *candidate)
         });
         let Some(fallback) = fallback else {
             match previous {
@@ -3164,9 +3174,18 @@ impl AdvancedAi {
         // returned 249 events, 100% military, **zero settlers**. So the cause is
         // here, on our own board, and this is the only place that can say it.
         //
-        // Gated on the journal level: the reason costs a second `route_step`, and
-        // A* is not worth paying for on a turn nobody is reading.
-        if !moved && self.journal().wants(crate::reasoning::Level::Detail) {
+        // A second hold can trigger a founding even when the journal is
+        // off, filtered or out of space. Both checks use the same route
+        // on the unchanged board. Skip the extra A* search if neither
+        // needs it.
+        let report_hold = !moved && self.journal().wants(crate::reasoning::Level::Detail);
+        let consider_founding = !moved
+            && self.settler_founds_under_raiders
+            && self.settler_blocked_turns.get(&uid).copied().unwrap_or(0) >= 1;
+        let next_step = (current != target && (report_hold || consider_founding))
+            .then(|| g.route_step(uid, target, 0))
+            .flatten();
+        if report_hold {
             // ⚠ Name the BLOCKER, not just the fact of blocking. Replaying four
             // live runs with only the coarse reason returned 83 holds against 292
             // march attempts, and 67 of them — 81% — were "the next tile refuses
@@ -3194,9 +3213,7 @@ impl AdvancedAi {
             // still on only 13% of their turns to t60 against a median 6 HELD
             // lines a game. Named apart so the idle census and the HELD counts
             // stop reading an ordinary turn's end as a stall.
-            let end_of_move = (current != target)
-                .then(|| g.route_step(uid, target, 0))
-                .flatten()
+            let end_of_move = next_step
                 .filter(|step| {
                     !g.can_move(uid, *step) && g.unit_ids_at(*step).iter().all(|o| *o == uid)
                 })
@@ -3211,7 +3228,7 @@ impl AdvancedAi {
                 let why = if current == target {
                     "it is already standing on its target".to_string()
                 } else {
-                    match g.route_step(uid, target, 0) {
+                    match next_step {
                         None => "no route to it on our own board".to_string(),
                         Some(step) if !g.can_move(uid, step) => {
                             let occupant = g
@@ -3239,17 +3256,15 @@ impl AdvancedAi {
                 think!(self.journal(), Expansion, Detail, "Settler HELD short of {target:?}";
                        "{} tiles away and it did not move — {why}{sid}",
                        g.wdist(current, target); target);
-                // `settler-founds-under-raiders`: held by the safe-step guard a
-                // second turn running, among barbarians only, it founds where
-                // it stands. See `advanced/settler_raiders.rs`.
-                if current != target
-                    && matches!(g.route_step(uid, target, 0), Some(step) if g.can_move(uid, step))
-                    && self.settler_blocked_turns.get(&uid).copied().unwrap_or(0) >= 1
-                    && self.settler_founds_among_raiders(g, pid, uid)
-                {
-                    return true;
-                }
             }
+        }
+        // Only a legal step declined by the safety guard qualifies.
+        // Running out of movement or lacking a route never does.
+        if consider_founding
+            && next_step.is_some_and(|step| g.can_move(uid, step))
+            && self.settler_founds_among_raiders(g, pid, uid)
+        {
+            return true;
         }
         if !self.settler_commit {
             if moved {

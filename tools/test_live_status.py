@@ -520,7 +520,7 @@ def reach(**board):
 #:   religion founded, a rival's public count unreadable), and D, whose old
 #:   summary carries neither field.
 #: - science F (no turn estimate) and G (won).
-#: - culture H: the clock carries no culture lane.
+#: - culture H: an older summary lacks the visitor counts.
 SUMMARY_ROWS = [
     run("civvis-t8-20261126T000000Z", "unfinished", utc="2026-11-26T00:30:00Z"),
     run("civvis-t8-20261126T000000Z-cont1", "rival_victory", utc="2026-11-26T02:00:00Z",
@@ -646,10 +646,19 @@ class SummaryReadings(unittest.TestCase):
         self.assertEqual((science["summaries"], science["with_clock_margin"], science["carrying"]), (2, 1, 1))
         self.assertIsNone(science["margin"])
 
-    def test_a_lane_the_clock_does_not_time(self):
+    def test_older_summary_without_a_culture_reading(self):
         culture = self.clock["culture"]
         self.assertEqual((culture["with_clock_margin"], culture["carrying"]), (1, 0))
         self.assertRegex(live_status.text(self.state), r"culture\s+0/1\s+its summaries carry no reading")
+
+    def test_the_culture_lane_counts_visitor_progress_without_a_forecast(self):
+        files = summary_files()
+        files["civvis-t8-20261126T070000Z"] = clock("culture", margin=None, turns_short=None, progress=0.4)
+        state = self.status(files)
+        lane = next(v for v in state["focus"]["clock_margin"]["by_lane"] if v["lane"] == "culture")
+        self.assertEqual((lane["carrying"], lane["progress"]["p50"]), (1, 0.4))
+        self.assertIsNone(lane["turns_short"])
+        self.assertRegex(live_status.text(state), r"culture\s+1/1\s+.*0\.40")
 
     def test_reach(self):
         reach = self.focus["reach"]
