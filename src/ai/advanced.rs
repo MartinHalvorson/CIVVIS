@@ -9576,6 +9576,51 @@ pub struct AdvancedAi {
     /// of ours). See `advanced/outgrown_army_holds_the_claims_2.rs`. Off by
     /// default.
     outgrown_army_holds_the_claims_2: bool,
+    /// `napoleon-checks-the-report` (Napoleon's maxim LXIII): a blow whose
+    /// forecast is below its asking price and that kills nothing is refused,
+    /// whatever the plan's bonuses add. See `advanced/napoleon_maxims.rs`.
+    /// Off by default.
+    napoleon_checks_the_report: bool,
+    /// `napoleon-cool-head` (maxim LXXIII): the turn's threatened city needs
+    /// two readings in a row unless the city itself is hit, and stands down
+    /// after two clear ones. See `advanced/napoleon_maxims.rs`. Off by
+    /// default.
+    napoleon_cool_head: bool,
+    /// `napoleon-cool-head`: the readings it keeps between turns.
+    napoleon_cool_head_state: napoleon_maxims::CoolHead,
+    /// `napoleon-determined-courage` (maxim LXV): a blow the forecast backs
+    /// and the attacker survives pays no local-superiority caution. See
+    /// `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_determined_courage: bool,
+    /// `napoleon-flank-premortem` (maxim VIII): a lone soldier whose tile
+    /// reads fatal if every hostile in reach struck it steps to the safest
+    /// neighbour. See `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_flank_premortem: bool,
+    /// `napoleon-keeps-pushing` (maxim IX): a blow on a wounded enemy the
+    /// attacker survives earns a pursuit premium. See
+    /// `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_keeps_pushing: bool,
+    /// `napoleon-masses-before-the-walls` (maxim XXIX): no blow on a city that
+    /// does not take it before three soldiers stand near it. See
+    /// `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_masses_before_the_walls: bool,
+    /// `napoleon-objects-to-the-lost-blow` (maxim LXXII): a blow that kills
+    /// nothing is refused when the attacker does not survive it or survives
+    /// only to die to the enemy's expected reply. See
+    /// `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_objects_to_the_lost_blow: bool,
+    /// `napoleon-one-chief` (maxim LXIV): near the plan's objective city, a
+    /// soldier's non-lethal blows serve the objective alone. See
+    /// `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_one_chief: bool,
+    /// `napoleon-refuses-prepared-ground` (maxim XVI): a non-lethal blow pays
+    /// for the defender's hills, woods, fort, river and fortification. See
+    /// `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_refuses_prepared_ground: bool,
+    /// `napoleon-war-needs-its-objective` (maxim V): a declaration on a major
+    /// is held unless one of its cities faces 1.5x its defence in our soldiers
+    /// within six tiles. See `advanced/napoleon_maxims.rs`. Off by default.
+    napoleon_war_needs_its_objective: bool,
     /// `launcher-war-raids-without-a-capture`: a declaration of war on a
     /// decisive space racer that has not launched, with a pad of its we have
     /// seen standing in reach of our soldiers, is not held by
@@ -12977,6 +13022,9 @@ mod missionary_field;
 /// peace on the front once the tide has run against us for long enough
 /// with nothing left in reach. Opt-in gene `one-war-at-a-time`; see
 /// `advanced/one_war.rs`.
+/// Ten opt-in genes, one per maxim of Napoleon's. See
+/// `advanced/napoleon_maxims.rs`.
+mod napoleon_maxims;
 mod one_war;
 /// A siege whose field defenders remove most of the army with one blow
 /// stands down. Opt-in gene `outclassed-siege-stands-down`; see
@@ -15357,7 +15405,7 @@ impl AdvancedAi {
         {
             return true;
         }
-        if plan.threatened_city != self.threatened_city(g, pid) {
+        if plan.threatened_city != self.planned_threatened_city(g, pid) {
             return true;
         }
         if let Some((rival, counter)) = self.actionable_victory_denial(g, pid) {
@@ -29073,6 +29121,10 @@ impl AdvancedAi {
         self.record_culture_curves(g, pid);
         // See `engine_culture_clock`: one reading per rival per turn.
         self.record_engine_culture_clock(g, pid);
+        // `napoleon-cool-head`: the turn's threat reading, once, before the
+        // plan is judged stale. Nothing with the gene off. See
+        // `advanced/napoleon_maxims.rs`.
+        self.napoleon_read_the_threat(g, pid);
         self.maintain_war_plan(g, pid);
         // The air surge's own lifecycle, after the melee appointment so the
         // two can never both own the grand strategy in the same turn: the

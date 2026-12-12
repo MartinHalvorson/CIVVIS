@@ -192,6 +192,16 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `diplo-seat-statue-harbor-2` | off (unmeasured) | Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`. | 1 \| 2 |
 | `hopeless-duel-plays-for-score` | off (unmeasured) | Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`. | 1 \| 1 |
 | `launcher-war-raids-without-a-capture` | off (unmeasured) | `launcher-war-raids-without-a-capture`: a declaration on a decisive space racer whose pad our soldiers reach skips the capture gate. | 1 \| 1 |
+| `napoleon-checks-the-report` | off (unmeasured) | Opt-in gene `napoleon-checks-the-report` (Napoleon's maxim LXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-cool-head` | off (unmeasured) | Opt-in gene `napoleon-cool-head` (Napoleon's maxim LXXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-determined-courage` | off (unmeasured) | Opt-in gene `napoleon-determined-courage` (Napoleon's maxim LXV); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-flank-premortem` | off (unmeasured) | Opt-in gene `napoleon-flank-premortem` (Napoleon's maxim VIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-keeps-pushing` | off (unmeasured) | Opt-in gene `napoleon-keeps-pushing` (Napoleon's maxim IX); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-masses-before-the-walls` | off (unmeasured) | Opt-in gene `napoleon-masses-before-the-walls` (Napoleon's maxim XXIX); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-objects-to-the-lost-blow` | off (unmeasured) | Opt-in gene `napoleon-objects-to-the-lost-blow` (Napoleon's maxim LXXII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-one-chief` | off (unmeasured) | Opt-in gene `napoleon-one-chief` (Napoleon's maxim LXIV); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-refuses-prepared-ground` | off (unmeasured) | Opt-in gene `napoleon-refuses-prepared-ground` (Napoleon's maxim XVI); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
+| `napoleon-war-needs-its-objective` | off (unmeasured) | Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `outgrown-army-holds-the-claims-2` | off (unmeasured) | `outgrown-army-holds-the-claims-2`: version 2 of `outgrown-army-holds-the-claims`; see `advanced/outgrown_army_holds_the_claims_2.rs`. | 1 \| 2 |
 | `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |
 | `raid-war-keeps-its-siege` | off (unmeasured) | Opt-in gene `raid-war-keeps-its-siege`; see `advanced/raid_war_keeps_its_siege.rs`. | 1 \| 1 |
