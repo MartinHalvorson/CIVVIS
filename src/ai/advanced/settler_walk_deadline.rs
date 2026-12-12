@@ -195,7 +195,9 @@ pub const SETTLER_WALK_DEADLINE_STEP_MARGIN: f64 = 3.0;
 
 /// The least a site within reach may be worth, as a share of the site the
 /// Settler was walking to. Half: the deadline trades a better city for a
-/// nearer one, never a plan for a wasteland.
+/// nearer one, never a plan for a wasteland. The site it was walking to is
+/// read as the walk standard, the best one it has been sent to that can
+/// still take a city: see `advanced/settler_walk_standard.rs`.
 pub const SETTLER_WALK_DEADLINE_VALUE_SHARE: f64 = 0.5;
 
 impl AdvancedAi {
@@ -336,10 +338,9 @@ impl AdvancedAi {
         uid: u32,
     ) -> Option<(Pos, f64)> {
         let here = g.units[&uid].pos;
-        let floor = self
-            .settler_targets
-            .get(&uid)
-            .map(|target| self.settle_value(g, pid, *target) * SETTLER_WALK_DEADLINE_VALUE_SHARE);
+        // Half the walk standard, never less than half the plan it holds.
+        // See `advanced/settler_walk_standard.rs`.
+        let floor = self.settler_walk_floor(g, pid, uid);
         self.settler_walk_deadline_candidates(g, pid, uid)
             .into_iter()
             .filter(|(pos, worth)| {

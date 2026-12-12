@@ -6491,6 +6491,12 @@ pub struct AdvancedAi {
     /// no-safe-alternate path already does, so the site stays in the ranking
     /// and the settler waits out a blocker whose clock is the shorter one.
     ///
+    /// The deferred site is one link of the walk and is priced with today's
+    /// hostiles on it, so a chain of detours passed each link and still
+    /// walked a Settler from a site worth 183.9 to a snow tile (2026-12-12).
+    /// The fallback must also clear half the walk standard. See
+    /// `advanced/settler_walk_standard.rs`.
+    ///
     /// Opt-in gene `detour-keeps-the-site-worth`.
     detour_keeps_the_site_worth: bool,
     /// `doomed-blow-veto`: a unit whose every blow this turn would leave it
@@ -10714,6 +10720,12 @@ pub struct AdvancedAi {
     /// reads it. Frozen at the takeover so the gene's own pick never becomes
     /// its floor. See `advanced/stalled_settler_site.rs`.
     stalled_settler_floor: BTreeMap<u32, Option<f64>>,
+    /// Every site each Settler has been sent to: the plan it held as a turn
+    /// began and the plan a threat detour replaced. The walk standard reads
+    /// the best of them that can still take a city. Empty unless a fast
+    /// founding or `detour-keeps-the-site-worth` is on. See
+    /// `advanced/settler_walk_standard.rs`.
+    settler_walk_plans: BTreeMap<u32, BTreeSet<Pos>>,
     /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
     /// near site `stalled-settler-takes-a-safe-site` named while it stays
     /// legal, instead of re-picking every turn, and founds on a legal tile
@@ -12193,6 +12205,11 @@ pub struct AdvancedAi {
     /// behind the tier below. See `advanced/war_learns_the_castle.rs`.
     /// Opt-in.
     war_learns_the_castle: bool,
+    /// `war-in-hand-buys-the-gun-resource`: the Niter or Oil purchase and the
+    /// deposit buy run for a campaign whose target we are at war with under
+    /// any victory target, not only Domination. See
+    /// `advanced/war_in_hand_buys_the_gun_resource.rs`. Opt-in.
+    war_in_hand_buys_the_gun_resource: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -12660,6 +12677,9 @@ mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
+/// `war-in-hand-buys-the-gun-resource`: see
+/// `advanced/war_in_hand_buys_the_gun_resource.rs`.
+mod war_in_hand_buys_the_gun_resource;
 /// `war-learns-the-castle`: see `advanced/war_learns_the_castle.rs`.
 mod war_learns_the_castle;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
@@ -13987,6 +14007,10 @@ mod settler_target_floor;
 /// An opening Settler that has walked too long founds within reach. One
 /// opt-in gene; see `advanced/settler_walk_deadline.rs`.
 mod settler_walk_deadline;
+/// The best site a Settler has been sent to that can still take a city: the
+/// bar its fast foundings and threat detours are judged by. See
+/// `advanced/settler_walk_standard.rs`.
+mod settler_walk_standard;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -14484,6 +14508,7 @@ impl AdvancedAi {
         self.settler_stranded_at.clear();
         self.settler_relaxed_targets.clear();
         self.stalled_settler_floor.clear();
+        self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
         self.settler_closest.clear();
@@ -14666,6 +14691,10 @@ impl AdvancedAi {
             .stalled_settler_floor
             .iter()
             .filter_map(|(uid, floor)| map.get(uid).map(|new| (*new, *floor)))
+            .collect();
+        self.settler_walk_plans = std::mem::take(&mut self.settler_walk_plans)
+            .into_iter()
+            .filter_map(|(uid, sites)| map.get(&uid).map(|new| (*new, sites)))
             .collect();
         self.stalled_settler_locks = self
             .stalled_settler_locks

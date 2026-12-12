@@ -3,7 +3,8 @@
 
 Current tournaments draw a separate genome for every seat. Report the
 on-minus-off difference in the metric's own units and cluster its standard
-error by game. The optional target and mask filters use lobby assignments.
+error by game. Target, mask and prerequisite filters use only assignments
+made before play. Repeated --requires options must all be satisfied.
 A final tech or city count also depends on how long a game lasted.
 
 Old foldover files still use the original matched-seat estimator and scale.
@@ -82,6 +83,7 @@ def read(paths, *, metric=None):
                 row["_genes"] = current
                 if independent:
                     row["_screened"] = screened
+                    row["_families"] = profile.get("families")
                 rows.append(row)
     if genes is None:
         raise SystemExit("no header row. Supply a gene_screen --out file")
@@ -164,7 +166,12 @@ def independent_games(rows, metric, *, target=None, mask=None):
 
 
 def independent_contrast(games, column):
-    """The screen's unadjusted slope and clustered sandwich error, on minus off.
+    """The screen's unadjusted slope and clustered sandwich error, on minus off."""
+    return _fit(games, column, keep_scores=False)[0]
+
+
+def _fit(games, column, *, keep_scores):
+    """Return the contrast and each game's contribution to its clustered error.
 
     In the two-group regression, a seat contributes its residual divided
     by its own arm's seat count, with a minus sign for the off arm. Sum
@@ -172,9 +179,14 @@ def independent_contrast(games, column):
     """
     cells = []
     n_on = n_off = 0
+    count = 0
     sum_on = sum_off = 0.0
     binary = True
     for game in games:
+        # Keep the game aligned with its other seats in the complementary
+        # group. Empty groups contribute zero to the joint sandwich.
+        if game:
+            count += 1
         on = off = 0
         y_on = y_off = 0.0
         for genome, outcome in game:
@@ -191,25 +203,109 @@ def independent_contrast(games, column):
         sum_off += y_off
         cells.append((on, off, y_on, y_off))
     if not n_on or not n_off:
-        return None
+        return None, None
     a, b = sum_on / n_on, sum_off / n_off
-    count = len(cells)
     # gene_screen requires ten spare rows beyond the intercept and slope.
     if n_on + n_off < 12 or count < 2:
-        return a - b, math.inf, n_on, n_off
-    variance = math.fsum(
-        ((y_on - on * a) / n_on - (y_off - off * b) / n_off) ** 2
+        return (a - b, math.inf, n_on, n_off), None
+    scores = (
+        (y_on - on * a) / n_on - (y_off - off * b) / n_off
         for on, off, y_on, y_off in cells
-    ) * count / (count - 1)
+    )
+    if keep_scores:
+        scores = list(scores)
+    variance = math.fsum(x ** 2 for x in scores) * count / (count - 1)
     if binary and (not sum_on or not sum_off):
         # Match GeneColumn::empty_arm_floor when one arm saw no events.
         floor = (a * (1 - a) / n_on + b * (1 - b) / n_off) * (n_on + n_off) / count
         variance = max(variance, floor)
-    return a - b, math.sqrt(variance), n_on, n_off
+    # The binary floor is a marginal safeguard. It supplies no joint
+    # covariance when a cell has only one outcome.
+    if not keep_scores or (binary and (a in (0, 1) or b in (0, 1))):
+        scores = None
+    return (a - b, math.sqrt(variance), n_on, n_off), scores
+
+
+def conditional_contrast(games, column, requirements):
+    """Compare the gene's on-minus-off differences with and without prerequisites.
+
+    Each requirement is a group of alternative columns. Each game can have
+    seats on both sides, so subtract the two contributions within the game
+    before squaring. Adding marginal variances would lose their covariance.
+    """
+    met, missing = [], []
+    for game in games:
+        if not game:
+            continue
+        met.append([])
+        missing.append([])
+        for genome, outcome in game:
+            eligible = all(any(genome[c] == "1" for c in group) for group in requirements)
+            (met if eligible else missing)[-1].append((genome, outcome))
+    yes, met_scores = _fit(met, column, keep_scores=True)
+    no, missing_scores = _fit(missing, column, keep_scores=True)
+    difference = None
+    if yes is not None and no is not None:
+        se = math.inf
+        if met_scores is not None and missing_scores is not None:
+            count = len(met)
+            variance = math.fsum((i - j) ** 2 for i, j in zip(met_scores, missing_scores))
+            se = math.sqrt(variance * count / (count - 1))
+        difference = yes[0] - no[0], se
+    return [(sum(map(bool, group)), sum(map(len, group)), fit)
+            for group, fit in ((met, yes), (missing, no))], difference
+
+
+def report_conditional(args, genes, row, wanted, games):
+    if len(wanted) != 1 or wanted[0] not in row["_screened"]:
+        raise SystemExit("--requires needs one screened treatment in --genes")
+    gene = wanted[0]
+    families = row["_families"]
+    if families is None:
+        # Older independent headers omitted the list of version families.
+        if __package__:
+            from .genes import families_of
+        else:
+            from genes import families_of
+        families = families_of(genes)
+    if any(gene in family for family in families):
+        raise SystemExit("choose an unversioned treatment to keep other versions out of its off arm")
+    indices = {tag: i for i, tag in enumerate(genes)}
+    requirements = []
+    for option in args.requires:
+        tags = [part.strip() for part in option.split(",")]
+        for tag in tags:
+            if tag not in indices:
+                raise SystemExit(f"unknown prerequisite {tag!r}")
+            if tag == gene:
+                raise SystemExit("a treatment cannot be its own prerequisite")
+        requirements.append([indices[tag] for tag in tags])
+    groups, difference = conditional_contrast(games, indices[gene], requirements)
+    points = args.self_test and args.metric == "win"
+    scale = 100 if points else 1
+    units = "win percentage points" if points else args.metric
+    conditions = " and ".join("(" + " or ".join(genes[i] for i in g) + ")" for g in requirements)
+    print(f"{gene} · {units} · on minus off · clustered by game")
+    print(f"Prerequisites {conditions}")
+    for label, (count, seats, fit) in zip(("Met", "Missing"), groups):
+        prefix = f"{label:<8} {count} games · {seats} seats"
+        if fit is None:
+            print(f"{prefix} · no two-arm comparison")
+        else:
+            delta, se, on, off = fit
+            print(f"{prefix} · {on} on · {off} off · {scale * delta:+.6f} · SE {scale * se:.6f}")
+    if difference is not None:
+        delta, se = difference
+        print(f"Interaction (met minus missing) · {scale * delta:+.6f} · SE {scale * se:.6f}")
+        if not math.isfinite(se):
+            print("Interaction error unresolved with sparse or constant binary cells")
+    return 0
 
 
 def report_independent(args, genes, rows, wanted):
     games = independent_games(rows, args.metric, target=args.target, mask=args.mask)
+    if args.requires:
+        return report_conditional(args, genes, rows[0], wanted, games)
     selected = set(wanted) & rows[0]["_screened"]
     results = []
     for column, gene in enumerate(genes):
@@ -246,6 +342,9 @@ def main(argv=None):
     ap.add_argument("--mask",
                     help="victories disabled in an independent game, e.g. none or diplomatic+religious")
     ap.add_argument("--genes", help="comma-separated; default every screened gene")
+    ap.add_argument("--requires", action="append", metavar="TAG[,TAG...]",
+                    help="compare one unversioned gene with and without these prerequisites. "
+                         "Accept any tag within a group and require every repeated group")
     ap.add_argument(
         "--self-test",
         action="store_true",
@@ -260,6 +359,8 @@ def main(argv=None):
     wanted = [tag.strip() for tag in args.genes.split(",")] if args.genes else genes
     if "_screened" in rows[0]:
         return report_independent(args, genes, rows, wanted)
+    if args.requires:
+        ap.error("--requires needs independent draws")
     if args.target is not None or args.mask is not None:
         ap.error("--target and --mask require independent draws")
     pairs = seat_pairs(rows)
