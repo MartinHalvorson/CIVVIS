@@ -7168,6 +7168,15 @@ pub const GENES: &[Gene] = &[
     // (36 seats): win +5.7 pp (SE 14.7), civilians lost +1.3 (z +2.7);
     // opt-in, unarmed. See `advanced/reserve_garrisons_the_short_cities.rs`.
     Gene { tag: "reserve-garrisons-the-short-cities", field: "reserve_garrisons_the_short_cities", kind: Kind::OptIn, enable: AdvancedAi::enable_reserve_garrisons_the_short_cities, disable: AdvancedAi::disable_reserve_garrisons_the_short_cities },
+    // `pillaged-districts-repair-first-2`: version 2 of
+    // `pillaged-districts-repair-first` (which it carries). Version 1 never
+    // passes a soldier at war; live Deity 044137Z built a 16-turn Helicopter
+    // over a pillaged University while Poland's raids took Science from 165
+    // to 67. Across 12-11/12-12 live games 1,184 city-turns at war held a
+    // safe repair behind a soldier, 771 of them with more than 3 turns to
+    // go. A quick repair now passes a slow soldier when no enemy is near the
+    // city. See `advanced/pillaged_repairs_first.rs`.
+    Gene { tag: "pillaged-districts-repair-first-2", field: "pillaged_districts_repair_first_2", kind: Kind::OptIn, enable: AdvancedAi::enable_pillaged_districts_repair_first_2, disable: AdvancedAi::disable_pillaged_districts_repair_first_2 },
     // ---- append: s-s ------------------------------------------------
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost

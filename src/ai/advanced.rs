@@ -10449,6 +10449,10 @@ pub struct AdvancedAi {
     /// Retainers garrison walk before the reserve's hold. See
     /// `advanced/reserve_garrisons_the_short_cities.rs`. Opt-in.
     reserve_garrisons_the_short_cities: bool,
+    /// `pillaged-districts-repair-first-2`: version 1, and at war a quick
+    /// repair passes a slow soldier at the head of a city no enemy is near.
+    /// See `advanced/pillaged_repairs_first.rs`. Opt-in.
+    pillaged_districts_repair_first_2: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
