@@ -624,6 +624,24 @@ class NextHeadPrebuildTest(unittest.TestCase):
         # The next boundary plays what the tree now holds, with no second copy.
         self.assertEqual(self._replay(third), second)
 
+    def test_the_replay_window_counts_from_the_build_not_from_the_copy(self) -> None:
+        release = self._build_in_repo(self.first)
+        self._make_tree()
+        second = self._commit("second")
+        done = self._zsh(f"prebuild_once {self.first}")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        third = self._commit("third")
+        kept = self.tree / "target/built/.civvis-built-revision"
+        made = kept.stat().st_mtime - 21000
+        os.utime(kept, (made, made))
+        self.assertEqual(self._replay(third), second)
+        self.assertEqual(int((release / ".civvis-built-revision").stat().st_mtime), int(made))
+        # 601 s later the installed pair is past the window it was built in.
+        stamp = release / ".civvis-built-revision"
+        os.utime(stamp, (made - 601, made - 601))
+        os.utime(kept, (made - 601, made - 601))
+        self.assertEqual(self._replay(third), "declined")
+
     def test_a_kept_prebuild_behind_the_trees_own_build_is_not_installed(self) -> None:
         self._make_tree()
         done = self._zsh(f"prebuild_once {'0' * 40}")     # keeps `first`

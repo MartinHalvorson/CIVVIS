@@ -757,8 +757,8 @@ build_stamp_matches() {
 # the next head compiling beside the game, at the supervisor's own priority.
 # The stamp still vouches for every byte played and the game is filed under
 # the revision it ran (`CIVVIS_COMMIT`). A build is replayed for at most
-# BUILT_HEAD_REPLAY_S after this tree got it, the staleness a dropped network
-# is already allowed (HEAD_FETCH_GRACE_S); past that the boundary builds the
+# BUILT_HEAD_REPLAY_S after it was made, the staleness a dropped network is
+# already allowed (HEAD_FETCH_GRACE_S); past that the boundary builds the
 # exact head as before. A host that builds in a minute never enters this:
 # its last build is under the limit. `0` never replays.
 BUILT_HEAD_REPLAY_S=${CIVVIS_BUILT_HEAD_REPLAY_S:-21600}
@@ -993,7 +993,9 @@ install_prebuilt() {
       || cp "$src/$bin" "$dest/.$bin.$$.tmp" || return 1
     mv -f "$dest/.$bin.$$.tmp" "$dest/$bin" || return 1
   done
-  cp "$src/$BUILD_STAMP_NAME" "$dest/$BUILD_STAMP_NAME.$$.tmp" || return 1
+  # -p: the stamp keeps the moment the build was made, which is what
+  # BUILT_HEAD_REPLAY_S is counted from.
+  cp -p "$src/$BUILD_STAMP_NAME" "$dest/$BUILD_STAMP_NAME.$$.tmp" || return 1
   mv -f "$dest/$BUILD_STAMP_NAME.$$.tmp" "$dest/$BUILD_STAMP_NAME" || return 1
   build_stamp_matches "$dest" "$revision"
 }
