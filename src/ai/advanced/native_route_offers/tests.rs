@@ -95,8 +95,8 @@ fn a_refused_or_already_used_offer_does_not_block_the_fallback() {
     let (mut g, origin, home, abroad) = board();
     offer(&mut g, origin, abroad);
     assert_eq!(choices(&g, origin), vec![abroad]);
-    Arc::make_mut(&mut g.blocked_trade_routes)
-        .insert((g.cities[&origin].pos, g.cities[&abroad].pos));
+    let refused = (g.cities[&origin].pos, g.cities[&abroad].pos);
+    Arc::make_mut(&mut g.blocked_trade_routes).insert(refused);
     assert_eq!(choices(&g, origin), vec![home]);
     Arc::make_mut(&mut g.blocked_trade_routes).clear();
     g.routes.push(TradeRoute {
