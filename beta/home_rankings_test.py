@@ -700,7 +700,9 @@ class HomeRankings(unittest.TestCase):
         )]
         self.assertEqual(places, sorted(places))
         main = LANDING[LANDING.index('<main class="shell">'):LANDING.index("</main>")]
-        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["elo", "bench", "watch"])
+        # Over them all, since 2026-12-11, the week's two counts of games
+        # (`beta/general_page_test.py`).
+        self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["games", "elo", "bench", "watch"])
         section = LANDING[places[2]:places[3]]
         bare = lambda text: [line.strip() for line in text.strip().split("\n")]  # noqa: E731
         # The benchmark keeps Win Analytics' section header and table

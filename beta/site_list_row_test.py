@@ -49,7 +49,9 @@ SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta
 #: that day, "we want a new ai insights", which is listed over them; and,
 #: 2026-11-26, "please add another chart to the end of charts/ called random
 #: ai charts"; and, 2026-11-28, "add a project chronology to charts/ at the
-#: end for now", the last). AI Insights left the list on 2026-12-04, when its
+#: end for now", the last until General was put after it on 2026-12-11: "Add
+#: the live charts for these over time a new chart/General"). AI Insights left
+#: the list on 2026-12-04, when its
 #: one chart moved to Unreviewed Gen AI Charts (operator: "move ai inishgt
 #: chart into unreviewed gen ai charts. scra the title and notes").
 #: Civ AI Interpretability stands under ELO Rankings since 2026-12-10
@@ -63,6 +65,7 @@ CHARTS = [
     ("civvis-performance", "CIVVIS Performance"),
     ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
     ("project-chronology", "Project Chronology"),
+    ("general", "General"),
 ]
 #: Thought exercises/'s games, in the order its list gives them, by address
 #: (operator, 2026-11-28: "the order in the minigames should be edge ...,
@@ -97,7 +100,7 @@ class Row(unittest.TestCase):
         self.assertGreaterEqual(set(headed()), {
             "landing.html", "tournaments.html", "research.html", "elo.html",
             "civs.html", "performance.html", "interpretability.html",
-            "random.html", "chronology.html", "battle.html",
+            "random.html", "chronology.html", "general.html", "battle.html",
         })
 
     def test_the_list_is_first_in_the_header_over_the_title(self):
