@@ -4785,10 +4785,10 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
 struct CostEstimate {
     /// Games with usable seconds and turn counts behind the fit.
     games: usize,
-    /// Change in wall seconds per completed game turn, per enabled major seat.
+    /// Change in seconds per completed game turn, per enabled major seat.
     compute_log_delta: f64,
     compute_log_se: f64,
-    /// Change in whole-game wall seconds, per enabled major seat.
+    /// Change in whole-game seconds, per enabled major seat.
     time_log_delta: f64,
     time_log_se: f64,
 }
@@ -4901,6 +4901,23 @@ impl CostClock {
         }
     }
 
+    fn unit(self) -> &'static str {
+        match self {
+            CostClock::Cpu => "CPU seconds",
+            CostClock::Wall => "wall seconds",
+        }
+    }
+
+    fn method(self) -> serde_json::Value {
+        let unit = self.unit();
+        serde_json::json!({
+            "unit": "percent change per enabled major seat; positive is slower",
+            "compute": format!("log of {unit} per completed turn, per game"),
+            "time": format!("log of whole-game {unit}, per game"),
+            "fit": "OLS on how many seats had each screened gene on, with an intercept; one observation per game with HC1 robust errors",
+        })
+    }
+
     /// The row's seconds on this clock, when it has a usable timing at all.
     fn seconds(self, row: &Row) -> Option<f64> {
         let usable = |seconds: f64| seconds.is_finite() && seconds > 0.0;
@@ -4986,10 +5003,13 @@ fn thread_cpu_seconds() -> Option<f64> {
 /// reaches the same victory in more or fewer turns. Both are read on one
 /// clock, [`cost_clock`]: the game thread's CPU seconds when every timed game
 /// carries them, else wall seconds.
-fn estimate_costs(header: &Header, rows: &[Row]) -> BTreeMap<String, CostEstimate> {
+fn estimate_costs(
+    header: &Header,
+    rows: &[Row],
+    clock: CostClock,
+) -> BTreeMap<String, CostEstimate> {
     let seats = Seats::of(header, rows);
     let width = seats.columns.len();
-    let clock = cost_clock(rows);
     // key -> (count of seats with each gene on, compute log, time log)
     let mut games: BTreeMap<GameKey, (Vec<f64>, f64, f64)> = BTreeMap::new();
     for ((row, signs), key) in seats.rows.iter().zip(&seats.signs).zip(&seats.clusters) {
@@ -5424,6 +5444,7 @@ fn print_interactions(
 /// while the printed table ranks its own copy by effect.
 struct ScreenAnalysis {
     estimates: Estimates,
+    clock: CostClock,
     costs: BTreeMap<String, CostEstimate>,
     tranches: Vec<WinTable>,
     families: Vec<FamilyEstimate>,
@@ -5431,9 +5452,11 @@ struct ScreenAnalysis {
 
 impl ScreenAnalysis {
     fn new(header: &Header, rows: &[Row]) -> Self {
+        let clock = cost_clock(rows);
         Self {
             estimates: estimate(header, rows),
-            costs: estimate_costs(header, rows),
+            clock,
+            costs: estimate_costs(header, rows, clock),
             tranches: reproducibility_tranches(
                 header,
                 rows,
@@ -5448,6 +5471,7 @@ impl ScreenAnalysis {
 fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
     let ScreenAnalysis {
         estimates,
+        clock,
         costs,
         tranches,
         families,
@@ -5892,8 +5916,9 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
          this size, NOT no effect. Each 20k cell is that window's win Δpp / clustered z; on% minus \
          off% is the win Δ. shareΔ is the score-share Δ in points; adjΔpp is the OLS win Δ over \
          every screened gene at once. Cost cells are percent change per enabled major seat ± one \
-         standard error: compute is wall seconds per completed turn, time is whole-game wall \
-         seconds, and positive is slower."
+         standard error. Compute is {unit} per completed turn, time is whole-game {unit}, \
+         and positive is slower.",
+        unit = clock.unit()
     );
     unit_ledger::print(&genes);
     edge_ledger::print(&genes, rows);
@@ -6150,6 +6175,7 @@ fn median_se(values: impl Iterator<Item = f64>) -> f64 {
 fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
     let ScreenAnalysis {
         estimates,
+        clock,
         costs,
         tranches,
         families,
@@ -6263,7 +6289,7 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "seats": estimates.seats,
         "games": estimates.games,
         // Which timing `compute_cost_pct` and `time_cost_pct` were fitted on.
-        "cost_clock": cost_clock(rows).name(),
+        "cost_clock": clock.name(),
         "endings": ending_census(rows),
         "drift": drift_meter(rows).map(|meter| meter.json()),
         "victory_masks": mask_report(header, rows).map(|report| report.json()),
@@ -6316,12 +6342,7 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
                 })
             })
             .collect::<Vec<_>>(),
-        "cost_method": {
-            "unit": "percent change per enabled major seat; positive is slower",
-            "compute": "log of wall seconds per completed turn, per game",
-            "time": "log of whole-game wall seconds, per game",
-            "fit": "OLS on how many seats had each screened gene on, with an intercept; one observation per game with HC1 robust errors",
-        },
+        "cost_method": clock.method(),
         "genes": genes,
     });
     std::fs::write(
@@ -10330,7 +10351,7 @@ mod tests {
             // +10% compute per enabled seat on gene 0; gene 1 costs nothing.
             row.secs = 50.0 * 1.10f64.powf(n);
         }
-        let costs = estimate_costs(&header, &rows);
+        let costs = estimate_costs(&header, &rows, cost_clock(&rows));
         let g0 = costs.get("g0").expect("gene 0 priced");
         assert!(
             (g0.compute_pct() - 10.0).abs() < 0.05,
@@ -10369,8 +10390,17 @@ mod tests {
             row.cpu_secs = Some(cpu);
             row.secs = cpu + stopped;
         }
-        assert_eq!(cost_clock(&rows), CostClock::Cpu);
-        let costs = estimate_costs(&header, &rows);
+        let cpu = ScreenAnalysis::new(&header, &rows);
+        assert_eq!(cpu.clock, CostClock::Cpu);
+        assert_eq!(
+            cpu.clock.method()["compute"],
+            "log of CPU seconds per completed turn, per game"
+        );
+        assert_eq!(
+            cpu.clock.method()["time"],
+            "log of whole-game CPU seconds, per game"
+        );
+        let costs = cpu.costs;
         let g0 = costs.get("g0").expect("gene 0 priced");
         assert!(
             (g0.compute_pct() - 10.0).abs() < 0.05,
@@ -10380,8 +10410,17 @@ mod tests {
         // The same rows on the wall clock: the stopped games make the gene
         // look cheap.
         rows[0].cpu_secs = None;
-        assert_eq!(cost_clock(&rows), CostClock::Wall);
-        let wall = estimate_costs(&header, &rows);
+        let mixed = ScreenAnalysis::new(&header, &rows);
+        assert_eq!(mixed.clock, CostClock::Wall);
+        assert_eq!(
+            mixed.clock.method()["compute"],
+            "log of wall seconds per completed turn, per game"
+        );
+        assert_eq!(
+            mixed.clock.method()["time"],
+            "log of whole-game wall seconds, per game"
+        );
+        let wall = mixed.costs;
         assert!(
             wall["g0"].compute_pct() < 5.0,
             "{}",
@@ -10422,7 +10461,7 @@ mod tests {
     fn rows_without_timings_publish_no_cost() {
         let (header, rows) = synthetic(2, 50, |bits, _| (bits[0], 0.3));
         assert!(
-            estimate_costs(&header, &rows).is_empty(),
+            estimate_costs(&header, &rows, cost_clock(&rows)).is_empty(),
             "secs are 0.0 in test rows"
         );
     }

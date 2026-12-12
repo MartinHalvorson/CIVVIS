@@ -489,6 +489,9 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-statue-harbor-2`; see
         /// [`Self::diplo_seat_statue_harbor_2`].
         diplo_seat_statue_harbor_2 => enable_diplo_seat_statue_harbor_2, disable_diplo_seat_statue_harbor_2;
+        /// Opt-in gene `capture-scar-deepens-on-the-ground`; see
+        /// [`Self::capture_scar_deepens_on_the_ground`].
+        capture_scar_deepens_on_the_ground => enable_capture_scar_deepens_on_the_ground, disable_capture_scar_deepens_on_the_ground;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

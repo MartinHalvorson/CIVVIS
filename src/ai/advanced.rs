@@ -2018,6 +2018,41 @@ impl Clone for LaneProgressCache {
     }
 }
 
+/// Inputs common to the shortlist and the full site forecast. Spending
+/// gold or gaining a suzerainty need not write any tile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SettlementInputs {
+    pid: usize,
+    speed: crate::setup::GameSpeed,
+    topology: crate::world::Topology,
+    granary: Option<Option<bool>>,
+    mohenjo_daro: bool,
+    can_annex: bool,
+    coastal: bool,
+    coastal_resources: bool,
+    fresh_water: bool,
+    nusantara: bool,
+    tundra: bool,
+}
+
+/// Two decision views can write different terrain to the same positions.
+/// Save shared snapshots so both stages can check the actual ground.
+#[derive(Clone)]
+struct SettlementGround {
+    inputs: SettlementInputs,
+    civ: String,
+    rules: Arc<crate::rules::Rules>,
+    tiles: crate::world::TileGrid,
+    observed_water: Arc<BTreeMap<Pos, bool>>,
+    explored: Option<crate::explored_set::ExploredSet>,
+}
+
+#[derive(Clone, Default)]
+struct SettlementPrefilterMemo {
+    ground: Option<SettlementGround>,
+    scores: crate::fast_map::FastMap<Pos, f64>,
+}
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2028,26 +2063,17 @@ impl Clone for LaneProgressCache {
 /// every value whose inputs provably did not move; see
 /// `SettlementAtlas::restart` in `advanced/settlement_value.rs`. Between
 /// restarts it answers exactly as it always did.
-/// A seat's prefilter score per plot
-/// (`settlement_prefilter_score_with_water_science_wonder`) and the key of
-/// everything those scores read (`AdvancedAi::settlement_prefilter_key`).
-#[derive(Clone, Default)]
-struct SettlementPrefilterMemo {
-    key: Option<(usize, u64)>,
-    scores: crate::fast_map::FastMap<Pos, f64>,
-}
-
 #[derive(Default)]
 struct SettlementAtlas {
     turn: Option<u32>,
     map_epoch: u64,
-    pid: usize,
-    /// Each value with the key (`AdvancedAi::settlement_atlas_key`) it was
-    /// derived under.
-    values: BTreeMap<Pos, (f64, u64)>,
+    /// Changes each time the atlas accepts a new view. A scan borrowing
+    /// one immutable board can reuse its validation until the next restart.
+    revision: u64,
+    values: BTreeMap<Pos, f64>,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
-    ground: Option<crate::world::TileGrid>,
+    ground: Option<SettlementGround>,
     cities: Vec<(u32, Pos, usize)>,
 }
 
@@ -2066,8 +2092,24 @@ impl SettlementAtlas {
         self.turn = None;
     }
 
-    fn matches(&self, g: &Game, pid: usize) -> bool {
-        self.turn == Some(g.turn) && self.map_epoch == g.map.tiles.epoch() && self.pid == pid
+    fn matches(
+        &self,
+        g: &Game,
+        inputs: SettlementInputs,
+        explored: Option<&crate::explored_set::ExploredSet>,
+    ) -> bool {
+        self.turn == Some(g.turn)
+            && self.map_epoch == g.map.tiles.epoch()
+            && self
+                .ground
+                .as_ref()
+                .is_some_and(|ground| ground.unchanged(g, inputs, explored))
+            && self.cities.len() == g.cities.len()
+            && self
+                .cities
+                .iter()
+                .copied()
+                .eq(g.cities.values().map(|c| (c.id, c.pos, c.owner)))
     }
 }
 
@@ -7430,6 +7472,10 @@ pub struct AdvancedAi {
     /// `declared-capture-is-the-objective`: the held city. `None` with the
     /// gene off.
     declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
+    /// `capture-scar-deepens-on-the-ground`: a Settler capture on ground that
+    /// took Settlers before scars it twice as long per earlier capture. See
+    /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
+    capture_scar_deepens_on_the_ground: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -11601,6 +11647,9 @@ pub struct AdvancedAi {
     /// a city that can build it in time is enough. See
     /// `advanced/diplo_statue_harbor.rs`. Opt-in.
     statue_civic_beside_the_harbor: bool,
+    /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
+    /// game. Empty with the gene off; like the scars it survives a remap.
+    settler_capture_ground: Vec<Pos>,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12798,6 +12847,7 @@ mod foreign_site_open_border;
 
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
+mod capture_scar_deepens_on_the_ground;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.

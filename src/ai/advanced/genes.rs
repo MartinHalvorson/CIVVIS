@@ -6191,6 +6191,13 @@ pub const GENES: &[Gene] = &[
     // victory never reached Civil Engineering for want of a Harbor. See
     // `advanced/diplo_seat_statue_harbor_2.rs`.
     Gene { tag: "diplo-seat-statue-harbor-2", field: "diplo_seat_statue_harbor_2", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_statue_harbor_2, disable: AdvancedAi::disable_diplo_seat_statue_harbor_2 },
+    // Live Emperor Inca 12-12 (`civvis-t12-20261212T004156Z`): a Settler lost
+    // at axial (45, 15) on t31 scarred the ground for 30 standard turns,
+    // fifteen at Online speed; Settlers marched back at t69-72 and t94-95 and
+    // the same tile took one at t74 and another at t101. A capture on ground
+    // that took Settlers before scars it twice as long per earlier capture,
+    // up to eight times. See `advanced/capture_scar_deepens_on_the_ground.rs`.
+    Gene { tag: "capture-scar-deepens-on-the-ground", field: "capture_scar_deepens_on_the_ground", kind: Kind::OptIn, enable: AdvancedAi::enable_capture_scar_deepens_on_the_ground, disable: AdvancedAi::disable_capture_scar_deepens_on_the_ground },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
