@@ -52,7 +52,8 @@ class Throughput(unittest.TestCase):
 
     def write(self, extra=b""):
         data = "".join(json.dumps(r) + "\n" for r in self.records).encode()
-        self.batch["deadline"]["raw_rows_sha256"] = hashlib.sha256(data + extra).hexdigest()
+        if self.batch.get("deadline", {}).get("cutoff_at"):
+            self.batch["deadline"]["raw_rows_sha256"] = hashlib.sha256(data + extra).hexdigest()
         (self.path / "scheduler-state.json").write_text(json.dumps({"current": self.batch}))
         (self.path / "frozen.jsonl").write_bytes(data)
         (self.path / "raw.jsonl").write_bytes(data + extra)
@@ -60,6 +61,74 @@ class Throughput(unittest.TestCase):
     def read(self, **kw):
         self.write()
         return report.analyze(self.path, **kw)
+
+    def finish_goal(self):
+        self.batch["completed_at"] = self.batch.pop("deadline")["cutoff_at"]
+        self.batch["last_status"] = dict(complete_games=3, complete_seats=6, header_records=2)
+        for worker in self.batch["reservations"]:
+            worker["returncode"] = "multi_segment_child"
+
+    def test_goal_rate_ends_before_analysis_even_after_a_worker_restart(self):
+        deadline = self.read()
+        self.finish_goal()
+        self.batch["frozen_at"] = "2026-12-01T10:03:15Z"
+        self.batch["reservations"][0]["returncode"] = "launcher_gone_after_restart"
+        full = self.read()
+        self.assertEqual(full, dict(deadline, boundary="goal"))
+        self.assertEqual(math.prod(report.factors(deadline, full).values()), 1)
+        with redirect_stdout(io.StringIO()) as table:
+            report.main([str(self.path)])
+        self.assertIn("without a deadline checksum", table.getvalue())
+
+    def test_incomplete_or_running_goal_is_ineligible(self):
+        self.finish_goal()
+        for row, key, value in [(self.batch, "completed_at", None), (self.batch, "goal_completed_games", 4),
+                                (self.batch["reservations"][1], "returncode", None),
+                                (self.batch["last_status"], "header_records", 3),
+                                (self.batch["last_status"], "complete_games", 2),
+                                (self.batch["last_status"], "complete_seats", 5)]:
+            with self.subTest(key=key):
+                old = row[key]
+                row[key] = value
+                with self.assertRaises(ValueError):
+                    self.read()
+                row[key] = old
+
+    def test_missing_deadline_cannot_fall_back_to_local_hash(self):
+        self.finish_goal()
+        self.batch["raw_rows"] = "raw.jsonl"
+        with self.assertRaisesRegex(ValueError, "completed goal"):
+            self.read()
+        self.batch.pop("raw_rows")
+        self.batch["rows"] = "rows-deadline-cutoff.jsonl"
+        with self.assertRaisesRegex(ValueError, "completed goal"):
+            self.read()
+
+    def test_goal_reached_while_a_future_cut_was_pending(self):
+        self.finish_goal()
+        self.batch["deadline"] = dict(deadline_at="2026-12-01T10:00:15Z")
+        self.assertEqual(self.read()["boundary"], "goal")
+        self.batch["deadline"]["deadline_at"] = "2026-12-01T10:00:05Z"
+        with self.assertRaisesRegex(ValueError, "incomplete deadline"):
+            self.read()
+        self.batch["deadline"].update(deadline_at="2026-12-01T10:00:15Z", frozen_rows="frozen.jsonl")
+        with self.assertRaisesRegex(ValueError, "incomplete deadline"):
+            self.read()
+
+    def test_unmasked_goals_keep_a_separate_profile(self):
+        self.finish_goal()
+        rotated = self.read()
+        self.batch.pop("victory_mask")
+        for h in self.records[:2]:
+            h["victory_mask"] = ""
+        with self.assertRaisesRegex(ValueError, "rules"):
+            self.read()
+        for row in self.records[2:]:
+            row.pop("victories_off")
+        plain = self.read()
+        self.assertEqual(plain["masks"], {"none": plain["total"]})
+        with self.assertRaisesRegex(ValueError, "different lobbies"):
+            report.factors(plain, rotated)
 
     def test_counts_the_game_clock_once_and_the_units_for_each_seat(self):
         r = self.read()
