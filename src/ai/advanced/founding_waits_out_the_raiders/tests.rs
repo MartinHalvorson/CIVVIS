@@ -30,9 +30,15 @@ fn coastal_arrival(seed: u64) -> (Game, AdvancedAi, u32, Pos, Pos) {
             }
         }
     }
-    assert_eq!(game.wdist(site, sea), 1, "the water tile is the site's neighbour");
+    assert_eq!(
+        game.wdist(site, sea),
+        1,
+        "the water tile is the site's neighbour"
+    );
     game.found_city_for(0, capital, None);
-    game.players[0].explored.extend(game.map.tiles.keys().copied());
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.keys().copied());
     game.players[1].is_barbarian = true;
     game.barb_pid = Some(1);
     game.current = 0;
@@ -42,7 +48,10 @@ fn coastal_arrival(seed: u64) -> (Game, AdvancedAi, u32, Pos, Pos) {
     // arrival branch. The default test AI's threat detour would walk it away
     // first, so the fixture plays the branch under test.
     ai.settler_threat_detour = false;
-    assert!(!ai.settler_threat_detour_on(), "the fixture reaches the arrival branch");
+    assert!(
+        !ai.settler_threat_detour_on(),
+        "the fixture reaches the arrival branch"
+    );
     // As live: `settlement-safety` is not played on the live seat (summary
     // `genome_treatments`, 2026-12-11), so no tile-risk check runs before a
     // stalled Settler founds where it stands.
@@ -62,9 +71,16 @@ fn a_galley_at_the_doorstep_holds_the_arrival() {
     ai.enable_founding_waits_out_the_raiders();
     assert_eq!(ai.raider_fleet_at_the_doorstep(&game, 0, site), Some(sea));
     assert!(ai.founding_waits_out_the_raiders_holds(&game, 0, uid, site));
-    assert_eq!(ai.settler_targets.get(&uid), Some(&site), "it keeps the site while it waits");
+    assert_eq!(
+        ai.settler_targets.get(&uid),
+        Some(&site),
+        "it keeps the site while it waits"
+    );
     ai.disable_founding_waits_out_the_raiders();
-    assert!(!ai.founding_waits_out_the_raiders_holds(&game, 0, uid, site), "exact no-op off");
+    assert!(
+        !ai.founding_waits_out_the_raiders_holds(&game, 0, uid, site),
+        "exact no-op off"
+    );
 }
 
 #[test]
@@ -99,7 +115,9 @@ fn the_wait_is_bounded_and_then_the_site_is_retired() {
     game.turn += game.standard_duration(FOUNDING_RAIDER_HOLD_TURNS);
     assert!(ai.founding_waits_out_the_raiders_holds(&game, 0, uid, site));
     assert!(
-        ai.settler_dead_sites.get(&uid).is_some_and(|dead| dead.contains_key(&site)),
+        ai.settler_dead_sites
+            .get(&uid)
+            .is_some_and(|dead| dead.contains_key(&site)),
         "the raided site is retired for this Settler"
     );
     assert_eq!(ai.settler_targets.get(&uid), None);
@@ -114,7 +132,10 @@ fn the_fleet_sailing_releases_the_hold() {
     assert!(ai.founding_waits_out_the_raiders_holds(&game, 0, uid, site));
     game.remove_unit(galley);
     assert!(!ai.founding_waits_out_the_raiders_holds(&game, 0, uid, site));
-    assert!(ai.founding_raider_holds.is_empty(), "a sailed fleet clears the wait");
+    assert!(
+        ai.founding_raider_holds.is_empty(),
+        "a sailed fleet clears the wait"
+    );
 }
 
 #[test]
@@ -124,10 +145,18 @@ fn a_far_ship_a_land_raider_and_an_inland_site_change_nothing() {
     let far = crate::hex::offset_to_axial(20, 8);
     assert!(game.wdist(far, site) > RAIDER_DOORSTEP_TILES);
     game.spawn_test_unit("galley", 1, far);
-    assert_eq!(ai.raider_fleet_at_the_doorstep(&game, 0, site), None, "a ship out of reach");
+    assert_eq!(
+        ai.raider_fleet_at_the_doorstep(&game, 0, site),
+        None,
+        "a ship out of reach"
+    );
     let beside = crate::hex::offset_to_axial(12, 8);
     game.spawn_test_unit("warrior", 1, beside);
-    assert_eq!(ai.raider_fleet_at_the_doorstep(&game, 0, site), None, "land raiders are priced elsewhere");
+    assert_eq!(
+        ai.raider_fleet_at_the_doorstep(&game, 0, site),
+        None,
+        "land raiders are priced elsewhere"
+    );
     let inland = crate::hex::offset_to_axial(9, 8);
     let near_inland = crate::hex::offset_to_axial(10, 8);
     assert!(!game
@@ -136,7 +165,11 @@ fn a_far_ship_a_land_raider_and_an_inland_site_change_nothing() {
         .any(|tile| game.rules.is_water(&game.map.tiles[&tile])));
     game.spawn_test_unit("galley", 1, crate::hex::offset_to_axial(14, 9));
     let _ = near_inland;
-    assert_eq!(ai.raider_fleet_at_the_doorstep(&game, 0, inland), None, "an inland site has no doorstep");
+    assert_eq!(
+        ai.raider_fleet_at_the_doorstep(&game, 0, inland),
+        None,
+        "an inland site has no doorstep"
+    );
 }
 
 #[test]
@@ -148,7 +181,10 @@ fn a_stalled_settler_does_not_found_where_it_stands_beside_the_galley() {
     let before = cities(&game);
     assert!(!ai.founds_where_it_stands(&mut game, 0, uid, site));
     assert_eq!(cities(&game), before);
-    assert!(ai.settler_dead_sites.get(&uid).is_some_and(|dead| dead.contains_key(&site)));
+    assert!(ai
+        .settler_dead_sites
+        .get(&uid)
+        .is_some_and(|dead| dead.contains_key(&site)));
 }
 
 #[test]
@@ -157,6 +193,9 @@ fn with_the_gene_off_the_stalled_settler_founds_beside_the_galley() {
     game.spawn_test_unit("galley", 1, sea);
     ai.settler_founds_when_stalled = true;
     let before = cities(&game);
-    assert!(ai.founds_where_it_stands(&mut game, 0, uid, site), "the control founds");
+    assert!(
+        ai.founds_where_it_stands(&mut game, 0, uid, site),
+        "the control founds"
+    );
     assert_eq!(cities(&game), before + 1, "the hook is the only change");
 }

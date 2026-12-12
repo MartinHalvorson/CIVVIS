@@ -147,10 +147,10 @@ impl AdvancedAi {
     }
 
     fn retire_the_raided_site(&mut self, g: &Game, uid: u32, site: Pos) {
-        self.settler_dead_sites
-            .entry(uid)
-            .or_default()
-            .insert(site, g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS));
+        self.settler_dead_sites.entry(uid).or_default().insert(
+            site,
+            g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
+        );
         if self.settler_targets.get(&uid) == Some(&site) {
             self.settler_targets.remove(&uid);
         }

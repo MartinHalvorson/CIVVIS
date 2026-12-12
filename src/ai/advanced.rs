@@ -12838,10 +12838,10 @@ mod diplo_allies_every_friend;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
-/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
-mod diplo_statue_harbor;
 /// `diplo-seat-statue-harbor-2`: see `advanced/diplo_seat_statue_harbor_2.rs`.
 mod diplo_seat_statue_harbor_2;
+/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
+mod diplo_statue_harbor;
 /// `duel-capital-calls-the-garrisons`: see the module.
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
