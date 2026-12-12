@@ -98,6 +98,12 @@ impl AdvancedAi {
         // `advanced/score_builds_the_bath.rs`.
         self.claim_score_bath(g, pid, plan);
         self.claim_early_settler_floor(g, pid, plan);
+        // `banked-settler-resumes`: an idle queue with Settler work banked
+        // takes the Settler back before the growth claims below. Exact no-op
+        // with the gene off. See `advanced/banked_settler_resumes.rs`.
+        if growth_claims {
+            self.claim_banked_settler(g, pid, plan);
+        }
         // `edge-unit-takes-the-soft-city`: the capital and the two cities
         // nearest the soft city train the edge force (and a breaker for
         // walls) while its window is open, ahead of a deferrable item. Exact

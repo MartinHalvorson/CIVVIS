@@ -197,6 +197,9 @@ impl AdvancedAi {
         /// or Bomber goes back to its city's head after the ordinary claims.
         /// See `advanced/air_surge_holds_its_queue.rs`.
         air_surge_holds_its_queue => enable_air_surge_holds_its_queue, disable_air_surge_holds_its_queue;
+        /// Opt-in gene `banked-settler-resumes`; see
+        /// `advanced/banked_settler_resumes.rs`.
+        banked_settler_resumes => enable_banked_settler_resumes, disable_banked_settler_resumes;
         // ---- append: c-d --------------------------------------------
         /// `diplo-wonder-takes-skyscrapers`: see
         /// `advanced/diplo_wonder_takes_skyscrapers.rs`.

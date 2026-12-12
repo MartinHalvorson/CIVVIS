@@ -32,6 +32,8 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
+/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
+mod banked_settler_resumes;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -5818,6 +5820,10 @@ pub struct AdvancedAi {
     /// while the package still wants it. See
     /// `advanced/air_surge_holds_its_queue.rs`. Off by default.
     air_surge_holds_its_queue: bool,
+    /// `banked-settler-resumes`: an idle city with Settler work banked takes
+    /// the Settler back first. See `advanced/banked_settler_resumes.rs`.
+    /// Opt-in.
+    banked_settler_resumes: bool,
     // ---- append: c-d ------------------------------------------------
     /// `duel-capital-keeps-the-guard`: in a two-player game our original
     /// capital keeps a standing Defend row while the rival is at war with us
@@ -12828,10 +12834,10 @@ mod diplo_allies_every_friend;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
-/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
-mod diplo_statue_harbor;
 /// `diplo-seat-statue-harbor-2`: see `advanced/diplo_seat_statue_harbor_2.rs`.
 mod diplo_seat_statue_harbor_2;
+/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
+mod diplo_statue_harbor;
 /// `duel-capital-calls-the-garrisons`: see the module.
 mod duel_capital_calls_the_garrisons;
 #[cfg(test)]
@@ -14640,6 +14646,7 @@ impl AdvancedAi {
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
             barbarian_research_prices_the_field: false,
+            banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
