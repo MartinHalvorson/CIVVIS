@@ -49,7 +49,7 @@ pub(crate) fn opt_in_off_in_both_controllers(tag: &str, read: fn(&AdvancedAi) ->
 /// `false` arm is a control. The day a publication deploys it, the ledger
 /// seats it on both arms and the publication's own CI fails on a control
 /// that is no longer one: `no-city-limit` (#6953) and
-/// `settler-fallback-takes-seen-ground` (#7048, fixed by #7056) each blocked
+/// `settler-fallback-takes-seen-ground` (#7048, fixed by #7054) each blocked
 /// a gene-screen publication this way. An `else` that calls the gene's
 /// `disable_*` keeps the arm a control whatever the ledger says.
 #[test]
