@@ -923,11 +923,11 @@ which path won. It can leave the winning seat unchanged.
 
 1. Vary **only the scoring rules** on identical seat genomes. Compare
    backfilled Tourism without Inspiration credit, contact-gated Tourism
-   without credit, and current rules. The tests change these two mechanisms
+   without credit, and the rules at `342f7659d8`. The tests vary these mechanisms
    in the December engine. They do not reconstruct any complete older
    engine. Use all 192 maps from seed 121810000. The diagnostic switches
    live in an offline patch in the evidence.
-2. On current rules, compare **the probabilities of drawing a policy**.
+2. On the starting rules, compare **the probabilities of drawing a policy**.
    Start with the 311 deployment defaults. Add missing families from #5994
    alone or both reviews. Move 64 or 106 independent policy or family
    probabilities from 25% to 75%, across all six seats. Keep the five
@@ -954,6 +954,39 @@ For a final scoring check, remove only the 15% addition from city
 Culture as in #7189. Use the same 192 maps and seat genomes as the
 other scoring checks on `342f7659d8`. This isolates a change in how
 the simulator counts visitors. No Firaxis result uses that formula.
+
+### What happened when all six seats drew more of the old policies?
+
+Restoring both sets of probabilities added an average of **52.96**
+active rules per seat. It did little to reverse the fall in games
+ending in Culture. The two restored settings had identical counts
+of Science and Culture endings, but reached them on different maps.
+
+| Draws on 189 games | Initial | Return #5994 | Return both |
+|---|---:|---:|---:|
+| Additional policies per seat | 0 | 31.97 | 52.96 |
+| Science ended the game | 86 | 91 | 91 |
+| Science victory on a Science assignment (169 seats) | 31 | 33 | 35 |
+| Culture ended the game | 32 | 26 | 26 |
+| Culture victory on a Culture assignment (155 seats) | 31 | 26 | 25 |
+| Mean decision turn | 199.43 | 201.47 | 202.22 |
+| Mean game thread CPU seconds | 47.21 | 52.37 | 52.13 |
+
+For both reviews together, an assigned Science victory appeared on
+19 maps and disappeared on 15 (exact p = 0.61). An assigned Culture
+victory appeared on ten and disappeared on 16 (p = 0.33). The winner
+can switch from one Science seat to another without changing this
+outcome. For Culture endings regardless of assignment, switching from
+one return to the other changed **28 maps**, 14 each way. Score each
+test on maps, even when a map has several seats on the same path.
+
+Compared with the initial draws, the geometric mean CPU cost per turn
+rose 9.75% for the late return and 7.91% for both. Median increases
+were 8.75% and 10.16%. These are paired game-thread measurements
+under changing system load. The probability trials used a diagnostic
+sampler, so the comparison includes run conditions and differences in
+the builds. There is little evidence here to justify the cost of
+raising the selection rates across the board.
 
 ## Repeating the November experiment
 
