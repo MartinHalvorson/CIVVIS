@@ -411,7 +411,13 @@ def unevidenced_effect_sizes(added: Dict[str, Sequence[str]]) -> List[str]:
 
 
 class CommandError(RuntimeError):
-    pass
+    exit_code = 2
+
+
+class StartSyncError(CommandError):
+    """Only `start` refusing sync before creating any worktree, branch or PR."""
+
+    exit_code = 75  # EX_TEMPFAIL, also on hosts without os.EX_TEMPFAIL
 
 
 def run(
@@ -2709,7 +2715,7 @@ def start_task(args: argparse.Namespace) -> int:
         or report.get("skipped")
     )
     if failure:
-        raise CommandError(
+        raise StartSyncError(
             "cannot start from a synchronized origin/main: " + str(failure)
         )
     # Every managed service, not the two that existed when this line was
@@ -4501,7 +4507,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return int(args.func(args))
     except CommandError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        return exc.exit_code
 
 
 if __name__ == "__main__":
