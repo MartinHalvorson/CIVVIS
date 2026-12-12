@@ -7339,6 +7339,15 @@ pub const GENES: &[Gene] = &[
     // Cuirassiers with ten soldiers four to six out. See
     // `advanced/spared_soldiers_come_to_the_capital.rs`.
     Gene { tag: "spared-soldiers-come-to-the-capital", field: "spared_soldiers_come_to_the_capital", kind: Kind::OptIn, enable: AdvancedAi::enable_spared_soldiers_come_to_the_capital, disable: AdvancedAi::disable_spared_soldiers_come_to_the_capital },
+    // Deity proxy 12-12 (400 games, rivals at Deity declaring at live odds):
+    // cities lost track score share at r -0.77, and games losing 3+ cities
+    // lost 28 units to majors against 4.5. Journal of a lost game: Maya
+    // declared at t110 with 1.4x our power; the Anvil posted seven soldiers
+    // around Walata and the one-blow rewrite sent each back to its own tile
+    // six out, the crossbowman alone in the city, and Walata fell by t111.
+    // The capital's two-tile limit, at every city of ours. See
+    // `advanced/spared_soldiers_come_to_the_capital.rs`.
+    Gene { tag: "spared-soldiers-come-to-every-city", field: "spared_soldiers_come_to_every_city", kind: Kind::OptIn, enable: AdvancedAi::enable_spared_soldiers_come_to_every_city, disable: AdvancedAi::disable_spared_soldiers_come_to_every_city },
     // Live Emperor Rome Score civvis-20261116T005841Z, turn limit 180: led at
     // t170 (1,043 against 1,037) and lost the tally 1,086 to 1,136. Turns
     // 161-180 put 2,346 of 8,169 Production on projects, 621 on a Spaceport
