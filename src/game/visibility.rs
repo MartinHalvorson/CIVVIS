@@ -173,6 +173,15 @@ impl Game {
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: &str) -> bool {
+        self.resource_visible_to_key(pid, res)
+    }
+
+    /// Map observations already carry interned resource names.
+    pub(super) fn resource_visible_to_key(
+        &self,
+        pid: usize,
+        res: impl crate::specmap::SpecKey,
+    ) -> bool {
         self.rules
             .resources
             .get(res)

@@ -27,27 +27,21 @@ impl Game {
     /// unknown/prior representation as the Civilization VI mirror. Last-seen
     /// cities and terrain come from the observer's memory, not today's world.
     pub fn player_decision_view(&self, pid: usize) -> Self {
-        let mut view = self.player_decision_view_inner(pid);
+        let (mut view, spaceports) = self.player_decision_view_inner(pid);
         // Espionage checks the city's districts, not just its map tiles.
         // Restore only pads already on the redacted map with a known parent
         // city. Neither a hidden city nor a pad under unexplored fog is read.
-        for tile in view.map.tiles.values() {
-            let Some(kind) = tile
-                .district
-                .filter(|kind| *kind == crate::name!("spaceport"))
-            else {
-                continue;
-            };
-            if let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) {
+        for (cid, pos) in spaceports {
+            if let Some(city) = view.cities.get_mut(&cid) {
                 if city.owner != pid {
-                    city.districts.insert(kind, tile.pos);
+                    city.districts.insert(crate::name!("spaceport"), pos);
                 }
             }
         }
         view
     }
 
-    fn player_decision_view_inner(&self, pid: usize) -> Self {
+    fn player_decision_view_inner(&self, pid: usize) -> (Self, Vec<(u32, Pos)>) {
         // The authoritative board is only read here. Its loyalty and yield
         // readbacks below ask every owned and met city for its yields, each of
         // which values the owner's whole luxury allocation; one memo shares it.
@@ -122,7 +116,7 @@ impl Game {
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if let Some(resource) = tile.resource {
-                    if !self.resource_visible_to(pid, resource.as_str()) {
+                    if !self.resource_visible_to_key(pid, resource) {
                         tile.resource = None;
                     }
                 }
@@ -196,7 +190,9 @@ impl Game {
         }
         // Only revealed map placements enter a foreign city's public roster.
         // This also lets a seen fort protect its garrison on the decision board.
-        for tile in view.map.tiles.values() {
+        // Most owned tiles have no district. Asking for a mutable city
+        // invalidates its roster's cached observations.
+        for tile in view.map.tiles.values().filter(|t| t.district.is_some()) {
             let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) else {
                 continue;
             };
@@ -418,10 +414,18 @@ impl Game {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }
         // Unrevealed resources are hidden even on remembered terrain.
+        // Record Spaceports in this same pass over the redacted map.
+        // As before, restore them only after the public yield readings.
+        let mut spaceports = Vec::new();
         for tile in view.map.tiles.values_mut() {
+            if tile.district == Some(crate::name!("spaceport")) {
+                if let Some(cid) = tile.owner_city {
+                    spaceports.push((cid, tile.pos));
+                }
+            }
             if tile
                 .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
+                .is_some_and(|r| !self.resource_visible_to_key(pid, r))
             {
                 tile.resource = None;
             }
@@ -430,7 +434,7 @@ impl Game {
             if tile
                 .tile
                 .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
+                .is_some_and(|r| !self.resource_visible_to_key(pid, r))
             {
                 tile.tile.resource = None;
             }
@@ -502,7 +506,7 @@ impl Game {
             }
         }
         view.set_fog_memory(false);
-        view
+        (view, spaceports)
     }
 
     /// A met rival's two public rates. Keep the same order on both boards
@@ -545,26 +549,30 @@ impl Game {
             tile.assumed_traversable = false;
             tile.assumed_navigable = false;
         }
-        let mut seen = vec![false; self.map.tiles.len()];
-        for water in [false, true] {
-            seen.fill(false);
-            // A tile the grid holds outside its own rectangle has no slot to
-            // look a neighbour up by. No map the game builds has one; a
-            // hand-built one that does keeps the ordered set for those tiles.
-            let mut unslotted: BTreeSet<Pos> = BTreeSet::new();
-            let mut edge: Vec<Pos> = Vec::new();
-            for (index, tile) in self.map.tiles.values().enumerate() {
-                if !self.rules.is_unknown(tile)
-                    && self.rules.is_water(tile) == water
-                    && (!water || self.rules.is_passable(tile))
-                {
-                    seen[index] = true;
-                    edge.push(tile.pos);
-                    if self.map.tiles.index_of(tile.pos) != Some(index) {
-                        unslotted.insert(tile.pos);
-                    }
-                }
+        // Both floods start from known terrain. Neither flood changes
+        // terrain, so collect both starts in map order on a single pass.
+        let domain = || {
+            (
+                vec![false; self.map.tiles.len()],
+                BTreeSet::new(),
+                Vec::new(),
+            )
+        };
+        let mut fronts = [domain(), domain()];
+        for (index, tile) in self.map.tiles.values().enumerate() {
+            let terrain = &self.rules.terrains[tile.terrain];
+            if terrain.unknown || (terrain.water && !self.rules.is_passable(tile)) {
+                continue;
             }
+            let (seen, unslotted, edge) = &mut fronts[usize::from(terrain.water)];
+            seen[index] = true;
+            edge.push(tile.pos);
+            // Hand-built maps may hold tiles outside their own rectangle.
+            if self.map.tiles.index_of(tile.pos) != Some(index) {
+                unslotted.insert(tile.pos);
+            }
+        }
+        for (water, (mut seen, unslotted, mut edge)) in [false, true].into_iter().zip(fronts) {
             for _ in 0..depth {
                 let mut next = Vec::new();
                 for pos in edge {

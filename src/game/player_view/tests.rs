@@ -95,6 +95,57 @@ fn hidden_terrain_and_future_rolls_do_not_change_the_board() {
 }
 
 #[test]
+fn visible_and_remembered_resources_both_require_discovery() {
+    let mut game = Game::new_full(2, 30, 20, 91_332_019, 120, 0, false);
+    let seen = game.units[&game.player_unit_ids(0)[0]].pos;
+    let remembered = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&pos| !game.player_can_see(0, pos))
+        .unwrap();
+    let uranium = crate::name!("uranium");
+    game.map.tiles.get_mut(&seen).unwrap().resource = Some(uranium);
+    let mut tile = game.map.tiles[&remembered].clone();
+    tile.resource = Some(uranium);
+    let memory = RememberedTile {
+        tile,
+        owner: None,
+        seen_turn: game.turn,
+    };
+    game.players[0]
+        .remembered_tiles
+        .remember(remembered, memory, game.turn);
+    game.players[0].explored.insert(remembered);
+
+    for discovered in [false, true] {
+        if discovered {
+            game.players[0]
+                .techs
+                .extend(game.rules.techs.keys().copied());
+            game.players[0]
+                .civics
+                .extend(game.rules.civics.keys().copied());
+        }
+        assert_eq!(game.resource_visible_to(0, "uranium"), discovered);
+        let view = game.player_decision_view(0);
+        let expected = discovered.then_some(uranium);
+        for pos in [seen, remembered] {
+            assert_eq!(view.map.tiles[&pos].resource, expected);
+        }
+        assert_eq!(
+            view.players[0].remembered_tiles[&remembered].tile.resource,
+            expected
+        );
+        assert_eq!(
+            game.players[0].remembered_tiles[&remembered].tile.resource,
+            Some(uranium)
+        );
+    }
+}
+
+#[test]
 fn unknown_rival_research_and_treasury_are_not_exposed() {
     let game = Game::new_full(2, 30, 20, 812, 40, 0, false);
     let mut changed = game.clone();
@@ -286,9 +337,8 @@ fn a_wonder_finished_in_an_unseen_city_leaves_the_observers_build_list() {
     );
 }
 
-/// What a tile says about the frontier, and how often the map was opened
-/// for writing to say it.
-fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64) {
+/// Compare both flags, the number of writes and the order of those writes.
+fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64, u64) {
     (
         view.map
             .tiles
@@ -296,6 +346,7 @@ fn frontier_reading(view: &Game) -> (Vec<(Pos, bool, bool)>, u64) {
             .map(|tile| (tile.pos, tile.assumed_traversable, tile.assumed_navigable))
             .collect(),
         view.map.tiles.epoch(),
+        view.map.tiles.write_chain(),
     )
 }
 
