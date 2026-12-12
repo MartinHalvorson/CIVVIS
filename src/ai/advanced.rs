@@ -11596,6 +11596,10 @@ pub struct AdvancedAi {
     /// a city that can build it in time is enough. See
     /// `advanced/diplo_statue_harbor.rs`. Opt-in.
     statue_civic_beside_the_harbor: bool,
+    /// `stalled-surge-takes-the-peace`: a bomber surge's declared war that
+    /// has stalled loses the wing's peace exemption and offers peace. See
+    /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
+    stalled_surge_takes_the_peace: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12663,6 +12667,9 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
+/// `stalled-surge-takes-the-peace`: see
+/// `advanced/stalled_surge_takes_the_peace.rs`.
+mod stalled_surge_takes_the_peace;
 /// `statue-outranks-the-lost-race`: see
 /// `advanced/statue_outranks_the_lost_race.rs`.
 mod statue_outranks_the_lost_race;

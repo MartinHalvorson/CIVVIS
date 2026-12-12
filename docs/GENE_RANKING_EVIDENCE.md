@@ -203,6 +203,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-war-needs-its-objective` | off (unmeasured) | Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `reserve-garrisons-the-short-cities` | off (unmeasured) | Opt-in gene `reserve-garrisons-the-short-cities`; see `advanced/reserve_garrisons_the_short_cities.rs`. | 1 \| 1 |
 | `settler-brake-counts-the-wanderer-2` | off (unmeasured) | Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and a stranded Settler closes the pipeline at once; see `advanced/settler_brake_counts_the_wanderer_2.rs`. | 1 \| 2 |
+| `stalled-surge-takes-the-peace` | off (unmeasured) | Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`. | 1 \| 1 |
 | `statue-civic-beside-the-harbor` | off (unmeasured) | Opt-in gene `statue-civic-beside-the-harbor`; see `advanced/diplo_statue_harbor.rs`. | 1 \| 1 |
 | `war-learns-the-castle` | off (unmeasured) | Opt-in gene `war-learns-the-castle`; see `advanced/war_learns_the_castle.rs`. | 1 \| 1 |
 
