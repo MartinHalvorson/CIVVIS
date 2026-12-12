@@ -5129,14 +5129,14 @@ fn withholdable_treatments() -> String {
 /// entirely of deployed rows remains an error, since it is a mislabeled
 /// no-op arm rather than a force-on experiment.
 fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String> {
+    // A live bundle repeats hundreds of names that already ship. Resolve
+    // their common background once, only if it is needed. Selection and
+    // duplicate handling still follow the explicit caller order.
+    let mut deployment = None;
     let mut selected = Vec::new();
     let mut already_deployed = Vec::new();
     for treatment in forced {
-        let tag = match civvis::ai::GENES
-            .iter()
-            .find(|gene| gene.tag == treatment)
-            .map(|gene| gene.tag)
-        {
+        let tag = match civvis::ai::gene(treatment).map(|gene| gene.tag) {
             Some(tag)
                 if civvis::ai::gene_ledger::ledger_held_live_treatment(tag)
                     || civvis::ai::gene_ledger::ledger_held_opt_in(tag) =>
@@ -5144,7 +5144,10 @@ fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String
                 tag
             }
             Some(tag) => {
-                if civvis::ai::gene_ledger::deployment_treatments().contains(&tag) {
+                if deployment
+                    .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
+                    .contains(&tag)
+                {
                     if !already_deployed.contains(&tag) {
                         already_deployed.push(tag);
                     }

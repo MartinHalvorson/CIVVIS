@@ -6,6 +6,13 @@ fn startup_genome_keeps_default_and_forced_identity_without_withholds() {
         .map(str::to_string)
         .collect();
     let forced = super::forced_live_treatments(&requested).expect("compiled force bundle");
+    let mut repeated: Vec<_> = requested.iter().rev().cloned().collect();
+    repeated.extend_from_slice(&requested);
+    assert_eq!(
+        super::forced_live_treatments(&repeated).unwrap(),
+        forced.iter().rev().copied().collect::<Vec<_>>(),
+        "the first occurrence of each held name decides its restore order"
+    );
     for selected in [&[][..], forced.as_slice()] {
         let mut ai = civvis::ai::AdvancedAi::new();
         super::configure_live_bridge(&mut ai, selected, &[]).expect("valid default arm");
