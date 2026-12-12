@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import genes as gene_ledger_tool
@@ -115,7 +116,7 @@ class CostPerPointRefusesToDivideByANonWin(unittest.TestCase):
         self.assertEqual(genome_cost.cost_per_point(
             {"resolved": True, "compute_cost_pct": 2.0, "win_diff_pp": 1.0}), 2.0)
 
-    def test_the_bar_is_the_promotion_rules_own(self):
+    def test_the_historical_cost_per_point_cutoff(self):
         self.assertEqual(genome_cost.PROMOTION_DIFF_PP, 0.85)
 
 
@@ -147,9 +148,17 @@ class TheDearAndUnderTheBarList(unittest.TestCase):
         genome_cost.render(reading, out=lines.append)
         text = "\n".join(lines)
         if genome_cost.dear_and_under_the_bar(reading):
-            self.assertIn("do NOT clear the", text)
-            self.assertIn("operator pins", text,
-                          "the list must say a pin is a decision, not a defect")
+            self.assertIn("historical 0.85pp win cutoff", text)
+            self.assertIn("The ledger uses batch readings", text)
+
+    def test_all_rows_cannot_turn_a_probe_into_a_deployed_warning(self):
+        reading = genome_cost.bill({"rules": {"deployment_genome": []}, "sources": []})
+        probe = dict(tag="probe", compute_cost_pct=3.0, win_diff_pp=0.3,
+                     cost_per_point=None, resolved=True, source="screen")
+        lines = []
+        genome_cost.render(reading, out=lines.append, all_rows=[probe])
+        self.assertEqual(sum("probe" in line for line in lines), 1)
+        self.assertFalse(any("historical" in line for line in lines))
 
 
 class TheHistoryIsTheRankingsOwn(unittest.TestCase):
@@ -184,6 +193,25 @@ class TheHistoryIsTheRankingsOwn(unittest.TestCase):
                 {"compute_cost_pct": None, "compute_cost_se_pct": None,
                  "source": "unpriced"}]
         self.assertEqual(genome_cost.newest_cost(rows)["source"], "priced")
+
+    def test_cost_retains_the_clock_of_the_measurement_that_was_used(self):
+        priced = {"compute_cost_pct": 1, "compute_cost_se_pct": 0.1,
+                  "win_on": 0.1, "win_off": 0.1, "n_on": 5, "n_off": 5}
+        measured = {
+            "current": [dict(priced, cost_clock="cpu", source="new")],
+            "fallback": [dict(priced, cost_clock="wall", source="prior"),
+                         dict(priced, cost_clock="cpu", source="new", compute_cost_pct=None)],
+            "legacy": [dict(priced, source="old")],
+        }
+        with unittest.mock.patch.object(genome_cost, "history", return_value=measured):
+            reading = genome_cost.bill({"rules": {"deployment_genome": list(measured)}})
+        self.assertEqual({r["tag"]: (r["source"], r["cost_clock"]) for r in reading["genes"]},
+                         {"current": ("new", "cpu"), "fallback": ("prior", "wall"),
+                          "legacy": ("old", None)})
+        lines = []
+        genome_cost.render(reading, out=lines.append)
+        for clock, report in [("cpu", "new"), ("wall", "prior"), ("unknown", "old")]:
+            self.assertTrue(any(line.split()[-2:] == [clock, report] for line in lines))
 
     def test_no_reading_at_all_returns_nothing(self):
         self.assertIsNone(genome_cost.newest_cost([{"source": "x"}]))
