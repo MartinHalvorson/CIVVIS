@@ -458,6 +458,35 @@ with Religious enabled and with both enabled. These five extra lists
 test the effects of the settings and the recent deployment. None
 enters the selection of a challenger.
 
+#### Restoring the November policies to the 290-name host
+
+On 48 paired maps with every victory available, reinstating just the
+missing 123 fields increased the number reaching Cold War early. The
+lead in civics left little trace in visitor progress. Compare the
+same short list with the full starting deployment and Faith stands
+out. The two estimates in each column share their short-list control.
+
+| All victories available | Short | Short with the 123 | Starting deployment |
+|---|---:|---:|---:|
+| Cold War by t145 | 8 | 19 | 16 |
+| Targeted Tourism by t155 | 7 | 11 | 22 |
+| Faith per turn at t150, change from short | — | −1.39 | +37.68 |
+| Visitor progress at decision, change in points | — | +0.40 | +9.96 |
+| Wins by Culture | 1 | 0 | 3 |
+| Alive at decision | 47 | 44 | 47 |
+
+The visitor change compared with the short list was −5.2 to
++6.0 points for the partial return and +2.8 to +17.2 for deployment
+(paired 95% intervals). The target can change across arms.
+Three fields missing even after the partial return affect the
+[Culture Faith economy](../../src/ai/advanced/culture_faith_sources.rs).
+They are `culture-faith-site-per-theater-3`,
+`culture-faith-opens-at-the-theaters` and
+`culture-faith-braves-the-barbarians`. Test all three on the short
+host and on the partial return, just the first on the short host,
+and all three withdrawn on the starting deployment. Keep those
+checks on the same 48 maps and outside selection.
+
 ### The December losing streak
 
 Monthly rates hide a real run without a win. Among the same 83 T11
@@ -946,6 +975,32 @@ within-world policy effects on each seed. The breakdown depends on
 the order of the changes. It includes the entire starting state
 such as the hidden technology tree and the state of the random
 generator.
+
+### What did the 18 do on the deployed background?
+
+The other 48 maps reverse the win count from the original 20.
+Adding the 18 to the otherwise complete starting deployment went
+from eight Science wins to three. One was gained and six lost
+(exact p = 0.125). The mean capped landing moved **5.77 turns
+later** [+2.12, +9.43]. Landings fell from 46 to 40, including
+play-on. With the same return in both samples the early tradeoff
+went in the same direction.
+
+| Return of 18 on December deployment | Original 20 | Other 48 |
+|---|---:|---:|
+| Campuses t75 | +2.20 | +2.62 |
+| Science t100 | +6.04 | +3.77 |
+| Population t100 | −8.65 | −6.08 |
+| Production t100 | −31.49 | −22.59 |
+| First Science wins | 4 → 6 | 8 → 3 |
+
+The two largest research signals in the group are
+`campus-claims-the-free-slot-2` and `campus-before-the-army-2`
+(z = 55.9 and 20.3 for technologies in the 21-batch screen).
+To separate their effects, run all eight combinations of these
+two policies and the other 16 as a group. Reuse the original two
+lists and verify the resulting fields. This is a diagnostic prompted
+by the 48-map result. Keep it out of the independent comparison.
 
 ## Replaying the historical lists
 
