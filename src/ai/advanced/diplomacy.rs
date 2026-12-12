@@ -1232,6 +1232,12 @@ impl AdvancedAi {
         if declares && self.declaration_lacks_a_capture(g, pid, target) {
             return None;
         }
+        // `napoleon-war-needs-its-objective`: a war on a major needs a city
+        // our army is sized for. `false` with the gene off. See
+        // `advanced/napoleon_maxims.rs`.
+        if declares && self.napoleon_holds_the_declaration(g, pid, target) {
+            return None;
+        }
         Some(opening)
     }
 

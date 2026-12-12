@@ -600,6 +600,9 @@ impl AdvancedAi {
         /// Opt-in gene `founding-waits-out-the-raiders`; see
         /// `advanced/founding_waits_out_the_raiders.rs`.
         founding_waits_out_the_raiders => enable_founding_waits_out_the_raiders, disable_founding_waits_out_the_raiders;
+        /// Opt-in gene `faith-war-yields-at-our-walls`; see
+        /// `advanced/faith_war_yields_at_our_walls.rs`.
+        faith_war_yields_at_our_walls => enable_faith_war_yields_at_our_walls, disable_faith_war_yields_at_our_walls;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
@@ -733,6 +736,36 @@ impl AdvancedAi {
         /// `outgrown-army-holds-the-claims`; see
         /// `advanced/outgrown_army_holds_the_claims_2.rs`.
         outgrown_army_holds_the_claims_2 => enable_outgrown_army_holds_the_claims_2, disable_outgrown_army_holds_the_claims_2;
+        /// Opt-in gene `napoleon-checks-the-report` (Napoleon's maxim LXIII); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_checks_the_report => enable_napoleon_checks_the_report, disable_napoleon_checks_the_report;
+        /// Opt-in gene `napoleon-cool-head` (Napoleon's maxim LXXIII); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_cool_head => enable_napoleon_cool_head, disable_napoleon_cool_head;
+        /// Opt-in gene `napoleon-determined-courage` (Napoleon's maxim LXV); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_determined_courage => enable_napoleon_determined_courage, disable_napoleon_determined_courage;
+        /// Opt-in gene `napoleon-flank-premortem` (Napoleon's maxim VIII); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_flank_premortem => enable_napoleon_flank_premortem, disable_napoleon_flank_premortem;
+        /// Opt-in gene `napoleon-keeps-pushing` (Napoleon's maxim IX); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_keeps_pushing => enable_napoleon_keeps_pushing, disable_napoleon_keeps_pushing;
+        /// Opt-in gene `napoleon-masses-before-the-walls` (Napoleon's maxim XXIX); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_masses_before_the_walls => enable_napoleon_masses_before_the_walls, disable_napoleon_masses_before_the_walls;
+        /// Opt-in gene `napoleon-objects-to-the-lost-blow` (Napoleon's maxim LXXII); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_objects_to_the_lost_blow => enable_napoleon_objects_to_the_lost_blow, disable_napoleon_objects_to_the_lost_blow;
+        /// Opt-in gene `napoleon-one-chief` (Napoleon's maxim LXIV); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_one_chief => enable_napoleon_one_chief, disable_napoleon_one_chief;
+        /// Opt-in gene `napoleon-refuses-prepared-ground` (Napoleon's maxim XVI); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_refuses_prepared_ground => enable_napoleon_refuses_prepared_ground, disable_napoleon_refuses_prepared_ground;
+        /// Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see
+        /// `advanced/napoleon_maxims.rs`.
+        napoleon_war_needs_its_objective => enable_napoleon_war_needs_its_objective, disable_napoleon_war_needs_its_objective;
         /// `launcher-war-raids-without-a-capture`: a declaration on a decisive
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
@@ -1210,6 +1243,9 @@ impl AdvancedAi {
         /// Opt-in gene `wounded-walks-home-to-heal`; see
         /// `advanced/wounded_walks_home_to_heal.rs`.
         wounded_walks_home_to_heal => enable_wounded_walks_home_to_heal, disable_wounded_walks_home_to_heal;
+        /// Opt-in gene `war-learns-the-castle`; see
+        /// `advanced/war_learns_the_castle.rs`.
+        war_learns_the_castle => enable_war_learns_the_castle, disable_war_learns_the_castle;
     }
 
     toggles! {
