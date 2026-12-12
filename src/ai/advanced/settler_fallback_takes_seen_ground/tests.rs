@@ -6,12 +6,17 @@ use crate::setup::{GameSpeed, MapScript};
 use crate::Pos;
 use std::sync::Arc;
 
+/// The deployed agent with the gene set as asked. `enable_engine_repairs`
+/// applies the deployment genome, which carries the gene once a publication
+/// deploys it, so the off arm turns it off rather than trusting the ledger.
 fn agent(gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_engine_repairs();
     ai.enable_settler_never_idles();
     if gene {
         ai.enable_settler_fallback_takes_seen_ground();
+    } else {
+        ai.disable_settler_fallback_takes_seen_ground();
     }
     ai
 }
