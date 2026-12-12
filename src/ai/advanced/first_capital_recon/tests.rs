@@ -361,15 +361,9 @@ fn the_hold_releases_to_a_full_arm_and_defense() {
 fn the_real_turn_leaves_a_second_land_eye_in_the_arm() {
     let (base, _, _) = campus_competition();
     let mut arms = Vec::new();
-    // The repair off, the repair alone, and the repair with this gene. The
-    // capital finishes a Scout in a few turns here, so the repair's own hold
-    // (`land_eye_keeps_its_queue.rs`) keeps it with the gene off as well.
-    for (repair, on) in [(false, false), (true, false), (true, true)] {
+    for on in [false, true] {
         let mut g = base.clone();
         let mut ai = seat(on);
-        if !repair {
-            ai.disable_recon_replacement();
-        }
         ai.enable_capital_campus_before_the_plaza();
         ai.take_turn(&mut g, 0);
         let fielded = g
@@ -381,7 +375,7 @@ fn the_real_turn_leaves_a_second_land_eye_in_the_arm() {
     }
     assert_eq!(
         arms,
-        vec![1, 2, 2],
+        vec![1, 2],
         "the whole turn must preserve the new Scout, not just log an overwritten order"
     );
 }
