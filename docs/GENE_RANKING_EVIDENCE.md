@@ -108,7 +108,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `unit-cost-efficiency` | +17 [-20, +55] | 81.7% | off | +17.6 | 55,043 |
 | `war-reinforcement` | +17 [-4, +37] | 94.7% | off | +16.8 | 24,014 |
 | `barbarian-bargain` | +16 [-5, +38] | 93.3% | off | +16.4 | 32,522 |
-| `competition-victory-points` | +16 [-19, +50] | 81.3% | off | +16.0 | 67,501 |
 | `garrison-under-fire` | +15 [-17, +48] | 82.6% | off | +15.5 | 68,721 |
 | `settlement-gap-target` | +14 [-23, +52] | 77.5% | off | +14.8 | 87,669 |
 | `lane-great-people` | +13 [-22, +48] | 77.0% | off | +13.6 | 103,314 |
@@ -146,6 +145,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `settler-target-hysteresis` | +0 [-16, +16] | 50.7% | on | +0.9 | 1,036,197,883 |
 | `research-tier-premium` | +10 [-24, +43] | 71.2% | on | +0.7 | 208,314 |
 | `siege-commitment` | -2 [-18, +14] | 40.5% | off | +0.3 | 5,199,392 |
+| `competition-victory-points` | +16 [-19, +50] | 81.3% | on | +0.2 | 67,501 |
 | `army-target-weighs-enemy` | +5 [-16, +25] | 67.3% | on | +0.2 | 903,207 |
 | `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | on | +0.1 | 520,461 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
@@ -175,7 +175,7 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | `lane-policy-deck` | off | +29 | +0.08 (z +1.07) ~ | +13 [-16, +42] | unresolved |
 | `lane-culture-spending` | off | +9 | -0.01 (z -0.13) ~ | +9 [-15, +32] | unresolved |
 | `lane-space-race` | off | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
-| `competition-victory-points` | off | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
+| `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
 | `victory-portfolio` | off | – | – | – | awaiting its first screen |
 
 ## Awaiting measurement
@@ -184,26 +184,10 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `banked-settler-resumes` | off (unmeasured) | Opt-in gene `banked-settler-resumes`; see `advanced/banked_settler_resumes.rs`. | 1 \| 1 |
-| `border-cities-wall-against-the-stronger-2` | off (unmeasured) | Opt-in gene `border-cities-wall-against-the-stronger-2`; see `advanced/border_cities_wall_against_the_stronger.rs`. | 1 \| 2 |
 | `builders-dodge-the-war-reach` | off (unmeasured) | Opt-in gene `builders-dodge-the-war-reach`; see `advanced/builders_dodge_the_war_reach.rs`. | 1 \| 1 |
 | `capture-scar-deepens-on-the-ground` | off (unmeasured) | Opt-in gene `capture-scar-deepens-on-the-ground`; see `Self::capture_scar_deepens_on_the_ground`. | 1 \| 1 |
-| `every-launch-holds-the-pad` | off (unmeasured) | Opt-in gene `every-launch-holds-the-pad`; see `advanced/every_launch_holds_the_pad.rs`. | 1 \| 1 |
-| `faith-war-yields-at-our-walls` | off (unmeasured) | Opt-in gene `faith-war-yields-at-our-walls`; see `advanced/faith_war_yields_at_our_walls.rs`. | 1 \| 1 |
-| `founding-waits-out-the-raiders` | off (unmeasured) | Opt-in gene `founding-waits-out-the-raiders`; see `advanced/founding_waits_out_the_raiders.rs`. | 1 \| 1 |
-| `napoleon-checks-the-report` | off (unmeasured) | Opt-in gene `napoleon-checks-the-report` (Napoleon's maxim LXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-cool-head` | off (unmeasured) | Opt-in gene `napoleon-cool-head` (Napoleon's maxim LXXIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-determined-courage` | off (unmeasured) | Opt-in gene `napoleon-determined-courage` (Napoleon's maxim LXV); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-flank-premortem` | off (unmeasured) | Opt-in gene `napoleon-flank-premortem` (Napoleon's maxim VIII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-keeps-pushing` | off (unmeasured) | Opt-in gene `napoleon-keeps-pushing` (Napoleon's maxim IX); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-masses-before-the-walls` | off (unmeasured) | Opt-in gene `napoleon-masses-before-the-walls` (Napoleon's maxim XXIX); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-objects-to-the-lost-blow` | off (unmeasured) | Opt-in gene `napoleon-objects-to-the-lost-blow` (Napoleon's maxim LXXII); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-one-chief` | off (unmeasured) | Opt-in gene `napoleon-one-chief` (Napoleon's maxim LXIV); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-refuses-prepared-ground` | off (unmeasured) | Opt-in gene `napoleon-refuses-prepared-ground` (Napoleon's maxim XVI); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
-| `napoleon-war-needs-its-objective` | off (unmeasured) | Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `reserve-garrisons-the-short-cities` | off (unmeasured) | Opt-in gene `reserve-garrisons-the-short-cities`; see `advanced/reserve_garrisons_the_short_cities.rs`. | 1 \| 1 |
 | `stalled-surge-takes-the-peace` | off (unmeasured) | Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`. | 1 \| 1 |
-| `war-learns-the-castle` | off (unmeasured) | Opt-in gene `war-learns-the-castle`; see `advanced/war_learns_the_castle.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
@@ -378,4 +362,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-12-standard-continuous-52614-total-seats-20261212T003005Z-08b6.json` (52,614 seats), `2026-12-12-standard-continuous-19974-total-seats-20261211T225507Z-a8a4.json` (19,974 seats), `2026-12-12-standard-continuous-14628-total-seats-20261211T212733Z-0d0b.json` (14,628 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-12-standard-continuous-39450-total-seats-20261212T043548Z-0803.json` (39,450 seats), `2026-12-12-standard-continuous-52614-total-seats-20261212T003005Z-08b6.json` (52,614 seats), `2026-12-12-standard-continuous-19974-total-seats-20261211T225507Z-a8a4.json` (19,974 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
