@@ -1171,6 +1171,9 @@ impl AdvancedAi {
         /// Opt-in gene `statue-civic-beside-the-harbor`; see
         /// `advanced/diplo_statue_harbor.rs`.
         statue_civic_beside_the_harbor => enable_statue_civic_beside_the_harbor, disable_statue_civic_beside_the_harbor;
+        /// Opt-in gene `science-seat-expands-hard`; see
+        /// `advanced/science_seat_expands_hard.rs`.
+        science_seat_expands_hard => enable_science_seat_expands_hard, disable_science_seat_expands_hard;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

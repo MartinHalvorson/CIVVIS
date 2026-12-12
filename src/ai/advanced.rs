@@ -11580,6 +11580,11 @@ pub struct AdvancedAi {
     /// a city that can build it in time is enough. See
     /// `advanced/diplo_statue_harbor.rs`. Opt-in.
     statue_civic_beside_the_harbor: bool,
+    /// `science-seat-expands-hard`: a Science seat at peace keeps its
+    /// Settler claim open past the opening, as `score-seat-expands-hard`
+    /// does for a Score seat. See `advanced/science_seat_expands_hard.rs`.
+    /// Opt-in.
+    science_seat_expands_hard: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13391,6 +13396,8 @@ mod science_core_ends_expansion;
 mod science_road_builds;
 /// `science-road-earns-its-eurekas`: see `advanced/science_road_eurekas.rs`.
 mod science_road_eurekas;
+/// `science-seat-expands-hard`: see `advanced/science_seat_expands_hard.rs`.
+mod science_seat_expands_hard;
 /// `science-seat-writes-first`: see `advanced/science_seat_writes_first.rs`.
 mod science_seat_writes_first;
 /// `science-specializes-earlier`: see `advanced/science_specializes_earlier.rs`.
@@ -14705,6 +14712,7 @@ impl AdvancedAi {
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
             stalled_expansion_hands_over_the_lane: false,
+            science_seat_expands_hard: false,
             // ---- append: t-z ----------------------------------------
             trader_braves_the_far_raid: false,
             world_religion_condemns_the_faith: false,

@@ -130,9 +130,9 @@ impl AdvancedAi {
     /// The gene is on, `no-city-limit` carries it, and the seat aims at
     /// Score.
     pub(super) fn score_expands_hard(&self) -> bool {
-        self.score_seat_expands_hard
-            && self.no_city_limit
-            && self.victory_target == Some(VictoryTarget::Score)
+        // `science-seat-expands-hard`: a Science seat carries the same
+        // machinery. See `advanced/science_seat_expands_hard.rs`.
+        self.no_city_limit && self.expands_hard_seat()
     }
 
     /// [`Self::score_expands_hard`] inside the settling window.

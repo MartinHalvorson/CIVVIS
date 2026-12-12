@@ -7580,6 +7580,13 @@ pub const GENES: &[Gene] = &[
     // t165+ or never. The civic now runs beside the Harbor. See
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "statue-civic-beside-the-harbor", field: "statue_civic_beside_the_harbor", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_civic_beside_the_harbor, disable: AdvancedAi::disable_statue_civic_beside_the_harbor },
+    // Live Deity Science seats not invaded by t100 (Diplomatic off): wins (7)
+    // founded 4 cities t61-t100 and held 10 at t100, losses (56) founded 2 and
+    // held 7. Past the band turn only a Score seat kept the Settler claim; the
+    // Builder, Plaza and Campus claims took the idle queues. The Score seat's
+    // expand-hard machinery, on a Science seat. See
+    // `advanced/science_seat_expands_hard.rs`.
+    Gene { tag: "science-seat-expands-hard", field: "science_seat_expands_hard", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_expands_hard, disable: AdvancedAi::disable_science_seat_expands_hard },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
