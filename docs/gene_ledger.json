@@ -9423,6 +9423,15 @@
           "siege-tier-yields-to-the-bombers-2": null
         }
       },
+      "spared-soldiers-come-to-every-city": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "spared-soldiers-come-to-every-city": null,
+          "spared-soldiers-come-to-every-city-2": null
+        }
+      },
       "spreaders-spread-before-they-chart": {
         "rule_on": [],
         "head": null,

@@ -7398,6 +7398,16 @@ pub const GENES: &[Gene] = &[
     // The capital's two-tile limit, at every city of ours. See
     // `advanced/spared_soldiers_come_to_the_capital.rs`.
     Gene { tag: "spared-soldiers-come-to-every-city", field: "spared_soldiers_come_to_every_city", kind: Kind::OptIn, enable: AdvancedAi::enable_spared_soldiers_come_to_every_city, disable: AdvancedAi::disable_spared_soldiers_come_to_every_city },
+    // `spared-soldiers-come-to-every-city-2` (2026-12-12): self-play batches
+    // e8e4 and a9ce (9,142 and ~9,200 games, clustered by game) read
+    // `spared-soldiers-come-to-every-city` at +1.2 points of wins (z +2.3)
+    // with `anvil-spares-the-one-blow` on and the Anvil gene at +1.28 (z +2.5)
+    // with it on against -0.27 (z -0.9) without: the pair helps, each alone
+    // does not. Each is drawn on about a quarter of seats, so each gene's own
+    // average reads near zero (+0.07, +0.12) and the curator can never turn
+    // the pair on. Version 2 carries the rewrite itself. See
+    // `advanced/spared_soldiers_come_to_the_capital.rs`.
+    Gene { tag: "spared-soldiers-come-to-every-city-2", field: "spared_soldiers_come_to_every_city_2", kind: Kind::OptIn, enable: AdvancedAi::enable_spared_soldiers_come_to_every_city_2, disable: AdvancedAi::disable_spared_soldiers_come_to_every_city_2 },
     // Live Emperor Rome Score civvis-20261116T005841Z, turn limit 180: led at
     // t170 (1,043 against 1,037) and lost the tally 1,086 to 1,136. Turns
     // 161-180 put 2,346 of 8,169 Production on projects, 621 on a Spaceport

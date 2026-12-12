@@ -11510,6 +11510,13 @@ pub struct AdvancedAi {
     /// `anvil-spares-the-one-blow`. See
     /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
     spared_soldiers_come_to_every_city: bool,
+    /// `spared-soldiers-come-to-every-city-2`: version 2 of
+    /// `spared-soldiers-come-to-every-city`, carrying the Anvil's one-blow
+    /// rewrite itself: with it on the rewrite runs and every city of ours
+    /// reads the capital's two-tile limit, whatever
+    /// `anvil-spares-the-one-blow` says. See
+    /// `advanced/spared_soldiers_come_to_the_capital.rs`. Off by default.
+    spared_soldiers_come_to_every_city_2: bool,
     /// `score-seat-sprints-to-the-tally-2`: version 2 of
     /// `score-seat-sprints-to-the-tally`. A Great Person is priced with its
     /// Historic Moment, each class goes to the currency that is idle and

@@ -73,8 +73,8 @@ impl AdvancedAi {
     /// [`CAPITAL_STAND_OFF`] with the gene on and `cid` our original capital,
     /// else `None` (the rewrite as it was).
     ///
-    /// With `spared-soldiers-come-to-every-city` on, every city of ours reads
-    /// the same limit.
+    /// With `spared-soldiers-come-to-every-city` or its version 2 on, every
+    /// city of ours reads the same limit.
     pub(super) fn capital_stand_off(&self, g: &Game, pid: usize, cid: u32) -> Option<i32> {
         self.stand_off_gene(g, pid, cid).map(|_| CAPITAL_STAND_OFF)
     }
@@ -91,8 +91,12 @@ impl AdvancedAi {
         {
             return Some("spared-soldiers-come-to-the-capital");
         }
-        self.spared_soldiers_come_to_every_city
-            .then_some("spared-soldiers-come-to-every-city")
+        if self.spared_soldiers_come_to_every_city {
+            return Some("spared-soldiers-come-to-every-city");
+        }
+        // Version 2 carries the rewrite too (`anvil_rewrite_on`).
+        self.spared_soldiers_come_to_every_city_2
+            .then_some("spared-soldiers-come-to-every-city-2")
     }
 }
 
