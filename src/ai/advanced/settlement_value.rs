@@ -30,7 +30,16 @@ use crate::shared_sort::SharedSort;
 const MAYA_CAPITAL_RING: i32 = 6;
 const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 
-enum SettlementRiskRead {
+/// One immutable settlement scan. Keep roster order so even the order
+/// of floating point additions is the same as for a single site.
+struct SiteThreats<'a> {
+    units: Vec<(&'a crate::game::Unit, bool)>,
+    posts: Vec<(Pos, f64)>,
+    support: Vec<Pos>,
+}
+
+enum SettlementRiskRead<'a> {
+    Sites(&'a SiteThreats<'a>),
     Route {
         discount_support: bool,
     },
@@ -716,12 +725,59 @@ impl AdvancedAi {
         pos: Pos,
         visible: &TileBits,
     ) -> f64 {
+        self.settle_value_with_safety(
+            g,
+            pid,
+            pos,
+            self.settlement_safety_penalty(g, pid, pos, visible),
+        )
+    }
+
+    /// A site scan can ask about hundreds of plots without moving anything.
+    /// Only the ranges, coastline and local support depend on the plot.
+    /// This closure borrows the board and this seat's visibility together.
+    pub(super) fn settlement_scan_scorer<'a>(
+        &'a self,
+        g: &'a Game,
+        pid: usize,
+        visible: &'a TileBits,
+    ) -> impl Fn(Pos) -> f64 + 'a {
+        let threats = std::cell::OnceCell::new();
+        move |pos| {
+            let threats = threats.get_or_init(|| SiteThreats {
+                units: self.settlement_threats(g, pid, visible, true).collect(),
+                posts: Self::settlement_posts(g, pid, visible).collect(),
+                support: g
+                    .player_city_ids(pid)
+                    .into_iter()
+                    .map(|id| g.cities[&id].pos)
+                    .collect(),
+            });
+            let risk = self.settlement_tile_risk_for(
+                g,
+                pid,
+                None,
+                pos,
+                visible,
+                SettlementRiskRead::Sites(threats),
+            );
+            let distance = threats.support.iter().map(|&city| g.wdist(pos, city)).min();
+            self.settle_value_with_safety(
+                g,
+                pid,
+                pos,
+                self.site_safety_penalty(g, pid, pos, risk, distance),
+            )
+        }
+    }
+
+    fn settle_value_with_safety(&self, g: &Game, pid: usize, pos: Pos, safety: f64) -> f64 {
         let mut value = if self.battlefront_frame.is_some() {
             self.settlement_atlas_value(g, pid, pos)
         } else {
             self.settlement_static_value_uncached(g, pid, pos)
         };
-        value -= self.settlement_safety_penalty(g, pid, pos, visible);
+        value -= safety;
         // `early-cities-keep-their-distance`: zero with the gene off and from
         // the third city on. See `advanced/early_city_distance.rs`.
         value -= self.early_city_rival_penalty(g, pid, pos);
@@ -823,6 +879,48 @@ impl AdvancedAi {
         )
     }
 
+    /// Visible rivals that may threaten a civilian, with their war state.
+    /// Read through the same stealth and human-player gates on every path.
+    fn settlement_threats<'a>(
+        &'a self,
+        g: &'a Game,
+        pid: usize,
+        visible: &'a TileBits,
+        count_people: bool,
+    ) -> impl Iterator<Item = (&'a crate::game::Unit, bool)> + 'a {
+        let mut war = crate::ai::WarMemo::new(g, pid);
+        g.units.values().filter_map(move |unit| {
+            if unit.owner == pid || !g.sees(visible, unit.pos) {
+                return None;
+            }
+            let at_war = war.at_war_with(unit.owner);
+            let threat =
+                at_war || (count_people && self.person_threatens_civilians(g, pid, unit.owner));
+            (threat && g.unit_visible_to(unit.id, pid)).then_some((unit, at_war))
+        })
+    }
+
+    /// Visible enemy cities followed by visible camps, with their risk per step.
+    fn settlement_posts<'a>(
+        g: &'a Game,
+        pid: usize,
+        visible: &'a TileBits,
+    ) -> impl Iterator<Item = (Pos, f64)> + 'a {
+        g.cities
+            .values()
+            .filter(move |city| {
+                city.owner != pid && g.is_at_war(pid, city.owner) && g.sees(visible, city.pos)
+            })
+            .map(|city| (city.pos, 7.0))
+            .chain(
+                g.barb_camps
+                    .keys()
+                    .copied()
+                    .filter(move |&camp| g.sees(visible, camp))
+                    .map(|camp| (camp, 6.0)),
+            )
+    }
+
     fn settlement_tile_risk_for(
         &self,
         g: &Game,
@@ -830,9 +928,10 @@ impl AdvancedAi {
         uid: Option<u32>,
         pos: Pos,
         visible: &TileBits,
-        read: SettlementRiskRead,
+        read: SettlementRiskRead<'_>,
     ) -> f64 {
         let discount_support = match read {
+            SettlementRiskRead::Sites(_) => true,
             SettlementRiskRead::Route { discount_support } => discount_support,
             SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly => true,
         };
@@ -901,21 +1000,6 @@ impl AdvancedAi {
                         })
                     })
             });
-        // See `settler_guard_holds`: for a civilian only the bound guard counts —
-        // any other own unit on the tile follows its own doctrine and walks
-        // off, and that is how the settlers of civvis-20260819T025840Z were
-        // taken one tile outside their own capital.
-        let nearby_escort = discount_support
-            && (stacked_guard
-                || ((!civilian_mover || !self.settler_guard_holds_on())
-                    && g.units.values().any(|unit| {
-                        unit.owner == pid
-                            && g.wdist(unit.pos, pos) <= escort_reach
-                            && g.rules.units[unit.kind].class == "military"
-                            && g.rules.units[unit.kind].domain.as_deref() != Some("air")
-                            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
-                            && (!civilian_mover || unit.hp >= STACKED_GUARD_MIN_HP)
-                    })));
         // A civilian inside one of our own cities cannot be taken until the
         // city is.
         if civilian_mover
@@ -940,23 +1024,7 @@ impl AdvancedAi {
                 .is_some_and(|tile| g.rules.is_water(tile))
         });
         let mut risk = 0.0;
-        // Each owner's war state once: the walk below asks it of every unit
-        // in sight, and the owners are a handful.
-        let mut war = crate::ai::WarMemo::new(g, pid);
-        for unit in g.units.values() {
-            if unit.owner == pid || !g.sees(visible, unit.pos) {
-                continue;
-            }
-            // `person-units-threaten-civilians`: a person's soldier counts at
-            // any war state, priced at capture reach below. Off, exactly
-            // `is_at_war`. See `advanced/person_units_threaten_civilians.rs`.
-            let at_war = war.at_war_with(unit.owner);
-            let threat = at_war
-                || (!matches!(read, SettlementRiskRead::RetreatFromWarOnly)
-                    && self.person_threatens_civilians(g, pid, unit.owner));
-            if !threat || !g.unit_visible_to(unit.id, pid) {
-                continue;
-            }
+        let add_unit = |(unit, at_war): (&crate::game::Unit, bool)| {
             // A person at peace takes a civilian by declaring and walking in,
             // which a guard on the tile stops for as long as it stands.
             if !at_war
@@ -966,7 +1034,7 @@ impl AdvancedAi {
                     })
                 })
             {
-                continue;
+                return;
             }
             let spec = &g.rules.units[unit.kind];
             let domain = spec.domain.as_deref();
@@ -974,7 +1042,7 @@ impl AdvancedAi {
                 || domain == Some("air")
                 || (domain == Some("sea") && !coastal)
             {
-                continue;
+                return;
             }
             // See `barbarian_scouts_are_scouts`: the host's barbarian scouts
             // explore and run home; they neither attack nor capture.
@@ -982,7 +1050,7 @@ impl AdvancedAi {
                 && g.players[unit.owner].is_barbarian
                 && spec.promotion_class == "recon"
             {
-                continue;
+                return;
             }
             let distance = g.wdist(unit.pos, pos);
             // Combat strength contributes only inside one of the threat ranges below.
@@ -1018,7 +1086,7 @@ impl AdvancedAi {
                 } else if distance <= capture_reach + 1 {
                     risk += 12.0 + strength() * 0.15;
                 }
-                continue;
+                return;
             }
             let attack_range = if spec.has_ranged_attack() {
                 g.unit_attack_range(unit.id)
@@ -1033,13 +1101,24 @@ impl AdvancedAi {
                 if distance <= approach_range {
                     risk += 34.0 + strength() * 0.45;
                 }
-                continue;
+                return;
             }
             if distance <= attack_range {
                 risk += 34.0 + strength() * 0.45;
             } else if distance <= approach_range {
                 risk += 12.0 + strength() * 0.15;
             }
+        };
+        match read {
+            SettlementRiskRead::Sites(threats) => threats.units.iter().copied().for_each(add_unit),
+            _ => self
+                .settlement_threats(
+                    g,
+                    pid,
+                    visible,
+                    !matches!(read, SettlementRiskRead::RetreatFromWarOnly),
+                )
+                .for_each(add_unit),
         }
         // ★★★★ A KILL THE BOARD PREDICTS IS NOT A KILL THE HOST MADE. See
         // `turn_start_hostiles`: a hostile that stood here at the start of
@@ -1066,23 +1145,35 @@ impl AdvancedAi {
                 }
             }
         }
-        for city in g.cities.values() {
-            if city.owner == pid || !g.is_at_war(pid, city.owner) || !g.sees(visible, city.pos) {
-                continue;
-            }
-            let distance = g.wdist(city.pos, pos);
+        let add_post = |(post, price)| {
+            let distance = g.wdist(post, pos);
             if distance <= 3 {
-                risk += (4 - distance) as f64 * 7.0;
+                risk += (4 - distance) as f64 * price;
             }
+        };
+        match read {
+            SettlementRiskRead::Sites(threats) => threats.posts.iter().copied().for_each(add_post),
+            _ => Self::settlement_posts(g, pid, visible).for_each(add_post),
         }
-        for camp in g.barb_camps.keys() {
-            if g.sees(visible, *camp) {
-                let distance = g.wdist(*camp, pos);
-                if distance <= 3 {
-                    risk += (4 - distance) as f64 * 6.0;
-                }
-            }
+        // With nothing to discount, no search for an escort is needed.
+        if risk == 0.0 {
+            return risk;
         }
+        // See `settler_guard_holds`: for a civilian only the bound guard counts —
+        // any other own unit on the tile follows its own doctrine and walks
+        // off, and that is how the settlers of civvis-20260819T025840Z were
+        // taken one tile outside their own capital.
+        let nearby_escort = discount_support
+            && (stacked_guard
+                || ((!civilian_mover || !self.settler_guard_holds_on())
+                    && g.units.values().any(|unit| {
+                        unit.owner == pid
+                            && g.wdist(unit.pos, pos) <= escort_reach
+                            && g.rules.units[unit.kind].class == "military"
+                            && g.rules.units[unit.kind].domain.as_deref() != Some("air")
+                            && g.rules.units[unit.kind].domain.as_deref() != Some("sea")
+                            && (!civilian_mover || unit.hp >= STACKED_GUARD_MIN_HP)
+                    })));
         risk * if escorted {
             0.25
         } else if nearby_escort && civilian_mover {
@@ -1107,6 +1198,18 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.wdist(pos, g.cities[&cid].pos))
             .min();
+        let risk = self.settlement_tile_risk(g, pid, None, pos, visible);
+        self.site_safety_penalty(g, pid, pos, risk, support_distance)
+    }
+
+    fn site_safety_penalty(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        risk: f64,
+        support_distance: Option<i32>,
+    ) -> f64 {
         let isolation = support_distance
             .filter(|distance| *distance > 6)
             .map(|distance| (distance - 6).min(8) as f64 * 3.5)
@@ -1132,7 +1235,7 @@ impl AdvancedAi {
             } else {
                 0.0
             };
-        self.settlement_tile_risk(g, pid, None, pos, visible) + isolation + provocation
+        risk + isolation + provocation
     }
 
     /// How much of the ground within `FOREIGN_BORDER_RADIUS` of `pos` a rival

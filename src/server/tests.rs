@@ -2791,6 +2791,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "          <a class=\"site-link sub-link\" href=\"../project-chronology/\" ",
         "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
         "simulator performance, new features.\">Project Chronology</a>\n",
+        // And, last (2026-12-11: "Add the live charts for these over time a
+        // new chart/General"), how many games are played, over time.
+        "          <a class=\"site-link sub-link\" href=\"../general/\" ",
+        "title=\"How many games are played, over time: the testing games inside ",
+        "Civilization VI and the CIVVIS self-play games.\">General</a>\n",
         "        </div>\n",
     )));
     assert!(include_str!("../../beta/research.html").contains(concat!(
@@ -3149,6 +3154,9 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "          <a class=\"site-link sub-link\" href=\"../charts/project-chronology/\" ",
             "title=\"The project&#8217;s milestones along a timeline: AI capability, ",
             "simulator performance, new features.\">Project Chronology</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../charts/general/\" ",
+            "title=\"How many games are played, over time: the testing games inside ",
+            "Civilization VI and the CIVVIS self-play games.\">General</a>\n",
             "        </div>\n",
             "      </div>\n",
             "      <a class=\"site-link\" href=\"../\" ",
@@ -17972,14 +17980,15 @@ fn the_map_area_is_a_rectangle_the_viewer_can_set() {
     // Every place a panel or an overlay moves refits a fitted area.
     assert_eq!(
         EMBEDDED_INDEX.matches("refitMapAreaToChrome();").count(),
-        9,
+        10,
         "a fitted map area follows the standings, the overlay switches, \
              both HUD layout paths, a HUD section fold, the two the Civ 6 \
              arrangement adds — taking that arrangement up or putting it \
              down, and opening or closing the rankings report behind it — \
-             and the build tag lifting the minimap it stands under: nine \
-             call sites; a tenth means a new one belongs in this count, an \
-             eighth means one was dropped"
+             the build tag lifting the minimap it stands under, and a live \
+             game opening its standings and victory tracker \
+             (`showLiveStandings`): ten call sites; an eleventh means a new \
+             one belongs in this count, a ninth means one was dropped"
     );
 }
 
