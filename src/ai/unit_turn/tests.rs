@@ -43,12 +43,13 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
     let targets = BasicAi::new().safe_healing_targets(g, pid, &envelopes);
     assert_eq!(*targets, expected);
     assert_eq!(BasicAi::healing_cities(g, pid), expected.cities);
-    assert!(g.on_map_city_positions().eq(g
+    assert!(g.indexed_city_positions().eq(g
         .map
         .tiles
         .keys()
         .copied()
-        .filter(|&pos| g.city_at(pos).is_some())));
+        .filter(|&pos| g.city_at(pos).is_some())
+        .map(Some)));
 }
 
 #[test]
@@ -95,6 +96,14 @@ fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds(
                 );
             }
         }
+        // Swapping tile coordinates preserves the set of map keys but
+        // leaves the city in a different slot from its position.
+        g.map.tiles.get_mut(&centre).unwrap().pos = nearby;
+        g.map.tiles.get_mut(&nearby).unwrap().pos = centre;
+        assert!(g.indexed_city_positions().any(|p| p.is_none()));
+        let targets = BasicAi::new().safe_healing_targets(&g, 0, &envelopes);
+        assert!(targets.cities.contains(&centre));
+        assert_eq!(BasicAi::healing_cities(&g, 0), targets.cities);
     }
 }
 

@@ -237,16 +237,30 @@ impl BasicAi {
     /// A centre always shelters a garrison. The city set is independent
     /// of which tiles hostile units and districts cover.
     fn healing_cities(g: &Game, pid: usize) -> crate::fast_map::FastSet<Pos> {
-        g.on_map_city_positions()
-            .filter(|&pos| {
-                g.map.get(pos).is_some_and(|tile| {
-                    matches!(
-                        Self::healing_priority(g, pid, pos, tile.owner_city, g.city_at(pos)),
-                        Some(HealingPriority::City)
-                    )
-                })
+        let eligible = |pos| {
+            g.map.get(pos).is_some_and(|tile| {
+                matches!(
+                    Self::healing_priority(g, pid, pos, tile.owner_city, g.city_at(pos)),
+                    Some(HealingPriority::City)
+                )
             })
-            .collect()
+        };
+        let mut cities = crate::fast_map::FastSet::default();
+        for position in g.indexed_city_positions() {
+            let Some(pos) = position else {
+                return g
+                    .map
+                    .tiles
+                    .keys()
+                    .copied()
+                    .filter(|&p| eligible(p))
+                    .collect();
+            };
+            if eligible(pos) {
+                cities.insert(pos);
+            }
+        }
+        cities
     }
 
     /// The complete set of recovery sites, used when the city search fails.
