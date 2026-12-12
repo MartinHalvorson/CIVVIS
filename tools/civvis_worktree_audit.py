@@ -341,16 +341,25 @@ def public_branch(branch: str) -> str:
     segment becomes a digest of itself, which is stable and names nobody.
     """
     parts = branch.split("/")
-    if len(parts) < 3 or parts[0] != "agent":
-        return branch
+    if len(parts) >= 3 and parts[0] == "agent":
+        try:
+            import civvis_collab  # here, not at the top: it is only needed to name a rescue
+            canonical = civvis_collab.retired_machine(parts[1])
+        except Exception:  # noqa: BLE001 - see the docstring
+            canonical = "host-" + hashlib.sha256(parts[1].encode("utf-8")).hexdigest()[:10]
+        if canonical is not None:
+            parts[1] = canonical or "machine"
+    name = "/".join(parts)
+    # The machine is one segment of three. An agent ID can spell a name too (a
+    # session named after the account it runs in), and so can a task: the
+    # whole name goes through the rewrite `start` gives a new branch's IDs.
     try:
-        import civvis_collab  # here, not at the top: it is only needed to name a rescue
-        canonical = civvis_collab.retired_machine(parts[1])
-    except Exception:  # noqa: BLE001 - see the docstring
-        canonical = "host-" + hashlib.sha256(parts[1].encode("utf-8")).hexdigest()[:10]
-    if canonical is not None:
-        parts[1] = canonical or "machine"
-    return "/".join(parts)
+        import impersonal
+        name = impersonal.rewritten(name.encode("utf-8", "surrogateescape")).decode(
+            "utf-8", "surrogateescape")
+    except Exception:  # noqa: BLE001 - a rescue under the old name beats no rescue
+        pass
+    return name
 
 
 def public_bytes(name: str, data: bytes) -> bytes:

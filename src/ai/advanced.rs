@@ -7425,6 +7425,10 @@ pub struct AdvancedAi {
     /// `declared-capture-is-the-objective`: the held city. `None` with the
     /// gene off.
     declared_capture: Option<declaration_needs_a_capture::DeclaredCapture>,
+    /// `capture-scar-deepens-on-the-ground`: a Settler capture on ground that
+    /// took Settlers before scars it twice as long per earlier capture. See
+    /// `advanced/capture_scar_deepens_on_the_ground.rs`. Off by default.
+    capture_scar_deepens_on_the_ground: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -11596,6 +11600,9 @@ pub struct AdvancedAi {
     /// a city that can build it in time is enough. See
     /// `advanced/diplo_statue_harbor.rs`. Opt-in.
     statue_civic_beside_the_harbor: bool,
+    /// `capture-scar-deepens-on-the-ground`: where each Settler was taken this
+    /// game. Empty with the gene off; like the scars it survives a remap.
+    settler_capture_ground: Vec<Pos>,
     /// `stalled-surge-takes-the-peace`: a bomber surge's declared war that
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
@@ -12800,6 +12807,7 @@ mod foreign_site_open_border;
 
 /// `capital-monument-after-the-second-city`: see `advanced/capital_monument.rs`.
 mod capital_monument;
+mod capture_scar_deepens_on_the_ground;
 mod parallel_library_backlog;
 
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.

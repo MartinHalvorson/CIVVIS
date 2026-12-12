@@ -364,17 +364,20 @@ class TheRecord(unittest.TestCase):
 
 
 class ThePage(unittest.TestCase):
-    def test_it_is_the_last_page_under_charts_and_ringed(self):
+    def test_it_is_under_charts_before_general_and_ringed(self):
         self.assertIn("<title>Project Chronology · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/project-chronology/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         menu = nav[nav.index('<div class="site-menu">'):nav.index("</div>", nav.index('<div class="site-menu">'))]
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
-        self.assertEqual(names[-1], ("./", "Project Chronology"))
+        # The last page under Charts/ until 2026-12-11, when General was
+        # put after it (operator: "Add the live charts for these over time a
+        # new chart/General").
+        self.assertEqual(names[-2:], [("./", "Project Chronology"), ("../general/", "General")])
         self.assertEqual(
             [name for _, name in names],
             ["Civ Analytics", "Win Analytics", "ELO Rankings", "Civ AI Interpretability",
-             "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
+             "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology", "General"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Project Chronology</a>', nav)
         # Charts/ itself opens the folder's first page, as on every page:
@@ -382,13 +385,14 @@ class ThePage(unittest.TestCase):
         # (2026-12-10).
         self.assertIn('<a class="site-link" href="../civ-analytics/" ', nav)
 
-    def test_every_other_page_lists_it_last_with_the_same_words(self):
-        said = 'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n        </div>'
+    def test_every_other_page_lists_it_before_general_with_the_same_words(self):
+        said = ('title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
+                '          <a class="site-link sub-link" href="')
         sources = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
                          if (BETA / source).is_file())
         listing = [source for source in sources if "Project Chronology</a>" in (BETA / source).read_text(encoding="utf-8")]
-        # Discovered: Home, Tournaments and the other six pages of Charts/.
-        self.assertGreaterEqual(len(listing), 9)
+        # Discovered: Home, Tournaments and the other seven pages of Charts/.
+        self.assertGreaterEqual(len(listing), 10)
         for source in listing:
             if source == "chronology.html":
                 continue
