@@ -8968,6 +8968,8 @@ fn the_shipped_culture_lane_reads_a_race_that_has_not_finished_as_nothing() {
         game.players[rival].culture_lifetime = 900.0;
     }
     // Real tourism output, no visitor banked yet.
+    game.grant_great_work(0, "writing", 1, "Homer");
+    assert!(game.tourism_per_turn(0) > 0.0);
     game.players[0].tourism_lifetime = 400.0;
 
     let shipped = AdvancedAi::new();
@@ -8998,15 +9000,18 @@ fn the_culture_forecast_prices_the_bar_that_is_still_moving() {
     for rival in 1..4 {
         game.found_city_for(rival, (12 + 4 * rival as i32, 16), None);
     }
-    // Bank visitors directly so the reading does not depend on the tourism
-    // model: `foreign_tourists` divides accumulated pressure by
-    // starting majors * TOURISM_PER_VISITOR.
+    // Only met rivals count ordinary pressure. Give the forecast both
+    // a known bank of visitors and an ongoing source in the Palace.
+    game.grant_great_work(0, "writing", 1, "Homer");
+    assert!(game.tourism_per_turn(0) > 0.0);
     let per_visitor = 4.0 * crate::game::TOURISM_PER_VISITOR;
     for rival in 1..4 {
+        game.record_contact(0, rival);
         game.players[0]
             .tourism_pressure
             .insert(rival, per_visitor * 20.0);
     }
+    assert_eq!(game.foreign_tourists(0), 60);
     game.players[1].culture_lifetime = 4_000.0;
 
     let ahead = ai.culture_lane_forecast_score(&game, 0);
@@ -10818,8 +10823,8 @@ fn the_builder_opens_the_empires_first_luxury_before_the_iron() {
         Some("plantation".to_string()),
         "fixture: the Plantation is the job the Silk tile is waiting for"
     );
-    let plantation = ai.improvement_value(&game, silk, "plantation", GrandStrategy::Expansion);
-    let farm = ai.improvement_value(&game, farmland, "farm", GrandStrategy::Expansion);
+    let plantation = ai.improvement_value(&game, 0, silk, "plantation", GrandStrategy::Expansion);
+    let farm = ai.improvement_value(&game, 0, farmland, "farm", GrandStrategy::Expansion);
     assert_eq!(
         ai.improvement_value_for(&game, 0, silk, "plantation", GrandStrategy::Expansion),
         plantation,
