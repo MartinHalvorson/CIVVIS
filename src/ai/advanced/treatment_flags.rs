@@ -773,6 +773,9 @@ impl AdvancedAi {
         /// space racer whose pad our soldiers reach skips the capture gate.
         /// Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
         launcher_war_raids_without_a_capture => enable_launcher_war_raids_without_a_capture, disable_launcher_war_raids_without_a_capture;
+        /// Opt-in gene `overdue-settler-widens-its-reach`; see
+        /// `advanced/overdue_settler_widens_its_reach.rs`.
+        overdue_settler_widens_its_reach => enable_overdue_settler_widens_its_reach, disable_overdue_settler_widens_its_reach;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.

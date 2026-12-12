@@ -116,7 +116,13 @@ impl AdvancedAi {
         let (site, worth) = match held {
             Some((site, _)) => (site, self.settle_value(g, pid, site)),
             None => {
-                let (site, worth) = self.overdue_settler_site(g, pid, uid)?;
+                let (site, worth) = match self.overdue_settler_site(g, pid, uid) {
+                    Some(found) => found,
+                    // `overdue-settler-widens-its-reach`: nothing legal within
+                    // four tiles, so look ten out rather than hand the Settler
+                    // back to the far search. `None` with the gene off.
+                    None => self.overdue_settler_wide_site(g, pid, uid)?,
+                };
                 self.overdue_settler_sites.insert(uid, (site, g.turn));
                 think!(self.journal(), Expansion, Detail,
                        "Overdue settler takes {site:?}";

@@ -6808,6 +6808,12 @@ pub const GENES: &[Gene] = &[
     // our soldiers reach is fought for the pad, so the capture gate waives it.
     // Opt-in; see `advanced/launcher_war/raids_without_a_capture.rs`.
     Gene { tag: "launcher-war-raids-without-a-capture", field: "launcher_war_raids_without_a_capture", kind: Kind::OptIn, enable: AdvancedAi::enable_launcher_war_raids_without_a_capture, disable: AdvancedAi::disable_launcher_war_raids_without_a_capture },
+    // Live Deity, twelve traced games: of 12 Settlers out twenty turns or
+    // more, four founded; three walked to the end of the game (59-119 turns)
+    // between two tiles. The overdue step found nothing within four tiles and
+    // handed them back to the far search. It now looks ten tiles out and
+    // holds what it finds. See `advanced/overdue_settler_widens_its_reach.rs`.
+    Gene { tag: "overdue-settler-widens-its-reach", field: "overdue_settler_widens_its_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_overdue_settler_widens_its_reach, disable: AdvancedAi::disable_overdue_settler_widens_its_reach },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

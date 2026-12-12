@@ -206,6 +206,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-refuses-prepared-ground` | off (unmeasured) | Opt-in gene `napoleon-refuses-prepared-ground` (Napoleon's maxim XVI); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `napoleon-war-needs-its-objective` | off (unmeasured) | Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see `advanced/napoleon_maxims.rs`. | 1 \| 1 |
 | `outgrown-army-holds-the-claims-2` | off (unmeasured) | `outgrown-army-holds-the-claims-2`: version 2 of `outgrown-army-holds-the-claims`; see `advanced/outgrown_army_holds_the_claims_2.rs`. | 1 \| 2 |
+| `overdue-settler-widens-its-reach` | off (unmeasured) | Opt-in gene `overdue-settler-widens-its-reach`; see `advanced/overdue_settler_widens_its_reach.rs`. | 1 \| 1 |
 | `peacetime-deterrence-ceiling-3` | off (unmeasured) | `peacetime-deterrence-ceiling-3`: the peacetime deterrence term follows the strongest met major up to 3x instead of 1.5x. | 1 \| 1 |
 | `raid-war-keeps-its-siege` | off (unmeasured) | Opt-in gene `raid-war-keeps-its-siege`; see `advanced/raid_war_keeps_its_siege.rs`. | 1 \| 1 |
 | `settler-brake-counts-the-wanderer-2` | off (unmeasured) | Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and a stranded Settler closes the pipeline at once; see `advanced/settler_brake_counts_the_wanderer_2.rs`. | 1 \| 2 |

@@ -9648,6 +9648,14 @@ pub struct AdvancedAi {
     /// `declaration-needs-a-capture`: that war is fought for the pad. See
     /// `advanced/launcher_war/raids_without_a_capture.rs`. Opt-in.
     launcher_war_raids_without_a_capture: bool,
+    /// `overdue-settler-widens-its-reach`: an overdue Settler with no legal
+    /// site within four tiles takes the best legal site within ten, held as
+    /// the four-tile site is. See
+    /// `advanced/overdue_settler_widens_its_reach.rs`. Opt-in.
+    overdue_settler_widens_its_reach: bool,
+    /// The tile and turn of each overdue Settler's last wide search that
+    /// found nothing, so it is not asked again from there for five turns.
+    overdue_wide_empty: BTreeMap<u32, (Pos, u32)>,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -13074,6 +13082,9 @@ mod outgrown_army_holds_the_claims_2;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
+/// `overdue-settler-widens-its-reach`: see
+/// `advanced/overdue_settler_widens_its_reach.rs`.
+mod overdue_settler_widens_its_reach;
 /// Our own column is not the host's refusal: the live bridge reports which
 /// planned moves actually crossed. Opt-in gene `own-column-is-not-a-refusal`;
 /// see `advanced/own_column.rs`.
@@ -14401,6 +14412,7 @@ impl AdvancedAi {
         self.stalled_settler_floor.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.overdue_wide_empty.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -14592,6 +14604,11 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
+        self.overdue_wide_empty = self
+            .overdue_wide_empty
+            .iter()
+            .filter_map(|(uid, empty)| map.get(uid).map(|new| (*new, *empty)))
+            .collect();
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();
         self.force_groups_dirty = true;
@@ -14681,6 +14698,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            overdue_settler_widens_its_reach: false,
             // ---- append: p-r ----------------------------------------
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,
