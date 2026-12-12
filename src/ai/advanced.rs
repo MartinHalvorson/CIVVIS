@@ -32,6 +32,8 @@ mod asks_go_once_a_turn;
 mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
+/// `banked-settler-resumes`: see `advanced/banked_settler_resumes.rs`.
+mod banked_settler_resumes;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -5818,6 +5820,10 @@ pub struct AdvancedAi {
     /// while the package still wants it. See
     /// `advanced/air_surge_holds_its_queue.rs`. Off by default.
     air_surge_holds_its_queue: bool,
+    /// `banked-settler-resumes`: an idle city with Settler work banked takes
+    /// the Settler back first. See `advanced/banked_settler_resumes.rs`.
+    /// Opt-in.
+    banked_settler_resumes: bool,
     /// `border-cities-wall-against-the-stronger-2`: version 2 of
     /// `border-cities-wall-against-the-stronger` (which it carries). A walled
     /// city near a hostile stronger major's city researches and raises its
@@ -8376,6 +8382,11 @@ pub struct AdvancedAi {
     /// `faith-war-yields-at-our-walls`: the turn and the rivals whose release
     /// was journalled that turn.
     faith_war_yield_memo: RefCell<(u32, BTreeSet<usize>)>,
+    /// `every-launch-holds-the-pad`: once a pad stands, the best pad city
+    /// keeps our next unlanded launch at its head after every ordinary
+    /// claim and the air surge's hold. See
+    /// `advanced/every_launch_holds_the_pad.rs`. Off by default.
+    every_launch_holds_the_pad: bool,
     // ---- append: g-k ------------------------------------------------
     /// Opt-in gene `heritage-tourism-takes-the-held-art`: a Culture seat that
     /// houses Art and Artifacts worth 8 or more Tourism a turn puts Heritage
@@ -13271,6 +13282,8 @@ mod early_settler_floor;
 /// carries its upkeep. One opt-in gene; see
 /// `advanced/endgame_army_takes_the_queue.rs`.
 mod endgame_army_takes_the_queue;
+/// `every-launch-holds-the-pad`: see `advanced/every_launch_holds_the_pad.rs`.
+mod every_launch_holds_the_pad;
 /// `expansion-scales-with-difficulty`: the measured 4-6 city opening band
 /// was read off a King-level field, and every rung above King hands the
 /// rivals a percentage of every yield and free Settlers. The city target,
@@ -14656,6 +14669,7 @@ impl AdvancedAi {
             // a follow-up once those have landed.
             // ---- append: a-b ----------------------------------------
             barbarian_research_prices_the_field: false,
+            banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
@@ -30016,6 +30030,11 @@ impl AdvancedAi {
         // defence handoffs below. Exact no-op while the gene is off. See
         // `advanced/air_surge_holds_its_queue.rs`.
         self.claim_air_surge_holds_its_queue(g, pid, &plan);
+        // `every-launch-holds-the-pad`: the best pad city keeps our next
+        // unlanded launch at its head, after the air surge's hold and before
+        // the defence handoffs below, which keep the last word. Exact no-op
+        // while the gene is off. See `advanced/every_launch_holds_the_pad.rs`.
+        self.claim_every_launch_holds_the_pad(g, pid, &plan);
         // `score-seat-sprints-to-the-tally`: inside the tally window every
         // queue takes what scores most a Production and finishes in time,
         // after every ordinary writer and the pad holds, before the defence

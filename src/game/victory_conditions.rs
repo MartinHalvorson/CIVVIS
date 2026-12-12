@@ -1974,6 +1974,7 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
     g.cities.get_mut(&foreign).unwrap().pop = 20;
     g.cities.get_mut(&capital).unwrap().loyalty = 1.0;
 
+    assert_eq!(g.players[0].counters.get("loyalty_revolts"), None);
     g.process_loyalty(0);
 
     let free_cities = g
@@ -1983,6 +1984,7 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
         .unwrap()
         .id;
     assert_eq!(g.cities[&capital].owner, free_cities);
+    assert_eq!(g.players[0].counters.get("loyalty_revolts"), Some(&1));
     assert_eq!(g.cities[&capital].loyalty, 100.0);
     assert_eq!(g.cities[&capital].occupied_from, None);
     assert!(g.players[free_cities].alive);

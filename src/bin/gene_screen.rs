@@ -1658,6 +1658,14 @@ struct Row {
     /// The other half of the city ledger. See `cities_taken`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_lost: Option<usize>,
+    /// Cities of this seat that revolted to the Free Cities on Loyalty (the
+    /// world's `loyalty_revolts` tally), whoever founded them. `cities_lost`
+    /// cannot tell a revolt from a conquest. On the calibrated Deity field our
+    /// Science seat lost a founded city in 137 of 343 games while declaring
+    /// a war in about 1 in 30, so most of those losses look like revolts.
+    /// This column measures the share directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loyalty_revolts: Option<usize>,
     /// Whether this seat holds its own original capital when the game ends
     /// (the city it founded as its capital, `is_capital`, still its own).
     /// The live corpus's `capital_kpi` column; `None` in every file written
@@ -3582,6 +3590,14 @@ fn play_game(
                     .filter(|city| city.original_owner == seat && city.owner != seat)
                     .count(),
             );
+            row.loyalty_revolts = Some(
+                world.players[seat]
+                    .counters
+                    .get("loyalty_revolts")
+                    .copied()
+                    .unwrap_or(0)
+                    .max(0) as usize,
+            );
             row.capital_held =
                 Some(world.cities.values().any(|city| {
                     city.is_capital && city.original_owner == seat && city.owner == seat
@@ -3766,6 +3782,7 @@ fn row_for_seat(
         buildings: None,
         cities_taken: None,
         cities_lost: None,
+        loyalty_revolts: None,
         capital_held: None,
         units_killed: Some(game.combat_ledger(seat).units_killed),
         units_lost: Some(game.combat_ledger(seat).units_lost),
@@ -9389,6 +9406,7 @@ mod tests {
             buildings: None,
             cities_taken: None,
             cities_lost: None,
+            loyalty_revolts: None,
             capital_held: None,
             units_killed: None,
             units_lost: None,

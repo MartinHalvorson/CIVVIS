@@ -591,7 +591,15 @@ impl Game {
 
         for flip in flips {
             match flip {
-                Flip::Revolt(cid) => self.revolt_to_free_cities(cid, FREE_CITY_DEFENDERS),
+                Flip::Revolt(cid) => {
+                    // The world's own tally of cities this seat lost to
+                    // Loyalty: the gene screen's `loyalty_revolts` column.
+                    *self.players[pid]
+                        .counters
+                        .entry("loyalty_revolts".to_string())
+                        .or_default() += 1;
+                    self.revolt_to_free_cities(cid, FREE_CITY_DEFENDERS)
+                }
                 Flip::Join(cid, new_owner) => {
                     self.transfer_city(cid, new_owner, false);
                     self.add_historic_moment(

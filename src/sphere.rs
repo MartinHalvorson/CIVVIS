@@ -330,6 +330,25 @@ impl CachedRow {
     }
 }
 
+/// One target's cached distance row; see [`Sphere::cached_row_to`].
+pub(crate) struct RowTo<'a> {
+    sphere: &'a Sphere,
+    row: &'a CachedRow,
+}
+
+impl RowTo<'_> {
+    /// [`Sphere::distance`] from `from` to the row's target, or `None` for a
+    /// position off the globe (which `distance` measures on the flat grid).
+    /// The rows are exact and distances symmetric, so this is the value
+    /// `distance` returns from either endpoint's row or a search.
+    #[inline]
+    pub(crate) fn distance_from(&self, from: Pos) -> Option<i32> {
+        self.sphere
+            .index_of(from)
+            .map(|index| i32::from(self.row.at(index)))
+    }
+}
+
 /// The geometry and topology of one frequency of globe.
 ///
 /// Adjacency is held as flat arrays rather than inside [`Cell`]: neighbour
@@ -1043,6 +1062,17 @@ impl Sphere {
     }
 
     #[inline]
+    /// The shared table's exact row from `to`, when it already holds one.
+    /// A search toward a fixed target measures every tile it queues against
+    /// that target; with the row in hand each measure is one read, where
+    /// [`Self::distance`] looked the target up again every time. Reading a
+    /// row changes nothing in the table: no hit is counted, no row is made.
+    pub(crate) fn cached_row_to(&self, to: Pos) -> Option<RowTo<'_>> {
+        let target = self.index_of(to)?;
+        let row = self.distance_rows[target as usize].get()?;
+        Some(RowTo { sphere: self, row })
+    }
+
     fn cached_distance(&self, from: u32, to: u32) -> Option<u16> {
         self.distance_rows[from as usize]
             .get()
@@ -2239,6 +2269,42 @@ mod tests {
             globe.distance_row_capacity()
         );
         assert_eq!(rows, 600.min(globe.distance_row_capacity()));
+    }
+
+    /// A search toward one target measures every tile it queues against it;
+    /// the target's row answers each of those exactly as `distance` does,
+    /// and asking for it leaves the shared table as it was.
+    #[test]
+    fn a_target_row_answers_every_distance_to_its_target() {
+        // Its own globe: the shared one's rows are filled by every test.
+        let globe = build(21);
+        let positions: Vec<Pos> = globe.positions().collect();
+        let target = positions[positions.len() / 3];
+        let index = globe.index_of(target).unwrap();
+        assert!(
+            globe.cached_row_to(target).is_none(),
+            "no row is made by asking"
+        );
+        assert!(globe.distance_rows[index as usize].get().is_none());
+        globe.cache_row(index, globe.search_all(index));
+        let row = globe.cached_row_to(target).expect("the row was cached");
+        for from in &positions {
+            assert_eq!(
+                row.distance_from(*from),
+                Some(globe.distance(*from, target))
+            );
+        }
+        assert_eq!(row.distance_from(target), Some(0));
+        assert_eq!(row.distance_from((-1_000, -1_000)), None);
+        // `distance` counted its own misses above; the row read counts none.
+        let before = globe.distance_hits[index as usize].load(Ordering::Relaxed);
+        for from in &positions {
+            let _ = row.distance_from(*from);
+        }
+        assert_eq!(
+            globe.distance_hits[index as usize].load(Ordering::Relaxed),
+            before
+        );
     }
 
     #[test]

@@ -205,6 +205,12 @@ impl Game {
         let mut goal = None;
         let map_tiles = self.map.tiles.values().as_slice();
         let city_slots = self.city_by_pos.slots().as_slice();
+        // Every tile queued is measured against `to`. On a globe whose shared
+        // table already holds the target's row, that is one read a tile.
+        let toward = self
+            .map
+            .sphere()
+            .and_then(|sphere| sphere.cached_row_to(to));
         while let Some(Reverse(key)) = scratch.astar_frontier.pop() {
             let (estimate, traveled, cur_index) = Self::astar_unkey(key);
             // The start is queued under the caller's own position; every
@@ -271,7 +277,11 @@ impl Game {
                 }
                 scratch.distance[index] = next_distance;
                 scratch.parent[index] = cur_index as u32;
-                let estimate = next_distance + (self.wdist(n, to) - range).max(0);
+                let to_go = toward
+                    .as_ref()
+                    .and_then(|row| row.distance_from(n))
+                    .unwrap_or_else(|| self.wdist(n, to));
+                let estimate = next_distance + (to_go - range).max(0);
                 scratch.astar_frontier.push(Reverse(Self::astar_key(
                     estimate,
                     next_distance,
