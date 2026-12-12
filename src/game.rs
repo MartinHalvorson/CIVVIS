@@ -2218,6 +2218,9 @@ pub struct QueryCache {
     /// reads has changed. See [`ThreatReaches`].
     threat_reaches: std::cell::RefCell<ThreatReaches>,
     amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
+    /// The city's modeled housing in this immutable query. Keep the
+    /// observed host adjustment separate, as in `Game::city_housing`.
+    housing: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, HousingSources>>>,
     // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
@@ -2669,6 +2672,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.passage_improvements.borrow_mut() = None;
             *self.game.query_memo.movement.borrow_mut() = None;
             *self.game.query_memo.amenities.borrow_mut() = None;
+            *self.game.query_memo.housing.borrow_mut() = None;
             *self.game.query_memo.purchase_price.borrow_mut() = None;
             *self.game.query_memo.unit_ids.borrow_mut() = None;
             *self.game.query_memo.worked_backlog.borrow_mut() = None;
