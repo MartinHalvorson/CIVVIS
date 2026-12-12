@@ -6452,6 +6452,13 @@ pub const GENES: &[Gene] = &[
     // Builder with a charge now walks up to six tiles to clear into the
     // launch-critical city. See `advanced/chop_feeds_the_long_build.rs`.
     Gene { tag: "first-pad-calls-the-builders", field: "first_pad_calls_the_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_first_pad_calls_the_builders, disable: AdvancedAi::disable_first_pad_calls_the_builders },
+    // `faith-war-yields-at-our-walls`: live Deity 2026-12-11 060828Z kept a
+    // faith war on Sweden 57 turns under `own-flip-faith-war-asks-no-power`
+    // while its army took five of our six cities, the capital included. The
+    // keep now lapses once the rival holds a city we founded or its soldier
+    // stands at a city of ours just hit. See
+    // `advanced/faith_war_yields_at_our_walls.rs`.
+    Gene { tag: "faith-war-yields-at-our-walls", field: "faith_war_yields_at_our_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_war_yields_at_our_walls, disable: AdvancedAi::disable_faith_war_yields_at_our_walls },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
