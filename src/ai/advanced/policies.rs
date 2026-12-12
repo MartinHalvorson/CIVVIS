@@ -1653,12 +1653,14 @@ impl AdvancedAi {
             }
         }
         // Dropping a Dark Age card after the base deck has run can leave a
-        // vacancy (Constantinople, t130, Collectivism). Fill the one slot
-        // Rationalism could have taken. Never evict a card to do it.
+        // vacancy (Constantinople, t130, Collectivism). Complete a deck one
+        // card short. With multiple vacancies the base assignment still has
+        // work to do. Filling those one at a time would change the deck on
+        // every repeated strategic pass over an unchanged board.
         if defer_rationalism && available.contains(&crate::name!("rationalism")) {
             let slots = g.gov_slots(pid);
             let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
-            if (g.players[pid].policies.len() as i64) < capacity {
+            if g.players[pid].policies.len() as i64 + 1 == capacity {
                 for candidate in crate::ai::policy_deck::POLICY_PRIORITY
                     .into_iter()
                     .chain(["rationalism"])

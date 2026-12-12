@@ -109,6 +109,20 @@ fn an_unpaid_rationalism_does_not_leave_a_vacancy_after_the_base_deck() {
 }
 
 #[test]
+fn repeated_strategic_passes_do_not_build_a_partial_deck_one_filler_at_a_time() {
+    let (mut g, _, _) = research_city();
+    g.players[0].policies.remove(&crate::name!("liberalism"));
+    g.players[0].policies.remove(&crate::name!("discipline"));
+    let before = g.players[0].policies.clone();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.research_economy = true;
+    for _ in 0..2 {
+        ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+        assert_eq!(g.players[0].policies, before);
+    }
+}
+
+#[test]
 fn a_dead_incumbent_gives_its_slot_to_natural_philosophy() {
     let (mut g, cid, site) = research_city();
     let mountain = g
