@@ -249,6 +249,19 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
+        self.free_slot_campus_candidate(g, pid, cid, plan, true)
+    }
+
+    /// The Theater pass can compare its own bid with a Campus for the same
+    /// slot. All the other checks, including the two faith claims, still apply.
+    pub(super) fn free_slot_campus_candidate(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        defer_to_theater: bool,
+    ) -> Option<(Item, f64)> {
         if self.culture_releases_science_claims(g, pid)
             || self.culture_other_campuses_cover_foundation(g, pid, cid)
         {
@@ -303,7 +316,7 @@ impl AdvancedAi {
         }
         // `culture-seat-theater-first`: a Culture seat's Theater Square takes
         // this city's slot first.
-        if self.culture_theater_item(g, pid, cid, plan).is_some() {
+        if defer_to_theater && self.culture_theater_item(g, pid, cid, plan).is_some() {
             return None;
         }
         if self
