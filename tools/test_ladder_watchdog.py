@@ -348,14 +348,14 @@ class ASupervisorThatJustStarted(KeeperTestCase):
 
 PS_TABLE = """\
       100     1   0:01.00 /bin/zsh /x/tools/ops/civvis-game-supervisor.sh
-      200   100   0:02.50 /Users/u/.rustup/toolchains/stable/bin/cargo build --release --bin civvis_orders --bin civvis
-      201   200  10:00.00 /Users/u/.rustup/toolchains/stable/bin/rustc --crate-name civvis --edition=2021 src/lib.rs
+      200   100   0:02.50 /Users/civvis/.rustup/toolchains/stable/bin/cargo build --release --bin civvis_orders --bin civvis
+      201   200  10:00.00 /Users/civvis/.rustup/toolchains/stable/bin/rustc --crate-name civvis --edition=2021 src/lib.rs
       202   201   0:30.00 /usr/bin/ld -o civvis
       300   100   0:00.10 /bin/zsh /x/tools/ops/civvis-game-supervisor.sh
-      301   300   0:05.00 /Users/u/.rustup/toolchains/stable/bin/cargo build --release --bin civvis_orders --bin civvis
-      302   301  20:00.00 /Users/u/.rustup/toolchains/stable/bin/rustc --crate-name civvis --edition=2021 src/lib.rs
-      400     1   9:00.00 /Users/u/.rustup/toolchains/stable/bin/cargo build --release
-      500   600   0:03.00 /Users/u/.cargo/bin/cargo test --profile ci --locked
+      301   300   0:05.00 /Users/civvis/.rustup/toolchains/stable/bin/cargo build --release --bin civvis_orders --bin civvis
+      302   301  20:00.00 /Users/civvis/.rustup/toolchains/stable/bin/rustc --crate-name civvis --edition=2021 src/lib.rs
+      400     1   9:00.00 /Users/civvis/.rustup/toolchains/stable/bin/cargo build --release
+      500   600   0:03.00 /Users/civvis/.cargo/bin/cargo test --profile ci --locked
       600     1   0:00.50 /bin/zsh -c something
 """
 
