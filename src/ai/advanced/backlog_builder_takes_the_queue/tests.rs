@@ -473,6 +473,138 @@ fn a_pass_over_the_cities_counts_the_backlog_once() {
     );
 }
 
+/// The capital has a paid Amphitheater. It trains a Builder a little faster
+/// than the second city, with both finishing on the same turn.
+fn parallel_culture_queues() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
+    let (mut g, capital, other) = backlogged_empire();
+    g.turn = 67;
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions.culture = true;
+    g.players[0].gold = 1_000.0;
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    crate::game::install_test_district(&mut g, capital, "theater_square");
+    let amphitheater = building("amphitheater");
+    assert!(g.can_produce(0, capital, &amphitheater));
+    let cost = g.item_cost_for_city(0, capital, &amphitheater);
+    let rate = g.item_cost_for_city(0, capital, &unit("builder")) / 3.3;
+    for (cid, production) in [(capital, rate), (other, rate * 0.9)] {
+        let adjustment = production - g.city_yields(cid).production;
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: adjustment,
+                ..Default::default()
+            },
+        );
+    }
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.queue = vec![amphitheater];
+    city.production = cost - 2.5 * rate;
+    g.cities.get_mut(&other).unwrap().queue.clear();
+    let mut ai = armed();
+    ai.retarget(VictoryTarget::Culture);
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    let plan = ai.assess(&g, 0);
+    (g, ai, plan, capital, other)
+}
+
+#[test]
+fn paid_amphitheater_and_builder_finish_in_parallel_in_self_play() {
+    let (mut g, mut ai, plan, capital, other) = parallel_culture_queues();
+    assert!(g.host_buildable.is_empty());
+    for cid in [capital, other] {
+        assert_eq!(
+            ai.backlog_completion_turns(&g, 0, cid, &unit("builder")),
+            Some(4.0)
+        );
+    }
+    ai.disable_culture_theater_buildings_pass_the_claims();
+    let mut off = g.clone();
+    ai.claim_backlog_builder(&mut off, 0, &plan);
+    assert_eq!(off.cities[&capital].queue.first(), Some(&unit("builder")));
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    let paid = g.cities[&capital].production;
+    ai.claim_backlog_builder(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&capital].queue.first(),
+        Some(&building("amphitheater"))
+    );
+    assert_eq!(g.cities[&capital].production, paid);
+    assert_eq!(g.cities[&other].queue.first(), Some(&unit("builder")));
+    assert_eq!(builders_at_head(&g), 1);
+}
+
+#[test]
+fn the_parallel_builder_preserves_eligibility_and_the_host_deadline() {
+    let (mut g, mut ai, plan, capital, other) = parallel_culture_queues();
+    let quote = |g: &mut Game, cid, item, turns| {
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(&item),
+                crate::game::HostMenuEntry { cost: None, turns },
+            );
+    };
+    quote(&mut g, capital, building("amphitheater"), Some(2.0));
+    quote(&mut g, capital, unit("builder"), Some(4.0));
+    quote(&mut g, other, unit("builder"), Some(4.0));
+    let pick = |ai: &AdvancedAi, g: &Game, exclude| {
+        ai.backlog_builder_claim_candidate(g, 0, &plan, exclude)
+            .unwrap()
+            .1
+    };
+    ai.disable_near_done_work_finishes();
+    assert_eq!(pick(&ai, &g, None), other);
+    assert_eq!(pick(&ai, &g, Some(other)), capital);
+    ai.enable_near_done_work_finishes();
+    assert_eq!(pick(&ai, &g, None), capital);
+    let mut protected = g.clone();
+    let heads = ai.near_done_heads(&protected, 0);
+    ai.claim_backlog_builder(&mut protected, 0, &plan);
+    assert_eq!(
+        protected.cities[&capital].queue.first(),
+        Some(&unit("builder"))
+    );
+    ai.claim_near_done_work_finishes(&mut protected, 0, &plan, &heads);
+    assert_eq!(
+        protected.cities[&capital].queue.first(),
+        Some(&building("amphitheater"))
+    );
+    for turns in [3.0, 6.0] {
+        quote(&mut g, capital, building("amphitheater"), Some(turns));
+        assert_eq!(pick(&ai, &g, None), other);
+    }
+    for reason in [
+        "slower",
+        "missing",
+        "busy",
+        "attacked",
+        "unpaid",
+        "slow theater",
+        "closed",
+    ] {
+        let mut check = g.clone();
+        match reason {
+            "slower" => quote(&mut check, other, unit("builder"), Some(5.0)),
+            "missing" => quote(&mut check, other, unit("builder"), None),
+            "busy" => {
+                let city = check.cities.get_mut(&other).unwrap();
+                city.queue = vec![unit("warrior")];
+                city.production = 1.0;
+            }
+            "attacked" => check.cities.get_mut(&other).unwrap().last_attacked = g.turn,
+            "unpaid" => check.cities.get_mut(&capital).unwrap().production = 0.0,
+            "slow theater" => quote(&mut check, capital, building("amphitheater"), Some(7.0)),
+            "closed" => check.victory_conditions.culture = false,
+            _ => unreachable!(),
+        }
+        assert_eq!(pick(&ai, &check, None), capital, "{reason}");
+    }
+    ai.retarget(VictoryTarget::Science);
+    assert_eq!(pick(&ai, &g, None), capital);
+}
+
 fn paid_builder_plan(turn: u32) -> StrategicPlan {
     StrategicPlan {
         strategy: GrandStrategy::Expansion,
