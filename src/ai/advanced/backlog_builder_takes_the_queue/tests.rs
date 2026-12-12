@@ -554,8 +554,27 @@ fn the_parallel_builder_preserves_eligibility_and_the_host_deadline() {
             .unwrap()
             .1
     };
+    ai.disable_near_done_work_finishes();
     assert_eq!(pick(&ai, &g, None), other);
     assert_eq!(pick(&ai, &g, Some(other)), capital);
+    ai.enable_near_done_work_finishes();
+    assert_eq!(pick(&ai, &g, None), capital);
+    let mut protected = g.clone();
+    let heads = ai.near_done_heads(&protected, 0);
+    ai.claim_backlog_builder(&mut protected, 0, &plan);
+    assert_eq!(
+        protected.cities[&capital].queue.first(),
+        Some(&unit("builder"))
+    );
+    ai.claim_near_done_work_finishes(&mut protected, 0, &plan, &heads);
+    assert_eq!(
+        protected.cities[&capital].queue.first(),
+        Some(&building("amphitheater"))
+    );
+    for turns in [3.0, 6.0] {
+        quote(&mut g, capital, building("amphitheater"), Some(turns));
+        assert_eq!(pick(&ai, &g, None), other);
+    }
     for reason in [
         "slower",
         "missing",

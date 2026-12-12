@@ -413,10 +413,10 @@ impl AdvancedAi {
 
     /// `culture-theater-buildings-pass-the-claims`: finish a paid Amphitheater
     /// in parallel when another eligible city can deliver the Builder by the
-    /// same turn. At t67 of 20261211T003041Z Athens had 59/75 Production and
-    /// two turns left. Its fresh four-turn Builder also took four turns in
-    /// an idle city. The stronger native exception above still applies even
-    /// when no other city can help.
+    /// same turn. On t116 of 20261210T105549Z Rotterdam and idle Amsterdam
+    /// both quoted four turns for a Builder. Rotterdam also had four turns
+    /// left on its Amphitheater. The stronger native exception above still
+    /// applies even when no other city can help.
     fn backlog_can_share_amphitheater_queue(
         &self,
         g: &Game,
@@ -434,7 +434,12 @@ impl AdvancedAi {
         }
         self.backlog_completion_turns(g, pid, cid, item)
             .is_some_and(|turns| {
-                turns <= g.standard_duration(12) as f64
+                // A Builder already yields to near-done work. Moving it can
+                // expose the head to an urgent Shrine that need not yield
+                // (Jakarta, self-play seed 36800010 t101).
+                turns <= g.game_speed.scale(12.0).ceil()
+                    && (!self.near_done_work_finishes
+                        || turns > super::near_done_work_finishes::NEAR_DONE_MAX_TURNS)
                     && self.culture_theater_building_opens(g, pid, cid, plan, turns)
             })
     }
@@ -553,7 +558,7 @@ impl AdvancedAi {
                     .is_some_and(|deadline| eta <= deadline)
             {
                 think!(self.journal(), Economy, Detail,
-                    "{} keeps its Amphitheater", g.cities[&cid].name;
+                    "{} keeps its {} ahead of the Builder", g.cities[&cid].name, Self::plain_item(&g.cities[&cid].queue[0]);
                     "culture-theater-buildings-pass-the-claims: {} can train the Builder in {eta:.0} turns without delaying it",
                     g.cities[&other].name);
                 return Some((other_turns, other, builder));
