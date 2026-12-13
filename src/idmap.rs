@@ -1,9 +1,9 @@
 //! ID-keyed rosters with contiguous, numerically ordered iteration.
 //!
-//! The sorted entries determine iteration and save order. A separate hash
-//! index answers point lookups without a tree walk; it never determines order.
-//! IDs may be sparse or as large as `u32::MAX`, so the index scales with the
-//! number of entries rather than the largest ID imported from a host game.
+//! The sorted entries determine iteration and save order. A separate index
+//! answers point lookups by offset for nearby IDs and by hash for sparse IDs.
+//! The index size depends on the number of entries, even for host saves with
+//! IDs as large as `u32::MAX`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -13,11 +13,14 @@ use std::slice;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const EMPTY: u32 = u32::MAX;
+// Limit the offset table to 64 bytes of positions per live entry.
+const MAX_SLOTS_PER_ENTRY: usize = 16;
 
 #[derive(Clone)]
 pub struct IdMap<T> {
     entries: Vec<(u32, T)>,
     index: Vec<u32>,
+    first_id: Option<u32>,
 }
 
 impl<T> Default for IdMap<T> {
@@ -25,6 +28,7 @@ impl<T> Default for IdMap<T> {
         Self {
             entries: Vec::new(),
             index: Vec::new(),
+            first_id: None,
         }
     }
 }
@@ -48,6 +52,7 @@ impl<T> IdMap<T> {
 
     fn reindex(&mut self) {
         self.index.clear();
+        self.first_id = None;
         if self.entries.is_empty() {
             return;
         }
@@ -55,6 +60,19 @@ impl<T> IdMap<T> {
             self.entries.len() < EMPTY as usize,
             "too many roster entries"
         );
+        // City and unit IDs issued during a simulation often fit in a
+        // short interval. Index those directly, leaving holes for removed
+        // entries. A distant imported ID falls back to the hash table.
+        let first = self.entries[0].0;
+        let span = (self.entries[self.entries.len() - 1].0 - first) as usize;
+        if span < self.entries.len().saturating_mul(MAX_SLOTS_PER_ENTRY) {
+            self.index.resize(span + 1, EMPTY);
+            for (position, (id, _)) in self.entries.iter().enumerate() {
+                self.index[(*id - first) as usize] = position as u32;
+            }
+            self.first_id = Some(first);
+            return;
+        }
         let capacity = (self.entries.len() * 2).next_power_of_two().max(8);
         self.index.resize(capacity, EMPTY);
         let mask = capacity - 1;
@@ -69,6 +87,12 @@ impl<T> IdMap<T> {
 
     #[inline]
     fn position(&self, id: u32) -> Option<usize> {
+        if let Some(first) = self.first_id {
+            // For IDs below first, wrapping gives an offset beyond the
+            // largest possible in-range offset (u32::MAX - first).
+            let pos = *self.index.get(id.wrapping_sub(first) as usize)?;
+            return (pos != EMPTY).then_some(pos as usize);
+        }
         if self.index.is_empty() {
             return None;
         }
@@ -131,6 +155,7 @@ impl<T> IdMap<T> {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.index.clear();
+        self.first_id = None;
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&u32, &mut T) -> bool) {
@@ -336,6 +361,7 @@ impl<T> From<BTreeMap<u32, T>> for IdMap<T> {
         let mut map = Self {
             entries: map.into_iter().collect(),
             index: Vec::new(),
+            first_id: None,
         };
         map.reindex();
         map
@@ -391,6 +417,53 @@ mod tests {
             assert_eq!(actual.get_key_value(id), expected.get_key_value(id));
             assert_eq!(actual.contains_key(id), expected.contains_key(id));
         }
+    }
+
+    #[test]
+    fn nearby_ids_at_the_top_of_the_range_leave_holes() {
+        let end = u32::MAX;
+        let items = [(end, 4), (end - 3, 1), (end - 2, 2)];
+        let mut actual: IdMap<_> = items.into_iter().collect();
+        let mut expected = BTreeMap::from(items);
+        assert_eq!(actual.first_id, Some(end - 3));
+        assert_eq!(actual.index.len(), 4);
+        assert_eq!(actual.get(&(end - 1)), None);
+        assert_eq!(actual.get(&(end - 4)), None);
+        assert_eq!(actual.get(&0), None);
+        agree(&actual, &expected);
+        assert_eq!(actual.insert(0, 9), expected.insert(0, 9));
+        assert_eq!(actual.first_id, None);
+        assert!(actual.index.len() <= MAX_SLOTS_PER_ENTRY * actual.len());
+        agree(&actual, &expected);
+        assert_eq!(actual.remove(&0), expected.remove(&0));
+        assert_eq!(actual.first_id, Some(end - 3));
+        agree(&actual, &expected);
+        actual.clear();
+        assert_eq!(actual.first_id, None);
+        assert_eq!(actual.insert(end, 7), None);
+        assert_eq!(actual.index.len(), 1);
+        assert_eq!(actual.get(&end), Some(&7));
+    }
+
+    #[test]
+    fn the_same_id_range_can_cross_the_density_limit_in_both_directions() {
+        let last = MAX_SLOTS_PER_ENTRY as u32 * 2;
+        let mut roster = IdMap::from_iter([(0, 4), (last, 9)]);
+        assert_eq!(roster.first_id, None);
+        roster.insert(1, 7);
+        assert_eq!(roster.first_id, Some(0));
+        assert_eq!(roster.get(&2), None);
+        *roster.get_mut(&last).unwrap() += 1;
+        let snapshot = roster.clone();
+        roster.retain(|id, _| *id != 1);
+        assert_eq!(roster.first_id, None);
+        assert_eq!(roster.get(&last), Some(&10));
+        assert_eq!(snapshot.get(&1), Some(&7));
+        let saved = serde_json::to_string(&snapshot).unwrap();
+        let restored: IdMap<i32> = serde_json::from_str(&saved).unwrap();
+        assert_eq!(snapshot, restored);
+        assert_eq!(restored.first_id, Some(0));
+        assert_eq!(restored.get(&last), Some(&10));
     }
 
     #[test]
