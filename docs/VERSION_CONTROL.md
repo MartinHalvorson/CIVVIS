@@ -439,7 +439,10 @@ developer tools' tests; `rust-warnings` holds the crate at zero compiler
 warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
 `cargo-test`. When a pull request's `cargo-test` fails on its last step, the
-failure to read is the sibling job it names. A new job added to `tests.yml`
+failure to read is the sibling job it names. The repository's ratchets (the
+gene ledger, the fires gate, the rules and trajectory fidelity checks and the
+rest) are one of those jobs, `repository-ratchets`: it compiles nothing, runs
+on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS` or `ADVISORY_CHECKS` in
 `tools/civvis_collab.py` says which it is.
