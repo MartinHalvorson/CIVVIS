@@ -3151,6 +3151,13 @@ impl AdvancedAi {
         {
             return true;
         }
+        // `air-surge-needs-the-edge`: the declaration also needs the edge a
+        // staged war needs; short of it the turn's war-opening decision is
+        // spent holding. Never with the gene off. See
+        // `advanced/air_surge_needs_the_edge.rs`.
+        if declares && self.air_surge_lacks_the_edge(g, pid, target, status.bombers) {
+            return true;
+        }
         if g.apply(pid, &action).is_err() || !declares {
             return true;
         }

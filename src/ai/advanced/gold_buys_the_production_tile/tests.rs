@@ -57,6 +57,142 @@ fn armed() -> AdvancedAi {
     ai
 }
 
+/// Gao, turn 64 of civvis-t11-20261206T001209Z. Its two citizens worked
+/// 2 Food / 1 Production and 2 / 2. The 1 / 2 purchase stayed idle.
+fn observed_hill_choice() -> (Game, u32, Pos, Pos) {
+    let (mut game, city) = grassland_capital(500.0).unwrap();
+    let hill = forested_hill(&mut game, city).unwrap();
+    game.map.tiles.get_mut(&hill).unwrap().feature = None;
+    let center = game.cities[&city].pos;
+    let worked: Vec<_> = game
+        .nbrs(center)
+        .into_iter()
+        .filter(|p| game.map.tiles[p].owner_city == Some(city))
+        .take(2)
+        .collect();
+    let [first, second] = worked[..] else {
+        panic!("fixture needs two owned tiles");
+    };
+    game.cities.get_mut(&city).unwrap().pop = 2;
+    game.map.tiles.get_mut(&first).unwrap().hills = true;
+    let other = game.map.tiles.get_mut(&second).unwrap();
+    other.hills = true;
+    other.feature = Some(crate::name!("forest"));
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, worked);
+    (game, city, hill, first)
+}
+
+#[test]
+fn the_city_keeps_its_gold_when_the_only_production_gain_costs_as_much_food() {
+    let (mut game, city, hill, _) = observed_hill_choice();
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert!(game.plot_purchase_cost(0, city, hill).is_some());
+    assert!(!ai.production_tile_purchase(&mut game, 0, &plan));
+    assert_eq!(game.players[0].gold, 500.0);
+    assert_eq!(game.map.tiles[&hill].owner_city, None);
+}
+
+#[test]
+fn a_real_gain_can_still_replace_the_same_citizens_job() {
+    let (mut game, city, hill, first) = observed_hill_choice();
+    game.map.tiles.get_mut(&first).unwrap().hills = false;
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert!(ai.production_tile_purchase(&mut game, 0, &plan));
+    assert_eq!(game.map.tiles[&hill].owner_city, Some(city));
+}
+
+#[test]
+fn the_comparison_uses_the_food_the_host_pays_on_the_new_tile() {
+    let (mut game, _, hill, _) = observed_hill_choice();
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
+        hill,
+        Yields {
+            food: 1.0,
+            ..Yields::default()
+        },
+    );
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
+fn a_food_bonus_on_the_worked_tile_can_erase_the_gain() {
+    let (mut game, _, _, first) = observed_hill_choice();
+    game.map.tiles.get_mut(&first).unwrap().hills = false;
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
+        first,
+        Yields {
+            food: 1.0,
+            ..Yields::default()
+        },
+    );
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan), None);
+}
+
+#[test]
+fn a_housing_bound_city_can_still_trade_food_for_production() {
+    let (mut game, city, hill, _) = observed_hill_choice();
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    let room = game.city_housing_headroom(&game.cities[&city]);
+    Arc::make_mut(&mut game.observed_city_housing_adjustments).insert(city, 1.0 - room);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan), None);
+    Arc::make_mut(&mut game.observed_city_housing_adjustments).insert(city, -room);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
+fn a_third_production_is_worth_the_food_trade() {
+    let (mut game, _, hill, first) = observed_hill_choice();
+    game.map.tiles.get_mut(&hill).unwrap().feature = Some(crate::name!("forest"));
+    game.map.tiles.get_mut(&first).unwrap().feature = Some(crate::name!("forest"));
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
+fn an_extra_yield_on_the_host_is_worth_keeping() {
+    let (mut game, _, hill, _) = observed_hill_choice();
+    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
+        hill,
+        Yields {
+            gold: 2.0,
+            ..Yields::default()
+        },
+    );
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
+fn the_simulated_governor_can_still_trade_food_for_production() {
+    let (mut game, _, hill, _) = observed_hill_choice();
+    Arc::make_mut(&mut game.observed_city_worked_tiles).clear();
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
+#[test]
+fn a_visible_resource_still_has_value_beyond_a_citizen_swap() {
+    let (mut game, _, hill, _) = observed_hill_choice();
+    let tile = game.map.tiles.get_mut(&hill).unwrap();
+    tile.terrain = crate::name!("tundra");
+    tile.hills = false;
+    tile.feature = Some(crate::name!("forest"));
+    tile.resource = Some(crate::name!("deer"));
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, hill);
+}
+
 /// A citizen on bare Grassland beside a buyable forested Hill: the gene buys
 /// the Hill, and with the gene off the bank is untouched.
 #[test]

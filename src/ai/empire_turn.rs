@@ -16,6 +16,16 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl BasicAi {
+    /// Advanced reviews the host's unit bill once production orders are
+    /// final. Until then the old queue can make a card look expendable.
+    pub(super) fn defer_host_upkeep(&self, g: &Game, pid: usize) -> bool {
+        self.maintenance_aware_deck
+            && g.host_policy_change_window(pid) == Some(true)
+            && g.host_maintenance
+                .get(&pid)
+                .is_some_and(|bill| bill.units.is_some())
+    }
+
     /// What a pantheon would pay this empire per turn, on the land it already
     /// owns.
     ///
@@ -278,12 +288,14 @@ impl BasicAi {
         let queue_changed = self.deck_queue_review_due(g, pid);
         // `retainers-prices-the-coming-garrisons`: Retainers is also priced on
         // the board its garrison walk will make. `None` with the gene off.
+        let price_upkeep =
+            self.maintenance_aware_deck && (choose_government || !self.defer_host_upkeep(g, pid));
         revise_policy_deck_with_bonus(
             g,
             pid,
             deck_weights,
             pool,
-            self.maintenance_aware_deck,
+            price_upkeep,
             self.deck_reads_player_income,
             queue_changed,
             &|board: &Game| {
@@ -291,7 +303,7 @@ impl BasicAi {
                     board,
                     pid,
                     deck_weights,
-                    self.maintenance_aware_deck,
+                    price_upkeep,
                     self.deck_reads_player_income,
                 )
             },
@@ -741,22 +753,26 @@ impl BasicAi {
                 // An unassigned Governor is free to move. An established one
                 // only leaves a city with a substantial Loyalty cushion.
                 (state.city.is_none()
-                    || (source_loyalty >= 90.0 && source_loyalty - target_loyalty >= 20.0))
-                    .then_some((
-                        if short_runway {
-                            governor == "victor"
-                        } else {
-                            state.city.is_none()
-                        },
-                        if short_runway {
-                            state.city.is_none()
-                        } else {
-                            governor == "victor"
-                        },
-                        source_loyalty,
-                        std::cmp::Reverse(*governor),
-                        action,
-                    ))
+                    || (source_loyalty >= 90.0 && source_loyalty - target_loyalty >= 20.0)
+                    // `pressed-site-sends-the-governor`: a pressed colony
+                    // takes a Governor its city can spare at once. False
+                    // with the gene off.
+                    || self.pressed_city_calls_the_governor(g, pid, target, state.city))
+                .then_some((
+                    if short_runway {
+                        governor == "victor"
+                    } else {
+                        state.city.is_none()
+                    },
+                    if short_runway {
+                        state.city.is_none()
+                    } else {
+                        governor == "victor"
+                    },
+                    source_loyalty,
+                    std::cmp::Reverse(*governor),
+                    action,
+                ))
             })
             .collect();
         // `curator-sits-with-the-works`: a Pingala holding Curator goes only

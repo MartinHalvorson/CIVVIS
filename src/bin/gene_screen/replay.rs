@@ -1,11 +1,23 @@
 //! Replay one original draw without producing a second batch of evidence.
-use super::{present, text, Header, Row};
+use super::{present, text, Header, Row, VictoryTarget};
+use civvis::game::VictoryConditions;
 use serde::Serialize;
 use std::io::Write;
+
+#[path = "replay/family.rs"]
+mod family;
+pub(super) use family::Family;
 
 /// The index on a row is zero-based and local to one worker. A typo here
 /// would silently select a different map or draw.
 pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
+    let changes = ["--replay-flip", "--replay-target", "--replay-family"];
+    if changes.iter().filter(|flag| present(args, flag)).count() > 1 {
+        return Err(
+            "choose only one replay change: --replay-flip, --replay-target or --replay-family"
+                .into(),
+        );
+    }
     for flag in ["--analyze", "--list", "--append", "--json"] {
         if present(args, flag) {
             return Err(format!("--replay-game cannot be used with {flag}"));
@@ -14,6 +26,8 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
     for flag in [
         "--replay-game",
         "--replay-flip",
+        "--replay-target",
+        "--replay-family",
         "--games",
         "--start-seed",
         "--out",
@@ -57,11 +71,22 @@ pub(super) struct Flip {
 }
 
 #[derive(Serialize)]
-pub(super) struct Change {
-    seat: usize,
-    tag: String,
-    before: bool,
-    after: bool,
+#[serde(rename_all = "lowercase")]
+pub(super) enum Change {
+    Flip {
+        seat: usize,
+        tag: String,
+        before: bool,
+        after: bool,
+    },
+    Family {
+        seat: usize,
+        tag: String,
+        enabled: bool,
+        members: Vec<String>,
+        before: Option<String>,
+        after: Option<String>,
+    },
 }
 
 impl Flip {
@@ -101,12 +126,75 @@ impl Flip {
         let bit = &mut genomes[self.seat][self.column];
         let before = *bit;
         *bit = !before;
-        Change {
+        Change::Flip {
             seat: self.seat,
             tag: self.tag,
             before,
             after: *bit,
         }
+    }
+}
+
+/// Override one request after sampling. Replacing the target mix instead
+/// can also change the batch's genome probabilities.
+#[derive(Serialize)]
+pub(super) struct Target {
+    seat: usize,
+    #[serde(serialize_with = "write_lane")]
+    before: Option<VictoryTarget>,
+    #[serde(serialize_with = "write_lane")]
+    after: Option<VictoryTarget>,
+}
+
+fn write_lane<S: serde::Serializer>(
+    lane: &Option<VictoryTarget>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(lane.map_or("civvis", VictoryTarget::as_str))
+}
+
+impl Target {
+    pub(super) fn parse(
+        value: &str,
+        seed: u64,
+        mix: &[Option<VictoryTarget>],
+        enabled: VictoryConditions,
+        measured: impl FnOnce(usize) -> bool,
+    ) -> Result<Self, String> {
+        let usage = "--replay-target needs SEAT:LANE with a zero-based seat";
+        let (seat, lane) = value.split_once(':').ok_or(usage)?;
+        let seat = seat.parse::<usize>().map_err(|_| usage)?;
+        if !measured(seat) {
+            return Err(format!(
+                "--replay-target seat {seat} is not a measured seat in this game"
+            ));
+        }
+        let after = if lane == "civvis" {
+            None
+        } else {
+            let target = lane.parse::<VictoryTarget>()?;
+            if !enabled.is_enabled(target.as_str()) {
+                return Err(format!("--replay-target {lane} is disabled in this game"));
+            }
+            Some(target)
+        };
+        Ok(Self {
+            seat,
+            before: civvis::ai::player::target_for(seed, seat, mix),
+            after,
+        })
+    }
+}
+
+pub(super) fn target_for(
+    seed: u64,
+    seat: usize,
+    mix: &[Option<VictoryTarget>],
+    change: Option<&Target>,
+) -> Option<VictoryTarget> {
+    match change {
+        Some(target) if target.seat == seat => target.after,
+        _ => civvis::ai::player::target_for(seed, seat, mix),
     }
 }
 
@@ -120,8 +208,10 @@ struct Replay<'a> {
     batch_games: usize,
     header: &'a Header,
     rows: &'a [Row],
+    #[serde(flatten)]
+    change: Option<Change>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    flip: Option<Change>,
+    target: Option<&'a Target>,
 }
 
 pub(super) fn write(
@@ -130,22 +220,26 @@ pub(super) fn write(
     games: usize,
     game: usize,
     rows: &[Row],
-    flip: Option<Change>,
+    change: Option<Change>,
+    target: Option<&Target>,
 ) -> serde_json::Result<()> {
     serde_json::to_writer(
         out,
         &Replay {
-            kind: if flip.is_some() {
-                "gene_screen_replay_flip"
-            } else {
-                "gene_screen_replay"
+            kind: match (&change, target) {
+                (Some(Change::Flip { .. }), None) => "gene_screen_replay_flip",
+                (Some(Change::Family { .. }), None) => "gene_screen_replay_family",
+                (None, Some(_)) => "gene_screen_replay_target",
+                (None, None) => "gene_screen_replay",
+                (Some(_), Some(_)) => unreachable!("replay changes are mutually exclusive"),
             },
             game,
             seed: header.start_seed + game as u64,
             batch_games: games,
             header,
             rows,
-            flip,
+            change,
+            target,
         },
     )
 }
@@ -163,11 +257,24 @@ mod tests {
         };
         assert_eq!(parse("--replay-game 0").unwrap(), 0);
         assert_eq!(
+            parse("--replay-game 2 --replay-family 1:tag=on").unwrap(),
+            2
+        );
+        assert_eq!(
             parse("--replay-game 624 --games 625 --start-seed 17").unwrap(),
             624
         );
         for bad in [
+            "--replay-family 1:tag=on",
+            "--replay-game 1 --replay-family",
+            "--replay-game 1 --replay-family 1:a=on --replay-family 1:a=off",
+            "--replay-game 1 --replay-family 1:a=on --replay-flip 2:tag",
+            "--replay-game 1 --replay-family 1:a=on --replay-target 1:civvis",
             "--replay-flip 1:tag",
+            "--replay-target 1:science",
+            "--replay-game 0 --replay-target",
+            "--replay-game 0 --replay-target 2:science --replay-target 2:civvis",
+            "--replay-game 0 --replay-flip 1:tag --replay-target 2:culture",
             "--replay-game 0 --replay-flip",
             "--replay-game 0 --replay-flip 1:tag --replay-flip 0:tag",
             "--replay-game",
@@ -184,6 +291,45 @@ mod tests {
             "--replay-game 1 --out",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn replay_target_changes_only_the_measured_chair_and_respects_the_game_mask() {
+        let original = Some(VictoryTarget::Science);
+        let mix = [original];
+        let mask = super::super::VictoryMask::parse("cycle:none,diplomatic").unwrap();
+        let enabled = mask.apply(1, VictoryConditions::default());
+        assert!(!enabled.diplomatic);
+        let parse = |value: &str| Target::parse(value, 1, &mix, enabled, |seat| seat == 2);
+        for bad in [
+            "1:culture",
+            "2",
+            "2:",
+            "7:score",
+            "-2:score",
+            "2:civvis,culture",
+            "2:unknown",
+            "2:diplomacy",
+            "2:diplomatic",
+            "2:science:culture",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        for (lane, expected) in [
+            ("civvis", None),
+            ("religion", Some(VictoryTarget::Religion)),
+            ("science", original),
+        ] {
+            let change = parse(&format!("2:{lane}")).unwrap();
+            assert_eq!(change.before, original);
+            for seat in 0..6 {
+                assert_eq!(target_for(1, seat, &mix, None), original);
+                assert_eq!(
+                    target_for(1, seat, &mix, Some(&change)),
+                    if seat == 2 { expected } else { original },
+                );
+            }
         }
     }
 

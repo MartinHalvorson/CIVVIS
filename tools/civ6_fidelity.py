@@ -235,7 +235,7 @@ ERAS = [
 
 
 def find_install(explicit: str | None) -> Path:
-    """The assets root to audit against, via the one shared resolver.
+    r"""The assets root to audit against, via the one shared resolver.
 
     ★★★★★ THIS AUDIT COULD NOT FIND AN INSTALL ON ANY MACHINE IN THIS FLEET.
     The list that stood here held four paths and every one of them began
@@ -353,6 +353,11 @@ class Database:
             for node in table_node:
                 if node.tag in ("Row", "Replace"):
                     row = self._fields(node)
+                    # Expansion2/Data/Expansion1_Units.xml:44 spells the
+                    # Supply Convoy's Domain in capitals. SQLite resolves
+                    # that identifier to Units.Domain in the compiled cache.
+                    if table == "Units" and "DOMAIN" in row and "Domain" not in row:
+                        row["Domain"] = row.pop("DOMAIN")
                     key = self._key(table, row)
                     if key is None:
                         continue
@@ -365,7 +370,10 @@ class Database:
                         if all(row.get(k) == v for k, v in where.items()):
                             row.update(updates)
                 elif node.tag == "Delete":
-                    where = dict(node.attrib)
+                    # Expansion2_Policies.xml:210–212 names one predecessor
+                    # in a child element. Reading only the attributes made
+                    # the predicate empty and erased all ObsoletePolicies.
+                    where = self._fields(node)
                     doomed = [
                         key
                         for key, row in rows.items()
@@ -598,11 +606,11 @@ def content_pack_database_files(pack_root: Path) -> list[Path]:
 def core_database_files(pack_root: Path) -> list[Path]:
     """Return an expansion core's gameplay files in manifest order.
 
-    ``Expansion1_Expansion2.xml`` is declared before ``Expansion1_CoreContent``
-    in the Expansion 1 manifest.  Deferring it until the end, as the old
-    loader did, made its updates appear to win even though the game's later
-    content row correctly wins.  That is why the installed cache has Pike and
-    Shot upkeep 4 while the old XML audit claimed 3.
+    ``Expansion1_Expansion2.xml`` runs before the later core content.
+    Deferring it would give Pike and Shot upkeep 3 instead of 4. In
+    Gathering Storm, Expansion2 also ships its own versions of Rise and
+    Fall's core data. Loading both would retire Limitanei at Martial Law,
+    an edge absent from the compiled Gathering Storm database.
     """
     data_directory = pack_root / "Data"
     if not data_directory.is_dir():
@@ -629,15 +637,25 @@ def core_database_files(pack_root: Path) -> list[Path]:
             or CROSS_EXPANSION.search(path.name)
         ]
 
-    in_game_actions = root.find("InGameActions")
-    actions = (
-        in_game_actions.findall("UpdateDatabase")
-        if in_game_actions is not None
-        else []
-    )
+    # Exclude only a criterion that requires the earlier game core alone.
+    # Expansion1AndBeyond also names Expansion1, alongside a RuleSetInUse
+    # alternative which admits Gathering Storm.
+    earlier_core = {
+        criterion.get("id")
+        for criterion in root.findall("ActionCriteria/Criteria")
+        if criterion.get("id")
+        and len(criterion) == 1
+        and criterion.findtext("GameCoreInUse", "").strip() == "Expansion1"
+    }
+    inactive: set[Path] = set()
     ordered: list[Path] = []
     seen: set[Path] = set()
-    for action in actions:
+    for action in root.findall("InGameActions/UpdateDatabase"):
+        if action.get("criteria") in earlier_core:
+            # Keep the fallback below from reinstating these files. A
+            # second, active declaration can still load a shared file.
+            inactive.update(pack_root / (f.text or "").strip() for f in action.findall("File"))
+            continue
         action_files: list[tuple[int, int, Path]] = []
         for index, file_node in enumerate(action.findall("File")):
             relative = (file_node.text or "").strip()
@@ -668,6 +686,7 @@ def core_database_files(pack_root: Path) -> list[Path]:
     for path in sorted(data_directory.rglob("*.xml")):
         if (
             path not in seen
+            and path not in inactive
             and not PACK_EXCLUDE.search(path.name)
             and (
                 REMOVE_DATA.match(path.name)
@@ -1692,7 +1711,7 @@ ENGINE_PARAMETERS = {
     # may not be placed where any non-Barbarian unit or city is looking.
     "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
     "BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING": 2,  # game.rs barbarian_phase
-    "BARBARIAN_TECH_PERCENT": 50,  # game.rs barbarian_phase unit pool
+    "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
     # Each one is a value the engine reads today; pinning them here turns a
@@ -2195,11 +2214,24 @@ POLICY_SLOTS = {
 
 
 def project_policies(database: Database) -> dict[str, dict]:
+    # ObsoletePolicies names the retiring card first. A successor may
+    # retire several predecessors, including one from another slot type.
+    # Rows keyed to Great Person availability have no successor.
+    predecessors: dict[str, set[str]] = {}
+    needs_class = {}
+    for row in database.rows("ObsoletePolicies"):
+        if successor := row.get("ObsoletePolicy"):
+            predecessors.setdefault(successor, set()).add(slug(row["PolicyType"], "POLICY_"))
+        if person := row.get("RequiresAvailableGreatPersonClass"):
+            needs_class[row["PolicyType"]] = slug(person, "GREAT_PERSON_CLASS_")
     projected = {}
     for row in database.rows("Policies"):
         entry = {"slot": POLICY_SLOTS.get(row.get("GovernmentSlotType"), "?")}
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
+        if "ObsoletePolicies" in database.tables:
+            entry["replaces"] = sorted(predecessors.get(row["PolicyType"], ()))
+            entry["requires_great_person"] = needs_class.get(row["PolicyType"])
         projected[slug(row["PolicyType"], "POLICY_")] = entry
     return projected
 
@@ -2878,7 +2910,12 @@ def ours_wonders() -> dict[str, dict]:
 def ours_policies() -> dict[str, dict]:
     out = {}
     for name, entry in load_ours("policies").items():
-        row = {"slot": entry.get("slot", "?")}
+        replaces = entry.get("replaces", [])
+        row = {
+            "slot": entry.get("slot", "?"),
+            "replaces": [replaces] if isinstance(replaces, str) else sorted(replaces),
+            "requires_great_person": entry.get("requires_great_person"),
+        }
         if entry.get("civic"):
             row["civic"] = entry["civic"]
         out[name] = row

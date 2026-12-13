@@ -1,7 +1,7 @@
 //! Embarkation: whether a unit is embarked, can embark, and what it fights
 //! with when it is.
 //!
-//! `is_embarked`, `unit_is_embarked_at`, `has_embarkation`,
+//! `is_embarked`, `unit_is_embarked_at`, `embarkation_from_research`,
 //! `embarkation_facility_at` and `unit_unembarked_strength`.
 //!
 //! Moved verbatim out of the main `impl Game` block in `game.rs`
@@ -39,20 +39,28 @@ impl Game {
     }
 
     pub(super) fn unit_is_embarked_at(&self, unit: &Unit, pos: Pos) -> bool {
-        // The host's flag is the fact while the unit stands where it was read; the
-        // tile rule below is the model, and the two disagree exactly when the
-        // mirrored tile is behind the unit (the tile export runs every fourth turn).
-        if let Some((observed_at, embarked)) = unit.host_embarked {
-            if observed_at == pos {
-                return embarked;
-            }
-        }
+        self.embarkation_test(unit)(pos, self.map.get(pos))
+    }
+
+    /// A single unit can visit many tiles in one search. Its domain stays
+    /// fixed. The observed flag wins at the observed position only, even
+    /// when the host's tile export is missing or several turns old.
+    pub(super) fn embarkation_test(&self, unit: &Unit) -> impl Fn(Pos, Option<&Tile>) -> bool + '_ {
+        let observed = unit.host_embarked;
         let domain = self.rules.units[unit.kind].domain.as_deref();
-        !matches!(domain, Some("sea" | "air"))
-            && unit.kind != "giant_death_robot"
-            && self.map.get(pos).is_some_and(|tile| {
-                self.rules.is_water(tile) && tile.wonder.as_deref() != Some("golden_gate_bridge")
-            })
+        let embarks = !matches!(domain, Some("sea" | "air")) && unit.kind != "giant_death_robot";
+        move |pos, tile| {
+            if let Some((observed_at, embarked)) = observed {
+                if observed_at == pos {
+                    return embarked;
+                }
+            }
+            embarks
+                && tile.is_some_and(|tile| {
+                    self.rules.is_water(tile)
+                        && tile.wonder.as_deref() != Some("golden_gate_bridge")
+                })
+        }
     }
 
     pub fn is_embarked(&self, unit: &Unit) -> bool {
@@ -62,17 +70,12 @@ impl Game {
     /// Whether this unit type has learned how to embark onto Coast tiles.
     /// Sailing unlocks Builders, Celestial Navigation unlocks Traders, and
     /// Shipbuilding unlocks every remaining land unit (Gathering Storm).
-    /// Māori Mana starts with the complete embarkation package even though
-    /// this compact ruleset does not inject its two free technologies into the
-    /// player's research ledger.
-    pub(super) fn has_embarkation(&self, owner: usize, kind: &str) -> bool {
-        if self.has_ability(owner, "mana") {
-            return true;
-        }
+    /// The traversal class checks Mana once for both embarkation and Ocean.
+    pub(super) fn embarkation_from_research(&self, owner: usize, kind: &str) -> bool {
         match kind {
-            "builder" => self.tree_effect(owner, "builder_embark") > 0.0,
-            "trader" => self.tree_effect(owner, "trader_embark") > 0.0,
-            _ => self.tree_effect(owner, "land_unit_embark") > 0.0,
+            "builder" => self.tree_effect(owner, crate::name!("builder_embark")) > 0.0,
+            "trader" => self.tree_effect(owner, crate::name!("trader_embark")) > 0.0,
+            _ => self.tree_effect(owner, crate::name!("land_unit_embark")) > 0.0,
         }
     }
 

@@ -16,7 +16,7 @@ use super::*;
 
 impl Game {
     /// Charges a Builder trained by this player would carry today: the
-    /// ruleset base plus building, wonder, Serfdom and Dynastic Cycle
+    /// ruleset base plus building, wonder, policy and Dynastic Cycle
     /// bonuses. `spawn_unit` applies exactly this sum, so a production
     /// valuation can price the Builder it is deciding whether to train by
     /// the number of jobs that Builder will actually be able to do. The
@@ -27,8 +27,18 @@ impl Game {
         let mut charges = self.rules.units["builder"].charges;
         charges += self.empire_building_sum(owner, |b| b.builder_charges as f64) as i32;
         charges += self.empire_wonder_effect(owner, crate::name!("builder_charges")) as i32;
-        if self.has_policy(owner, "serfdom") {
-            charges += 2;
+        // PUBLICWORKS_BUILDERCHARGES succeeds SERFDOM_BUILDERCHARGES.
+        // A deck in transition may still list the retired card. Read the
+        // successor first so a single grant never pays twice.
+        if let Some(card) = ["public_works", "serfdom"]
+            .into_iter()
+            .find(|card| self.has_policy(owner, card))
+            .and_then(|card| self.rules.policies.get(card))
+        {
+            charges += card
+                .effects
+                .get_name(crate::name!("builder_charges"))
+                .unwrap_or(0.0) as i32;
         }
         if self.has_ability(owner, "dynastic_cycle") {
             charges += 1; // China: First Emperor
@@ -366,3 +376,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod builder_policy_tests;

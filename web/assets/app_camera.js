@@ -1,5 +1,90 @@
 "use strict";
 
+// The unit flag and the camera following it sample the same walk.
+// All positions are projected from the current view on each frame.
+
+// A caller passing a nearby point is chaining a path together and wants each
+// leg drawn beside the last across either seam; everyone else wants the copy
+// the map itself drew nearest the camera.
+function unitMapPoint(p, nearX = null, nearY = null) {
+  const t = TMAP.get(key(p));
+  if (MOBIUS_H) return mobiusUnitMapPoint(p, nearX, nearY, t ? elev(t) : 0);
+  const x = wrapX(S * SQ3 * (p[0] + p[1] / 2), nearX);
+  const y = wrapY(S * 1.5 * p[1], nearY);
+  return {x, y, lift:t ? elev(t) : 0};
+}
+function mapPointToView(point) {
+  const wx = point.x - cam.x, wy = point.y - cam.y;
+  return [COSR * wx - SINR * wy,
+          (SINR * wx + COSR * wy) * YS - (point.lift || 0)];
+}
+function worldXY(p) {
+  return mapPointToView(unitMapPoint(p));
+}
+function sampleUnitMove(mv, now = performance.now()) {
+  const e = Math.min(1, Math.max(0, (now - mv.t0) / mv.dur));
+  const ee = easeIO(e);
+  const legFloat = Math.min(mv.steps - 1e-9, ee * mv.steps);
+  const leg = Math.floor(legFloat), local = legFloat - leg;
+  const from = mv.mapPoints[leg], to = mv.mapPoints[leg + 1];
+  const arc = !leg && mv.fromArc ? mv.fromArc + (1 - mv.fromArc) * local : local;
+  return {
+    e, leg, local, arc, hop:Math.sin(arc * Math.PI) * 2.4,
+    clearance: movingResourceClearance(mv, ee),
+    x:from.x + (to.x - from.x) * local,
+    y:from.y + (to.y - from.y) * local,
+    lift:from.lift + (to.lift - from.lift) * local,
+    headingX:to.x - from.x, headingY:to.y - from.y,
+  };
+}
+// The globe projects each tile again as the camera turns. If a second
+// order interrupts a step, keep the fraction of each tile at the join,
+// so the next frame can project that same point in the new view.
+function interruptedWalkOrigin(move, sample) {
+  if (!sample || sample.e >= 1) return null;
+  const weights = new Map(!sample.leg && move.fromCells ||
+                          [[key(move.positions[sample.leg]), 1]]);
+  for (const [id, weight] of weights) {
+    const left = weight * (1 - sample.local);
+    if (left < 1e-6) weights.delete(id);
+    else weights.set(id, left);
+  }
+  const next = key(move.positions[sample.leg + 1]);
+  weights.set(next, (weights.get(next) || 0) + sample.local);
+  return weights;
+}
+function animatedUnitMapPoint(unit, now = performance.now()) {
+  const movement = anim.moves.get(unit.id);
+  return movement ? sampleUnitMove(movement, now) : unitMapPoint(unit.pos);
+}
+function stopCameraFollow() {
+  cameraFollowUnitId = null; cameraFollowManual = false;
+}
+function startCameraFollow(unitId) {
+  const unit = state?.units?.find(candidate => candidate.id === unitId);
+  if (!unit) return false;
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  cameraFollowUnitId = unit.id; cameraFollowManual = true;
+  cameraFollowScale = Math.max(cam.scale, 1.12);
+  cameraFollowMotionLast = performance.now();
+  return true;
+}
+function advanceCameraFollow(now = performance.now()) {
+  if (!cameraFollowManual || cameraFollowUnitId === null || dragState) return false;
+  const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
+  if (!unit) { stopCameraFollow(); return false; }
+  const subject = animatedUnitMapPoint(unit, now);
+  mobiusFollowCut(subject);
+  let gx = subject.x, gy = subject.y;
+  const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
+  cameraFollowMotionLast = now;
+  const ease = 1 - Math.pow(.025, dt / 1000);
+  const dx = gx - cam.x, dy = gy - cam.y;
+  cam.x += dx * ease; cam.y += dy * ease;
+  cam.scale += (cameraFollowScale - cam.scale) * ease;
+  return Math.abs(dx) + Math.abs(dy) > .35 || Math.abs(cameraFollowScale - cam.scale) > .001;
+}
+
 // Automatic composition for the flat map and globe: whole-world views, the
 // Pangaea overview, and the watched civilization's territory or war front.
 // The renderer owns the camera and its manual inputs.

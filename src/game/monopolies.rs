@@ -86,7 +86,7 @@ impl Game {
             return Err("not enough Great Merchant points".into());
         }
         self.players[pid].gpp.insert("merchant".to_string(), 0.0);
-        self.retired_great_people.insert(id.clone());
+        self.retire_great_person(id.clone(), "merchant");
         self.players[pid].great_people.push(id);
         *self.players[pid]
             .gp_claimed

@@ -160,6 +160,15 @@ impl AdvancedAi {
             if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
                 return acted;
             }
+            // Apostles have already checked after adjacent combat. A scout
+            // can take the deciding city before it leaves to chart the map.
+            let unit = &g.units[&uid];
+            if unit.kind == "missionary"
+                && unit.charges == 1
+                && self.take_adjacent_holdout_flip(g, pid, uid, offensive)
+            {
+                return true;
+            }
         }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
         // never reaches the spread below.
@@ -376,7 +385,7 @@ impl AdvancedAi {
         // A lost core city is more urgent than another enhancer or worship
         // belief. Preserve this Apostle until it reaches the Holy City, then
         // launch the inquisition before the rival can close out the match.
-        let needs_inquisition = unit.kind == "apostle"
+        let wants_inquisition = unit.kind == "apostle"
             && unit.religion == g.players[pid].religion
             && g.players[pid]
                 .counters
@@ -390,6 +399,18 @@ impl AdvancedAi {
                         .iter()
                         .any(|city| g.city_religion(&g.cities[city]) != Some(faith.as_str()))
                 }));
+        // `religion-seat-enhances-before-the-inquisition`: with no rival faith
+        // in our cities, the religion's missing beliefs come first. See
+        // `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+        let enhance_first = wants_inquisition && self.enhancement_comes_first(g, pid, uid, &legal);
+        if enhance_first {
+            think!(self.journal(), Faith, Decision,
+                "Apostle {uid} evangelizes before the Inquisition";
+                "religion-seat-enhances-before-the-inquisition: the religion holds {} of {} beliefs and no city of ours follows a rival faith, so Holy Order and the worship belief come before the defensive Inquisition",
+                g.religion_belief_count(pid),
+                super::religion_seat_enhances_before_the_inquisition::FULL_RELIGION_BELIEFS);
+        }
+        let needs_inquisition = wants_inquisition && !enhance_first;
         if needs_inquisition {
             if let Some(action) = legal
                 .iter()
@@ -518,13 +539,8 @@ impl AdvancedAi {
             return false;
         }
 
-        if let Some(city) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) {
-            if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
-                think!(self.journal(), Faith, Decision,
-                    "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
-                    "the host's observed pressure puts the city one charge away, and the conversion matters to the world majority race");
-                return true;
-            }
+        if self.take_adjacent_holdout_flip(g, pid, uid, offensive) {
+            return true;
         }
 
         // `last-charge-joins-the-army`: an Apostle on its kept charge, or a

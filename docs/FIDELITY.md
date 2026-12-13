@@ -23,6 +23,28 @@ plain read-only SQLite database with the whole ruleset in it — `LoyaltyLevels`
 `Happinesses`, `GlobalParameters`, `Units`, and 400-odd more tables. Query it
 directly before changing any number.
 
+## Online Congress calendar
+
+Gathering Storm sets the first World Congress in the Medieval era. Its
+30-turn regular interval on Standard becomes 20 turns on Online in
+`GameSpeed_Durations`. The Online simulation opens the vote on Medieval entry.
+Each player has one full round to submit a ballot. The result takes effect
+on the next turn and remains in force through the next regular vote.
+
+In the held-out Online Deity records, 1,528 of 1,528 observed Medieval
+entries showed zero turns left and then 19. Of 9,362 regular reviews,
+9,355 had a recorded submission on the previous turn. The other seven
+lacked that record. Both laws remained active across 7,901 complete
+20-turn intervals. In 231 of 232 complete one-turn delays, a Special
+Session occupied the scheduled result turn. All 223 delays with both
+effects observable on both days retained both laws.
+
+An Online city capture can queue a Special Session for the next round.
+A session that actually opens can delay the regular vote. A stale request
+has no effect on the calendar. Saving preserves the next regular opening.
+The interval between special sessions and voting windows on other game
+speeds are unchanged.
+
 ## Diplomatic Victory Points
 
 The lane that steals most of our live games is the one whose sources are
@@ -41,7 +63,7 @@ Seven **content** sources, against a threshold of 20
 
 | source | amount | where CIVVIS keeps it |
 |---|---:|---|
-| `WC_RES_DIPLOVICTORY`, injected into every congress from the Modern era | ±2 | `resolve_congress`, gated on `world_era >= 5` |
+| `WC_RES_DIPLOVICTORY`, added to regular sessions from the Modern era | ±2 | `convene_congress` also checks the Diplomatic Victory setting on Online speed |
 | `BUILDING_MAHABODHI_TEMPLE` | 2 | `wonders.json` |
 | `BUILDING_POTALA_PALACE` | 1 | `wonders.json` |
 | `BUILDING_STATUE_LIBERTY` | 4 | `wonders.json` |
@@ -49,7 +71,10 @@ Seven **content** sources, against a threshold of 20
 | `TECH_SEASTEADS` | 1 | **`tree_effects.json`** |
 
 All six are modelled, and the congress injection matches the shipped
-`InjectionOnly="true" EarliestEra="ERA_MODERN"`.
+`InjectionOnly="true" EarliestEra="ERA_MODERN"`. In the recorded Online
+games, disabling Diplomatic Victory leaves both ordinary resolutions on
+the agenda and removes the extra vote. The other speeds still use the
+era gate alone. Host-supplied ballots remain authoritative.
 
 ⚠ **The last two are not in `techs.json` or `civics.json`.** They are in
 `tree_effects.json`, the overlay `Rules::load` folds in with `add_effects`.
@@ -113,6 +138,22 @@ counts; `EmergencyRewards` joined to `ModifierArguments` for the award.
 | Send Aid | none | the aid project (200) | 2 points, 100 Favor |
 | Send Military Aid | none | the aid project (200) | 2 points, 100 Favor |
 
+**International Space Station and flight speed.** First place attaches
+`ISS_FIRST_PLACE_SPACESHIP_SPEED`. Its `Amount` is 3 light-years per turn.
+`ISS_SPACESHIP_SPEED_REQUIREMENTS` requires the Exoplanet Expedition, so
+winning before launch still helps the eventual flight. The model stores
+the first award turn and applies one bonus. The validation games contained
+no repeat awards from which to measure stacking.
+
+On ledger `7d682d80`, 84 held-out games had final standings. Of 50 visible
+leaders already in flight, 41 gained exactly three points of speed at
+settlement. Seven gained more and two had no change. None of the other 83
+visible flights gained exactly three. Distance advanced at the old rate
+in 49 of 50 cases and at the accelerated rate immediately in none. All
+40 readable following legs matched the new rate. All 13 visible leaders
+who launched later within 25 turns started at four or more.
+These checks use public standings, which can still change before resolution.
+
 ⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
 `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
 `TRAIT_CIVILIZATION_NOBEL_PRIZE`, and `CivilizationTraits` gives that trait to
@@ -129,8 +170,8 @@ Nobel `FromGreatPerson` groups are described the same way ("Generating Great
 Writer, Artist, and Musician **Points**"), so `FromGreatPerson` is a point, not a
 recruit. #2173 read it as one point per Great Person recruited; over a 29-turn
 competition that is two orders of magnitude too small, and it decides the race
-on whether two empires each happened to claim one person — which is a tie, and a
-tie pays nobody.
+on whether two empires each happened to claim one person. That can create
+an artificial tie for first.
 
 ⚠ **`FromDistrict` and `FromBuilding` pay for *maintaining*, so they accrue
 every turn.** "Maintaining Spaceport Districts", "Maintaining Stadiums". Without
@@ -153,10 +194,9 @@ newest-era-first and takes the first eligible entry, so the latest competition a
 era has unlocked takes the seat. That is a stated simplification, not a shipped
 rule.
 
-⚠ **Ties pay nobody.** `SCORED_COMPETITION_FIRST_PLACE_REQUIREMENTS` is one
-requirement, `REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`, and nothing says
-how the engine breaks a tie for it. A tie has no first place and inventing a
-tiebreak would be inventing a rule.
+**Every player tied for the highest positive score gets Gold.** A competition
+with no positive scores awards no points or Favor. Settlement still starts
+its lockout. The host records below distinguish an empty contest from a tie.
 
 ⚠ **Nothing is paid on the mirrored path** — a live host has already counted its
 own. A native competition lives in `Game::competition`; a mirrored one in
@@ -171,38 +211,62 @@ valuation needed no change at all. A congress seats one
 (`EMERGENCY_TRIGGER_WORLD_CONGRESS`, not a clock of its own); a completed
 scoring project adds the `competition_score` it declares; the per-turn sources
 add theirs at the same point in the turn as the yields they count; and the clock
-running out pays first place.
+running out pays the eligible tiers.
 
 ⚠ **The lockout is per kind**, because the shipped `LockoutTime` is a column on
 the emergency row. #2171 made it global, and one empty competition then blocked
 every other kind for sixty turns.
 
-### The Favor beside the point
+### Competition ranks and Favor
 
-Favor is not a first-place row at all — it is the competition's **top tier**
-row, and first place is read as being in it. The shipped strings name the bands
-"Gold Tier Rewards (for highest score)", "Silver Tier Rewards (for the top 25%
-of scores)", "Bronze Tier Rewards (for the next 25% of scores)" and "Members
-with no score, or who are in the bottom 50% of scores, will receive nothing",
-and a separate string, `LOC_SCORED_COMPETITION_SILVER_TIER_CHILD`, exists to say
-"All Silver Tier Rewards". The highest score is in the top 25% of scores, so the
-winner takes both. The amounts are per competition — 100 for the aid requests
-and the Climate Accords, 50 for the World's Fair, World Games and the ISS, none
-for the Nobel prizes, whose tiers pay Great People instead.
+Sort the positive scores in descending order, then by ascending player ID.
+Number the places from zero. All leaders get Gold, even if they occupy
+several places. Of the remaining players, those through `floor(n / 4)`
+inclusive get Silver and those through `floor(n / 2)` inclusive get Bronze.
+Here `n` counts positive scorers. With six distinct positive scores, the
+awards are Gold, Silver, Bronze, Bronze and two places without a prize.
 
-⚠ **This one is a reading, and it is the weakest link in this section.** The
-band predicates are `REQUIREMENT_PLAYER_GOT_FIRST_PLACE_IN_EMERGENCY`,
-`..._HIGH_TIER_SCORE_...` and `..._LOW_TIER_SCORE_...`, all three compiled into
-the engine, and `LOC_SCORED_COMPETITION_SILVER_TIER_CHILD` is referenced by no
-shipped Lua — it lives only in the text tables. The alternative reading is that
-the bands are disjoint, under which the Climate Accords' winner would take 2
-points and no Favor while second place took 100. The strings are the only
-evidence either way and they favour the inclusive reading.
+`EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
+the first-place points and the top-tier Favor. Silver earns the top-tier
+Favor alone. Bronze earns the bottom-tier Favor.
 
-⚠ CIVVIS paid a flat **25** to every winner until #2379, which is a number that
-appears nowhere in the shipped data. The two lower bands are still not paid,
-because where a 25% cut falls among five or six scoring empires is a rounding
-rule the data does not state.
+| Competition | Gold points | Gold or Silver Favor | Bronze Favor |
+|---|---:|---:|---:|
+| Aid requests and Climate Accords | 2 | 100 | 50 |
+| World's Fair, World Games and International Space Station | 1 | 50 | 0 |
+| Nobel Peace Prize | 1 | 0 | 0 |
+
+The compiled tier rules were checked against the recorded host standings
+at ledger `7d682d80dcabce28d395ad43c11832cada64c123`. After developing
+the rule on 200 games, the separate check read 1,675 games. Of these,
+614 had standings. Another 46 games lacked a readable final segment.
+The rule reproduced the award band for all 174,773 displayed
+positions, including 2,880 tied leaders and 2,178 places where reversing
+the tie order would change a lower award. Repeated displays count here.
+
+An award can change between the last visible standings and resolution.
+Across 1,493 transitions with readable balances, the predicted point
+change matched 1,469 times. Favor after subtracting the next turn's income
+was within one of the expected amount 1,448 times. Paying only a sole
+winner matched 1,453 and 1,363 respectively. I also compared public point
+totals for tied rivals. In 38 of 44 resolutions with at least two visible
+co-leaders, at least two received exactly the first-place point increment.
+Other income, resolutions and intervening turns can affect those balances.
+
+### Regular ballots in tournament games
+
+Gathering Storm requires a direction, target and at least one vote on each
+regular resolution before advancing (`WorldCongressPopup.lua`,
+`CanMoveToNextPhase`). In `gene_screen` each major participates even
+when Diplomatic Victory is disabled. A player pursuing a different
+explicit goal uses its usual choice policy and casts one free vote.
+Adaptive and Diplomatic players keep their spending policies, including
+players who switch to Diplomacy during the game.
+
+A player can run out of replans before its orders reach Congress. Before
+ending the turn it checks for missing regular votes and casts only the
+free ones, using a fresh view with rivals' ballots hidden. Emergency
+eligibility, live games and single-objective evaluations are unchanged.
 
 ### The target, with the number that was missing
 
@@ -297,6 +361,31 @@ Statue of Liberty needs a Harbor and Civil Engineering. The two sources that
 need no such chain are Future-era and worth one point each. That leaves the
 congress, at ±2 from the Modern era, as very nearly the whole of a 20-point
 victory — which is why the lane completes about twice in a hundred games.
+
+## Online Space Race production
+
+The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
+50 for Online. The Earth Satellite costs 900 at Standard and 450 at
+Online. A Spaceport by itself gives no additional production. CIVVIS used
+to add another 100% to every Spaceport project to estimate late-game
+production missing from its city model. Other speeds retain that estimate
+pending comparable measurements.
+
+On Online speed, `Projects.SpaceRace` selects the four launches and both
+laser stations. Pingala's Space Initiative and Integrated Space Cell can
+add 30% and 15% respectively to those six projects. Train Astronauts has
+`SpaceRace = 0` and can still benefit from general project bonuses. An
+earned 100% effect such as `GREATPERSON_SPACE_RACE_PRODUCTION_RATE_LARGE`
+requires the relevant Great Person. The native model's coverage of Great
+People is a separate limitation.
+
+On ledger `7d682d80`, a held-out comparison reconstructed 4,946 production
+increments from 307 games using the simulator's own city yields. Removing
+the estimate reduced the mean absolute error from 46.86 to 27.41
+Production, weighting each game equally. The paired 95% interval for the
+change was −24.17 to −14.73. Error on 6,427 displayed completion estimates
+from 319 games fell from 2.36 to 1.19 turns. These measurements compare
+predictions on recorded states. They do not measure win rates.
 
 ## The difficulty ladder, table by table (2026-08-23)
 
@@ -437,7 +526,7 @@ values as Gathering Storm. #2050 retracted them the next day.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **147 of Gathering Storm's 213 individuals**
+`data/great_people.json` holds **148 of Gathering Storm's 212 individuals**
 (65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
@@ -464,7 +553,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 147.
+and **are** audited — the audit reports 0 divergent fields over all 148.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -499,6 +588,19 @@ Two approximations are deliberate and apply to whole groups:
   the technology outright when its Eureka is already earned, which nothing here
   reproduces.
 
+### Two Information Era merchants grant Tourism
+
+Jamsetji Tata adds 10 Tourism per Campus. Masaru Ibuka adds 10 per
+Industrial Zone. Their permanent district modifiers follow the owner's
+completed districts, including unique replacements and later acquisitions.
+The requirement checks district type, so a pillaged site still contributes.
+The Tourism lens credits each district tile before empire percentages apply.
+
+Both draw after Estée Lauder in the headless roster. Immediate retirement
+requires an active district of the corresponding family. In a mirrored game
+the host supplies the offer and its requirements. Recruiting a physical unit
+there leaves the reward for the host to apply on activation.
+
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
 `Expansion2_RemoveData.xml` carries
@@ -518,14 +620,13 @@ person, not how it retires one. `tools/civ6_fidelity.py` already applies
 `RemoveData` first for exactly this reason, which is why its report is the
 authority here and a hand-read of the delete list is not.
 
-The same load order is why **34 of the 213 rows exist only once the content
-packs in `CONTENT_PACKS` are in** — the base game plus both expansions carry
-179. Gran Colombia's ten `comandante_general` individuals are the largest
+The full audit also includes the content packs in `CONTENT_PACKS`.
+Gran Colombia's ten `comandante_general` individuals are the largest
 block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
-expansions alone would report those 34 as content CIVVIS invented.
+expansions alone would misclassify people supplied by the packs.
 
-### The 66 that still need engine surface
+### The 64 remaining individuals
 
 Grouped by the one thing each would need. This is the follow-up work; the
 count in each row is how many individuals that one predicate would unlock.
@@ -534,7 +635,7 @@ count in each row is how many individuals that one predicate would unlock.
 |---|---:|---|
 | **The whole `comandante_general` class** — Gran Colombia's unique Great General | 10 | Jose Antonio Paez (com), Antonio Jose de Sucre (com), Gregor MacGregor (com), Santiago Marino (com), Mariano Montilla (com), Antonio Narino (com), Francisco de Paula Santander (com), Manuel Piar (com), Jose Felix Ribas (com), Rafael Urdaneta (com) |
 | A free unit of a named type, placed on the person's tile or in a city | 9 | Gustavus Adolphus (gen), Rani Lakshmibai (gen), Samori Toure (gen), Dandara (gen), Tupac Amaru (gen), Francis Drake (adm), Yi Sun-sin (adm), Franz von Hipper (adm), Hanno the Navigator (adm) |
-| Tourism: per district, per trade route, or per Great Work | 5 | Jamsetji Tata (mer), Masaru Ibuka (mer), Sarah Breedlove (mer), Kenzo Tange (eng), Mary Leakey (sci) |
+| Tourism from trade routes, adjacency or Great Works | 3 | Sarah Breedlove (mer), Kenzo Tange (eng), Mary Leakey (sci) |
 | A named unit ability or aura (flanking, plunder, healing, ocean travel, capture) | 4 | Georgy Zhukov (gen), Rajendra Chola (adm), Leif Erikson (adm), Boudica (gen) |
 | One free promotion for a **naval** unit (`land_unit_promotion_level` has no sea counterpart) | 4 | Artemisia (adm), Himerios (adm), Laskarina Bouboulina (adm), Sergei Gorshkov (adm) |
 | A free building outside the Library/University families | 3 | James of St. George (eng), James Watt (eng), Giovanni de' Medici (mer) |
@@ -1113,6 +1214,72 @@ Still not modelled, because the rules live in the compiled game:
   25), and with it the *Attack* bands of `BarbarianAttackForces` and the
   `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
   Rams among the 1,186.
+
+## Closed: Barbarians know what half the majors know
+
+`Base/Assets/Gameplay/Data/GlobalParameters.xml:68` ships
+`<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`. CIVVIS read it as
+"half the leading civilization's technology": it ranked the tree in research
+order and gave the camps the first half of the leader's technology *count*.
+The live games say the 50 is a share of the *majors*: a technology is the
+Barbarians' once half the major civilizations know it.
+
+Measured on 90 live Deity games of 2026-12-08..13 (six majors, Continents,
+Online; `python3 tools/civ6_barbarian_field.py <run-dir>...`). Each Barbarian
+military unit is counted once, at its first sighting, and only on a turn when
+our seat had met all five rivals, so every major's technologies are on the row
+(`rivals[].tech_names`):
+
+| the unit's technology was known by | of 392 sightings |
+|---|---:|
+| at least 2 of the 6 majors | 391 (99.7%) |
+| **at least 3 (half)** | **387 (98.7%)** |
+| at least 4 | 326 (83.2%) |
+| at least 5 | 249 (63.5%) |
+| all 6 | 127 (32.4%) |
+| the old rule: within the first half of the leader's count | 83 (21.2%) |
+
+The step between three and four majors is the rule; five sightings in 392 fall
+under it, and a unit first *seen* on a turn can have been raised earlier, which
+only ever moves a sighting up this table. `Game::barbarian_known_techs` now
+counts the living majors who know each technology and hands it to the camps at
+`BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
+the Free Cities, the Barbarians and dead majors are not counted.
+
+What the old rule cost: a live camp raises Men-at-Arms, Crossbowmen and
+Skirmishers by Online turn 50-74 and Musketmen and Line Infantry by 75-99,
+units of the leaders' own era. Half of a leader's count, in research order,
+is always an era behind that.
+
+### The Deity rung keeps a live Deity field's clock
+
+On a live Deity table the three majors who decide that are AIs with Deity's
+bonuses, whatever our seat knows: half the rival majors read on those 90 games
+know 18 technologies at Online turn 50, 39 at 100 and 57 at 150, while our own
+seat knew 10, 25 and 40 on the 30 newest. A board whose majors do not play the
+rung has no such field. Every self-play tournament is one (six of our seats at
+Prince, `docs/GENE_SCREEN.md`), so under the shipped rule alone its Barbarians
+would know only what our own seats do, an era behind the Barbarians the live
+seat meets.
+
+`DifficultySpec::barb_field_techs` is that field's clock: per technology, the
+first Online turn on which half of the pooled rival rows knew it
+(`civ6_barbarian_field.py --table`; a turn counts from 10 rows, the reading
+stops at the median game's last turn, 180, and a technology is never read
+before one it requires). 68 of the 77 technologies have an entry. The barbarian
+seat's rung (`Game::barbarian_spec`) brings its clock with it: at the Deity
+rung a listed technology is the Barbarians' from its turn on, beside what half
+the board's own majors know. A slower speed reaches each entry proportionally
+later. Only Deity is measured, so no other rung carries a clock, and a normal
+game, whose Barbarians play Emperor, is unchanged by it. This is a measurement
+standing in for five opponents the board does not have, not a shipped table.
+
+On 24 tournament games played on the same seeds before and after
+([DEITY_FIELD.md](DEITY_FIELD.md)), a seat took 18% of the Barbarians' blows
+from a unit ten or more points stronger and lost 0.08 units a blow; it now
+takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
+seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
+live seat loses 6.7.
 
 ## Resolved: buying a tile with Gold
 

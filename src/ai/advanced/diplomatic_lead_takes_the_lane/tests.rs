@@ -73,6 +73,7 @@ fn a_science_seat_leading_the_congress_takes_the_diplomatic_lane() {
 
     let mut off = AdvancedAi::targeting(VictoryTarget::Science);
     assert_eq!(two_turns(&mut g, &mut off), Some(VictoryTarget::Science));
+    assert!(!off.took_the_diplomatic_lane);
 
     let mut g = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -83,9 +84,14 @@ fn a_science_seat_leading_the_congress_takes_the_diplomatic_lane() {
         Some(VictoryTarget::Science),
         "the first turn's reading only starts the wait"
     );
+    assert!(!ai.took_the_diplomatic_lane);
     g.turn += 1;
     ai.take_the_diplomatic_lead(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+    assert!(
+        ai.took_the_diplomatic_lane,
+        "the handover is recorded for handed-lane-keeps-the-competition"
+    );
 }
 
 /// A Religion seat whose conversions stand under half takes it too.

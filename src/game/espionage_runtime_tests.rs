@@ -189,6 +189,84 @@ fn install_spy_district(game: &mut Game, city: u32, district: &str) -> Pos {
 }
 
 #[test]
+fn the_agency_grants_one_spy_in_its_city_and_counts_toward_the_next_quote() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_272);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    install_spy_district(&mut game, home, "government_plaza");
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let agency = Item::Building {
+        building: crate::name!("intelligence_agency"),
+    };
+    // Khmer in civvis-t11-20261212T012206Z trained its first Spy, then
+    // finished the Agency on turn 117. The next quote was 187 on turn 121.
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 112.0);
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.item_cost_for(0, &spy), 150.0);
+    let before = game.spy_capacity(0);
+    let new_id = game.next_id;
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(game.spy_capacity(0), before + 1);
+    assert_eq!(game.spy_agents(0), 2);
+    assert_eq!(game.spies[&new_id].city, Some(home));
+    assert_eq!(game.spies[&new_id].ready_turn, game.turn);
+    assert_eq!(game.spies[&new_id].level, 0);
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 187.0);
+    assert!(!game.can_produce(0, home, &spy));
+    assert!(game.complete_item(0, home, &agency));
+    assert_eq!(
+        game.spy_agents(0),
+        2,
+        "a stale queued Agency gives no second grant"
+    );
+    game.spies.remove(&new_id);
+    let mut loaded: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(loaded.can_produce(0, home, &spy));
+    assert_eq!(
+        loaded.item_cost_for(0, &spy),
+        187.0,
+        "a loss only frees a slot"
+    );
+    assert!(loaded.complete_item(0, home, &spy));
+    assert_eq!(loaded.item_cost_for(0, &spy), 225.0);
+    assert_eq!(loaded.item_cost_for(1, &spy), 112.0);
+}
+
+#[test]
+fn the_spy_curve_keeps_survivors_from_old_saves_and_defers_to_the_host() {
+    let (mut game, home, _, _) = game_with_spy_cities(774_273);
+    game.game_speed = crate::setup::GameSpeed::Standard;
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(game.item_cost_for(0, &spy), 225.0);
+    assert!(game.complete_item(0, home, &spy));
+    game.players[0].counters.remove("trained:spy");
+    assert_eq!(game.item_cost_for(0, &spy), 300.0);
+    assert!(game.complete_item(0, home, &spy));
+    assert_eq!(game.item_cost_for(0, &spy), 375.0);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    for quote in [187.0, 225.0, 262.0, 300.0, 337.0, 375.0, 412.0, 450.0] {
+        assert_eq!(game.item_cost_for(0, &spy), quote);
+        assert!(game.complete_item(0, home, &spy));
+    }
+    let entry = HostMenuEntry {
+        cost: Some(337.0),
+        turns: Some(4.0),
+    };
+    game.replace_host_menus(
+        [(home, [(Game::production_block_key(&spy), entry)].into())].into(),
+        Default::default(),
+        Default::default(),
+    );
+    assert_eq!(game.item_cost_for_city(0, home, &spy), 337.0);
+}
+
+#[test]
 fn spy_production_purchase_maintenance_and_promotion_rules_execute() {
     let (mut game, home, _, _) = game_with_spy_cities(774_262);
     assert_eq!(Game::SPY_PROMOTIONS.len(), 17);
@@ -658,6 +736,140 @@ fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
         },
     );
     id
+}
+
+#[test]
+fn operation_turns_follow_game_speed_and_counterspies_keep_their_full_posting() {
+    use crate::setup::GameSpeed::*;
+    let (mut game, home, target, _) = game_with_spy_cities(774_281);
+    let spy = spy_with(&mut game, 0, target, "");
+    let guard = spy_with(&mut game, 0, home, "linguist");
+    for (speed, short, long) in [
+        (Online, 4, 8),
+        (Standard, 8, 16),
+        (Epic, 12, 24),
+        (Marathon, 24, 48),
+    ] {
+        game.game_speed = speed;
+        let agent = &game.spies[&spy];
+        for kind in [
+            "gain_sources",
+            "listening_post",
+            "disrupt_rocketry",
+            "great_work_heist",
+        ] {
+            assert_eq!(
+                game.spy_mission_duration(agent, kind),
+                Some(short),
+                "{kind}"
+            );
+        }
+        assert_eq!(
+            game.spy_mission_duration(agent, "fabricate_scandal"),
+            Some(long)
+        );
+        assert_eq!(
+            game.spy_mission_duration(&game.spies[&guard], "counterspy"),
+            Some(long)
+        );
+        assert_eq!(game.spy_mission_duration(agent, "unknown"), None);
+    }
+
+    game.game_speed = Online;
+    game.players[0]
+        .dedications
+        .insert("bodyguard_of_lies".into());
+    game.players[0].age = "heroic".into();
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    game.apply(
+        0,
+        &Action::SpyMission {
+            spy: guard,
+            mission: "counterspy".into(),
+            target: game.cities[&home].pos,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        game.spies[&guard].mission.as_ref().unwrap().ends,
+        game.turn + 8
+    );
+}
+
+#[test]
+fn offensive_reductions_stack_at_dispatch_but_the_sources_last_twelve_online_turns() {
+    let (mut game, _, target, _) = game_with_spy_cities(774_282);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let spy = spy_with(&mut game, 0, target, "linguist");
+    let quote = |game: &Game, kind| game.spy_mission_duration(&game.spies[&spy], kind);
+    game.players[0]
+        .dedications
+        .insert("bodyguard_of_lies".into());
+    game.players[0].age = "normal".into();
+    assert_eq!(quote(&game, "listening_post"), Some(3));
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    assert_eq!(quote(&game, "disrupt_rocketry"), Some(2));
+    for age in ["golden", "heroic"] {
+        game.players[0].age = age.into();
+        assert_eq!(quote(&game, "disrupt_rocketry"), Some(1));
+    }
+    let action = Action::SpyMission {
+        spy,
+        mission: "gain_sources".into(),
+        target: game.cities[&target].pos,
+    };
+    let ends = game.turn + quote(&game, "gain_sources").unwrap();
+    assert_eq!(ends, game.turn + 1);
+    game.apply(0, &action).unwrap();
+    game.players[0].policies.clear();
+    game.players[0].age = "normal".into();
+    assert_eq!(game.spies[&spy].mission.as_ref().unwrap().ends, ends);
+    game.turn = ends;
+    game.process_spies(0);
+    assert_eq!(game.spies[&spy].sources_until, ends + 12);
+    game.turn = ends + 11;
+    assert!(!game.legal_spy_actions(0, spy).contains(&action));
+    game.turn += 1;
+    game.process_spies(0);
+    assert!(game.legal_spy_actions(0, spy).contains(&action));
+}
+
+#[test]
+fn cultural_dominance_uses_both_public_counters_and_the_actual_target() {
+    let (mut game, _, target, _) = game_with_spy_cities(774_283);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let spy = spy_with(&mut game, 0, target, "");
+    let quote = |game: &Game| game.spy_mission_duration(&game.spies[&spy], "steal_tech_boost");
+    Arc::make_mut(&mut game.observed_public_empire_stats)
+        .entry(0)
+        .or_default()
+        .foreign_tourists = Some(12);
+    assert_eq!(quote(&game), Some(4));
+    for (domestic, duration) in [(12, 4), (11, 2)] {
+        Arc::make_mut(&mut game.observed_public_empire_stats)
+            .entry(1)
+            .or_default()
+            .domestic_tourists = Some(domestic);
+        assert_eq!(quote(&game), Some(duration));
+    }
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    assert_eq!(quote(&game), Some(1));
+    game.players[0]
+        .dedications
+        .insert("bodyguard_of_lies".into());
+    game.players[0].age = "golden".into();
+    assert_eq!(quote(&game), Some(1));
+    game.players[1].is_minor = true;
+    assert_eq!(
+        game.spy_mission_duration(&game.spies[&spy], "fabricate_scandal"),
+        Some(4)
+    );
 }
 
 fn counterspy_with(game: &mut Game, owner: usize, city: u32, target: Pos, promotion: &str) -> u32 {

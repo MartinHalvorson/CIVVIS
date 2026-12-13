@@ -1915,22 +1915,32 @@ impl BasicAi {
             .map
             .sphere()
             .and_then(|sphere| sphere.outward_ring_search(origin));
+        // Each ranking below breaks ties by position, including the sort
+        // before route probes. Only the radius of the first open tile
+        // matters here, so filter the globe frontier as we walk it.
+        let candidate = |pos: &Pos| {
+            charted
+                .as_ref()
+                .is_none_or(|frontier| frontier.contains_key(pos))
+                && open(pos)
+        };
         while examined < g.map.tiles.len() {
-            let ring = if let Some(search) = &mut globe_rings {
-                search.next_ring()
+            let count = if let Some(search) = &mut globe_rings {
+                search.visit_next_ring(|pos| {
+                    if candidate(&pos) {
+                        candidates.push(pos);
+                    }
+                })
             } else {
-                g.wring(origin, radius)
+                let ring = g.wring(origin, radius);
+                let count = ring.len();
+                candidates.extend(ring.into_iter().filter(&candidate));
+                count
             };
-            if ring.is_empty() {
+            if count == 0 {
                 break;
             }
-            examined += ring.len();
-            candidates.extend(ring.into_iter().filter(|pos| {
-                charted
-                    .as_ref()
-                    .is_none_or(|frontier| frontier.contains_key(pos))
-                    && open(pos)
-            }));
+            examined += count;
             if !candidates.is_empty() {
                 first_candidate_ring.get_or_insert(radius);
             }
@@ -2299,20 +2309,7 @@ impl BasicAi {
 
         // If the chosen frontier target was unreachable, search for the
         // nearest hidden tile by an actual traversable route instead.
-        let goals: crate::fast_map::FastSet<Pos> = {
-            let _memo = g.query_memo();
-            g.map
-                .tiles
-                .iter()
-                .filter(|(pos, tile)| {
-                    !g.players[pid].explored.contains(pos)
-                        && g.unit_can_traverse(uid, **pos)
-                        && (!dry_only || !g.rules.is_water(tile))
-                })
-                .map(|(pos, _)| *pos)
-                .collect()
-        };
-        let next = match g.route_step_to_any(uid, &goals) {
+        let next = match g.route_step_to_hidden(uid, pid, dry_only) {
             Some(p) if g.can_move(uid, p) => p,
             _ => return false,
         };

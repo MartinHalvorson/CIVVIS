@@ -2374,14 +2374,16 @@ def write_attempt_record(record: dict, diagnostic: dict | None, tag: str) -> Non
 
 def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
                  load_save: Path | None = None,
-                 quarantine: dict[int, int] | None = None) -> list[str]:
+                 quarantine: dict[int, int] | None = None,
+                 peace_hold: dict[int, int] | None = None) -> list[str]:
     """The `civ6_play` command line for one attempt — or its continuation.
 
     One builder for both, so a resumed game is driven by exactly the flags the
     original was: the ONLY differences are the run tag (`<tag>-contN`),
     `--load-save`, which swaps the Create Game flow for the Load Game flow,
     and `--deal-session-quarantine` for a rival whose turn hung this game
-    (`hung_rival_quarantine`).
+    (`hung_rival_quarantine`), with `--deal-session-peace-quarantine` for the
+    shorter hold on peace asks to it (`hold_hung_rival`).
     """
     return (
         [sys.executable, "-u", str(HERE / "civ6_play.py"),
@@ -2442,6 +2444,8 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         + (["--wc-military-edge"] if getattr(args, "wc_military_edge", False) else [])
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
+        + [word for player, last_turn in sorted((peace_hold or {}).items())
+           for word in ("--deal-session-peace-quarantine", f"{player}:{last_turn}")]
         + (["--no-counter-resolutions"] if args.no_counter_resolutions else [])
         + [flag for treatment in args.with_
            for flag in ("--civvis-with", treatment)]
@@ -2722,7 +2726,8 @@ def preserve_crash_evidence(run_tag: str, segment_started_at: float) -> None:
 
 
 #: Game turns past the hung turn during which a continuation opens no deal
-#: session with the rival whose turn hung: the rest of the game.
+#: session with the rival whose turn hung: the rest of the game. A peace ask
+#: has its own, shorter hold (`HUNG_RIVAL_PEACE_HOLD_TURNS`).
 #:
 #: ★★★ A RIVAL THAT HUNG ONCE HANGS AGAIN ON THE NEXT ASK. It was fifteen
 #: turns ("long enough to leave the board that hung, short enough that a war
@@ -2735,6 +2740,24 @@ def preserve_crash_evidence(run_tag: str, segment_started_at: float) -> None:
 #: never answered anyway (0 of 636 peace and alliance proposals, see
 #: `CivvisTrade.quarantinedUntil`), nor were 348 of the day's 427 trade asks.
 HUNG_RIVAL_QUARANTINE_TURNS = 1000
+
+#: Game turns past the hung turn during which a continuation sends no PEACE
+#: ask to the rival whose turn hung, the first time that rival hangs in a
+#: game. A second hang of the same rival holds peace for the rest of the game
+#: too (`hold_hung_rival`).
+#:
+#: ★★★ THE GAME-LONG HOLD WAS A WAR TO THE END. The rule above was priced on
+#: "0 of 636 peace proposals answered", but an unanswered ask is not an
+#: unsigned peace: over the 2026-12-11..13 live games 146 wars with a major
+#: ended in peace and 126 of them ended within three turns of a peace ask we
+#: submitted. Peace asks are how our wars end. Held for the game, 114 peace
+#: asks went unsent in 11 games, and each held rival was still at war with
+#: us for many turns after. `civvis-t12-20261213T042944Z` (Deity,
+#: Science): our t37 peace ask to the Ottomans hung their turn, the hold ran
+#: to turn 1037, and a three-city seat at a fifth of their power asked for
+#: peace 13 more times, none of them sent, until it was eliminated at t134.
+#: Trade, alliance and friendship asks keep the game-long hold.
+HUNG_RIVAL_PEACE_HOLD_TURNS = 10
 
 #: How much of a frozen run's `events.jsonl` is read back for the stall: the
 #: stall is the last thing the agent wrote, and one late turn is well under
@@ -2811,6 +2834,24 @@ def hung_rival_quarantine(run_dir: Path) -> tuple[int, int] | None:
     if (turn, active[0]) not in sessions:
         return None
     return active[0], turn + HUNG_RIVAL_QUARANTINE_TURNS
+
+
+def hold_hung_rival(quarantine: dict[int, int], peace_hold: dict[int, int],
+                    hangs: dict[int, int], player: int, last_turn: int) -> None:
+    """Record one hung turn of `player` (`hung_rival_quarantine`'s answer).
+
+    Every ask to that rival is held through `last_turn` (`quarantine`); a
+    peace ask only through `HUNG_RIVAL_PEACE_HOLD_TURNS` past the hung turn
+    the first time it hangs, and through `last_turn` once it has hung twice
+    (`peace_hold`). Earlier holds of this game stand until their own last
+    turn. `hangs` counts each rival's hung turns this game.
+    """
+    hangs[player] = hangs.get(player, 0) + 1
+    quarantine[player] = max(quarantine.get(player, 0), last_turn)
+    hung_turn = last_turn - HUNG_RIVAL_QUARANTINE_TURNS
+    peace_last = (last_turn if hangs[player] > 1
+                  else hung_turn + HUNG_RIVAL_PEACE_HOLD_TURNS)
+    peace_hold[player] = max(peace_hold.get(player, 0), peace_last)
 
 
 def resume_from_autosave(record: dict, why: str | None, resumes_so_far: int, args,
@@ -4399,6 +4440,10 @@ def _main(resources: ExitStack) -> int:
         # Rivals this game's continuations open no deal session with, and the
         # last turn of each hold (`hung_rival_quarantine`).
         quarantine: dict[int, int] = {}
+        # The shorter hold on peace asks to those rivals, and how many times
+        # each hung this game (`hold_hung_rival`).
+        peace_hold: dict[int, int] = {}
+        rival_hangs: dict[int, int] = {}
         torn_down = False
         record: dict = {}
         # The frozen run's own row, kept in case the reload never reaches a turn:
@@ -4493,9 +4538,10 @@ def _main(resources: ExitStack) -> int:
                 # earlier holds of this game stand until their own last turn.
                 hung = hung_rival_quarantine(RUN_ROOT / run_tag) if why == "frozen" else None
                 if hung is not None:
-                    quarantine[hung[0]] = max(quarantine.get(hung[0], 0), hung[1])
+                    hold_hung_rival(quarantine, peace_hold, rival_hangs, hung[0], hung[1])
                     print(f"[resume] player {hung[0]}'s turn hung after a deal session; "
-                          f"no deal session with that player through turn {hung[1]}",
+                          f"no deal session with that player through turn {hung[1]}, "
+                          f"and no peace ask through turn {peace_hold[hung[0]]}",
                           flush=True)
                 # The player's terminal recorder runs before this loop returns.
                 # Give it explicit ancestry now, while the climb owns the reload,
@@ -4515,7 +4561,8 @@ def _main(resources: ExitStack) -> int:
                 segment_started_at = time.time()
                 play = subprocess.Popen(
                     play_command(args, cont, RUN_ROOT / cont / "orders.sqlite",
-                                 attempt_bin, load_save=save, quarantine=quarantine),
+                                 attempt_bin, load_save=save, quarantine=quarantine,
+                                 peace_hold=peace_hold),
                     stdout=play_log, stderr=subprocess.STDOUT,
                 )
                 player_pid = getattr(play, "pid", None)

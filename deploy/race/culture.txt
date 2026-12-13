@@ -1,0 +1,29 @@
+# Culture · six-player Continents with Diplomatic and Religious victories off.
+# Add to deployment defaults in the recommended and focused trials.
+# Keep faith for concerts, fill museums, pursue inspirations and reach
+# rival tourism markets. See the 2026-12-13 Elo round for the full test.
+culture-bank-holds-the-counterweight
+culture-bank-opens-at-nationalism
+culture-digs-every-site
+culture-digs-one-museum
+culture-faith-braves-the-barbarians
+culture-faith-opens-at-the-theaters
+culture-faith-patronizes-the-creators
+culture-faith-site-per-theater-3
+culture-keeps-every-border-open-2
+culture-keeps-its-aesthetics
+culture-road-builds-its-triggers
+culture-road-earns-its-inspirations
+culture-road-takes-the-unique-first
+culture-routes-reach-every-rival
+culture-seat-allies
+culture-seat-appoints-pingala-first
+culture-seat-builds-past-the-deterrent
+culture-seat-drama-before-government
+band-bank-bars-people-under-fire
+band-buys-near-the-stage
+band-plays-its-stage
+band-plays-what-it-can-reach
+band-stall-bars-no-host
+cold-war-before-conservation
+war-kills-the-bands-2

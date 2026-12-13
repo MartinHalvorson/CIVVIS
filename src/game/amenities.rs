@@ -321,26 +321,44 @@ impl Game {
                 .amani_city_state_for_effect(pid, "luxury_resources")
                 .map(|(_, minor)| self.connected_resource_census(minor)),
         };
-        let mut luxuries: BTreeSet<Name> = self
-            .rules
-            .resources
+        // A positive count needs a connected copy or a trade involving
+        // this player. Include both sides of every current deal. A trade
+        // can supply even a resource the player cannot see on the map.
+        let connected = std::iter::once(&held.own)
+            .chain(&held.clients)
+            .chain(&held.amani)
+            .flat_map(|census| census.keys().copied());
+        let traded = self
+            .active_trade_deals
             .iter()
-            .filter(|(_, spec)| spec.class == "luxury")
-            .filter(|(resource, spec)| self.luxury_access_count(pid, **resource, spec, &held) > 0)
-            .map(|(resource, _)| *resource)
+            .filter(|deal| deal.ends > self.turn && (deal.from == pid || deal.to == pid))
+            .flat_map(|deal| {
+                deal.offer
+                    .resources
+                    .keys()
+                    .chain(deal.request.resources.keys())
+            })
+            .filter_map(|key| {
+                self.rules
+                    .resources
+                    .get_key_value(key)
+                    .map(|(&name, _)| name)
+            });
+        let bonuses = self.grants_city_state_unique_bonus(pid, "Buenos Aires");
+        // Only the ordered set escapes this walk. A name that occurs in
+        // several sources still uses the net count across all of them.
+        let mut luxuries: BTreeSet<Name> = connected
+            .chain(traded)
+            .filter(|&name| {
+                self.rules.resources.get_interned(name).is_some_and(|spec| {
+                    (spec.class == "luxury" || (bonuses && spec.class == "bonus"))
+                        && self.luxury_access_count(pid, name, spec, &held) > 0
+                })
+            })
             .collect();
         if self.grants_city_state_unique_bonus(pid, "Zanzibar") {
             luxuries.insert(crate::name!("cinnamon"));
             luxuries.insert(crate::name!("cloves"));
-        }
-        if self.grants_city_state_unique_bonus(pid, "Buenos Aires") {
-            for (resource, spec) in &self.rules.resources {
-                if spec.class == "bonus"
-                    && self.luxury_access_count(pid, *resource, spec, &held) > 0
-                {
-                    luxuries.insert(*resource);
-                }
-            }
         }
         luxuries
     }
@@ -766,7 +784,8 @@ impl Game {
     }
 
     /// Final Gathering Storm growth bands: Ecstatic +20%, Happy +10%,
-    /// Displeased -15%, Unhappy -30%, no growth from Unrest down.
+    /// Displeased -15%, Unhappy -30%, Unrest and Revolt -100%. These are
+    /// the Happiness contribution before adding other growth bonuses.
     pub(super) fn amenity_growth_mult(surplus: i64) -> f64 {
         if surplus >= 5 {
             1.20
@@ -791,8 +810,8 @@ impl Game {
     /// whole luxury or strategic table was doing that walk twenty-odd times
     /// over for a set of answers one walk produces.
     ///
-    /// Keyed by interned name: its readers only ever ask it for one resource
-    /// at a time, never walk it, so a hashed id beats a string-ordered map.
+    /// Keyed by interned name. Readers use point queries or collect the
+    /// eligible keys into a sorted set before distributing any resources.
     pub(super) fn connected_resource_census(
         &self,
         pid: usize,

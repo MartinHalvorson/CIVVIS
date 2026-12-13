@@ -96,6 +96,77 @@ fn improved_sources_use_gathering_storm_rates_and_buildings_raise_capacity() {
 }
 
 #[test]
+fn online_stockpile_limits_collection_and_receipts_to_the_same_room() {
+    let mut game = strategic_game();
+    game.game_speed = GameSpeed::Online;
+    let tile = resource_tile(&game, 0);
+    let iron = crate::name!("iron");
+    let source = game.map.tiles.get_mut(&tile).unwrap();
+    source.resource = Some(iron);
+    source.improvement = Some(crate::name!("mine"));
+    game.players[0].strategic_resources.insert(iron, 24.0);
+
+    let mut delivery = DealItems::default();
+    delivery.resources.insert("iron".to_string(), 1);
+    assert_eq!(game.strategic_stockpile_capacity(0), 25.0);
+    assert!(game.strategic_receipts_fit(0, &delivery));
+    assert_eq!(game.strategic_resource_rate(0, "iron"), 2.0);
+    game.process_strategic_resources(0);
+    assert_eq!(game.strategic_stockpile(0, iron), 25.0);
+    assert!(!game.strategic_receipts_fit(0, &delivery));
+
+    let city = game.player_city_ids(0)[0];
+    let district = install_test_district(&mut game, city, "encampment");
+    for (building, expected) in [
+        ("barracks", 30.0),
+        ("armory", 35.0),
+        ("military_academy", 40.0),
+    ] {
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .buildings
+            .push(Name::new(building));
+        assert_eq!(game.strategic_stockpile_capacity(0), expected);
+    }
+    assert!(game.strategic_receipts_fit(0, &delivery));
+    game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+    assert_eq!(game.strategic_stockpile_capacity(0), 25.0);
+    assert!(!game.strategic_receipts_fit(0, &delivery));
+}
+
+#[test]
+fn england_gets_storage_from_each_active_harbor_building() {
+    let mut game = strategic_game();
+    game.game_speed = GameSpeed::Online;
+    game.players[0].civ = "England".to_string();
+    game.players[1].civ = "Rome".to_string();
+    for pid in 0..2 {
+        let city = game.player_city_ids(pid)[0];
+        let district = install_test_district(&mut game, city, "harbor");
+        for (building, bonus) in [("lighthouse", 5.0), ("shipyard", 10.0), ("seaport", 15.0)] {
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .buildings
+                .push(Name::new(building));
+            let expected = if pid == 0 { 25.0 + bonus } else { 25.0 };
+            assert_eq!(game.strategic_stockpile_capacity(pid), expected);
+        }
+        if pid == 0 {
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .pillaged_buildings
+                .insert(crate::name!("shipyard"));
+            assert_eq!(game.strategic_stockpile_capacity(pid), 35.0);
+        }
+        game.map.tiles.get_mut(&district).unwrap().pillaged = true;
+        assert_eq!(game.strategic_stockpile_capacity(pid), 25.0);
+    }
+}
+
+#[test]
 fn alternate_water_resources_connect_and_repair_without_builder_charges() {
     let mut game = strategic_game();
     let position = resource_tile(&game, 0);
