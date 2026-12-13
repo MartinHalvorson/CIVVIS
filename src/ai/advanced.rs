@@ -11859,6 +11859,11 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
+    /// `statue-claim-counts-to-twenty`: every seat the wonder claim serves
+    /// starts the Statue of Liberty past the 30-turn bar when its four
+    /// points, with the Congress's before it lands, make twenty. See
+    /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
+    statue_claim_counts_to_twenty: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -14030,6 +14035,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-claim-counts-to-twenty`: see
+/// `advanced/statue_claim_counts_to_twenty.rs`.
+mod statue_claim_counts_to_twenty;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;
