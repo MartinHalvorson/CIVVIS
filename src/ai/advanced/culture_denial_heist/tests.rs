@@ -225,6 +225,8 @@ fn a_legal_native_heist_uses_the_hosts_named_plot_with_no_mirrored_theater() {
         [(
             "great_work_heist".to_string(),
             crate::game::HostSpyTarget {
+                observed_turn: None,
+                turns: None,
                 pos: at,
                 success: Some(0.49),
                 fail: None,
@@ -265,6 +267,8 @@ fn clock_spy(turns: f64, success: f64) -> (Game, AdvancedAi, u32) {
         [(
             "great_work_heist".to_string(),
             crate::game::HostSpyTarget {
+                observed_turn: None,
+                turns: None,
                 pos: at,
                 success: Some(success),
                 fail: None,
@@ -294,6 +298,39 @@ fn only_a_viable_heist_that_would_miss_after_training_jumps_the_queue() {
             mission(&g, spy).as_deref(),
             Some(expected),
             "{turns} at {odds}"
+        );
+    }
+}
+
+#[test]
+fn a_host_clock_prices_preparation_separately_from_the_heist() {
+    for (train, expected, duration) in [(2, "gain_sources", 2), (4, "great_work_heist", 3)] {
+        let (mut g, mut ai, spy) = clock_spy(6.0, 0.49);
+        let turn = g.turn;
+        let pos = g.cities[&g.spies[&spy].city.unwrap()].pos;
+        let targets = Arc::make_mut(&mut g.host_unit_facts)
+            .get_mut(&spy)
+            .unwrap()
+            .spy_targets
+            .as_mut()
+            .unwrap();
+        let heist = targets.get_mut("great_work_heist").unwrap();
+        heist.observed_turn = Some(turn);
+        heist.turns = Some(3);
+        targets.insert(
+            "gain_sources".into(),
+            crate::game::HostSpyTarget {
+                pos,
+                observed_turn: Some(turn),
+                turns: Some(train),
+                ..Default::default()
+            },
+        );
+        ai.advanced_spies(&mut g, 0, &conquest_on(2));
+        assert_eq!(mission(&g, spy).as_deref(), Some(expected));
+        assert_eq!(
+            g.spies[&spy].mission.as_ref().unwrap().ends,
+            g.turn + duration
         );
     }
 }

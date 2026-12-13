@@ -188,8 +188,11 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `barbarian-front-keeps-the-settlers` | off (unmeasured) | Opt-in gene `barbarian-front-keeps-the-settlers`; see `advanced/barbarian_front_keeps_the_settlers.rs`. | 1 \| 1 |
 | `doomed-capture-reads-the-host` | off (unmeasured) | Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`. | 1 \| 1 |
 | `edge-raid-spares-a-richer-neighbour` | off (unmeasured) | Opt-in gene `edge-raid-spares-a-richer-neighbour`; see `advanced/edge_raid_spares_a_richer_neighbour.rs`. | 1 \| 1 |
+| `fuel-units-wait-for-the-income` | off (unmeasured) | Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`. | 1 \| 1 |
 | `holdable-land-outwaits-the-queue` | off (unmeasured) | A holdable-land Settler claim refused by queue holds for five Online turns at peace takes the next safe queue; see `advanced/holdable_land_outwaits_the_queue.rs`. | 1 \| 1 |
-| `outgunned-peace-learns-the-upgrade` | off (unmeasured) | `outgunned-peace-learns-the-upgrade`: research takes the standing army's upgrade at peace beside a neighbour of twice our power. | 1 \| 1 |
+| `outgunned-peace-learns-the-upgrade` | off (unmeasured) | `outgunned-peace-learns-the-upgrade`: research takes the standing army's upgrade at peace beside a neighbour of twice our power. | — \| 2 |
+| `outgunned-peace-learns-the-upgrade-2` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, yielding on a Science seat once a rival has landed a space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`. | — \| 2 |
+| `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
 | `retainers-leads-an-amenity-crisis` | off (unmeasured) | Opt-in gene `retainers-leads-an-amenity-crisis`; see `advanced/retainers_leads_an_amenity_crisis.rs`. | 1 \| 1 |
 | `spared-soldiers-come-to-every-city-2` | off (unmeasured) | Opt-in gene `spared-soldiers-come-to-every-city-2`; see `advanced/spared_soldiers_come_to_the_capital.rs`. | 1 \| 2 |
 | `surge-arm-yields-to-the-capture` | off (unmeasured) | `surge-arm-yields-to-the-capture`: an arming air surge yields the war to a ground capture that reads Go. | 1 \| 1 |

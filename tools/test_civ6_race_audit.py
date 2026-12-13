@@ -139,6 +139,89 @@ class RaceAuditTests(unittest.TestCase):
         self.assertEqual(reading["concerts_observed"], 1)
         self.assertIsNone(reading["concert_tourism_observed"])
 
+    @staticmethod
+    def queue_board(turn, head, paid, saved, city=7):
+        other = "UNIT_TRADER" if head == "BUILDING_LIBRARY" else "BUILDING_LIBRARY"
+        return {"kind": "state", "turn": turn, "cities": [{
+            "id": city, "producing": head, "production_progress": paid,
+            "production_cost": 45, "buildable": [{"t": other, "pr": saved}]}]}
+
+    @staticmethod
+    def verified(turn, item, city=7):
+        return {"kind": "order_verified", "order_kind": "produce",
+                "turn": turn, "subject": city, "verb": item}
+
+    def thebes(self):
+        # Receipts for a turn arrive *after* the next turn's first board.
+        library, trader = "BUILDING_LIBRARY", "UNIT_TRADER"
+        return [self.queue_board(53, library, 7, 0),
+                self.queue_board(54, trader, 5, 7), self.verified(53, trader),
+                self.queue_board(55, library, 14, 5), self.verified(54, library),
+                self.queue_board(56, trader, 12, 14), self.verified(55, trader)]
+
+    def test_production_reversals_count_each_return_and_identify_the_longest_run(self):
+        rows = self.thebes()
+        rows.insert(1, self.queue_board(53, "UNIT_TRADER", 0, 7))
+        rows.insert(4, self.queue_board(51, "UNIT_TRADER", 2, 7))
+        rows.extend(rows[-2:])  # repeated board and receipt
+        path = self.write_events(rows, "events.jsonl.gz")
+        reading = audit.race_totals(path)["production_reversals"]
+        self.assertEqual(reading, audit.race_totals(path, rows=iter(rows))["production_reversals"])
+        self.assertEqual(reading, {
+            "paid_switches": 3, "reversals": 2,
+            "pairs": [{"items": ["BUILDING_LIBRARY", "UNIT_TRADER"], "reversals": 2}],
+            "longest": {"first_turn": 53, "city": 7, "switches": 3,
+                        "items": ["BUILDING_LIBRARY", "UNIT_TRADER"]}})
+        self.assertEqual(audit.race_totals(path)["last_turn"], 56)
+
+    def test_both_production_changes_need_the_right_city_item_and_verified_receipt(self):
+        for edit in ({"subject": 8}, {"subject": True}, {"verb": "BUILDING_WALLS"},
+                     {"kind": "order_failed"}, {"order_kind": "purchase"}, {"turn": 52}):
+            with self.subTest(edit=edit):
+                rows = self.thebes()
+                rows[4].update(edit)
+                result = audit.race_totals(self.write_events(rows))["production_reversals"]
+                self.assertEqual(result["reversals"], 0)
+                self.assertIsNone(result["longest"])
+                self.assertEqual(result["pairs"], [])
+
+    def test_production_reversals_exclude_missing_turns_completed_items_and_lost_work(self):
+        for edit in ({"id": 8}, {"production_progress": 0}, {"production_progress": 45},
+                     {"production_progress": False}, {"production_cost": None},
+                     {"buildable": []}, {"buildable": [{"t": "BUILDING_LIBRARY", "pr": 6}]},
+                     {"buildable": [None, {"t": "BUILDING_LIBRARY", "pr": float("nan")}]}):
+            with self.subTest(edit=edit):
+                rows = self.thebes()[:5]
+                rows[1]["cities"][0].update(edit)
+                result = audit.race_totals(self.write_events(rows))["production_reversals"]
+                self.assertEqual(result["reversals"], 0)
+        rows = self.thebes()[:5]
+        rows[3]["cities"][0]["production_progress"] = 7  # never resumed
+        self.assertEqual(audit.race_totals(self.write_events(rows))["production_reversals"]["reversals"], 0)
+        rows[3]["turn"] += 1
+        rows[3]["cities"][0]["production_progress"] = 14
+        self.assertEqual(audit.race_totals(self.write_events(rows))["production_reversals"]["paid_switches"], 1)
+
+    def test_missing_production_receipts_or_unreadable_progress_stays_unknown(self):
+        boards = [row for row in self.thebes() if row["kind"] == "state"]
+        self.assertIsNone(audit.race_totals(self.write_events(boards))["production_reversals"])
+        rows = [self.verified(1, "UNIT_TRADER"), {"kind": "state", "turn": 2, "cities": []}]
+        self.assertIsNone(audit.race_totals(self.write_events(rows))["production_reversals"])
+
+    def test_a_second_city_can_add_a_return_without_extending_the_first_run(self):
+        rows = self.thebes()
+        for row in rows[:]:
+            if row["kind"] == "state":
+                row["cities"].append({**row["cities"][0], "id": 11})
+            elif row["turn"] != 55:
+                rows.append({**row, "subject": 11})
+        result = audit.race_totals(self.write_events(rows))["production_reversals"]
+        self.assertEqual(result["paid_switches"], 5)
+        self.assertEqual(result["reversals"], 3)
+        self.assertEqual(result["longest"]["city"], 7)
+        self.assertEqual(result["longest"]["switches"], 3)
+        self.assertEqual(result["pairs"][0]["reversals"], 3)
+
     def test_economy_uses_first_frame_and_preserves_missing_evidence(self):
         result = audit.race_totals(self.write_events([
             {"kind": "state", "turn": 99},
@@ -179,14 +262,17 @@ class RaceAuditTests(unittest.TestCase):
                    "boosts": {"techs_boosted": 3}}
         path = run / "summary.json"
         path.write_text(json.dumps(summary))
-        (run / "events.jsonl").write_text(json.dumps({
-            "kind": "state", "turn": 1, "techs": [], "cities": [],
-            "foreign_tourists": 0, "culture_tourists_required": 1}) + "\n")
+        rows = [{"kind": "state", "turn": 1, "techs": [], "cities": []},
+                *self.thebes(),
+                {"kind": "state", "turn": 57, "cities": [],
+                 "foreign_tourists": 0, "culture_tourists_required": 1}]
+        (run / "events.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
         ledger = self.root / "ladder.json"
         ledger.write_text('{"attempts": [], "wins": {}}')
         self.assertTrue(civ6_ladder.record_summary(path, ledger))
         entry = json.loads(ledger.read_text())["attempts"][0]
         self.assertEqual(entry["race"]["first_turn"], 1)
+        self.assertEqual(entry["race"]["production_reversals"]["reversals"], 2)
         self.assertEqual(entry["race"]["culture_race"]["latest"]["visitors_short"], 1)
         self.assertEqual(entry["game_id"], "game")
         self.assertEqual(entry["genome_treatments"], summary["genome_treatments"])
