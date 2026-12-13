@@ -427,6 +427,39 @@ class ShipResumeTests(unittest.TestCase):
         calls["rerun_required_check"].assert_not_called()
         self.assertEqual(calls["elapsed"], 0)
 
+    RUN = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def gate_at_work(self, job, conclusion, *, run=5):
+        """Every required check green but a `cargo-test` still running, and
+        one more job of some run of the gate."""
+        rows = self.policy_rows("SUCCESS")
+        cargo = next(row for row in rows if row["name"] == "cargo-test")
+        cargo.update(status="IN_PROGRESS", conclusion="", detailsUrl=self.RUN.format(5, 1))
+        rows.append({"name": job, "status": "COMPLETED", "conclusion": conclusion,
+                     "startedAt": "2026-09-22T01:18:14Z",
+                     "detailsUrl": self.RUN.format(run, 2)})
+        return rows
+
+    def test_a_failed_job_the_gate_reads_stops_the_ship_at_once(self):
+        calls = self.run_ship(
+            rollups=[self.gate_at_work("rust-warnings", "FAILURE")] * 3,
+            expected_error=r"required checks failed: cargo-test \(the rust-warnings job "
+                           r"of its run has failed")
+        self.assertEqual(calls["elapsed"], 0)
+        calls["rerun_required_check"].assert_not_called()
+        self.assertFalse(any("--auto" in call.args[0]
+                             for call in calls["run"].call_args_list))
+
+    def test_a_job_that_reached_no_verdict_or_is_another_runs_is_waited_through(self):
+        done = self.policy_rows("SUCCESS")
+        for rows in (self.gate_at_work("rust-warnings", "CANCELLED"),
+                     self.gate_at_work("rust-warnings", "FAILURE", run=4),
+                     self.gate_at_work("published-build", "FAILURE")):
+            with self.subTest(job=rows[-1]):
+                calls = self.run_ship(rollups=[rows, done])
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+                self.assertEqual(calls["elapsed"], 20)
+
     def test_replacement_failure_is_not_retried(self):
         calls = self.run_ship(rollups=[self.policy_rows(), self.policy_rows(replacement="FAILURE")],
             expected_error="required checks failed: collaboration-policy")
@@ -2338,6 +2371,114 @@ class MergeTypeCheckTests(unittest.TestCase):
             self.assertTrue(collab.task_changes_rust_inputs(repo))
             self.assertTrue(ci_scope.requires_rust_gate(["src/old.rs", "docs/old.rs"]))
             self.assertFalse(ci_scope.requires_rust_gate(["docs/old.rs"]))
+
+
+class DoomedChecksTests(unittest.TestCase):
+    """`doomed_checks`: a required check that reads a failed job of its own
+    run is known to be red before it says so."""
+
+    RUN = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def row(self, name, conclusion="SUCCESS", *, status="COMPLETED", run=5, job=1,
+            started="2026-12-13T12:00:00Z"):
+        return {"name": name, "status": status, "conclusion": conclusion,
+                "startedAt": started, "detailsUrl": self.RUN.format(run, job)}
+
+    def running(self, name="cargo-test", **more):
+        return self.row(name, "", status="IN_PROGRESS", **more)
+
+    def test_each_job_a_required_check_reads_dooms_that_check(self):
+        for job, check in collab.FOLDED_CHECKS.items():
+            with self.subTest(job=job):
+                rows = [self.running(check), self.row(job, "FAILURE", job=2)]
+                (said,) = collab.doomed_checks(rows)
+                self.assertTrue(said.startswith(f"{check} (the {job} job of its run has failed"))
+        # What is doomed is always something `ship` is waiting on.
+        self.assertLessEqual(set(collab.FOLDED_CHECKS.values()), set(collab.REQUIRED_CHECKS))
+
+    def test_the_gate_and_the_cost_check_are_told_apart(self):
+        rows = [self.running("cargo-test"), self.running("paired-cost", run=6),
+                self.row("paired-cost-baseline", "FAILURE", run=6, job=2),
+                self.row("rust-tool-tests", "SUCCESS", job=3)]
+        (said,) = collab.doomed_checks(rows)
+        self.assertTrue(said.startswith("paired-cost (the paired-cost-baseline job"))
+
+    def test_two_failed_jobs_are_both_named(self):
+        rows = [self.running(), self.row("rust-warnings", "FAILURE", job=2),
+                self.row("repository-ratchets", "FAILURE", job=3)]
+        said = collab.doomed_checks(rows)
+        self.assertEqual(len(said), 2)
+        self.assertIn("repository-ratchets", said[0])
+        self.assertIn("rust-warnings", said[1])
+
+    def test_only_a_verdict_counts(self):
+        for conclusion, status in (("CANCELLED", "COMPLETED"), ("TIMED_OUT", "COMPLETED"),
+                                   ("STALE", "COMPLETED"), ("SKIPPED", "COMPLETED"),
+                                   ("SUCCESS", "COMPLETED"), ("", "IN_PROGRESS"),
+                                   ("", "QUEUED"), ("FAILURE", "IN_PROGRESS")):
+            with self.subTest(conclusion=conclusion, status=status):
+                rows = [self.running(),
+                        self.row("rust-warnings", conclusion, status=status, job=2)]
+                self.assertEqual(collab.doomed_checks(rows), [])
+
+    def test_a_job_of_another_run_says_nothing_about_this_one(self):
+        """An older push's run on the same head, a run before a re-open."""
+        rows = [self.running(run=5), self.row("rust-warnings", "FAILURE", run=4, job=2)]
+        self.assertEqual(collab.doomed_checks(rows), [])
+        for missing in ("detailsUrl",):
+            bare = self.row("rust-warnings", "FAILURE", job=2)
+            del bare[missing]
+            self.assertEqual(collab.doomed_checks([self.running(), bare]), [])
+        gate = self.running()
+        del gate["detailsUrl"]
+        self.assertEqual(
+            collab.doomed_checks([gate, self.row("rust-warnings", "FAILURE", job=2)]), [])
+        # Neither row saying which run it belongs to is not the same run.
+        self.assertEqual(collab.doomed_checks([gate, bare]), [])
+
+    def test_the_newest_row_of_each_name_is_the_one_read(self):
+        old_red = self.row("rust-warnings", "FAILURE", job=2, started="2026-12-13T12:00:10Z")
+        rerun = self.running("rust-warnings", job=7, started="2026-12-13T12:20:00Z")
+        self.assertEqual(collab.doomed_checks([self.running(), old_red, rerun]), [])
+        self.assertEqual(collab.doomed_checks([self.running(), rerun, old_red]), [])
+        old_green = self.row("rust-warnings", "SUCCESS", job=2, started="2026-12-13T12:00:10Z")
+        new_red = self.row("rust-warnings", "FAILURE", job=7, started="2026-12-13T12:20:00Z")
+        self.assertEqual(len(collab.doomed_checks([self.running(), old_green, new_red])), 1)
+        # The gate's newest run, too: a failed job of the run it replaced is
+        # history.
+        old_gate = self.row("cargo-test", "FAILURE", run=4, started="2026-12-13T11:00:00Z")
+        old_job = self.row("rust-warnings", "FAILURE", run=4, job=2,
+                           started="2026-12-13T11:00:05Z")
+        self.assertEqual(collab.doomed_checks(
+            [old_gate, old_job, self.running(run=5, started="2026-12-13T12:00:00Z")]), [])
+
+    def test_a_check_that_has_spoken_is_left_to_say_it(self):
+        for conclusion in ("FAILURE", "SUCCESS", "CANCELLED"):
+            with self.subTest(conclusion=conclusion):
+                rows = [self.row("cargo-test", conclusion),
+                        self.row("rust-warnings", "FAILURE", job=2)]
+                self.assertEqual(collab.doomed_checks(rows), [])
+
+    def test_jobs_the_gate_does_not_read_doom_nothing(self):
+        for job in ("published-build", "control-mod", "overwrite-guard",
+                    "collaboration-policy", "rust-quality"):
+            with self.subTest(job=job):
+                self.assertNotIn(job, collab.FOLDED_CHECKS)
+                self.assertEqual(
+                    collab.doomed_checks([self.running(), self.row(job, "FAILURE", job=2)]),
+                    [])
+
+    def test_nothing_to_read_dooms_nothing(self):
+        self.assertEqual(collab.doomed_checks([]), [])
+        self.assertEqual(collab.doomed_checks([self.row("rust-warnings", "FAILURE")]), [])
+        self.assertEqual(collab.doomed_checks([self.running()]), [])
+
+    def test_rest_field_names_are_read_too(self):
+        rows = [{"name": "cargo-test", "status": "in_progress", "conclusion": None,
+                 "started_at": "2026-12-13T12:00:00Z", "details_url": self.RUN.format(5, 1)},
+                {"name": "rust-warnings", "status": "completed", "conclusion": "failure",
+                 "started_at": "2026-12-13T12:00:05Z", "details_url": self.RUN.format(5, 2)}]
+        self.assertEqual(len(collab.doomed_checks(rows)), 1)
 
 
 class KeepableGateTests(unittest.TestCase):

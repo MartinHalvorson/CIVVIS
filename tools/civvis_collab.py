@@ -1460,6 +1460,57 @@ def required_check_state(
     return "success", []
 
 
+def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Required checks that can no longer pass, each with the job that says so.
+
+    ★ `ship` USED TO WAIT OUT A VERDICT THAT WAS ALREADY IN. A required check
+    of the gate reads the other jobs of its run as its last step and fails
+    unless each passed (`FOLDED_CHECKS`, `tools/ci_gate.py`). So from the
+    moment one of those jobs fails, the required check is certain to fail;
+    but it says so only when its own work is done, and `ship` printed
+    "waiting on: cargo-test" until then. Of the 11 pull-request runs the gate
+    failed between its split on 2026-12-13 and this note, 4 had such a job
+    fail first, 3.9, 7.4, 11.2 and 11.6 minutes before `cargo-test` reported
+    it: integration tests, the ratchets (which take a minute), a compiler
+    warning.
+
+    Only a verdict counts. The job must be the newest of its name, belong to
+    the same workflow run as the newest run of the check that reads it, and
+    have concluded `failure`: a cancelled or timed-out job is not a verdict
+    (`RETRYABLE_CHECK_CONCLUSIONS`), and a job of an older run says nothing
+    about this one. A check that has already concluded is left to
+    `required_check_state`, which reports what it said.
+    """
+    def name_of(row: Dict[str, Any]) -> str:
+        return str(row.get("name") or row.get("context") or "")
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = name_of(row)
+        if name not in newest or started(row) > started(newest[name]):
+            newest[name] = row
+    doomed: List[str] = []
+    for job, check in sorted(FOLDED_CHECKS.items()):
+        failed, reader = newest.get(job), newest.get(check)
+        if failed is None or reader is None:
+            continue
+        if str(reader.get("status") or "").lower() == "completed":
+            continue
+        run_id = check_run_id(failed)
+        if run_id is None or run_id != check_run_id(reader):
+            continue
+        if (str(failed.get("status") or "").lower() == "completed"
+                and str(failed.get("conclusion") or "").lower() == "failure"):
+            doomed.append(
+                f"{check} (the {job} job of its run has failed, and {check} "
+                "fails with it when its own work is done)"
+            )
+    return doomed
+
+
 def check_run_id(row: Dict[str, Any]) -> Optional[str]:
     """The Actions run id behind a check rollup row, if it has one.
 
@@ -2511,6 +2562,11 @@ def ship_task(args: argparse.Namespace) -> int:
             )
             if state == "failed":
                 raise CommandError("required checks failed: " + ", ".join(names))
+            # A job the gate reads has failed while the gate is still at
+            # work: the verdict is in, eleven minutes before it is announced.
+            doomed = doomed_checks(rollup)
+            if doomed:
+                raise CommandError("required checks failed: " + ", ".join(doomed))
             retryable_since = {
                 key: since for key, since in retryable_since.items()
                 if state == "retryable" and key[0] == local_head and key[1] in names
