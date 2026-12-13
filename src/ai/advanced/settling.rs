@@ -2281,7 +2281,10 @@ impl AdvancedAi {
         if self.settler_walk_clock_runs_all_game {
             self.note_settler_walk(g, pid, uid);
         }
-        if self.settle_sooner || self.fog_yields_to_a_stranded_settler {
+        if self.settle_sooner
+            || self.fog_yields_to_a_stranded_settler
+            || self.fog_yields_to_a_stranded_settler_2
+        {
             // The walk clock starts the first turn the Settler is stepped,
             // whichever branch below steps it. See `settle_sooner` and
             // `advanced/fog_yields_stranded.rs`.
