@@ -29295,6 +29295,9 @@ impl AdvancedAi {
             for action in actions {
                 let _ = g.apply(pid, &action);
             }
+            // `defend-force-holds-the-city`: the hold drew its posts on the
+            // proposal; a soldier whose orders were held back never took its post.
+            self.drop_unheld_posts(&proposed, g);
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }
