@@ -768,6 +768,35 @@ repository root, the `main` worktree, three worktrees belonging to in-flight
 pull requests, another agent's live tree and a clippy scratch directory —
 each by a different guard.
 
+## A fault that only `main` has
+
+`README.md` is edited on `main` directly, with no pull request and so no
+check (28 times between 2026-11-05 and 12-13). Two tests read it: the licence
+and trademark notice it must end with (`tools/test_third_party_notices.py`,
+in the required `collaboration-policy` check) and the setup section with its
+anchors (`beta/battle_page_test.py`, in `published-build`). When such an edit
+drops either, the fault is on `main`, and every pull request merged with
+`main` used to fail for it: on 2026-12-13 the required check failed 48 times
+on about 30 branches, most of an hour twice, until somebody restored the
+text.
+
+A pull request is now held to those two tests only when it changes
+`README.md` or the test's own file. Every other pull request passes, and the
+policy run says in a warning titled `main is broken` what the README lost.
+`main` is held to both on every push, so its own run is red until a pull
+request that changes the README restores it, and
+`python3 tools/civvis_collab.py start` ends with a `note: main is red` line
+while it is. If you see that line and no open pull request repairs it, the
+repair is a task of its own: run the test it names, restore what it asks
+for and nothing else, and leave the wording of the README as its owner wrote
+it.
+
+The same rule already held for `tools/test_no_personal_information.py`,
+which answers for the files a pull request changes. A test may be scoped
+this way only when the file it reads is one that is changed on `main`
+outside a pull request; everything a pull request alone can change is held
+on every pull request.
+
 ## Hotspots and conflict reduction
 
 Several files aggregate many responsibilities and therefore need explicit PR
