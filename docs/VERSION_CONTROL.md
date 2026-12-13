@@ -278,13 +278,41 @@ active.
 
 ## Update and integrate
 
-Do not continually merge `main` into every task. Update once when upstream is
-needed or just before the PR becomes ready:
+Do not continually merge `main` into every task. Update when upstream is
+needed or conflicts with the task:
 
 ```bash
 git fetch origin main
 git merge --no-edit origin/main
 ```
+
+Do not merge as a last step before `ship`. Bringing the branch up to `main`
+when the PR becomes ready is `ship`'s step, and a merge pushed just before it
+starts the whole gate again on a head that may already have passed it: of 60
+pull requests shipped up to 2026-12-13, 35 arrived with a green gate and then
+waited for a second one, about twelve minutes on the Rust lane as the gate
+stands now.
+
+`ship` merges `origin/main` and pushes, as it always did, unless the head you
+pushed already has a gate run worth keeping. It has one when all of these
+hold:
+
+- everything local is pushed and GitHub reports no conflict;
+- the head's newest `cargo-test` run is green or still running, and no other
+  required check has failed on that head or is missing from it;
+- that run tested a `main` at most six commits behind the current one. The
+  run says which: its `scope` job pins a notice titled `tested-main` to
+  itself, naming the commit the run's checkouts are merged with;
+- none of those commits touches a file the task changes.
+
+`ship` then marks the pull request ready as it stands, and waits for the two
+checks that the transition starts again (`collaboration-policy` and
+`overwrite-guard`, about two minutes) instead of for the gate. Anything else,
+including a run that does not say what it tested, is the old path.
+`ship --merge-main` takes the old path regardless. Why six, and what was
+measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
+`main` already takes that many commits while a gate runs, and the squash still
+runs the whole gate on `main`.
 
 Resolve conflicts by intent. Review all three sides with the `zdiff3` context,
 run focused tests, and inspect the final diff. Never accept an entire large file
@@ -462,7 +490,8 @@ so `collaboration-policy` and `python3 tools/run_tool_tests.py` say so first.
 `paired-cost` is built the same way. `paired-cost-baseline` compiles the
 baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
-`paired-cost-baseline` is a red `paired-cost`.
+`paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
+and not again when the pull request is marked ready: a head is measured once.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which

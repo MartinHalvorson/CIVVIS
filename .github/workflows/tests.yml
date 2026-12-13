@@ -95,6 +95,20 @@ jobs:
             tools/ci_scope.py
             tools/ci_merged_base.py
           sparse-checkout-cone-mode: false
+      # `ship` reads this back. The notice names the `main` this run's
+      # checkout is merged with, and `civvis_collab.py ship` keeps the gate
+      # run a head already has, instead of merging `main` and starting
+      # another, only while `main` is within a few commits of the one named
+      # here and has changed none of the task's files since (`keepable_gate`
+      # there). Every job of a run checks out the same commit, and this is
+      # the job that says so because it is over in seconds: GitHub attaches a
+      # job's notices when the job ends, and a notice on `cargo-test` could
+      # not be read until the gate had finished.
+      - name: Say which main this run tests
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci_merged_base.py --notice --event-head "$HEAD_SHA"
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
