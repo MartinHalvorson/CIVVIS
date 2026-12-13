@@ -355,36 +355,128 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
     assert_eq!(settler_seat.barbarian_raid_force_size(), 3);
 }
 
+/// `BARBARIAN_TECH_PERCENT` 50: a technology is the Barbarians' once half the
+/// living majors know it, and not before.
 #[test]
-fn barbarian_camps_field_half_the_leaders_technology() {
+fn barbarians_know_what_half_the_majors_know() {
     use super::barbarians::{BarbarianRole, BarbarianTribe};
-    let mut game = Game::new_full(2, 24, 16, 91_805, 200, 0, true);
-    // Ancient leaders: the camps make do with tech-free units.
-    let ancient = game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
-    assert!(ancient.contains(&crate::name!("warrior")));
-    assert!(!ancient.contains(&crate::name!("musketman")));
+    let mut game = Game::new_full(4, 34, 22, 91_805, 200, 0, true);
+    game.set_barbarian_difficulty("prince").unwrap();
+    let melee =
+        |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
+    let musketman = crate::name!("musketman");
+    let gunpowder = crate::name!("gunpowder");
+    assert!(game.rules.units[&musketman].tech.as_deref() == Some("gunpowder"));
 
-    // A leader deep in the tree arms the camps with gunpowder, and the
-    // pool never fields sea, air, support, or unique units.
-    let ranked: Vec<Name> = {
-        let mut ranked: Vec<(&Name, &crate::rules::TechSpec)> = game.rules.techs.iter().collect();
-        ranked
-            .sort_by(|a, b| (a.1.era, a.1.cost as i64, a.0).cmp(&(b.1.era, b.1.cost as i64, b.0)));
-        ranked.iter().map(|(name, _)| **name).collect()
-    };
-    for tech in ranked.iter().take(70) {
-        game.players[0].techs.insert(*tech);
-    }
-    let industrial = game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
+    // Nobody knows anything: the camps make do with tech-free units.
+    assert!(melee(&game).contains(&crate::name!("warrior")));
+    assert!(!melee(&game).contains(&musketman));
+    assert!(game.barbarian_known_techs().is_empty());
+
+    // One major of four is a quarter, however far ahead it is.
+    let every_tech: Vec<Name> = game.rules.techs.iter().map(|(name, _)| *name).collect();
+    game.players[0].techs.extend(every_tech.iter().copied());
     assert!(
-        industrial.contains(&crate::name!("musketman")),
-        "half of seventy techs must include gunpowder: {industrial:?}"
+        !melee(&game).contains(&musketman),
+        "the old rule armed the camps from the leader alone"
     );
-    for unit in &industrial {
+    // The second major makes it half.
+    game.players[1].techs.insert(gunpowder);
+    assert!(melee(&game).contains(&musketman));
+    assert_eq!(game.barbarian_known_techs().len(), 1);
+    for unit in &melee(&game) {
         let spec = &game.rules.units[unit];
         assert!(spec.unique_to.is_none());
         assert!(!matches!(spec.domain.as_deref(), Some("sea") | Some("air")));
     }
+
+    // A dead major is not counted on either side: the knower dies and one
+    // of the three left is a third; the bystander dies instead and one of
+    // two is half.
+    game.players[1].techs.remove(&gunpowder);
+    game.players[2].alive = false;
+    assert!(!melee(&game).contains(&musketman), "one of three");
+    game.players[3].alive = false;
+    assert!(melee(&game).contains(&musketman), "one of two");
+
+    // Minor and barbarian seats are no part of the count.
+    let outsiders: Vec<usize> = (0..game.players.len())
+        .filter(|pid| game.players[*pid].is_minor || game.players[*pid].is_barbarian)
+        .collect();
+    assert!(!outsiders.is_empty());
+    game.players[0].techs.clear();
+    for pid in outsiders {
+        game.players[pid].techs.extend(every_tech.iter().copied());
+    }
+    assert!(game.barbarian_known_techs().is_empty());
+}
+
+/// The barbarian rung brings its field's clock: at the Deity rung the camps
+/// know what half of a live Deity table's AIs know by that turn, whatever the
+/// majors on this board know. No other rung carries a clock.
+#[test]
+fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
+    use super::barbarians::{BarbarianRole, BarbarianTribe};
+    use crate::setup::GameSpeed;
+    let mut game = Game::new_full(2, 24, 16, 91_805, 250, 0, true);
+    game.game_speed = GameSpeed::Online;
+    let clock = game.rules.difficulties["deity"].barb_field_techs.clone();
+    let gunpowder = clock["gunpowder"];
+    let machinery = clock["machinery"];
+    assert!(machinery < gunpowder);
+    for (rung, spec) in game.rules.difficulties.iter() {
+        assert_eq!(
+            spec.barb_field_techs.is_empty(),
+            rung.as_str() != "deity",
+            "{rung}: only Deity has been measured"
+        );
+    }
+    let melee =
+        |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Melee);
+    let musketman = crate::name!("musketman");
+
+    game.set_barbarian_difficulty("deity").unwrap();
+    game.turn = gunpowder - 1;
+    assert!(!melee(&game).contains(&musketman));
+    assert!(
+        game.barbarian_tribe_pool(BarbarianTribe::Melee, BarbarianRole::Ranged)
+            .contains(&crate::name!("crossbowman")),
+        "Machinery is on the clock before Gunpowder"
+    );
+    game.turn = gunpowder;
+    assert!(
+        melee(&game).contains(&musketman),
+        "no major on this board knows Gunpowder; the Deity field does"
+    );
+    assert!(game
+        .players
+        .iter()
+        .all(|p| !p.techs.contains(&crate::name!("gunpowder"))));
+
+    // The same turn at the default rung and at Immortal: no clock, so only
+    // what the board's own majors know.
+    for rung in ["emperor", "immortal"] {
+        game.set_barbarian_difficulty(rung).unwrap();
+        assert!(!melee(&game).contains(&musketman), "{rung}");
+    }
+
+    // The clock is in Online turns. Standard pays twice Online's costs, so
+    // it reaches each entry at twice the turn.
+    game.set_barbarian_difficulty("deity").unwrap();
+    game.game_speed = GameSpeed::Standard;
+    game.turn = gunpowder * 2 - 1;
+    assert!(!melee(&game).contains(&musketman));
+    game.turn = gunpowder * 2;
+    assert!(melee(&game).contains(&musketman));
+
+    // What the majors know still counts beside the clock.
+    game.turn = 1;
+    assert!(!melee(&game).contains(&musketman));
+    game.players[0].techs.insert(crate::name!("gunpowder"));
+    assert!(
+        melee(&game).contains(&musketman),
+        "one of two majors is half"
+    );
 }
 
 #[test]
