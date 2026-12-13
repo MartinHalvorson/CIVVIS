@@ -140,6 +140,39 @@ def shipping(code: str) -> str:
     return "".join(chars)
 
 
+def shipping_strings(text: str, blanked: str) -> list[tuple[int, int]]:
+    """(start, end) spans of string literals in non-comment, non-test code."""
+    tspans = test_spans(blanked)
+    spans: list[tuple[int, int]] = []
+    i = 0
+    while True:
+        found = LITERAL_START.search(text, i)
+        if not found:
+            break
+        start = found.start()
+        end = literal_end(text, start)
+        if end is None:
+            i = start + 1
+            continue
+        if not (text.startswith("//", start) or text.startswith("/*", start) or text.startswith("'", start)):
+            if not any(s <= start < e for s, e in tspans):
+                spans.append((start, end))
+        i = end
+    return spans
+
+
+# A file under `src/ai/advanced/` that does not touch the gene registry or
+# ledger cannot turn a gene on by tag string — its string literals matching a
+# tag are diagnostic labels (e.g. `const TAG: &str = "..."`).
+CAN_SEAT_BY_TAG = re.compile(
+    r"\b(?:GENES|gene\s*\(|apply_gene_ledger\w*|ledger_held_\w*)\b|\.enable\b"
+)
+FAMILY_BASES_RE = re.compile(
+    r"const\s+MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES\s*:\s*&\[&str\]\s*=\s*&\[.*?\];",
+    re.S,
+)
+
+
 def is_test_path(relative: pathlib.Path) -> bool:
     name = relative.name
     return (name == "tests.rs" or name.endswith("_tests.rs") or name.endswith("_test.rs")
@@ -155,14 +188,17 @@ class Source:
     def __init__(self, root: pathlib.Path):
         self.root = root
         self.files: dict[pathlib.Path, str] = {}
+        self.blanked: dict[pathlib.Path, str] = {}
         self.code: dict[pathlib.Path, str] = {}
         for path in sorted((root / "src").rglob("*.rs")):
             relative = path.relative_to(root / "src")
             if relative.parts[0] == "bin" or is_test_path(relative):
                 continue
             text = path.read_text(encoding="utf-8")
+            blanked = blank(text)
             self.files[path] = text
-            self.code[path] = shipping(blank(text))
+            self.blanked[path] = blanked
+            self.code[path] = shipping(blanked)
 
 
 def registry(root: pathlib.Path) -> list[tuple[str, str, str, str]]:
@@ -230,15 +266,27 @@ def analyse(root: pathlib.Path) -> dict:
 
     source = Source(root)
     genes_path = root / "src/ai/advanced/genes.rs"
+    ledger_path = root / "src/ai/advanced/gene_ledger.rs"
+    advanced_dir = root / "src/ai/advanced"
     named = set()
     for path, text in source.files.items():
         if path == genes_path:
             continue
         code = source.code[path]
-        # A string literal is blank in `code`; read it from the text at the
-        # same offsets so only literals in shipping code count.
-        for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text):
-            if code[found.start()] == " " and code[found.end() - 1] == " ":
+        # Inside `src/ai/advanced/`, modules that never consult the registry or
+        # ledger only write gene tags into diagnostic logs; scanning them kept
+        # dead genes (including 184 KB `edge_unit_takes_the_soft_city.rs`)
+        # alive. Files outside `src/ai/advanced/` and any file that touches the
+        # registry or ledger are still scanned conservatively.
+        if advanced_dir in path.parents and not CAN_SEAT_BY_TAG.search(code):
+            continue
+        excluded: list[tuple[int, int]] = []
+        if path == ledger_path:
+            excluded = [(m.start(), m.end()) for m in FAMILY_BASES_RE.finditer(text)]
+        for start, end in shipping_strings(text, source.blanked[path]):
+            if any(es <= start < ee for es, ee in excluded):
+                continue
+            for found in re.finditer(r'"([a-z0-9][a-z0-9-]*)"', text[start:end]):
                 named.add(found.group(1))
     for folder in ("data", "mods"):
         for path in sorted((root / folder).rglob("*.json")):
@@ -372,6 +420,64 @@ def rewrite(root: pathlib.Path, pruned: dict) -> tuple[dict[pathlib.Path, str], 
     return changed, reads
 
 
+def compact_embedded_data(root: pathlib.Path, dry_run: bool = False) -> tuple[int, int]:
+    """Strip formatting from files `include_str!`ed into `civvis.wasm`.
+
+    Returns `(bytes_before, bytes_after)` across `GENE_HEURISTIC_RANKING.md`
+    (keeping the exact header line `ranking_sample()` reads and the exact
+    columns 1, 2, 3, 6, 12 `ranking_rows()` reads in `src/routes.rs`) and the
+    embedded JSON rule/roster files under `data/*.json` and `mods/**/*.json`.
+    Runtime parsed data is byte-for-byte identical.
+    """
+    before = after = 0
+
+    ranking = root / "GENE_HEURISTIC_RANKING.md"
+    if ranking.is_file():
+        raw = ranking.read_text(encoding="utf-8")
+        kept_lines: list[str] = []
+        for line in raw.splitlines():
+            if line.startswith("| Rank |"):
+                kept_lines.append(line)
+                continue
+            cells = [c.strip().replace("\0", "|") for c in line.replace("\\|", "\0").split("|")]
+            if (len(cells) >= 5 and len(cells[2]) >= 3
+                    and cells[2].startswith("`") and cells[2].endswith("`")):
+                c1 = cells[1].replace("|", "\\|")
+                c2 = cells[2].replace("|", "\\|")
+                c3 = cells[3].replace("|", "\\|")
+                c6 = cells[6].replace("|", "\\|") if len(cells) > 6 else ""
+                c12 = cells[12].replace("|", "\\|") if len(cells) > 12 else ""
+                kept_lines.append(f"|{c1}|{c2}|{c3}|||{c6}||||||{c12}|")
+        if kept_lines:
+            compacted = "\n".join(kept_lines) + "\n"
+            b_len, a_len = len(raw.encode("utf-8")), len(compacted.encode("utf-8"))
+            if a_len < b_len:
+                before += b_len
+                after += a_len
+                if not dry_run:
+                    ranking.write_text(compacted, encoding="utf-8")
+
+    json_paths: list[pathlib.Path] = []
+    if (root / "data").is_dir():
+        json_paths.extend(sorted((root / "data").glob("*.json")))
+    if (root / "mods").is_dir():
+        json_paths.extend(sorted((root / "mods").rglob("*.json")))
+    for path in json_paths:
+        raw = path.read_text(encoding="utf-8")
+        try:
+            compacted = json.dumps(json.loads(raw), separators=(",", ":"), ensure_ascii=False)
+        except json.JSONDecodeError:
+            continue
+        b_len, a_len = len(raw.encode("utf-8")), len(compacted.encode("utf-8"))
+        if a_len < b_len:
+            before += b_len
+            after += a_len
+            if not dry_run:
+                path.write_text(compacted, encoding="utf-8")
+
+    return before, after
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("tree", type=pathlib.Path)
@@ -389,12 +495,17 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dry_run:
         for path, text in changed.items():
             path.write_text(text, encoding="utf-8")
+    data_before, data_after = compact_embedded_data(args.tree, dry_run=args.dry_run)
     pruned = sorted(tag for tag, _ in result["pruned"].values())
     print(f"   left out {len(pruned)} of {result['rows']} genes no browser seat can turn on "
           f"({reads} reads in {len(changed)} files)")
+    if data_before > data_after:
+        print(f"   compacted embedded data {data_before:,} -> {data_after:,} bytes "
+              f"(-{data_before - data_after:,} bytes)")
     if args.report:
         args.report.write_text(json.dumps({
             "pruned_genes": len(pruned), "reads": reads, "files": len(changed),
+            "data_bytes_before": data_before, "data_bytes_after": data_after,
             "pruned": pruned, "kept": result["kept"]}, indent=1, sort_keys=True) + "\n")
     return 0
 

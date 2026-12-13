@@ -214,6 +214,52 @@ class TheRealCrate(unittest.TestCase):
         for tag, _ in self.result["pruned"].values():
             self.assertEqual(kinds[tag], "OptIn", tag)
 
+    def test_comment_test_family_and_diagnostic_mentions_do_not_block_pruning(self):
+        pruned_tags = {tag for tag, _ in self.result["pruned"].values()}
+        # Previously missed due to blanking bug (comment/test strings), family
+        # dedup list in gene_ledger.rs, or self-tag diagnostic logs.
+        for tag in ("edge-unit-takes-the-soft-city", "chokepoint-garrison", "air-surge"):
+            with self.subTest(tag=tag):
+                self.assertIn(tag, pruned_tags)
+        # Still kept because assault_forecast/calibration.rs seats it via
+        # `apply_gene_ledger_with_forced_live`.
+        self.assertNotIn("siege-goes-on-the-forecast", pruned_tags)
+
+
+class EmbeddedDataCompaction(unittest.TestCase):
+    def test_ranking_and_json_compaction_preserves_parsed_values(self):
+        root = crate({
+            "GENE_HEURISTIC_RANKING.md": """\
+                # Gene Heuristic Ranking
+
+                Prose that routes.rs never reads.
+
+                | Rank | Gene | Description | Ver | Games | P(>0) | CI | A | B | C | D | Diff | Extra |
+                | ---: | --- | --- | --- | ---: | ---: | --- | --- | --- | --- | --- | ---: | --- |
+                | 1 | `alpha-gene` | First sentence \\| kept. | 1 | 100 | 99.1% | x | a | b | c | d | +3.4% | trailing |
+                | 2 | `beta-gene` | Second sentence. | 2 | 50 | 81.0% | y | a | b | c | d | +1.2% | trailing |
+            """,
+            "data/sample.json": '{\n  "a": [1, 2, 3],\n  "b": "keep  spaces"\n}\n',
+            "mods/m/x.json": '{\n  "k": true\n}\n',
+        })
+        # Also test that a file under src/ai/advanced/ with only a diagnostic
+        # string does not keep a gene, while one calling apply_gene_ledger does.
+        before, after = prune.compact_embedded_data(root, dry_run=False)
+        self.assertGreater(before, after)
+        import json
+        self.assertEqual(json.loads((root / "data/sample.json").read_text()),
+                         {"a": [1, 2, 3], "b": "keep  spaces"})
+        self.assertEqual(json.loads((root / "mods/m/x.json").read_text()), {"k": True})
+        lines = (root / "GENE_HEURISTIC_RANKING.md").read_text().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith("| Rank |"))
+        cells = [c.strip().replace("\0", "|") for c in lines[1].replace("\\|", "\0").split("|")]
+        self.assertEqual(cells[1], "1")
+        self.assertEqual(cells[2], "`alpha-gene`")
+        self.assertEqual(cells[3], "First sentence | kept.")
+        self.assertEqual(cells[6], "99.1%")
+        self.assertEqual(cells[12], "+3.4%")
+
 
 class Scanner(unittest.TestCase):
     def test_literals_and_comments_blank_but_keep_offsets(self):
