@@ -139,7 +139,7 @@ impl AdvancedAi {
     /// surprise war. It is `raid_opening` without the capture forecast, which
     /// prices a siege this war does not lay.
     pub(super) fn edge_raid_opening(&self, g: &Game, pid: usize, target: usize) -> Option<Action> {
-        if !self.raid_edge_over(g, pid, target) {
+        if !self.raid_edge_over(g, pid, target) || self.napoleon_waits_to_declare(g, pid, target) {
             return None;
         }
         if let Some(action) = self.preferred_war_opening_ungated(g, pid, target) {
