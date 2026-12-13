@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -3170,6 +3171,234 @@ class BaseStalenessTests(unittest.TestCase):
     def test_one_commit_under_the_limit_still_only_advises(self):
         kind, _ = collab.base_staleness("behind", collab.STALE_BASE_LIMIT - 1)
         self.assertEqual(kind, "advisory")
+
+
+class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
+    """Every page of a list, and the other open pull requests side by side
+    and once each."""
+
+    MINE = 77
+    LINES_10_TO_12 = "@@ -10,3 +10,3 @@ fn f()\n-old\n+new\n ctx\n ctx"
+    LINES_90_TO_92 = "@@ -90,3 +90,3 @@ fn g()\n-old\n+new\n ctx\n ctx"
+
+    def pages(self, counts):
+        """A GitHub whose every list has `counts[n - 1]` rows on page n."""
+        asked = []
+
+        def github(path, token):
+            asked.append(path)
+            page = int(re.search(r"[?&]per_page=100&page=(\d+)$", path).group(1))
+            size = counts[page - 1] if page <= len(counts) else counts[-1]
+            return [{"filename": f"f{(page - 1) * 100 + row}"} for row in range(size)]
+
+        return asked, mock.patch.object(collab, "github_json", side_effect=github)
+
+    def test_a_list_longer_than_a_page_is_read_to_its_end(self):
+        asked, github = self.pages([100, 100, 7])
+        with github:
+            rows = collab.github_pages("/repos/o/r/pulls?state=open", "token")
+        self.assertEqual([row["filename"] for row in rows], [f"f{n}" for n in range(207)])
+        self.assertEqual(asked, [f"/repos/o/r/pulls?state=open&per_page=100&page={n}"
+                                 for n in (1, 2, 3)])
+
+    def test_a_short_first_page_is_the_only_request(self):
+        asked, github = self.pages([3])
+        with github:
+            self.assertEqual(len(collab.github_pages("/repos/o/r/pulls/7/files", "token")), 3)
+        self.assertEqual(asked, ["/repos/o/r/pulls/7/files?per_page=100&page=1"])
+
+    def test_a_full_page_is_followed_by_a_look_at_the_next(self):
+        asked, github = self.pages([100, 0])
+        with github:
+            self.assertEqual(len(collab.github_pages("/x", "token")), 100)
+        self.assertEqual(len(asked), 2)
+
+    def test_an_answer_of_nothing_is_no_rows(self):
+        with mock.patch.object(collab, "github_json", return_value=None):
+            self.assertEqual(collab.github_pages("/x", "token"), [])
+
+    def test_a_list_that_never_ends_is_given_up_on(self):
+        asked, github = self.pages([100])
+        with github:
+            rows = collab.github_pages("/x", "token")
+        self.assertEqual(len(asked), collab.GITHUB_PAGES)
+        self.assertEqual(len(rows), 100 * collab.GITHUB_PAGES)
+        # All of what GitHub will list of one pull request's files.
+        self.assertEqual(len(rows), 3000)
+
+    def test_the_101st_file_a_pull_request_changes_is_seen(self):
+        rows = [{"filename": f"src/f{n}.rs", "patch": "@@ -1,1 +1,2 @@\n ctx\n+added"}
+                for n in range(150)]
+
+        def github(path, token):
+            page = int(path.rsplit("page=", 1)[1])
+            return rows[(page - 1) * 100: page * 100]
+
+        with mock.patch.object(collab, "github_json", side_effect=github):
+            self.assertEqual(collab.pr_files("o/r", 7, "token")[-1], "src/f149.rs")
+            self.assertEqual(len(collab.pr_file_ranges("o/r", 7, "token")), 150)
+            self.assertEqual(collab.pr_added_lines("o/r", 7, "token")["src/f149.rs"], ["added"])
+
+    def test_the_101st_commit_is_read_for_its_subject(self):
+        commits = [{"commit": {"message": f"subject {n}\n\nbody"}} for n in range(120)]
+
+        def github(path, token):
+            page = int(path.rsplit("page=", 1)[1])
+            return commits[(page - 1) * 100: page * 100]
+
+        with mock.patch.object(collab, "github_json", side_effect=github):
+            subjects = collab.pr_commit_subjects("o/r", 7, "token")
+        self.assertEqual(subjects[0], "subject 0")
+        self.assertEqual(subjects[-1], "subject 119")
+
+    def test_the_others_are_asked_side_by_side(self):
+        """Three answers that each wait for the other two to be asked for."""
+        together = threading.Barrier(3, timeout=5)
+
+        def rows(repository, number, token):
+            together.wait()
+            return [{"filename": f"f{number}"}]
+
+        with mock.patch.object(collab, "pr_file_rows", side_effect=rows):
+            got = collab.other_pr_file_rows("o/r", [5, 6, 7], "token")
+        self.assertEqual(got, {n: [{"filename": f"f{n}"}] for n in (5, 6, 7)})
+        self.assertEqual(list(got), [5, 6, 7])
+
+    def test_no_more_are_in_flight_than_the_limit(self):
+        lock = threading.Lock()
+        flying = [0, 0]
+
+        def rows(repository, number, token):
+            with lock:
+                flying[0] += 1
+                flying[1] = max(flying)
+            time.sleep(0.01)
+            with lock:
+                flying[0] -= 1
+            return []
+
+        with mock.patch.object(collab, "pr_file_rows", side_effect=rows):
+            got = collab.other_pr_file_rows("o/r", list(range(60)), "token")
+        self.assertEqual(len(got), 60)
+        self.assertEqual(flying[1], collab.OTHER_PR_REQUESTS_AT_ONCE)
+        self.assertEqual(collab.OTHER_PR_REQUESTS_AT_ONCE, 8)
+
+    def test_a_request_that_fails_fails_as_it_did_one_by_one(self):
+        def rows(repository, number, token):
+            if number == 6:
+                raise collab.CommandError("GitHub API /repos/o/r/pulls/6/files failed (502): bad")
+            return []
+
+        with mock.patch.object(collab, "pr_file_rows", side_effect=rows), \
+                self.assertRaisesRegex(collab.CommandError, r"pulls/6/files failed \(502\)"):
+            collab.other_pr_file_rows("o/r", [5, 6, 7], "token")
+
+    def test_no_others_is_nothing_to_ask(self):
+        with mock.patch.object(collab, "pr_file_rows") as asked:
+            self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
+        asked.assert_not_called()
+
+    def check(self, others, *, mine=None, draft=False):
+        """Run the whole check on pull request 77 beside `others`, a map of
+        number to the rows GitHub gives for that pull request's files. Returns
+        the exit code, what was printed and every path asked for."""
+        mine = [{"filename": "docs/X.md", "patch": self.LINES_10_TO_12}] if mine is None else mine
+        listing = [{"number": self.MINE, "body": ""}] + [
+            {"number": number,
+             "body": body(machine="mbp-m5-max-128", agent="claude-2", paths="`docs/X.md`")}
+            for number in others
+        ]
+        asked = []
+
+        def github(path, token):
+            asked.append(path)
+            if "/compare/" in path:
+                return {"status": "ahead", "behind_by": 0}
+            page = int(path.rsplit("page=", 1)[1]) if "page=" in path else 1
+            window = slice((page - 1) * 100, page * 100)
+            if "/pulls?state=open" in path:
+                return listing[window]
+            files = re.search(r"/pulls/(\d+)/files\?", path)
+            if files:
+                number = int(files.group(1))
+                return (mine if number == self.MINE else others[number])[window]
+            return []
+
+        tmp = Path(tempfile.mkdtemp(prefix="civvis-policy-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        event = tmp / "event.json"
+        event.write_text(json.dumps({"pull_request": {
+            "number": self.MINE,
+            "head": {"ref": "agent/mbp-m5-max-128/claude-1/t-20260817T000000Z-aaaa",
+                     "sha": "head1234"},
+            "base": {"sha": "base5678"},
+            "draft": draft,
+            "body": body(machine="mbp-m5-max-128", agent="claude-1", paths="`docs/X.md`"),
+        }}))
+        printed = io.StringIO()
+        with mock.patch.object(collab, "github_json", side_effect=github), \
+                mock.patch.object(collab, "pr_commit_subjects", return_value=["work"]), \
+                mock.patch.object(collab, "machine_registry", return_value=None), \
+                contextlib.redirect_stdout(printed):
+            code = collab.check_pr_action(event, "token", "o/r")
+        return code, printed.getvalue(), asked
+
+    def other(self, patch, path="docs/X.md"):
+        return [{"filename": path, "patch": patch}]
+
+    def test_another_pull_request_on_the_same_lines_is_still_a_collision(self):
+        code, said, _ = self.check({80: self.other(self.LINES_10_TO_12)})
+        self.assertEqual(code, 1, said)
+        self.assertIn("::error::edits collide with PR #80 on the same lines of docs/X.md", said)
+
+    def test_on_a_draft_it_is_still_only_a_warning_of_one(self):
+        code, said, _ = self.check({80: self.other(self.LINES_10_TO_12)}, draft=True)
+        self.assertEqual(code, 0, said)
+        self.assertIn("::notice::edits collide with PR #80 on the same lines of docs/X.md", said)
+
+    def test_one_on_other_lines_of_the_file_is_still_only_mentioned(self):
+        code, said, _ = self.check({80: self.other(self.LINES_90_TO_92)})
+        self.assertEqual(code, 0, said)
+        self.assertIn("PR #80 edits the same file(s) in different places", said)
+
+    def test_one_that_shares_no_path_is_not_mentioned(self):
+        code, said, _ = self.check({80: self.other(self.LINES_10_TO_12, "docs/Y.md")})
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("#80", said)
+
+    def test_only_the_ones_that_share_a_path_are_compared_line_by_line(self):
+        with mock.patch.object(collab, "validate_pr", wraps=collab.validate_pr) as validated:
+            self.check({80: self.other(self.LINES_90_TO_92),
+                        81: self.other(self.LINES_10_TO_12, "docs/Y.md")})
+        given = validated.call_args.kwargs
+        self.assertEqual(given["other_ranges"], {80: {"docs/X.md": [(90, 92)]}})
+        self.assertEqual(set(given["other_coordination"]), {80})
+
+    def test_each_other_pull_request_is_asked_about_once(self):
+        """Its one answer holds the names and the patches; it used to be asked
+        for twice when it shared a path."""
+        _, _, asked = self.check({80: self.other(self.LINES_10_TO_12),
+                                  81: self.other(self.LINES_90_TO_92, "docs/Y.md")})
+        for number in (80, 81):
+            self.assertEqual(
+                [path for path in asked if f"/pulls/{number}/files" in path],
+                [f"/repos/o/r/pulls/{number}/files?per_page=100&page=1"])
+        self.assertEqual([path for path in asked if f"/pulls/{self.MINE}/files" in path][0],
+                         f"/repos/o/r/pulls/{self.MINE}/files?per_page=100&page=1")
+
+    def test_the_101st_open_pull_request_is_compared_too(self):
+        others = {number: self.other(self.LINES_90_TO_92, "docs/Y.md") for number in range(100, 230)}
+        others[229] = self.other(self.LINES_10_TO_12)
+        code, said, asked = self.check(others)
+        self.assertEqual(code, 1, said)
+        self.assertIn("edits collide with PR #229", said)
+        self.assertIn("/repos/o/r/pulls?state=open&per_page=100&page=2", asked)
+
+    def test_the_check_does_not_ask_about_itself_among_the_others(self):
+        _, _, asked = self.check({80: self.other(self.LINES_90_TO_92)})
+        mine = [path for path in asked if f"/pulls/{self.MINE}/files" in path]
+        # Once for the lines it rewrites and once for the lines it adds.
+        self.assertEqual(len(mine), 2)
 
 
 class ComparisonUnavailableTests(unittest.TestCase):
