@@ -13079,11 +13079,15 @@ impl Game {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
                 }
-                // Several Governor promotions speed the buildings of one
-                // district family alongside their headline effect.
-                bonus +=
-                    self.governor_effect(pid, cid, &format!("{district}_building_production_pct"))
-                        / 100.0;
+                // Only a rules overlay grants building speed by district family.
+                if let Some(&effect) = self
+                    .rules
+                    .effect_index
+                    .governor_building_production
+                    .get_interned(district)
+                {
+                    bonus += self.governor_effect(pid, cid, effect) / 100.0;
+                }
             }
             Some(Item::District { district, .. }) => {
                 let family = self.district_family(*district);

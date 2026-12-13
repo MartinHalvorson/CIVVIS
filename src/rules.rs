@@ -1905,6 +1905,8 @@ pub struct EffectIndex {
     pub wonders: SpecMap<()>,
     pub beliefs: SpecMap<()>,
     pub governors: SpecMap<()>,
+    /// District family to explicit Governor building modifier, for rules overlays.
+    pub governor_building_production: SpecMap<Name>,
     /// The union of every family above, including the trees.
     ///
     /// This is what `Game::city_modifier_effect` and `modifier_grants_ability`
@@ -3313,7 +3315,7 @@ impl Rules {
                 housing_buildings.insert(name.to_string(), ());
             }
         }
-        let index = EffectIndex {
+        let mut index = EffectIndex {
             policies: effect_key_set(self.policies.values().flat_map(|spec| spec.effects.keys())),
             civs: effect_key_set(self.civs.values().flat_map(|spec| spec.effects.keys())),
             buildings: effect_key_set(self.buildings.values().flat_map(|spec| spec.effects.keys())),
@@ -3338,6 +3340,7 @@ impl Rules {
                         .flat_map(|promotion| promotion.effects.keys()),
                 )
             })),
+            governor_building_production: SpecMap::new(),
             any: SpecMap::new(),
             building_yield_selectors: SpecMap::new(),
             unit_purchase_selectors: SpecMap::new(),
@@ -3345,6 +3348,13 @@ impl Rules {
             local_amenity_buildings,
             housing_buildings,
         };
+        for key in index.governors.keys() {
+            if let Some(district) = key.strip_suffix("_building_production_pct") {
+                index
+                    .governor_building_production
+                    .insert(district.to_string(), *key);
+            }
+        }
         // The union has to include the trees, which are indexed by effect
         // already, even though no caller asks about them on their own.
         let mut any = SpecMap::new();
