@@ -108,8 +108,8 @@ strategy_elo --run 2026-11-23-15125c4 --add-games 480 --add-rung-games 120 \
 
 The published file lists the runs it was fitted on (`runs`) and gives each
 rating a `margin95`: the 95% margin of error, `strategies::MARGIN_Z` (1.96)
-times the bootstrap deviation. ELO Rankings lists every agent with that
-margin (`1333 ±27`), and so did Win Analytics until 2026-11-23.
+times the bootstrap deviation. ELO Rankings lists each agent it ranks with
+that margin (`1333 ±27`), and so did Win Analytics until 2026-11-23.
 
 **Why a window:** a run's tables describe the genome of its day. A window of K
 runs trades freshness for precision: the margin shrinks with the square root
@@ -396,6 +396,27 @@ column sorts the table, and the table opens on Diplo off (2026-11-26: "player
 strategies should default diplo off"). The graph has a switch between the two
 readings.
 
+**Only the strategies Civilization VI can test.** Every Elo table on the site
+lists the same CIVVIS AI strategies: the ones an official game can rate
+(operator 2026-12-12: "remove the civvis ai strats we cannot properly test
+for. we should only have testable strategies in the elo rankings"). An
+official game seats the live decider on a victory lane or on none, and that
+seat is rated as the roster agent that plays it (`elo_page.TWINS`,
+`ADAPTIVE`): Science is MoonshotMaven, Culture TouristTrap, Religion
+HolyRoller, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
+JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other four,
+ForwardSettle, ByTheBook, OldGuard and TrainingWheels, are genomes of the
+simulator alone: no game in Civilization VI seats one, so no game against the
+Firaxis AI can test its Elo, and it has no row on Home's scoreboard, none in
+the one table of Tournaments and ELO Rankings, and no line on the graph, in
+Firaxis play or in self-play. The record leaves them out of every reading
+(`elo_page.listed`, `agents`, `scoreboard`) and names them under `unlisted`;
+the table says who they are under "How it is counted". Nothing else changes:
+`strategy_elo` rates all ten in the simulator as before, the published files
+carry all ten, and the game's own lists of agents (below) are the whole
+roster. A strategy joins the tables the day a seat in Civilization VI is
+rated as it, which is a row in `TWINS`.
+
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
 top of home/ too, above the benchmarks. expand the format to: Player. Scale
@@ -558,7 +579,7 @@ Prince's, and a dash until then:
 
 | Player | Cheat Lv | From |
 | --- | --- | --- |
-| Every CIVVIS AI strategy of the roster | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
+| Every CIVVIS AI strategy Civilization VI can test (`elo_page.TESTABLE`, above), played there yet or not | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15; not RHAI v5.222 Beta, whose Settler discount is a bonus) | 0-4 | T12's games, T13's tables |
@@ -876,12 +897,13 @@ on our stand-in for Civilization VI's AI, not on that AI.
   has rated yet follows the rated ones under its handle alone.
 - `/rules` publishes `strategies`, `civ6_ladder` and `rival_strategy`; `/new`
   accepts `rival_strategy` by id or handle and refuses a name nobody registered.
-- **ELO Rankings** on the site (Charts/, `beta/elo.html`) lists the agents by
-  Elo with the Firaxis levels the benchmark measures among them, each level's
-  two readings side by side and beside them each agent's own rating from the
-  benchmark games its lane played, and the Elo of the top ten agents and of
-  Lv 4 to Lv 8 over time, every figure with the Diplomatic victory on and
-  with it off.
+- **ELO Rankings** on the site (Charts/, `beta/elo.html`) lists the agents
+  Civilization VI can test (above, "Only the strategies Civilization VI can
+  test") by Elo with the Firaxis levels the
+  benchmark measures among them, each level's two readings side by side and
+  beside them each agent's own rating from the benchmark games its lane
+  played, and the Elo of those agents and of Lv 4 to Lv 8 over time, every
+  figure with the Diplomatic victory on and with it off.
   A person who has played the agents in Civilization VI stands in the same
   list under their name (`## People on the scale`).
 
