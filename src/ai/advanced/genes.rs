@@ -7412,6 +7412,17 @@ pub const GENES: &[Gene] = &[
     // Opt-in; see `advanced/religion_seat_enhances_before_the_inquisition.rs`.
     Gene { tag: "religion-seat-enhances-before-the-inquisition", field: "religion_seat_enhances_before_the_inquisition", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_seat_enhances_before_the_inquisition, disable: AdvancedAi::disable_religion_seat_enhances_before_the_inquisition },
     // ---- append: s-s ------------------------------------------------
+    // `sim-seat-reads-the-settler-lens` (2026-12-13): on the Deity proxy the
+    // live force-on extras lost +0.58 cities a game to Loyalty revolts (78
+    // paired seeds, z+4.2). In 29 replays, 5 of the 6 revolting cities whose
+    // founding was logged were founded on a site the board read at -1.7 to
+    // -23 Loyalty a turn while the seat's fogged view read +5.7 to +17: the
+    // view never saw most of the rival cities within nine tiles (one of 8,
+    // two of 6). 12 of 62 foundings were fooled so. The live seat reads
+    // Civilization VI's settler lens (`Map.GetContinentPlotsLoyalty()`); the
+    // simulated seat read nothing. See
+    // `advanced/sim_seat_reads_the_settler_lens.rs`.
+    Gene { tag: "sim-seat-reads-the-settler-lens", field: "sim_seat_reads_the_settler_lens", kind: Kind::OptIn, enable: AdvancedAi::enable_sim_seat_reads_the_settler_lens, disable: AdvancedAi::disable_sim_seat_reads_the_settler_lens },
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
     // when they appeared took 5 of 5, under a quarter 9 of 48. 26 times we had

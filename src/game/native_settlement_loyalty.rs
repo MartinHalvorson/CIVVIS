@@ -28,6 +28,43 @@ impl Game {
             .filter(|pressure| pressure.is_finite() && (-20.0..=20.0).contains(pressure))
     }
 
+    /// `sim-seat-reads-the-settler-lens`: the board's own settler-lens
+    /// reading for `pid`, the nearby-city Loyalty a city founded on each
+    /// revealed land plot would feel (the value the live bridge reads from
+    /// Civilization VI's `Map.GetContinentPlotsLoyalty()`). It is computed
+    /// from every city on the board, seen or not, by the same rule
+    /// [`Game::loyalty_change_for_city_with_pressure`] applies to a city of one
+    /// Citizen standing there.
+    pub(crate) fn board_settler_lens(&self, pid: usize) -> NativeSettlementPressure {
+        let _memo = self.query_memo();
+        let explored = &self.players[pid].explored;
+        // The new city's own first Citizen, at distance zero.
+        let first_citizen = 10.0 * self.citizen_age_factor(pid);
+        let mut plots: Vec<(Pos, f64)> = self
+            .map
+            .tiles
+            .values()
+            .filter(|tile| {
+                explored.contains(&tile.pos)
+                    && !self.rules.is_water(tile)
+                    && self.rules.is_passable(tile)
+            })
+            .map(|tile| {
+                let (domestic, foreign, _) = self.citizen_pressures(pid, tile.pos, None);
+                let domestic = domestic + first_citizen;
+                let pressure = (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5))
+                    .clamp(-20.0, 20.0);
+                (tile.pos, pressure)
+            })
+            .collect();
+        plots.sort_by_key(|(pos, _)| *pos);
+        NativeSettlementPressure {
+            player: pid,
+            turn: self.turn,
+            plots,
+        }
+    }
+
     /// Loyalty for a speculative new settlement. An observed warning is the
     /// nearby-city contribution, not the full rate. Actual owned-city readbacks
     /// and normal turn processing continue to use `city_loyalty_per_turn`.
