@@ -2482,6 +2482,22 @@ decisions / `0x4425_764e_5417_62f1`** to **17,031 decisions /
 the same 17,031 actions. This change comes from city income and citizen
 assignments.
 
+## v63 (2026-12-13) — worship buildings are built with Production
+
+Our rules marked all nine worship buildings `purchase_only`, the
+Civilization V rule. Civilization VI sets `MustPurchase` on none of them,
+and the host's production menu offers the Mosque at 190 Production. A city
+can now build its religion's worship building with Production as well as
+buy it with Faith. Every controller's generic production choice reaches
+it, `AdvancedAi::legacy()` included, once a founder's religion holds a
+Worship belief.
+
+The five profiles with the same legacy planner move from **17,031
+decisions / `0x4249_0366_10f8_2d8c`** to **17,041 decisions /
+`0x4a02_4b72_ebe4_fb95`**. The legacy planning configuration and the
+five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),
