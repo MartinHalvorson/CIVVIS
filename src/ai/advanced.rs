@@ -19936,7 +19936,11 @@ impl AdvancedAi {
             // The local named roster is only a fallback model. When the
             // Firaxis mirror names its current screen, patronage can target
             // exactly those classes and must leave every other class alone.
-            if !g.great_person_class_offered_now(pid, kind) {
+            // Respect a planned pass before allocating either currency.
+            // Patronage also spends the points needed for the next offer.
+            if !g.great_person_class_offered_now(pid, kind)
+                || self.waited_space_offer(g, pid, kind).is_some()
+            {
                 continue;
             }
             // Paying for a creator should yield a usable work now. Native

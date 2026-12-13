@@ -27,9 +27,11 @@
 //!
 //! **What the gene does.** While the seat races Science (`raced_target`), the
 //! class's live offer is one of [`WAITED_OUT`], and a space person of the
-//! class has not yet been seen leaving the offer, the bridge drops the class's
-//! recruit orders (a recruit spends the bank; patronage pays Gold or Faith,
-//! keeps it, and is left alone). Once the banked points meet the live cost it
+//! class has not yet been seen leaving the offer, the seat holds the points.
+//! Patronage spends the whole earned points too. On 225622Z t164 we paid
+//! for Paxton with 599 points and von Braun appeared in the same turn with
+//! zero points left. Keep both currencies available for other purchases.
+//! Once the banked points meet the live cost the bridge
 //! sends `gp_pass` naming that individual. The space people themselves,
 //! and everyone outside the pool, are untouched. "Seen leaving": the gene
 //! remembers each class's last live offer across frames, and a space person
@@ -87,16 +89,10 @@ impl AdvancedAi {
             return Vec::new();
         }
         self.note_space_person_offers(g, pid);
-        if self.raced_target() != Some(VictoryTarget::Science) {
-            return Vec::new();
-        }
         CLASSES
             .iter()
             .filter_map(|&(kind, class)| {
-                let individual = g.live_great_person_offer_individual(pid, kind)?;
-                if !WAITED_OUT.contains(&(kind, individual)) || !self.space_person_ahead(kind) {
-                    return None;
-                }
+                let individual = self.waited_space_offer(g, pid, kind)?;
                 let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
                 let due = points + f64::EPSILON >= g.gp_cost(pid, kind);
                 Some((
@@ -136,12 +132,32 @@ impl AdvancedAi {
         }
     }
 
-    /// Whether a space person of `kind` has not yet been seen leaving the
-    /// offer.
-    fn space_person_ahead(&self, kind: &str) -> bool {
+    /// One decision for both the spending plan and the final host orders.
+    /// Planning precedes the bridge's memory update. If the new person
+    /// replaced our last space specialist, release the bank immediately.
+    pub(super) fn waited_space_offer<'a>(
+        &self,
+        g: &'a Game,
+        pid: usize,
+        kind: &str,
+    ) -> Option<&'a str> {
+        if !self.space_person_is_worth_the_wait
+            || !matches!(kind, "engineer" | "scientist")
+            || self.raced_target() != Some(VictoryTarget::Science)
+        {
+            return None;
+        }
+        let now = g.live_great_person_offer_individual(pid, kind)?;
+        if !WAITED_OUT.contains(&(kind, now)) {
+            return None;
+        }
+        let last = self.space_person_last_offers.get(kind).map(String::as_str);
         SPACE_PEOPLE
             .iter()
-            .any(|&(k, name)| k == kind && !self.space_people_gone.contains(name))
+            .any(|&(k, name)| {
+                k == kind && Some(name) != last && !self.space_people_gone.contains(name)
+            })
+            .then_some(now)
     }
 }
 
