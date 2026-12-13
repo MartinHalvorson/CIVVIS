@@ -2251,6 +2251,9 @@ pub struct AdvancedAi {
     peace_asks_city: BTreeSet<usize>,
     victory_planning: bool,
     victory_target: Option<VictoryTarget>,
+    /// The tournament awards any enabled victory. Assigned strategies there
+    /// still cast the free vote on each regular Congress resolution.
+    tournament_ballots: bool,
     forced_target_player: Option<usize>,
     force_groups: Vec<ForceGroup>,
     force_groups_dirty: bool,

@@ -339,10 +339,13 @@ pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         record_replan(game, pid);
     }
     // A random combat outcome can introduce a mandatory city disposition
-    // absent from the projection. Resolve only that explicit blocking choice.
+    // absent from the projection. Clear it before the last free ballots.
     for _ in 0..64 {
-        if game.current != pid || game.winner.is_some() || game.apply(pid, &Action::EndTurn).is_ok()
-        {
+        if game.current != pid || game.winner.is_some() {
+            break;
+        }
+        ai.finish_tournament_ballots(game, pid);
+        if game.apply(pid, &Action::EndTurn).is_ok() {
             break;
         }
         let resolution = game.legal_actions(pid).into_iter().find(|action| {
