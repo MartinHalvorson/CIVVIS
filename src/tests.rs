@@ -1881,11 +1881,13 @@ fn trade_routes_and_envoys() {
         .unwrap();
     let before_government = g4.trade_capacity(0);
     g4.players[0].government = Some("merchant_republic".to_string());
-    // Merchant Republic carries two Trade Routes of its own.
-    assert_eq!(g4.trade_capacity(0), before_government + 2);
+    // Gathering Storm GovernmentModifiers lists only MERCHANT_REPUBLIC_DISTRICTS
+    // and MERCHANT_REPUBLIC_GOLD_MODIFIER for this government.
+    assert_eq!(g4.trade_capacity(0), before_government);
     g4.players[0]
         .counters
         .insert("great_person_trade_capacity".to_string(), 1);
+    assert_eq!(g4.trade_capacity(0), before_government + 1);
     assert!(g4.trade_capacity(0) > g4.active_routes(0));
     let third_pos = g4.cities[&third].pos;
     let (mut g4, third_trader) = conjure(&g4, "trader", third_pos);
@@ -2504,7 +2506,8 @@ fn leaders_present_and_uniques_gated() {
     .unwrap();
     let slots = g.gov_slots(greece);
     assert_eq!(slots.wildcard, 1); // chiefdom normally has none
-                                   // China: Dynastic Cycle boosts give 50%, builders +1 charge
+
+    // China adds ten points to the base boost percentage.
     let china = 3;
     assert!(g.has_ability(china, "dynastic_cycle"));
     g.players[china]
@@ -2521,8 +2524,8 @@ fn leaders_present_and_uniques_gated() {
         },
     )
     .unwrap();
-    let cost = g.rules.techs["pottery"].cost;
-    assert!((g.players[china].research_progress - 0.5 * cost).abs() < 1e-9);
+    assert_eq!(g.tech_cost("pottery"), 25.0);
+    assert_eq!(g.players[china].research_progress, 12.0);
     // Rome: founded cities start with a free monument
     let rome = 0;
     let s = g

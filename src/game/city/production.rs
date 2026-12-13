@@ -19,6 +19,11 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod progress_cost_tests;
+#[cfg(test)]
+mod urban_defense_tests;
+
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
         self.game_speed.scale(self.base_item_cost(item))
@@ -28,10 +33,8 @@ impl Game {
         match item {
             Item::Formation { unit, formation } => {
                 // UNIT_CORPS_COST_MODIFIER 1.5 and UNIT_ARMY_COST_MODIFIER 2.0.
-                // Both are read against the base unit's cost, so an Army is 2x
-                // rather than the 1.5 x 1.5 an extrapolated Corps rate gives.
-                // The resource cost is separate and really does step 2 then 3,
-                // one per unit folded in -- see unit_resource_cost.
+                // These are nominal values without a city. The actual queue
+                // charges by member and training site in item_cost_for_city.
                 self.rules.units[unit].cost * if *formation >= 2 { 2.0 } else { 1.5 }
             }
             Item::Unit { unit } => self.rules.units[unit].cost,
@@ -62,6 +65,14 @@ impl Game {
     pub fn item_cost_for(&self, pid: usize, item: &Item) -> f64 {
         let standard = self.base_item_cost(item);
         match item {
+            // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
+            // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
+            // price runs from 1x to 4x as the leading tree advances.
+            Item::Unit { unit } if matches!(unit.as_str(), "trader" | "nihang") => {
+                let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                let progressed = (standard * (100.0 + 3.0 * percent) / 100.0).floor();
+                self.game_speed.scale(progressed).floor()
+            }
             Item::Unit { unit } if unit == "settler" => self.game_speed.scale(
                 standard
                     + 30.0
@@ -80,6 +91,12 @@ impl Game {
                             .copied()
                             .unwrap_or(0) as f64,
             ),
+            // UNIT_SPY, COST_PROGRESSION_PREVIOUS_COPIES, Param1 = 75.
+            // Online quotes alternate a 38 and a 37 Production increase.
+            Item::Unit { unit } if unit == "spy" => self
+                .game_speed
+                .scale(standard + 75.0 * self.previous_spies(pid) as f64)
+                .floor(),
             Item::Project { project } => {
                 // `GameOptions::ai_space_project_cost_pct`: 1 unless set.
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
@@ -142,29 +159,8 @@ impl Game {
     /// of Coastal Lowland tiles they must protect; all other items retain the
     /// civilization-wide cost rules above.
     pub fn item_cost_for_city(&self, pid: usize, cid: u32, item: &Item) -> f64 {
-        // ★ The host's own cost first, when its menu carries this item for
-        // this city (`StateCity::buildable`): `GetXCost(row.Index)` after
-        // every modifier the engine applies. A founded district keeps the cost
-        // it was founded at, exactly as below.
-        if !self.host_buildable.is_empty() {
-            let founded = matches!(item, Item::District { district, pos }
-                if self
-                    .map
-                    .get(*pos)
-                    .and_then(|tile| tile.district_foundation.as_ref())
-                    .is_some_and(|foundation| foundation.district == *district));
-            if !founded {
-                if let Some(cost) = self
-                    .host_buildable
-                    .get(&cid)
-                    .and_then(|menu| menu.get(&Self::production_block_key(item)))
-                    .and_then(|entry| entry.cost)
-                    .filter(|cost| *cost > 0.0)
-                {
-                    return cost;
-                }
-            }
-        }
+        // A foundation keeps its own quote through research, menu changes
+        // and pauses. A menu entry identifies a type, not a particular site.
         if let Item::District { district, pos } = item {
             if let Some(foundation) = self
                 .map
@@ -175,9 +171,23 @@ impl Game {
                     return foundation.cost;
                 }
             }
+        }
+        // For a new build take the city's GetXCost, already adjusted by
+        // the host for game speed and any applicable modifiers.
+        if let Some(cost) = self
+            .host_buildable
+            .get(&cid)
+            .and_then(|menu| menu.get(&Self::production_block_key(item)))
+            .and_then(|entry| entry.cost)
+            .filter(|cost| cost.is_finite() && *cost > 0.0)
+        {
+            return cost;
+        }
+        if let Item::District { district, .. } = item {
             return self
                 .game_speed
-                .scale(self.district_cost_for_placement(pid, district, false));
+                .scale(self.district_cost_for_placement(pid, district, false))
+                .floor();
         }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
@@ -203,7 +213,20 @@ impl Game {
                     .scale(per_lowland * count as f64 * (1.0 + flood_level));
             }
         }
-        let mut cost = self.item_cost_for(pid, item);
+        let mut cost = match item {
+            Item::Formation { unit, formation } => {
+                // GetUnitCorpsCost and GetUnitArmyCost in
+                // civvis-t11-20261207T003440Z turn 169 put an Online
+                // Skirmisher at 75, a Corps at 113 and an Army at 169.
+                // Take the site discount once across the full formation.
+                let naval = self.rules.units[unit].domain.as_deref() == Some("sea");
+                let discount = self.formation_discount_pct(&self.cities[&cid], naval);
+                let single = self.item_cost_for(pid, &Item::Unit { unit: *unit }).floor();
+                let members = if *formation >= 2 { 3.0 } else { 2.0 };
+                (single * members * (100.0 - discount) / 100.0).ceil()
+            }
+            _ => self.item_cost_for(pid, item),
+        };
         let military = match item {
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 self.rules.units[unit].class == "military"
@@ -277,7 +300,28 @@ impl Game {
         (self.item_cost_for_city(pid, cid, item) - invested).max(0.0)
     }
 
-    pub(in crate::game) fn unit_resource_cost(&self, cid: u32, item: &Item) -> f64 {
+    /// Units_XP2.ResourceCost is the Standard bill for one unit. Online
+    /// halves 20 to 10 and 5 to 2, but even a one-resource bill stays one.
+    /// ResourceMaintenanceAmount is a separate per-turn expense.
+    pub fn unit_resource_base_cost(&self, spec: &crate::rules::UnitSpec) -> f64 {
+        if spec.resource_cost <= 0.0 {
+            return 0.0;
+        }
+        self.game_speed.scale(spec.resource_cost).floor().max(1.0)
+    }
+
+    pub(in crate::game) fn formation_discount_pct(&self, city: &City, naval: bool) -> f64 {
+        // MODIFIER_CITY_CORPS_ARMY_ADJUST_DISCOUNT applies by domain.
+        if naval {
+            self.city_building_effect(city, crate::name!("fleet_armada_production_pct"))
+        } else {
+            self.city_building_effect(city, crate::name!("corps_army_production_pct"))
+                + self.city_district_effect(city, "corps_army_discount_pct")
+        }
+        .clamp(0.0, 100.0)
+    }
+
+    pub(crate) fn unit_resource_cost(&self, cid: u32, item: &Item) -> f64 {
         // The host prices the exact city/tier after all modifiers. Preserve
         // explicit zero prices and do not discount or multiply them again.
         // Empty on ordinary boards, avoiding a key allocation there.
@@ -301,7 +345,18 @@ impl Game {
         let Some(spec) = self.rules.units.get(unit) else {
             return 0.0;
         };
+        let base = self.unit_resource_base_cost(spec);
+        if base == 0.0 {
+            return 0.0;
+        }
         let city = &self.cities[&cid];
+        // GetUnitResourceCost in civvis-t11-20261213T124203Z, turn 181:
+        // the new Seaport took 20/30 to 15/23. Round up once at the end.
+        let formation_discount = if multiplier > 1.0 {
+            self.formation_discount_pct(city, spec.domain.as_deref() == Some("sea"))
+        } else {
+            0.0
+        };
         let discount = self
             .governor_effect(
                 city.owner,
@@ -309,7 +364,7 @@ impl Game {
                 crate::name!("strategic_resource_discount_pct"),
             )
             .clamp(0.0, 100.0);
-        spec.resource_cost * multiplier * (100.0 - discount) / 100.0
+        (base * multiplier * (100.0 - formation_discount) * (100.0 - discount) / 10_000.0).ceil()
     }
 
     /// Drop queued units the owner has just retired. Without this a city that
@@ -821,8 +876,19 @@ impl Game {
                     }
                 }
                 // All required building families were checked above.
-                if spec.outer_defense > 0 && city.wall_hp < self.city_max_wall_hp(city) {
-                    return false;
+                if spec.outer_defense > 0 {
+                    if city.wall_hp < self.city_max_wall_hp(city) {
+                        return false;
+                    }
+                    // STEEL_UNLOCK_URBAN_DEFENSES closes new starts. The
+                    // native menu keeps work already paid for, even paused
+                    // walls whose exported progress rounds down to zero.
+                    if !self.host_buildable.contains_key(&cid)
+                        && self.tree_effect(pid, crate::name!("urban_defenses")) > 0.0
+                        && self.item_invested_production(cid, item) <= 0.0
+                    {
+                        return false;
+                    }
                 }
                 if spec
                     .effects

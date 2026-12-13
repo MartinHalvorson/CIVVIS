@@ -185,24 +185,53 @@ impl AdvancedAi {
                 *need.entry(resource).or_default() +=
                     spec.resource_maintenance.max(0.0) * GUN_RESOURCE_FUEL_TURNS;
             }
-            let upgrade = g
-                .unit_upgrade_target(pid, unit.kind)
-                .and_then(|target| g.rules.units.get_interned(target));
-            if let Some(target) = upgrade {
-                if let Some(resource) = target.requires_resource {
-                    *need.entry(resource).or_default() += target.resource_cost.max(0.0);
-                }
+            // A host successor can skip an obsolete type. Reserve its bill
+            // even where this unit cannot currently issue the command.
+            let Some(target) = g
+                .host_unit_facts
+                .get(&unit.id)
+                .and_then(|facts| facts.upgrade.as_ref()?.to)
+                .or_else(|| g.unit_upgrade_target(pid, unit.kind))
+            else {
+                continue;
+            };
+            let successor = &g.rules.units[target];
+            if let Some(resource) = successor.requires_resource {
+                let bill = g
+                    .unit_upgrade_resource_price(pid, unit.id, target)
+                    .unwrap_or_else(|| {
+                        // A jump without a usable host price has no direct
+                        // upgrade edge. Keep enough to supply every member.
+                        let members = 1 + unit.formation.min(2);
+                        g.unit_resource_base_cost(successor) * f64::from(members)
+                    });
+                *need.entry(resource).or_default() += bill;
             }
         }
         for city in g.cities.values().filter(|city| city.owner == pid) {
+            // One paid order can cover only one matching queue entry.
+            let mut committed = city.strategic_resource_commitments.clone();
             for item in &city.queue {
-                if let Item::Unit { unit } = item {
-                    if let Some(spec) = g.rules.units.get_interned(*unit) {
-                        if let Some(resource) = spec.requires_resource {
-                            *need.entry(resource).or_default() += spec.resource_cost.max(0.0);
-                        }
-                    }
+                let (Item::Unit { unit } | Item::Formation { unit, .. }) = item else {
+                    continue;
+                };
+                let Some(resource) = g
+                    .rules
+                    .units
+                    .get_interned(*unit)
+                    .and_then(|s| s.requires_resource)
+                else {
+                    continue;
+                };
+                let bill = g.unit_resource_cost(city.id, item);
+                if !committed.is_empty()
+                    && committed
+                        .remove(&Game::item_progress_key(item))
+                        .is_some_and(|paid| paid >= bill)
+                {
+                    continue;
                 }
+                *need.entry(resource).or_default() += bill;
             }
         }
         let mut spares: Vec<BarterSpare> = g

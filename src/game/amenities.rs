@@ -391,24 +391,20 @@ impl Game {
                 }
             }
         }
+        let local = &self.rules.effect_index.local_amenity_buildings;
         for b in &city.buildings {
+            if !local.contains_name(*b)
+                || city.pillaged_buildings.contains(b)
+                || !self.building_district_is_active(city, b)
+            {
+                continue;
+            }
             let spec = &self.rules.buildings[b];
-            if spec.regional_range > 0 {
-                continue;
-            }
-            // Only a potential local source needs its district checked.
-            let powered = spec.effects.get_name(crate::name!("powered_amenity"));
-            if spec.amenity == 0.0 && powered.is_none() && b != "stadium" {
-                continue;
-            }
-            if city.pillaged_buildings.contains(b) || !self.building_district_is_active(city, b) {
-                continue;
-            }
             supply += spec.amenity;
             if b == "stadium" {
                 supply += self.policy_effect(city.owner, crate::name!("stadium_amenity"));
             }
-            if let Some(powered_amenity) = powered {
+            if let Some(powered_amenity) = spec.effects.get_name(crate::name!("powered_amenity")) {
                 if self.city_is_powered(city) {
                     supply += powered_amenity;
                 }
@@ -601,6 +597,7 @@ impl Game {
         supply += government.amenity;
         if specialty_districts >= 1 {
             supply += government.district_city_amenity;
+            supply += self.policy_effect(city.owner, crate::name!("amenity_at_1_district"));
         }
         let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
             let o = &self.units[id];
@@ -769,7 +766,8 @@ impl Game {
     }
 
     /// Final Gathering Storm growth bands: Ecstatic +20%, Happy +10%,
-    /// Displeased -15%, Unhappy -30%, no growth from Unrest down.
+    /// Displeased -15%, Unhappy -30%, Unrest and Revolt -100%. These are
+    /// the Happiness contribution before adding other growth bonuses.
     pub(super) fn amenity_growth_mult(surplus: i64) -> f64 {
         if surplus >= 5 {
             1.20

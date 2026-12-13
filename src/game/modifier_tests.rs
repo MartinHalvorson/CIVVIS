@@ -131,6 +131,11 @@ fn tree_effect_index_matches_direct_researched_node_scans() {
                     expected.to_bits(),
                     "effect={effect}, player={pid}, mask={mask}"
                 );
+                assert_eq!(
+                    game.tree_effect(pid, Name::new(effect)).to_bits(),
+                    expected.to_bits(),
+                    "interned effect={effect}, player={pid}, mask={mask}"
+                );
             }
         }
     }
@@ -180,10 +185,17 @@ fn a_memo_scope_keeps_each_tree_effect_and_drops_it_after() {
         assert!(game.query_memo.tree_effects.borrow().is_none());
         {
             let _memo = game.query_memo();
-            for _ in 0..2 {
+            for interned in [true, false] {
                 let scoped: Vec<u64> = (0..2)
                     .flat_map(|pid| effects.iter().map(move |effect| (pid, effect)))
-                    .map(|(pid, effect)| game.tree_effect(pid, effect).to_bits())
+                    .map(|(pid, effect)| {
+                        if interned {
+                            game.tree_effect(pid, Name::new(effect))
+                        } else {
+                            game.tree_effect(pid, effect)
+                        }
+                        .to_bits()
+                    })
                     .collect();
                 assert_eq!(scoped, unscoped, "round {round}");
             }
@@ -261,6 +273,7 @@ fn install_selector_modifier(game: &mut Game) {
 }
 
 fn add_product_host(game: &mut Game, city: u32) {
+    game.game_modes.insert("monopolies".to_owned());
     install_test_district(game, city, "commercial_hub");
     game.cities
         .get_mut(&city)

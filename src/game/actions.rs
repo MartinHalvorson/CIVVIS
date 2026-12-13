@@ -578,18 +578,32 @@ impl Game {
             let state = (hash ^ value).wrapping_mul(SEED);
             state ^ (state >> 29)
         };
-        let units = self
-            .units
-            .values()
-            .fold(self.units.len() as u64, |hash, unit| {
-                mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
-            });
-        let cities = self
-            .cities
-            .values()
-            .fold(self.cities.len() as u64, |hash, city| {
-                mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
-            });
+        // Each fold is kept with the stamp it was taken at: every write to
+        // the unit roster moves `Units::vision_epoch` and every write to the
+        // city roster moves `Cities::generation`, so an equal stamp is the
+        // same roster and the same fold.
+        let units = kept_fold(
+            &self.query_memo.move_watch_units,
+            self.units.vision_epoch(),
+            || {
+                self.units
+                    .values()
+                    .fold(self.units.len() as u64, |hash, unit| {
+                        mix(hash, (u64::from(unit.id) << 8) | unit.owner as u64)
+                    })
+            },
+        );
+        let cities = kept_fold(
+            &self.query_memo.move_watch_cities,
+            self.cities.generation(),
+            || {
+                self.cities
+                    .values()
+                    .fold(self.cities.len() as u64, |hash, city| {
+                        mix(hash, (u64::from(city.id) << 8) | city.owner as u64)
+                    })
+            },
+        );
         OrdinaryMoveWatch {
             on_a_city_centre: self
                 .units
@@ -722,14 +736,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
-        // Take the position before executing: spending the last charge can
-        // remove the Builder, and the live queue may not follow the plan's walk.
-        let builder_work_site = if self.log.tracks_builder_work_sites() {
+        // Take the position before spending a last charge or playing a
+        // concert that breaks up the band. Only successful actions keep it.
+        let work_site = if self.log.tracks_work_sites() {
             match action {
+                Action::PerformConcert { unit } => self.units.get(unit).map(|unit| unit.pos),
                 Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
                     .units
                     .get(unit)
-                    .filter(|unit| unit.kind == "builder")
+                    .filter(|unit| {
+                        matches!(
+                            unit.kind.as_str(),
+                            "builder" | "archaeologist" | "naturalist"
+                        )
+                    })
                     .map(|unit| unit.pos),
                 _ => None,
             }
@@ -854,7 +874,7 @@ impl Game {
             Action::LinkUnits { unit, with } => self.do_link_units(pid, *unit, *with),
             Action::UnlinkUnits { unit } => self.do_unlink_units(pid, *unit),
             Action::Government { government } => self.do_government(pid, government),
-            Action::SlotPolicy { policy } => self.do_slot_policy(pid, policy),
+            Action::SlotPolicy { policy } => self.do_slot_policy(pid, *policy),
             Action::UnslotPolicy { policy } => self.do_unslot_policy(pid, policy),
             Action::TradeRoute { unit, city } => self.do_trade_route(pid, *unit, *city),
             Action::SendEnvoy { player } => self.do_send_envoy(pid, *player),
@@ -995,8 +1015,8 @@ impl Game {
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
             }
-            if let Some(position) = builder_work_site {
-                self.log.record_builder_work_site(position);
+            if let Some(position) = work_site {
+                self.log.record_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
@@ -1420,6 +1440,17 @@ impl Game {
         self.found_city_for(pid, pos, name)
     }
 
+    /// The City Center replaces improvements and clears removable features
+    /// (GameplayDB.Features.Removable). Floodplains, fissures, volcanic soil,
+    /// hills and resources stay. Site forecasts use the same rule on a copy.
+    pub(crate) fn prepare_city_center(tile: &mut Tile) {
+        if matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh")) {
+            tile.feature = None;
+        }
+        tile.improvement = None;
+        tile.improvement_owner = None;
+    }
+
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let p_civ = self.players[pid].civ.clone();
         let is_minor = self.players[pid].is_minor;
@@ -1500,11 +1531,7 @@ impl Game {
                 city.pressure.insert(religion, 1000.0);
             }
         }
-        {
-            let center = self.map.tiles.get_mut(&pos).unwrap();
-            center.feature = None;
-            center.improvement = None;
-        }
+        Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
         // Every city opens owning its centre and the whole first ring, a
         // city-state included. `CivilizationLevels.StartingTilesForCity` is 6
         // for a full civilization and 5 for a city-state — calibrated by
@@ -2475,6 +2502,10 @@ impl Game {
             "harbor" if effect("rock_surf_venue") > 0.0 => {
                 (500.0 + building_tourism, effect("rock_surf_levels"))
             }
+            // Building_TourismBombs_XP2 gives Universities (and replacements)
+            // and Shipyards a concert of their own. Only the district bonus
+            // and extra performance level above require Space or Surf Rock.
+            "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
             _ => return None,
         };
         Some((base, level_bonus as i32, city.id))
@@ -3474,19 +3505,17 @@ impl Game {
         }) {
             return true;
         }
-        if !self.district_sites(cid, Name::new(district)).contains(&pos) {
+        let district = Name::new(district);
+        if !self.district_sites(cid, district).contains(&pos) {
             return false;
         }
-        let cost = self
-            .game_speed
-            .scale(self.district_cost_for_placement(pid, district, false));
+        // Freeze the same quote the city used to choose this site. In a
+        // mirror the host may already be offering a different discount.
+        let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
         let preserve_feature = self.players[pid].civ == "Vietnam" && spec.specialty;
         let tile = self.map.tiles.get_mut(&pos).unwrap();
-        tile.district_foundation = Some(DistrictFoundation {
-            district: Name::new(district),
-            cost,
-        });
+        tile.district_foundation = Some(DistrictFoundation { district, cost });
         tile.improvement = None;
         tile.pillaged = false;
         if !preserve_feature {
@@ -3655,6 +3684,14 @@ impl Game {
             && matches!(spec.domain.as_deref(), Some("sea"))
     }
 
+    // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
+    // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
+    // receive the additional 30% discount.
+    fn monumentality_purchase(&self, pid: usize, unit: &str) -> bool {
+        matches!(unit, "builder" | "settler" | "trader" | "archaeologist")
+            && self.dedication_active(pid, "monumentality")
+    }
+
     pub(super) fn unit_purchase_cost_for_formation_uncached(
         &self,
         pid: usize,
@@ -3742,8 +3779,7 @@ impl Game {
                 return None;
             }
             if currency == "faith" && !nihang {
-                let monumentality = matches!(unit, "builder" | "settler")
-                    && self.dedication_active(pid, "monumentality");
+                let monumentality = self.monumentality_purchase(pid, unit);
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
@@ -3856,6 +3892,13 @@ impl Game {
             } else if self.congress_effect_active("mercenary_companies", "B", currency) {
                 cost *= 0.5;
             }
+        }
+        // The purchase menu rounds the converted and discounted price
+        // down to five. A Trader costing 47 Production was offered for
+        // 185 Gold in civvis-t11-20261212T012206Z on turn 128. A native
+        // purchase quote has already returned above.
+        if matches!(unit, "trader" | "nihang") {
+            cost = (cost / 5.0 + 1e-9).floor() * 5.0;
         }
         Some(cost)
     }
@@ -4052,8 +4095,7 @@ impl Game {
                 return Err("cannot buy that".into());
             }
             if currency == "faith" && !nihang {
-                let monumentality = matches!(unit, "builder" | "settler")
-                    && self.dedication_active(pid, "monumentality");
+                let monumentality = self.monumentality_purchase(pid, unit);
                 let faith_land_combat = spec.class == "military"
                     && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     && spec.faith_purchasable
@@ -4560,15 +4602,17 @@ impl Game {
     /// side has earned go on the new node. The caller has checked that
     /// nothing is being studied and that the technology is open.
     pub(super) fn begin_research(&mut self, pid: usize, tech: &str) {
-        let cost = self.tech_cost(tech);
+        let node = Name::new(tech);
+        // TechTree.lua:1114 includes both partial research and earned
+        // Eurekas, even when no node is currently under study.
+        let progress = self
+            .host_research_progress(pid, node)
+            .unwrap_or_else(|| self.eureka_progress(pid, node));
         let p = &mut self.players[pid];
+        p.banked_eurekas.remove(&node);
         p.research = Some(tech.to_string());
-        p.research_progress = p.research_overflow;
+        p.research_progress = p.research_overflow + progress;
         p.research_overflow = 0.0;
-        let f = self.node_boost_frac(pid, tech, true);
-        if self.players[pid].boosted_techs.contains(&Name::new(tech)) {
-            self.players[pid].research_progress += f * cost;
-        }
     }
 
     pub(super) fn do_civic(&mut self, pid: usize, civic: &str) -> Result<(), String> {
@@ -4582,15 +4626,13 @@ impl Game {
         if !self.available_civics(pid).iter().any(|c| c == civic) {
             return Err("civic unavailable".into());
         }
-        let cost = self.civic_cost(civic);
+        let node = Name::new(civic);
+        let progress = self.inspiration_progress(pid, node);
         let p = &mut self.players[pid];
+        p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());
-        p.civic_progress = p.civic_overflow;
+        p.civic_progress = p.civic_overflow + progress;
         p.civic_overflow = 0.0;
-        let f = self.node_boost_frac(pid, civic, false);
-        if self.players[pid].boosted_civics.contains(&Name::new(civic)) {
-            self.players[pid].civic_progress += f * cost;
-        }
         Ok(())
     }
 
@@ -4899,16 +4941,13 @@ impl Game {
     pub(super) fn install_government(&mut self, pid: usize, g: &str) {
         self.players[pid].government = Some(g.to_string());
         self.players[pid].past_governments.insert(g.to_string());
+        if self.government_tier(pid) == Some(1) && !self.players[pid].tier_one_legacy_unlocked {
+            self.players[pid].tier_one_government = Some(Name::new(g));
+        }
         self.note_government_tier_moment(pid, g);
         self.players[pid].pending_government = None;
         self.players[pid].anarchy_turns = 0;
-        // new slot layout: drop slotted cards until they fit again
-        while !self.policies_fit(pid, &self.players[pid].policies)
-            && !self.players[pid].policies.is_empty()
-        {
-            let drop = *self.players[pid].policies.iter().next_back().unwrap();
-            self.players[pid].policies.remove(&drop);
-        }
+        self.prune_policies_to_government(pid);
         self.note(pid, "General", format!("adopted {}", pretty(g)), None);
     }
 
@@ -4936,17 +4975,15 @@ impl Game {
         }
     }
 
-    pub(super) fn do_slot_policy(&mut self, pid: usize, policy: &str) -> Result<(), String> {
-        if !self.available_policies(pid).iter().any(|c| c == policy) {
+    pub(super) fn do_slot_policy(&mut self, pid: usize, policy: Name) -> Result<(), String> {
+        if !self.policy_available(pid, policy) {
             return Err("policy unavailable".into());
         }
-        if self.host_policy_change_blocked(pid)
-            && !self.players[pid].policies.contains(&Name::new(policy))
-        {
+        if self.host_policy_change_blocked(pid) {
             return Err("host policy change window closed".into());
         }
         let mut next = self.players[pid].policies.clone();
-        next.insert(Name::new(policy));
+        next.insert(policy);
         if !self.policies_fit(pid, &next) {
             return Err("no free slot for that card".into());
         }
@@ -5920,6 +5957,12 @@ impl Game {
     /// base unit and Armies/Armadas cost 200%; policy reductions then apply
     /// once because each formation is a single unit on the map.
     pub(super) fn unit_gold_maintenance_cost(&self, pid: usize, unit: &Unit) -> f64 {
+        // The suzerain pays for the levy up front. The host still quotes a
+        // price for the unit's type and formation, but its treasury omits
+        // that charge (and any saving on it) until the unit is returned.
+        if unit.levied_from.is_some() {
+            return 0.0;
+        }
         // An arena has no empire behind it — no cities, no income, no
         // treasury — so an army on one costs nothing to keep. Charged the
         // ordinary upkeep, a Tactics side would run a deficit it could never
@@ -5965,14 +6008,43 @@ impl Game {
         if let Some(total) = self.host_maintenance.get(&pid).and_then(|bill| bill.units) {
             return total.max(0.0);
         }
+        self.modeled_unit_maintenance(pid)
+    }
+
+    /// Reprice each formation under the board's current policies. The host
+    /// quotes each unit before discounts (ReportScreen.lua:306-334), but
+    /// its treasury total already includes the deck it actually played.
+    /// That total cannot answer what a different deck would cost.
+    pub(crate) fn modeled_unit_maintenance(&self, pid: usize) -> f64 {
+        if self.is_arena() {
+            return 0.0;
+        }
         let units = self
             .player_unit_ids(pid)
             .into_iter()
             .map(|uid| self.unit_gold_maintenance_cost(pid, &self.units[&uid]))
             .sum::<f64>();
-        units
-            + self.spies.values().filter(|spy| spy.owner == pid).count() as f64
-                * self.rules.units["spy"].maintenance
+        let agents = self.off_map_spy_count(pid);
+        if agents == 0 {
+            return units;
+        }
+        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        units + agents as f64 * (self.rules.units["spy"].maintenance - discount).max(0.0)
+    }
+
+    // A trained Spy has only a mission record. The live mirror also has
+    // a map unit of the same id (seat_live_spies), charged with the roster.
+    fn off_map_spy_count(&self, pid: usize) -> usize {
+        self.spies
+            .values()
+            .filter(|spy| {
+                spy.owner == pid
+                    && !self
+                        .units
+                        .get(&spy.id)
+                        .is_some_and(|unit| unit.owner == pid && unit.kind == "spy")
+            })
+            .count()
     }
 
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
@@ -5980,6 +6052,18 @@ impl Game {
             return true;
         };
         if family == crate::name!("city_center") {
+            return true;
+        }
+        // The district listed on a building is usually present by that
+        // exact name. Its family necessarily matches, even for a replacement.
+        // Only short-circuit a hit. A disabled instance can coexist with
+        // another member of the same family on a captured or mirrored board.
+        if city
+            .districts
+            .positions(family)
+            .iter()
+            .any(|&pos| self.district_is_active(city, family, pos))
+        {
             return true;
         }
         let wanted = self.district_family(family);
@@ -6645,8 +6729,8 @@ impl Game {
             return Err("invalid trade terms".into());
         }
         if (offer.open_borders || request.open_borders)
-            && (self.tree_effect(from, "open_borders") <= 0.0
-                || self.tree_effect(to, "open_borders") <= 0.0)
+            && (self.tree_effect(from, crate::name!("open_borders")) <= 0.0
+                || self.tree_effect(to, crate::name!("open_borders")) <= 0.0)
         {
             return Err("Open Borders requires Early Empire for both civilizations".into());
         }
@@ -7109,8 +7193,8 @@ impl Game {
                 deals.push(deal);
             }
         }
-        if self.tree_effect(viewer, "open_borders") > 0.0
-            && self.tree_effect(target, "open_borders") > 0.0
+        if self.tree_effect(viewer, crate::name!("open_borders")) > 0.0
+            && self.tree_effect(target, crate::name!("open_borders")) > 0.0
             && !self.has_open_borders(target, viewer)
         {
             let borders = DealItems {
@@ -7224,7 +7308,7 @@ impl Game {
         self.players
             .get(pid)
             .and_then(|player| player.borders_enforced)
-            .unwrap_or_else(|| self.tree_effect(pid, "open_borders") > 0.0)
+            .unwrap_or_else(|| self.tree_effect(pid, crate::name!("open_borders")) > 0.0)
     }
 
     /// Whether `mover` may enter `territory_owner`'s peaceful territory.
@@ -7291,3 +7375,26 @@ mod found_city_movement_tests;
 
 #[cfg(test)]
 mod native_formation_actor_tests;
+
+#[cfg(test)]
+mod building_district_tests;
+
+#[cfg(test)]
+mod ordinary_concert_tests;
+
+/// The fold kept in `cell` when it was taken at `stamp`, else `fold()`, kept
+/// at `stamp` for the next ask (see [`Game::ordinary_move_watch`]).
+fn kept_fold(
+    cell: &std::cell::Cell<Option<(u64, u64)>>,
+    stamp: u64,
+    fold: impl FnOnce() -> u64,
+) -> u64 {
+    match cell.get() {
+        Some((at, folded)) if at == stamp => folded,
+        _ => {
+            let folded = fold();
+            cell.set(Some((stamp, folded)));
+            folded
+        }
+    }
+}

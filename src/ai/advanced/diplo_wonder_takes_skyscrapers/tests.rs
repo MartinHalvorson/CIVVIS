@@ -169,31 +169,36 @@ fn only_a_points_wonder_with_turns_left_takes_the_card() {
     }
 }
 
-/// A full deck whose Economic and wildcard seats hold Rationalism (wanted,
-/// worth nothing in one city with no Campus building), Urban Planning (the
-/// oldest, +1 Production in every city) and Serfdom (newer, worth nothing
-/// with no Builder queued): the Statue's card takes Serfdom's seat, the
-/// unwanted one of the two the deck's own reading misses least, where the
-/// pass's ordinary order would have given up Urban Planning. Off, the deck
-/// does not move.
+/// The Statue keeps Natural Philosophy's Science in both cases. With no
+/// Campus building, Rationalism and Town Charters tie at zero and the name breaks
+/// the tie. Once the Library earns Science, only Town Charters is idle.
 #[test]
 fn a_full_deck_gives_up_the_card_it_misses_least() {
-    let (mut g, mut ai, _) = statue_board();
-    // Off, the research multipliers would take Urban Planning's seat on their
-    // own; this deck is the one the plain Science portfolio keeps.
+    let (mut g, mut ai, cid) = statue_board();
+    // The Enlightenment has retired Urban Planning. Keep a productive
+    // third economic card by giving the Campus a mountain, then leave the
+    // tie-break to the wonder review alone.
+    let ridge = g.nbrs(g.cities[&cid].pos)[0];
+    g.map.tiles.get_mut(&ridge).unwrap().terrain = crate::name!("mountain");
     ai.research_economy = false;
-    g.players[0].civics.insert(crate::name!("feudalism"));
     g.players[0].policies = [
         "discipline",
         "conscription",
         "merchant_confederation",
         "rationalism",
-        "urban_planning",
-        "serfdom",
+        "natural_philosophy",
+        "town_charters",
     ]
     .into_iter()
     .map(Name::new)
     .collect();
+    g.board_written();
+    let mut without = g.clone();
+    without.players[0]
+        .policies
+        .remove(&crate::name!("natural_philosophy"));
+    without.board_written();
+    assert!(g.city_yields(cid).science > without.city_yields(cid).science);
     let before = g.players[0].policies.clone();
     let slots = g.gov_slots(0);
     assert_eq!(
@@ -210,12 +215,21 @@ fn a_full_deck_gives_up_the_card_it_misses_least() {
     );
 
     ai.enable_diplo_wonder_takes_skyscrapers();
-    let mut on = g;
-    ai.strategic_policies(&mut on, 0, GrandStrategy::Science);
-    let mut expected = before;
-    expected.remove(&crate::name!("serfdom"));
-    expected.insert(crate::name!("skyscrapers"));
-    assert_eq!(on.players[0].policies, expected, "Serfdom gives its seat");
+    for (library, donor) in [(false, "rationalism"), (true, "town_charters")] {
+        let mut on = g.clone();
+        if library {
+            let city = on.cities.get_mut(&cid).unwrap();
+            city.pop = 15;
+            city.buildings.push(crate::name!("library"));
+            on.board_written();
+        }
+        assert_eq!(on.city_qualifies_for_rationalism(&on.cities[&cid]), library);
+        ai.strategic_policies(&mut on, 0, GrandStrategy::Science);
+        let mut expected = before.clone();
+        expected.remove(&Name::new(donor));
+        expected.insert(crate::name!("skyscrapers"));
+        assert_eq!(on.players[0].policies, expected, "{donor} gives its seat");
+    }
 }
 
 /// The seat order: an unwanted card before any wanted one, and of the wanted
@@ -223,9 +237,8 @@ fn a_full_deck_gives_up_the_card_it_misses_least() {
 #[test]
 fn an_unwanted_card_goes_first_then_the_portfolios_tail() {
     let (mut g, ai, _) = statue_board();
-    g.players[0].civics.insert(crate::name!("feudalism"));
     let desired = ["skyscrapers", "rationalism", "natural_philosophy"];
-    let mut replaceable: Vec<Name> = ["rationalism", "natural_philosophy", "serfdom"]
+    let mut replaceable: Vec<Name> = ["rationalism", "natural_philosophy", "town_charters"]
         .into_iter()
         .map(Name::new)
         .collect();
@@ -236,7 +249,7 @@ fn an_unwanted_card_goes_first_then_the_portfolios_tail() {
     ai.diplo_wonder_card_cheapest_first(&mut g, 0, &desired, &mut replaceable);
     assert_eq!(
         replaceable,
-        ["serfdom", "natural_philosophy", "rationalism"]
+        ["town_charters", "natural_philosophy", "rationalism"]
             .into_iter()
             .map(Name::new)
             .collect::<Vec<_>>()

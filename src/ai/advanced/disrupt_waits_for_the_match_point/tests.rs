@@ -177,6 +177,8 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     let at = g.cities[&city].pos;
     g.host_observed = Arc::new([at].into_iter().collect());
     let target = |success, fail| HostSpyTarget {
+        observed_turn: None,
+        turns: None,
         pos: at,
         success: Some(success),
         fail: Some(fail),
@@ -283,6 +285,8 @@ fn a_ready_native_rome_spy_can_disrupt_a_covered_pad_before_mars() {
         .expect("the fixture has a Spaceport");
     g.host_observed = Arc::new([at, pad].into_iter().collect());
     let quote = |pos, success, fail| HostSpyTarget {
+        observed_turn: None,
+        turns: None,
         pos,
         success: Some(success),
         fail: Some(fail),
@@ -380,6 +384,8 @@ fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
             [(
                 "disrupt_rocketry".into(),
                 HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos: pad,
                     success: Some(success),
                     fail: Some(fail),

@@ -70,7 +70,7 @@ impl AdvancedAi {
         let head = city.queue.first();
         if self.paused_district_spares_the_launch
             && head.is_some_and(|item| {
-                self.science_endgame_queue_authoritative(g, pid, item)
+                self.science_endgame_queue_authoritative(g, pid, cid, item)
                     && Self::production_commitment_is_legal(g, pid, cid, item)
             })
         {

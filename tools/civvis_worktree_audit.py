@@ -175,7 +175,18 @@ def fetch(repo: str) -> bool:
     pull refs matter just as much: a CLOSED PR keeps its content at
     `refs/pull/N/head` forever, so a worktree whose PR was closed is NOT stranded
     and must not be reported as such.
+
+    The run ledger comes first, without its run logs: the fetch of every
+    branch below would otherwise bring them (`fetch_ledger_without_logs`
+    in `civvis_collab.py` says when that is 34 GB).
     """
+    try:
+        import pathlib
+
+        import civvis_collab
+        civvis_collab.fetch_ledger_without_logs(pathlib.Path(repo))
+    except Exception:  # the audit's own fetch below still decides whether it can run
+        pass
     ok = subprocess.run(
         ["git", "-C", repo, "-c", "gc.auto=0", "fetch", "-q", "--prune", "origin"],
         capture_output=True, text=True).returncode == 0
@@ -1214,10 +1225,35 @@ def selftest() -> int:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def default_repo(script: str = __file__) -> str:
+    """The clone this script is run from: the first worktree Git lists for it.
+
+    The default was `~/CIVVIS`, which is where the clone lives on the machines
+    this was written on and nowhere else. On a machine that keeps it under
+    another name the documented `--reap` could not fetch, printed FETCH FAILED
+    and removed nothing, so finished worktrees were never reaped there: one
+    such laptop held 35 of them with 4.5 GB of disk left. Git lists the main
+    working tree first from any worktree of a clone, so the answer is the same
+    whether this runs from the management checkout or from a task worktree.
+    Outside a repository it falls back to the old default.
+    """
+    listed = subprocess.run(
+        ["git", "-C", os.path.dirname(os.path.abspath(script)),
+         "worktree", "list", "--porcelain"],
+        capture_output=True, text=True)
+    if listed.returncode == 0:
+        for line in listed.stdout.splitlines():
+            if line.startswith("worktree "):
+                return line.split(" ", 1)[1]
+    return os.path.expanduser("~/CIVVIS")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", default=os.path.expanduser("~/CIVVIS"))
+    ap.add_argument("--repo", default=default_repo(),
+                    help="the clone to audit (default: the one this script is "
+                         "run from)")
     ap.add_argument("--idle-minutes", type=int, default=30,
                     help="a dirty tree edited more recently than this is an agent "
                          "mid-change, not abandoned work")
