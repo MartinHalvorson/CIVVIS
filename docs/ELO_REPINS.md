@@ -2516,6 +2516,37 @@ decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
 five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
 
+## v69 (2026-12-13) — A Settler can leave and its city regrow in one turn
+
+The host in `civvis-t11-20261212T012206Z` leaves its capital at
+population 2 with one Food when a Settler appears at t12. It had seven
+stored and one surplus at t11. The Settler spent a citizen, then the
+smaller city needed seven to regrow. Banking against twelve before
+paying for the unit would have left population 1 and eight Food.
+
+The same order changes the Food and worker assignments in all five
+Standard-speed anchor games. The first changed actions are as follows.
+
+* 73, action 276. Rome's t20 Settler leaves 11 Food after regrowth
+  instead of 3. Rome reaches three citizens on t24 and chooses Early
+  Empire on t27 before moving unit 28.
+* 31337, action 618. Xian's t24 Settler leaves two citizens and three
+  Food instead of one citizen and 15. On t29 China chooses Early Empire
+  before moving unit 60.
+* 95000000, action 897. Xian likewise regrows at t24. By t37 it has 52
+  Production on its Monument instead of 49, earns nine per turn and
+  selects a Settler before unit 71 improves a Mine.
+* 424242, action 676. At t20 Uruk has two citizens with two Food after
+  its Settler instead of one with 15. Sumeria chooses Early Empire
+  before moving unit 79.
+* 8675309, action 542. Xian has ten Food after its Settler on t22
+  instead of one, reaches three citizens at t27 and chooses Shipbuilding
+  at t28 before unit 60 improves a Mine.
+
+The profiles and legacy planner are unchanged. The ordered logs go from
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`** to
+**17,373 decisions / `0xbe73_3602_3511_e73d`**.
+
 ## v68 (2026-12-13) — Happiness and city growth bonuses add before Housing
 
 The city's Food bank uses the host's growth increments of 1/256.
