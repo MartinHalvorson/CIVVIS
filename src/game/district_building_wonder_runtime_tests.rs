@@ -1079,9 +1079,11 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
         .unwrap();
     assert_eq!(game.units[&band].charges, 0);
     assert_eq!(game.rock_concert_tourism(0, band), None);
+    game.log.track_work_sites();
     assert!(game
         .apply(0, &Action::PerformConcert { unit: band })
         .is_err());
+    assert_eq!(game.log.work_site(game.log.len()), None);
     let offers = game.available_promotions(band);
     assert_eq!(offers.len(), 3);
     assert_eq!(offers, game.available_promotions(band));
@@ -1123,8 +1125,10 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
     }
     assert_eq!(game.units[&band].pos, position);
     assert_eq!(game.rock_concert_tourism(0, band), Some(750.0));
+    let concert = game.log.len();
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
+    assert_eq!(game.log.work_site(concert), Some(position));
     let tier = game.players[0].counters[&format!("rock_concert_tier:{band}")];
     let (multiplier, albums, survives) = match tier {
         1 => (0.75, 0, false),
@@ -1342,6 +1346,8 @@ fn naturalists_are_escalating_faith_purchases_that_establish_four_tile_parks() {
         .find(|unit| game.units[unit].kind == "naturalist")
         .unwrap();
     game.units.get_mut(&naturalist).unwrap().pos = site[0];
+    game.log.track_work_sites();
+    let park = game.log.len();
     let builder = game.spawn_unit("builder", 0, site[0]);
     assert!(game
         .apply(
@@ -1354,6 +1360,7 @@ fn naturalists_are_escalating_faith_purchases_that_establish_four_tile_parks() {
         .is_err());
     let tourism_before = game.tourism_per_turn(0);
     let amenities_before = game.city_local_amenities(&game.cities[&city]);
+    assert_eq!(game.log.work_site(park), None);
     let park_appeal = site
         .iter()
         .map(|position| game.tile_appeal(*position).max(0) as f64)
@@ -1366,6 +1373,7 @@ fn naturalists_are_escalating_faith_purchases_that_establish_four_tile_parks() {
         },
     )
     .unwrap();
+    assert_eq!(game.log.work_site(park), Some(site[0]));
     assert!(site.iter().all(|position| {
         game.map.tiles[position].improvement.as_deref() == Some("national_park")
     }));

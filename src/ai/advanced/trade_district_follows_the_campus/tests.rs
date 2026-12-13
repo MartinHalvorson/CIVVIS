@@ -465,6 +465,11 @@ fn a_culture_seats_market_never_passes_a_theater_head() {
     game.cities.get_mut(&ranked[2]).unwrap().queue = vec![building("art_museum")];
     game.cities.get_mut(&ranked[3]).unwrap().queue = vec![theater.clone()];
     game.cities.get_mut(&ranked[4]).unwrap().queue = vec![unit("builder")];
+    // Exercise the Culture veto independently of the one-turn protection
+    // shared by both lanes. Even a discounted Theater must take two turns.
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments).remove(&ranked[3]);
+    let cost = game.item_cost_for_city(0, ranked[3], &theater);
+    assert!(cost > game.city_yields(ranked[3]).production);
     let before = heads(&game, &ranked);
 
     let mut board = game.clone();
@@ -488,6 +493,15 @@ fn a_culture_seats_market_never_passes_a_theater_head() {
         );
     }
     assert_eq!(after[4], before[4], "the Builder keeps");
+
+    let bonus = cost - game.city_yields(ranked[3]).production + 1.0;
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments)
+        .entry(ranked[3])
+        .or_default()
+        .production = bonus;
+    assert!(cost <= game.city_yields(ranked[3]).production);
+    controller(VictoryTarget::Science, true).claim_trade_district(&mut game, 0, &plan());
+    assert_eq!(heads(&game, &ranked)[3], Some(theater));
 }
 
 /// An idle Culture city that can build its Museum leaves its queue to the
