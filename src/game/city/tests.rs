@@ -57,6 +57,35 @@ fn a_center_only_tile_list_can_still_have_a_specialist_job() {
 }
 
 #[test]
+fn observed_jobs_pay_the_same_as_a_traced_plan_and_leave_reweighting_alone() {
+    let (mut game, city, _) = campus_city();
+    let field = game.city_citizen_plan(city).worked_tiles[0];
+    let weights = Some(Yields {
+        production: 4.0,
+        ..Yields::default()
+    });
+    let normal = game.city_yields_before_palace(city, None);
+    let reweighted = game.city_yields_before_palace(city, weights);
+
+    // The worked plots key is the signal that Firaxis supplied an
+    // assignment. A specialists field on its own does not override jobs.
+    Arc::make_mut(&mut game.observed_city_specialists).insert(city, vec!["campus".to_string()]);
+    assert_eq!(game.city_yields_before_palace(city, None), normal);
+    for tiles in [vec![], vec![field]] {
+        Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, tiles);
+        let measured = game.city_yields_before_palace(city, None);
+        let plan = game.city_citizen_plan(city);
+        assert_eq!(plan.specialists, ["campus"]);
+        assert_eq!(plan.worked_tiles, game.observed_city_worked_tiles[&city]);
+        let _memo = game.query_memo();
+        let trace = game.trace_policy_reads(0);
+        assert_eq!(game.city_yields_before_palace(city, None), measured);
+        assert!(trace.finish().effects.contains("city_amenities"));
+        assert_eq!(game.city_yields_before_palace(city, weights), reweighted);
+    }
+}
+
+#[test]
 fn a_settler_banks_only_the_post_population_drop_growth_cost() {
     let (mut game, city) = settler_city();
     let post_settler_growth = game.growth_cost(2);
