@@ -601,6 +601,10 @@ impl AdvancedAi {
         /// for a unit that moved this turn; see
         /// `advanced/fortify_waits_a_turn.rs`.
         fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
+        /// Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame
+        /// skips a refused order and runs the rest; see
+        /// `advanced/frame_steps_past_a_refusal.rs`.
+        frame_steps_past_a_refusal => enable_frame_steps_past_a_refusal, disable_frame_steps_past_a_refusal;
         /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
@@ -1104,6 +1108,11 @@ impl AdvancedAi {
         /// Opt-in gene `religion-seat-builds-the-worship-house`; see
         /// `advanced/religion_seat_builds_the_worship_house.rs`.
         religion_seat_builds_the_worship_house => enable_religion_seat_builds_the_worship_house, disable_religion_seat_builds_the_worship_house;
+        /// Opt-in gene `religion-seat-enhances-before-the-inquisition`: a
+        /// Religion seat's Apostle evangelizes the missing beliefs before the
+        /// defensive Inquisition; see
+        /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+        religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
@@ -1337,6 +1346,9 @@ impl AdvancedAi {
         /// war to a ground capture that reads Go. Opt-in; see
         /// `advanced/surge_arm_yields_to_the_capture.rs`.
         surge_arm_yields_to_the_capture => enable_surge_arm_yields_to_the_capture, disable_surge_arm_yields_to_the_capture;
+        /// Opt-in gene `statue-claim-counts-to-twenty`; see
+        /// `advanced/statue_claim_counts_to_twenty.rs`.
+        statue_claim_counts_to_twenty => enable_statue_claim_counts_to_twenty, disable_statue_claim_counts_to_twenty;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

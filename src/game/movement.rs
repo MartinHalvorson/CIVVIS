@@ -264,8 +264,8 @@ impl Game {
             return terms;
         }
         let terms = NavalMoveTerms {
-            naval_movement_tree: self.tree_effect(unit.owner, "naval_movement"),
-            embarked_movement_tree: self.tree_effect(unit.owner, "embarked_movement"),
+            naval_movement_tree: self.tree_effect(unit.owner, crate::name!("naval_movement")),
+            embarked_movement_tree: self.tree_effect(unit.owner, crate::name!("embarked_movement")),
             mana: self.has_ability(unit.owner, "mana"),
             naval_movement_wonder: self
                 .empire_wonder_effect(unit.owner, crate::name!("naval_movement")),
@@ -280,13 +280,13 @@ impl Game {
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
     fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
-        let wading_giant = unit.kind == "giant_death_robot";
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
         // Ocean from the opening turn.
-        let ocean = wading_giant
-            || self.has_ability(unit.owner, "mana")
-            || self.tree_effect(unit.owner, "ocean_navigation") > 0.0
+        let crosses_without_research =
+            unit.kind == "giant_death_robot" || self.has_ability(unit.owner, "mana");
+        let ocean = crosses_without_research
+            || self.tree_effect(unit.owner, crate::name!("ocean_navigation")) > 0.0
             || (sea
                 && self.has_ability(unit.owner, "knarr")
                 && self.players[unit.owner]
@@ -294,7 +294,9 @@ impl Game {
                     .contains(&crate::name!("shipbuilding")));
         TraversalClass {
             sea,
-            embark: !sea && (wading_giant || self.has_embarkation(unit.owner, &unit.kind)),
+            embark: !sea
+                && (crosses_without_research
+                    || self.embarkation_from_research(unit.owner, &unit.kind)),
             ocean,
             mountain: (unit.kind == "builder"
                 && !self.observed_builders_avoid_mountains
@@ -616,7 +618,7 @@ impl Game {
                 .empire_wonder_effect(u.owner, crate::name!("guru_adjacent_religious_movement"));
         }
         if u.kind == "giant_death_robot" {
-            moves += self.tree_effect(u.owner, "gdr_movement");
+            moves += self.tree_effect(u.owner, crate::name!("gdr_movement"));
         }
         if spec.clear_terrain_start_movement > 0.0
             && self.map.get(u.pos).is_some_and(|tile| {
