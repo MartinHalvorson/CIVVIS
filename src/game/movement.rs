@@ -23,6 +23,37 @@ use super::*;
 #[cfg(test)]
 mod flood_tests;
 
+/// Lives for one unit on an immutable board. Only the diplomatic decision
+/// repeats across different tiles of the same city. Patrol positions, host
+/// borders without a known city, districts and occupants still bind per tile.
+#[derive(Default)]
+struct EntryReads {
+    patrols: std::cell::OnceCell<AirPatrols>,
+    last_city: std::cell::Cell<Option<(u32, bool)>>,
+}
+
+impl EntryReads {
+    fn permits_border(&self, game: &Game, unit: &Unit, pos: Pos, owner_city: Option<u32>) -> bool {
+        if let Some(cid) = owner_city {
+            if let Some((last, allowed)) = self.last_city.get() {
+                if last == cid {
+                    return allowed;
+                }
+            }
+            if let Some(city) = game.cities.get(&cid) {
+                let allowed = game.unit_has_territory_access(unit, city.owner);
+                self.last_city.set(Some((cid, allowed)));
+                return allowed;
+            }
+        }
+        // An unseen owner can still enforce a border on the live board.
+        // Two plots with the same unresolved city ID can disagree here.
+        game.closed_borders.is_empty()
+            || !game.closed_borders.contains(&pos)
+            || game.unit_ignores_closed_borders(unit)
+    }
+}
+
 /// The same square can have a different embarkation state for two units,
 /// or for the host's observation and the terrain model.
 #[derive(Clone, Copy)]
@@ -918,9 +949,12 @@ impl Game {
     ) -> impl Fn(Pos, Pos) -> bool + '_ {
         let unit = self.units.get(&uid);
         let traversal = self.unit_traversal(uid);
+        let reads = EntryReads::default();
         move |from, pos| {
             let entry = match unit {
-                Some(unit) => self.entry_at_neighbor_as(unit, traversal, from, pos, through_units),
+                Some(unit) => {
+                    self.entry_at_neighbor_as(unit, traversal, from, pos, through_units, &reads)
+                }
                 None => self.entry_at_neighbor(uid, from, pos, through_units),
             };
             entry != Entry::Blocked
@@ -1059,22 +1093,33 @@ impl Game {
         through_units: bool,
     ) -> Entry {
         let u = &self.units[&uid];
-        self.entry_at_neighbor_as(u, self.unit_traversal(uid), from, pos, through_units)
+        self.entry_at_neighbor_as(
+            u,
+            self.unit_traversal(uid),
+            from,
+            pos,
+            through_units,
+            &EntryReads::default(),
+        )
     }
 
     /// [`Self::entry_at_neighbor`] for a caller that has already read the
     /// unit and its `unit_traversal`. A flood steps one unit over a board it
     /// cannot change, so it reads both once rather than once per neighbour.
-    pub(super) fn entry_at_neighbor_as(
+    fn entry_at_neighbor_as(
         &self,
         u: &crate::game::Unit,
         traversal: Option<TraversalClass>,
         from: Pos,
         pos: Pos,
         through_units: bool,
+        reads: &EntryReads,
     ) -> Entry {
         let uid = u.id;
-        if !traversal.is_some_and(|class| self.class_can_enter(class, pos)) {
+        let Some(tile) = self.map.get(pos) else {
+            return Entry::Blocked;
+        };
+        if !traversal.is_some_and(|class| self.class_can_traverse(class, tile)) {
             return Entry::Blocked;
         }
         // Only a fighter actually flying a patrol over this very tile can
@@ -1084,7 +1129,7 @@ impl Game {
         // per neighbour a route search considers; `air_patrols` hoists that
         // whole-board scan to once per memo scope, and the list is empty in
         // every game that never fields a fighter.
-        let patrols = self.air_patrols();
+        let patrols = reads.patrols.get_or_init(|| self.air_patrols());
         if patrols
             .iter()
             .any(|&(owner, at)| at == pos && owner != u.owner && self.is_at_war(u.owner, owner))
@@ -1097,26 +1142,8 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         // Music Censorship is part of the territory gate below, so the route
         // planner and this step can no longer disagree about it.
-        match self.territory_owner_at(pos) {
-            // The owner is on the board, so ordinary diplomacy is authoritative.
-            Some(owner) => {
-                if !self.unit_has_territory_access(u, owner) {
-                    return Entry::Blocked;
-                }
-            }
-            // Nobody on this board holds it — but a live host may still say
-            // somebody does, and a border whose owning city has never been seen
-            // resolves to `None` here. See [`Game::closed_borders`]: without this
-            // arm a scout re-sends the same one-hex step for fifty turns while
-            // the empire goes blind. Empty in an ordinary CIVVIS game.
-            None => {
-                if !self.closed_borders.is_empty()
-                    && self.closed_borders.contains(&pos)
-                    && !self.unit_ignores_closed_borders(u)
-                {
-                    return Entry::Blocked;
-                }
-            }
+        if !reads.permits_border(self, u, pos, tile.owner_city) {
+            return Entry::Blocked;
         }
         if let Some(cid) = self.city_at(pos) {
             if self.cities[&cid].owner != u.owner {
