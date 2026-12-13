@@ -48,7 +48,7 @@ fn greece() -> (Game, AdvancedAi, StrategicPlan) {
 }
 
 #[test]
-fn culture_reaches_flight_then_radio_and_computers_across_the_window() {
+fn ordinary_culture_research_stays_in_the_window() {
     let (mut g, ai, plan) = greece();
     for tech in ["flight", "radio", "electricity", "computers"] {
         let window = BasicAi::era_window_techs(&g, 0);
@@ -56,19 +56,17 @@ fn culture_reaches_flight_then_radio_and_computers_across_the_window() {
         assert!(!window.contains(&Name::new(tech)));
         assert!(g.available_techs(0).contains(&Name::new(tech)));
         ai.advanced_research(&mut g, 0, &plan);
-        assert_eq!(g.players[0].research.as_deref(), Some(tech));
+        let picked = g.players[0].research.as_deref().unwrap();
+        assert!(
+            window.contains(&Name::new(picked)),
+            "{tech} led to {picked}"
+        );
         g.players[0].techs.insert(Name::new(tech));
         g.players[0].research = None;
     }
-    let mut choices = BasicAi::era_window_techs(&g, 0);
-    let initial = choices.clone();
-    ai.admit_tourism_steps(&g, 0, None, &mut choices);
-    assert_eq!(choices, initial);
 }
 
-#[test]
-fn a_waiting_musician_uses_the_same_route_to_radio() {
-    let (mut g, ai, plan) = greece();
+fn add_musician(g: &mut Game) {
     g.players[0].live_great_person_activation_needs.push(
         crate::game::LiveGreatPersonActivationNeed {
             kind: "musician".into(),
@@ -76,24 +74,39 @@ fn a_waiting_musician_uses_the_same_route_to_radio() {
             ..Default::default()
         },
     );
-    assert_eq!(
-        BasicAi::live_great_person_tech_goal(&g, 0).as_deref(),
-        Some("radio")
-    );
+}
+
+#[test]
+fn a_waiting_musician_reaches_radio_then_releases_the_slot() {
+    let (mut g, ai, plan) = greece();
+    add_musician(&mut g);
+    for tech in ["flight", "radio"] {
+        assert_eq!(
+            BasicAi::live_great_person_tech_goal(&g, 0).as_deref(),
+            Some("radio")
+        );
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].research.as_deref(), Some(tech));
+        g.players[0].techs.insert(Name::new(tech));
+        g.players[0].research = None;
+    }
+    assert!(BasicAi::live_great_person_tech_goal(&g, 0).is_none());
     ai.advanced_research(&mut g, 0, &plan);
-    assert_eq!(g.players[0].research.as_deref(), Some("flight"));
+    let picked = g.players[0].research.as_deref().unwrap();
+    assert!(BasicAi::era_window_techs(&g, 0).contains(&Name::new(picked)));
 }
 
 #[test]
 fn an_in_window_step_keeps_its_place_unless_the_host_refuses_it() {
     let (mut g, ai, plan) = greece();
+    add_musician(&mut g);
     let steam = crate::name!("steam_power");
     let flight = crate::name!("flight");
     g.players[0].techs.remove(&steam);
     let mut choices = BasicAi::era_window_techs(&g, 0);
     assert!(choices.contains(&steam));
     let initial = choices.clone();
-    ai.admit_tourism_steps(&g, 0, Some("radio"), &mut choices);
+    ai.admit_musician_steps(&g, 0, &mut choices);
     assert_eq!(choices, initial);
     g.host_research_eligibility = Arc::new(BTreeMap::from([(
         0,
@@ -116,12 +129,9 @@ fn an_in_window_step_keeps_its_place_unless_the_host_refuses_it() {
 fn assigned_culture_and_the_two_closed_victories_are_required() {
     let (mut g, mut ai, _) = greece();
     let initial = BasicAi::era_window_techs(&g, 0);
-    let mut other_goal = initial.clone();
-    ai.admit_tourism_steps(&g, 0, Some("advanced_flight"), &mut other_goal);
-    assert_eq!(other_goal, initial);
     let unchanged = |g: &Game, ai: &AdvancedAi| {
         let mut choices = initial.clone();
-        ai.admit_tourism_steps(g, 0, Some("radio"), &mut choices);
+        ai.admit_musician_steps(g, 0, &mut choices);
         assert_eq!(choices, initial);
     };
     g.victory_conditions.diplomatic = true;
@@ -141,6 +151,7 @@ fn assigned_culture_and_the_two_closed_victories_are_required() {
 #[test]
 fn current_research_and_the_wartime_upgrade_stay_ahead_of_tourism() {
     let (mut g, ai, plan) = greece();
+    add_musician(&mut g);
     g.players[0].research = Some("castles".to_string());
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
