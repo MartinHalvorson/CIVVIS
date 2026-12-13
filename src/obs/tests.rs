@@ -2230,6 +2230,114 @@ fn a_mercy_ending_publishes_its_notation_beside_the_bare_type() {
     );
 }
 
+#[test]
+fn horses_and_their_yields_appear_on_the_same_frame_for_each_viewer() {
+    let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
+    let pos = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find_map(|id| {
+            let unit = &game.units[&id];
+            (unit.kind == "settler").then_some(unit.pos)
+        })
+        .unwrap();
+    let husbandry = crate::name!("animal_husbandry");
+    for player in game.players.iter_mut() {
+        player.techs.remove(&husbandry);
+    }
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.hills = false;
+    tile.feature = None;
+    tile.improvement = None;
+    tile.resource = Some(crate::name!("horses"));
+    let check = |view: Value, revealed: bool| {
+        let tile = observed_tile(&view, pos);
+        let expected = if revealed { 2.0 } else { 1.0 };
+        assert_eq!(tile["resource"], json!(revealed.then_some("horses")));
+        assert_eq!(tile["yields"]["food"], json!(expected));
+        assert_eq!(tile["yields"]["production"], json!(expected));
+    };
+    check(observation_spectator(&game, 0), false);
+    check(observation(&game, 0), false);
+    game.players[1].techs.insert(husbandry);
+    {
+        let _memo = game.query_memo();
+        check(observation_spectator(&game, 0), true);
+        check(observation_player_view(&game, 0), false);
+        check(observation_spectator(&game, 0), true);
+    }
+    // A tile that pays nothing must stay at zero, even with a hidden deposit.
+    game.map.tiles.get_mut(&pos).unwrap().flooded = true;
+    let view = observation(&game, 0);
+    assert_eq!(
+        observed_tile(&view, pos)["yields"],
+        json!(crate::rules::Yields::default())
+    );
+    game.map.tiles.get_mut(&pos).unwrap().flooded = false;
+    game.players[0].techs.insert(husbandry);
+    check(observation(&game, 0), true);
+}
+
+#[test]
+fn horse_pasture_breakdown_follows_owner_research_and_pillage() {
+    let mut game = Game::new_full(2, 20, 14, 19_067, 120, 1, false);
+    let capital = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find_map(|id| {
+            let unit = &game.units[&id];
+            (unit.kind == "settler").then_some(unit.pos)
+        })
+        .unwrap();
+    let city = game.found_city_for(0, capital, None);
+    let pos = *game.cities[&city]
+        .owned_tiles
+        .iter()
+        .find(|&&p| p != capital)
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.feature = None;
+    tile.hills = false;
+    tile.resource = Some(crate::name!("horses"));
+    tile.improvement = Some(crate::name!("pasture"));
+    game.players[0]
+        .techs
+        .insert(crate::name!("animal_husbandry"));
+    let check = |game: &Game, food: f64, production: f64| {
+        let view = observation_spectator(game, 1);
+        let tile = observed_tile(&view, pos);
+        assert_eq!(tile["improvement_yields"]["food"], json!(food));
+        assert_eq!(tile["improvement_yields"]["production"], json!(production));
+        assert_eq!(tile["yields"]["food"], json!(3.0 + food));
+        assert_eq!(tile["yields"]["production"], json!(1.0 + production));
+    };
+    check(&game, 0.0, 1.0);
+    game.players[0].techs.insert(crate::name!("stirrups"));
+    check(&game, 1.0, 1.0);
+    game.players[0]
+        .techs
+        .insert(crate::name!("replaceable_parts"));
+    game.players[0].techs.insert(crate::name!("robotics"));
+    check(&game, 2.0, 2.0);
+    game.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    check(&game, 0.0, 0.0);
+    game.map.tiles.get_mut(&pos).unwrap().pillaged = false;
+    check(&game, 2.0, 2.0);
+    let remembered = tile_json(
+        &game,
+        &game.map.tiles[&pos],
+        Some(0),
+        &revealed_resources(&game, 0, false),
+        false,
+        &BTreeMap::new(),
+        None,
+    );
+    assert!(remembered.get("improvement_yields").is_none());
+    assert!(remembered["yields"].is_null());
+}
+
 /// ★★★★★ THE BOARD PUBLISHES THE ENGINE'S OWN TILE YIELDS.
 ///
 /// The client used to derive them from the shipped catalogue — terrain,
@@ -2715,6 +2823,37 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
     assert!(marked.is_some());
     assert_eq!(first["map"]["tiles"], json!([]));
     assert_eq!(second, observation_spectator(&game, 0));
+}
+
+#[test]
+fn only_full_spectator_frames_can_derive_both_sight_lists_from_tiles() {
+    let seed = crate::rng::fixture_seed("TILESIGHT", 77_003);
+    let game = Game::new(3, 32, 20, seed, 60, 0);
+    let plain = observation_spectator(&game, 0);
+    let (compact, marked) = with_frame_tiles(None, true, || observation_spectator(&game, 0));
+    let mut marked = marked.unwrap();
+    let held = marked.marks.clone();
+    let tiles: Vec<_> = (0..held.len()).map(|at| marked.take(at)).collect();
+    let (patch, _) = with_frame_tiles(Some(held), true, || observation_spectator(&game, 0));
+    for mut frame in [compact, patch] {
+        assert!(frame.get("visible").is_none() && frame.get("turn_visible").is_none());
+        let map = frame["map"].as_object_mut().unwrap();
+        assert_eq!(map.remove("sight_from_tiles"), Some(json!(true)));
+        let sight: Vec<_> = tiles.iter().map(|tile| tile["pos"].clone()).collect();
+        frame["map"]["tiles"] = Value::Array(tiles.clone());
+        frame["visible"] = Value::Array(sight.clone());
+        frame["turn_visible"] = Value::Array(sight);
+        assert_eq!(frame, plain);
+    }
+
+    let observers: [fn(&Game, usize) -> Value; 3] =
+        [observation, observation_player_view, observation_revealed];
+    for observe in observers {
+        let (ordinary, _) = with_tile_marks(None, || observe(&game, 0));
+        let (asked, _) = with_frame_tiles(None, true, || observe(&game, 0));
+        assert!(ordinary["visible"].is_array() && ordinary["turn_visible"].is_array());
+        assert_eq!(asked, ordinary);
+    }
 }
 
 /// The result screen draws the whole game from `game_stats`: one turn axis and,
