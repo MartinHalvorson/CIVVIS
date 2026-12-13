@@ -568,21 +568,7 @@ impl BasicAi {
 
     /// The cities as `attack_reach` sees them: identity, owner and place.
     pub(crate) fn envelope_city_fingerprint(g: &Game) -> u64 {
-        g.cities.envelope_stamp(|| {
-            let mut hash = FINGERPRINT_SEED;
-            for city in g.cities.values() {
-                for value in [
-                    u64::from(city.id),
-                    city.owner as u64,
-                    city.pos.0 as u64,
-                    city.pos.1 as u64,
-                ] {
-                    hash = (hash ^ value).wrapping_mul(FINGERPRINT_SEED);
-                    hash ^= hash >> 29;
-                }
-            }
-            hash
-        })
+        g.cities.location_stamp()
     }
 
     pub(super) fn compute_enemy_attack_envelopes(
@@ -600,21 +586,43 @@ impl BasicAi {
             written,
             removed,
         } = self.envelope_board_change(g, Some(pid));
-        let mut asked: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+        // The next query will only see changes since this one. Invalidate
+        // the old entries before adding any new ones, including enemies
+        // temporarily out of sight (see exactness_tests). This way even an
+        // unread entry sees every change, and fresh entries need no list
+        // of exceptions at the end. The board and store share this lock.
+        //
+        // A missed or untraceable change reports removed=true. Otherwise
+        // every id in the old store still belongs to the new board unless
+        // the delta saw a removal. Air units use their own key on lookup.
+        if removed || !written.is_empty() || delta.as_ref().is_none_or(|d| !d.is_empty()) {
+            store.retain(|id, entry| {
+                if removed && !g.units.contains_key(id) {
+                    return false;
+                }
+                entry.air.is_some()
+                    || (delta.as_ref().is_some_and(|touched| {
+                        touched.iter().all(|tile| !entry.sensitive.contains(tile))
+                    }) && written.iter().all(|tile| {
+                        entry
+                            .sight
+                            .is_some_and(|(centre, radius)| g.wdist(*tile, centre) > radius)
+                    }))
+            });
+        }
         let mut war = crate::ai::WarMemo::new(g, pid);
-        let out: AttackEnvelopes = g
-            .units
+        g.units
             .values()
             .filter(|unit| {
+                if unit.owner == pid || !war.at_war_with(unit.owner) {
+                    return false;
+                }
                 let spec = &g.rules.units[unit.kind];
-                unit.owner != pid
-                    && war.at_war_with(unit.owner)
-                    && g.unit_visible_to(unit.id, pid)
-                    && spec.class == "military"
+                spec.class == "military"
                     && (spec.is_melee_capable() || spec.has_ranged_attack())
+                    && g.unit_detected_by(unit, pid)
             })
             .filter_map(|unit| {
-                asked.insert(unit.id);
                 // ★★ AN AIR UNIT IS KEPT BY ITS BASE, NOT BY ITS GROUND.
                 // `attack_reach` gives an air unit the disk of its attack range
                 // around `air_operation_origin` (its patrol tile, else its own),
@@ -631,37 +639,21 @@ impl BasicAi {
                         g.unit_attack_range(unit.id),
                     )
                 });
+                // Without a complete delta, recompute even a matching
+                // aircraft on its first read, just as on a cold board.
+                if let Some(entry) = delta
+                    .as_ref()
+                    .and_then(|_| store.get(&unit.id))
+                    .filter(|entry| entry.air == air)
                 {
-                    if let (Some(delta), Some(entry)) = (delta.as_ref(), store.get(&unit.id)) {
-                        let kept = match air {
-                            Some(key) => entry.air == Some(key),
-                            None => {
-                                entry.air.is_none()
-                                    && delta
-                                        .iter()
-                                        .all(|touched| !entry.sensitive.contains(touched))
-                                    && written.iter().all(|tile| {
-                                        entry.sight.is_some_and(|(centre, radius)| {
-                                            g.wdist(*tile, centre) > radius
-                                        })
-                                    })
-                            }
-                        };
-                        if kept {
-                            // ⚠ DIAGNOSTIC ONLY. With CIVVIS_ENVELOPE_AUDIT set,
-                            // every reuse is checked against a fresh computation
-                            // and the first disagreement is described. This is
-                            // how the leak gets named instead of guessed at.
-                            if Self::envelope_audit_enabled() {
-                                let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
-                                if fresh != *entry.reach {
-                                    Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
-                                }
-                            }
-                            return (!entry.reach.is_empty())
-                                .then(|| (unit.id, std::sync::Arc::clone(&entry.reach)));
+                    if Self::envelope_audit_enabled() {
+                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
+                        if fresh != *entry.reach {
+                            Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
                         }
                     }
+                    return (!entry.reach.is_empty())
+                        .then(|| (unit.id, std::sync::Arc::clone(&entry.reach)));
                 }
                 // ⚠ `attack_reach_from_flood` already returns these ascending
                 // and distinct; re-collecting them into a second set was
@@ -693,58 +685,7 @@ impl BasicAi {
                 }
                 (!reach.is_empty()).then_some((unit.id, reach))
             })
-            .collect();
-        // A unit that died or left sight is never asked about again; drop it so
-        // a long game does not carry an envelope per unit ever seen.
-        //
-        // ★★★ ONLY WHEN SOMETHING LEFT THE BOARD, AND THE DELTA IS WHAT KNOWS.
-        // This walked the whole per-enemy cache on every ask, hit or miss, to
-        // find the removals of a board that usually has none. `removed` is
-        // `true` for exactly the asks where the previous board held an id this
-        // one does not — and `true` whenever the delta gave up, which is the
-        // case where nothing is known.
-        //
-        // ⚠ The induction, which is the whole of why the skip is exact: every
-        // id inserted above belongs to `g.units`, so after a walk the store
-        // holds only ids of the board just asked about, and the board this
-        // walk is judged against is the one the delta was taken from — the
-        // store and the board move together under this same lock. If that
-        // board loses no id, every id the store holds is still on this one and
-        // a walk would find nothing to drop. That argument does not care which
-        // board the previous ask was about, which matters: a speculative clone
-        // draws its new ids from the same `next_id` as the board it was cloned
-        // from, so two branches *can* mint the same id for different units —
-        // and the branch that goes away takes its ids with it, which is a
-        // removal, which is a walk.
-        if removed {
-            store.retain(|id, _| g.units.contains_key(id));
-        }
-        // ★★★ AN ENTRY THIS ASK DID NOT LOOK AT MUST STILL HAVE SEEN ITS CHANGES.
-        // The delta is consumed by the ask: the next ask is told only what
-        // changed after this one. An enemy out of sight, or not at war, is not
-        // looked at above, so its entry was neither checked against this
-        // ask's changes nor refreshed, and when it comes back into view the
-        // next delta no longer mentions them. A full invalidation was lost the
-        // same way. So an entry left unread survives only if nothing this ask
-        // reports could have reached it, by the very test a reuse applies. An
-        // air entry is read by its key against the unit as it stands, which
-        // needs no delta. Found by the reuse audit on a production-player
-        // gene screen: a barbarian seat's envelope of a city-state musketman
-        // that had become locked in place while out of its sight.
-        store.retain(|id, entry| {
-            asked.contains(id)
-                || entry.air.is_some()
-                || (delta.as_ref().is_some_and(|delta| {
-                    delta
-                        .iter()
-                        .all(|touched| !entry.sensitive.contains(touched))
-                }) && written.iter().all(|tile| {
-                    entry
-                        .sight
-                        .is_some_and(|(centre, radius)| g.wdist(*tile, centre) > radius)
-                }))
-        });
-        out
+            .collect()
     }
 }
 

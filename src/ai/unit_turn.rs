@@ -17,6 +17,12 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+enum HealingPriority {
+    City,
+    Friendly,
+    Neutral,
+}
+
 impl BasicAi {
     /// A remembered capture objective is actionable only while the city still
     /// belongs to a hostile civilization. It can be retained before a formal
@@ -200,8 +206,64 @@ impl BasicAi {
             .collect()
     }
 
-    /// Every route target [`Self::safe_healing_step`] would select before it
-    /// asks the moving unit for a path.
+    /// An observed city and the territory claim beneath it can have
+    /// different owners. Check both before giving a city first priority.
+    fn healing_priority(
+        g: &Game,
+        pid: usize,
+        position: Pos,
+        claim: Option<u32>,
+        city_here: Option<u32>,
+    ) -> Option<HealingPriority> {
+        let friendly = |owner| owner == pid || g.suzerain_of(owner) == Some(pid);
+        let friendly_owner = claim
+            .and_then(|city| g.cities.get(&city))
+            .is_some_and(|city| friendly(city.owner));
+        let healing = g.healing_location(pid, position).rate();
+        if (friendly_owner && healing < 15) || (!friendly_owner && healing != 10) {
+            return None;
+        }
+        Some(
+            if city_here.is_some_and(|city| friendly(g.cities[&city].owner)) {
+                HealingPriority::City
+            } else if friendly_owner {
+                HealingPriority::Friendly
+            } else {
+                HealingPriority::Neutral
+            },
+        )
+    }
+
+    /// A centre always shelters a garrison. The city set is independent
+    /// of which tiles hostile units and districts cover.
+    fn healing_cities(g: &Game, pid: usize) -> crate::fast_map::FastSet<Pos> {
+        let eligible = |pos| {
+            g.map.get(pos).is_some_and(|tile| {
+                matches!(
+                    Self::healing_priority(g, pid, pos, tile.owner_city, g.city_at(pos)),
+                    Some(HealingPriority::City)
+                )
+            })
+        };
+        let mut cities = crate::fast_map::FastSet::default();
+        for position in g.indexed_city_positions() {
+            let Some(pos) = position else {
+                return g
+                    .map
+                    .tiles
+                    .keys()
+                    .copied()
+                    .filter(|&p| eligible(p))
+                    .collect();
+            };
+            if eligible(pos) {
+                cities.insert(pos);
+            }
+        }
+        cities
+    }
+
+    /// The complete set of recovery sites, used when the city search fails.
     ///
     /// ★★★★ THE KEY COVERS EVERY READ, NOT JUST THE OBVIOUS MAP. The exact
     /// hostile-envelope `Arc` protects coverage, while
@@ -263,29 +325,21 @@ impl BasicAi {
                 }
                 continue;
             }
-            let friendly_owner = tile
-                .owner_city
-                .and_then(|city| g.cities.get(&city))
-                .is_some_and(|city| city.owner == pid || g.suzerain_of(city.owner) == Some(pid));
-            let healing = g.healing_location(pid, position).rate();
-            if (friendly_owner && healing < 15) || (!friendly_owner && healing != 10) {
+            let Some(priority) =
+                Self::healing_priority(g, pid, position, tile.owner_city, city_here)
+            else {
                 continue;
-            }
+            };
             let garrisoned = city_here.is_some() || g.defending_district_at(position).is_some();
             if !garrisoned && covered_or_struck(position) {
                 continue;
             }
-            let city = city_here.is_some_and(|city| {
-                let owner = g.cities[&city].owner;
-                owner == pid || g.suzerain_of(owner) == Some(pid)
-            });
-            if city {
-                cities.insert(position);
-            } else if friendly_owner {
-                friendly_tiles.insert(position);
-            } else {
-                neutral_tiles.insert(position);
-            }
+            let goals = match priority {
+                HealingPriority::City => &mut cities,
+                HealingPriority::Friendly => &mut friendly_tiles,
+                HealingPriority::Neutral => &mut neutral_tiles,
+            };
+            goals.insert(position);
         }
         let targets = std::sync::Arc::new(SafeHealingTargets {
             cities,
@@ -309,24 +363,18 @@ impl BasicAi {
         uid: u32,
         envelopes: &std::sync::Arc<AttackEnvelopes>,
     ) -> Option<Pos> {
-        // ★★★★ THIS WALKS THE WHOLE MAP, ONCE PER RECOVERING UNIT PER TURN,
-        // and it used to price every tile with `evacuation_tile` — a defender
-        // strength, every covering enemy's attack strength, and a scan of
-        // every hostile city with `is_at_war` per city — 3,404 times per unit
-        // on a 74×46 map. That was half the simulator after #2059. The scan
-        // only keeps a tile whose incoming damage is exactly zero, and
-        // `evacuation_incoming_damage` is zero precisely when the tile is a
-        // garrison district or lies outside every enemy envelope AND out of
-        // strike range of every hostile walled city and encampment (each
-        // covering source contributes at least the clamp's floor of one).
-        // So the safety test is a set lookup, computed once, and the tile
-        // loop pays only for its heal-rate read — under a query-memo scope, so
-        // `suzerain_of` is answered once per minor, not once per tile.
+        // A route to a city settles the choice. Only the other two
+        // priorities need a map scan and the coverage of hostile sources.
+        // Keep the movement check after choosing the first route.
         let _memo = g.query_memo();
-        let targets = self.safe_healing_targets(g, pid, envelopes);
-        g.route_step_to_any(uid, &targets.cities)
-            .or_else(|| g.route_step_to_any(uid, &targets.friendly_tiles))
-            .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+        let cities = Self::healing_cities(g, pid);
+        g.route_step_to_any(uid, &cities)
+            .or_else(|| {
+                let targets = self.safe_healing_targets(g, pid, envelopes);
+                debug_assert_eq!(targets.cities, cities);
+                g.route_step_to_any(uid, &targets.friendly_tiles)
+                    .or_else(|| g.route_step_to_any(uid, &targets.neutral_tiles))
+            })
             .filter(|next| g.can_move(uid, *next))
     }
 
@@ -1577,10 +1625,42 @@ impl BasicAi {
     /// possible first contact by opening more of the frontier, rather than by
     /// knowing where a contact sits under fog.
     pub(super) fn frontier_reveal_value(g: &Game, pid: usize, uid: u32, target: Pos) -> usize {
-        g.wdisk(target, g.unit_sight(uid))
-            .into_iter()
-            .filter(|pos| !g.players[pid].explored.contains(pos))
-            .count()
+        g.map.disk_count(target, g.unit_sight(uid), |pos| {
+            !g.players[pid].explored.contains(&pos)
+        })
+    }
+
+    /// A contact ship needs its home landmass only while it can cross Ocean
+    /// and still lacks contacts. Island exploration also tests settlement room.
+    fn explorer_home_landmass(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        dry_only: bool,
+    ) -> Option<BTreeSet<Pos>> {
+        if dry_only
+            || !(self.island_exploration || self.contact_fleet)
+            || g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea")
+        {
+            return None;
+        }
+        let contact = self.contact_fleet
+            && Self::naval_recon_can_cross_ocean(g, pid)
+            && self.contact_gap_open(g, pid);
+        if !contact && !self.island_exploration {
+            return None;
+        }
+        let landmass = Self::capital_landmass(g, pid);
+        (!landmass.is_empty()
+            && (contact
+                || self.main_landmass_settlement_room(
+                    g,
+                    pid,
+                    &landmass,
+                    ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
+                ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT))
+            .then_some(landmass)
     }
 
     /// Known, usable foreign land a ship would be able to see after reaching
@@ -1594,14 +1674,11 @@ impl BasicAi {
         target: Pos,
         home_landmass: &BTreeSet<Pos>,
     ) -> usize {
-        g.wdisk(target, g.unit_sight(uid))
-            .into_iter()
-            .filter(|pos| {
-                !home_landmass.contains(pos)
-                    && g.players[pid].explored.contains(pos)
-                    && self.valid_settle_site(g, pid, *pos)
-            })
-            .count()
+        g.map.disk_count(target, g.unit_sight(uid), |pos| {
+            !home_landmass.contains(&pos)
+                && g.players[pid].explored.contains(&pos)
+                && self.valid_settle_site(g, pid, pos)
+        })
     }
 
     /// Ground another own explorer is already committed to; empty unless
@@ -1668,29 +1745,6 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
-        // `contact-fleet`: while the contact gap is open, a ship that can
-        // cross Ocean takes the same long look-ahead and foreign-landfall
-        // ranking as a full home continent. See `advanced/contact_fleet.rs`.
-        let island_home = if (self.island_exploration || self.contact_fleet)
-            && !dry_only
-            && g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea")
-        {
-            let landmass = Self::capital_landmass(g, pid);
-            (!landmass.is_empty()
-                && ((self.island_exploration
-                    && self.main_landmass_settlement_room(
-                        g,
-                        pid,
-                        &landmass,
-                        ISLAND_EXPLORATION_HOME_SITE_LIMIT + 1,
-                    ) <= ISLAND_EXPLORATION_HOME_SITE_LIMIT)
-                    || (self.contact_fleet
-                        && Self::naval_recon_can_cross_ocean(g, pid)
-                        && self.contact_gap_open(g, pid))))
-            .then_some(landmass)
-        } else {
-            None
-        };
         let opening_wonder_recon = self.garrison_under_fire
             && g.player_city_ids(pid).len() <= 2
             && advanced::AdvancedAi::early_archers_window_open(g, pid);
@@ -1754,6 +1808,9 @@ impl BasicAi {
                 self.explore_goal.borrow_mut().remove(&uid);
             }
         }
+        // A wonder or a held goal can send a ship on its way without a
+        // flood of the capital's continent.
+        let island_home = self.explorer_home_landmass(g, pid, uid, dry_only);
         let reserved = self.reserved_explore_goals(g, pid, uid);
         // See `EXPLORE_FAILED_BEARING_PENALTY`. Cylinder and arena only: a
         // globe's storage coordinates carry no bearing.
@@ -1783,6 +1840,9 @@ impl BasicAi {
             Vec::new()
         };
         let failed_bearing = |target: Pos| -> i32 {
+            if failed_bearings.is_empty() {
+                return 0;
+            }
             match unit_vector(target) {
                 Some(heading)
                     if failed_bearings
@@ -1827,10 +1887,11 @@ impl BasicAi {
         // Inside `settle-sooner`: only fog beside ground a charted walk
         // reaches is a candidate, nearer and outward first. `None` leaves
         // every line below as it was. See `charted_fog_goal.rs`.
+        let traversal = g.unit_traversal(uid);
         let open = |pos: &Pos| {
             !g.players[pid].explored.contains(pos)
                 && !dead.contains(pos)
-                && g.unit_can_traverse(uid, *pos)
+                && traversal.is_some_and(|class| g.class_can_enter(class, *pos))
                 && (!dry_only || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
                 && !reserved
                     .iter()
@@ -1864,18 +1925,14 @@ impl BasicAi {
                 break;
             }
             examined += ring.len();
-            let mut ring_candidates: Vec<Pos> = ring
-                .into_iter()
-                .filter(|pos| {
-                    open(pos)
-                        && charted
-                            .as_ref()
-                            .is_none_or(|frontier| frontier.contains_key(pos))
-                })
-                .collect();
-            if !ring_candidates.is_empty() {
+            candidates.extend(ring.into_iter().filter(|pos| {
+                charted
+                    .as_ref()
+                    .is_none_or(|frontier| frontier.contains_key(pos))
+                    && open(pos)
+            }));
+            if !candidates.is_empty() {
                 first_candidate_ring.get_or_insert(radius);
-                candidates.append(&mut ring_candidates);
             }
             let Some(first) = first_candidate_ring else {
                 radius += 1;

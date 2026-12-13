@@ -26,8 +26,8 @@ mod flood_tests;
 /// The same square can have a different embarkation state for two units,
 /// or for the host's observation and the terrain model.
 #[derive(Clone, Copy)]
-pub(super) struct StepPosition {
-    pos: Pos,
+pub(super) struct StepPosition<'a> {
+    tile: &'a Tile,
     embarked: bool,
 }
 
@@ -65,11 +65,13 @@ impl Game {
     /// same class hundreds of times. Such a flood reads this once and asks
     /// [`Game::class_can_enter`] per tile.
     pub(crate) fn unit_traversal(&self, uid: u32) -> Option<TraversalClass> {
-        let unit = self.units.get(&uid)?;
-        if self.rules.units[unit.kind].domain.as_deref() == Some("air") {
-            return None;
-        }
-        Some(self.traversal_class(uid))
+        crate::game::remembered(&self.query_memo.traversal, uid, || {
+            let unit = self.units.get(&uid)?;
+            match self.rules.units[unit.kind].domain.as_deref() {
+                Some("air") => None,
+                domain => Some(self.traversal_class_for(unit, domain == Some("sea"))),
+            }
+        })
     }
 
     /// The tile half of [`Game::unit_can_traverse`]: whether a unit moving
@@ -85,9 +87,10 @@ impl Game {
     /// The [`TraversalClass`] a unit moves as, folding its kind and its
     /// owner's unlocks into the flags the tile predicate reads.
     pub(crate) fn traversal_class(&self, uid: u32) -> TraversalClass {
-        crate::game::remembered(&self.query_memo.traversal, uid, || {
-            self.traversal_class_uncached(uid)
-        })
+        // Region queries take an existing unit and have always classified
+        // aircraft as non-naval. That does not give them a surface step.
+        self.unit_traversal(uid)
+            .unwrap_or_else(|| self.traversal_class_for(&self.units[&uid], false))
     }
 
     /// Every unit flying a patrol right now, as `(owner, tile)`.
@@ -276,10 +279,7 @@ impl Game {
     /// A unit's traversal class costs a ruleset effect sum over every tech
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
-    fn traversal_class_uncached(&self, uid: u32) -> TraversalClass {
-        let unit = &self.units[&uid];
-        let spec = &self.rules.units[unit.kind];
-        let sea = spec.domain.as_deref() == Some("sea");
+    fn traversal_class_for(&self, unit: &Unit, sea: bool) -> TraversalClass {
         let wading_giant = unit.kind == "giant_death_robot";
         // Cartography is the stock gate for every naval and embarked unit.
         // Knarr substitutes Shipbuilding for Norway; Mana lets Māori cross
@@ -410,10 +410,20 @@ impl Game {
         )
     }
 
-    pub(super) fn step_position(&self, unit: &Unit, pos: Pos) -> StepPosition {
-        StepPosition {
-            pos,
-            embarked: self.unit_is_embarked_at(unit, pos),
+    pub(super) fn step_position(&self, unit: &Unit, pos: Pos) -> StepPosition<'_> {
+        self.step_on_tile(unit)(&self.map.tiles[&pos])
+    }
+
+    /// The flood already walks the tile slice by index. Keep that borrow
+    /// through river, road, terrain and movement allowance calculations.
+    pub(super) fn step_on_tile<'a>(
+        &'a self,
+        unit: &Unit,
+    ) -> impl Fn(&'a Tile) -> StepPosition<'a> + 'a {
+        let embarked = self.embarkation_test(unit);
+        move |tile| StepPosition {
+            tile,
+            embarked: embarked(tile.pos, Some(tile)),
         }
     }
 
@@ -421,11 +431,11 @@ impl Game {
         &self,
         unit: &Unit,
         terms: &StepTerms,
-        source: StepPosition,
-        destination: StepPosition,
+        source: StepPosition<'_>,
+        destination: StepPosition<'_>,
     ) -> f64 {
-        let (from, to) = (source.pos, destination.pos);
-        let tile = &self.map.tiles[&to];
+        let (origin, tile) = (source.tile, destination.tile);
+        let (from, to) = (origin.pos, tile.pos);
         // Medieval and later routes bridge rivers (SupportsBridges); Ancient
         // roads leave the crossing penalty in place. Bridging has to withhold
         // the surcharge rather than refund it afterwards: the route ladder
@@ -434,8 +444,8 @@ impl Game {
         // drives the step negative instead.
         // The crossing is read once; `step_cost` read it a second time for
         // the unbridged step that pays it.
-        let river = self.crosses_river(from, to);
-        let bridged = river && self.map.tiles[&from].road >= 2 && tile.road >= 2;
+        let river = self.river_between_tiles(origin, tile);
+        let bridged = river && origin.road >= 2 && tile.road >= 2;
         // Waive the river penalty before pricing the route. Applying
         // Amphibious afterwards would overwrite a valid road discount.
         let waived = bridged || terms.amphibious > 0.0 || terms.ignores_river_movement_cost;
@@ -452,9 +462,8 @@ impl Game {
         if river && !waived {
             cost += 2.0;
         }
-        if self.map.tiles[&from].road > 0 && tile.road > 0 {
-            let modern_bridge = self.map.tiles[&from].wonder.as_deref()
-                == Some("golden_gate_bridge")
+        if origin.road > 0 && tile.road > 0 {
+            let modern_bridge = origin.wonder.as_deref() == Some("golden_gate_bridge")
                 || tile.wonder.as_deref() == Some("golden_gate_bridge");
             // The shipped route ladder, per tile: Ancient and Medieval roads
             // cost 1 MP, Industrial 0.75, Modern 0.5, Railroads 0.25.
@@ -512,7 +521,11 @@ impl Game {
         let Some(b) = self.map.get(to) else {
             return false;
         };
-        !self.rules.is_water(a) && !self.rules.is_water(b) && self.map.has_river_edge(from, to)
+        self.river_between_tiles(a, b)
+    }
+
+    fn river_between_tiles(&self, a: &Tile, b: &Tile) -> bool {
+        !self.rules.is_water(a) && !self.rules.is_water(b) && self.map.has_river_edge(a.pos, b.pos)
     }
 
     pub(super) fn crosses_cliff(&self, from: Pos, to: Pos) -> bool {
@@ -546,8 +559,8 @@ impl Game {
         self.unit_allowance(u, self.allowance_conditions(u, self.step_position(u, pos)))
     }
 
-    fn allowance_conditions(&self, u: &Unit, at: StepPosition) -> AllowanceConditions {
-        let tile = &self.map.tiles[&at.pos];
+    fn allowance_conditions(&self, u: &Unit, at: StepPosition<'_>) -> AllowanceConditions {
+        let tile = at.tile;
         let terrain = if at.embarked {
             AllowanceTerrain::Embarked
         } else if matches!(u.kind.as_str(), "war_cart" | "maryannu_chariot_archer")
@@ -667,13 +680,13 @@ impl Game {
     /// Reuse the allowance only while the formation and board are fixed.
     /// A peer can have different embarkation or terrain bonuses at this very
     /// destination, so linked caps that read it still use the full rule.
-    pub(super) fn flood_allowance(&self, uid: u32) -> impl FnMut(StepPosition) -> f64 + '_ {
+    pub(super) fn flood_allowance(&self, uid: u32) -> impl FnMut(StepPosition<'_>) -> f64 + '_ {
         let unit = &self.units[&uid];
         let cap = self.unit_moves_cap(uid);
         let mut allowances = [[None; 3]; 2];
         move |at| {
             if !matches!(cap, MovesCap::Own) {
-                return self.capped_moves_at(uid, &cap, at.pos);
+                return self.capped_moves_at(uid, &cap, at.tile.pos);
             }
             let conditions = self.allowance_conditions(unit, at);
             let slot = &mut allowances[conditions.emergency as usize][conditions.terrain as usize];

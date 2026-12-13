@@ -23,8 +23,8 @@
 //! Exploration first for this lane, "so the civic chased is the government
 //! that will actually be adopted"; version two's cheapest-gate rule lost that.
 //!
-//! The Merchant Republic carries +15% Production toward districts and two
-//! more trade routes (`data/governments.json`); Monarchy carries a second
+//! In Gathering Storm the Merchant Republic grants +15% Production toward
+//! districts and +10% Gold in cities with a Governor. Monarchy carries a second
 //! military slot and a Housing per level of Walls. 180107Z's military slots
 //! held Feudal Contract and Retainers at t100.
 //!
