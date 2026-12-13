@@ -272,7 +272,7 @@ impl BasicAi {
     /// Whether `CIVVIS_ENVELOPE_AUDIT` asked for the reuse audit. Read once:
     /// the check sits in the hottest path in the simulator, and an environment
     /// lookup per reuse would be measuring the instrument.
-    fn envelope_audit_enabled() -> bool {
+    pub(super) fn envelope_audit_enabled() -> bool {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ENVELOPE_AUDIT").is_some())
     }

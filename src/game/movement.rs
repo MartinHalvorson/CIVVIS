@@ -470,7 +470,7 @@ impl Game {
             // The shipped route ladder, per tile: Ancient and Medieval roads
             // cost 1 MP, Industrial 0.75, Modern 0.5, Railroads 0.25.
             let mut route: f64 = match tile.road {
-                5 => 0.25,
+                5 => Self::RAIL_MOVEMENT,
                 4 => 0.5,
                 3 => 0.75,
                 _ => 1.0,
@@ -515,6 +515,31 @@ impl Game {
         );
         cost.max(0.0)
     }
+
+    /// A custom terrain or feature can make a step cheaper than a railway.
+    /// In that case the geometric retreat check defers to the usual flood.
+    pub(crate) fn ordinary_step_floor(&self) -> bool {
+        self.rules.terrains.values().all(|t| t.move_cost >= 1.0)
+            && self.rules.features.values().all(|f| f.move_cost >= 0.0)
+    }
+
+    /// Maximum distance to an attack origin, given `ordinary_step_floor`.
+    /// The first step off a roadless tile costs at least one movement point.
+    /// Then allow railways all the way. The attack flood only fires from a
+    /// tile with movement left, even after a fresh unit's unaffordable step.
+    pub(crate) fn max_approach_steps(&self, uid: u32) -> Option<i32> {
+        let unit = &self.units[&uid];
+        let start = self.map.get(unit.pos)?;
+        let moves = self.unit_max_moves(uid);
+        if !moves.is_finite() {
+            return None;
+        }
+        let (first, spent) = if start.road == 0 { (1, 1.0) } else { (0, 0.0) };
+        let later = ((moves - spent) / Self::RAIL_MOVEMENT).ceil() as i32;
+        Some(first + later.saturating_sub(1).max(0))
+    }
+
+    const RAIL_MOVEMENT: f64 = 0.25;
 
     pub(super) fn crosses_river(&self, from: Pos, to: Pos) -> bool {
         let Some(a) = self.map.get(from) else {

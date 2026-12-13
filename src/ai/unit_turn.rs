@@ -17,6 +17,8 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod retreat_check;
+
 enum HealingPriority {
     City,
     Friendly,
@@ -476,6 +478,9 @@ impl BasicAi {
                 .filter(|until| g.turn < *until)
                 .and(memory.danger)
         });
+        if remembered.is_none() && hp > 0 && self.out_of_reach(g, pid, here) {
+            return None;
+        }
         let envelopes = self.enemy_attack_envelopes(g, pid);
         // ★★★★ MOST UNITS ARE OUT OF EVERY ENVELOPE AND WERE PAYING A FULL
         // EVACUATION PRICE TO FIND OUT. `retreat_step` runs for every military
