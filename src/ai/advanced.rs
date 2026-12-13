@@ -2056,6 +2056,10 @@ struct SettlementPrefilterMemo {
     scores: crate::fast_map::FastMap<Pos, f64>,
 }
 
+/// Look up a value by plot. Candidate lists, never the buckets here,
+/// determine the visit order and break ties.
+type SettlementScores = crate::fast_map::FastMap<Pos, f64>;
+
 /// The part of a settlement score that does not depend on the settler's
 /// origin or on live unit positions. It is safe to reuse for every city and
 /// settler while the map and city layout remain unchanged. Threat, support,
@@ -2073,7 +2077,7 @@ struct SettlementAtlas {
     /// Changes each time the atlas accepts a new view. A scan borrowing
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
-    values: BTreeMap<Pos, f64>,
+    values: SettlementScores,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
