@@ -143,6 +143,52 @@ fn the_upgrade_discount_is_taken_before_the_floor_and_the_rounding() {
 }
 
 #[test]
+fn a_same_resource_upgrade_spends_gold_without_rebuying_the_material() {
+    let mut game = settled_seat(73_841);
+    game.players[0].techs.insert(crate::name!("castles"));
+    game.players[0].gold = 500.0;
+    game.game_speed = GameSpeed::Online;
+    let pos = game.cities[&game.player_city_ids(0)[0]].pos;
+    let uid = game.spawn_test_unit("horseman", 0, pos);
+    assert_eq!(game.strategic_stockpile(0, crate::name!("horses")), 0.0);
+    let (target, gold, materials) = game.unit_gold_upgrade_offer(0, uid).unwrap();
+    assert_eq!(target, "courser");
+    assert!(gold > 0.0);
+    assert_eq!(materials, 0.0);
+    game.apply(0, &Action::UpgradeUnit { unit: uid }).unwrap();
+    assert_eq!(game.units[&uid].kind, target);
+    assert_eq!(game.players[0].gold, 500.0 - gold);
+    assert_eq!(game.strategic_stockpile(0, crate::name!("horses")), 0.0);
+
+    // A unique predecessor may have a smaller training bill.
+    for formation in 0..=2 {
+        let (_, iron) = game
+            .unit_upgrade_price_in_formation(0, "tagma", "cuirassier", formation)
+            .unwrap();
+        assert_eq!(iron, 0.0);
+    }
+}
+
+#[test]
+fn a_new_resource_is_charged_for_each_member_before_the_policy_discount() {
+    let mut game = settled_seat(73_842);
+    game.game_speed = GameSpeed::Online;
+    for (formation, niter) in [(0, 10.0), (1, 20.0), (2, 30.0)] {
+        let quote = game
+            .unit_upgrade_price_in_formation(0, "man_at_arms", "musketman", formation)
+            .unwrap();
+        assert_eq!(quote.1, niter);
+    }
+    game.players[0].policies.insert(crate::name!("retinues"));
+    for (formation, oil) in [(0, 1.0), (1, 1.0), (2, 2.0)] {
+        let quote = game
+            .unit_upgrade_price_in_formation(0, "ironclad", "destroyer", formation)
+            .unwrap();
+        assert_eq!(quote.1, oil);
+    }
+}
+
+#[test]
 fn a_corps_and_an_army_pay_for_every_body_they_carry() {
     let mut game = settled_seat(7_405);
     let pos = game.cities[&game.player_city_ids(0)[0]].pos;
