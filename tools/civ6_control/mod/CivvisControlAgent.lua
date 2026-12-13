@@ -8873,7 +8873,7 @@ end
 -- rival's Campus once it has seen the tile, and never the host's odds: live
 -- 080206Z lost both of its late Steal Tech Boosts (t159, t164) in the leader's
 -- cities. `names` keeps the old shape (sorted OperationType strings); each
--- `targets` row is { op, x, y, success?, fail? } for the first target plot (the
+-- `targets` row is { op, x, y, turns?, success?, fail? } for the first target plot (the
 -- city plot when the host names none). nil when nothing is offered. A global
 -- table, not a top-level local: the main chunk is near Lua's register ceiling.
 CivvisSpyMenu = {
@@ -8901,6 +8901,14 @@ CivvisSpyMenu = {
 						target = Map.GetPlotByIndex(plots[1]) or cityPlot;
 					end
 					local row = { op = operation.OperationType, x = target:GetX(), y = target:GetY() };
+					-- EspionagePopup.lua:72 displays the operation Index here.
+					-- No duration reading must cost the Spy its menu or odds.
+					local turns = try(function()
+						return UnitManager.GetTimeToComplete(operation.Index, unit);
+					end, nil);
+					if type(turns) == "number" and turns > 0 and turns % 1 == 0 then
+						row.turns = turns;
+					end
 					local odds = try(function()
 						return UnitManager.GetResultProbability(operation.Index, unit, target);
 					end, nil);
@@ -14029,18 +14037,33 @@ end;
 -- alliance proposals was answered either ("0 of 636" above, the same
 -- finding). Reloading the autosave played the same board into the same send,
 -- so one hang became three. Sending nothing gives up nothing.
-CivvisTrade.quarantinedUntil = function(subject)
-	local spec = cfg.DealSessionQuarantine;
+CivvisTrade.quarantineFrom = function(spec, slot, subject)
 	if type(spec) ~= "string" or spec == "" then return nil; end
-	local cache = CivvisTrade.quarantine;
+	local cache = CivvisTrade[slot];
 	if cache == nil or cache.spec ~= spec then
 		cache = { spec = spec, last = {} };
 		for player, last in string.gmatch(spec, "(%d+):(%d+)") do
 			cache.last[tonumber(player)] = tonumber(last);
 		end
-		CivvisTrade.quarantine = cache;
+		CivvisTrade[slot] = cache;
 	end
 	return cache.last[subject];
+end;
+CivvisTrade.quarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionQuarantine, "quarantine", subject);
+end;
+-- ★★★ A PEACE ASK HAS ITS OWN, SHORTER HOLD. The game-long hold above was a
+-- war to the end: 126 of the 146 wars with a major that ended in peace over
+-- the 2026-12-11..13 live games ended within three turns of a peace ask we
+-- submitted, and `civvis-t12-20261213T042944Z` was eliminated at t134 after
+-- its t37 peace ask hung the Ottomans' turn and 13 later asks went unsent.
+-- The climb names here the last turn of the peace hold for each held rival
+-- (`hold_hung_rival` in civ6_civvis_climb.py: ten turns past the first hang,
+-- the rest of the game after a second), baked as
+-- `DealSessionPeaceQuarantine = "3:47"`. A rival not named keeps the hold
+-- above for its peace asks too, so an older climb changes nothing.
+CivvisTrade.peaceQuarantinedUntil = function(subject)
+	return CivvisTrade.quarantineFrom(cfg.DealSessionPeaceQuarantine, "peaceQuarantine", subject);
 end;
 -- ★★ A ROCK BAND DOES NOT PLAY BEHIND A DEAL SESSION. A concert raises
 -- `RockBandMoviePopup`, which takes an engine event lock for its cinematic
@@ -14087,6 +14110,8 @@ end;
 CivvisTrade.ask = function(pid, subject, action, kind, turn)
 	local trade = CivvisTrade;
 	local lastQuarantined = CivvisTrade.quarantinedUntil(subject);
+	local peaceLast = kind == "peace" and CivvisTrade.peaceQuarantinedUntil(subject) or nil;
+	if peaceLast ~= nil then lastQuarantined = peaceLast; end
 	local quarantined = lastQuarantined ~= nil and type(turn) == "number"
 		and turn <= lastQuarantined;
 	if quarantined then
@@ -21709,6 +21734,22 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- The operation itself opens the selection prompt; the blocker handler
 			-- above supplies the selected belief only after that native state exists.
 			local started = operate(unit, OP["UNITOPERATION_EVANGELIZE_BELIEF"], {});
+			-- ★ A BELIEF PROMPT LEFT STANDING. An evangelize whose ADD_BELIEF never
+			-- landed is dropped the next turn (`religion_enhancement_failed`), but
+			-- the selection it opened stays open, and while it does the host will
+			-- start no further evangelize. `civvis-t12-20261213T035308Z` (Deity):
+			-- Holy Order failed at t96, ENDTURN_BLOCKING_BELIEF then stood on every
+			-- turn to t167, and 200 `cannot_evangelize_BELIEF_MOSQUE` refusals
+			-- left the religion without a worship belief until Maya's launch.
+			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
+			-- way. The prompt is asking for a belief, so this choice answers it:
+			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
+			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+				emit("evangelize_standing_prompt", {
+					turn = turn, unit = subject, belief = resolved,
+				});
+				started = true;
+			end
 			if not started then return false, "cannot_evangelize_" .. resolved; end
 			pendingReligionChoice = {
 				mode = "evangelize",
@@ -31380,7 +31421,8 @@ CivvisQueue.checkAiPhaseStall = function()
 	-- lock still held, with the context and turn that took it.
 	local held, overflow = {}, nil;
 	CivvisK.guard(function()
-		local ledger = ExposedMembers.CivvisEventLocks;
+		local ledger = ExposedMembers and ExposedMembers.CivvisEventLocks;
+		if type(ledger) ~= "table" or type(ledger.held) ~= "table" then return; end
 		for id, entry in pairs(ledger.held) do
 			held[#held + 1] = { id = id, ctx = entry.ctx, turn = entry.turn, at = entry.at };
 		end

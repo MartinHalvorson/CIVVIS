@@ -2426,6 +2426,62 @@ purchases, a Trader purchase and two Monument purchases. In each case
 the corrected seat moved a unit instead. The profiles and legacy planner
 are unchanged. This measures a rules change and gives no win estimate.
 
+## v60 (2026-12-12) — City Centers retain permanent features
+
+`Game::found_city_for` used to clear every feature. In the Gathering Storm
+`Features` table only Woods, Rainforest and Marsh have `Removable = 1`.
+In 1,472 recorded foundations the host retained all 148 floodplains, 12
+geothermal fissures and seven volcanic soils. The same rule now applies to
+every seat, including `AdvancedAi::legacy()`.
+
+With the old founding rule, the settlement planning changes reproduced
+the previous **17,934 decisions / `0xe4d9_1880_8f43_0d36`**. Changing only
+the shared founding rule reproduced the full change byte for byte,
+**17,773 decisions / `0x97c4_ddd5_53b2_7ed1`**. The profiles and legacy
+planner are unchanged.
+
+The revised game on seed 31337 reaches a levy by seat 3 at action 1,808.
+The maintenance exemption from #7100 changes the price of two trades,
+at actions 2,026 and 2,249. Charging for levied units again in a comparison
+build restored every action of the earlier v60 run
+(`0xe8f6_e198_3d5a_a7d2`).
+
+| Seed | Old decisions | New decisions | First differing action (one-based) | Retained feature |
+|---|---:|---:|---:|---|
+| 73 | 855 | 855 | — | — |
+| 31337 | 2,342 | 2,340 | 431 | Grassland floodplains at Athens and Memphis |
+| 95000000 | 3,468 | 3,575 | 204 | Geothermal fissure at Rome, grassland floodplains at Thebes |
+| 424242 | 8,156 | 7,890 | 3,052 | Grassland floodplains at Sparta |
+| 8675309 | 3,113 | 3,113 | — | — |
+
+## v61 (2026-12-12) — Serfdom retires Ilkum
+
+Gathering Storm's `ObsoletePolicies` table retires Ilkum at Serfdom and
+both Serfdom and Bastions at Public Works. Both later economic cards give
+new Builders two additional charges. The shared rules now reflect those
+three retirements and the grant from Public Works.
+
+On seed 424242, seat 4 slots Feudal Contract at action 6,753 where
+it used to slot the obsolete Ilkum. The other four streams are identical.
+The same five profiles and frozen planner go from **17,773 decisions /
+`0x97c4_ddd5_53b2_7ed1`** to **17,773 decisions /
+`0x4425_764e_5417_62f1`**.
+
+## v62 (2026-12-12) — a resource starts paying on discovery
+
+A citizen in Xi’an worked the same Plains tile for 1 Food and 1 Production
+on turns 7 and 8, then 2 of each when Animal Husbandry revealed Horses on
+turn 9. The city now prices the ground using its owner's discoveries. An
+observer who already sees the deposit cannot make the city earn it sooner.
+
+The five profiles with the same legacy planner move from **17,773
+decisions / `0x4425_764e_5417_62f1`** to **17,031 decisions /
+`0x4249_0366_10f8_2d8c`**. The first different actions on seeds 73,
+31337, 95000000, 424242 and 8675309 are respectively 196, 178, 163,
+324 and 131. The same build with the earlier Builder policy rules produced
+the same 17,031 actions. This change comes from city income and citizen
+assignments.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

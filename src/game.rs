@@ -4568,6 +4568,13 @@ pub struct HostUnitFacts {
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug, Default)]
 pub struct HostSpyTarget {
     pub pos: Pos,
+    /// The turn this offer was observed. A simulated future turn must
+    /// price the operation again even if the mirror still holds the menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_turn: Option<u32>,
+    /// Turns to complete, including speed and discounts (EspionagePopup.lua:72).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u32>,
     #[serde(default)]
     pub success: Option<f64>,
     #[serde(default)]
@@ -11249,6 +11256,16 @@ impl Game {
         )
     }
 
+    /// Projects.SpaceRace includes the four launches and both laser stations.
+    /// Train Astronauts uses the same district but has SpaceRace = 0.
+    pub(crate) fn is_space_race_project(project: &str) -> bool {
+        Self::is_space_project(project)
+            || matches!(
+                project,
+                "lagrange_laser_station" | "terrestrial_laser_station"
+            )
+    }
+
     /// A handicapped AI major: the seats the calibration knobs reach.
     fn calibrated_rival_seat(&self, pid: usize) -> bool {
         self.players
@@ -13104,17 +13121,19 @@ impl Game {
                 }
             }
             Some(Item::Project { project }) => {
-                // Model the late-game factory, power and specialist stack that
-                // the compact city layer does not represent explicitly.
-                if self
-                    .rules
-                    .projects
-                    .get(project)
-                    .and_then(|spec| spec.district)
-                    == Some(crate::name!("spaceport"))
-                {
-                    bonus += 1.0;
-                }
+                // Online already prices the project at its speed-scaled cost.
+                // A Spaceport alone grants no production multiplier. Retain
+                // the older late-game production estimate at other speeds.
+                let space_race = if self.game_speed == GameSpeed::Online {
+                    Self::is_space_race_project(project.as_str())
+                } else {
+                    let spaceport =
+                        self.rules.projects[project].district == Some(crate::name!("spaceport"));
+                    if spaceport {
+                        bonus += 1.0;
+                    }
+                    spaceport
+                };
                 bonus += self.gov_effects(pid).project_production_pct / 100.0;
                 if self.grants_city_state_unique_bonus(pid, "Hong Kong") {
                     bonus += 0.20;
@@ -13148,22 +13167,22 @@ impl Game {
                 } else if self.congress_effect_active("public_works_program", "B", project) {
                     bonus -= 0.5;
                 }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport")) {
+                if space_race {
                     bonus += self.governor_effect(
                         pid,
                         cid,
                         crate::name!("space_project_production_pct"),
                     ) / 100.0;
-                }
-                if self.rules.projects[project].district == Some(crate::name!("spaceport"))
-                    && (self.city_has_building_family(
+                    if self.city_has_building_family(
                         &self.cities[&cid],
                         crate::name!("military_academy"),
                     ) || self
-                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport")))
-                {
-                    bonus += self.policy_effect(pid, crate::name!("space_project_production_pct"))
-                        / 100.0;
+                        .city_has_building_family(&self.cities[&cid], crate::name!("seaport"))
+                    {
+                        bonus += self
+                            .policy_effect(pid, crate::name!("space_project_production_pct"))
+                            / 100.0;
+                    }
                 }
                 let completions = self.players[pid]
                     .counters
@@ -15043,10 +15062,9 @@ impl Game {
             })
     }
 
-    /// The native simulator's laser-station model. It remains separate from
-    /// the host reading below because advancing a speculative game must never
-    /// mutate it using a snapshot's real-world measurement.
-    fn modeled_exoplanet_speed(&self, pid: usize) -> f64 {
+    /// Native flight speed for the interval starting on this turn. Speculative
+    /// play uses the model even if the host supplied a speed for the rankings.
+    fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
             return 0.0;
@@ -15060,6 +15078,7 @@ impl Game {
                 .get("project:terrestrial_laser_station")
                 .copied()
                 .unwrap_or(0) as f64
+            + self.station_flight_bonus(pid, interval_start)
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
@@ -15071,9 +15090,11 @@ impl Game {
             return;
         }
         let destination = self.science_victory_points_needed(pid);
-        self.players[pid].exoplanet_distance = (self.players[pid].exoplanet_distance
-            + self.modeled_exoplanet_speed(pid))
-        .min(destination);
+        // Congress has settled this turn's competitions already. A prize
+        // just announced affects the flight ahead, after this elapsed leg.
+        let speed = self.modeled_exoplanet_speed(pid, self.turn.saturating_sub(1));
+        self.players[pid].exoplanet_distance =
+            (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
             self.set_winner(pid, "science");
         }

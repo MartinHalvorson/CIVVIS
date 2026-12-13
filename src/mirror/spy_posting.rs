@@ -17,6 +17,9 @@ pub struct StateSpyTarget {
     pub op: String,
     pub x: i32,
     pub y: i32,
+    /// UnitManager.GetTimeToComplete for this operation and idle Spy.
+    #[serde(default)]
+    pub turns: Option<f64>,
     #[serde(default)]
     pub success: Option<f64>,
     #[serde(default)]

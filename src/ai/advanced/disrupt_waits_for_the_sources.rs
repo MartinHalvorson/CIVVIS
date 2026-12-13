@@ -48,8 +48,14 @@
 //! runnable disruption is quoted at least a quarter. Xanadu in the Deity
 //! t8-20261127T144348Z continuation offered 25.4% at t162. The Spy gained
 //! sources and only began the disruption at t166, two turns before the
-//! expedition and too late to finish. Mars is a warning, not an exact ETA.
-//! Earlier, or with worse odds, the preparation still has its place.
+//! expedition and too late to finish. Mongolia already showed 74 technologies.
+//!
+//! There is more room when the public total is low. At the first post-Mars
+//! reading of at most 69 technologies, the median observed time to launch
+//! was 13 turns in each T11 Deity group (Diplomatic victory off and on).
+//! In that window on Online speed, keep preparing the two lowest eligible
+//! quotes if both operations fit. Use the public count only. A rival can
+//! already have Smart Materials at that count.
 //!
 //! Off: unchanged.
 
@@ -64,6 +70,14 @@ pub(crate) const SOURCES_FIRST_BELOW: f64 = 0.7;
 /// Keep preparing below the first host quote tier that gives the immediate
 /// attempt at least a one-in-four chance in the last pre-expedition window.
 const LAST_WINDOW_MIN_ODDS: f64 = 0.25;
+
+/// Gathering Storm has 69 technologies through Information. The researched
+/// count is a pace signal, never proof of which branches the rival holds.
+const INFORMATION_TECHS: usize = 69;
+
+/// Gain Sources lifts the host's 25.4% and 37.1% tiers to 49.6% and 62.5%.
+/// A better immediate offer takes the shot, even on the slower clock.
+const MARS_PREPARE_BELOW: f64 = 0.4;
 
 /// A Gain Sources the host quotes at least this sure counts as safe.
 const SOURCES_SURE: f64 = 0.999;
@@ -111,7 +125,43 @@ impl AdvancedAi {
                 .science_projects
                 .contains("launch_mars_colony")
             && Self::racer_spy_disrupt_runnable(g, spy, legal, threats);
-        (!last_window).then(|| sources.clone())
+        (!last_window || Self::time_to_prepare_after_mars(g, spy, owner, disrupt))
+            .then(|| sources.clone())
+    }
+
+    /// Only the host's post-Mars shortcut calls this. The two operations
+    /// usually cost four Online turns each. Keep a shorter visible deadline
+    /// and the limit on game turns ahead of the statistical estimate.
+    fn time_to_prepare_after_mars(g: &Game, spy: u32, owner: usize, disrupt: f64) -> bool {
+        if g.game_speed != crate::setup::GameSpeed::Online
+            || disrupt >= MARS_PREPARE_BELOW
+            || !g
+                .observed_public_empire_stats
+                .get(&owner)
+                .and_then(|stats| stats.techs)
+                .is_some_and(|n| (1..=INFORMATION_TECHS).contains(&n))
+        {
+            return false;
+        }
+        let Some(agent) = g.spies.get(&spy) else {
+            return false;
+        };
+        let (Some(prep), Some(mission)) = (
+            g.spy_mission_duration(agent, "gain_sources"),
+            g.spy_mission_duration(agent, "disrupt_rocketry"),
+        ) else {
+            return false;
+        };
+        let turns = prep.saturating_add(mission);
+        turns <= 8
+            && (g.max_turns == 0 || g.turn.saturating_add(turns) < g.max_turns)
+            && !g.players.iter().any(|p| {
+                p.alive
+                    && !p.is_minor
+                    && !p.is_barbarian
+                    && Self::science_expedition_clock(g, p.id)
+                        .is_some_and(|remaining| remaining <= f64::from(turns))
+            })
     }
 
     /// The Disrupt Rocketry odds of `spy` where it stands and whether its
@@ -288,6 +338,8 @@ mod tests {
             (
                 "gain_sources".to_string(),
                 HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos,
                     success: Some(sources),
                     fail: Some(0.0),
@@ -296,6 +348,8 @@ mod tests {
             (
                 "disrupt_rocketry".to_string(),
                 HostSpyTarget {
+                    observed_turn: None,
+                    turns: None,
                     pos: pad,
                     success: Some(disrupt),
                     fail: Some(0.335938),
@@ -441,6 +495,54 @@ mod tests {
             Some("gain_sources"),
             "the shortcut does not substitute simulator odds for a native quote",
         );
+    }
+
+    #[test]
+    fn low_odds_after_mars_use_the_public_count_and_preserve_the_urgent_offer() {
+        let (mut g, city, spy) = racer_with_a_pad(0);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.players[1].science_projects.extend([
+            "launch_moon_landing".to_string(),
+            "launch_mars_colony".to_string(),
+        ]);
+        let pick = |g: &Game| mission(&played(on(), g), spy).unwrap();
+        for (count, odds, expected) in [
+            (None, 0.253906, "disrupt_rocketry"),
+            (Some(0), 0.253906, "disrupt_rocketry"),
+            (Some(69), 0.253906, "gain_sources"),
+            (Some(69), 0.371094, "gain_sources"),
+            (Some(69), 0.496094, "disrupt_rocketry"),
+            (Some(70), 0.253906, "disrupt_rocketry"),
+            (Some(74), 0.253906, "disrupt_rocketry"),
+        ] {
+            std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+                .entry(1)
+                .or_default()
+                .techs = count;
+            quote(&mut g, spy, city, odds, 1.0);
+            assert_eq!(pick(&g), expected, "count={count:?}, odds={odds}");
+        }
+        std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+            .get_mut(&1)
+            .unwrap()
+            .techs = Some(68);
+        // No dependency on the rival's private technology identities.
+        g.players[1].techs.insert(crate::name!("smart_materials"));
+        assert_eq!(pick(&g), "gain_sources");
+        g.players[1].techs.remove(&crate::name!("smart_materials"));
+        assert_eq!(pick(&g), "gain_sources");
+        g.game_speed = crate::setup::GameSpeed::Standard;
+        assert_eq!(pick(&g), "disrupt_rocketry");
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.max_turns = g.turn + 8;
+        assert_eq!(pick(&g), "disrupt_rocketry");
+        g.max_turns += 1;
+        assert_eq!(pick(&g), "gain_sources");
+        g.players[0]
+            .science_projects
+            .insert("exoplanet_expedition".into());
+        g.players[0].exoplanet_distance = g.science_victory_points_needed(0) - 8.0;
+        assert_eq!(pick(&g), "disrupt_rocketry");
     }
 
     #[test]
