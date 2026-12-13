@@ -115,6 +115,12 @@ jobs:
           fi
       - name: Test the repository tooling
         run: python3 tools/run_tool_tests.py
+      - name: TEMPORARY second parallel run
+        run: python3 tools/run_tool_tests.py > /tmp/second.log 2>&1; tail -5 /tmp/second.log; grep -E '^(FAIL|running|::warning)' /tmp/second.log || true
+      - name: TEMPORARY third parallel run
+        run: python3 tools/run_tool_tests.py > /tmp/third.log 2>&1; tail -5 /tmp/third.log; grep -E '^(FAIL|running|::warning)' /tmp/third.log || true
+      - name: TEMPORARY the serial command, for the count and the time
+        run: python3 -m unittest discover -s tools -p 'test_*.py' 2>&1 | tail -4
       - name: Check generated evaluation status
         run: python3 tools/eval_manifest.py --check
       - name: Validate branch, ownership, overlap, and commits
