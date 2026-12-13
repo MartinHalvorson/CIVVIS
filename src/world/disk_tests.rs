@@ -54,6 +54,50 @@ fn disk_walk_keeps_both_row_parities_and_stops_at_the_same_cell() {
 }
 
 #[test]
+fn clipped_disks_match_every_distance_at_seams_and_poles() {
+    for (width, height) in [(17, 12), (18, 13), (9, 35), (37, 3)] {
+        for map in [WorldMap::new(width, height), WorldMap::arena(width, height)] {
+            for tile in map.tiles.values() {
+                let center = tile.pos;
+                for radius in [1, 3, 6, (width - 1) / 2, width / 2, width + height] {
+                    let mut expected: Vec<_> = map
+                        .tiles
+                        .values()
+                        .map(|other| other.pos)
+                        .filter(|&p| map.distance(center, p) <= radius)
+                        .collect();
+                    expected.sort_unstable();
+                    assert_eq!(
+                        map.disk(center, radius),
+                        expected,
+                        "{:?} {width}x{height} {center:?} r{radius}",
+                        map.topology
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn global_disks_use_only_the_addressable_tiles_in_coordinate_order() {
+    let mut map = WorldMap::new(13, 8);
+    let mut plots: Vec<_> = map.tiles.values().copied().step_by(3).collect();
+    plots.reverse();
+    plots.push(Tile::new((25, 3)));
+    map.tiles = TileGrid::from_tiles(13, 8, plots);
+    let center = (0, 0);
+    check_disk(&map, center, 6);
+    check_disk(&map, center, 21);
+    check_disk(&map, (0, -22), 21);
+    let mut expected = map.disk(center, 21);
+    let old = expected.remove(0);
+    map.tiles.get_mut(&old).unwrap().pos = expected[1];
+    assert_eq!(map.disk(center, 21), expected);
+    assert_eq!(map.disk(center, i32::MAX), expected);
+}
+
+#[test]
 fn tile_count_alone_cannot_certify_a_complete_disk() {
     let mut map = WorldMap::new(12, 9);
     let center = hex::offset_to_axial(6, 4);
