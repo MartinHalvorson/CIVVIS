@@ -2966,6 +2966,44 @@ fn stacked_escort_sheds_a_stale_formation_link() {
 }
 
 #[test]
+fn a_planned_founding_keeps_the_walk_deadline_until_the_settler_is_gone() {
+    let (mut host, home, site) = stacked_escort_fixture();
+    host.turn = 6;
+    let settler = host.spawn_test_unit("settler", 0, site);
+    let mut ai = AdvancedAi::new();
+    ai.enable_settle_sooner();
+    ai.enable_settler_walk_clock_runs_all_game();
+    ai.settler_targets.insert(settler, site);
+    ai.settler_walk_started.insert(settler, 1);
+    walk_out(&mut ai, &host, settler, 5);
+    let plan = stacked_escort_plan(&host);
+
+    // Model a site the view accepts but the host blocks for city spacing
+    // (the refusal at turn 70 of Science seed 612126043).
+    let mut view = host.clone();
+    ai.advanced_units(&mut view, 0, &plan);
+    assert!(view.city_at(site).is_some());
+    assert!(!view.units.contains_key(&settler));
+    std::sync::Arc::make_mut(&mut host.blocked_city_sites).insert(site);
+    assert!(host.apply(0, &Action::FoundCity { unit: settler }).is_err());
+
+    // Stepping another Settler on the speculative board used to discard
+    // the first one's clock even before the end of the pass.
+    let other = view.spawn_test_unit("settler", 0, home);
+    ai.note_settler_walk(&view, 0, other);
+    assert_eq!(ai.settler_walk_started.get(&settler), Some(&1));
+    assert_eq!(ai.note_settler_walk(&host, 0, settler), (1, 5));
+    host.turn += 1;
+    assert_eq!(ai.note_settler_walk(&host, 0, settler), (1, 6));
+
+    // If the founding is confirmed, the next pass sees the new city
+    // without its founder and clears both clocks.
+    ai.advanced_units(&mut view, 0, &plan);
+    assert!(!ai.settler_walk_started.contains_key(&settler));
+    assert!(!ai.settler_walk_clock.contains_key(&settler));
+}
+
+#[test]
 fn a_refused_founding_is_not_journaled_as_a_decision() {
     let (mut game, _source, target) = stacked_escort_fixture();
     let settler = game.spawn_test_unit("settler", 0, target);

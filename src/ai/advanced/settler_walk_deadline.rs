@@ -217,8 +217,7 @@ impl AdvancedAi {
             .is_some_and(|cid| g.cities[&cid].owner == pid);
         let out = !at_home && !g.is_embarked(unit);
         let turn = g.turn;
-        self.settler_walk_clock
-            .retain(|other, _| g.units.contains_key(other));
+        // advanced_units prunes once before any Settler can found in the plan.
         let entry = self
             .settler_walk_clock
             .entry(uid)
