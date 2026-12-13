@@ -49,18 +49,18 @@ PATTERN = "test_*.py"
 
 #: The files that take longest, started first so that none of them is the
 #: last thing running on an otherwise idle machine. Order of starting only:
-#: a name that is missing here costs seconds, never a test. Measured on the
-#: hosted runner; `tools/test_run_tool_tests.py` fails on a name that no
-#: longer exists.
+#: a name that is missing here costs seconds, never a test. The eight slowest
+#: on the hosted runner on 2026-12-13 (the run prints the current ten);
+#: `tools/test_run_tool_tests.py` fails on a name that no longer exists.
 START_FIRST = (
-    "test_ops_supervisor_prebuild.py",
-    "test_ledger_clean_copy.py",
-    "test_civ6_ladder.py",
-    "test_no_personal_information.py",
+    "test_ops_win_clips.py",
+    "test_gene_fires.py",
+    "test_treatment_append_points.py",
+    "test_build_script_invalidation.py",
     "test_genes.py",
-    "test_ops_host_automation.py",
+    "test_civvis_hotseat_app.py",
+    "test_civ6_ladder.py",
     "test_civ6_hotseat.py",
-    "test_civvis_collab.py",
 )
 
 #: unittest's exit status when a run collected nothing (Python 3.12 and later).
