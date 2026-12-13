@@ -9325,6 +9325,17 @@
           "first-luxury-first-2": null
         }
       },
+      "fog-yields-to-a-stranded-settler": {
+        "rule_on": [
+          "fog-yields-to-a-stranded-settler"
+        ],
+        "head": null,
+        "ships": "fog-yields-to-a-stranded-settler",
+        "versions": {
+          "fog-yields-to-a-stranded-settler": null,
+          "fog-yields-to-a-stranded-settler-2": null
+        }
+      },
       "founding-voyage": {
         "rule_on": [],
         "head": null,

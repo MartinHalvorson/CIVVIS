@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `captives-come-home-3` | off (unmeasured) | Opt-in gene `captives-come-home-3` (version 3, carrying versions 1 and 2): the ransom counts Gold a turn while a rival races to space; see `advanced/captives_come_home.rs`. | 2 \| 3 |
+| `fog-yields-to-a-stranded-settler-2` | off (unmeasured) | Opt-in gene `fog-yields-to-a-stranded-settler-2`; see `Self::fog_yields_to_a_stranded_settler_2`. | 1 \| 2 |
 | `frame-steps-past-a-refusal` | off (unmeasured) | Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame skips a refused order and runs the rest; see `advanced/frame_steps_past_a_refusal.rs`. | 1 \| 1 |
 | `handed-lane-keeps-the-competition` | off (unmeasured) | Opt-in gene `handed-lane-keeps-the-competition`: a seat handed the Diplomatic lane keeps the racer's competition claim; see `advanced/diplo_competition_claim.rs`. | 1 \| 1 |
 | `outgunned-peace-learns-the-upgrade-3` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also read for a neighbour five technologies ahead off a Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`. | 2 \| 3 |
