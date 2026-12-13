@@ -373,6 +373,10 @@ jobs:
             exit 1
           fi
           echo "no rustc warnings in src/"
+      # TEMPORARY, removed before this pull request is ready: one run in which
+      # a sibling job fails, to see `cargo-test` go red for it.
+      - name: Deliberate failure for the gate's own negative check
+        run: exit 1
 
   # The published build at civvis.ai/beta compiles this same crate for the
   # browser (`src/wasm.rs`, gated to wasm32). `cargo test` never builds that
