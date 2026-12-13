@@ -492,6 +492,75 @@ fn immediate_great_people_require_stock_activation_sites_and_complete_work_capac
 }
 
 #[test]
+fn district_merchants_require_a_site_and_follow_the_owners_completed_districts() {
+    for (id, family, unique) in [
+        ("jamsetji_tata", "campus", "seowon"),
+        ("jamsetji_tata", "campus", "observatory"),
+        ("masaru_ibuka", "industrial_zone", "hansa"),
+        ("masaru_ibuka", "industrial_zone", "oppidum"),
+    ] {
+        let mut game = Game::new_full(2, 28, 18, 95_004, 300, 0, false);
+        let [home, foreign] = [0, 1].map(|pid| {
+            let settler = game
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            game.found_city_for(pid, game.units[&settler].pos, None)
+        });
+        skip_to_great_person(&mut game, id);
+        install_test_district(&mut game, foreign, family);
+        install_test_district(&mut game, home, "commercial_hub");
+        let price = game.gp_cost(0, "merchant");
+        game.players[0].gpp.insert("merchant".into(), price);
+        assert!(game.claim_great_person(0, "merchant", None).is_err());
+        assert_close(game.players[0].gpp["merchant"], price);
+        let site = install_test_district(&mut game, home, unique);
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert!(game.great_person_blocker(0, "merchant").is_some());
+        game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+        let before = game.tourism_per_turn_model(0);
+        let other = game.tourism_per_turn_model(1);
+        assert_eq!(recruit_current_merchant(&mut game), id);
+        assert_close(game.tourism_per_turn_model(0) - before, 10.0);
+        assert_close(game.tourism_per_turn_model(1), other);
+        game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+        assert_close(game.tourism_by_tile(0)[&site], 10.0);
+        game.cities
+            .get_mut(&home)
+            .unwrap()
+            .districts
+            .remove(Name::new(unique));
+        assert_close(game.tourism_per_turn_model(0), before);
+        let later = install_test_district(&mut game, home, family);
+        game.players[0].techs.insert(crate::name!("computers"));
+        game.players[0]
+            .civics
+            .insert(crate::name!("environmentalism"));
+        let map = game.tourism_by_tile(0);
+        assert_close(map[&later], 15.0);
+        assert!(!map.contains_key(&site));
+        assert_close(map.values().sum(), game.tourism_per_turn_model(0));
+    }
+}
+
+#[test]
+fn both_district_merchants_follow_lauder_and_stack_on_their_own_tiles() {
+    let (mut game, city, campus) = scientist_game(95_004);
+    let zone = install_test_district(&mut game, city, "industrial_zone");
+    skip_to_great_person(&mut game, "estee_lauder");
+    assert_eq!(recruit_current_merchant(&mut game), "estee_lauder");
+    let before = game.tourism_per_turn_model(0);
+    assert_eq!(recruit_current_merchant(&mut game), "jamsetji_tata");
+    assert_eq!(recruit_current_merchant(&mut game), "masaru_ibuka");
+    assert!(game.current_great_person("merchant").is_none());
+    let map = game.tourism_by_tile(0);
+    assert_close(map[&campus], 10.0);
+    assert_close(map[&zone], 10.0);
+    assert_close(game.tourism_per_turn_model(0) - before, 20.0);
+}
+
+#[test]
 fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
     let mut game = Game::new_full(2, 28, 18, 95_004, 300, 0, false);
     let mut cities = Vec::new();
@@ -921,6 +990,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
     const READ_BY_THE_ENGINE: &[&str] = &[
         "ancient_classical_wonder_multiplier",
         "annex_tile",
+        "campus_tourism",
         "city_production",
         "destination_foreign_trade_gold",
         "envoys",
@@ -935,6 +1005,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "great_work_art",
         "great_work_music",
         "great_work_writing",
+        "industrial_zone_tourism",
         "land_unit_formation",
         "land_unit_promotion_level",
         "libraries_science",

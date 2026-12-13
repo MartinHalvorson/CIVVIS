@@ -370,13 +370,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // shipped rung, number or rule changed.
     // Republican Legacy adds the wildcard and both specialty district
     // effects from Expansion2/Data/Expansion1_Governments.xml.
+    // Tata and Ibuka extend the Information Era merchant queue. They grant
+    // Tourism per Campus and Industrial Zone respectively. Earlier ledgers
+    // converted any points after Lauder to Faith.
     // Gathering Storm converts America's diplomatic slots to Wildcards
     // and gives Merchant Republic no unconditional Trade Route capacity.
     // Goddard and Kwolek join the roster. Von Braun grants Space Race
     // production in place of the previously modeled Wonder production.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:71882034a5c7fe35"
+        "fnv1a64:3e292210d555b574"
     );
 }
 

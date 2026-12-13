@@ -45,6 +45,8 @@
   "adam_smith": {"name":"Adam Smith","kind":"merchant","era":4,"cost":420,"effects":{"gold":420}},
   "levi_strauss": {"name":"Levi Strauss","kind":"merchant","era":6,"cost":960,"effects":{"gold":960}},
   "estee_lauder": {"name":"Estee Lauder","kind":"merchant","era":7,"cost":1320,"effects":{"gold":1320}},
+  "jamsetji_tata": {"name":"Jamsetji Tata","kind":"merchant","era":7,"cost":1320,"effects":{"campus_tourism":10}},
+  "masaru_ibuka": {"name":"Masaru Ibuka","kind":"merchant","era":7,"cost":1320,"effects":{"industrial_zone_tourism":10}},
   "antonin_dvorak": {"name":"Antonin Dvorak","kind":"musician","era":6,"cost":960,"effects":{"great_work_music":2}},
   "gauhar_jaan": {"name":"Gauhar Jaan","kind":"musician","era":7,"cost":1320,"effects":{"great_work_music":2}},
   "omar_khayyam": {"name":"Omar Khayyam","kind":"scientist","era":2,"cost":120,"effects":{"free_library":1,"libraries_science":1}},
