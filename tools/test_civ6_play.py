@@ -3636,6 +3636,21 @@ class DealSessionConfigTests(unittest.TestCase):
     def test_ordinary_play_keeps_direct_deals_by_default(self):
         self.assertIs(self._config()["DealSessions"], False)
 
+    def test_a_peace_hold_reaches_the_baked_config(self):
+        self.assertEqual(self._config()["DealSessionPeaceQuarantine"], "")
+        self.assertEqual(
+            self._config(deal_session_peace_quarantine=["3:47", "5:60"])
+            ["DealSessionPeaceQuarantine"], "3:47,5:60")
+        args = civ6_play.build_parser().parse_args(
+            ["--deal-session-peace-quarantine", "03:047"])
+        self.assertEqual(args.deal_session_peace_quarantine, ["3:47"])
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--deal-session-peace-quarantine", '
+                      'dest="deal_session_peace_quarantine",', source)
+        self.assertIn("cfg.DealSessionPeaceQuarantine", (
+            Path(__file__).resolve().parent / "civ6_control" / "mod"
+            / "CivvisControlAgent.lua").read_text())
+
     def test_a_deal_session_quarantine_reaches_the_baked_config(self):
         self.assertEqual(self._config()["DealSessionQuarantine"], "")
         self.assertEqual(

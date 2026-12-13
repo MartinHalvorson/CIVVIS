@@ -23,6 +23,28 @@ plain read-only SQLite database with the whole ruleset in it — `LoyaltyLevels`
 `Happinesses`, `GlobalParameters`, `Units`, and 400-odd more tables. Query it
 directly before changing any number.
 
+## Online Congress calendar
+
+Gathering Storm sets the first World Congress in the Medieval era. Its
+30-turn regular interval on Standard becomes 20 turns on Online in
+`GameSpeed_Durations`. The Online simulation opens the vote on Medieval entry.
+Each player has one full round to submit a ballot. The result takes effect
+on the next turn and remains in force through the next regular vote.
+
+In the held-out Online Deity records, 1,528 of 1,528 observed Medieval
+entries showed zero turns left and then 19. Of 9,362 regular reviews,
+9,355 had a recorded submission on the previous turn. The other seven
+lacked that record. Both laws remained active across 7,901 complete
+20-turn intervals. In 231 of 232 complete one-turn delays, a Special
+Session occupied the scheduled result turn. All 223 delays with both
+effects observable on both days retained both laws.
+
+An Online city capture can queue a Special Session for the next round.
+A session that actually opens can delay the regular vote. A stale request
+has no effect on the calendar. Saving preserves the next regular opening.
+The interval between special sessions and voting windows on other game
+speeds are unchanged.
+
 ## Diplomatic Victory Points
 
 The lane that steals most of our live games is the one whose sources are
@@ -115,6 +137,22 @@ counts; `EmergencyRewards` joined to `ModifierArguments` for the award.
 | Nobel Peace Prize | `ERA_INDUSTRIAL`+ **and Sweden in the game** | Diplomatic Favor per turn | 1 point |
 | Send Aid | none | the aid project (200) | 2 points, 100 Favor |
 | Send Military Aid | none | the aid project (200) | 2 points, 100 Favor |
+
+**International Space Station and flight speed.** First place attaches
+`ISS_FIRST_PLACE_SPACESHIP_SPEED`. Its `Amount` is 3 light-years per turn.
+`ISS_SPACESHIP_SPEED_REQUIREMENTS` requires the Exoplanet Expedition, so
+winning before launch still helps the eventual flight. The model stores
+the first award turn and applies one bonus. The validation games contained
+no repeat awards from which to measure stacking.
+
+On ledger `7d682d80`, 84 held-out games had final standings. Of 50 visible
+leaders already in flight, 41 gained exactly three points of speed at
+settlement. Seven gained more and two had no change. None of the other 83
+visible flights gained exactly three. Distance advanced at the old rate
+in 49 of 50 cases and at the accelerated rate immediately in none. All
+40 readable following legs matched the new rate. All 13 visible leaders
+who launched later within 25 turns started at four or more.
+These checks use public standings, which can still change before resolution.
 
 ⚠ **The Nobel prizes need Sweden.** `NOBEL_PRIZE_TARGET_REQUIREMENTS` tests
 `REQUIREMENT_GAME_HAS_CIVILIZATION_OR_LEADER_TRAIT` for
@@ -214,6 +252,21 @@ winner matched 1,453 and 1,363 respectively. I also compared public point
 totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
+
+### Regular ballots in tournament games
+
+Gathering Storm requires a direction, target and at least one vote on each
+regular resolution before advancing (`WorldCongressPopup.lua`,
+`CanMoveToNextPhase`). In `gene_screen` each major participates even
+when Diplomatic Victory is disabled. A player pursuing a different
+explicit goal uses its usual choice policy and casts one free vote.
+Adaptive and Diplomatic players keep their spending policies, including
+players who switch to Diplomacy during the game.
+
+A player can run out of replans before its orders reach Congress. Before
+ending the turn it checks for missing regular votes and casts only the
+free ones, using a fresh view with rivals' ballots hidden. Emergency
+eligibility, live games and single-objective evaluations are unchanged.
 
 ### The target, with the number that was missing
 

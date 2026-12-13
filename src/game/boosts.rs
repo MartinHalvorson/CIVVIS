@@ -3,42 +3,65 @@
 //! Whether a boost's trigger is met (`boost_met`) and how far along it is
 //! (`boost_progress`); the turn's `check_boosts`; sharing a technology
 //! boost with a team; the fraction a boost is worth for a node
-//! (`node_boost_frac`, `boost_frac`); granting random boosts and completing
+//! (`node_boost_frac`); granting random boosts and completing
 //! random nodes; and finishing a tree node (`apply_tree_completion`).
 //!
-//! Moved verbatim out of the main `impl Game` block in `game.rs`
-//! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
-//! methods stay public; the code is otherwise unchanged.
 
 use super::*;
 
+#[cfg(test)]
+mod eureka_tests;
+
 impl Game {
-    /// Eureka/inspiration fraction (China's Dynastic Cycle: 50% vs 40%).
-    /// Boost grant for a named node, for callers that only know the node
-    /// (steals, goody huts, and applying a stored boost on selection).
+    /// Pay a Eureka at the price in force when the trigger fires.
+    /// Later changes to the world era reprice the technology, while the
+    /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
+    pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
+        let player = &mut self.players[pid];
+        if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
+            return;
+        }
+        let credit = self.tech_cost(tech.as_str()) * self.node_boost_frac(pid, tech.as_str(), true);
+        if self.players[pid].research.as_deref() == Some(tech.as_str()) {
+            self.players[pid].research_progress += credit;
+        } else if !self.add_to_host_research_bank(pid, tech, credit) {
+            self.players[pid].banked_eurekas.insert(tech, credit);
+        }
+    }
+
+    pub(super) fn eureka_progress(&self, pid: usize, tech: Name) -> f64 {
+        let player = &self.players[pid];
+        if !player.boosted_techs.contains(&tech) {
+            return 0.0;
+        }
+        // Legacy saves and exports without a quote carry only the flag.
+        player
+            .banked_eurekas
+            .get(&tech)
+            .copied()
+            .unwrap_or_else(|| {
+                self.tech_cost(tech.as_str()) * self.node_boost_frac(pid, tech.as_str(), true)
+            })
+    }
+
+    /// Price a boost for its recipient, including grants from huts and
+    /// Great People on nodes with no ordinary boost row.
     pub(super) fn node_boost_frac(&self, pid: usize, name: &str, techs: bool) -> f64 {
         let tree = if techs {
             &self.rules.techs
         } else {
             &self.rules.civics
         };
-        match tree.get(name).and_then(|spec| spec.boost.as_ref()) {
-            Some(boost) => self.boost_frac(pid, boost),
-            None => {
-                let mut percent = 40.0;
-                if self.has_ability(pid, "dynastic_cycle") {
-                    percent += 10.0;
-                }
-                percent / 100.0
-            }
-        }
-    }
-
-    pub(super) fn boost_frac(&self, pid: usize, b: &crate::rules::BoostSpec) -> f64 {
-        // China's Dynastic Cycle adds ten percentage points to the shipped
-        // per-boost grant (40 everywhere except Near Future Governance's 90).
-        let mut percent = b.percent.unwrap_or(40.0);
+        let mut percent = tree
+            .get(name)
+            .and_then(|spec| spec.boost.as_ref()?.percent)
+            .unwrap_or(40.0);
         if self.has_ability(pid, "dynastic_cycle") {
+            percent += 10.0;
+        }
+        // COMMEMORATION_SCIENTIFIC_GA_BOOSTS adds ten points when the
+        // Eureka fires. Selecting it in a later age keeps the earned grant.
+        if techs && self.dedication_active(pid, "free_inquiry") {
             percent += 10.0;
         }
         percent / 100.0
@@ -47,41 +70,37 @@ impl Game {
     /// Eureka (techs) or Inspiration (civics) boosts on `n` random
     /// not-yet-boosted entries.
     pub(super) fn grant_random_boosts(&mut self, pid: usize, n: usize, techs: bool) {
-        let game_speed = self.game_speed;
         for _ in 0..n {
-            let cands: Vec<(Name, f64)> = if techs {
+            let cands: Vec<Name> = if techs {
                 self.rules
                     .techs
-                    .iter()
-                    .filter(|(name, _)| {
+                    .keys()
+                    .filter(|name| {
                         let p = &self.players[pid];
                         !p.techs.contains(*name) && !p.boosted_techs.contains(*name)
                     })
-                    .map(|(name, s)| (*name, game_speed.scale(s.cost)))
+                    .copied()
                     .collect()
             } else {
                 self.rules
                     .civics
-                    .iter()
-                    .filter(|(name, _)| {
+                    .keys()
+                    .filter(|name| {
                         let p = &self.players[pid];
                         !p.civics.contains(*name) && !p.boosted_civics.contains(*name)
                     })
-                    .map(|(name, s)| (*name, game_speed.scale(s.cost)))
+                    .copied()
                     .collect()
             };
             if cands.is_empty() {
                 return;
             }
-            let (name, cost) = cands[self.rng.below(cands.len())];
-            let f = self.node_boost_frac(pid, &name, techs);
+            let name = cands[self.rng.below(cands.len())];
             if techs {
-                let p = &mut self.players[pid];
-                p.boosted_techs.insert(name);
-                if p.research.as_deref() == Some(name.as_str()) {
-                    p.research_progress += f * cost;
-                }
+                self.grant_eureka(pid, name);
             } else {
+                let cost = self.game_speed.scale(self.rules.civics[name.as_str()].cost);
+                let f = self.node_boost_frac(pid, &name, false);
                 self.grant_civic_inspiration(pid, name, f * cost);
             }
         }
@@ -126,14 +145,8 @@ impl Game {
                         .contains(&Name::new(technology))
             })
             .collect();
-        let cost = self.tech_cost(technology);
         for recipient in recipients {
-            let fraction = self.node_boost_frac(recipient, technology, true);
-            let player = &mut self.players[recipient];
-            player.boosted_techs.insert(Name::new(technology));
-            if player.research.as_deref() == Some(technology) {
-                player.research_progress += fraction * cost;
-            }
+            self.grant_eureka(recipient, Name::new(technology));
             self.note(
                 recipient,
                 "Science",
@@ -155,6 +168,8 @@ impl Game {
         first: bool,
     ) {
         let effects = if technology {
+            // A free technology can skip selection altogether.
+            self.players[pid].banked_eurekas.remove(&Name::new(node));
             self.rules.techs[node].effects.clone()
         } else {
             self.rules.civics[node].effects.clone()
@@ -217,43 +232,32 @@ impl Game {
         if self.players[pid].is_minor {
             return;
         }
-        let game_speed = self.game_speed;
-        let techs: Vec<(Name, f64, crate::rules::BoostSpec)> = self
-            .rules
-            .techs
-            .iter()
-            .filter_map(|(n, s)| s.boost.clone().map(|b| (*n, game_speed.scale(s.cost), b)))
-            .collect();
-        for (name, cost, b) in techs {
+        let rules = Arc::clone(&self.rules);
+        for (&name, spec) in &rules.techs {
+            let Some(boost) = &spec.boost else {
+                continue;
+            };
             let p = &self.players[pid];
-            if p.techs.contains(&Name::new(&name)) || p.boosted_techs.contains(&Name::new(&name)) {
+            if p.techs.contains(&name) || p.boosted_techs.contains(&name) {
                 continue;
             }
-            if self.boost_met(pid, &b) {
-                let f = self.boost_frac(pid, &b);
-                let p = &mut self.players[pid];
-                p.boosted_techs.insert(Name::new(&name));
-                if p.research.as_deref() == Some(name.as_str()) {
-                    p.research_progress += f * cost;
-                }
+            if self.boost_met(pid, boost) {
+                self.grant_eureka(pid, name);
                 self.dedication_trigger(pid, "eureka", 1);
             }
         }
-        let civics: Vec<(Name, f64, crate::rules::BoostSpec)> = self
-            .rules
-            .civics
-            .iter()
-            .filter_map(|(n, s)| s.boost.clone().map(|b| (*n, game_speed.scale(s.cost), b)))
-            .collect();
-        for (name, cost, b) in civics {
+        for (&name, spec) in &rules.civics {
+            let Some(boost) = &spec.boost else {
+                continue;
+            };
             let p = &self.players[pid];
-            if p.civics.contains(&Name::new(&name)) || p.boosted_civics.contains(&Name::new(&name))
-            {
+            if p.civics.contains(&name) || p.boosted_civics.contains(&name) {
                 continue;
             }
-            if self.boost_met(pid, &b) {
-                let f = self.boost_frac(pid, &b);
-                self.grant_civic_inspiration(pid, name, f * cost);
+            if self.boost_met(pid, boost) {
+                let credit = self.node_boost_frac(pid, name.as_str(), false)
+                    * self.game_speed.scale(spec.cost);
+                self.grant_civic_inspiration(pid, name, credit);
                 self.dedication_trigger(pid, "inspiration", 1);
             }
         }

@@ -1366,9 +1366,8 @@ impl Game {
         minimum_era: usize,
         maximum_era: usize,
     ) {
-        let game_speed = self.game_speed;
         for _ in 0..n {
-            let candidates: Vec<(Name, f64)> = self
+            let candidates: Vec<Name> = self
                 .rules
                 .techs
                 .iter()
@@ -1377,18 +1376,13 @@ impl Game {
                         && !self.players[pid].techs.contains(*name)
                         && !self.players[pid].boosted_techs.contains(*name)
                 })
-                .map(|(name, tech)| (*name, game_speed.scale(tech.cost)))
+                .map(|(name, _)| *name)
                 .collect();
             if candidates.is_empty() {
                 return;
             }
-            let (name, cost) = candidates[self.rng.below(candidates.len())];
-            let fraction = self.node_boost_frac(pid, &name, true);
-            let player = &mut self.players[pid];
-            player.boosted_techs.insert(Name::new(&name));
-            if player.research.as_deref() == Some(name.as_str()) {
-                player.research_progress += fraction * cost;
-            }
+            let name = candidates[self.rng.below(candidates.len())];
+            self.grant_eureka(pid, name);
         }
     }
 

@@ -19,6 +19,44 @@ fn settler_city() -> (Game, u32) {
 }
 
 #[test]
+fn center_only_yields_keep_unemployed_gold_and_observed_work() {
+    let (mut game, city) = settler_city();
+    let held = game.cities.get_mut(&city).unwrap();
+    let tile = *held.owned_tiles.iter().find(|p| **p != held.pos).unwrap();
+    held.owned_tiles = vec![held.pos];
+    held.buildings.clear();
+    let plan = game.city_citizen_plan(city);
+    assert!(plan.worked_tiles.is_empty() && plan.specialists.is_empty());
+    let idle = game.city_yields_before_palace(city, None);
+    assert_eq!(
+        idle,
+        game.city_yields_before_palace(city, Some(Yields::default()))
+    );
+
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, vec![tile]);
+    let mut expected = idle;
+    expected.add(game.workable_tile_yields(tile));
+    expected.gold -= 0.5;
+    assert_eq!(game.city_yields_before_palace(city, None), expected);
+}
+
+#[test]
+fn a_center_only_tile_list_can_still_have_a_specialist_job() {
+    let (mut game, city, _) = campus_city();
+    let held = game.cities.get_mut(&city).unwrap();
+    held.owned_tiles = vec![held.pos];
+    let jobs = game.city_specialist_jobs(&game.cities[&city]);
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(game.city_citizen_plan(city).specialists, ["campus"]);
+    let staffed = game.city_yields_before_palace(city, None);
+    Arc::make_mut(&mut game.observed_city_worked_tiles).insert(city, Vec::new());
+    let mut expected = game.city_yields_before_palace(city, None);
+    expected.add(jobs[0].1);
+    expected.gold -= 0.5;
+    assert_eq!(staffed, expected);
+}
+
+#[test]
 fn a_settler_banks_only_the_post_population_drop_growth_cost() {
     let (mut game, city) = settler_city();
     let post_settler_growth = game.growth_cost(2);

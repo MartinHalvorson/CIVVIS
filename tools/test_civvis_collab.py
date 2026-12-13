@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civvis_collab as collab
 import civvis_push_guard as push_guard
+import test_no_personal_information as check_names
 
 # No test may ask GitHub who is signed in, or reach its merge call. The address
 # a squash merge is authored with is "unknown" here, which is the plain merge
@@ -1302,6 +1303,34 @@ class PolicyTests(unittest.TestCase):
             commit_subjects=[],
         )
         self.assertIn("Machine ID must match the branch machine component", errors)
+
+    def test_a_branch_started_under_a_retired_machine_id_is_refused(self):
+        # Assembled from the check's own words: this file is public too.
+        retired = f"{check_names.GIVEN}s-m4-air"
+        self.assertEqual(collab.retired_machine(retired), "m4-air")
+        files = ["src/game.rs", "data/governments.json"]
+        subjects = ["claim: government cleanup", "Fix government cleanup"]
+        late = f"agent/{retired}/codex-47/government-cleanup-20261213T071236Z-a31f"
+        errors = collab.validate_pr(pr(late, body(machine=retired)), files=files, commit_subjects=subjects)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("retired", errors[0])
+        self.assertIn("the launcher then uses 'm4-air'", errors[0])
+        self.assertIn("start the task again", errors[0])
+        self.assertNotIn(retired, errors[0])  # a public log does not repeat it
+        # Started before every checkout could have had the swap: accepted.
+        early = late.replace("20261213T071236Z", "20261212T235959Z")
+        self.assertEqual(collab.validate_pr(pr(early, body(machine=retired)), files=files, commit_subjects=subjects), [])
+        # What the swap makes of it is accepted whenever it was started.
+        swapped = late.replace(retired, "m4-air")
+        self.assertEqual(collab.validate_pr(pr(swapped, body(machine="m4-air")), files=files, commit_subjects=subjects), [])
+        # An ID that fitted several machines names no single one to use.
+        shared = f"{check_names.FLEET}-mbp"
+        self.assertEqual(collab.retired_machine(shared), "")
+        errors = collab.validate_pr(pr(late.replace(retired, shared), body(machine=shared)),
+                                    files=files, commit_subjects=subjects)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("this computer's ID from docs/MACHINES.md", errors[0])
+        self.assertNotIn(shared, errors[0])
 
     def test_every_changed_file_must_be_claimed(self):
         errors = collab.validate_pr(

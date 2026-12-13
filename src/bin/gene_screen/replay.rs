@@ -4,11 +4,19 @@ use civvis::game::VictoryConditions;
 use serde::Serialize;
 use std::io::Write;
 
+#[path = "replay/family.rs"]
+mod family;
+pub(super) use family::Family;
+
 /// The index on a row is zero-based and local to one worker. A typo here
 /// would silently select a different map or draw.
 pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
-    if present(args, "--replay-flip") && present(args, "--replay-target") {
-        return Err("choose only one of --replay-flip and --replay-target".into());
+    let changes = ["--replay-flip", "--replay-target", "--replay-family"];
+    if changes.iter().filter(|flag| present(args, flag)).count() > 1 {
+        return Err(
+            "choose only one replay change: --replay-flip, --replay-target or --replay-family"
+                .into(),
+        );
     }
     for flag in ["--analyze", "--list", "--append", "--json"] {
         if present(args, flag) {
@@ -19,6 +27,7 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
         "--replay-game",
         "--replay-flip",
         "--replay-target",
+        "--replay-family",
         "--games",
         "--start-seed",
         "--out",
@@ -62,11 +71,22 @@ pub(super) struct Flip {
 }
 
 #[derive(Serialize)]
-pub(super) struct Change {
-    seat: usize,
-    tag: String,
-    before: bool,
-    after: bool,
+#[serde(rename_all = "lowercase")]
+pub(super) enum Change {
+    Flip {
+        seat: usize,
+        tag: String,
+        before: bool,
+        after: bool,
+    },
+    Family {
+        seat: usize,
+        tag: String,
+        enabled: bool,
+        members: Vec<String>,
+        before: Option<String>,
+        after: Option<String>,
+    },
 }
 
 impl Flip {
@@ -106,7 +126,7 @@ impl Flip {
         let bit = &mut genomes[self.seat][self.column];
         let before = *bit;
         *bit = !before;
-        Change {
+        Change::Flip {
             seat: self.seat,
             tag: self.tag,
             before,
@@ -188,8 +208,8 @@ struct Replay<'a> {
     batch_games: usize,
     header: &'a Header,
     rows: &'a [Row],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    flip: Option<Change>,
+    #[serde(flatten)]
+    change: Option<Change>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<&'a Target>,
 }
@@ -200,25 +220,25 @@ pub(super) fn write(
     games: usize,
     game: usize,
     rows: &[Row],
-    flip: Option<Change>,
+    change: Option<Change>,
     target: Option<&Target>,
 ) -> serde_json::Result<()> {
     serde_json::to_writer(
         out,
         &Replay {
-            kind: if flip.is_some() {
-                "gene_screen_replay_flip"
-            } else if target.is_some() {
-                "gene_screen_replay_target"
-            } else {
-                "gene_screen_replay"
+            kind: match (&change, target) {
+                (Some(Change::Flip { .. }), None) => "gene_screen_replay_flip",
+                (Some(Change::Family { .. }), None) => "gene_screen_replay_family",
+                (None, Some(_)) => "gene_screen_replay_target",
+                (None, None) => "gene_screen_replay",
+                (Some(_), Some(_)) => unreachable!("replay changes are mutually exclusive"),
             },
             game,
             seed: header.start_seed + game as u64,
             batch_games: games,
             header,
             rows,
-            flip,
+            change,
             target,
         },
     )
@@ -237,10 +257,19 @@ mod tests {
         };
         assert_eq!(parse("--replay-game 0").unwrap(), 0);
         assert_eq!(
+            parse("--replay-game 2 --replay-family 1:tag=on").unwrap(),
+            2
+        );
+        assert_eq!(
             parse("--replay-game 624 --games 625 --start-seed 17").unwrap(),
             624
         );
         for bad in [
+            "--replay-family 1:tag=on",
+            "--replay-game 1 --replay-family",
+            "--replay-game 1 --replay-family 1:a=on --replay-family 1:a=off",
+            "--replay-game 1 --replay-family 1:a=on --replay-flip 2:tag",
+            "--replay-game 1 --replay-family 1:a=on --replay-target 1:civvis",
             "--replay-flip 1:tag",
             "--replay-target 1:science",
             "--replay-game 0 --replay-target",
