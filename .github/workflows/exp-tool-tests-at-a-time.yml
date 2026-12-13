@@ -1,0 +1,77 @@
+# Experiment, not for merge. The tooling suite is the longest step of
+# `collaboration-policy`, which is the critical path of every pull request
+# that keeps its gate run or takes the fast lane. It runs one test file to a
+# process, four at a time on a four-core runner, and takes 57 s where the
+# files' own times add up to 221 s. Is it the cores that hold it there, or
+# the four places? Some of the longest files wait on child processes and
+# timers, and a place that is waiting is a core doing nothing.
+name: exp-tool-tests-at-a-time
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-tool-tests-at-a-time.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-tool-tests-at-a-time-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["4 6 8 12 16 4", "16 12 8 6 4 16", "8 4 12 6 16 8"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch clean source revisions for provenance checks
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          ledger = json.loads(Path("docs/gene_ledger.json").read_text())
+          commits = set()
+          for group in ("sources", "reporting_batches"):
+              for entry in ledger.get(group, []):
+                  if entry.get("unverified"):
+                      continue
+                  commit = (entry.get("build") or {}).get("commit", "")
+                  if re.fullmatch(r"[0-9a-f]{40}", commit):
+                      commits.add(commit)
+          for commit in sorted(commits):
+              subprocess.run(
+                  ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", commit],
+                  check=True,
+              )
+          PY
+      - name: The machine
+        run: |
+          nproc
+          free -g | sed -n 2p
+          python3 --version
+      - name: The suite at each number of files at a time
+        run: |
+          for jobs in ${{ matrix.order }}; do
+            /usr/bin/time -f "TIMED jobs=$jobs wall=%e user=%U sys=%S maxrss_kb=%M" \
+              python3 tools/run_tool_tests.py --jobs "$jobs" > "suite-$jobs.log" 2> "time-$jobs.log" || true
+            ran="$(grep -E '^Ran [0-9]+ tests' "suite-$jobs.log" | tail -1)"
+            apart="$(grep -c 'passed when run by itself' "suite-$jobs.log" || true)"
+            failed="$(grep -cE '^(FAIL|failed) ' "suite-$jobs.log" || true)"
+            echo "RESULT order ${{ matrix.order }} | $(grep TIMED "time-$jobs.log") | $ran | passed only apart: $apart | failed lines: $failed"
+          done
+      - name: The slowest files at four and at sixteen
+        if: always()
+        run: |
+          for jobs in 4 16; do
+            echo "== $jobs at a time"
+            grep -E '^ok +[0-9.]+ s' "suite-$jobs.log" | sort -k2 -rn | sed -n 1,12p || true
+            grep -iE 'warning|by itself|FAIL' "suite-$jobs.log" | sed -n 1,20p || true
+          done
