@@ -100,7 +100,7 @@ class HeadRecheckTest(unittest.TestCase):
 
     def _recheck(self, *, since_fetch: int, pin: str = "head", fetch_ok: bool = True,
                  origin: str = HEAD, fetched: bool = True,
-                 chase_limit: int = 300) -> list[str]:
+                 chase_limit: int = 300, replaying: bool = False) -> list[str]:
         block = _between("  # >>> head recheck\n", "  # <<< head recheck\n")
         fetch_status = 0 if fetch_ok else 1
         script = "\n".join([
@@ -109,6 +109,7 @@ class HeadRecheckTest(unittest.TestCase):
             f"PIN={pin}", f"HEAD_REVISION={HEAD}", "SUP=/dev/null",
             "HEAD_RECHECK_AFTER_S=15",
             f"HEAD_CHASE_LIMIT_S={chase_limit}",
+            f"PLAYING_BUILT_HEAD={HEAD}" if replaying else "",
             'say() { print -r -- "say $*" }',
             'sleep() { print -r -- "sleep $1" }',
             # Every `git fetch` is reported on fd 3; `rev-parse` answers origin.
@@ -167,6 +168,12 @@ class HeadRecheckTest(unittest.TestCase):
         out = self._recheck(since_fetch=0, origin=NEWER, fetched=False)
         self.assertIn("during fresh build; rebuilding exact head before launch", out[1])
         self.assertNotIn("launch", out)
+
+    def test_a_replayed_built_head_is_not_rechecked_against_main(self) -> None:
+        # `civvis-game-supervisor.sh`, "built head replay": the head is behind
+        # origin/main by design and nothing was built at this boundary.
+        self.assertEqual(self._recheck(since_fetch=6550, origin=NEWER, replaying=True), ["launch"])
+        self.assertEqual(self._recheck(since_fetch=20, origin=NEWER, replaying=True), ["launch"])
 
     def test_a_recheck_that_cannot_reach_github_launches_the_verified_head(self) -> None:
         out = self._recheck(since_fetch=90, fetch_ok=False)

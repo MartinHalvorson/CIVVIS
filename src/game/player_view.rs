@@ -1,6 +1,30 @@
 //! The planning board contains observations, never authoritative hidden state.
 //! Keep this inside Game so derived indexes can be rebuilt after redaction.
+use super::visibility::{GridSight, SightSet};
 use super::*;
+
+/// A grid visits positions in the same order as the map of sightings.
+/// Walk past each earlier coordinate once. The border pass can ask about an
+/// earlier position again, so a backwards query uses the original lookup
+/// and leaves the forward walk in place.
+fn tile_memory_reader<'a, T>(memory: &'a BTreeMap<Pos, T>) -> impl FnMut(&Pos) -> Option<&'a T> {
+    let mut entries = memory.iter();
+    let mut next = entries.next();
+    let mut last = None;
+    move |pos| {
+        if last.is_some_and(|previous| *pos < previous) {
+            return memory.get(pos);
+        }
+        last = Some(*pos);
+        while let Some((key, value)) = next {
+            if key >= pos {
+                return (key == pos).then_some(value);
+            }
+            next = entries.next();
+        }
+        None
+    }
+}
 
 impl Game {
     /// `rules` plus the synthetic unknown terrain the decision view needs.
@@ -27,7 +51,15 @@ impl Game {
     /// unknown/prior representation as the Civilization VI mirror. Last-seen
     /// cities and terrain come from the observer's memory, not today's world.
     pub fn player_decision_view(&self, pid: usize) -> Self {
-        let mut view = self.player_decision_view_inner(pid);
+        // The authoritative board is only read here. Share one memo for
+        // the seat's sight, its loyalty and the met cities' yield readings.
+        let _memo = self.query_memo();
+        let bits = self.player_vision_frame(pid);
+        self.decision_view_with_sight(pid, &GridSight::new(&self.map.tiles, &bits))
+    }
+
+    fn decision_view_with_sight(&self, pid: usize, visible: &impl SightSet) -> Self {
+        let mut view = self.player_decision_view_inner(pid, visible);
         // Espionage checks the city's districts, not just its map tiles.
         // Restore only pads already on the redacted map with a known parent
         // city. Neither a hidden city nor a pad under unexplored fog is read.
@@ -47,12 +79,7 @@ impl Game {
         view
     }
 
-    fn player_decision_view_inner(&self, pid: usize) -> Self {
-        // The authoritative board is only read here. Its loyalty and yield
-        // readbacks below ask every owned and met city for its yields, each of
-        // which values the owner's whole luxury allocation; one memo shares it.
-        let _memo = self.query_memo();
-        let visible = self.player_visibility(pid);
+    fn player_decision_view_inner(&self, pid: usize, visible: &impl SightSet) -> Self {
         let viewers = self.visibility_viewers(pid);
         // What each hex was last seen as across every viewer's memory: the
         // newest sighting, a later viewer winning a tie. With one viewer —
@@ -75,10 +102,12 @@ impl Game {
                 }
                 tiles
             });
-        let known = |pos: &Pos| -> Option<&RememberedTile> {
-            match &merged {
-                Some(tiles) => tiles.get(pos).map(|(_, tile)| *tile),
-                None => self.players[pid].remembered_tiles.get(pos),
+        let mut personal = tile_memory_reader(&self.players[pid].remembered_tiles);
+        let mut shared = merged.as_ref().map(tile_memory_reader);
+        let mut known = |pos: &Pos| -> Option<&RememberedTile> {
+            match &mut shared {
+                Some(read) => read(pos).map(|(_, tile)| *tile),
+                None => personal(pos),
             }
         };
         let mut remembered = BTreeMap::new();
@@ -92,15 +121,15 @@ impl Game {
                 }
             }
         }
-        for city in self.cities.values().filter(|c| visible.contains(&c.pos)) {
-            remembered.insert(city.id, self.remember_city_for_viewer(city, pid, &visible));
+        for city in self.cities.values().filter(|c| visible.sees_tile(c.pos)) {
+            remembered.insert(city.id, self.remember_city_for_viewer(city, pid, visible));
         }
         // A fort can be seen while its center stays under fog.
         for memory in remembered.values_mut() {
-            self.refresh_defending_district_memory(memory, &visible);
+            self.refresh_defending_district_memory(memory, visible);
         }
         remembered
-            .retain(|id, city| !visible.contains(&city.pos) || self.city_at(city.pos) == Some(*id));
+            .retain(|id, city| !visible.sees_tile(city.pos) || self.city_at(city.pos) == Some(*id));
         let mut view = self.clone();
         view.observed_settlement_loyalty = self
             .observed_settlement_loyalty
@@ -116,9 +145,11 @@ impl Game {
                 .filter_map(|p| p.pantheon.as_deref())
                 .map(Name::new),
         );
-        for tile in view.map.tiles.values_mut() {
+        // Redacting a copy preserves its tile order. Read the corresponding
+        // sight bit directly, including when a hand-built grid has holes.
+        for (index, tile) in view.map.tiles.values_mut().enumerate() {
             let pos = tile.pos;
-            if visible.contains(&pos) {
+            if visible.sees_index(index, pos) {
                 // Strategic resources below our discovery technology must not
                 // become visible merely because the model knows their type.
                 if let Some(resource) = tile.resource {
@@ -135,7 +166,7 @@ impl Game {
             }
         }
         view.units.retain(|id, unit| {
-            unit.owner == pid || (visible.contains(&unit.pos) && self.unit_visible_to(*id, pid))
+            unit.owner == pid || (visible.sees_tile(unit.pos) && self.unit_visible_to(*id, pid))
         });
         for unit in view.units.values_mut().filter(|unit| unit.owner != pid) {
             // Seeing a unit is not access to its owner's investment ledger,
@@ -189,7 +220,7 @@ impl Game {
         for city in remembered.values().filter(|c| c.owner != pid) {
             view.cities.insert(city.id, public_city(city));
             Arc::make_mut(&mut view.observed_city_max_wall_hp).insert(city.id, city.wall_max);
-            if visible.contains(&city.pos) {
+            if visible.sees_tile(city.pos) {
                 Arc::make_mut(&mut view.observed_city_strength)
                     .insert(city.id, self.city_strength(city.id));
             }
@@ -237,7 +268,7 @@ impl Game {
                 .owner_city
                 .is_some_and(|id| !view.cities.contains_key(&id))
             {
-                let owner = if visible.contains(&tile.pos) {
+                let owner = if visible.sees_tile(tile.pos) {
                     tile.owner_city
                         .and_then(|id| self.cities.get(&id))
                         .map(|c| c.owner)
@@ -373,12 +404,12 @@ impl Game {
         view.chronicle.siege = Default::default();
         view.chronicle.unit_move_trails = Default::default();
         view.chronicle.nuclear_strikes = Default::default();
-        view.barb_camps.retain(|pos, _| visible.contains(pos));
+        view.barb_camps.retain(|pos, _| visible.sees_tile(*pos));
         for cooldown in view.barb_camps.values_mut() {
             // A visible camp does not disclose its next spawn countdown.
             *cooldown = 0;
         }
-        view.barb_naval_camps.retain(|pos| visible.contains(pos));
+        view.barb_naval_camps.retain(|pos| visible.sees_tile(*pos));
         view.barb_camp_guards.clear();
         view.barb_scout_homes.clear();
         view.barb_raider_homes.clear();

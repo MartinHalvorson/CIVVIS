@@ -9,6 +9,10 @@
 
 use super::*;
 
+/// Gathering Storm's `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING`: the
+/// stockpile of its fuel a unit's owner must hold for the unit to heal.
+pub(crate) const MIN_STOCKPILE_FOR_UNIT_HEALING: f64 = 1.0;
+
 impl Game {
     /// Classify a tile from a unit owner's perspective for passive healing.
     /// Districts use the district rate, while any foreign civilization's
@@ -98,6 +102,34 @@ impl Game {
         }
     }
 
+    /// Whether `unit` is cut off from healing by its fuel: it burns a
+    /// strategic resource each turn (`resource_maintenance`), does not have
+    /// its upkeep waived, and its owner holds less than
+    /// `MIN_STOCKPILE_FOR_UNIT_HEALING` of that resource.
+    ///
+    /// Gathering Storm's `GlobalParameters.xml` sets
+    /// `STRATEGIC_RESOURCE_MINIMUM_FOR_UNIT_HEALING` to 1. On the live host
+    /// across the 2026-12-11/12 games, a damaged fuel-burning unit that stood
+    /// still with no order healed on 13 of 1,167 turns when the stockpile it
+    /// burns read below 1 after upkeep, and on 360 of 552 turns when it read
+    /// 1 or more. Domination duel civvis-t12-20261212T191501Z ran its Oil to
+    /// 0 at turn 204, and four Rocket Artillery sat at 37-57 hp in our cities
+    /// to the score loss at 251 while the Siege of Istanbul waited for a fit
+    /// gun. The -1 Strength per unpaid unit is modelled separately in
+    /// `process_strategic_resources`.
+    pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
+        if unit.free_upkeep {
+            return false;
+        }
+        let spec = &self.rules.units[unit.kind];
+        if spec.resource_maintenance <= 0.0 {
+            return false;
+        }
+        spec.requires_resource.is_some_and(|resource| {
+            self.strategic_stockpile(unit.owner, resource) < MIN_STOCKPILE_FOR_UNIT_HEALING
+        })
+    }
+
     pub fn unit_heal_rate(&self, uid: u32) -> i32 {
         self.unit_heal_rate_for(&self.units[&uid])
     }
@@ -139,6 +171,13 @@ impl Game {
         }
         if spec.domain.as_deref() == Some("air") && self.air_capacity_at(unit.owner, unit.pos) <= 0
         {
+            return 0;
+        }
+        // Nothing recovers on an empty fuel stockpile. A unit that burns a
+        // strategic resource each turn heals only while its owner still holds
+        // `MIN_STOCKPILE_FOR_UNIT_HEALING` of it after the turn's upkeep
+        // (`begin_turn` pays upkeep before it heals); see `unit_fuel_starved`.
+        if self.unit_fuel_starved(unit) {
             return 0;
         }
         // Bound once, below the guards that mean "cannot recover at all" — a
@@ -284,3 +323,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
