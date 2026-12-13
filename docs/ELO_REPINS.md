@@ -2437,8 +2437,14 @@ every seat, including `AdvancedAi::legacy()`.
 With the old founding rule, the settlement planning changes reproduced
 the previous **17,934 decisions / `0xe4d9_1880_8f43_0d36`**. Changing only
 the shared founding rule reproduced the full change byte for byte,
-**17,773 decisions / `0xe8f6_e198_3d5a_a7d2`**. The profiles and legacy
+**17,773 decisions / `0x97c4_ddd5_53b2_7ed1`**. The profiles and legacy
 planner are unchanged.
+
+The revised game on seed 31337 reaches a levy by seat 3 at action 1,808.
+The maintenance exemption from #7100 changes the price of two trades,
+at actions 2,026 and 2,249. Charging for levied units again in a comparison
+build restored every action of the earlier v60 run
+(`0xe8f6_e198_3d5a_a7d2`).
 
 | Seed | Old decisions | New decisions | First differing action (one-based) | Retained feature |
 |---|---:|---:|---:|---|
