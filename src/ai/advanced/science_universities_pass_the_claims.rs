@@ -3,7 +3,8 @@
 //! [`SCIENCE_UNIVERSITY_ONLINE_TURNS`] Online turns takes the head of its
 //! queue each turn, ahead of the economy items the routine claims hold there:
 //! an Industrial Zone, a Workshop, a Commercial Hub, a Market, a Harbor and a
-//! Lighthouse.
+//! Lighthouse. A fresh Builder can also wait when the Builders already in
+//! the field can improve every worked tile that needs one.
 //!
 //! **Why (live Deity, 6-player Continents, Online, the 22 Science-seat games
 //! of 2026-11-18 that reached turn 100).** Science per Campus city at t150 was
@@ -52,7 +53,7 @@
 //!    does not pass it, nor do the Granary, backlog Builder, deterrent and
 //!    siege-reservation writers ([`AdvancedAi::campus_and_library_holds`]).
 //!
-//! **What keeps its queue.** A Builder, a Settler, a Trader, a Granary, an
+//! **What keeps its queue.** A needed or funded Builder, a Settler, a Trader, a Granary, an
 //! Aqueduct, a Neighborhood, Walls, a Holy Site or Shrine, a wonder, a
 //! project, the Factory and power plants, saved work within two turns of done
 //! under `near-done-work-finishes`, and anything finishing this turn. The gene
@@ -62,7 +63,8 @@
 //! replay of `civvis-20261118T201051Z` t85 put Okayama's University ahead of a
 //! Quadrireme that way). `science-seat-campus-before-the-claims` measured what passing a
 //! Builder or Granary costs the empire (Production -9.9 at t100); this gene
-//! passes neither. A slower University keeps the claim's old rules. The
+//! still protects the Granary and the Builders needed on worked tiles.
+//! A slower University keeps the claim's old rules. The
 //! Library and the Research Lab keep the claim's own rules too. Off, nothing
 //! changes.
 //!
@@ -173,6 +175,34 @@ impl AdvancedAi {
             return None;
         }
         let name = match item {
+            Item::Unit { unit } if *unit == "builder" && invested <= 0.0 => {
+                // Handan t83 (20261206T015426Z) had 11 charges for eight
+                // worked tiles. Nine idle production tiles pushed demand
+                // to 11.3 charges, ahead of an eleven-turn University.
+                // Count only existing workers. A queue can change again
+                // this turn, including the very Builder we would displace.
+                if g.host_production_turns(cid, item)
+                    .is_some_and(|turns| turns <= 1.0)
+                    || g.host_saved_work.get(&cid).is_some_and(|saved| {
+                        saved
+                            .get(&Game::item_progress_key(item))
+                            .is_some_and(|paid| *paid > 0.0)
+                    })
+                {
+                    return None;
+                }
+                let charges: usize = g
+                    .player_unit_ids(pid)
+                    .into_iter()
+                    .map(|uid| &g.units[&uid])
+                    .filter(|worker| worker.kind == "builder")
+                    .map(|worker| worker.charges.max(0) as usize)
+                    .sum();
+                if charges == 0 || charges < BasicAi::unimproved_worked_tiles(g, pid) {
+                    return None;
+                }
+                "a fresh Builder for idle tiles"
+            }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
                 if spec.wonder {

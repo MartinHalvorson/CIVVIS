@@ -306,3 +306,44 @@ fn the_university_passes_the_economy_items_only() {
         );
     }
 }
+
+#[test]
+fn only_a_fresh_surplus_builder_can_wait_for_the_university() {
+    let (mut g, ranked, mut ai, plan) = board(15.0, true);
+    let cid = ranked[0];
+    let builder = unit("builder");
+    set_head(&mut g, cid, &builder, 0.0);
+    let backlog = BasicAi::unimproved_worked_tiles(&g, 0) as i32;
+    assert!(backlog > 0);
+    let worker = g.spawn_unit("builder", 0, g.cities[&cid].pos);
+    for (cover, paid, passes) in [
+        (backlog - 1, 0.0, false),
+        (backlog, 1.0, false),
+        (backlog, 0.0, true),
+    ] {
+        g.units.get_mut(&worker).unwrap().charges = cover;
+        set_head(&mut g, cid, &builder, paid);
+        let mut trial = g.clone();
+        let details = journalled(&mut ai, &mut trial, |ai, g| {
+            ai.claim_campus_building(g, 0, &plan)
+        });
+        assert_eq!(
+            head(&trial, cid),
+            Some(if passes {
+                university()
+            } else {
+                builder.clone()
+            }),
+            "cover {cover}, paid {paid}"
+        );
+        assert_eq!(
+            details
+                .iter()
+                .any(|line| line.starts_with(TAG) && line.contains("Builder")),
+            passes
+        );
+    }
+    ai.disable_science_universities_pass_the_claims();
+    ai.claim_campus_building(&mut g, 0, &plan);
+    assert_eq!(head(&g, cid), Some(builder));
+}
