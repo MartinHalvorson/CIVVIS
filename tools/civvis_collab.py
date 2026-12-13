@@ -4203,6 +4203,12 @@ def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
 #: two spellings together).
 LEDGER_BRANCH = "ledger"
 LEDGER_REMOTE_SUFFIX = "-ledger"
+#: A run's log on the ledger: the one kind of file that stays behind.
+LEDGER_LOG_SUFFIX = "events.jsonl.gz"
+#: The most small files `fetch_ledger_without_logs` brings in one go. A clone
+#: that lacks more than this never held the ledger (it has 6,900 run summaries,
+#: 320 MB) and goes on reading them on demand.
+LEDGER_TOP_UP_LIMIT = 500
 
 
 def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Optional[float] = None) -> bool:
@@ -4224,6 +4230,13 @@ def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Op
     follows finds the branch where it already is. What the clone holds stays,
     and a log it lacks is read on demand through that remote. A clone that
     never fetched the ledger is spared the 34 GB the same way.
+
+    Everything that is NOT a log still comes with the branch, as it did when
+    the fetch of everything brought it: the results table and each run's
+    summary are small, and `tools/live_status.py` reads them without asking
+    the network (`ledger_small_files_missing`). Only for a clone that held
+    them before: one that lacks more than `LEDGER_TOP_UP_LIMIT` is left to
+    read on demand.
 
     A failure is the caller's to ignore: a remote with no ledger (a fork, a
     test) is left with no ledger remote, exactly as it was.
@@ -4248,7 +4261,43 @@ def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Op
         came = False
     if not came and made and not git(root, "rev-parse", "--verify", "--quiet", tracking, check=False):
         run(("git", "-C", str(root), "config", "--remove-section", f"remote.{name}"), check=False)
+    if came:
+        try:
+            lacking = ledger_small_files_missing(root, tracking)
+            if 0 < len(lacking) <= LEDGER_TOP_UP_LIMIT:
+                # One request for all of them, the way git asks for what a partial clone lacks.
+                subprocess.run(
+                    ("git", "-C", str(root), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+                     "--quiet", name, "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
+                     "--filter=blob:none", "--stdin"),
+                    input="\n".join(lacking) + "\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=timeout, check=False, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        except (OSError, subprocess.SubprocessError):
+            pass
     return came
+
+
+def ledger_small_files_missing(root: Path, tracking: str) -> List[str]:
+    """The files at the ledger's tip that are not run logs and that this
+    clone does not hold, asked without fetching any of them."""
+    offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    listing = subprocess.run(("git", "-C", str(root), "ls-tree", "-r", tracking), text=True, check=False,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
+    if listing.returncode != 0:
+        return []
+    wanted = []
+    for line in listing.stdout.splitlines():
+        meta, _, path = line.partition("\t")
+        fields = meta.split()
+        if len(fields) == 3 and fields[1] == "blob" and not path.endswith(LEDGER_LOG_SUFFIX):
+            wanted.append(fields[2])
+    wanted = sorted(set(wanted))
+    if not wanted:
+        return []
+    held = subprocess.run(("git", "-C", str(root), "cat-file", "--batch-check=%(objectname) %(objecttype)"),
+                          input="\n".join(wanted) + "\n", text=True, check=False,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
+    return [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
 
 
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
