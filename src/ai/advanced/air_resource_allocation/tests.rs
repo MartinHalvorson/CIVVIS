@@ -34,6 +34,15 @@ fn fixture(stock: f64) -> (Game, AdvancedAi, Vec<u32>, [u32; 2]) {
     g.players[0].gold = 2000.0;
     g.players[0].gold_per_turn = 50.0;
     g.game_speed = GameSpeed::Online;
+    if stock > 25.0 {
+        crate::game::install_test_district(&mut g, first, "encampment");
+        let buildings = &mut g.cities.get_mut(&first).unwrap().buildings;
+        buildings.push(crate::name!("barracks"));
+        if stock > 30.0 {
+            buildings.push(crate::name!("armory"));
+        }
+    }
+    assert!(stock <= g.strategic_stockpile_capacity(0));
     g.at_war.clear();
     g.record_contact(0, 1);
     g.current = 0;
@@ -379,8 +388,17 @@ fn production_and_cash_cannot_replace_the_reserved_fuel_with_a_ground_unit() {
 }
 
 #[test]
+fn a_full_unexpanded_stockpile_cannot_carry_the_wing_online() {
+    let (mut g, _, _, _) = fixture(25.0);
+    g.map.tiles.get_mut(&(6, 12)).unwrap().resource = None;
+    assert_eq!(g.strategic_stockpile_capacity(0), 25.0);
+    assert!(AdvancedAi::air_surge_bomber_goal(&g, 0) < 2);
+}
+
+#[test]
 fn the_bank_pays_training_once_then_carries_two_real_aircraft() {
     let (mut g, mut ai, _, cities) = fixture(30.0);
+    assert_eq!(g.strategic_stockpile_capacity(0), 30.0);
     g.map.tiles.get_mut(&(6, 12)).unwrap().resource = None;
     assert_eq!(g.strategic_resource_rate(0, "aluminum"), 0.0);
     assert!(ai.air_surge_production(&mut g, 0));
@@ -404,6 +422,7 @@ fn the_bank_pays_training_once_then_carries_two_real_aircraft() {
             .strategic_resource_shortages
             .contains_key(&crate::name!("aluminum")));
     }
+    assert_eq!(g.strategic_stockpile(0, crate::name!("aluminum")), 0.0);
 }
 
 #[test]

@@ -16,7 +16,7 @@
 - [ ] Ownership/overlap is coordinated above
 - [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
-- [ ] `cargo test --profile ci --locked`
+- [ ] `CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked`
 - [ ] Relevant focused tests
 - [ ] Soak run for engine changes, or reason it is not applicable
 - [ ] No unrelated formatting, generated output, or runtime artifacts

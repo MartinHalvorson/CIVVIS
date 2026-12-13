@@ -289,6 +289,127 @@ impl AdvancedAi {
         }
     }
 
+    /// Break an exact tie on the final native order. Chengdu (060847Z,
+    /// turn 79) placed a +4 Campus on a worked 1 Food / 5 Production mill
+    /// despite an unused +4 offer. Deciding here keeps the planner's queue,
+    /// other cities' production previews and the original board intact.
+    pub fn native_worked_improvement_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        district: Name,
+        from: Pos,
+    ) -> Option<Pos> {
+        if !self.districts_price_the_improvement
+            || !matches!(district.as_str(), "campus" | "industrial_zone")
+        {
+            return None;
+        }
+        let city = g.cities.get(&cid)?;
+        let tile = g.map.get(from)?;
+        let worked = g.observed_city_worked_tiles.get(&cid)?;
+        let menu = g.host_district_plots.get(&cid)?.get(&district)?;
+        let available = |pos| {
+            let item = Item::District { district, pos };
+            menu.contains(&pos)
+                && g.host_observed.contains(&pos)
+                && g.item_invested_production(cid, &item) == 0.0
+                && g.can_produce(pid, cid, &item)
+        };
+        if city.owner != pid
+            || tile.owner_city != Some(cid)
+            || tile.improvement.is_none()
+            || tile.pillaged
+            || !worked.contains(&from)
+            || g.civ_district_variant(pid, district.as_str()) != district
+            || g.city_has_district_family(city, district)
+            || city.queue.iter().any(|item| {
+                matches!(item,
+                Item::District { district: queued, .. } if g.district_family(*queued) == district)
+            })
+            || city.owned_tiles.iter().any(|pos| {
+                g.map
+                    .get(*pos)
+                    .and_then(|tile| tile.district_foundation)
+                    .is_some_and(|foundation| g.district_family(foundation.district) == district)
+            })
+            || !available(from)
+        {
+            return None;
+        }
+
+        // Require a stronger plot than an ordinary three-yield improvement.
+        let old = g.workable_tile_yields(from);
+        if old.food + old.production < 4.0 {
+            return None;
+        }
+        let now = g.district_yields(district, from);
+        let planned = Self::projected_district_yields(g, district, from);
+        menu.iter()
+            .copied()
+            .filter_map(|site| {
+                let tile = g.map.get(site)?;
+                if worked.contains(&site)
+                    || tile.owner_city != Some(cid)
+                    || tile.improvement.is_some()
+                    || tile.resource.is_some()
+                    || tile.district.is_some()
+                    || tile.district_foundation.is_some()
+                    || tile.wonder.is_some()
+                    || tile.coastal_lowland != 0
+                    || tile.flooded
+                    || tile.submerged
+                    || !available(site)
+                {
+                    return None;
+                }
+                let ground = g.workable_tile_yields(site);
+                (ground.food + ground.production < old.food + old.production
+                    && ground.total() < old.total()
+                    && g.district_yields(district, site) == now
+                    && Self::projected_district_yields(g, district, site) == planned
+                    && Self::keeps_the_coast_credit(g, pid, district, from, site)
+                    && Self::same_neighbor_yields(g, cid, district, from, site))
+                .then_some((site, ground.total()))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            .map(|(site, _)| site)
+    }
+
+    // A tie for the new district can still cost an adjacent Campus a
+    // district pair or take a mine away from an existing Industrial Zone.
+    // Compare the two layouts only after the cheap filters found a tie.
+    fn same_neighbor_yields(g: &Game, cid: u32, district: Name, from: Pos, to: Pos) -> bool {
+        let pid = g.cities[&cid].owner;
+        let neighbors = g
+            .nbrs(from)
+            .into_iter()
+            .chain(g.nbrs(to))
+            .filter_map(|pos| {
+                let tile = g.map.get(pos)?;
+                let d = tile
+                    .district
+                    .or_else(|| tile.district_foundation.map(|f| f.district))?;
+                (g.cities.get(&tile.owner_city?)?.owner == pid).then_some((pos, d))
+            });
+        let layout = |site| {
+            let mut board = g.speculative_clone();
+            Self::reserve_plan_foundation(&mut board, pid, cid, site, district);
+            board
+        };
+        let mut layouts = None;
+        for (pos, d) in neighbors {
+            let (before, after) = layouts.get_or_insert_with(|| (layout(from), layout(to)));
+            if Self::projected_district_yields(before, d, pos)
+                != Self::projected_district_yields(after, d, pos)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     /// `districts-price-the-improvement`, interim guard for Indonesia's Great
     /// Nusantara (+1 Campus, Holy Site, Industrial Zone and Theater adjacency
     /// per two adjacent Coast or Lake tiles on the host). The model's

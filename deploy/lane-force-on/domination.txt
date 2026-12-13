@@ -35,3 +35,13 @@ guns-keep-the-oil
 # reads only the live duel board (the mirrored host seat at Online speed), so
 # the native screen never fires it and cannot price it.
 duel-war-learns-the-castle-2
+
+# A city away from the front keeps building its Industrial Zone and Factory
+# through a war with a major: in 15 lost live Domination games of 12-11/12,
+# 51% of the city-turns with an Industrial Zone, a Workshop and
+# Industrialization had no Factory, against 22% in the 6 won
+# (`advanced/rear_cities_industrialize_through_the_war.rs`). Domination duel
+# probe on 96 seats (48 games, Emperor): win +14.7 pp (z +1.42), score share
+# +4.0 pp (z +1.05), techs at t150 +1.6 (z +1.60), cities lost -0.26, units
+# lost -6.0; no harmful reading.
+rear-cities-industrialize-through-the-war

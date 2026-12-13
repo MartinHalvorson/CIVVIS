@@ -79,6 +79,67 @@ fn native_formation_price_is_a_complete_bill_and_stays_city_specific() {
 }
 
 #[test]
+fn online_scales_each_base_bill_and_keeps_the_hosts_exact_offer() {
+    let (mut game, city, item) = bombard_seat();
+    game.game_speed = GameSpeed::Online;
+    for (kind, expected) in [
+        ("warrior", 0.0),
+        ("destroyer", 1.0),
+        ("hypaspist", 2.0),
+        ("legion", 5.0),
+        ("bombard", 10.0),
+    ] {
+        let unit = Item::Unit {
+            unit: Name::new(kind),
+        };
+        assert_eq!(game.unit_resource_cost(city, &unit), expected, "{kind}");
+    }
+    let stock = crate::name!("niter");
+    game.players[0].strategic_resources.insert(stock, 9.0);
+    assert!(!game.can_produce(0, city, &item));
+    game.players[0].strategic_resources.insert(stock, 10.0);
+    assert!(game.can_produce(0, city, &item));
+
+    game.replace_host_unit_resource_prices(
+        [(city, [(Game::production_block_key(&item), 9.0)].into())].into(),
+    );
+    assert!(game.commit_unit_resource(0, city, &item));
+    assert_eq!(game.strategic_stockpile(0, stock), 1.0);
+}
+
+#[test]
+fn the_seaport_discounts_only_naval_formations_and_rounds_up() {
+    let (mut game, city, _) = bombard_seat();
+    game.game_speed = GameSpeed::Online;
+    let naval = |formation| Item::Formation {
+        unit: crate::name!("frigate"),
+        formation,
+    };
+    assert_eq!(game.unit_resource_cost(city, &naval(1)), 20.0);
+    assert_eq!(game.unit_resource_cost(city, &naval(2)), 30.0);
+    let harbor = install_test_district(&mut game, city, "harbor");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("seaport"));
+    assert_eq!(game.unit_resource_cost(city, &naval(1)), 15.0);
+    assert_eq!(game.unit_resource_cost(city, &naval(2)), 23.0);
+    let armada = Item::Formation {
+        unit: crate::name!("destroyer"),
+        formation: 2,
+    };
+    assert_eq!(game.unit_resource_cost(city, &armada), 3.0);
+    let army = Item::Formation {
+        unit: crate::name!("bombard"),
+        formation: 2,
+    };
+    assert_eq!(game.unit_resource_cost(city, &army), 30.0);
+    game.map.tiles.get_mut(&harbor).unwrap().pillaged = true;
+    assert_eq!(game.unit_resource_cost(city, &naval(2)), 30.0);
+}
+
+#[test]
 fn zero_is_a_price_but_invalid_and_absent_readings_use_the_rules() {
     let (mut game, city, item) = bombard_seat();
     game.replace_host_unit_resource_prices(

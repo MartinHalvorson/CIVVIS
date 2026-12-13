@@ -1371,7 +1371,9 @@ impl Game {
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
-        self.game_speed.scale(growth_threshold(population))
+        // GetGrowthThreshold returns a whole Food cost. The Food bank
+        // itself is fractional, including the overflow after growth.
+        self.game_speed.scale(growth_threshold(population)).floor()
     }
 
     /// Faith needed to found a pantheon, scaled by game speed like every other cost.
