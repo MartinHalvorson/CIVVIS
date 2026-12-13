@@ -62,6 +62,12 @@ jobs:
   # Every command that ran before still runs, with the flags it had; only
   # nextest's targets are divided between two jobs, and
   # `tools/test_ci_gate.py` fails if the crate gains a target neither takes.
+  # The first run of the split: `cargo-test` 14.2 minutes (9.6 compiling the
+  # library's test harness, 2.9 running its 10,786 tests), `rust-target-tests`
+  # 8.6, `rust-tool-tests` 7.1, `rust-warnings` 2.5. The two nextest jobs ran
+  # 10,786 and 640 tests, the 11,426 the single job ran on the same day. The
+  # library's test harness is now the whole of the gate's length, so that is
+  # the build to make cheaper next.
   #
   # `cargo-test` is still the one name `main` requires. Its last step reads
   # the other jobs of the run and fails unless each passed
@@ -373,10 +379,6 @@ jobs:
             exit 1
           fi
           echo "no rustc warnings in src/"
-      # TEMPORARY, removed before this pull request is ready: one run in which
-      # a sibling job fails, to see `cargo-test` go red for it.
-      - name: Deliberate failure for the gate's own negative check
-        run: exit 1
 
   # The published build at civvis.ai/beta compiles this same crate for the
   # browser (`src/wasm.rs`, gated to wasm32). `cargo test` never builds that
