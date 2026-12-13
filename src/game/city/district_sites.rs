@@ -312,6 +312,18 @@ impl Game {
         self.host_offered_district_sites(cid, dname, out)
     }
 
+    /// Whether a reef keeps every wonder off `tile`. The shipped rules let a
+    /// wonder stand on a feature that can be cleared, or on one its own
+    /// `Building_ValidFeatures` row names. A reef cannot be cleared
+    /// (`Features` gives it no `Removable`) and no row names it. Live, to
+    /// 2026-12-12: 101 water wonders went onto a tile already seen, none of
+    /// them a reef (5.4% of the coast beside land is), and the three cities
+    /// whose only free coast beside a finished Harbor was reef were not offered
+    /// the Statue of Liberty (`civvis-t11-20261212T055216Z`, Solokha).
+    pub(crate) fn reef_bars_a_wonder(tile: &crate::game::Tile) -> bool {
+        tile.feature.as_deref() == Some("reef")
+    }
+
     pub fn wonder_sites(&self, cid: u32, wname: &str) -> Vec<Pos> {
         let city = &self.cities[&cid];
         let spec = &self.rules.wonders[wname];
@@ -384,6 +396,7 @@ impl Game {
                     let feature = &self.rules.features[feature];
                     feature.natural_wonder || feature.impassable
                 })
+                || Self::reef_bars_a_wonder(tile)
                 || tile.resource.as_ref().is_some_and(|resource| {
                     // A buried Artifact reserves nothing — see `district_sites`.
                     // As with districts, an undiscovered deposit cannot veto

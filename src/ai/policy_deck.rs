@@ -17,6 +17,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod host_maintenance_tests;
+
 pub(super) const POLICY_PRIORITY: [&str; 20] = [
     "urban_planning",
     "colonization",
@@ -226,10 +229,12 @@ pub(super) fn empire_terms(
     // that was wrong — the discount never touches production.) Subtract the
     // empire's own unit bill at the gold weight: for every card that does not
     // move maintenance the bill is identical either side and cancels exactly,
-    // so no other ranking changes. Behind `maintenance_aware_deck` so the
-    // entrant `advanced_maintenance_deck` can price it first.
+    // so no other ranking changes. Both sides must read the per-unit
+    // prices, including the trace of the unchanged deck. Using the host's
+    // current total there hides the discount from the trace, so the
+    // scorer skips the challenger before it even tries the new deck.
     let maintenance = if net_maintenance {
-        w.pol_gold * g.unit_gold_maintenance(pid)
+        w.pol_gold * g.modeled_unit_maintenance(pid)
     } else {
         0.0
     };

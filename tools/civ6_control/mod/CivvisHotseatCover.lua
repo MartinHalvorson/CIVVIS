@@ -1213,8 +1213,8 @@ CivvisHotseatCover.GLASS_OFFSTAGE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/In
 CivvisHotseatCover.GLASS_FAR = 30000;
 -- ★ EXCEPT THE PERSON'S OWN LAYERS (`publishView`, CivvisHotseatView.lua):
 -- each of these stays on screen while the person's fog is held, when every
--- context it holds says it draws the held seat's map (`armed`). Otherwise it
--- is hidden as above.
+-- context it holds says it draws the held seat's map (`armed`). Flags can
+-- also stay if the unarmed city layer is hidden separately (onlyUnitFlags).
 CivvisHotseatCover.GLASS_VIEW = {
 	["/InGame/BannerAndFlags"] = { "CityBannerManager", "UnitFlagManager" },
 	["/InGame/WorldViewIconsManager"] = { "WorldViewIconsManager" },
@@ -1247,6 +1247,32 @@ function CivvisHotseatCover.viewArmed(path)
 		if armed[name] ~= true then return false; end
 	end
 	return true;
+end
+-- A resumed game can have only UnitFlagManager armed. InGame.xml:21–24
+-- puts the flags and banners in one container. Leave that container up
+-- only if the sibling banners can be positively identified and hidden.
+-- On unknown layouts or a refused hide the whole group stays covered.
+function CivvisHotseatCover.onlyUnitFlags(g, path, hide)
+	local ok, isolated = pcall(function()
+		if ExposedMembers.CivvisView.armed.UnitFlagManager ~= true then return false; end
+		if g.banner == nil then
+			g.banner = false;
+			local group = ContextPtr:LookUpControl(path);
+			local children = group:GetChildren();
+			if #children ~= 2 then return false; end
+			local flags, banner = false, nil;
+			for _, child in ipairs(children) do
+				local id = child:GetID();
+				if id == "UnitFlagManager" then flags = true;
+				elseif id == "CityBannerManager" then banner = child; end
+			end
+			if flags and banner ~= nil then g.banner = banner; end
+		end
+		if not g.banner then return false; end
+		hide(path .. "/CityBannerManager", g.banner);
+		return g.banner:IsHidden() == true;
+	end);
+	return ok and isolated;
 end
 -- The HUD's panels but the minimap's, once a wait (false: not listable).
 function CivvisHotseatCover.glassPanels(g)
@@ -1606,6 +1632,9 @@ function CivvisHotseatCover.glassEnforce()
 	for _, path in ipairs(c.GLASS_HIDE) do
 		if held and g.hidden[path] == nil and c.viewArmed(path) then
 			g.drawn[path] = true;
+		elseif held and path == "/InGame/BannerAndFlags" and g.hidden[path] == nil
+				and c.onlyUnitFlags(g, path, hide) then
+			g.drawn[path] = "UnitFlagManager";
 		elseif path == c.GLASS_HUD and panels then
 			g.drawn[path] = true;
 			for _, panel in ipairs(panels) do
@@ -1653,7 +1682,7 @@ function CivvisHotseatCover.glassDrawn(g)
 	local names = {};
 	for _, path in ipairs(CivvisHotseatCover.GLASS_HIDE) do
 		if g ~= nil and g.drawn ~= nil and g.drawn[path] then
-			names[#names + 1] = path:match("([^/]+)$") or path;
+			names[#names + 1] = g.drawn[path] == true and (path:match("([^/]+)$") or path) or g.drawn[path];
 		end
 	end
 	return table.concat(names, "+");
@@ -1666,9 +1695,10 @@ function CivvisHotseatCover.viewCounts()
 		for name in pairs(ExposedMembers.CivvisView.counts) do names[#names + 1] = name; end
 		table.sort(names);
 		for _, name in ipairs(names) do
-			local built, passed, lowered, dropped = ExposedMembers.CivvisView.counts[name]();
+			local built, passed, lowered, dropped, steady = ExposedMembers.CivvisView.counts[name]();
 			parts[#parts + 1] = name .. ":" .. tostring(built) .. "/" .. tostring(passed) .. "/"
-				.. tostring(lowered) .. "/" .. tostring(dropped);
+				.. tostring(lowered) .. "/" .. tostring(dropped)
+				.. (name == "UnitFlagManager" and steady ~= nil and ("/" .. tostring(steady)) or "");
 		end
 	end);
 	return table.concat(parts, " ");
@@ -2363,6 +2393,8 @@ function CivvisHotseatCover.arm()
 		-- hands are on it: held again, in the same frame where that can be.
 		pcall(function() LuaEvents.CivvisCoverGlassHold.Add(guarded(c.glassHold)); end);
 		pcall(function() Events.Camera_Updated.Add(guarded(c.glassHold)); end);
+		-- CityBannerManager.lua:3628 shows its own context on this event.
+		pcall(function() Events.EndWonderReveal.Add(guarded(c.glassEnforce)); end);
 	else
 		pcall(function()
 			ContextPtr:SetInputHandler(function(uiMsg, wParam, lParam)

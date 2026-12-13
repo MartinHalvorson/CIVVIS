@@ -55,9 +55,8 @@ impl Game {
             return false;
         }
         let t = &self.map.tiles[&u.pos];
-        // Founding clears the centre tile's feature, so a Settler standing on
-        // a natural wonder would erase it. Oasis likewise ships
-        // `Settlement=false`; Civ VI blocks both sites outright. So do the four
+        // Natural wonders and Oasis block settlement outright
+        // (`Features.Settlement=false`). So do the four
         // fire features (`GranColombia_Maya_Expansion2.xml`, `Features`): no
         // city on burning or burnt ground until it has regrown.
         if self.rules.is_water(t)
@@ -314,14 +313,38 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
+        self.paying_tile_yields(pos, tile, |_| {})
+    }
+
+    /// Both callers have checked the plot can pay. A player's forecast can
+    /// use the same neighbors for improvement effects. Read the center from
+    /// the argument because a Builder may be pricing a proposed improvement.
+    #[inline]
+    fn paying_tile_yields(
+        &self,
+        pos: Pos,
+        tile: &crate::world::Tile,
+        mut visit: impl FnMut(&crate::world::Tile),
+    ) -> Yields {
         let mut yields = self.rules.worked_tile_yields(tile);
-        for neighbor in self.nbrs(pos) {
-            if let Some(spec) = self.map.tiles[&neighbor]
+        let mut adjacent = |neighbor: &crate::world::Tile| {
+            if let Some(spec) = neighbor
                 .feature
-                .as_ref()
-                .and_then(|feature| self.rules.features.get_interned(*feature))
+                .and_then(|feature| self.rules.features.get_interned(feature))
             {
                 yields.add(spec.adjacent_yields);
+            }
+            visit(neighbor);
+        };
+        if let Some(index) = self.map.tiles.index_of(pos) {
+            let tiles = self.map.tiles.values().as_slice();
+            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                adjacent(&tiles[neighbor as usize]);
+            }
+        } else {
+            // A projection can supply a center outside the stored grid.
+            for neighbor in self.nbrs(pos) {
+                adjacent(&self.map.tiles[&neighbor]);
             }
         }
         yields.faith += tile.disaster_faith;
@@ -350,6 +373,24 @@ impl Game {
         yields
     }
 
+    fn add_pasture_research(&self, pid: usize, yields: &mut Yields) {
+        yields.food += self.tree_effect(pid, "pasture_food");
+        yields.production += self.tree_effect(pid, "pasture_production");
+    }
+
+    /// The line attributed to a Pasture in a live tile's breakdown. Keep
+    /// host adjustments and unrelated bonuses in the ground total only.
+    pub(crate) fn pasture_yields(&self, tile: &crate::world::Tile, owner: Option<usize>) -> Yields {
+        if tile.pillaged || self.tile_pays_nothing(tile) {
+            return Yields::default();
+        }
+        let mut yields = self.rules.improvements[crate::name!("pasture")].yields;
+        if let Some(pid) = owner {
+            self.add_pasture_research(pid, &mut yields);
+        }
+        yields
+    }
+
     pub(super) fn player_tile_yields(
         &self,
         pid: usize,
@@ -359,15 +400,25 @@ impl Game {
         if self.tile_pays_nothing(tile) {
             return Yields::default();
         }
-        // The ground first; everything below this line is the owner's own —
-        // their techs, their civics, their improvements.
-        let mut yields = self.ground_tile_yields(pos, tile);
+        // Count the player's active Nazca Lines while reading the ground.
+        // Apply each bonus after the improvement in the original yield order.
+        let nazca_line = crate::name!("nazca_line");
+        let mut lines = 0;
+        let mut yields = self.paying_tile_yields(pos, tile, |neighbor| {
+            if neighbor.improvement == Some(nazca_line)
+                && !neighbor.pillaged
+                && !tile.pillaged
+                && neighbor
+                    .owner_city
+                    .and_then(|city_id| self.cities.get(&city_id))
+                    .is_some_and(|city| city.owner == pid)
+            {
+                lines += 1;
+            }
+        });
         match tile.improvement.as_deref() {
             Some("mine") => yields.production += self.tree_effect(pid, "mine_production"),
-            Some("pasture") => {
-                yields.food += self.tree_effect(pid, "pasture_food");
-                yields.production += self.tree_effect(pid, "pasture_production");
-            }
+            Some("pasture") => self.add_pasture_research(pid, &mut yields),
             Some("quarry") => yields.production += self.tree_effect(pid, "quarry_production"),
             Some("plantation") => {
                 yields.food += self.tree_effect(pid, "plantation_food");
@@ -1269,20 +1320,9 @@ impl Game {
         // value is the pattern they create around them, so apply every active
         // neighbouring line to this tile rather than teaching the governor to
         // work an unworkable geoglyph.
-        if !tile.pillaged {
-            let nazca_line = crate::name!("nazca_line");
-            for neighbor in self.nbrs(pos) {
-                let adjacent = &self.map.tiles[&neighbor];
-                if adjacent.improvement != Some(nazca_line)
-                    || adjacent.pillaged
-                    || !adjacent
-                        .owner_city
-                        .and_then(|city_id| self.cities.get(&city_id))
-                        .is_some_and(|city| city.owner == pid)
-                {
-                    continue;
-                }
-                let effects = &self.rules.improvements[nazca_line].effects;
+        if lines > 0 {
+            let effects = &self.rules.improvements[nazca_line].effects;
+            for _ in 0..lines {
                 yields.faith += effects.get("adjacent_tile_faith").copied().unwrap_or(0.0);
                 if tile.resource.is_some() {
                     yields.faith += effects
@@ -1614,7 +1654,10 @@ impl Game {
     /// and so `civvis-orders --dump-mirror` can print it per plot beside the
     /// host's own reading.
     pub fn workable_tile_yields(&self, pos: Pos) -> Yields {
-        let mut yields = self.modeled_tile_yields(pos);
+        self.corrected_tile_yields(pos, self.modeled_tile_yields(pos))
+    }
+
+    fn corrected_tile_yields(&self, pos: Pos, mut yields: Yields) -> Yields {
         // A mirrored board pays the tile what the host pays it; see
         // `observed_tile_yield_adjustments`. Empty on a native game.
         if let Some(adjustment) = self.observed_tile_yield_adjustments.get(&pos) {
@@ -1655,12 +1698,21 @@ impl Game {
     /// mirror measures the host's per-plot export against.
     pub fn modeled_tile_yields(&self, pos: Pos) -> Yields {
         crate::game::remembered(&self.query_memo.tile_yields, pos, || {
-            self.modeled_tile_yields_uncached(pos)
+            self.modeled_tile_yields_uncached(&self.map.tiles[&pos])
         })
     }
 
-    fn modeled_tile_yields_uncached(&self, pos: Pos) -> Yields {
-        let tile = &self.map.tiles[&pos];
+    /// Project a still-hidden deposit as bare ground before applying drought,
+    /// flooding and other rules. Subtracting a resource from the finished
+    /// total can leave negative yields. Keep this out of the position cache.
+    pub(crate) fn unrevealed_tile_yields(&self, tile: &crate::world::Tile) -> Yields {
+        let mut visible = *tile;
+        visible.resource = None;
+        self.corrected_tile_yields(tile.pos, self.modeled_tile_yields_uncached(&visible))
+    }
+
+    fn modeled_tile_yields_uncached(&self, tile: &crate::world::Tile) -> Yields {
+        let pos = tile.pos;
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))
@@ -1696,6 +1748,7 @@ impl Game {
             *self.query_memo.passage_improvements.borrow_mut() = None;
             *self.query_memo.movement.borrow_mut() = Some(Default::default());
             *self.query_memo.amenities.borrow_mut() = Some(Default::default());
+            *self.query_memo.housing.borrow_mut() = Some(Default::default());
             *self.query_memo.purchase_price.borrow_mut() = Some(PurchasePriceMemo::default());
             *self.query_memo.unit_ids.borrow_mut() = Some(Default::default());
             *self.query_memo.worked_backlog.borrow_mut() = Some(Default::default());
@@ -2975,10 +3028,7 @@ impl Game {
                     .collect();
             pct.science += 5.0 * kinds.len() as f64;
         }
-        pct.science += self.kilwa_type_bonus_pct(city.owner, city, "scientific");
-        pct.culture += self.kilwa_type_bonus_pct(city.owner, city, "cultural");
-        pct.gold += self.kilwa_type_bonus_pct(city.owner, city, "trade");
-        pct.faith += self.kilwa_type_bonus_pct(city.owner, city, "religious");
+        self.add_kilwa_yield_pct(city, &mut pct);
         // The difficulty handicap is one more term of the same sum.
         let handicap = self.handicap_yield_pct(city.owner);
         pct.production += handicap.production;
@@ -3069,6 +3119,9 @@ impl Game {
     }
 
     pub(super) fn can_establish_industry(&self, pid: usize, pos: Pos) -> bool {
+        if !self.game_mode("monopolies") {
+            return false;
+        }
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
@@ -3267,31 +3320,41 @@ impl Game {
                 deposit_improvement == candidate || spec.resources.iter().any(|r| r == resource)
             })
         };
+        // Only a park may enclose a natural wonder. On improved ground
+        // ordinary work requires a new strategic connection. The two
+        // special operations have their own site tests and precede that
+        // restriction, so keep them in the same order as the rules table.
+        let industry = crate::name!("industry");
+        let park = crate::name!("national_park");
+        let special_site = |name| {
+            if name == park {
+                self.tree_effect(pid, "national_parks") > 0.0
+                    && self.national_park_site_at(pid, pos).is_some()
+            } else {
+                name == industry && !natural_wonder && self.can_establish_industry(pid, pos)
+            }
+        };
+        let mut out = Vec::new();
+        if natural_wonder || (t.improvement.is_some() && replaceable_deposit.is_none()) {
+            for name in [industry, park] {
+                if let Some(spec) = self.rules.improvements.get_interned(name) {
+                    if keep(name, Some(spec)) && !host_refused(&name) && special_site(name) {
+                        out.push(name);
+                    }
+                }
+            }
+            return out;
+        }
         // Whether another Artifact has a slot anywhere in the empire — an
         // empire-wide Great Work assignment, so it is asked once for this
         // tile rather than once per excavation improvement on it.
         let mut artifact_home: Option<bool> = None;
-        let mut out = Vec::new();
         for (name, spec) in &self.rules.improvements {
             if !keep(*name, Some(spec)) || host_refused(name) {
                 continue;
             }
-            if *name == crate::name!("national_park") {
-                if self.tree_effect(pid, "national_parks") > 0.0
-                    && self.national_park_site_at(pid, pos).is_some()
-                {
-                    out.push(*name);
-                }
-                continue;
-            }
-            // A National Park may enclose a natural wonder — and leaves its
-            // feature standing — so it is checked above this line. Nothing
-            // else may.
-            if natural_wonder {
-                continue;
-            }
-            if *name == crate::name!("industry") {
-                if self.can_establish_industry(pid, pos) {
+            if *name == industry || *name == park {
+                if special_site(*name) {
                     out.push(*name);
                 }
                 continue;

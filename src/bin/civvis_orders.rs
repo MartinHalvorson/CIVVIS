@@ -135,6 +135,8 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/rear_trade_route.rs"]
 mod rear_trade_route;
+#[path = "civvis_orders/renewable_surplus.rs"]
+mod renewable_surplus;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -5129,14 +5131,14 @@ fn withholdable_treatments() -> String {
 /// entirely of deployed rows remains an error, since it is a mislabeled
 /// no-op arm rather than a force-on experiment.
 fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String> {
+    // A live bundle repeats hundreds of names that already ship. Resolve
+    // their common background once, only if it is needed. Selection and
+    // duplicate handling still follow the explicit caller order.
+    let mut deployment = None;
     let mut selected = Vec::new();
     let mut already_deployed = Vec::new();
     for treatment in forced {
-        let tag = match civvis::ai::GENES
-            .iter()
-            .find(|gene| gene.tag == treatment)
-            .map(|gene| gene.tag)
-        {
+        let tag = match civvis::ai::gene(treatment).map(|gene| gene.tag) {
             Some(tag)
                 if civvis::ai::gene_ledger::ledger_held_live_treatment(tag)
                     || civvis::ai::gene_ledger::ledger_held_opt_in(tag) =>
@@ -5144,7 +5146,10 @@ fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static str>, String
                 tag
             }
             Some(tag) => {
-                if civvis::ai::gene_ledger::deployment_treatments().contains(&tag) {
+                if deployment
+                    .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
+                    .contains(&tag)
+                {
                     if !already_deployed.contains(&tag) {
                         already_deployed.push(tag);
                     }
@@ -5235,10 +5240,14 @@ fn configure_live_bridge(
 }
 
 /// The configured arm, after validated explicit withholds, recorded at startup.
-fn configured_live_treatments(forced_on: &[&str], withheld: &[String]) -> Vec<&'static str> {
-    let mut treatments = civvis::ai::gene_ledger::deployment_treatments_with_forced_live(forced_on);
+fn configured_live_genome(
+    forced_on: &[&str],
+    withheld: &[String],
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let (mut treatments, production) =
+        civvis::ai::gene_ledger::deployment_genes_with_forced_live(forced_on);
     treatments.retain(|tag| !withheld.iter().any(|treatment| treatment.as_str() == *tag));
-    treatments
+    (treatments, production)
 }
 
 /// The immutable live-arm identity. Keeping it as one value prevents a new
@@ -5327,6 +5336,7 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    ai.native_plan_for_space_people(&mut planned_game, state);
     if let Some((deadline, late)) = &late_first_pads {
         ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
     }
@@ -6291,6 +6301,9 @@ fn decide(
             }
             Some("no_need") => {}
             Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
+        }
+        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders) {
+            note_bits.push(format!("renewable_surplus={resource}"));
         }
     }
     let sales = orders.iter().filter(|order| order.kind == "sell").count();
@@ -10317,6 +10330,7 @@ fn main() {
     // turn the brain recorded zero orders.
     //
     // Anything this binary emits that is not a response belongs on stderr.
+    let (treatments, production_on) = configured_live_genome(&forced_on, &withheld);
     eprintln!(
         "{}",
         serde_json::json!({
@@ -10357,7 +10371,10 @@ fn main() {
             // genome, the registry's live genes name what COULD be on; this
             // names what IS — the helpers the screens proved, the opt-ins they
             // proved, and the host-only flags no screen can price.
-            "treatments": configured_live_treatments(&forced_on, &withheld),
+            "treatments": treatments,
+            // These stock rows are variable in self-play but have never
+            // belonged to the live treatment list.
+            "production_on": production_on,
             "ledger_withheld": civvis::ai::GENES
                 .iter()
                 .filter(|gene| gene.live())

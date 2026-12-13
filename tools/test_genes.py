@@ -8,7 +8,9 @@ import io
 import itertools
 import json
 import math
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1532,6 +1534,25 @@ def preregistered(data: dict, target: int) -> dict:
     return data
 
 
+@contextlib.contextmanager
+def empty_gene_history():
+    """Ask real Git for the synthetic revisions in a repository with no remote.
+
+    The publisher can run in a partial clone. Asking it for the all-zero or
+    all-c revision can spend minutes trying to find fictional objects. Keep
+    the real P10 derivation on the publishing checkout.
+    """
+    with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ):
+        # Ignore even an inherited GIT_DIR or alternate object directory.
+        for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"],
+                                            text=True).splitlines():
+            os.environ.pop(name, None)
+        subprocess.run(["git", "-C", tmp, "init", "--quiet", "--bare", "--template="],
+                       check=True)
+        with unittest.mock.patch.object(gene_ledger, "ROOT", Path(tmp)):
+            yield
+
+
 class TheGeneSetDerivation(unittest.TestCase):
     """⭐ The ledger re-derives a binary's gene set from the source tables at
     the commit a screen claims. If that derivation were wrong the guard would
@@ -1558,7 +1579,8 @@ class TheGeneSetDerivation(unittest.TestCase):
         self.assertEqual(len(derived), 75)
 
     def test_a_commit_this_clone_cannot_read_derives_nothing(self):
-        self.assertIsNone(gene_ledger.gene_tags_at("0" * 40))
+        with empty_gene_history():
+            self.assertIsNone(gene_ledger.gene_tags_at("0" * 40))
 
     def test_comments_and_nested_brackets_do_not_invent_genes(self):
         """The tables are heavily commented and the comments quote tag names."""
@@ -1765,10 +1787,10 @@ class TheBuildGuard(unittest.TestCase):
 
     def test_a_reporting_build_exception_is_explicit_and_recorded(self):
         """Report-only data gets no silent provenance bypass."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, empty_gene_history():
             path = Path(tmp) / "screen.json"
             path.write_text(json.dumps(self.screen()))
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(SystemExit, "claims commit c{12}, which this clone cannot read"):
                 gene_ledger.reporting_batch_records([path])
             records = gene_ledger.reporting_batch_records(
                 [path], {path.name: "the remote build claim is unavailable"})
@@ -2673,6 +2695,42 @@ class TheTableIsDerived(unittest.TestCase):
             ranking.cost_cell([{}], "compute_cost_pct", "compute_cost_se_pct"),
             "–",
         )
+
+    def test_display_history_is_oldest_first_even_when_a_fixed_batch_is_authoritative(self):
+        newest = batch([{"tag": "each"}, {"tag": "no-timing"}])
+        prior = batch([{"tag": tag} for tag in ("each", "no-timing", "missing")])
+        third = batch([{"tag": tag} for tag in ("each", "no-timing", "missing")])
+        source = batch([{"tag": "each"}, {"tag": "source-only"}])
+        for n, report in enumerate([newest, prior, third, source], 1):
+            for row in report["genes"]:
+                if report is newest and row["tag"] == "no-timing":
+                    continue
+                row.update(compute_cost_pct=n, compute_cost_se_pct=0.1,
+                           time_cost_pct=-n, time_cost_se_pct=0.2)
+        newest["cost_clock"] = "cpu"
+        prior["cost_clock"] = "wall"
+        with tempfile.TemporaryDirectory() as tmp:
+            files = batch_files(tmp, [newest, prior, third, source])
+            meta = [{"path": str(path), "shape": "test"} for path in files]
+            for overlap in ([], [meta[0]], [meta[1]], [meta[2]]):
+                with self.subTest(overlap=overlap):
+                    ledger = {"sources": [meta[3], *overlap], "reporting_batches": meta[:3]}
+                    batches = ranking.load_reporting_batches(ledger)
+                    self.assertEqual([b["meta"] for b in batches], meta[:3])
+                    history, last = ranking.load_display_sources(ledger)
+                    self.assertEqual([r["source"] for r in history["each"]],
+                                     ["b3.json", "b2.json", "b1.json", "b0.json"])
+                    self.assertEqual(last, {"each": "b0.json", "no-timing": "b0.json",
+                                            "missing": "b1.json", "source-only": "b3.json"})
+                    self.assertEqual([r["cost_clock"] for r in history["each"]],
+                                     [None, None, "wall", "cpu"])
+                    for tag, n in (("each", 1), ("missing", 2), ("no-timing", 2)):
+                        self.assertEqual(ranking.cost_cell(
+                            history[tag], "compute_cost_pct", "compute_cost_se_pct"),
+                            f"+{n}.00% ±0.10%")
+                        self.assertEqual(ranking.cost_cell(
+                            history[tag], "time_cost_pct", "time_cost_se_pct"),
+                            f"-{n}.00% ±0.20%")
 
     def test_the_band_is_the_columns_own_scale_not_the_differences(self):
         """A column is half the on−off difference, so its band is half too.

@@ -33,6 +33,120 @@ fn spared_soldiers_come_to_the_capital_ships_off_and_is_registered() {
     });
 }
 
+#[test]
+fn spared_soldiers_come_to_every_city_ships_off_and_is_registered() {
+    opt_in_off_in_both_controllers("spared-soldiers-come-to-every-city", |ai| {
+        ai.spared_soldiers_come_to_every_city
+    });
+}
+
+#[test]
+fn spared_soldiers_come_to_every_city_2_ships_off_and_is_registered() {
+    opt_in_off_in_both_controllers("spared-soldiers-come-to-every-city-2", |ai| {
+        ai.spared_soldiers_come_to_every_city_2
+    });
+}
+
+/// `spared-soldiers-come-to-every-city-2`: alone it runs the one-blow rewrite
+/// and gives every city of ours the limit; off, it changes nothing.
+#[test]
+fn version_2_carries_the_rewrite_and_the_limit() {
+    let (mut g, cid, _) = bare_town();
+    g.cities.get_mut(&cid).unwrap().is_capital = false;
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.anvil_rewrite_on(), "off, as it was");
+    assert_eq!(ai.capital_stand_off(&g, 1, cid), None);
+    ai.enable_spared_soldiers_come_to_every_city_2();
+    assert!(
+        ai.anvil_rewrite_on(),
+        "version 2 runs the rewrite with the Anvil gene off"
+    );
+    assert_eq!(ai.capital_stand_off(&g, 1, cid), Some(CAPITAL_STAND_OFF));
+    assert_eq!(
+        ai.stand_off_gene(&g, 1, cid),
+        Some("spared-soldiers-come-to-every-city-2")
+    );
+    assert_eq!(
+        ai.capital_stand_off(&g, 0, cid),
+        None,
+        "not the reader's city"
+    );
+    ai.enable_spared_soldiers_come_to_every_city();
+    assert_eq!(
+        ai.stand_off_gene(&g, 1, cid),
+        Some("spared-soldiers-come-to-every-city"),
+        "version 1 names the limit when both are on"
+    );
+    ai.disable_spared_soldiers_come_to_every_city();
+    ai.disable_spared_soldiers_come_to_every_city_2();
+    assert!(!ai.anvil_rewrite_on());
+    ai.enable_anvil_spares_the_one_blow();
+    assert!(ai.anvil_rewrite_on(), "the Anvil gene alone still runs it");
+    assert_eq!(
+        ai.capital_stand_off(&g, 1, cid),
+        None,
+        "the Anvil gene alone sets no limit"
+    );
+}
+
+/// `spared-soldiers-come-to-every-city`: the same limit at any city of ours,
+/// never at a city we do not hold; at our original capital the capital's own
+/// gene still names it.
+#[test]
+fn the_every_city_gene_gives_each_city_of_ours_the_limit() {
+    let (mut g, cid, _) = bare_town();
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.is_capital = false;
+        city.original_owner = 1;
+    }
+    let mut ai = AdvancedAi::new();
+    assert_eq!(ai.capital_stand_off(&g, 1, cid), None, "off, as it was");
+    ai.enable_spared_soldiers_come_to_every_city();
+    assert_eq!(ai.capital_stand_off(&g, 1, cid), Some(CAPITAL_STAND_OFF));
+    assert_eq!(
+        ai.stand_off_gene(&g, 1, cid),
+        Some("spared-soldiers-come-to-every-city")
+    );
+    assert_eq!(
+        ai.capital_stand_off(&g, 0, cid),
+        None,
+        "not the reader's city"
+    );
+    g.cities.get_mut(&cid).unwrap().original_owner = 0;
+    assert_eq!(
+        ai.capital_stand_off(&g, 1, cid),
+        Some(CAPITAL_STAND_OFF),
+        "a city we took is a city of ours"
+    );
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.original_owner = 1;
+        city.is_capital = true;
+    }
+    assert_eq!(
+        ai.stand_off_gene(&g, 1, cid),
+        Some("spared-soldiers-come-to-every-city"),
+        "the capital's own gene is off"
+    );
+    ai.enable_spared_soldiers_come_to_the_capital();
+    assert_eq!(
+        ai.stand_off_gene(&g, 1, cid),
+        Some("spared-soldiers-come-to-the-capital"),
+        "at our original capital the capital's gene names the limit"
+    );
+    ai.disable_spared_soldiers_come_to_every_city();
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.is_capital = false;
+    }
+    assert_eq!(
+        ai.capital_stand_off(&g, 1, cid),
+        None,
+        "the capital's gene alone leaves another city as it was"
+    );
+}
+
 /// The limit reads only our own original capital, and only with the gene on.
 #[test]
 fn the_stand_off_limit_is_our_original_capitals_alone() {
