@@ -52,11 +52,10 @@ concurrency:
 
 jobs:
   # ⚠ TWO BUILDS, SIDE BY SIDE. This was one job that built the candidate and
-  # then the baseline: 4.5 to 6.1 minutes each on these runners, one after the
-  # other, before a measurement that takes about two. Over the 62 most recent
-  # pull requests that compiled Rust (2026-12-13) the check took a median 12.2
-  # minutes and up to 16.2, which made it the last required check to finish
-  # about as often as `cargo-test`.
+  # then the baseline, one after the other, before it measured anything. Over
+  # 70 runs that measured on 2026-12-13 the builds took a median 5.0 and 4.6
+  # minutes and the measurement 1.7; the job took a median 12.1 minutes and
+  # 16.7 at worst, as long as `cargo-test` now takes.
   #
   # The two builds share nothing but the dependency crates (well under a
   # minute of either), so `paired-cost-baseline` now builds the base commit on
