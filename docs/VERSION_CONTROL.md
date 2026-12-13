@@ -507,6 +507,20 @@ locally at any time:
 python3 tools/civvis_collab.py audit
 ```
 
+`collaboration-policy` also runs every test file under `tools/`. Run the same
+suite locally before you push a tooling change; it uses every core, and takes
+file names or globs when you want only part of it:
+
+```bash
+python3 tools/run_tool_tests.py
+python3 tools/run_tool_tests.py test_civvis_collab 'test_ci_*'
+```
+
+It runs each file through `unittest discover`, as CI always has, one process
+to a file. A file that fails is run once more by itself: red both times is a
+failure, and red then green is a warning that the file shares a path, a port
+or a clock with another one.
+
 After authenticating the repository-owner account, the desired GitHub settings
 can be applied and verified without clicking through the UI:
 
