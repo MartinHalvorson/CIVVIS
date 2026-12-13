@@ -29,9 +29,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Sixth run. The command the guide gives for a local run, exactly, with and
-  # without `CARGO_PROFILE_CI_CODEGEN_UNITS=256`: every test target and not
-  # the unit tests alone, the incremental cache as the profile sets it, and
+  # Seventh run: the sixth again, as a developer's own machine would run it.
+  # The sixth built with no incremental cache at all (1 MB, and every rebuild
+  # as long as the first build): cargo 1.100 drops a profile's
+  # `incremental = true` when CI or GITHUB_ACTIONS is in the environment, and
+  # a runner has both. They are taken out of the step's environment here.
+  #
+  # The command the guide gives for a local run, exactly, with and without
+  # `CARGO_PROFILE_CI_CODEGEN_UNITS=256`: every test target and not the unit
+  # tests alone, the incremental cache as the profile sets it, and
   # `cargo test`, not nextest. The third run measured the unit-test binary
   # only. Each setting twice.
   local:
@@ -55,7 +61,7 @@ jobs:
       - name: Measure
         run: |
           set -uo pipefail
-          unset CARGO_INCREMENTAL
+          unset CARGO_INCREMENTAL CI GITHUB_ACTIONS
           case "$SETTING" in new*) export CARGO_PROFILE_CI_CODEGEN_UNITS=256 ;; esac
           echo "CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-unset} CARGO_PROFILE_CI_CODEGEN_UNITS=${CARGO_PROFILE_CI_CODEGEN_UNITS:-unset} CARGO_PROFILE_CI_LTO=$CARGO_PROFILE_CI_LTO"
           : > "$RUNNER_TEMP/results.txt"
