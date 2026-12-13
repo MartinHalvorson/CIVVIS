@@ -191,6 +191,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `pressed-site-sends-the-governor` | off (unmeasured) | Opt-in gene `pressed-site-sends-the-governor`: a settle site whose Loyalty forecast fails only by a Governor's 8 is held by the Governor we can send, and it goes at once; see `ai/pressed_site_sends_the_governor.rs`. | 1 \| 1 |
 | `religion-seat-enhances-before-the-inquisition` | off (unmeasured) | Opt-in gene `religion-seat-enhances-before-the-inquisition`: a Religion seat's Apostle evangelizes the missing beliefs before the defensive Inquisition; see `advanced/religion_seat_enhances_before_the_inquisition.rs`. | 1 \| 1 |
 | `thin-majority-keeps-the-corps` | off (unmeasured) | Opt-in gene `thin-majority-keeps-the-corps`: a converted major at half plus one keeps the corps; see `advanced/religion_majorities.rs`. | 1 \| 1 |
+| `upkeep-spares-the-amenity-repair` | off (unmeasured) | Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`. | 1 \| 1 |
 | `winning-capital-calls-every-taker` | off (unmeasured) | Opt-in gene `winning-capital-calls-every-taker`: the city whose capture wins calls takers from any distance once its walls are down; see `advanced/falling_city_takers.rs`. | 1 \| 1 |
 
 ## Removed from the code
