@@ -1,0 +1,120 @@
+# Experiment, not for merge. The gate runs 10,957 unit tests in about 220 s
+# on four cores, one process to a test. Their own times add up to 787 s, and
+# 7,432 of them take between 20 and 50 ms: 246 s of it. A test that builds
+# nothing takes 5 ms. So most tests pay something fixed of about 25 ms, and a
+# typical one opens with `Game::new_full(2, 32, 20, ...)`. What is in it?
+#   - one typical test and one that builds nothing, timed many times;
+#   - a module's tests one process each and all in one process;
+#   - the typical test under callgrind, which attributes every instruction
+#     to a function and to what called it;
+#   - the whole suite in one process per test (nextest) and as libtest runs
+#     it, for the cost of the processes themselves.
+name: exp-test-setup-cost
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/exp-test-setup-cost.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-test-setup-cost-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
+      CARGO_PROFILE_CI_DEBUG: line-tables-only
+      CARGO_PROFILE_CI_STRIP: none
+      CARGO_TERM_COLOR: never
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      TYPICAL: ai::advanced::score_seat_founds_early::tests::the_gene_stands_aside_after_the_early_window
+      MODULE: ai::advanced::score_seat_founds_early::tests
+      NOTHING: setup::tests::the_world_types_follow_the_requested_menu_order
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      - name: Valgrind
+        run: bash .github/scripts/install-apt-packages.sh valgrind
+      - name: Build the unit tests with function names kept
+        run: |
+          cargo nextest run --cargo-profile ci --locked --lib --no-run 2>&1 | tail -3
+          bin="$(ls -S target/ci/deps/civvis-* | grep -v '\.d$' | head -1)"
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+          ls -la "$bin"
+      - name: One test, many times
+        run: |
+          set -uo pipefail
+          many() {
+            local label="$1" times="$2"; shift 2
+            python3 - "$label" "$times" "$@" <<'PY'
+          import resource, subprocess, sys, time
+          label, times, command = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+          start = time.time()
+          for _ in range(times):
+              subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+          wall = time.time() - start
+          used = resource.getrusage(resource.RUSAGE_CHILDREN)
+          print(f"RESULT {label}: {1000 * wall / times:.1f} ms each over {times} runs "
+                f"(user {1000 * used.ru_utime / times:.1f} ms, kernel {1000 * used.ru_stime / times:.1f} ms, "
+                f"largest {used.ru_maxrss / 1024:.0f} MB)")
+          PY
+          }
+          many "the binary lists its tests" 20 "$BIN" --list
+          many "a test that builds nothing" 200 "$BIN" --exact "$NOTHING"
+          many "a typical test" 200 "$BIN" --exact "$TYPICAL"
+          count="$("$BIN" --list "$MODULE" 2>/dev/null | grep -c ': test$')"
+          echo "RESULT the typical test's module holds $count tests"
+          many "its module, every test in one process on one thread" 20 "$BIN" "$MODULE" --test-threads 1
+          python3 - <<'PY'
+          import os, resource, subprocess, time
+          binary, module = os.environ["BIN"], os.environ["MODULE"]
+          listed = subprocess.run([binary, "--list", module], capture_output=True, text=True).stdout
+          names = [line[:-len(": test")] for line in listed.splitlines() if line.endswith(": test")]
+          start = time.time()
+          for _ in range(20):
+              for name in names:
+                  subprocess.run([binary, "--exact", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+          wall = time.time() - start
+          print(f"RESULT its module, a process to each test: {1000 * wall / 20:.1f} ms for the {len(names)} tests, over 20 rounds")
+          PY
+      - name: The typical test, instruction by instruction
+        run: |
+          set -uo pipefail
+          valgrind --tool=callgrind --callgrind-out-file="$RUNNER_TEMP/typical.out" --dump-instr=no \
+            "$BIN" --exact "$TYPICAL" --test-threads 1 > "$RUNNER_TEMP/valgrind.txt" 2>&1 || tail -20 "$RUNNER_TEMP/valgrind.txt"
+          grep -E "Collected|refs" "$RUNNER_TEMP/valgrind.txt" || true
+          echo "======== inclusive: what each function and everything it calls cost"
+          callgrind_annotate --inclusive=yes --threshold=99.5 "$RUNNER_TEMP/typical.out" 2>/dev/null \
+            | cut -c1-230 | sed -n 1,150p
+          echo "======== exclusive: where the instructions themselves are"
+          callgrind_annotate --threshold=97 "$RUNNER_TEMP/typical.out" 2>/dev/null \
+            | cut -c1-230 | sed -n 1,90p
+      - name: The test that builds nothing, instruction by instruction
+        run: |
+          valgrind --tool=callgrind --callgrind-out-file="$RUNNER_TEMP/nothing.out" --dump-instr=no \
+            "$BIN" --exact "$NOTHING" --test-threads 1 > "$RUNNER_TEMP/valgrind.txt" 2>&1 || tail -20 "$RUNNER_TEMP/valgrind.txt"
+          grep -E "Collected|refs" "$RUNNER_TEMP/valgrind.txt" || true
+          callgrind_annotate --inclusive=yes --threshold=99 "$RUNNER_TEMP/nothing.out" 2>/dev/null \
+            | cut -c1-230 | sed -n 1,40p
+      - name: Every test, a process each and then as libtest runs them
+        run: |
+          set -uo pipefail
+          for round in 1 2; do
+            /usr/bin/time -f "RESULT nextest, round $round: wall %e s, user %U s, kernel %S s" \
+              cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/nextest.txt" 2> "$RUNNER_TEMP/nextest-err.txt" || true
+            grep -E "RESULT" "$RUNNER_TEMP/nextest-err.txt" || tail -3 "$RUNNER_TEMP/nextest-err.txt"
+            grep -hE "Summary \[" "$RUNNER_TEMP/nextest.txt" "$RUNNER_TEMP/nextest-err.txt" | tail -1
+            /usr/bin/time -f "RESULT libtest, round $round: wall %e s, user %U s, kernel %S s" \
+              "$BIN" > "$RUNNER_TEMP/libtest.txt" 2> "$RUNNER_TEMP/libtest-err.txt" || true
+            grep -E "RESULT" "$RUNNER_TEMP/libtest-err.txt" || tail -3 "$RUNNER_TEMP/libtest-err.txt"
+            grep -E "^test result" "$RUNNER_TEMP/libtest.txt" | tail -1
+            grep -E "^failures:" -A 12 "$RUNNER_TEMP/libtest.txt" | sed -n 1,14p || true
+          done
