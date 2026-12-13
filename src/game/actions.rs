@@ -4609,15 +4609,22 @@ impl Game {
         if !self.available_civics(pid).iter().any(|c| c == civic) {
             return Err("civic unavailable".into());
         }
-        let cost = self.civic_cost(civic);
+        let node = Name::new(civic);
+        let progress = if self.players[pid].boosted_civics.contains(&node) {
+            // A save or export from before exact progress carried just the flag.
+            self.players[pid]
+                .banked_inspirations
+                .get(&node)
+                .copied()
+                .unwrap_or_else(|| self.civic_cost(civic) * self.node_boost_frac(pid, civic, false))
+        } else {
+            0.0
+        };
         let p = &mut self.players[pid];
+        p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());
-        p.civic_progress = p.civic_overflow;
+        p.civic_progress = p.civic_overflow + progress;
         p.civic_overflow = 0.0;
-        let f = self.node_boost_frac(pid, civic, false);
-        if self.players[pid].boosted_civics.contains(&Name::new(civic)) {
-            self.players[pid].civic_progress += f * cost;
-        }
         Ok(())
     }
 

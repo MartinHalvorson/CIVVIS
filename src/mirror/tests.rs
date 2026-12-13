@@ -11331,6 +11331,53 @@ fn a_host_declared_friendship_lands_and_bars_war_until_a_neutral_export() {
     assert_eq!(mirror.game.relationship_state(0, 1), "neutral");
 }
 
+/// Korea in civvis-t12-20261206T103741Z was still a declared friend on
+/// turn 52, twenty turns after the declaration. Turn 53 said FRIENDLY.
+#[test]
+fn a_host_declared_friend_remains_a_friend_on_the_last_reported_turn() {
+    let rival = StateRival {
+        player: 3,
+        can_declare: Some(false),
+        diplomatic_state: Some("DIPLO_STATE_DECLARED_FRIEND".to_string()),
+        friendship_turn: Some(32),
+        denounce_time_limit: Some(20),
+        ..StateRival::default()
+    };
+    let (snapshot, mut state) = diplomacy_board(52, rival);
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(mirror.game.are_friends(0, 1) && mirror.game.are_friends(1, 0));
+    assert_eq!(mirror.game.players[0].friends_until[&1], 53);
+    assert_eq!(mirror.game.relationship_state(0, 1), "declared_friend");
+
+    state.turn = 53;
+    state.rivals[0].diplomatic_state = Some("DIPLO_STATE_FRIENDLY".to_string());
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.game.are_friends(0, 1) && !mirror.game.are_friends(1, 0));
+}
+
+#[test]
+fn a_host_alliance_keeps_the_friendship_after_the_old_declaration_expires() {
+    let rival = StateRival {
+        player: 3,
+        diplomatic_state: Some("DIPLO_STATE_DECLARED_FRIEND".to_string()),
+        friendship_turn: Some(99),
+        denounce_time_limit: Some(20),
+        ..StateRival::default()
+    };
+    let (snapshot, mut state) = diplomacy_board(118, rival);
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    // Māori in civvis-t11-20261206T015426Z still had 19 turns on the
+    // alliance when the friendship clock reached zero at turn 119.
+    state.turn = 119;
+    state.rivals[0].diplomatic_state = Some("DIPLO_STATE_ALLIED".to_string());
+    state.rivals[0].alliance_turns_left = Some(19);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(mirror.game.are_allied(0, 1));
+    assert!(mirror.game.are_friends(0, 1) && mirror.game.are_friends(1, 0));
+    assert_eq!(mirror.game.players[0].friends_until[&1], 139);
+    assert_eq!(mirror.game.players[1].friends_until[&0], 139);
+}
+
 /// Missions, promises, visibility and the grant WE make cross both ways
 /// and clear when the next export withdraws them; the same rules on the
 /// rebuild path.

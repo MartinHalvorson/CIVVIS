@@ -24,7 +24,6 @@ impl Game {
         spec: &crate::rules::WonderSpec,
     ) {
         let effect = |name: &str| spec.effects.get(name).copied().unwrap_or(0.0);
-        let game_speed = self.game_speed;
         self.players[pid].envoys_free += effect("envoys") as i64;
         self.players[pid].dvp += effect("diplomatic_victory_points") as i64;
         *self.players[pid]
@@ -84,7 +83,7 @@ impl Game {
         self.complete_random_nodes(pid, effect("free_random_techs") as usize, true);
         self.complete_random_nodes(pid, effect("free_random_civics") as usize, false);
         if effect("free_atomic_civic_boosts") > 0.0 {
-            let candidates: Vec<(Name, f64)> = self
+            let candidates: Vec<Name> = self
                 .rules
                 .civics
                 .iter()
@@ -93,12 +92,11 @@ impl Game {
                         && !self.players[pid].civics.contains(*node)
                         && !self.players[pid].boosted_civics.contains(*node)
                 })
-                .map(|(node, civic)| (*node, game_speed.scale(civic.cost)))
+                .map(|(node, _)| *node)
                 .collect();
             if !candidates.is_empty() {
-                let (node, cost) = candidates[self.rng.below(candidates.len())];
-                let fraction = self.node_boost_frac(pid, &node, false);
-                self.grant_civic_inspiration(pid, node, fraction * cost);
+                let node = candidates[self.rng.below(candidates.len())];
+                self.grant_civic_inspiration(pid, node);
             }
         }
 

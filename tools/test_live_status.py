@@ -267,6 +267,11 @@ class Helpers(unittest.TestCase):
         self.assertEqual(live_status.seat_victories(blob), {"diplomatic": False, "technology": True})
         self.assertIsNone(live_status.seat_victories(gzip.compress(b'{"kind": "turn"}\n')))
 
+    def test_last_seat_without_a_newline_needs_a_complete_gzip_member(self):
+        blob = gzip.compress(b'{"kind":"seat","victories":{"religious":false}}')
+        self.assertEqual(live_status.seat_victories(blob), {"religious": False})
+        self.assertIsNone(live_status.seat_victories(blob[:-1]))
+
 
 class Throughput(unittest.TestCase):
     def test_idle_share_is_the_gap_between_timed_launches(self):
@@ -435,6 +440,59 @@ class FromALedgerTree(unittest.TestCase):
             self.assertIn("stock    Diplomatic off", live_status.text(state))
             self.assertIn("| modded | off | 0 / 1 |", live_status.markdown(state))
 
+    def test_stock_races_separate_the_full_victory_rules_without_changing_the_diplomatic_split(self):
+        enabled = dict(conquest=True, culture=True, diplomatic=True, religious=True,
+                       score=True, technology=True)
+        off = dict(enabled, diplomatic=False)
+        both = dict(off, religious=False)
+        cases = [
+            (off, [], "win", "science", 1000),
+            (both, [], "rival_victory", "science", 1000),
+            (both, [], "defeat", "culture", 0),
+            (enabled, [], "win", "science", 2000),
+            (dict(off, religious=0), [], "defeat", "science", 1000),
+            ({"diplomatic": False}, [], "defeat", "science", 1000),
+            (both, ["rival mod"], "win", "science", 1000),
+            (both, None, "win", "science", 1000),
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            rows = []
+            for i, (settings, mods, outcome, target, rival) in enumerate(cases):
+                tag = f"rules-{i}"
+                rows.append(run(tag, outcome, utc="2026-11-26T03:00:00Z", target=target,
+                                rival=rival, victory="VICTORY_TECHNOLOGY"))
+                seat = {"kind": "seat", "rival_mods": mods, "victories": settings}
+                path = folder / tag
+                path.mkdir()
+                if i == 1:
+                    (path / "events.jsonl.gz").write_bytes(gzip.compress(json.dumps(seat).encode()))
+                else:
+                    (path / "summary.json").write_text(json.dumps({"seat": seat}))
+            ledger = folder / "results.jsonl"
+            ledger.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                live_status.main(["--ledger", str(ledger), "--runs", str(folder), "--raw-summaries", "0",
+                                  "--victory-settings", "--json", "--no-genes"])
+            state = json.loads(output.getvalue())
+        focus = state["focus"]
+        self.assertEqual(focus["diplomatic"]["off"]["games"], 7)
+        groups = focus["stock_races"]
+        self.assertEqual(sum(r["games"] for r in groups), 6)
+        self.assertEqual([r["disabled"] for r in groups],
+                         [[], ["diplomatic"], ["diplomatic", "religious"], None])
+        self.assertEqual([r["wins"] for r in groups], [1, 1, 0, 0])
+        self.assertEqual(groups[-1]["games"], 2)
+        both_off = groups[2]
+        self.assertEqual(both_off["rival_science"], 1)
+        self.assertEqual(both_off["eliminated"], 1)
+        self.assertEqual(both_off["score_ratio"]["p50"], 0.5)
+        self.assertEqual(both_off["score_ratio"]["n"], 1)
+        self.assertEqual([row["lane"] for row in both_off["by_lane"]], ["culture", "science"])
+        self.assertIn("off [diplomatic, religious]  0/2", live_status.text(state))
+        self.assertIn("| diplomatic, religious | 0 / 2 |", live_status.markdown(state))
+
     def test_opponent_is_the_counted_segments_own_readback(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
@@ -451,6 +509,7 @@ class FromALedgerTree(unittest.TestCase):
             resumed = read(folder, None, folder, live_status.games(rows), {}, include_opponents=True)
             self.assertEqual(resumed.diplomatic, {"first": False})
             self.assertEqual(resumed.opponents, {})
+            self.assertEqual(resumed.disabled, {})
 
     def test_unknown_switch_is_never_off_and_a_later_loss_cannot_change_a_win(self):
         with tempfile.TemporaryDirectory() as root:
