@@ -67,16 +67,7 @@ pub(super) fn apply_finished_improvements(
         ) else {
             continue;
         };
-        if let Some(plot) = snapshot.revealed.get_mut(&(x as i32, y as i32)) {
-            if plot.im.as_deref() != Some(im) {
-                plot.io = None;
-            }
-            plot.im = Some(im.to_string());
-            // The plot's exported yields were read before this improvement
-            // existed; see `Snapshot::set_improvement` for why they cannot
-            // survive it.
-            plot.yl = None;
-        }
+        snapshot.set_improvement((x as i32, y as i32), im);
     }
 }
 
