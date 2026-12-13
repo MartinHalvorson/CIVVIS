@@ -2683,6 +2683,12 @@ function sortedPlayerHudPlayers(players, statsByPlayer, rankById) {
   const {key, direction} = playerHudSort;
   const multiplier = direction === "asc" ? 1 : -1;
   return [...players].sort((left, right) => {
+    // A defeated civilization stands below every one still playing, under any
+    // sort and either direction: it keeps a score (civics, technologies, Era
+    // Score), and the rows a long table opens on are for the leaders still in
+    // the game (operator 2026-12-13: "show the active top 6").
+    const fallen = (left.alive === false) - (right.alive === false);
+    if (fallen) return fallen;
     const leftValue = playerHudSortValue(left, key, statsByPlayer.get(left.id), rankById);
     const rightValue = playerHudSortValue(right, key, statsByPlayer.get(right.id), rankById);
     // Do this before applying direction so unavailable data consistently stays
