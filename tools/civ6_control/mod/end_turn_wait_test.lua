@@ -422,8 +422,12 @@ ContextPtr = { LookUpControl = function() return { IsHidden = function() return 
 queue.endTurnWait = { turn = stallTurn, emitted = true, ended_at = clock.now() }
 now = 240.0
 check("40 UI seconds at 2x are not a stall", queue.checkAiPhaseStall(), false)
+-- AutoClose can be absent on the first handoff.
+ExposedMembers.CivvisEventLocks = nil
+local errorsBeforeStall = #events("agent_error")
 now = 261.0
 check("30.5 real seconds are", queue.checkAiPhaseStall(), true)
+check("…a missing event-lock ledger is not an agent error", #events("agent_error"), errorsBeforeStall)
 check("…reported in real seconds", has(events("ai_phase_stall")[#events("ai_phase_stall")], '"waited":30.5'), true)
 ContextPtr = liveContext2
 

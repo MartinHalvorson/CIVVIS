@@ -8685,7 +8685,7 @@ pub struct AdvancedAi {
     /// tier-2 government also carries 5 influence per turn against 3, two
     /// envoys per threshold against one, two Diplomatic Favor per turn against
     /// one, and Merchant Republic's `district_production_pct 15` and
-    /// `trade_route_capacity 2` on top.
+    /// `governor_gold_pct 10` on top.
     ///
     /// The gene supplies the goal the chooser is missing and nothing else:
     /// `goal_pick` already walks the prerequisite chain to the cheapest
@@ -10552,6 +10552,16 @@ pub struct AdvancedAi {
     /// Amenities. See `advanced/retainers_leads_an_amenity_crisis.rs`.
     /// Opt-in.
     retainers_leads_an_amenity_crisis: bool,
+    /// `rear-cities-industrialize-through-the-war`: at war with a major, a
+    /// city away from the front lets the Industrial Zone, Workshop, Factory
+    /// and power plant claims take a soldier's place when the build is done
+    /// within ten turns, and under `threatened-war-holds-the-claims` those
+    /// claims still run for the rear cities. See
+    /// `advanced/rear_cities_industrialize_through_the_war.rs`. Opt-in.
+    rear_cities_industrialize_through_the_war: bool,
+    /// The rear cities the industry claims may take during one idle-queue
+    /// pass under the war hold. `None` outside such a pass.
+    rear_industry_open_under_the_hold: Option<BTreeSet<u32>>,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12785,6 +12795,9 @@ mod embassy_capital;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
+/// `rear-cities-industrialize-through-the-war`: see
+/// `advanced/rear_cities_industrialize_through_the_war.rs`.
+mod rear_cities_industrialize_through_the_war;
 /// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
 mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see
@@ -13489,6 +13502,7 @@ mod government_ladder;
 mod government_reach;
 mod governor_dividends;
 mod higher_level_strategy;
+mod host_government_deck;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
 /// The Settler lens beside an unread site, inside
@@ -13496,6 +13510,7 @@ mod land_grab_outlasts;
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
 mod native_breach_garrison_upgrade;
+mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -27146,9 +27161,7 @@ impl AdvancedAi {
         // Every destination reads the same board; see `culture_route_bonus`,
         // which asks for the whole empire's Tourism per candidate.
         let _memo = g.query_memo();
-        g.cities
-            .values()
-            .filter(|city| g.can_establish_trade_route(pid, origin, city.id))
+        native_route_offers::destinations(g, pid, origin)
             .map(|city| {
                 (
                     self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),
@@ -29175,6 +29188,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let upkeep_review = self.host_upkeep_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;
@@ -30421,6 +30435,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = upkeep_review {
+            self.finish_host_upkeep_review(g, pid, review);
+        }
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

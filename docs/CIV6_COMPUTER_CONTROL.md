@@ -974,6 +974,10 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   stale only where it has not already marked it (`told`, by owner, id and
   plot; forgotten when the held seat is put back by `keep` or `hold`), and no
   seat is given more than 24 refreshes while it is the local player.
+  The temporary observer can synchronously list units that were never
+  marked. The return to the person already refreshes these. A visibility
+  report corrected by a hide before publication no longer asks for another
+  redraw. New models and other units with outstanding reports still do.
   Seen live 2026-12-05 in one game with the refresh on in odd turns and off
   in even ones, the camera of the wait on the last CIVVIS seat's capital
   (st-bench-20261206k, 24 turns, 60 fps): off, something stood over the fog
@@ -1010,6 +1014,16 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   :309, did nothing from this context). The hand-over, queued above the cover
   for most of a wait, passes its input on while the cover is see-through
   (PlayerChange.lua:33 consumes everything).
+- *Yield icons on discovery.* When the person's resource layer shows a
+  newly researched deposit, the map can still carry its old yield icons.
+  `WorldViewIconsManager.lua` lines 292–305 and 362–411 update the resource
+  on research. `WorldView/PlotInfo.lua` lines 525–568 wait for a separate
+  plot update. In a see-through game, `CivvisHotseatView.lua` uses the
+  visible icon to request one refresh of that plot after publication. It
+  waits for the person's own turn, checks visibility and research again,
+  then reads the same `GetYield` amounts as `PlotToolTip.lua` line 802.
+  It leaves the player's show-yields preference alone. Covered by
+  `hotseat_yield_icons_test.lua`.
 - *What is the person's is drawn* (since 2026-12-08; owner 2026-12-07: "ensure
   we can see our own map during hotseat playtesting"). Until then the wait
   showed the land, the fog and the units, and none of the layers over them.
@@ -1027,16 +1041,23 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
   over another's turn, never lets a visibility event show more than it sees
   (a unit only if `IsUnitVisible` for it, a city, district, plot or resource
   at no more than its own state there; another seat's selections dropped).
-  Each context says it is armed (`ExposedMembers.CivvisView.armed`); the
-  cover leaves a layer on screen while the fog is held only when every
-  context it holds is armed (`GLASS_VIEW`), so a context another mod
-  replaced, or whose shipped script did not load, is hidden as before. The
+  A temporary observer's hide starts a fade in `UnitFlagManager.lua`.
+  An already visible flag stays steady only when the person still sees
+  the plot and the live unit. The usual position and stack updates run.
+  CIVVIS seats occupy Human slots, so `UnitFlagManager.lua` also dims
+  their flags on spending movement. While the view is held, only the
+  person's own flags show readiness that way.
+  Each context reports when it is armed (`ExposedMembers.CivvisView.armed`).
+  The cover keeps only armed layers on screen (`GLASS_VIEW`). If only the
+  unit flags are armed in `BannerAndFlags`, it checks both children and
+  verifies the city layer is hidden. A failed check hides the group. The
   minimap's picture is the engine's, drawn with the observer's fog; its panel
   sits in the HUD with the CIVVIS seat's panels, so those are hidden and
   moved below the window one by one (`GLASS_HUD`, by `GetChildren`) and the
   group itself is not. The record as the cover comes down names what stayed
   (`view_drawn`) and each context's counts (`view_counts`: built again /
-  seat changes let pass / events lowered / dropped). Tests:
+  seat changes let pass / events lowered / dropped, plus the number of
+  fades prevented for the unit flag context). Tests:
   `hotseat_view_test.lua`, `hotseat_see_through_test.lua` section 6.
 - *What is not drawn.* The HUD groups InGame.lua:161 bulk-hides, the diplomacy
   ribbon, the banners and flags (built for the local player) and the shipped
