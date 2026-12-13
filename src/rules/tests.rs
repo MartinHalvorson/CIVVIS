@@ -386,9 +386,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // with Production as well as buy them with Faith.
     // The remaining civic successors and Great Person class limits now
     // match the Gathering Storm menu, including the New Deal succession.
+    // The Deity rung gains `barb_field_techs`, the turn by which half of a
+    // live Deity table's rivals know each technology: the clock the
+    // tournament's Barbarians know technology by.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5e21a49fbcb4ee38"
+        "fnv1a64:b8dc0006b876faef"
     );
 }
 

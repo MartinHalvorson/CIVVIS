@@ -11810,6 +11810,28 @@ mod tests {
         assert!(game.players.iter().any(|player| player.is_barbarian));
     }
 
+    /// The tournament's Barbarians know what half of a live Deity table's
+    /// AIs know by each turn: no seat here plays Deity, so the rung has to
+    /// bring that field with it (`DifficultySpec::barb_field_techs`). A
+    /// normal game's rung carries no clock.
+    #[test]
+    fn tournament_barbarians_keep_the_deity_fields_clock() {
+        let options = GameOptions::new(2, 12, 10, 42, 5, 0);
+        let normal = Game::new_with(options.clone());
+        assert!(normal.rules.difficulties[normal.barbarian_difficulty.as_str()]
+            .barb_field_techs
+            .is_empty());
+        let game = Game::new_with(tournament_options(options));
+        let clock = &game.rules.difficulties[SCREEN_BARBARIAN_DIFFICULTY].barb_field_techs;
+        assert!(
+            clock.len() > 60,
+            "the tournament's barbarian rung lost its field clock ({} entries)",
+            clock.len()
+        );
+        assert!(clock.keys().all(|tech| game.rules.techs.contains_key(tech)));
+        assert!(clock.values().all(|turn| (1..=250).contains(turn)));
+    }
+
     #[test]
     fn barbarian_provenance_round_trips_without_relabeling_old_results() {
         let mut header = screen_header(&["a"]);

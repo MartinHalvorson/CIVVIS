@@ -264,7 +264,7 @@ gene is on and when gene is off."*
 | lanes | **all six**; no restricted-lane regime |
 | civs | shuffled per map |
 | majors' rung | **Prince** in every published batch. This row named `--difficulty emperor` as the documented invocation from 2026-08-25, but the continuous batch passes no `--difficulty`, so it plays the code's Prince default, and every source in `docs/gene_ledger.json` records `prince` or nothing (*What the screen measures*, above). ⚠ Provenance, not an enforced leg: the header records the rung and the ledger would pool another one, so read `difficulty` on a source before comparing two |
-| barbarians | Deity, their own tournament rung whatever the majors play |
+| barbarians | Deity, their own tournament rung whatever the majors play: the high raid band (three melee and two ranged, every turn) and, since 2026-12-13, a live Deity table's technology clock (`barb_field_techs`, [DEITY_FIELD.md](DEITY_FIELD.md)), because the Barbarians know what half the majors know and no major here plays Deity |
 
 `gene_screen --games N --out rows.jsonl` *is* the screen, at Prince, as the
 continuous batch runs it (`--difficulty emperor` was the documented form from
