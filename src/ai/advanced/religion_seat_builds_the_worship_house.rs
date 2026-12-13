@@ -131,7 +131,11 @@ impl AdvancedAi {
             let Some(cost) = g.building_faith_purchase_cost(pid, cid, house.as_str()) else {
                 continue;
             };
-            let reserve = if first { inquisition } else { corps + inquisition };
+            let reserve = if first {
+                inquisition
+            } else {
+                corps + inquisition
+            };
             let faith = g.players[pid].faith;
             if faith + f64::EPSILON < cost + reserve {
                 continue;
@@ -147,14 +151,14 @@ impl AdvancedAi {
             .is_ok()
             {
                 think!(self.journal(), Faith, Decision,
-                    "{} buys its {}", g.cities[&cid].name, house;
-                    "religion-seat-builds-the-worship-house: {:.0} Faith clears its price of {:.0} and a reserve of {:.0}; {}",
-                    faith, cost, reserve,
-                    if first {
-                        "the corps buys its units here, and each now carries one more charge"
-                    } else {
-                        "the corps' Apostle reserve stays banked"
-                    });
+                "{} buys its {}", g.cities[&cid].name, house;
+                "religion-seat-builds-the-worship-house: {:.0} Faith clears its price of {:.0} and a reserve of {:.0}; {}",
+                faith, cost, reserve,
+                if first {
+                    "the corps buys its units here, and each now carries one more charge"
+                } else {
+                    "the corps' Apostle reserve stays banked"
+                });
                 return true;
             }
         }

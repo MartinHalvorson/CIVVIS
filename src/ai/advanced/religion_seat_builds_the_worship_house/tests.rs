@@ -91,13 +91,19 @@ fn the_corps_city_buys_its_worship_house_first() {
     g.players[0].faith = price(&g, lead) + inquisition + 1.0;
     let mut off = g.clone();
     assert!(!ai.religion_seat_buys_the_worship_house(&mut off, 0, &plan));
-    assert!(!holds_mosque(&off, lead) && !holds_mosque(&off, other), "gene off");
+    assert!(
+        !holds_mosque(&off, lead) && !holds_mosque(&off, other),
+        "gene off"
+    );
 
     ai.enable_religion_seat_builds_the_worship_house();
     let mut short = g.clone();
     short.players[0].faith = price(&g, lead) + inquisition - 1.0;
     assert!(!ai.religion_seat_buys_the_worship_house(&mut short, 0, &plan));
-    assert!(!holds_mosque(&short, lead), "a bank under the price buys nothing");
+    assert!(
+        !holds_mosque(&short, lead),
+        "a bank under the price buys nothing"
+    );
 
     let cost = price(&g, lead);
     assert!(ai.religion_seat_buys_the_worship_house(&mut g, 0, &plan));
@@ -160,6 +166,9 @@ fn the_threatened_city_is_passed_over() {
     plan.threatened_city = Some(lead);
     g.players[0].faith = 10_000.0;
     assert!(ai.religion_seat_buys_the_worship_house(&mut g, 0, &plan));
-    assert!(!holds_mosque(&g, lead), "the threatened city is passed over");
+    assert!(
+        !holds_mosque(&g, lead),
+        "the threatened city is passed over"
+    );
     assert!(holds_mosque(&g, other));
 }
