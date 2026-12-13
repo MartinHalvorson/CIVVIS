@@ -1,5 +1,59 @@
 use super::*;
 
+#[test]
+fn portugals_first_contact_grants_capacity_before_the_trader_unlock() {
+    let (mut game, origin, _) = distant_route();
+    game.players[0].civ = "Portugal".into();
+    let foreign_trade = crate::name!("foreign_trade");
+    game.players[0].civics.remove(&foreign_trade);
+    let trader = Item::Unit {
+        unit: crate::name!("trader"),
+    };
+    assert_eq!(game.trade_capacity(0), 1);
+    assert!(!game.can_produce(0, origin, &trader));
+    game.players[0].civics.insert(foreign_trade);
+    assert_eq!(game.trade_capacity(0), 2);
+    assert!(game.can_produce(0, origin, &trader));
+    game.record_contact(1, 0);
+    assert_eq!(game.trade_capacity(0), 2);
+    game.players[1].alive = false;
+    assert_eq!(game.trade_capacity(0), 2);
+    std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_JOAO_III".into());
+    assert_eq!(game.trade_capacity(0), 2);
+    std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_OTHER".into());
+    assert_eq!(game.trade_capacity(0), 1);
+
+    // The host already counted its contacts in GetOutgoingRouteCapacity.
+    std::sync::Arc::make_mut(&mut game.observed_trade_capacity).insert(0, 7);
+    assert_eq!(game.trade_capacity(0), 7);
+}
+
+#[test]
+fn only_distinct_major_contacts_count_and_only_for_portugal() {
+    let mut game = Game::new_full(3, 44, 28, 7431, 250, 1, true);
+    game.players[0].civ = "Portugal".into();
+    game.players[1].civ = "Rome".into();
+    for pid in [0, 1, 2] {
+        game.players[pid].met.clear();
+    }
+    let minor = game
+        .players
+        .iter()
+        .find(|p| p.is_minor && !p.is_barbarian && !p.is_free_city)
+        .unwrap()
+        .id;
+    game.record_contact(minor, 0);
+    assert!(game.has_met(0, minor));
+    assert_eq!(game.trade_capacity(0), 0);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
+    assert_eq!(game.trade_capacity(0), 2);
+    assert_eq!(game.trade_capacity(1), 0);
+    let saved = serde_json::to_string(&game).unwrap();
+    let restored: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(restored.trade_capacity(0), 2);
+}
+
 fn distant_route() -> (Game, u32, u32) {
     let mut game = Game::new_full(2, 64, 16, 3, 250, 0, false);
     let sites = game

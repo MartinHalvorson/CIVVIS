@@ -13,20 +13,40 @@
 use super::*;
 
 impl Game {
-    /// Trading capacity: 1 with Foreign Trade, plus capacity granted by
-    /// capacity-bearing buildings and explicit modifiers. Commercial Hubs and
-    /// Harbors unlock their respective trade building, but do not themselves
-    /// add a route slot in the shipped Civ VI rules.
+    /// Foreign Trade, leader abilities and trade buildings grant route slots.
+    /// Commercial Hubs and Harbors unlock their respective trade building.
     pub fn trade_capacity(&self, pid: usize) -> i64 {
         if let Some(capacity) = self.observed_trade_capacity.get(&pid) {
             return *capacity;
         }
         let p = &self.players[pid];
+        // TRAIT_JOAO_TRADE_ROUTE_ON_MEET grants one slot on first contact
+        // with each major. The permanent contact set remembers even an
+        // eliminated rival. In civvis-t11-20261208T225622Z Portugal has a
+        // slot on t15, six turns before Foreign Trade unlocks the Trader.
+        let contacts = if self.owns_civ_unique(pid, "Portugal")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_JOAO_III")
+        {
+            p.met
+                .iter()
+                .filter(|&&other| {
+                    other != pid
+                        && self.players.get(other).is_some_and(|player| {
+                            !player.is_minor && !player.is_barbarian && !player.is_free_city
+                        })
+                })
+                .count() as i64
+        } else {
+            0
+        };
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
-            return 0;
+            return contacts;
         }
-        let mut cap = tree_capacity;
+        let mut cap = tree_capacity + contacts;
         for city in self.cities.values().filter(|city| city.owner == pid) {
             // Market and Lighthouse are the same either/or capacity tier.
             // This follows the installed rules database: both attach
