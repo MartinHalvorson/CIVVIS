@@ -149,8 +149,8 @@ impl Game {
         60.0 * (1u64 << n.min(6) as u64) as f64
     }
 
-    /// Exact Standard-speed patronage quote for the outstanding points.
-    /// The fixed fee is charged in addition to the per-point component.
+    /// Patronage on the current offer. The host may apply a discount the
+    /// simulation cannot infer, or decline one currency independently.
     pub fn great_person_patronage_price(
         &self,
         pid: usize,
@@ -166,14 +166,32 @@ impl Game {
         if missing <= f64::EPSILON {
             return None;
         }
+        if let Some(offer) = self.players[pid].live_great_person_patronage.get(kind) {
+            let (allowed, price) = match currency {
+                "gold" => (offer.can_patron_gold, offer.patron_gold),
+                "faith" => (offer.can_patron_faith, offer.patron_faith),
+                _ => return None,
+            };
+            if allowed == Some(false) {
+                return None;
+            }
+            if let Some(price) = price {
+                // Unavailable offers can carry INT_MAX as their price.
+                return (price > 0.0 && price < f64::from(i32::MAX)).then_some(price);
+            }
+        }
+        // Only whole points already earned reduce the bill. At 772.758
+        // of 855, Sagan still cost 83 points' worth in both currencies
+        // (civvis-t11-20261212T012206Z, t156).
+        let missing = missing.ceil();
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.floor()),
+            "gold" => Some(200.0 + 15.0 * missing),
             "faith" => {
                 let discount = self.empire_wonder_effect(
                     pid,
                     crate::name!("great_person_faith_patronage_discount_pct"),
                 );
-                Some((150.0 + 10.0 * missing.floor()) * (1.0 - discount / 100.0))
+                Some((150.0 + 10.0 * missing) * (1.0 - discount / 100.0))
             }
             _ => None,
         }
