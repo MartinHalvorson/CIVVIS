@@ -1926,6 +1926,10 @@ pub struct EffectIndex {
     pub building_yield_selectors: SpecMap<()>,
     pub unit_purchase_selectors: SpecMap<()>,
     pub granted_abilities: SpecMap<()>,
+    /// Building names that can contribute to the city's own supply. These
+    /// are candidates only. Power, damage and location can change each turn.
+    pub local_amenity_buildings: SpecMap<()>,
+    pub housing_buildings: SpecMap<()>,
 }
 
 impl EffectIndex {
@@ -3285,6 +3289,23 @@ impl Rules {
             &self.beliefs.enhancer,
             &self.beliefs.worship,
         ];
+        let mut local_amenity_buildings = SpecMap::new();
+        let mut housing_buildings = SpecMap::new();
+        for (name, spec) in &self.buildings {
+            if spec.regional_range <= 0
+                && (spec.amenity != 0.0
+                    || spec.effects.contains_key("powered_amenity")
+                    || name == "stadium")
+            {
+                local_amenity_buildings.insert(name.to_string(), ());
+            }
+            if spec.housing != 0.0
+                || spec.effects.contains_key("coastal_city_housing")
+                || spec.effects.contains_key("governor_city_housing")
+            {
+                housing_buildings.insert(name.to_string(), ());
+            }
+        }
         let index = EffectIndex {
             policies: effect_key_set(self.policies.values().flat_map(|spec| spec.effects.keys())),
             civs: effect_key_set(self.civs.values().flat_map(|spec| spec.effects.keys())),
@@ -3314,6 +3335,8 @@ impl Rules {
             building_yield_selectors: SpecMap::new(),
             unit_purchase_selectors: SpecMap::new(),
             granted_abilities: SpecMap::new(),
+            local_amenity_buildings,
+            housing_buildings,
         };
         // The union has to include the trees, which are indexed by effect
         // already, even though no caller asks about them on their own.

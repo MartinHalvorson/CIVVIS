@@ -3987,6 +3987,7 @@ fn island_colony_game() -> (Game, Pos, Pos) {
 #[test]
 fn product_search_concentrates_culture_multipliers_without_cycling() {
     let mut game = Game::new_full(1, 20, 14, 92_101, 120, 0, false);
+    game.game_modes.insert("monopolies".to_owned());
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -10973,6 +10974,14 @@ fn explicit_targets_replace_early_cards_with_victory_policies() {
 #[test]
 fn future_policy_reassessment_replaces_ancient_fillers() {
     let mut game = Game::new(2, 24, 16, 79_100, 250, 0);
+    // Give the future Science portfolio a reason to want Rationalism.
+    let cid = game.found_city_for(0, (6, 8), None);
+    install_ai_test_district(&mut game, cid, "campus");
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.pop = 15;
+    city.buildings.push(crate::name!("library"));
+    game.board_written();
+    assert!(game.city_qualifies_for_rationalism(&game.cities[&cid]));
     let civics: Vec<Name> = game.rules.civics.keys().cloned().collect();
     game.players[0].civics.extend(civics);
     game.players[0].government = Some("synthetic_technocracy".to_string());

@@ -261,6 +261,7 @@ fn install_selector_modifier(game: &mut Game) {
 }
 
 fn add_product_host(game: &mut Game, city: u32) {
+    game.game_modes.insert("monopolies".to_owned());
     install_test_district(game, city, "commercial_hub");
     game.cities
         .get_mut(&city)

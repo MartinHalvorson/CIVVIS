@@ -187,3 +187,49 @@ fn the_watch_notices_a_meeting_a_capture_and_a_unit_leaving() {
         "a city changed hands"
     );
 }
+
+/// ★ The watch keeps its roster folds from one ask to the next on the same
+/// game. Every write to either roster is seen on the very game that kept them,
+/// and every fold it answers, kept or not, is the one a fresh copy folds.
+#[test]
+fn a_kept_watch_sees_every_roster_write_on_the_game_that_kept_it() {
+    let (mut game, ours, _) = two_capitals();
+    let (uid, _) = walker(&mut game, ours);
+    let fresh = |game: &Game| game.clone().ordinary_move_watch(uid);
+    let before = game.ordinary_move_watch(uid);
+    assert!(game.ordinary_move_watch(uid) == before, "nothing written");
+    assert!(fresh(&game) == before, "the kept folds are a fresh copy's");
+
+    // A capture, written on the game that kept the folds, then undone.
+    let owner = game.units[&uid].owner;
+    game.units.get_mut(&uid).unwrap().owner = 1 - owner;
+    let taken = game.ordinary_move_watch(uid);
+    assert!(taken != before, "a capture");
+    assert!(fresh(&game) == taken, "a capture, folded fresh");
+    game.units.get_mut(&uid).unwrap().owner = owner;
+    assert!(
+        game.ordinary_move_watch(uid) == before,
+        "the unit handed back folds as before"
+    );
+
+    // A unit leaving the board.
+    let other = game
+        .player_unit_ids(1)
+        .into_iter()
+        .next()
+        .expect("seat 1 has a unit");
+    game.remove_unit(other);
+    let gone = game.ordinary_move_watch(uid);
+    assert!(gone != before, "a unit left the board");
+    assert!(fresh(&game) == gone, "a unit left the board, folded fresh");
+
+    // A city changing hands.
+    game.cities.get_mut(&ours).unwrap().owner = 1;
+    let lost = game.ordinary_move_watch(uid);
+    assert!(lost != gone, "a city changed hands");
+    assert!(fresh(&game) == lost, "a city changed hands, folded fresh");
+    assert!(
+        game.ordinary_move_watch(uid) == lost,
+        "nothing written since"
+    );
+}

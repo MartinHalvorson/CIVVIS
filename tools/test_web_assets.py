@@ -273,6 +273,65 @@ class EveryScriptParses(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "no node on this host")
+class HorseTileYields(unittest.TestCase):
+    def test_map_pips_and_hover_agree_on_horses_and_pastures(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+
+        def between(first, following):
+            start = app.index(first)
+            return app[start:app.index(following, start)]
+
+        catalog = {}
+        for table, keys in (("terrains", ["grassland", "plains"]),
+                            ("resources", ["horses"]), ("improvements", ["pasture"])):
+            rows = json.loads((REPO / "data" / (table + ".json")).read_text(encoding="utf-8"))
+            catalog[table] = {key: rows[key] for key in keys}
+        code = (
+            'const assert = require("node:assert/strict");\n'
+            'const S = 40, state = {turn: 181}, RULES = ' + json.dumps(catalog) + ';\n'
+            + between("const YIELD_PLATE_PAD =", "function strategicYieldCenterY(")
+            + between("function fmtYield(", "function yieldStr(")
+            + between("function titleCase(", "\n") + "\n"
+            + between("function engineTileYields(", "const SOFT_FEATURES")
+            + between("function ruleSpec(", "function tileImpassable(")
+            + between("function tileImprovementYields(", "function civPossessive(")
+            + between("function emptyTileYields(", "function tileBuiltTipLines(")
+            + r"""
+function check(tile, food, production) {
+  const total = {...emptyTileYields(), food, production};
+  assert.deepEqual(tileTotalYields(tile), total);
+  const signs = yieldPipLayout(tileYieldFull(tile), 4.4).flatMap(row => row.clusters);
+  assert.deepEqual(signs.map(c => [c.kind, Number(c.signs[0].label) || c.signs.length]),
+                   [["food", food], ["production", production]].filter(([,n]) => n));
+}
+const grass = {terrain: "grassland", resource: "horses"};
+check({...grass, resource: null}, 2, 0);
+check(grass, 3, 1);
+check({...grass, terrain: "plains"}, 2, 2);
+const pasture = {...grass, improvement: "pasture"};
+check(pasture, 3, 2);
+check({...pasture, pillaged: true}, 3, 1);
+const upgraded = {...pasture,
+  yields: {...emptyTileYields(), food: 5, production: 3},
+  improvement_yields: {food: 2, production: 2}};
+check(upgraded, 5, 3);
+assert.match(improvementTipLines(upgraded).join(" "), /Improvement yields: 2 food 2 production/);
+assert.doesNotMatch(tileBaseYieldLines(upgraded).join(" "), /Other tile yields/);
+const pillaged = {...upgraded, pillaged: true, yields: {...emptyTileYields(), food: 3, production: 1}};
+check(pillaged, 3, 1);
+assert.match(improvementTipLines(pillaged).join(" "), /Pasture \(pillaged\).*Improvement yields: none/);
+assert.doesNotMatch(tileBaseYieldLines(pillaged).join(" "), /Other tile yields/);
+const corrected = {...upgraded, yields: {...upgraded.yields, food: 6}};
+check(corrected, 6, 3);
+assert.match(tileBaseYieldLines(corrected).join(" "), /Other tile yields: 1 food/);
+check({...pasture, flooded: true}, 0, 0);
+assert.match(improvementTipLines({...pasture, flooded: true}).join(" "), /Improvement yields: none/);
+""")
+        result = subprocess.run([NODE, "-e", code], text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(NODE, "no node on this host")
 class UnitsBetweenTurns(unittest.TestCase):
     def test_other_empires_keep_the_same_ink_as_movement_resets(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
