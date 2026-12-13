@@ -12,7 +12,9 @@ merely *wrote about* the hatch switched the gate off. Every body in that class
 contains the marker, so the old matcher waived every one of them; only three
 are decisions. `MergeBaseTests` covers the third: `--base origin/main` used to
 mean a two-dot diff, which charges a branch with everything `main` gained after
-it was cut.
+it was cut. `HowFarBackTheBlameReadsTests` covers the fourth, which cost time
+and not a verdict: the blame read every version a file ever had, each a request
+to the server in the workflow's clone, to learn that a line was old.
 """
 
 from __future__ import annotations
@@ -21,10 +23,12 @@ import contextlib
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import overwrite_guard
@@ -148,6 +152,21 @@ class OverwriteGuardTests(unittest.TestCase):
     def test_small_adjacent_churn_stays_quiet(self):
         head = self.branch_deleting("panel.txt", 24, "Tweak six panel lines")
         self.assertEqual(self.verdict(head), 0)
+
+    def test_the_league_snapshot_is_replaced_whole_without_a_word(self):
+        # `SNAPSHOT_PATHS`: a league refresh rewrites it several times a day.
+        run(self.repo, "checkout", "-q", "-b", "league", self.base)
+        table = self.repo / "AI_PLAYER_ELO_RANKINGS.md"
+        table.write_text("".join(f"| player {i} | 1000 |\n" for i in range(60)))
+        run(self.repo, "add", table.name)
+        run(self.repo, "commit", "-q", "-m", "League refresh (#1110)", date=YOUNG)
+        base = run(self.repo, "rev-parse", "HEAD")
+        table.write_text("".join(f"| player {i} | 1100 |\n" for i in range(60)))
+        run(self.repo, "commit", "-q", "-am", "League refresh (#1111)", date=NOW)
+        head = run(self.repo, "rev-parse", "HEAD")
+        with inside(self.repo):
+            self.assertTrue(overwrite_guard.deleted_ranges(base, head))
+            self.assertEqual(overwrite_guard.young_victims(base, head, NOW), {})
 
     def test_a_rename_is_not_a_deletion(self):
         run(self.repo, "checkout", "-q", "-b", "rename", self.base)
@@ -460,6 +479,221 @@ class OneIdiomTests(unittest.TestCase):
         )
         self.assertIn(
             "git show origin/main:tools/_common.py > /tmp/_common.py", workflow)
+
+
+DAY = 86400
+WEEK = overwrite_guard.KEEP_DAYS * DAY
+#: Asking a clone what it lacks, without that being a fetch, needs git 2.45.
+GIT = tuple(int(n) for n in re.findall(r"\d+", subprocess.run(
+    ["git", "--version"], capture_output=True, text=True, check=False).stdout)[:2])
+NEEDS_2_45 = unittest.skipIf(GIT < (2, 45), "needs git 2.45 (GIT_NO_LAZY_FETCH)")
+
+
+@contextlib.contextmanager
+def inside(repo: pathlib.Path):
+    cwd = os.getcwd()
+    os.chdir(repo)
+    try:
+        yield
+    finally:
+        os.chdir(cwd)
+
+
+class HowFarBackTheBlameReadsTests(unittest.TestCase):
+    """A much-changed file, a branch that deletes most of it, and two clones.
+
+    `server` is whole. `clone` is made the way `actions/checkout` makes the
+    workflow's (`filter: blob:none`, `fetch-depth: 0`): every commit, no file
+    contents, each version fetched when something reads it. The file has seven
+    versions from a month ago, one from a minute outside the week, and three
+    from inside it.
+    """
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="civvis-guard-far-")
+        self.addCleanup(self.dir.cleanup)
+        root = pathlib.Path(self.dir.name)
+        self.server = root / "server"
+        self.server.mkdir()
+        run(self.server, "init", "-q", "-b", "main")
+        run(self.server, "config", "user.email", "guard@test")
+        run(self.server, "config", "user.name", "guard")
+        run(self.server, "config", "uploadpack.allowFilter", "true")
+        run(self.server, "config", "uploadpack.allowAnySHA1InWant", "true")
+        self.lines = [f"engine line {i}" for i in range(40)]
+        self.versions = []  # the file's content at each commit, oldest first
+        self.wrote = {}
+        self.commit("Ancient foundation", OLD, [])
+        for k in range(1, 7):
+            self.commit(f"Old revision {k} (#100{k})", OLD + k * DAY, [k])
+        self.commit("Just outside the week (#2001)", NOW - WEEK - 60, [10, 11])
+        self.commit("Just inside the week (#2002)", NOW - WEEK + 60, [12, 13, 14])
+        self.commit("Two days ago (#2003)", YOUNG, range(20, 25))
+        self.commit("Yesterday (#2004)", NOW - DAY, [30, 31])
+        self.base = run(self.server, "rev-parse", "HEAD")
+        run(self.server, "checkout", "-q", "-b", "topic")
+        (self.server / "engine.txt").write_text("\n".join(self.lines[:8]) + "\n")
+        run(self.server, "commit", "-q", "-am", "Keep the first eight lines", date=NOW)
+        self.head = run(self.server, "rev-parse", "HEAD")
+        self.expected = {self.wrote["#2002"]: 3, self.wrote["#2003"]: 5,
+                         self.wrote["#2004"]: 2}
+        self.oldest = NOW - WEEK - overwrite_guard.BLAME_SLACK
+
+    def commit(self, message: str, date: int, rewritten) -> None:
+        for i in rewritten:
+            self.lines[i] = f"engine line {i}, as of {message}"
+        (self.server / "engine.txt").write_text("\n".join(self.lines) + "\n")
+        run(self.server, "add", "engine.txt")
+        run(self.server, "commit", "-q", "-m", message, date=date)
+        self.versions.append(run(self.server, "rev-parse", "HEAD:engine.txt"))
+        self.wrote[message.split("(")[-1].rstrip(")")] = run(
+            self.server, "rev-parse", "HEAD")
+
+    def clone_without_contents(self, spare: str = "") -> pathlib.Path:
+        clone = pathlib.Path(self.dir.name) / f"clone-{spare}"
+        clone.mkdir()
+        run(clone, "init", "-q", "-b", "main")
+
+        def a_remote_that_holds_none_of_it():
+            # An engineer's clone here has one, for the game ledger, beside
+            # `origin`; git asks each in the order the clone lists them.
+            bare = pathlib.Path(self.dir.name) / f"spare-{spare}.git"
+            run(pathlib.Path(self.dir.name), "init", "-q", "--bare", str(bare))
+            run(clone, "remote", "add", "spare", bare.as_uri())
+            run(clone, "config", "remote.spare.promisor", "true")
+            run(clone, "config", "remote.spare.partialclonefilter", "blob:none")
+
+        if spare == "first":
+            a_remote_that_holds_none_of_it()
+        run(clone, "remote", "add", "origin", self.server.as_uri())
+        run(clone, "fetch", "-q", "--filter=blob:none", "origin",
+            "+refs/heads/*:refs/remotes/origin/*")
+        if spare == "last":
+            a_remote_that_holds_none_of_it()
+        return clone
+
+    @staticmethod
+    def requests(clone: pathlib.Path) -> int:
+        """How many times this clone has been sent file contents."""
+        return len(list((clone / ".git/objects/pack").glob("*.promisor")))
+
+    def test_only_the_weeks_lines_are_charged_and_each_to_its_own_commit(self):
+        # A minute inside the week counts and a minute outside does not, with
+        # the blame stopping a day beyond that.
+        with inside(self.server):
+            self.assertEqual(
+                overwrite_guard.young_victims(self.base, self.head, NOW), self.expected)
+
+    def test_a_clone_without_contents_gives_the_same_answer(self):
+        with inside(self.clone_without_contents()):
+            self.assertEqual(
+                overwrite_guard.young_victims(self.base, self.head, NOW), self.expected)
+
+    @NEEDS_2_45
+    def test_no_version_from_before_the_week_is_fetched(self):
+        # The blame stops at the first commit past its limit, the sixth old
+        # revision, whose version it reads to know what the week changed. The
+        # six versions before that one are what a blame with no limit went on
+        # to fetch, one request each, to date lines nobody is asked about.
+        before, boundary = self.versions[:6], self.versions[6]
+        with inside(self.clone_without_contents()):
+            self.assertEqual(overwrite_guard.missing_here(set(before)), sorted(before))
+            overwrite_guard.young_victims(self.base, self.head, NOW)
+            self.assertEqual(overwrite_guard.missing_here(set(before)), sorted(before))
+            self.assertEqual(overwrite_guard.missing_here({boundary}), [])
+
+    @NEEDS_2_45
+    def test_the_weeks_versions_come_in_one_request(self):
+        clone = self.clone_without_contents()
+        with inside(clone):
+            # The comparison fetches the two versions it compares, as it did.
+            self.assertTrue(overwrite_guard.deleted_ranges(self.base, self.head))
+            asked = self.requests(clone)
+            fetched = overwrite_guard.fetch_the_versions_blame_will_read(
+                self.base, ["engine.txt"], self.oldest)
+            # Three more from inside the week, and the one the week started from.
+            self.assertEqual(fetched, 4)
+            self.assertEqual(self.requests(clone), asked + 1)
+            # And the blame then needs nothing more from the server.
+            with mock.patch.dict(os.environ, {"GIT_NO_LAZY_FETCH": "1"}):
+                self.assertEqual(
+                    overwrite_guard.young_victims(self.base, self.head, NOW),
+                    self.expected)
+            self.assertEqual(self.requests(clone), asked + 1)
+
+    @NEEDS_2_45
+    def test_the_whole_check_is_three_requests_whatever_the_files_age(self):
+        # One for the comparison's two versions, which git sends together, one
+        # for the week's, and none per version: it was one per version, of
+        # the 1,778 `src/ai/advanced.rs` had had by 2026-12-13.
+        clone = self.clone_without_contents()
+        with inside(clone):
+            overwrite_guard.young_victims(self.base, self.head, NOW)
+        self.assertLessEqual(self.requests(clone), 3)
+
+    def test_a_whole_clone_asks_the_server_for_nothing(self):
+        with inside(self.server):
+            self.assertEqual(overwrite_guard.promisor_remotes(), [])
+            with mock.patch.object(overwrite_guard, "missing_here",
+                                   side_effect=AssertionError("looked")):
+                self.assertEqual(overwrite_guard.fetch_the_versions_blame_will_read(
+                    self.base, ["engine.txt"], self.oldest), 0)
+
+    def test_a_clone_made_by_fetch_says_where_its_contents_come_from(self):
+        # `actions/checkout` makes its clone with `git fetch --filter`, which
+        # writes `remote.origin.promisor` and not the older
+        # `extensions.partialclone`: reading only the older name found no
+        # remote in the workflow's clone, and fetched nothing together.
+        clone = self.clone_without_contents()
+        self.assertEqual(run(clone, "config", "--get", "remote.origin.promisor"), "true")
+        with inside(clone):
+            self.assertEqual(overwrite_guard.promisor_remotes(), ["origin"])
+        # A clone an older git made and a newer one has since fetched into
+        # says it both ways, and is still one remote.
+        run(clone, "config", "extensions.partialclone", "origin")
+        with inside(clone):
+            self.assertEqual(overwrite_guard.promisor_remotes(), ["origin"])
+        run(clone, "config", "--unset", "remote.origin.promisor")
+        with inside(clone):
+            self.assertEqual(overwrite_guard.promisor_remotes(), ["origin"])
+
+    @NEEDS_2_45
+    def test_a_remote_without_the_versions_is_passed_over_for_one_with_them(self):
+        for spare, order in (("first", ["spare", "origin"]), ("last", ["origin", "spare"])):
+            with self.subTest(spare=spare), inside(self.clone_without_contents(spare)):
+                self.assertEqual(overwrite_guard.promisor_remotes(), order)
+                self.assertEqual(overwrite_guard.fetch_the_versions_blame_will_read(
+                    self.base, ["engine.txt"], self.oldest), 5)
+                self.assertEqual(overwrite_guard.missing_here(set(self.versions[6:])), [])
+
+    def test_a_fetch_that_fails_costs_time_and_not_the_verdict(self):
+        clone = self.clone_without_contents()
+        err = io.StringIO()
+        with inside(clone), contextlib.redirect_stderr(err), mock.patch.object(
+                overwrite_guard, "fetch_the_versions_blame_will_read",
+                side_effect=OSError("no route to the server")):
+            self.assertEqual(
+                overwrite_guard.young_victims(self.base, self.head, NOW), self.expected)
+        self.assertIn("no route to the server", err.getvalue())
+        self.assertIn("fetches them as it goes", err.getvalue())
+
+    def test_a_commit_dated_before_its_parent_does_not_hide_the_work_under_it(self):
+        # Why the blame reads a day past the week and does not stop at it: it
+        # stops at a commit by that commit's own date. One dated an hour
+        # outside the week, made on top of work from two days ago by a
+        # machine whose clock was wrong, would take the blame for that work
+        # and, being old, hide it.
+        with inside(self.server):
+            run(self.server, "checkout", "-q", "-b", "skewed", self.base)
+            self.lines[39] = "engine line 39, by a machine with the wrong time"
+            (self.server / "engine.txt").write_text("\n".join(self.lines) + "\n")
+            run(self.server, "commit", "-q", "-am", "Dated an hour outside the week",
+                date=NOW - WEEK - 3600)
+            base = run(self.server, "rev-parse", "HEAD")
+            (self.server / "engine.txt").write_text("\n".join(self.lines[:8]) + "\n")
+            run(self.server, "commit", "-q", "-am", "Keep the first eight lines", date=NOW)
+            head = run(self.server, "rev-parse", "HEAD")
+            self.assertEqual(overwrite_guard.young_victims(base, head, NOW), self.expected)
 
 
 if __name__ == "__main__":

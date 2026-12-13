@@ -4,10 +4,9 @@ Status: **development screen stopped; no gameplay integration**.
 
 ## Archive status
 
-The evaluator is preserved at `experiments/closed/faith_conversion_eval.rs`
-and is not part of the default Cargo target set. To reproduce an historical
-check, add `--features closed-experiments` to the Cargo command. A new treatment
-needs a new preregistration rather than a retry of this closed screen.
+⚠ `faith_conversion_eval` was removed in #7455 (2026-12-13) with the other closed experiment executables, which no workflow ran or tested. Every `faith_conversion_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree. The source is in the history at `4d4eb48c81` (`docs/closed/README.md`).
+A new treatment needs a new preregistration rather than a retry of this closed
+screen.
 
 This experiment asks whether `AdvancedAi` leaves a useful currency stranded on
 the exact exhibition ruleset. It is a policy test, not a resource grant: the

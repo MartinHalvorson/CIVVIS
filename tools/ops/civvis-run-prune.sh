@@ -15,8 +15,8 @@
 #
 # ⚠ This removes WHOLE run directories, events.jsonl included. The harness's own
 # retention (civ6_play.prune_old_run_screenshots, #2684) drops only PNGs after
-# seven days and keeps every events.jsonl because live_repair_census and the
-# ladder read them. A host that wants both the screenshots gone AND the event
+# seven days and keeps every events.jsonl because the ladder and the replay
+# tools read them. A host that wants both the screenshots gone AND the event
 # streams kept sets CIVVIS_RUN_PRUNE_MINUTES to a long window (or does not
 # install this job at all): the two rules are independent and this one is the
 # operator's 24-hour disk rule, not a curation policy.

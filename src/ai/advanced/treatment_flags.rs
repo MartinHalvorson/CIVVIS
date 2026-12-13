@@ -212,6 +212,11 @@ impl AdvancedAi {
         /// Opt-in gene `air-surge-needs-the-edge`; see
         /// `advanced/air_surge_needs_the_edge.rs`.
         air_surge_needs_the_edge => enable_air_surge_needs_the_edge, disable_air_surge_needs_the_edge;
+        /// Opt-in gene `pressed-site-sends-the-governor`: a settle site whose
+        /// Loyalty forecast fails only by a Governor's 8 is held by the
+        /// Governor we can send, and it goes at once; see
+        /// `ai/pressed_site_sends_the_governor.rs`.
+        base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `city-rings-hold-the-one-blow`; see
         /// `advanced/city_rings_hold_the_one_blow.rs`.
@@ -1457,6 +1462,11 @@ impl AdvancedAi {
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.
         winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
+        /// Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity
+        /// building or district goes through the upkeep wait while a
+        /// widespread Amenity crisis holds; see
+        /// `advanced/upkeep_spares_the_amenity_repair.rs`.
+        upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
     }
 
     toggles! {

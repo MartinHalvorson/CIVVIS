@@ -79,6 +79,25 @@ fn governor(gene: bool) -> AdvancedAi {
 }
 
 #[test]
+fn a_malian_mine_first_earns_a_production_premium_at_apprenticeship() {
+    let (mut g, cid, hill, _) = capital_with_a_hill_and_a_flat("grassland");
+    g.players[0].civ = "Mali".to_string();
+    g.cities.get_mut(&cid).unwrap().pop = 1;
+    works(&mut g, cid, &[hill]);
+    let ai = governor(true);
+    let premium =
+        |g: &Game| ai.worked_production_premium(g, 0, hill, "mine", GrandStrategy::Science);
+    let change = AdvancedAi::improvement_tree_yields(&g, 0, "mine");
+    assert_eq!((change.production, change.gold), (-1.0, 4.0));
+    assert_eq!(premium(&g), 0.0);
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    assert!(premium(&g) > 0.0);
+    g.players[0].civ = "Gaul".to_string();
+    let gaul = AdvancedAi::improvement_tree_yields(&g, 0, "mine");
+    assert_eq!((gaul.production, gaul.culture, gaul.gold), (1.0, 1.0, 0.0));
+}
+
+#[test]
 fn builders_improve_the_worked_for_production_is_off_by_default_and_reversible() {
     let (mut game, capital, hill, flat) = capital_with_a_hill_and_a_flat("grassland");
     works(&mut game, capital, &[hill]);

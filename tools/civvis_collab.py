@@ -1053,6 +1053,59 @@ def as_range_map(
     return {path: known.get(path) for path in files}
 
 
+#: Branches started before this are not asked (`description_names_error`): their
+#: descriptions were written before the rule and have been gone over once.
+DESCRIPTION_NAMES_CUTOFF = "20261213T000000Z"
+
+
+def description_names_error(branch: str, title: str, body: str) -> Optional[str]:
+    """What to tell a pull request whose title or description names a person,
+    a computer called after one, a personal mailbox, an address that carries
+    the owner's name or a home directory: the same things the check on
+    tracked files refuses (`tools/test_no_personal_information.py`).
+
+    A description is as public as a file, and what it said stays readable in
+    its edit history, which nobody but the account's owner can remove. On
+    2026-12-13 a description written by hand carried a `Computer` line with
+    the computer's own name, which is built from its owner's; the check on
+    the branch (`retired_machine_error`) had nothing to say, because the
+    branch was started correctly.
+
+    The answer says WHERE (the title, or a line by its number and its label)
+    and what kind of thing, never the words themselves: this lands in a
+    public log.
+    """
+    match = BRANCH_RE.fullmatch(branch)
+    if not match or match.group("stamp") < DESCRIPTION_NAMES_CUTOFF:
+        return None
+    import test_no_personal_information as rules  # here: only the check on a pull request asks
+
+    def kinds(text: str) -> Set[str]:
+        return {kind for _, kind in rules.findings(text.encode("utf-8", "replace"))}
+
+    places: List[str] = []
+    found: Set[str] = set(kinds(title))
+    if found:
+        places.append("the title")
+    for number, line in enumerate(body.splitlines(), 1):
+        here = kinds(line)
+        if not here:
+            continue
+        found |= here
+        label = line.split(":", 1)[0].lstrip("-* ").strip() if ":" in line else ""
+        told = f" (`{label}`)" if label and len(label) <= 40 and not kinds(label) else ""
+        places.append(f"description line {number}{told}")
+    if not places:
+        return None
+    shown = ", ".join(places[:6]) + (f" and {len(places) - 6} more" if len(places) > 6 else "")
+    return (
+        f"this pull request names somebody in {shown}: {', '.join(sorted(found))}. A description is public, and what it "
+        "said stays readable in its edit history. Edit it (the check then runs again by itself): where a computer is meant "
+        f"write its machine ID from docs/MACHINES.md (this branch's is `{match.group('machine')}`), where a person is meant "
+        "write `the operator`, write `~` for a home directory, and `#123` for a pull request or an issue instead of its address."
+    )
+
+
 def validate_pr(
     pr: Dict[str, Any],
     *,
@@ -1082,6 +1135,10 @@ def validate_pr(
     retired = retired_machine_error(branch)
     if retired:
         errors.append(retired)
+    else:
+        named = description_names_error(branch, str(pr.get("title") or ""), body)
+        if named:
+            errors.append(named)
 
     claims, shadowed, has_ownership_heading = scan_claims(body)
     notes = advisories if advisories is not None else []

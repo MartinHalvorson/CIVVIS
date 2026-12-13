@@ -1668,6 +1668,39 @@ class PolicyTests(unittest.TestCase):
         )
         self.assertIn("Machine ID must match the branch machine component", errors)
 
+    def test_a_description_that_names_somebody_is_refused(self):
+        # Assembled from the check's own words: this file is public too.
+        computer = f"{check_names.GIVEN.capitalize()}s-MacBook-Air"
+        files = ["src/game.rs", "data/governments.json"]
+        subjects = ["claim: government cleanup", "Fix government cleanup"]
+        branch = "agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f"
+        clean = body(machine="m4-air")
+        self.assertEqual(collab.validate_pr(pr(branch, clean), files=files, commit_subjects=subjects), [])
+        # A line written in by hand, as the one on 2026-12-13 was.
+        lines = clean.split("\n")
+        lines.insert(4, f"- Computer: `{computer}`")
+        errors = collab.validate_pr(pr(branch, "\n".join(lines)), files=files, commit_subjects=subjects)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("description line 5 (`Computer`)", errors[0])
+        self.assertIn("this branch's is `m4-air`", errors[0])
+        self.assertIn("Edit it", errors[0])
+        self.assertNotIn(check_names.GIVEN, errors[0].lower())  # a public log does not repeat it
+        # The title is asked too, and a home directory is the same kind of thing.
+        named = dict(pr(branch, clean + f"\nLogs are in /Users/{check_names.GIVEN}/civvis-runs.\n"),
+                     title=f"Fix what {check_names.GIVEN.capitalize()} reported")
+        errors = collab.validate_pr(named, files=files, commit_subjects=subjects)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("the title", errors[0])
+        self.assertIn("description line", errors[0])
+        self.assertNotIn(check_names.GIVEN, errors[0].lower())
+        # The machine ID where the computer is meant is what is asked for.
+        lines[4] = "- Computer: `m4-air`"
+        self.assertEqual(collab.validate_pr(pr(branch, "\n".join(lines)), files=files, commit_subjects=subjects), [])
+        # A branch from before the rule is not asked.
+        early = branch.replace("20261213T203022Z", "20261212T235959Z")
+        lines[4] = f"- Computer: `{computer}`"
+        self.assertEqual(collab.validate_pr(pr(early, "\n".join(lines)), files=files, commit_subjects=subjects), [])
+
     def test_a_branch_started_under_a_retired_machine_id_is_refused(self):
         # Assembled from the check's own words: this file is public too.
         retired = f"{check_names.GIVEN}s-m4-air"
