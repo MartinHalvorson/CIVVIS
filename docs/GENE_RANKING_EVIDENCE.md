@@ -190,6 +190,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `outgunned-peace-learns-the-upgrade-3` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also read for a neighbour five technologies ahead off a Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`. | 1 \| 3 |
 | `religion-seat-enhances-before-the-inquisition` | off (unmeasured) | Opt-in gene `religion-seat-enhances-before-the-inquisition`: a Religion seat's Apostle evangelizes the missing beliefs before the defensive Inquisition; see `advanced/religion_seat_enhances_before_the_inquisition.rs`. | 1 \| 1 |
 | `thin-majority-keeps-the-corps` | off (unmeasured) | Opt-in gene `thin-majority-keeps-the-corps`: a converted major at half plus one keeps the corps; see `advanced/religion_majorities.rs`. | 1 \| 1 |
+| `upkeep-spares-the-amenity-repair` | off (unmeasured) | Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`. | 1 \| 1 |
 | `winning-capital-calls-every-taker` | off (unmeasured) | Opt-in gene `winning-capital-calls-every-taker`: the city whose capture wins calls takers from any distance once its walls are down; see `advanced/falling_city_takers.rs`. | 1 \| 1 |
 
 ## Removed from the code

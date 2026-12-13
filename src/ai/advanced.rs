@@ -12460,6 +12460,11 @@ pub struct AdvancedAi {
     /// by no more than half its cities plus one keeps its holdouts as campaign
     /// targets. See `advanced/religion_majorities.rs`. Opt-in.
     thin_majority_keeps_the_corps: bool,
+    /// `upkeep-spares-the-amenity-repair`: an Amenity building or district
+    /// goes through `upkeep-waits-for-the-income` while a widespread Amenity
+    /// crisis holds. See `advanced/upkeep_spares_the_amenity_repair.rs`.
+    /// Opt-in.
+    upkeep_spares_the_amenity_repair: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13089,6 +13094,8 @@ mod disrupt_waits_for_the_sources;
 /// `unchosen-war-takes-the-first-peace`: see `advanced/unchosen_war_peace.rs`.
 mod unchosen_war_peace;
 
+/// `upkeep-spares-the-amenity-repair`: see `advanced/upkeep_spares_the_amenity_repair.rs`.
+mod upkeep_spares_the_amenity_repair;
 /// `upkeep-waits-for-the-income`: see `advanced/upkeep_waits_for_the_income.rs`.
 mod upkeep_waits_for_the_income;
 

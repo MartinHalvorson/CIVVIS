@@ -1457,6 +1457,11 @@ impl AdvancedAi {
         /// capture wins calls takers from any distance once its walls are
         /// down; see `advanced/falling_city_takers.rs`.
         winning_capital_calls_every_taker => enable_winning_capital_calls_every_taker, disable_winning_capital_calls_every_taker;
+        /// Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity
+        /// building or district goes through the upkeep wait while a
+        /// widespread Amenity crisis holds; see
+        /// `advanced/upkeep_spares_the_amenity_repair.rs`.
+        upkeep_spares_the_amenity_repair => enable_upkeep_spares_the_amenity_repair, disable_upkeep_spares_the_amenity_repair;
     }
 
     toggles! {
