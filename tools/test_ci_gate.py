@@ -7,7 +7,8 @@ the split is safe only while three things hold, and each is checked here
 against the workflow as it is written:
 
 * the last step of `cargo-test` reads the other jobs (`tools/ci_gate.py`) and
-  every job of the workflow is accounted for in that call;
+  every job of the workflow is accounted for in that call, the repository's
+  ratchets among them (`repository-ratchets`, which compiles nothing);
 * `cargo-test` itself waits on nothing, so its check run exists from the
   first second of a run;
 * the two nextest jobs between them select every test target the crate has.
@@ -278,14 +279,56 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                     r"(?m)^    if: needs\.scope\.outputs\.rust_gate == 'true'$")
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
-            sorted(set(jobs) - set(lane) - set(advisory)), ["cargo-test", "scope"])
+            sorted(set(jobs) - set(lane) - set(advisory)),
+            ["cargo-test", "repository-ratchets", "scope"])
         for name in advisory:
             with self.subTest(advisory=name):
                 self.assertIn(name, jobs)
                 self.assertIn(name, collab.ADVISORY_CHECKS)
-        for name in (*lane, "scope"):
+        for name in (*lane, "repository-ratchets", "scope"):
             with self.subTest(folded=name):
                 self.assertEqual(collab.FOLDED_CHECKS.get(name), "cargo-test")
+
+    RATCHETS = (
+        "python3 tools/civvis_worktree_audit.py --selftest",
+        "python3 tools/check_differential_golden.py",
+        "python3 tools/civvis_inert.py --max 0",
+        "python3 tools/gene_fires.py --max 0",
+        "python3 tools/civ6_fidelity.py --check --max 0",
+        "python3 tools/civ6_trajectory_fidelity.py --check --max 0",
+        "python3 tools/genes.py check",
+    )
+
+    def test_the_ratchets_run_beside_the_unit_tests_and_still_bind(self):
+        """They were the last steps of `cargo-test`. In a job of their own
+        they answer in a minute and add nothing to the longest job, and they
+        still gate a merge only while `cargo-test` waits for that job by name."""
+        jobs = workflow_jobs()
+        ratchets, gate = jobs["repository-ratchets"], jobs["cargo-test"]
+        self.assertEqual(gate_arguments("--needs"), ["repository-ratchets"])
+        # It starts with the run, and it runs whenever `cargo-test` does: the
+        # same condition, and none that asks whether the change needs Rust.
+        self.assertNotRegex(ratchets, r"(?m)^    needs:")
+        condition = re.search(r"(?m)^    if: (.*)$", gate)
+        self.assertIsNotNone(condition)
+        self.assertEqual(re.findall(r"(?m)^    if: (.*)$", ratchets),
+                         [condition.group(1)])
+        self.assertNotIn("rust_gate", ratchets)
+        for command in self.RATCHETS:
+            with self.subTest(ratchet=command):
+                self.assertEqual((ratchets + "\n").count(f"run: {command}\n"), 1)
+                self.assertNotIn(command, gate, "it would run twice")
+        # No ratchet is conditional or tolerated.
+        steps = ratchets[ratchets.index("    steps:"):]
+        self.assertNotIn("if:", steps)
+        self.assertNotIn("continue-on-error", steps)
+        self.assertNotIn("|| true", steps)
+        # `genes.py check` reads the commits the ledger names; they are
+        # fetched in this job, before it.
+        self.assertLess(
+            ratchets.index("- name: Fetch clean source revisions for ledger checks"),
+            ratchets.index("run: python3 tools/genes.py check"))
+        self.assertNotIn("Fetch clean source revisions", gate)
 
     def test_no_job_sets_a_display_name(self):
         """The verdict finds jobs by the names the API reports, which are the
