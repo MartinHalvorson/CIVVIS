@@ -43,7 +43,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        order: ["16 256", "256 16", "16 1024", "1024 16"]
+        # Fifth run. More units made the gate's build and its tests slower
+        # (256: about 8% each; 1024: 18% and 7%). So does the other direction
+        # make them faster? Eight and four, each beside sixteen, both orders.
+        order: ["16 8", "8 16", "16 4", "4 16"]
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
