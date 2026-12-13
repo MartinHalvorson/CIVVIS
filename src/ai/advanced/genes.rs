@@ -6921,6 +6921,15 @@ pub const GENES: &[Gene] = &[
     // t185. Version 2 yields on a Science seat once a rival has landed a space
     // project. See `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
     Gene { tag: "outgunned-peace-learns-the-upgrade-2", field: "outgunned_peace_learns_the_upgrade_2", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_2, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_2 },
+    // `outgunned-peace-learns-the-upgrade-3` (2026-12-13): live Immortal duel
+    // civvis-t12-20261213T000445Z: Georgia fielded 1.07 to 1.93 times our power,
+    // under version 1's bar, while leading 47 technologies to 37; it declared at
+    // t143 with a Tank against our Crossbowmen and took the capital, and the game,
+    // at t144. Over 65 high-difficulty wars a rival five technologies ahead at
+    // under twice our power took a city in 15 of 27, against 3 of 16 for a
+    // smaller lead. The peace arm also reads that lead, off a Science race. See
+    // `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+    Gene { tag: "outgunned-peace-learns-the-upgrade-3", field: "outgunned_peace_learns_the_upgrade_3", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_peace_learns_the_upgrade_3, disable: AdvancedAi::disable_outgunned_peace_learns_the_upgrade_3 },
     // ---- append: p-r ------------------------------------------------
     // Live T11/T12 2026-12-05/06: in 42 games the Science Plaza's tier claim
     // (the Ancestral Hall, then the Intelligence Agency) went back over the

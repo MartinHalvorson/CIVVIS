@@ -820,6 +820,10 @@ impl AdvancedAi {
         /// peace arm, yielding on a Science seat once a rival has landed a
         /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
         outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-3`: version 1's
+        /// peace arm, also read for a neighbour five technologies ahead off a
+        /// Science race; see `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+        outgunned_peace_learns_the_upgrade_3 => enable_outgunned_peace_learns_the_upgrade_3, disable_outgunned_peace_learns_the_upgrade_3;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.

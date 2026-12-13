@@ -9771,6 +9771,11 @@ pub struct AdvancedAi {
     /// yields on a Science seat once a rival has landed a space project. See
     /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`. Opt-in.
     outgunned_peace_learns_the_upgrade_2: bool,
+    /// `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also
+    /// read for a neighbour whose public technology count leads ours by five,
+    /// off a Science race. See
+    /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade_3: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -13309,6 +13314,9 @@ mod outgunned_peace_learns_the_upgrade;
 /// `outgunned-peace-learns-the-upgrade-2`: see
 /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
 mod outgunned_peace_learns_the_upgrade_2;
+/// `outgunned-peace-learns-the-upgrade-3`: see
+/// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+mod outgunned_peace_learns_the_upgrade_3;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
