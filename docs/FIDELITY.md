@@ -526,7 +526,7 @@ values as Gathering Storm. #2050 retracted them the next day.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **148 of Gathering Storm's 212 individuals**
+`data/great_people.json` holds **150 of Gathering Storm's 212 individuals**
 (65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
@@ -553,7 +553,7 @@ stops offering Prophets once the map's religions are claimed.
 ### What decides whether an individual can be added
 
 ⚠ Class, era, cost and charges come from `GreatPersonIndividuals` and `Eras`
-and **are** audited — the audit reports 0 divergent fields over all 148.
+and **are** audited — the audit reports 0 divergent fields over all 150.
 Effects are **not** audited, and the rule that governs them is:
 
 > An individual is added when at least one of their shipped effects maps onto
@@ -600,6 +600,18 @@ Both draw after Estée Lauder in the headless roster. Immediate retirement
 requires an active district of the corresponding family. In a mirrored game
 the host supplies the offer and its requirements. Recruiting a physical unit
 there leaves the reward for the host to apply on activation.
+### Three Great People increase Space Race production
+
+Robert Goddard retires at an active Industrial Zone, grants the Rocketry
+Eureka and adds 20% production toward Space Race projects. Stephanie Kwolek
+and Wernher von Braun retire at an active Spaceport and add 100% each.
+They can retire before a city starts its first project. Each charge adds
+its percentage across the empire. A second Engineer charge can add the
+production modifier again. The Rocketry Eureka can be earned only once.
+
+`Projects.SpaceRace` covers the four launches and both laser stations.
+Train Astronauts shares their district and earns none of this bonus.
+In a mirrored game the host handles activation after physical recruitment.
 
 ### ⚠ Gathering Storm deletes two individuals and then re-adds them
 
@@ -626,7 +638,7 @@ block; Trung Trac, Tupac Amaru, Hanno the Navigator, Zhou Daguan, Dimitrie
 Cantemir and Scott Joplin are among the rest. Auditing against base +
 expansions alone would misclassify people supplied by the packs.
 
-### The 64 remaining individuals
+### The 62 remaining individuals
 
 Grouped by the one thing each would need. This is the follow-up work; the
 count in each row is how many individuals that one predicate would unlock.
@@ -642,7 +654,7 @@ count in each row is how many individuals that one predicate would unlock.
 | A one-off yield that is not Gold (Faith, Science, Culture) | 3 | Colaeus (mer), Hildegard of Bingen (sci), Margaret Mead (sci) |
 | An extra district slot, or extra regional-building range | 3 | Bi Sheng (eng), Ada Lovelace (eng), Joseph Paxton (eng) |
 | City Loyalty per turn | 3 | Aethelflaed (gen), Jose de San Martin (gen), Sudirman (gen) |
-| Space-race project production | 3 | Robert Goddard (eng), Stephanie Kwolek (sci), Sergei Korolev (eng) |
+| One-time Space Race production | 1 | Sergei Korolev (eng) |
 | A Corporation product granted to a city — `resources.json` already carries Toys, Cosmetics, Jeans and Perfume as virtual luxuries, so this is the grant, not the resource | 2 | John Spilsbury (mer), Helena Rubinstein (mer) |
 | An adjacent-terrain or adjacent-feature yield paid on activation | 2 | Galileo Galilei (sci), Janaki Ammal (sci) |
 | City Appeal | 2 | Alvar Aalto (eng), Charles Correa (eng) |

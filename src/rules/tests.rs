@@ -377,9 +377,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and gives Merchant Republic no unconditional Trade Route capacity.
     // Gathering Storm's ObsoletePolicies retires Ilkum at Serfdom and
     // both Serfdom and Bastions at Public Works.
+    // Goddard and Kwolek join the roster. Von Braun grants Space Race
+    // production in place of the previously modeled Wonder production.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba2da7248622a8e5"
+        "fnv1a64:e22de3d77cc92e66"
     );
 }
 

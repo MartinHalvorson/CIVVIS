@@ -12,6 +12,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod space_race;
+
 impl Game {
     pub fn current_great_person(
         &self,
@@ -653,13 +656,26 @@ impl Game {
         // Wonder, Campus, or Industrial Zone gate. Native/older boards keep
         // the complete local activation model.
         let live_named_offer = self.live_great_person_offer_individual(pid, kind).is_some();
+        // Kwolek and von Braun activate at a Spaceport. Goddard gives
+        // Rocketry's Eureka at an Industrial Zone, before a Spaceport is
+        // necessarily available. None of these three needs a project running.
+        let needs_spaceport = spec.effects.contains_key("space_race_production_pct")
+            && !spec.effects.contains_key("rocketry_boost");
         if !live_named_offer
+            && needs_spaceport
+            && !self.has_great_person_district(pid, crate::name!("spaceport"))
+        {
+            return Err("this Great Person requires an active Spaceport".into());
+        }
+        if !live_named_offer
+            && !needs_spaceport
             && kind == "scientist"
             && !self.has_great_person_district(pid, crate::name!("campus"))
         {
             return Err("this Great Scientist requires an active Campus".into());
         }
         if !live_named_offer
+            && !needs_spaceport
             && kind == "engineer"
             && !spec.effects.contains_key("wonder_production")
             && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
@@ -1042,6 +1058,9 @@ impl Game {
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
             self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 5);
         }
+        if spec.effects.contains_key("rocketry_boost") {
+            self.grant_rocketry_eureka(pid);
+        }
         if let Some(amount) = spec.effects.get("city_production") {
             if let Some(cid) = self
                 .player_city_ids(pid)
@@ -1055,6 +1074,10 @@ impl Game {
             ("libraries_science", "great_person:library_science"),
             ("universities_science", "great_person:university_science"),
             ("research_labs_science", "great_person:research_lab_science"),
+            (
+                "space_race_production_pct",
+                "great_person:space_race_production_pct",
+            ),
             ("workshops_culture", "great_person:workshop_culture"),
         ] {
             if let Some(amount) = spec.effects.get(effect) {
@@ -1325,6 +1348,23 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    // A second Engineer charge grants the production rate again, but the
+    // Eureka can be earned only once, even with Rocketry already in progress.
+    fn grant_rocketry_eureka(&mut self, pid: usize) {
+        let node = crate::name!("rocketry");
+        if !self.rules.techs.contains_key(node)
+            || self.players[pid].techs.contains(&node)
+            || !self.players[pid].boosted_techs.insert(node)
+        {
+            return;
+        }
+        if self.players[pid].research.as_deref() == Some("rocketry") {
+            let credit = self.tech_cost("rocketry") * self.node_boost_frac(pid, "rocketry", true);
+            self.players[pid].research_progress += credit;
+        }
+        self.dedication_trigger(pid, "eureka", 1);
     }
 
     fn grant_random_tech_boosts_in_eras(
