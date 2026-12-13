@@ -9810,9 +9810,9 @@ pub struct AdvancedAi {
     /// See `advanced/napoleon_campaign.rs`. Off by default.
     napoleon_frontier_rests_on_nature: bool,
     /// `napoleon-inferior-avoids-the-battle` (Napoleon's maxim X): against
-    /// 1.25x our strength, in the field or in a major's army, blows pay more
-    /// for the reply and for local odds. See `advanced/napoleon_campaign.rs`.
-    /// Off by default.
+    /// 1.25x our strength, in the field or in a major's army, soldiers keep
+    /// out of reach and price the reply higher. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
     napoleon_inferior_avoids_the_battle: bool,
     /// `napoleon-keeps-one-line` (Napoleon's maxim XII): a peaceful strategy
     /// holds for 24 Standard turns before another replaces it. See
@@ -9835,9 +9835,9 @@ pub struct AdvancedAi {
     /// at 60 HP and rejoin at 90. See `advanced/napoleon_campaign.rs`. Off by
     /// default.
     napoleon_rallies_in_the_rear: bool,
-    /// `napoleon-reserves-every-chance` (Napoleon's maxim XXXI): an even fight
-    /// in the field is mustered to nine tenths and focused, and a declaration
-    /// on a major waits for 1.5x its power. See
+    /// `napoleon-reserves-every-chance` (Napoleon's maxim XXXI): in an even
+    /// fight in the field a soldier keeps a friend beside it, and a
+    /// declaration on a major waits for 1.5x its power. See
     /// `advanced/napoleon_campaign.rs`. Off by default.
     napoleon_reserves_every_chance: bool,
     /// `napoleon-sallies-from-the-lines` (Napoleon's maxim XLII): with a city

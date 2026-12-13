@@ -28,14 +28,14 @@
 //! | LVI | `napoleon-a-well-organised-system` | always | policy cards' production counts x1.5 |
 //! | LXXVIII | `napoleon-studies-the-great-captains` | always | policy cards' science counts x1.5 |
 //! | VI | `napoleon-sustains-the-offensive` | 1.3x the hostile strength in the field, or the power of the plan's target | muster at a third, more objective progress, less trade caution |
-//! | X | `napoleon-inferior-avoids-the-battle` | outmatched by 1.25 | more trade caution, double local-superiority caution |
+//! | X | `napoleon-inferior-avoids-the-battle` | outmatched by 1.25 | threatened tiles cost x2, more trade caution |
 //! | XXIII | `napoleon-collects-when-surrounded` | two major wars, or a city threatened | muster at 0.9, cohesion x1.5 |
 //! | XXVII | `napoleon-rallies-in-the-rear` | outmatched | wounded withdraw at 60, rejoin at 90 |
 //! | XXX | `napoleon-makes-no-flank-march` | hostiles in the field | threatened tiles cost x1.8 |
 //! | XXXIV | `napoleon-leaves-no-intervals` | hostiles in the field | cohesion x2 |
-//! | XXXI | `napoleon-reserves-every-chance` | hostiles in the field, the odds between VI's and X's | muster at 0.9, focus fire x1.5 |
+//! | XXXI | `napoleon-reserves-every-chance` | hostiles in the field, the odds between VI's and X's | a friend beside the soldier counts x3, more trade caution |
 //! | XIX | `napoleon-turns-to-the-attack-with-care` | 16 Standard turns after a city was threatened | muster at 0.9, wounded withdraw at 60 and rejoin at 90 |
-//! | XLII | `napoleon-sallies-from-the-lines` | a city threatened, not outmatched by 2 | less local-superiority caution, muster at a third |
+//! | XLII | `napoleon-sallies-from-the-lines` | a city threatened, not outmatched by 2 | half the threat cost, less trade and local-superiority caution |
 //! | XLVII | `napoleon-arms-support-each-other` | hostiles in the field | screen x2, role spacing x1.5 |
 //!
 //! - **Ground.** XXXV `napoleon-camps-protect-each-other` credits a city site
@@ -398,7 +398,7 @@ impl AdvancedAi {
         // X: the weaker army declines the general action.
         if self.napoleon_inferior_avoids_the_battle && read.outmatched(OUTMATCHED) {
             w.trade_caution *= 1.6;
-            w.local_superiority *= 2.0;
+            w.mv_threat *= 2.0;
             spoke.push("X");
         }
         // XXXI: an even battle is given with every chance reserved.
@@ -407,8 +407,8 @@ impl AdvancedAi {
             && !read.on_the_offensive()
             && !read.outmatched(OUTMATCHED)
         {
-            w.muster_readiness = w.muster_readiness.max(0.9);
-            w.focus_fire *= 1.5;
+            w.mv_support *= 3.0;
+            w.trade_caution *= 1.3;
             spoke.push("XXXI");
         }
         // XXIII: threatened on several sides, collect everything.
@@ -439,7 +439,8 @@ impl AdvancedAi {
             && !read.outmatched(BESIEGED_TOO_WELL)
         {
             w.local_superiority *= 0.3;
-            w.muster_readiness = w.muster_readiness.min(0.34);
+            w.mv_threat *= 0.5;
+            w.trade_caution *= 0.7;
             spoke.push("XLII");
         }
         // XIX: from the defensive to the offensive, one of the most delicate

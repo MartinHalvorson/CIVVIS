@@ -6957,8 +6957,8 @@ pub const GENES: &[Gene] = &[
     // `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-frontier-rests-on-nature", field: "napoleon_frontier_rests_on_nature", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_frontier_rests_on_nature, disable: AdvancedAi::disable_napoleon_frontier_rests_on_nature },
     // Napoleon's maxim X (operator 2026-12-12): against 1.25x our strength, in
-    // the field or in a major's army, blows pay more for the reply and for
-    // local odds. See `advanced/napoleon_campaign.rs`.
+    // the field or in a major's army, soldiers keep out of reach and price the
+    // reply higher. See `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-inferior-avoids-the-battle", field: "napoleon_inferior_avoids_the_battle", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_inferior_avoids_the_battle, disable: AdvancedAi::disable_napoleon_inferior_avoids_the_battle },
     // Napoleon's maxim XII (operator 2026-12-12): a peaceful strategy holds
     // for 24 Standard turns before another replaces it. See
@@ -6980,8 +6980,8 @@ pub const GENES: &[Gene] = &[
     // in the field or in a major's army, the wounded withdraw at 60 HP and
     // rejoin at 90. See `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-rallies-in-the-rear", field: "napoleon_rallies_in_the_rear", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_rallies_in_the_rear, disable: AdvancedAi::disable_napoleon_rallies_in_the_rear },
-    // Napoleon's maxim XXXI (operator 2026-12-12): an even fight in the field
-    // is mustered to nine tenths and focused, and a declaration on a major
+    // Napoleon's maxim XXXI (operator 2026-12-12): in an even fight in the
+    // field a soldier keeps a friend beside it, and a declaration on a major
     // waits for 1.5x its power. See `advanced/napoleon_campaign.rs`.
     Gene { tag: "napoleon-reserves-every-chance", field: "napoleon_reserves_every_chance", kind: Kind::OptIn, enable: AdvancedAi::enable_napoleon_reserves_every_chance, disable: AdvancedAi::disable_napoleon_reserves_every_chance },
     // Napoleon's maxim XLII (operator 2026-12-12): with a city threatened and

@@ -237,7 +237,7 @@ fn the_war_maxims_speak_only_in_their_war() {
         field_ours: 20.0,
         ..peace()
     };
-    assert!(lent(xxxi, &even).focus_fire > own.focus_fire);
+    assert!(lent(xxxi, &even).mv_support > own.mv_support);
     assert_eq!(lent(xxxi, &pressing), own, "VI's odds");
     let x = AdvancedAi::enable_napoleon_inferior_avoids_the_battle;
     assert!(lent(x, &weaker).trade_caution > own.trade_caution);
