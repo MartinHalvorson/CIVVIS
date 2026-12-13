@@ -1220,6 +1220,40 @@ class Drawn(unittest.TestCase):
         self.assertNotIn("left out", drawn["note"])
         self.assertEqual(self.dev.console, [])
 
+    def test_the_four_columns_stand_side_by_side_wherever_a_card_has_the_room(self):
+        # Operator 2026-12-13: "change the elo table in tournaments to be a
+        # copy of the elo table on home/". The copy stands in a narrower
+        # column than Home's page gives the table, 690px on a 1280px laptop,
+        # so a card narrower than the table's one line lets a column's name
+        # take more lines, and the cells a little less padding: the four
+        # kinds of game are all in sight with nothing to scroll, on a laptop
+        # and on a tablet, on both pages.
+        fits = """(() => { const pane = document.querySelector('.fair-elo-scroll'), head = document.querySelector('.fair-elo-table thead th button');
+          return [pane.scrollWidth <= pane.clientWidth, document.documentElement.scrollWidth <= innerWidth,
+            Math.round(head.getBoundingClientRect().height), Math.round(document.querySelector('.fair-elo').getBoundingClientRect().width)]; })()"""
+        # Home's page here; Tournaments' own test lays its page out
+        # (`beta/tournaments_page_test.py`).
+        for width in (1100, 1000, 768):
+            with self.subTest(width=width):
+                self.scored("full", width, "home")
+                fitted, page_fits, _, card = self.dev.evaluate(fits)
+                self.assertGreaterEqual(card, 600)
+                self.assertTrue(fitted, f"the table scrolls sideways in a card {card}px wide")
+                self.assertTrue(page_fits)
+        # Home's page at its full width has the room: a name is on one line,
+        # as it was.
+        self.scored("full", 1280, "home")
+        fitted, page_fits, head, _ = self.dev.evaluate(fits)
+        self.assertEqual((fitted, page_fits), (True, True))
+        self.assertLess(head, 40)
+        # A phone: the names on one line again, the columns scrolling under
+        # the players' names, the page itself still.
+        self.scored("full", 390, "home")
+        fitted, page_fits, head, card = self.dev.evaluate(fits)
+        self.assertEqual((fitted, page_fits), (False, True))
+        self.assertLess(head, 40)
+        self.assertLess(card, 600)
+
     def test_on_a_phone_the_columns_scroll_under_the_players_names(self):
         # The table is wider than a phone: it scrolls sideways inside its
         # card, the page itself does not, and the player's name stays at the

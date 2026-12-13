@@ -8,6 +8,8 @@ use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+mod future_technology;
+
 fn default_true() -> bool {
     true
 }
@@ -1708,6 +1710,25 @@ pub struct DifficultySpec {
     /// Read from the barbarian seat's own rung, like `barb_force_scale`.
     #[serde(default = "done")]
     pub barb_spawn_scale: f64,
+    /// ⭐ THE FIELD CLOCK (2026-12-13): the Online-speed turn by which half of
+    /// a live table's rival majors at this rung know each technology
+    /// (`tools/civ6_barbarian_field.py --table`, 90 live Deity games).
+    ///
+    /// Shipped `BARBARIAN_TECH_PERCENT` (50) hands the Barbarians a
+    /// technology once half the majors know it, and on a live table five of
+    /// the six majors are the game's AI at this rung: the Barbarians of a
+    /// Deity game fight with the Deity AIs' technology whatever our seat
+    /// knows. A board whose majors do not play the rung has no such field.
+    /// Every self-play tournament is one, six of our seats at Prince, and its
+    /// Barbarians would know only what our own seats do. So the barbarian
+    /// seat's rung (`Game::barbarian_spec`) brings its field's clock with it:
+    /// a technology listed here is the Barbarians' from its turn on, beside
+    /// whatever half the board's own majors know
+    /// (`Game::barbarian_known_techs`).
+    ///
+    /// Measured, not shipped: the game has no such table, it has the AIs.
+    /// Empty on every rung nobody has measured, and only Deity has been.
+    pub barb_field_techs: BTreeMap<String, u32>,
 }
 
 /// A game speed: everything a civilization buys with a stockpiled yield scales
@@ -2007,8 +2028,8 @@ fn shuffle_strings(values: &mut [Name], rng: &mut Rng) {
 }
 
 /// Join two adjacent randomized columns with the smallest bipartite graph
-/// that gives every node on both sides an edge. This is the shape the shipped
-/// Future trees expose: no branch is orphaned and no breakthrough is free.
+/// that gives every node on both sides an edge. Used for civics and custom
+/// trees without the Gathering Storm technology ending.
 fn connect_random_layers(
     parents: &[Name],
     children: &[Name],
@@ -2144,10 +2165,10 @@ fn random_tree_layout(
         .collect();
 
     shuffle_strings(&mut regular, rng);
-    // The shipped samples use two non-empty random-cost columns. With more
-    // than two nodes the first contains at least two; its upper bound leaves
-    // at least one node for the second.
-    let first_len = if regular.len() == 2 {
+    let future = future_technology::applies(kind, regular.len(), &gateways, &terminals);
+    let first_len = if future {
+        future_technology::first_count(regular.len(), rng)
+    } else if regular.len() == 2 {
         1
     } else {
         2 + rng.below(regular.len() - 2)
@@ -2155,12 +2176,18 @@ fn random_tree_layout(
     let (first, second) = regular.split_at(first_len);
     let mut requirements: BTreeMap<Name, Vec<Name>> =
         randomized.iter().map(|name| (*name, Vec::new())).collect();
-    connect_random_layers(&roots, first, rng, &mut requirements)?;
-    connect_random_layers(first, second, rng, &mut requirements)?;
+    if future {
+        future_technology::connect(&roots, first, second, gateways[0], rng, &mut requirements);
+    } else {
+        connect_random_layers(&roots, first, rng, &mut requirements)?;
+        connect_random_layers(first, second, rng, &mut requirements)?;
+    }
 
     let terminal = terminals.pop().unwrap();
     if let Some(gateway) = gateways.pop() {
-        requirements.insert(gateway, second.to_vec());
+        if !future {
+            requirements.insert(gateway, second.to_vec());
+        }
         requirements.insert(terminal, vec![gateway]);
     } else {
         requirements.insert(terminal, second.to_vec());
@@ -2282,7 +2309,12 @@ pub(crate) fn apply_tree_layout(
             }
         }
     }
-    if first.is_empty() || second.is_empty() || terminals.len() != 1 || gateways.len() > 1 {
+    let future =
+        future_technology::applies(kind, first.len() + second.len(), &gateways, &terminals);
+    if (!future && (first.is_empty() || second.is_empty()))
+        || terminals.len() != 1
+        || gateways.len() > 1
+    {
         return Err(format!(
             "saved randomized {kind} tree does not contain two columns, one terminal, and at most one gateway"
         ));
@@ -2290,6 +2322,7 @@ pub(crate) fn apply_tree_layout(
 
     let validate_layer = |children: &BTreeSet<Name>,
                           parents: &BTreeSet<Name>,
+                          require_all: bool,
                           label: &str|
      -> Result<(), String> {
         let mut used = BTreeSet::new();
@@ -2302,7 +2335,7 @@ pub(crate) fn apply_tree_layout(
             }
             used.extend(requires);
         }
-        if used != *parents {
+        if require_all && used != *parents {
             return Err(format!(
                 "saved randomized {kind} {label} column leaves a preceding node disconnected"
             ));
@@ -2312,22 +2345,30 @@ pub(crate) fn apply_tree_layout(
     // A layout saved before the roots were marked hangs from every leaf; it
     // still loads, so a saved game keeps the tree it was played on.
     let roots = random_tree_roots(kind, tree, previous_era)?;
-    validate_layer(&first, &roots, "first-column").or_else(|error| {
+    let initial = if first.is_empty() { &second } else { &first };
+    let final_column = if second.is_empty() { &first } else { &second };
+    validate_layer(initial, &roots, !future, "first-column").or_else(|error| {
         if roots == previous_leaves {
             Err(error)
         } else {
-            validate_layer(&first, &previous_leaves, "first-column")
+            validate_layer(initial, &previous_leaves, true, "first-column")
         }
     })?;
-    validate_layer(&second, &first, "second-column")?;
+    if !first.is_empty() && !second.is_empty() {
+        validate_layer(&second, &first, !future, "second-column")?;
+    }
 
     let terminal = terminals.pop().unwrap();
     let terminal_requires: BTreeSet<Name> = layout[&terminal].requires.iter().cloned().collect();
     if let Some(gateway) = gateways.pop() {
         let gateway_requires: BTreeSet<Name> = layout[&gateway].requires.iter().cloned().collect();
-        if gateway_requires != second || terminal_requires != BTreeSet::from([gateway]) {
+        if gateway_requires.is_empty()
+            || !gateway_requires.is_subset(final_column)
+            || (!future && gateway_requires != *final_column)
+            || terminal_requires != BTreeSet::from([gateway])
+        {
             return Err(format!(
-                "saved randomized {kind} gateway and terminal do not close the second column"
+                "saved randomized {kind} gateway and terminal do not close the last column"
             ));
         }
     } else if terminal_requires != second {

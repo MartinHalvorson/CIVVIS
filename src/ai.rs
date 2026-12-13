@@ -463,6 +463,9 @@ mod opening_builder;
 mod policy_deck;
 #[cfg(test)]
 mod policy_growth_tests;
+/// `pressed-site-sends-the-governor`: a pressed settle site counts the
+/// Governor that will hold it. See `ai/pressed_site_sends_the_governor.rs`.
+mod pressed_site_sends_the_governor;
 /// `prod-tiles-call-the-builders`: the worked-backlog Builder quota counts
 /// production ground in full. See `ai/prod_tiles_call_the_builders.rs`.
 mod prod_tiles_call_the_builders;
@@ -3128,6 +3131,11 @@ pub struct BasicAi {
     /// off and [`Self::loyalty_emergency`] reads the Loyalty LEVEL instead.
     /// Set by the Advanced gene; false (off) by default.
     pub(crate) pingala_runway_reads_the_rate: bool,
+    /// `pressed-site-sends-the-governor`: the settle-site Loyalty forecast
+    /// counts the Governor the empire can send a pressed colony, and that
+    /// Governor goes to it at once. See `ai/pressed_site_sends_the_governor.rs`.
+    /// False (off) by default.
+    pub(crate) pressed_site_sends_the_governor: bool,
     /// `religion-seat-takes-the-faith-beliefs`: the founding tries the
     /// Faith-scaling founder beliefs first. Set each turn by the Advanced
     /// gene for a Religion-target seat; off by default.
@@ -4662,6 +4670,7 @@ impl BasicAi {
             dig_museums_wanted: 0,
             curator_keeps_his_seat: false,
             pingala_runway_reads_the_rate: false,
+            pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
             preserve_culture_resort_sites: false,
             deck_prices_growth: false,
