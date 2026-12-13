@@ -126,7 +126,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `pantheon-board` | +5 [-32, +43] | 61.0% | off | +7.5 | 728,917 |
 | `come-ashore` | +7 [-10, +24] | 79.3% | off | +7.0 | 353,593 |
 | `science-multiplier-payoff` | +6 [-24, +35] | 64.5% | off | +6.6 | 639,181 |
-| `religion-sues-peace` | +7 [-11, +24] | 77.2% | off | +6.6 | 421,343 |
 | `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | off | +6.2 | 520,461 |
 | `campus-adjacency-threshold` | +0 [-38, +38] | 50.3% | off | +4.5 | 829,756,465 |
 | `coordinated-finish` | -0 [-38, +37] | 49.1% | off | +4.1 | 110,743,705 |
@@ -149,6 +148,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `army-target-weighs-enemy` | +5 [-16, +25] | 67.3% | on | +0.2 | 903,207 |
 | `naval-recon` | -3 [-19, +13] | 35.6% | off | +0.1 | 2,174,265 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
+| `religion-sues-peace` | +7 [-11, +24] | 77.2% | on | +0.0 | 421,343 |
 | `strategic-wonders` | +9 [-7, +25] | 85.6% | on | +0.0 | 192,886 |
 | `camp-party` | +22 [-3, +47] | 96.1% | on | +0.0 | 8,154 |
 | `stranded-settler-discount` | +11 [-5, +27] | 90.8% | on | +0.0 | 93,635 |
@@ -184,8 +184,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `duel-war-learns-the-castle-2` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's next wall tier at peace once the rival fields at least our power and its engines or a war party stand near; see `advanced/duel_war_learns_the_castle_2.rs`. | 1 \| 2 |
-| `fuel-units-wait-for-the-income` | off (unmeasured) | Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`. | 1 \| 1 |
+| `delegated-settler-asks-the-walker` | off (unmeasured) | Opt-in gene `delegated-settler-asks-the-walker`: the delegated city governor starts a Settler only from a city the site gate admits one from; see `advanced/delegated_settler_asks_the_walker.rs`. | 1 \| 1 |
+| `frame-steps-past-a-refusal` | off (unmeasured) | Opt-in gene `frame-steps-past-a-refusal`: the turn's last frame skips a refused order and runs the rest; see `advanced/frame_steps_past_a_refusal.rs`. | 1 \| 1 |
 | `napoleon-a-well-organised-system` | off (unmeasured) | Napoleon's maxim LVI: a policy card's production counts 1.5x in the choice of cards. | 1 \| 1 |
 | `napoleon-arms-support-each-other` | off (unmeasured) | Napoleon's maxim XLVII: with hostiles in the field, guns keep closer behind their screen and each arm holds its depth. | 1 \| 1 |
 | `napoleon-camps-away-from-the-enemy` | off (unmeasured) | Napoleon's maxim XXIV: a city site within seven tiles of an unfriendly major's city, or four of a hostile soldier, is debited. | 1 \| 1 |
@@ -206,10 +206,8 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `napoleon-studies-the-great-captains` | off (unmeasured) | Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in the choice of cards. | 1 \| 1 |
 | `napoleon-sustains-the-offensive` | off (unmeasured) | Napoleon's maxim VI: with 1.3x the hostile strength in the field, or the power of the plan's target, the offensive does not pause to muster. | 1 \| 1 |
 | `napoleon-turns-to-the-attack-with-care` | off (unmeasured) | Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on. | 1 \| 1 |
-| `outgunned-peace-learns-the-upgrade-2` | off (unmeasured) | Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's peace arm, yielding on a Science seat once a rival has landed a space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`. | 1 \| 2 |
-| `rear-cities-industrialize-through-the-war` | off (unmeasured) | Opt-in gene `rear-cities-industrialize-through-the-war`; see `advanced/rear_cities_industrialize_through_the_war.rs`. | 1 \| 1 |
-| `religion-seat-builds-the-worship-house` | off (unmeasured) | Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`. | 1 \| 1 |
-| `trade-district-spares-the-claimed-zone` | off (unmeasured) | Opt-in gene `trade-district-spares-the-claimed-zone`: the trade district claims leave a held Industrial Zone or Workshop in its queue; see `advanced/trade_district_spares_the_claimed_zone.rs`. | 1 \| 1 |
+| `statue-claim-counts-to-twenty` | off (unmeasured) | Opt-in gene `statue-claim-counts-to-twenty`; see `advanced/statue_claim_counts_to_twenty.rs`. | 1 \| 1 |
+| `unique-improvement-closes-the-dark-age` | off (unmeasured) | Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
@@ -384,4 +382,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-13-standard-continuous-58224-total-seats-20261213T012744Z-2ee9.json` (58,224 seats), `2026-12-13-standard-continuous-58506-total-seats-20261212T211619Z-6553.json` (58,506 seats), `2026-12-12-standard-continuous-57972-total-seats-20261212T170614Z-a9ce.json` (57,972 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-13-standard-continuous-60000-total-seats-20261213T093048Z-dfdf.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T053748Z-243f.json` (60,000 seats), `2026-12-13-standard-continuous-58224-total-seats-20261213T012744Z-2ee9.json` (58,224 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._

@@ -779,6 +779,46 @@ struct Held {
     shared_tiles: usize,
 }
 
+/// `drop_unheld_posts`: a post whose soldier the replay left elsewhere goes,
+/// a post whose soldier stands where the proposal put it stays.
+#[test]
+fn a_post_the_replay_did_not_take_is_dropped() {
+    let real = posed(203, Set::Light);
+    let ours: Vec<u32> = real
+        .units
+        .values()
+        .filter(|unit| unit.owner == 0 && real.rules.units[unit.kind].class == "military")
+        .map(|unit| unit.id)
+        .take(2)
+        .collect();
+    assert_eq!(ours.len(), 2, "the posed board has two soldiers to post");
+    let (held_back, taken) = (ours[0], ours[1]);
+    let mut proposed = real.clone();
+    let from = real.units[&held_back].pos;
+    proposed.units.get_mut(&held_back).unwrap().pos = (from.0 + 1, from.1);
+    let mut ai = AdvancedAi::new();
+    for uid in [held_back, taken] {
+        let at = proposed.units[&uid].pos;
+        ai.defend_hold_plan.posts.insert(
+            uid,
+            HoldPost {
+                city: 0,
+                at,
+                role: HoldRole::Ring,
+            },
+        );
+    }
+    ai.drop_unheld_posts(&proposed, &real);
+    assert!(
+        !ai.defend_hold_plan.posts.contains_key(&held_back),
+        "held back: not on its post"
+    );
+    assert!(
+        ai.defend_hold_plan.posts.contains_key(&taken),
+        "replayed: still posted"
+    );
+}
+
 const POSED_TURNS: u32 = 10;
 
 fn play(seed: u64, set: Set, arm: Arm) -> Held {

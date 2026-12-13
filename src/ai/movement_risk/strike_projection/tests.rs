@@ -7,6 +7,15 @@ use crate::ai::movement_risk::tests::board;
 fn a_distant_read_does_not_flood_and_a_nearby_miss_does() {
     let (mut g, pos) = board();
     let enemy = g.spawn_test_unit("warrior", 1, pos);
+    // On open plains a two-move Warrior covers the entire two-ring
+    // bound. Give the second step a real terrain cost so there is a
+    // miss inside the bound even when no spare outer ring is cached.
+    let miss = g
+        .wdisk(pos, 2)
+        .into_iter()
+        .find(|p| g.wdist(*p, pos) == 2)
+        .unwrap();
+    g.map.tiles.get_mut(&miss).unwrap().hills = true;
     let distant = g
         .wdisk(pos, 5)
         .into_iter()
@@ -21,11 +30,8 @@ fn a_distant_read_does_not_flood_and_a_nearby_miss_does() {
     assert!(row.covers(&g, 0, *raw.iter().next().unwrap()));
     assert!(row.combined.get().is_none());
     let (center, radius) = row.bounds.unwrap();
-    let miss = g
-        .wdisk(center, radius)
-        .into_iter()
-        .find(|p| !raw.contains(p))
-        .unwrap();
+    assert!(g.wdist(center, miss) <= radius);
+    assert!(!raw.contains(&miss));
     let _ = row.covers(&g, 0, miss);
     assert!(row.combined.get().is_some());
 }

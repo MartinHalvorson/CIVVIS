@@ -57,6 +57,8 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `frame-steps-past-a-refusal`: see `advanced/frame_steps_past_a_refusal.rs`.
+mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -7509,7 +7511,16 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `delegated-settler-asks-the-walker`: the delegated city governor
+    /// starts a Settler only from a city the site gate would admit one from.
+    /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
+    delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `frame-steps-past-a-refusal`: on the turn's last frame a refused
+    /// ordinary order is skipped and the rest of the frame runs, instead of
+    /// the refusal dropping every order behind it. See
+    /// `advanced/frame_steps_past_a_refusal.rs`. Off by default.
+    frame_steps_past_a_refusal: bool,
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
     /// `advanced/faith_strike.rs`. Opt-in.
@@ -11848,6 +11859,11 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
+    /// `statue-claim-counts-to-twenty`: every seat the wonder claim serves
+    /// starts the Statue of Liberty past the 30-turn bar when its four
+    /// points, with the Congress's before it lands, make twenty. See
+    /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
+    statue_claim_counts_to_twenty: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12260,6 +12276,11 @@ pub struct AdvancedAi {
     /// friendship. See `advanced/tribute_buys_the_friendship.rs`. Off by
     /// default.
     tribute_buys_the_friendship: bool,
+    /// `unique-improvement-closes-the-dark-age`: a seat one to four Era
+    /// Score short of a Normal Age near the era's close prices its first
+    /// unique improvement above the Builder's other jobs. See
+    /// `advanced/unique_improvement_closes_the_age.rs`. Opt-in.
+    unique_improvement_closes_the_dark_age: bool,
     /// `unique-unit-closes-the-dark-age`: a seat one to four Era Score short
     /// of a Normal Age researches and trains or buys its first unique unit
     /// before the era closes. See `advanced/unique_unit_closes_the_age.rs`.
@@ -13459,6 +13480,7 @@ mod guns_stay_out_of_reach;
 mod guru_walks_to_the_wounded;
 /// `risk-is-priced`: see `advanced/priced_risk.rs`.
 pub(super) mod priced_risk;
+mod unique_improvement_closes_the_age;
 mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
@@ -14013,6 +14035,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-claim-counts-to-twenty`: see
+/// `advanced/statue_claim_counts_to_twenty.rs`.
+mod statue_claim_counts_to_twenty;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;
@@ -14172,6 +14197,9 @@ mod hint_runs_the_claims;
 /// `advanced/early_city_distance.rs`.
 mod early_city_distance;
 
+/// `delegated-settler-asks-the-walker`: the delegated governor's Settlers
+/// pass the same gate. See `advanced/delegated_settler_asks_the_walker.rs`.
+mod delegated_settler_asks_the_walker;
 /// `early-archers`: an Archer for every city, the frontier city first, while
 /// the world is Ancient and Classical, and Archery chased until a city can
 /// train one. One opt-in gene; see `advanced/early_archers.rs`.
@@ -15018,6 +15046,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            frame_steps_past_a_refusal: false,
             early_cities_keep_their_distance: false,
             field_reads_the_tile_it_leaves: false,
             exalted_goddess_buys_the_coastal_guard: false,
@@ -17991,7 +18020,10 @@ impl AdvancedAi {
             self.base.lent_military_floor_base = Some(restore_military);
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
+            // `delegated-settler-asks-the-walker`: `None` with it off.
+            self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
             self.culture_budgeted_base_cities(g, pid);
+            self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
@@ -18033,7 +18065,10 @@ impl AdvancedAi {
         if self.production_builder_floor {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
+        // `delegated-settler-asks-the-walker`: `None` with it off.
+        self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
         self.culture_budgeted_base_cities(g, pid);
+        self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
@@ -29289,6 +29324,9 @@ impl AdvancedAi {
             for action in actions {
                 let _ = g.apply(pid, &action);
             }
+            // `defend-force-holds-the-city`: the hold drew its posts on the
+            // proposal; a soldier whose orders were held back never took its post.
+            self.drop_unheld_posts(&proposed, g);
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }

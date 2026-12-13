@@ -28,17 +28,29 @@ on:
   # always reports success, and costs about forty seconds when there is
   # nothing to measure.
   #
-  # ⚠ `ready_for_review` is added to the DEFAULT types (which are `opened`,
-  # `synchronize` and `reopened`) for the transition, and it earns its keep
-  # afterwards. Every task pull request in this fleet opens as a draft and is
-  # marked ready by `civvis_collab.py ship`; a pull request that was already
-  # open with a settled head when this workflow changed would otherwise have no
-  # `paired-cost` run at all, and a required check with no run reads as pending
-  # until `ship` times out. `edited` is deliberately NOT here: it would re-run a
-  # ten-minute job on every body edit, which is how `overwrite-guard` ends up
-  # cancelled on 15 of its 50 most recent runs.
+  # ⚠ THE DEFAULT TYPES, AND NOT `ready_for_review`. Every task pull request
+  # opens as a draft and is marked ready by `civvis_collab.py ship`, and for a
+  # while that transition started this workflow too. It was added so that a
+  # pull request already open with a settled head on the day this workflow
+  # became required would get a run at all; that day is long past, and every
+  # push since has started one.
+  #
+  # What it did afterwards was start the same head's measurement twice. `ship`
+  # pushes and marks ready seconds apart, so the push's run was cancelled by
+  # the transition's and begun again: of the 60 pull requests merged before
+  # this note was written (2026-12-13), 39 read `paired-cost` cancelled, then
+  # success, the second starting a median 41 seconds after the first. And a
+  # head whose measurement had already finished would be measured a second
+  # time when it was marked ready, about nine minutes when the change reaches
+  # the simulator, which `ship` would wait for: the newest run of a required
+  # check is the one that counts. That is the wait `ship` no longer has to
+  # make when it keeps the gate run a head already has.
+  #
+  # `edited` is not here either: it would re-run a ten-minute job on every
+  # body edit, which is how `overwrite-guard` ends up cancelled on 15 of its
+  # 50 most recent runs.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read

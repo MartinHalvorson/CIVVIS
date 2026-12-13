@@ -95,6 +95,20 @@ jobs:
             tools/ci_scope.py
             tools/ci_merged_base.py
           sparse-checkout-cone-mode: false
+      # `ship` reads this back. The notice names the `main` this run's
+      # checkout is merged with, and `civvis_collab.py ship` keeps the gate
+      # run a head already has, instead of merging `main` and starting
+      # another, only while `main` is within a few commits of the one named
+      # here and has changed none of the task's files since (`keepable_gate`
+      # there). Every job of a run checks out the same commit, and this is
+      # the job that says so because it is over in seconds: GitHub attaches a
+      # job's notices when the job ends, and a notice on `cargo-test` could
+      # not be read until the gate had finished.
+      - name: Say which main this run tests
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci_merged_base.py --notice --event-head "$HEAD_SHA"
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
@@ -198,11 +212,22 @@ jobs:
       # own tests and the integration tests link the plain library instead,
       # so they are built in `rust-target-tests`, where that library is
       # compiled once and alone rather than beside this one on four cores.
+      #
+      # `--no-fail-fast`, here and on every other test command of this gate: a
+      # red run names every failing test, not the first. Left to itself
+      # nextest stops handing out tests at the first failure, and of the 118
+      # runs this step failed on a test between 2026-12-03 and 12-13 every one
+      # stopped that way, with 64% of the tests run at the median and 108
+      # naming a single test. On 19 of the 76 branches behind them a later run
+      # then failed on a test the first had never reached (typically a pin
+      # elsewhere that the same change moved): 25 more trips through this gate
+      # to learn what one run could have said. A failing run now takes as long
+      # as a passing one, a minute or two more than it did.
       - uses: taiki-e/install-action@nextest
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
       - name: Run the library's unit tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo nextest run --cargo-profile ci --locked --lib
+        run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be
@@ -362,9 +387,9 @@ jobs:
       # unit tests: the test harness of each binary and every integration
       # test under `tests/`.
       - name: Run the binaries' own tests and the integration tests
-        run: cargo nextest run --cargo-profile ci --locked --bins --test '*'
+        run: cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast
       - name: Validate Rust documentation examples
-        run: cargo test --doc --profile ci --locked
+        run: cargo test --doc --profile ci --locked --no-fail-fast
 
   rust-tool-tests:
     needs: scope
@@ -379,7 +404,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
       - name: Tournament settings, provenance, and isolated live-action regressions
-        run: cargo test --profile ci --locked --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
+        run: cargo test --profile ci --locked --no-fail-fast --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
 
   rust-warnings:
     needs: scope
@@ -457,6 +482,35 @@ jobs:
           restore-keys: |
             cargo-wasm-deps-${{ runner.os }}-
       - run: cargo check --lib --locked --target wasm32-unknown-unknown
+      # A few of the tests below open a browser and play one self-contained
+      # page through, minutes of this runner each. They ask whether the pull
+      # request changes anything the page is made of and stand down when it
+      # does not (`beta/changed_paths.py`). This is the list they ask.
+      #
+      # Measured 2026-12-13: this job was 21% of all the runner time the
+      # repository used (730 of 3,457 job-minutes in two hours, as much as
+      # `cargo-test`), 354 of the 523 seconds of its tests were the played
+      # half of `wizard_chess_test.py`, a page set aside and unpublished since
+      # 2026-11-24, and the account's 40 concurrent jobs were all busy 5% of
+      # that time.
+      #
+      # Pull requests only. A push to `main` has no such list, so `main` plays
+      # everything on every push: a dependency nobody listed still shows there
+      # within minutes of landing. Compared with the `main` the pull request
+      # is merged with and not with the event's base, which goes stale and
+      # would put other pull requests' files on the list.
+      - name: Note what this pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base="$(python3 tools/ci_merged_base.py \
+            --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+          git fetch --no-tags --depth=1 origin "$base"
+          git diff --no-renames --name-only "$base" HEAD > "$RUNNER_TEMP/changed-paths"
+          echo "CIVVIS_CHANGED_PATHS=$RUNNER_TEMP/changed-paths" >> "$GITHUB_ENV"
+          echo "$(wc -l < "$RUNNER_TEMP/changed-paths") changed paths"
       # The publish pipeline's own tests. #1289 moved the viewer's script to
       # assets/app.js and broke both the stable-lane build and these tests
       # without any gate noticing — the deploy failed days later instead.

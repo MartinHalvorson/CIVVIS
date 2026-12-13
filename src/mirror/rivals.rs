@@ -489,20 +489,9 @@ pub(crate) fn apply_host_diplomacy(game: &mut crate::game::Game, owner: usize, r
         game.players[0].denounced_since.remove(&owner);
     }
 
-    // Declared friendship; an alliance implies it, as the engine's own deal
-    // acceptance writes both.
-    if matches!(state, "DECLARED_FRIEND" | "ALLIED") {
-        let until = expiry(host_turn(rival.friendship_turn), 0);
-        game.players[0].friends_until.insert(owner, until);
-        game.players[owner].friends_until.insert(0, until);
-    } else {
-        game.players[0].friends_until.remove(&owner);
-        game.players[owner].friends_until.remove(&0);
-    }
-
     // Alliance, with the host's type and level; `ends` past this turn so
     // `alliance_with` sees it, and past the host's expiry when it is given.
-    if state == "ALLIED" {
+    let friends_until = if state == "ALLIED" {
         let kind = rival
             .alliance_type
             .as_deref()
@@ -532,9 +521,23 @@ pub(crate) fn apply_host_diplomacy(game: &mut crate::game::Game, owner: usize, r
         };
         game.players[0].alliances.insert(owner, alliance.clone());
         game.players[owner].alliances.insert(0, alliance);
+        // The alliance can outlast the declaration that preceded it.
+        Some(ends)
     } else {
         game.players[0].alliances.remove(&owner);
         game.players[owner].alliances.remove(&0);
+        // DiplomacyActionView.lua:1511 can show zero turns remaining
+        // while the host still reports DECLARED_FRIEND. are_friends
+        // treats the end as exclusive. Recheck on the next observation.
+        (state == "DECLARED_FRIEND")
+            .then(|| expiry(host_turn(rival.friendship_turn), 0).max(turn.saturating_add(1)))
+    };
+    if let Some(until) = friends_until {
+        game.players[0].friends_until.insert(owner, until);
+        game.players[owner].friends_until.insert(0, until);
+    } else {
+        game.players[0].friends_until.remove(&owner);
+        game.players[owner].friends_until.remove(&0);
     }
 
     // The grievance balance, each direction on the aggrieved side's ledger

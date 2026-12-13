@@ -11079,6 +11079,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 		end
 	end
+	local inspiration_progress;
 	local pculture = try(function() return player:GetCulture(); end);
 	if pculture ~= nil then
 		for row in GameInfo.Civics() do
@@ -11088,6 +11089,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 				return pculture:HasBoostBeenTriggered(row.Index);
 			end, false) then
 				boosted_civics[#boosted_civics + 1] = row.CivicType;
+				-- CivicsTree.lua:1288-1289 reads both fields on each node.
+				-- The progress already includes the Inspiration, even if
+				-- the world era has changed its price in the meantime.
+				local progress = try(function()
+					return pculture:GetCulturalProgress(row.Index);
+				end);
+				if type(progress) == "number" and progress >= 0 and progress < math.huge then
+					inspiration_progress = inspiration_progress or {};
+					inspiration_progress[row.CivicType] = progress;
+				end
 			end
 		end
 	end
@@ -11609,6 +11620,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- as `[]` and take the whole StateSnapshot down with it.
 		boosted_techs = boosted_techs,
 		boosted_civics = boosted_civics,
+		inspiration_progress = inspiration_progress,
 		civics = civics,
 		research = research,
 		research_progress = research_progress,
@@ -20508,6 +20520,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST")
 				and (unit:GetX() ~= x or unit:GetY() ~= y) then
 			return false, "builder_work_position_changed";
+		end
+		-- These operations act where the unit stands. Coordinates bind the
+		-- queued order to its site, even if a walk ends at another legal one.
+		if (verb == "EXCAVATE" or verb == "DESIGNATE_PARK" or verb == "TOURISM_BOMB")
+				and (x ~= nil or y ~= nil) and (unit:GetX() ~= x or unit:GetY() ~= y) then
+			return false, "culture_work_position_changed";
 		end
 		-- `generals-lead-the-army`: CIVVIS keeps this General where it stands.
 		-- No command; the Great Person pass reads the row and does not retire it.
