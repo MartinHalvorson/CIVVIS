@@ -16,6 +16,8 @@
 
 use super::*;
 
+mod station;
+
 impl Game {
     /// Replace the current live-host competition snapshot. The production
     /// catalog persists beyond an ordinary read-only memo scope, so a host
@@ -493,6 +495,9 @@ impl Game {
         if let [winner] = winners[..] {
             self.players[winner].dvp += award;
             self.players[winner].diplomatic_favor += favor;
+            if kind == "EMERGENCY_SPACE_STATION" {
+                self.award_station_flight(winner);
+            }
             self.add_historic_moment(winner, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
         }
         self.competition = None;

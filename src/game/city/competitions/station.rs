@@ -1,0 +1,143 @@
+//! The flight reward for winning the International Space Station competition.
+use super::Game;
+
+const AWARD_TURN: &str = "competition:station_flight_awarded";
+
+impl Game {
+    /// ISS_FIRST_PLACE_SPACESHIP_SPEED_ATTACH_MODIFIER grants the modifier
+    /// even if the launch requirement is still pending. Save its first turn
+    /// with the player's rule counters so the award survives a reload.
+    pub(super) fn award_station_flight(&mut self, pid: usize) {
+        self.players[pid]
+            .counters
+            .entry(AWARD_TURN.to_owned())
+            .or_insert(i64::from(self.turn));
+    }
+
+    /// ISS_FIRST_PLACE_SPACESHIP_SPEED adds three points each turn. The
+    /// flight model checks ISS_SPACESHIP_SPEED_REQUIREMENTS before calling.
+    pub(in crate::game) fn station_flight_bonus(&self, pid: usize, interval_start: u32) -> f64 {
+        if self.players[pid]
+            .counters
+            .get(AWARD_TURN)
+            .is_some_and(|turn| *turn <= i64::from(interval_start))
+        {
+            3.0
+        } else {
+            0.0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{Competition, GameSpeed, HostCompetition, ObservedPublicEmpireStats};
+    use std::sync::Arc;
+
+    fn contest(kind: &str, scores: [f64; 3]) -> Game {
+        let mut game = Game::new_full(3, 26, 16, 412, 250, 0, false);
+        game.game_speed = GameSpeed::Online;
+        game.native_competitions = true;
+        game.turn = 210;
+        game.competition = Some(Competition {
+            kind: kind.to_string(),
+            ends: game.turn,
+            target: None,
+            scores: scores.into_iter().enumerate().collect(),
+        });
+        game
+    }
+
+    fn launch(game: &mut Game, pid: usize) {
+        game.players[pid]
+            .science_projects
+            .insert("exoplanet_expedition".to_string());
+    }
+
+    #[test]
+    fn the_new_rate_is_visible_before_the_first_accelerated_leg() {
+        let mut game = contest("EMERGENCY_SPACE_STATION", [30.0, 60.0, 0.0]);
+        for pid in 0..3 {
+            launch(&mut game, pid);
+        }
+        game.players[1]
+            .counters
+            .insert("project:lagrange_laser_station".into(), 1);
+        game.players[1].exoplanet_distance = 21.0;
+        game.turn -= 1;
+        game.close_native_competition();
+        assert_eq!(game.exoplanet_speed(1), 2.0);
+        game.turn += 1;
+        game.close_native_competition();
+        game.close_native_competition();
+        assert_eq!(game.exoplanet_speed(0), 1.0);
+        assert_eq!(game.exoplanet_speed(1), 5.0);
+        assert_eq!(game.exoplanet_speed(2), 1.0);
+        game.advance_exoplanet(1);
+        assert_eq!(game.players[1].exoplanet_distance, 23.0);
+        assert_eq!(game.winner, None);
+        game.turn += 1;
+        game.advance_exoplanet(1);
+        assert_eq!(game.players[1].exoplanet_distance, 25.0);
+        assert_eq!(game.winner, Some(1));
+        assert_eq!(game.victory_type.as_deref(), Some("science"));
+    }
+
+    #[test]
+    fn the_saved_reward_waits_for_the_expedition() {
+        let mut game = contest("EMERGENCY_SPACE_STATION", [40.0, 10.0, 0.0]);
+        game.close_native_competition();
+        let saved = serde_json::to_vec(&game).unwrap();
+        let mut game: Game = serde_json::from_slice(&saved).unwrap();
+        game.turn += 1;
+        assert_eq!(game.exoplanet_speed(0), 0.0);
+        game.advance_exoplanet(0);
+        assert_eq!(game.players[0].exoplanet_distance, 0.0);
+        launch(&mut game, 0);
+        assert_eq!(game.exoplanet_speed(0), 4.0);
+        game.turn += 1;
+        game.advance_exoplanet(0);
+        assert_eq!(game.players[0].exoplanet_distance, 4.0);
+    }
+
+    #[test]
+    fn only_an_actual_station_award_changes_the_model() {
+        for (kind, scores) in [
+            ("EMERGENCY_SPACE_STATION", [0.0; 3]),
+            ("EMERGENCY_WORLD_GAMES", [50.0, 10.0, 0.0]),
+        ] {
+            let mut game = contest(kind, scores);
+            launch(&mut game, 0);
+            game.close_native_competition();
+            assert_eq!(game.exoplanet_speed(0), 1.0);
+        }
+    }
+
+    #[test]
+    fn a_mirrored_competition_leaves_flight_to_the_host() {
+        let mut game = contest("EMERGENCY_SPACE_STATION", [0.0; 3]);
+        game.competition = None;
+        game.native_competitions = false;
+        launch(&mut game, 0);
+        game.replace_host_competitions(vec![HostCompetition {
+            kind: "EMERGENCY_SPACE_STATION".into(),
+            ends: game.turn,
+            ours: 90.0,
+            leader: 90.0,
+        }]);
+        game.close_native_competition();
+        assert_eq!(game.exoplanet_speed(0), 1.0);
+        Arc::make_mut(&mut game.observed_public_empire_stats).insert(
+            0,
+            ObservedPublicEmpireStats {
+                science_victory_points_per_turn: Some(7.0),
+                ..Default::default()
+            },
+        );
+        assert_eq!(game.exoplanet_speed(0), 7.0);
+        game.turn += 1;
+        game.advance_exoplanet(0);
+        assert_eq!(game.players[0].exoplanet_distance, 1.0);
+    }
+}
