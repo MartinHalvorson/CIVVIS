@@ -470,7 +470,9 @@ that fetch everything (`civvis_collab.py` when it refreshes a clone,
 fetch the ledger first, through a remote of its own (`origin-ledger`: the same
 URL, no refspec, `skipFetchAll`) and with `--filter=blob:none`, so the branch
 arrives as commits and listings and the fetch of everything finds it already
-there. A log the clone lacks is read on demand through that remote.
+there. A log the clone lacks is read on demand through that remote. What is
+not a log (the results table, each run's summary) still comes with the branch
+for a clone that held those files before.
 
 On 2026-12-13 the logs from before 2026-12-12 were written again (each carried
 one line naming a home directory) and the branch was replaced by the same runs

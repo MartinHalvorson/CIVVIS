@@ -654,13 +654,13 @@ class FreshnessTests(unittest.TestCase):
                              [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
-    def ledger_commit(self, seed, branch, log: bytes):
+    def ledger_commit(self, seed, branch, log: bytes, summary: str = "{}\n"):
         """An orphan `branch` in `seed` holding one run: a summary and a log."""
         self.git(seed, "checkout", "-q", "--orphan", branch)
         self.git(seed, "rm", "-rq", "--cached", ".")
         run = Path(seed, "runs", "civvis-1")
         run.mkdir(parents=True, exist_ok=True)
-        (run / "summary.json").write_text("{}\n", encoding="utf-8")
+        (run / "summary.json").write_text(summary, encoding="utf-8")
         (run / "events.jsonl.gz").write_bytes(log)
         self.git(seed, "add", "runs")
         self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
@@ -689,7 +689,7 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(self.missing(clone, old_tip), set())
             # The branch is replaced: the same run, its log written again, on a
             # history that shares nothing with the old one.
-            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000))
+            new_tip, new_log = self.ledger_commit(seed, "rewritten", os.urandom(4000), '{"written": "again"}\n')
             self.git(seed, "push", "-q", "--force", "origin", "rewritten:ledger")
             self.publish_guard(seed, "v2")
 
@@ -697,8 +697,10 @@ class FreshnessTests(unittest.TestCase):
 
             self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "main"))
             self.assertEqual(self.git(clone, "rev-parse", "refs/remotes/origin/ledger"), new_tip)
-            # The rewritten log stayed behind; the old one is still here.
+            # The rewritten log stayed behind; the old one is still here. The
+            # run's summary, written again too, came: it is not a log.
             self.assertEqual(self.missing(clone, new_tip), {new_log})
+            self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [])
             self.assertEqual(self.git(clone, "cat-file", "-t", old_log), "blob")
             # ...and is read on demand, through the ledger's own remote.
             self.assertEqual(self.git(clone, "cat-file", "-s", new_log), "4000")
@@ -729,6 +731,26 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(remotes(), before)
             collab.refresh_repository(clone)
             self.assertEqual(remotes(), before)
+
+    @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
+    def test_a_clone_that_never_held_the_ledger_reads_its_small_files_on_demand(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            remote = base / "remote.git"
+            seed, clone = self.guarded_clone(base, "v1")
+            self.git(remote, "config", "uploadpack.allowFilter", "true")
+            self.git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+            tip, log = self.ledger_commit(seed, "ledger", os.urandom(4000), '{"a": "summary"}\n')
+            summary = self.git(seed, "rev-parse", f"{tip}:runs/civvis-1/summary.json")
+            self.git(seed, "push", "-q", "origin", "ledger")
+            # More missing than the limit: the branch comes, no file with it.
+            with mock.patch.object(collab, "LEDGER_TOP_UP_LIMIT", 0):
+                self.assertTrue(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(self.missing(clone, tip), {log, summary})
+            self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [summary])
+            # Within it: the summary comes, the log never does.
+            self.assertTrue(collab.fetch_ledger_without_logs(clone))
+            self.assertEqual(self.missing(clone, tip), {log})
 
     def test_the_ledger_remote_is_the_one_the_ladder_fetches_through(self):
         ladder = Path(collab.__file__).with_name("civ6_ladder.py").read_text(encoding="utf-8")
