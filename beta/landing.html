@@ -627,17 +627,25 @@
   .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
   .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
-  /* A block with less room than Home's page gives it, the left column of
-     Tournaments or a tablet, lets a column's name take a second line and
-     its cells a little less padding, so the four kinds of game stand
-     side by side without scrolling where they can; a name keeps the
-     width of the figures under it, so it never falls to a word a line.
-     On a phone the names stay on one line and the columns scroll under
-     the players' names, as they always did. */
-  @container fair-elo (min-width: 600px) and (max-width: 899px) {
+  /* A card with less room than the table's one line takes, the left column
+     of Tournaments or a tablet, lets a column's name take more lines and
+     its cells a little less padding, and a card under 774px a little less
+     again, so the four kinds of game stand side by side with nothing to
+     scroll wherever the card is 600px or more: Tournaments' on a 1280px
+     laptop is 690px. A name keeps the width of the figures under it, so it
+     never falls to a word a line. Home's page at its full width has the
+     room, and draws a name on one line. On a phone the names stay on one
+     line and the columns scroll under the players' names, as they always
+     did. */
+  @container fair-elo (min-width: 600px) and (max-width: 1055px) {
     .fair-elo-table th, .fair-elo-table td { padding: 0 6px; }
     .fair-elo-table thead th button { min-width: 8.5em; }
     .fair-elo-table thead th button b, .fair-elo-table thead th button small { white-space: normal; text-wrap: balance; }
+  }
+  @container fair-elo (min-width: 600px) and (max-width: 773px) {
+    .fair-elo-table th, .fair-elo-table td { padding: 0 4px; }
+    .fair-elo-table thead th button { min-width: 7em; }
+    .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
   }
   /* fair-elo: end */
 
