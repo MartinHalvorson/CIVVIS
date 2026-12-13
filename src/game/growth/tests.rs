@@ -15,6 +15,41 @@ fn board() -> (Game, u32) {
 }
 
 #[test]
+fn online_growth_costs_follow_the_city_panel() {
+    let (mut g, _) = board();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    // GetGrowthThreshold across 83 stock Deity games, population 1..22.
+    let costs = [
+        7, 12, 16, 22, 27, 33, 38, 44, 50, 57, 63, 69, 76, 82, 89, 96, 103, 110, 117, 124, 132, 139,
+    ];
+    for (index, cost) in costs.into_iter().enumerate() {
+        assert_eq!(g.growth_cost(index as i32 + 1), f64::from(cost));
+    }
+}
+
+#[test]
+fn growth_charges_the_whole_threshold_and_keeps_fractional_food() {
+    let (mut g, cid) = board();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.cities.get_mut(&cid).unwrap().pop = 3;
+    let city = &g.cities[&cid];
+    let growth = g.city_growth_surplus(
+        0,
+        cid,
+        g.city_yields(cid).food,
+        g.city_housing(city),
+        g.city_amenity_surplus(city),
+    );
+    for (total, pop, stored) in [(15.75, 3, 15.75), (16.0, 4, 0.0), (16.25, 4, 0.25)] {
+        let mut turn = g.clone();
+        turn.cities.get_mut(&cid).unwrap().food = total - growth;
+        turn.process_city(0, cid);
+        assert_eq!(turn.cities[&cid].pop, pop);
+        assert!((turn.cities[&cid].food - stored).abs() < 1e-9);
+    }
+}
+
+#[test]
 fn growth_query_preserves_housing_amenity_loyalty_and_starvation_bands() {
     let (mut g, cid) = board();
     g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
@@ -23,7 +58,10 @@ fn growth_query_preserves_housing_amenity_loyalty_and_starvation_bands() {
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, 0), 10.0);
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 0.0, 0), 2.5);
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, -5), 0.0);
-    assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, 5), 12.0);
+    assert_eq!(
+        g.city_growth_surplus(0, cid, 18.0, 6.0, 5),
+        10.0 * 307.0 / 256.0
+    );
     g.cities.get_mut(&cid).unwrap().loyalty = 25.0;
     assert_eq!(g.city_growth_surplus(0, cid, 18.0, 6.0, 5), 0.0);
     assert_eq!(g.city_growth_surplus(0, cid, 7.0, 0.0, -5), -1.0);
@@ -61,4 +99,44 @@ fn growth_query_agrees_with_food_actually_banked_by_city_processing() {
         g.process_city(0, cid);
         assert_eq!(g.cities[&cid].food, expected, "loyalty {loyalty}");
     }
+}
+
+#[test]
+fn fertility_and_happiness_add_before_housing_and_loyalty() {
+    let (mut g, cid) = board();
+    g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    g.players[0].pantheon = Some("fertility_rites".to_string());
+    // civvis-t11-20261212T002226Z, t27: six surplus Food, full Housing,
+    // Displeased. The city bank gained 5.6953125 Food.
+    assert_eq!(g.city_growth_surplus(0, cid, 14.0, 6.0, -1), 5.6953125);
+    assert_eq!(g.city_growth_surplus(0, cid, 9.0, 5.0, -1), 121.0 / 256.0);
+    assert_eq!(g.city_growth_surplus(0, cid, 9.0, 4.0, -1), 60.0 / 256.0);
+    assert_eq!(g.city_growth_surplus(0, cid, 9.5, 6.0, -1), 364.0 / 256.0);
+    g.cities.get_mut(&cid).unwrap().loyalty = 60.0;
+    assert_eq!(g.city_growth_surplus(0, cid, 9.0, 5.0, -1), 90.0 / 256.0);
+    g.cities.get_mut(&cid).unwrap().loyalty = 25.0;
+    assert_eq!(g.city_growth_surplus(0, cid, 9.0, 6.0, 5), 0.0);
+    assert_eq!(g.city_growth_surplus(0, cid, 7.5, 6.0, 5), -0.5);
+}
+
+#[test]
+fn unrest_still_pays_surplus_logistics() {
+    let (mut g, cid) = board();
+    g.cities.get_mut(&cid).unwrap().loyalty = 100.0;
+    g.turn = 20;
+    g.players[0].governor_roster.insert(
+        "magnus".to_string(),
+        crate::game::GovernorState {
+            city: Some(cid),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: std::collections::BTreeSet::from(["surplus_logistics".to_string()]),
+        },
+    );
+    g.sync_governor_cities(0);
+    // civvis-t11-20261206T102327Z, t146. Housing cuts the remaining
+    // 20% to 12/256, adding 0.1875 to the bank on four surplus Food.
+    assert_eq!(g.city_growth_surplus(0, cid, 12.0, 4.0, -5), 0.1875);
+    g.players[0].pantheon = Some("fertility_rites".to_string());
+    assert_eq!(g.city_growth_surplus(0, cid, 9.0, 6.0, -1), 294.0 / 256.0);
 }

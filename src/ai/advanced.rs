@@ -64,6 +64,9 @@ mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
+/// `sim-seat-reads-the-settler-lens`: see
+/// `advanced/sim_seat_reads_the_settler_lens.rs`.
+mod sim_seat_reads_the_settler_lens;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -10717,6 +10720,11 @@ pub struct AdvancedAi {
     /// `advanced/religion_seat_builds_the_worship_house.rs`. Opt-in.
     religion_seat_builds_the_worship_house: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `sim-seat-reads-the-settler-lens`: the observed seat's view reads the
+    /// board's settler lens while it holds a Settler, as the live seat reads
+    /// Civilization VI's. See `advanced/sim_seat_reads_the_settler_lens.rs`.
+    /// Off by default.
+    sim_seat_reads_the_settler_lens: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See
@@ -15124,6 +15132,7 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             reserve_garrisons_the_short_cities: false,
             // ---- append: s-s ----------------------------------------
+            sim_seat_reads_the_settler_lens: false,
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
             science_seat_allies_2: false,

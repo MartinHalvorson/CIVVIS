@@ -1129,6 +1129,10 @@ impl AdvancedAi {
         /// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
         religion_seat_enhances_before_the_inquisition => enable_religion_seat_enhances_before_the_inquisition, disable_religion_seat_enhances_before_the_inquisition;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `sim-seat-reads-the-settler-lens`: the observed seat's
+        /// view reads the board's settler lens while it holds a Settler; see
+        /// `advanced/sim_seat_reads_the_settler_lens.rs`.
+        sim_seat_reads_the_settler_lens => enable_sim_seat_reads_the_settler_lens, disable_sim_seat_reads_the_settler_lens;
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
         space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;
