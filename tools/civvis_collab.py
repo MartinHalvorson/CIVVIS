@@ -9,6 +9,7 @@ claims, and this script checks the contract at both boundaries.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import fnmatch
 import hashlib
@@ -23,6 +24,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import urllib.error
@@ -139,9 +141,81 @@ REQUIRED_CHECKS = (
 #: The eval pair is discovered from the generator rather than spelled again
 #: here, so a third artifact cannot be added to `eval_manifest.py` and quietly
 #: left out of this map.
+#:
+#: The gene ledger's two documents joined on 2026-12-13. They were the most
+#: conflicted paths in the repository: of the 42 merges of `main` that recorded
+#: a conflict in the last 300 merged pull requests (40 hours), 31 named
+#: `docs/GENE_RANKING_EVIDENCE.md` and 5 `GENE_HEURISTIC_RANKING.md`, because
+#: every gene and every published batch rewrites both. Replayed on the 26 of
+#: those merges that conflicted nowhere else, `genes.py write` over the merged
+#: tree gave byte for byte what the author committed by hand on all 9 from
+#: gene-adding branches, and on the 17 from the batch publisher it gave the
+#: publisher's own next commit (it resolves by publishing again) on 16; the
+#: 17th differs in one sentence of a recorded note, after `main` changed the
+#: wording the selection rule writes. The ledger itself
+#: (`docs/gene_ledger.json`) and the registry are what `write` reads, so they
+#: are sources here and a conflict in either is the author's.
+GENE_LEDGER_WRITE = ("tools/genes.py", "write")
 REGENERATED_ON_MERGE: Dict[str, Tuple[str, ...]] = {
-    name: ("tools/eval_manifest.py", "--write")
-    for name in _eval_manifest_outputs()
+    **{name: ("tools/eval_manifest.py", "--write") for name in _eval_manifest_outputs()},
+    "GENE_HEURISTIC_RANKING.md": GENE_LEDGER_WRITE,
+    "docs/GENE_RANKING_EVIDENCE.md": GENE_LEDGER_WRITE,
+}
+
+#: The command that asks a generator whether what it owns is current, for a
+#: generator whose check is not its own script with `--check`.
+REGENERATION_CHECKS: Dict[Tuple[str, ...], Tuple[str, ...]] = {
+    GENE_LEDGER_WRITE: ("tools/genes.py", "check"),
+}
+
+#: Every path a generator's write command may rewrite, when that is more than
+#: the documents a conflict may be settled in. `genes.py write` rebuilds the
+#: ledger, the verdict block inside the registry and the compute bill in the
+#: same run, and a merge that brought a gene from each side leaves all of them
+#: behind the merged sources: staging only the conflicted document would
+#: commit a ranking the ledger beside it contradicts.
+#: `test_civvis_collab.py` holds this tuple to the writers' own path constants.
+REGENERATION_ALSO_WRITES: Dict[Tuple[str, ...], Tuple[str, ...]] = {
+    GENE_LEDGER_WRITE: (
+        "GENE_HEURISTIC_RANKING.md",
+        "docs/GENE_RANKING_EVIDENCE.md",
+        "docs/gene_ledger.json",
+        "src/ai/advanced/genes.rs",
+        "tools/genome_cost_floor.json",
+    ),
+}
+
+#: Files that hold one set of names on one line, merged as the sets they are.
+#:
+#: `deploy/live-force-on.txt` is 736 gene names, comma-separated, sorted, on a
+#: single line, so any two pull requests that each arm a gene conflict on the
+#: whole file: 10 of the same 42 conflicted merges. A set has an exact
+#: three-way merge and no judgement in it (`merged_name_set`), and on all 10
+#: it gave byte for byte the file the author committed by hand, three of them
+#: with a name removed on one side.
+#:
+#: A path belongs here only if every reader treats it as a set and its form is
+#: one sorted line of unique names; `merged_name_set` refuses any other form.
+MERGED_AS_NAME_SETS = ("deploy/live-force-on.txt",)
+#: How the merge commit of a conflict `ship` settled itself says so.
+SETTLED_BY_SHIP = "Settled by ship:"
+NAME_IN_A_SET = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+#: Jobs whose verdict reaches a merge through another check, mapped to that
+#: check. They are the other compile jobs of the Rust gate: the last step of
+#: `cargo-test` reads each of them and fails unless it passed
+#: (`tools/ci_gate.py`), so they bind without being waited on by name. Naming
+#: them in `REQUIRED_CHECKS` as well would have `ship` re-dispatch one
+#: cancelled run once for every name. `tools/test_ci_gate.py` holds the
+#: workflow to this list. `paired-cost-baseline` is the same arrangement in
+#: `speed.yml`, held by `tools/test_speed_ab.py`.
+FOLDED_CHECKS = {
+    "paired-cost-baseline": "paired-cost",
+    "repository-ratchets": "cargo-test",
+    "rust-target-tests": "cargo-test",
+    "rust-tool-tests": "cargo-test",
+    "rust-warnings": "cargo-test",
+    "scope": "cargo-test",
 }
 
 #: Every other check a pull request gets, with the reason it is NOT required.
@@ -427,14 +501,25 @@ def run(
     check: bool = True,
     capture: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        list(args),
-        cwd=str(cwd) if cwd else None,
-        text=True,
-        stdout=subprocess.PIPE if capture else None,
-        stderr=subprocess.PIPE if capture else None,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            list(args),
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+            check=False,
+        )
+    except FileNotFoundError as missing:
+        # A program this machine does not have is an answer, not a crash: said
+        # in one line like every other failed command, so that callers that
+        # tolerate a failure (`check=False` does not cover this one) and the
+        # person reading both get the name of what is missing.
+        if cwd is not None and not Path(cwd).is_dir():
+            raise CommandError(f"{' '.join(args)} failed: no directory {cwd}") from missing
+        raise CommandError(
+            f"{' '.join(args)} failed: `{args[0]}` is not installed, or not on this shell's PATH"
+        ) from missing
     if check and result.returncode:
         rendered = " ".join(args)
         detail = (result.stderr or result.stdout or "").strip()
@@ -772,15 +857,101 @@ def patch_base_ranges(patch: str) -> List[Tuple[int, int]]:
     return ranges
 
 
+#: The file that pins the fingerprint of the shipped rules data, and what the
+#: pinned value looks like on a line of its own.
+#:
+#: ★ EVERY CHANGE TO `data/` MOVES THAT ONE LINE, SO EVERY TWO OF THEM COLLIDED.
+#: The fingerprint binds a rated game to the rules it was played under, and a
+#: change to the data has to re-pin it and say above the assertion what moved.
+#: Two open pull requests that both change the data therefore rewrite the same
+#: line by construction, and the policy check refused the second for it: five
+#: runs on four branches in the day to 2026-12-13, each answered by adding the
+#: other's number to `Coordinated with:` and learning nothing. It is the story
+#: of `SOURCE_CONTRACT_PIN` below over again, for data instead of source.
+#:
+#: The collision carries no decision. What each side adds is its own entry
+#: and a value that `tools/rules_fingerprint.py` computes from the merged data
+#: in a tenth of a second, and `ship` settles the merge itself
+#: (`settled_rules_pin`). So a hunk that does nothing but re-pin is left out
+#: of the ranges two pull requests are compared on. Anything else in the file,
+#: and any re-pin that also rewrites an older entry, is compared as before.
+RULES_PIN_FILE = "src/rules/tests.rs"
+RULES_PIN_ASSERTED = "Rules::shipped().source_fingerprint(),"
+RULES_PIN_VALUE = re.compile(r'"fnv1a64:[0-9a-f]{16}"')
+
+
+def is_rules_pin_hunk(body: Sequence[str]) -> bool:
+    """Whether one hunk of a patch only re-pins the rules fingerprint.
+
+    It replaces the pinned value, adds comment lines (the entry that says
+    what moved the data) and touches nothing else; and it is the pinned
+    assertion it does that to, which the unchanged lines around it show.
+    """
+    removed = [line[1:].strip() for line in body if line.startswith("-")]
+    added = [line[1:].strip() for line in body if line.startswith("+")]
+    values = [line for line in added if RULES_PIN_VALUE.fullmatch(line)]
+    return (
+        len(removed) == 1
+        and RULES_PIN_VALUE.fullmatch(removed[0]) is not None
+        and len(values) == 1
+        and all(line.startswith("//") for line in added if line not in values)
+        and any(line[1:].strip() == RULES_PIN_ASSERTED for line in body if line.startswith(" "))
+    )
+
+
+def without_rules_pin_hunks(patch: str) -> str:
+    """A patch of `RULES_PIN_FILE` less the hunks that only re-pin."""
+    kept: List[str] = []
+    hunk: List[str] = []
+
+    def close() -> None:
+        if hunk and not is_rules_pin_hunk(hunk[1:]):
+            kept.extend(hunk)
+        hunk.clear()
+
+    for line in (patch or "").splitlines():
+        if HUNK_RE.match(line):
+            close()
+            hunk.append(line)
+        elif hunk:
+            hunk.append(line)
+        else:
+            kept.append(line)
+    close()
+    return "\n".join(kept) if len(kept) != len((patch or "").splitlines()) else (patch or "")
+
+
+#: A range that holds no line, which `ranges_touch` passes over. It is what a
+#: patch that only re-pins is compared on: a list of no ranges at all already
+#: means "could not be read" to `file_edits_collide`, and collides with
+#: everything.
+NO_LINES = (0, -1)
+
+
+def file_base_ranges(path: str, patch: str) -> List[Tuple[int, int]]:
+    """The base-side ranges of one file's patch that another's can collide with."""
+    if path != RULES_PIN_FILE:
+        return patch_base_ranges(patch)
+    rest = without_rules_pin_hunks(patch)
+    if rest == (patch or ""):
+        return patch_base_ranges(patch)
+    return patch_base_ranges(rest) or [NO_LINES]
+
+
 def ranges_touch(
     left: Sequence[Tuple[int, int]],
     right: Sequence[Tuple[int, int]],
     *,
     context: int = MERGE_CONTEXT_LINES,
 ) -> bool:
-    """Return whether any two line ranges overlap or sit within ``context``."""
+    """Return whether any two line ranges overlap or sit within ``context``.
+
+    A range that holds no line (`NO_LINES`) touches nothing.
+    """
     for left_start, left_end in left:
         for right_start, right_end in right:
+            if left_end < left_start or right_end < right_start:
+                continue
             if left_start - context <= right_end and right_start - context <= left_end:
                 return True
     return False
@@ -1141,26 +1312,93 @@ def github_json(path: str, token: str) -> Any:
         raise CommandError(f"GitHub API {path} failed ({exc.code}): {detail}") from exc
 
 
+#: The most pages of a hundred rows `github_pages` reads of one list. The
+#: files of a pull request stop at 3,000 on GitHub's side, which is thirty.
+GITHUB_PAGES = 30
+
+
+def github_pages(path: str, token: str) -> List[Any]:
+    """Every row of a list GitHub returns a page at a time.
+
+    ★ ONE PAGE WAS READ, AND A LIST LONGER THAN ONE PAGE WAS CUT THERE WITHOUT
+    A WORD. The files of a pull request and the open pull requests were each
+    asked for with `per_page=100` and nothing after it. So the 101st file a
+    pull request changed was never held to its claim, and the 101st open pull
+    request was never compared with this one. Neither has happened yet (the
+    largest of the last 300 merged pull requests changed fewer than a hundred
+    files; 64 were open when this was written), which is the only reason the
+    ownership check has been complete.
+    """
+    joiner = "&" if "?" in path else "?"
+    rows: List[Any] = []
+    for page in range(1, GITHUB_PAGES + 1):
+        batch = github_json(f"{path}{joiner}per_page=100&page={page}", token) or []
+        rows.extend(batch)
+        if len(batch) < 100:
+            break
+    return rows
+
+
+def pr_file_rows(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
+    """What GitHub says of every file the PR changes: its name and its patch."""
+    return github_pages(f"/repos/{repository}/pulls/{number}/files", token)
+
+
 def pr_files(repository: str, number: int, token: str) -> List[str]:
-    rows = github_json(f"/repos/{repository}/pulls/{number}/files?per_page=100", token)
-    return [str(row["filename"]) for row in rows]
+    return [str(row["filename"]) for row in pr_file_rows(repository, number, token)]
+
+
+def file_ranges_of(
+    rows: Iterable[Dict[str, Any]]
+) -> Dict[str, Optional[List[Tuple[int, int]]]]:
+    """Map every changed path to the base-side line ranges its patch rewrites.
+
+    A path maps to ``None`` when GitHub does not return a patch (binary content
+    or a diff too large to inline); callers must treat that as whole-file.
+    """
+    ranges: Dict[str, Optional[List[Tuple[int, int]]]] = {}
+    for row in rows:
+        patch = row.get("patch")
+        name = str(row["filename"])
+        ranges[name] = file_base_ranges(name, str(patch)) if patch else None
+    return ranges
 
 
 def pr_file_ranges(
     repository: str, number: int, token: str
 ) -> Dict[str, Optional[List[Tuple[int, int]]]]:
-    """Map every changed path to the base-side line ranges the PR rewrites.
+    """`file_ranges_of` the files the PR changes."""
+    return file_ranges_of(pr_file_rows(repository, number, token))
 
-    A path maps to ``None`` when GitHub does not return a patch (binary content
-    or a diff too large to inline); callers must treat that as whole-file.
+
+#: How many requests are in flight at once while the policy check reads what
+#: the other open pull requests change.
+OTHER_PR_REQUESTS_AT_ONCE = 8
+
+
+def other_pr_file_rows(
+    repository: str, numbers: Sequence[int], token: str
+) -> Dict[int, List[Dict[str, Any]]]:
+    """`pr_file_rows` of each of these pull requests, asked for side by side.
+
+    ★ THIS WAS MOST OF THE POLICY CHECK'S OWN TIME. To find the pull requests
+    that share a path with this one, the check read the files of every open
+    pull request, one request after another: 64 of them on 2026-12-13, about
+    a third of a second each, and then a second identical request for each
+    one that did share a path, to read the same answer's patches. That step
+    took a median 24 seconds over 25 runs, on a check every `ship` waits for
+    (the whole job was 112).
+
+    Every answer is still read; they are only not waited for in turn, and a
+    pull request's one answer now serves for both its names and its patches.
+    A request that fails raises here as it did in the loop, and the check
+    fails with GitHub's own words.
     """
-    rows = github_json(f"/repos/{repository}/pulls/{number}/files?per_page=100", token)
-    ranges: Dict[str, Optional[List[Tuple[int, int]]]] = {}
-    for row in rows:
-        patch = row.get("patch")
-        name = str(row["filename"])
-        ranges[name] = patch_base_ranges(str(patch)) if patch else None
-    return ranges
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=OTHER_PR_REQUESTS_AT_ONCE
+    ) as pool:
+        rows = pool.map(lambda number: pr_file_rows(repository, number, token), numbers)
+        return dict(zip(numbers, rows))
 
 
 def patch_added_lines(patch: str) -> List[str]:
@@ -1183,7 +1421,7 @@ def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[s
     list: the effect-size gate can only judge text it can see, and silently
     passing an unreadable diff is the correct failure direction for a lint.
     """
-    rows = github_json(f"/repos/{repository}/pulls/{number}/files?per_page=100", token)
+    rows = pr_file_rows(repository, number, token)
     added: Dict[str, List[str]] = {}
     for row in rows:
         patch = row.get("patch")
@@ -1192,8 +1430,10 @@ def pr_added_lines(repository: str, number: int, token: str) -> Dict[str, List[s
 
 
 def pr_commit_subjects(repository: str, number: int, token: str) -> List[str]:
-    rows = github_json(f"/repos/{repository}/pulls/{number}/commits?per_page=100", token)
-    return [str(row["commit"]["message"]).splitlines()[0] for row in rows]
+    return [
+        str(row["commit"]["message"]).splitlines()[0]
+        for row in pr_commits(repository, number, token)
+    ]
 
 
 def pr_commits(repository: str, number: int, token: str) -> List[Dict[str, Any]]:
@@ -1274,18 +1514,23 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
     ranges = pr_file_ranges(repository, number, token)
     files = sorted(ranges)
     subjects = pr_commit_subjects(repository, number, token)
-    open_prs = github_json(f"/repos/{repository}/pulls?state=open&per_page=100", token)
-    # Only PRs that share at least one path can collide, so fetch patches for
-    # those alone instead of every open PR on the repository.
+    others = [
+        other
+        for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
+        if int(other["number"]) != number
+    ]
+    other_rows = other_pr_file_rows(
+        repository, [int(other["number"]) for other in others], token
+    )
+    # Only PRs that share at least one path can collide, so those alone are
+    # compared line by line.
     other_ranges: Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]] = {}
     other_coordination: Dict[int, Set[int]] = {}
-    for other in open_prs:
+    for other in others:
         other_number = int(other["number"])
-        if other_number == number:
-            continue
-        shared = set(pr_files(repository, other_number, token)) & set(files)
-        if shared:
-            other_ranges[other_number] = pr_file_ranges(repository, other_number, token)
+        rows = other_rows[other_number]
+        if {str(row["filename"]) for row in rows} & set(files):
+            other_ranges[other_number] = file_ranges_of(rows)
             other_claims = parse_claims(str(other.get("body") or ""))
             other_coordination[other_number] = split_coordination(
                 other_claims.get("coordinated", "")
@@ -1377,7 +1622,8 @@ def gh_pr_file_ranges(
     ranges: Dict[str, Optional[List[Tuple[int, int]]]] = {}
     for row in rows or []:
         patch = row.get("patch")
-        ranges[str(row["filename"])] = patch_base_ranges(str(patch)) if patch else None
+        name = str(row["filename"])
+        ranges[name] = file_base_ranges(name, str(patch)) if patch else None
     return ranges
 
 
@@ -1441,6 +1687,185 @@ def required_check_state(
     if missing_or_pending:
         return "pending", missing_or_pending
     return "success", []
+
+
+def doomed_checks(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """Required checks that can no longer pass, each with the job that says so.
+
+    ★ `ship` USED TO WAIT OUT A VERDICT THAT WAS ALREADY IN. A required check
+    of the gate reads the other jobs of its run as its last step and fails
+    unless each passed (`FOLDED_CHECKS`, `tools/ci_gate.py`). So from the
+    moment one of those jobs fails, the required check is certain to fail;
+    but it says so only when its own work is done, and `ship` printed
+    "waiting on: cargo-test" until then. Of the 11 pull-request runs the gate
+    failed between its split on 2026-12-13 and this note, 4 had such a job
+    fail first, 3.9, 7.4, 11.2 and 11.6 minutes before `cargo-test` reported
+    it: integration tests, the ratchets (which take a minute), a compiler
+    warning.
+
+    Only a verdict counts. The job must be the newest of its name, belong to
+    the same workflow run as the newest run of the check that reads it, and
+    have concluded `failure`: a cancelled or timed-out job is not a verdict
+    (`RETRYABLE_CHECK_CONCLUSIONS`), and a job of an older run says nothing
+    about this one. A check that has already concluded is left to
+    `required_check_state`, which reports what it said.
+    """
+    def name_of(row: Dict[str, Any]) -> str:
+        return str(row.get("name") or row.get("context") or "")
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = name_of(row)
+        if name not in newest or started(row) > started(newest[name]):
+            newest[name] = row
+    doomed: List[str] = []
+    for job, check in sorted(FOLDED_CHECKS.items()):
+        failed, reader = newest.get(job), newest.get(check)
+        if failed is None or reader is None:
+            continue
+        if str(reader.get("status") or "").lower() == "completed":
+            continue
+        run_id = check_run_id(failed)
+        if run_id is None or run_id != check_run_id(reader):
+            continue
+        if (str(failed.get("status") or "").lower() == "completed"
+                and str(failed.get("conclusion") or "").lower() == "failure"):
+            doomed.append(
+                f"{check} (the {job} job of its run has failed, and {check} "
+                "fails with it when its own work is done)"
+            )
+    return doomed
+
+
+def failed_jobs(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """The jobs behind a pull request's checks that have failed, the causes
+    before the checks that only report them.
+
+    Newest row of each name only, and only a verdict: a cancelled or
+    timed-out job has no reason to read (`RETRYABLE_CHECK_CONCLUSIONS`), and
+    a status from outside Actions has no log. A job a required check reads
+    (`FOLDED_CHECKS`) comes before that check, whose own log says only that
+    the job failed.
+    """
+    newest: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        name = str(row.get("name") or row.get("context") or "")
+        started = str(row.get("startedAt") or row.get("started_at") or "")
+        held = newest.get(name)
+        if held is None or started > str(held.get("startedAt") or held.get("started_at") or ""):
+            newest[name] = row
+    found: List[Dict[str, str]] = []
+    for name, row in newest.items():
+        url = str(row.get("detailsUrl") or row.get("details_url") or "")
+        job = re.search(r"/actions/runs/\d+/job/(\d+)", url)
+        if job is None or str(row.get("conclusion") or "").lower() != "failure":
+            continue
+        found.append({"name": name, "job": job.group(1), "url": url})
+    reads = set(FOLDED_CHECKS.values())
+    return sorted(found, key=lambda job: (job["name"] in reads, job["name"]))
+
+
+def failed_jobs_of_run(run_id: str) -> List[Dict[str, str]]:
+    """The failed jobs of one Actions run, for a run that is no pull
+    request's: `main`'s own."""
+    status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100")
+    if status:
+        raise CommandError(f"GitHub would not list the jobs of run {run_id}")
+    reads = set(FOLDED_CHECKS.values())
+    found = [
+        {"name": str(job.get("name")), "job": str(job.get("id")), "url": str(job.get("html_url") or "")}
+        for job in (listed or {}).get("jobs") or []
+        if job.get("conclusion") == "failure"
+    ]
+    return sorted(found, key=lambda job: (job["name"] in reads, job["name"]))
+
+
+def job_log(job: str) -> Optional[str]:
+    """One job's log as GitHub serves it, or None when it cannot be had.
+
+    Read as bytes and decoded leniently: a test that prints a stray byte
+    must not be the reason its own failure cannot be read.
+    """
+    result = subprocess.run(
+        ["gh", "api", f"repos/{REPOSITORY}/actions/jobs/{job}/logs"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+    )
+    if result.returncode:
+        return None
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def why_failed(jobs: Sequence[Dict[str, str]]) -> List[str]:
+    """What each failed job said, ready to print.
+
+    ★ "required checks failed: cargo-test" SENT EVERYBODY TO THE LOG. The
+    log of a failed `cargo-test` is a median 1.1 MB and 5,560 lines, and the
+    failure in it is a handful: `tools/ci_failure_digest.py` has the
+    measurement and does the reading. This fetches each failed job's log and
+    the name of the step that failed, and prints the handful.
+    """
+    import ci_failure_digest  # here: only a red gate needs it
+
+    lines: List[str] = []
+    for job in jobs:
+        status, detail = gh_api_optional(f"repos/{REPOSITORY}/actions/jobs/{job['job']}")
+        steps = [
+            str(step.get("name")) for step in ((detail or {}).get("steps") or [] if not status else [])
+            if step.get("conclusion") == "failure"
+        ]
+        where = f', at "{steps[0]}"' if steps else ""
+        advisory = " (advisory: it holds nothing back)" if job["name"] in ADVISORY_CHECKS else ""
+        log = job_log(job["job"])
+        if log is None:
+            lines.append(f"why {job['name']} failed{where}{advisory}: its log could not be read ({job['url']})")
+            continue
+        lines.append(f"why {job['name']} failed{where}{advisory} ({job['url']}):")
+        said = ci_failure_digest.digest(log)
+        lines.extend("  " + line for line in said or ["its log names no failure"])
+    return lines
+
+
+def explain_failed_checks(rows: Sequence[Dict[str, Any]]) -> None:
+    """Print why the gate failed, for `ship` on its way to saying that it did.
+
+    Only what binds: the required checks and the jobs they read. Nothing
+    here may hide the verdict it explains, so a reason that cannot be read
+    is one line and the verdict follows.
+    """
+    binding = set(REQUIRED_CHECKS) | set(FOLDED_CHECKS)
+    try:
+        lines = why_failed([job for job in failed_jobs(rows) if job["name"] in binding])
+    except Exception as error:  # the verdict stands whether or not it can be explained
+        lines = [f"note: the reason could not be read ({error}); `python3 tools/civvis_collab.py why` tries again"]
+    for line in lines:
+        print(line)
+
+
+def why_command(args: argparse.Namespace) -> int:
+    """`why`: which tests failed in a pull request's checks, or in one run."""
+    if args.run:
+        run_id = re.search(r"/runs/(\d+)", str(args.run)) or re.fullmatch(r"(\d+)", str(args.run).strip())
+        if run_id is None:
+            raise CommandError(f"not a run id or a run's address: {args.run}")
+        subject, jobs, rows = f"run {run_id.group(1)}", failed_jobs_of_run(run_id.group(1)), None
+    else:
+        if args.pr:
+            pr = dict(gh_json(("pr", "view", str(args.pr), "--repo", REPOSITORY,
+                               "--json", "number,statusCheckRollup")))
+        else:
+            pr = current_pr(repo_root())
+        rows = pr.get("statusCheckRollup") or []
+        subject, jobs = f"PR #{pr['number']}", failed_jobs(rows)
+    if not jobs:
+        waiting = sum(1 for row in rows or [] if str(row.get("status") or "").lower() != "completed")
+        print(f"no check of {subject} has failed" + (f" ({waiting} still at work)" if waiting else ""))
+        return 0
+    for line in why_failed(jobs):
+        print(line)
+    return 0
 
 
 def check_run_id(row: Dict[str, Any]) -> Optional[str]:
@@ -1664,21 +2089,216 @@ def wait_for_pr_head(
         time.sleep(max(0.1, poll_seconds))
 
 
-def regenerable_conflicts(repo: Path) -> List[str]:
-    """The conflicted paths this tool is allowed to resolve by regenerating.
+def settleable_conflicts(repo: Path) -> List[str]:
+    """The conflicted paths this tool is allowed to settle itself.
 
     Empty when nothing is conflicted, and empty when *anything* conflicted is
-    not on the list — a partial automatic resolution is worse than none,
-    because it hands the author a half-merged tree that looks resolved.
+    not a generated document, a set of names or the file that pins the rules
+    fingerprint: a partial automatic resolution is worse than none, because
+    it hands the author a half-merged tree that looks resolved.
     """
     unmerged = [
         line.strip()
         for line in git(repo, "diff", "--name-only", "--diff-filter=U").splitlines()
         if line.strip()
     ]
-    if not unmerged or any(name not in REGENERATED_ON_MERGE for name in unmerged):
+    if any(
+        name not in REGENERATED_ON_MERGE
+        and name not in MERGED_AS_NAME_SETS
+        and name != RULES_PIN_FILE
+        for name in unmerged
+    ):
         return []
     return sorted(unmerged)
+
+
+def merged_name_set(base: str, ours: str, theirs: str) -> Optional[str]:
+    """The three-way merge of a one-line set of names, or None.
+
+    A name is in the result when both sides have it, or when one side added
+    it; a name either side removed is gone. That is the whole of a three-way
+    merge of a set, and it is exact: no order of events gives another answer.
+
+    None when any of the three texts is not the form this merge understands
+    (one line, comma-separated, sorted, each name once, a newline at the end).
+    A file that has grown comments or a second line is no longer something
+    this function knows how to write back, and the conflict is the author's.
+    """
+    def names(text: str) -> Optional[Set[str]]:
+        if not text.endswith("\n"):
+            return None
+        found = text[:-1].split(",")
+        if found != sorted(set(found)):
+            return None
+        # A second line, a space or a comment is not a name, so this is also
+        # what holds the text to one line.
+        if not all(NAME_IN_A_SET.fullmatch(name) for name in found):
+            return None
+        return set(found)
+
+    was, mine, yours = names(base), names(ours), names(theirs)
+    if was is None or mine is None or yours is None:
+        return None
+    merged = (mine & yours) | (mine - was) | (yours - was)
+    if not merged:
+        return None
+    return ",".join(sorted(merged)) + "\n"
+
+
+def name_set_merges(repo: Path, conflicted: Sequence[str]) -> Optional[Dict[str, str]]:
+    """Each conflicted set of names with its merged text, or None if any of
+    them cannot be merged as a set: a form `merged_name_set` refuses, which
+    includes the empty text a side that deleted the file shows as."""
+    merges: Dict[str, str] = {}
+    for name in conflicted:
+        # The index holds the three versions of a conflicted path: the common
+        # ancestor, this branch's, main's. Not `git()`: it strips the newline
+        # the form is checked for.
+        sides = [
+            run(("git", "-C", str(repo), "show", f":{stage}:{name}"), check=False).stdout
+            for stage in ("1", "2", "3")
+        ]
+        merged = merged_name_set(*sides)
+        if merged is None:
+            return None
+        merges[name] = merged
+    return merges
+
+
+#: What stands in for the entries and for the pinned value while the rest of
+#: `RULES_PIN_FILE` is merged. Neither is a line a Rust file can hold.
+RULES_PIN_ENTRIES_HERE = "<<the entries above the rules fingerprint>>"
+RULES_PIN_VALUE_HERE = "<<the rules fingerprint>>"
+
+
+def rules_pin_parts(text: str) -> Optional[Tuple[List[str], int, int, int]]:
+    """The lines of a version of `RULES_PIN_FILE`, with where the entries
+    above the pinned assertion start and end and which line is the value.
+
+    None when the text is not shaped as the file is: one assertion on
+    `Rules::shipped().source_fingerprint()`, opened by `assert_eq!(` on the
+    line before it and holding the value on the line after, under a run of
+    comment lines.
+    """
+    lines = text.split("\n")
+    asserted = [index for index, line in enumerate(lines) if line.strip() == RULES_PIN_ASSERTED]
+    if len(asserted) != 1:
+        return None
+    at = asserted[0]
+    if (
+        at < 1
+        or at + 1 >= len(lines)
+        or lines[at - 1].strip() != "assert_eq!("
+        or not RULES_PIN_VALUE.fullmatch(lines[at + 1].strip())
+    ):
+        return None
+    start = at - 1
+    while start > 0 and lines[start - 1].strip().startswith("//"):
+        start -= 1
+    return lines, start, at - 1, at + 1
+
+
+def three_way_merge(base: str, ours: str, theirs: str, *, keep_both: bool = False) -> Optional[str]:
+    """Git's merge of two texts over their common ancestor, or None if they
+    conflict (or Git could not be asked).
+
+    With `keep_both`, lines the two sides put at the same place do not
+    conflict: both are kept, `ours` first.
+    """
+    with tempfile.TemporaryDirectory(prefix="civvis-merge-") as directory:
+        names = []
+        for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+            path = Path(directory) / name
+            path.write_text(text, encoding="utf-8")
+            names.append(str(path))
+        try:
+            merged = run(
+                ("git", "merge-file", "-p", *(("--union",) if keep_both else ()), *names),
+                check=False,
+            )
+        except CommandError:
+            return None
+    return merged.stdout if merged.returncode == 0 else None
+
+
+def only_adds_lines(before: Sequence[str], after: Sequence[str]) -> bool:
+    """Whether `after` is `before` with lines put in and none changed or taken out."""
+    rest = iter(after)
+    return all(line in rest for line in before)
+
+
+def merged_rules_pin_file(base: str, ours: str, theirs: str) -> Optional[str]:
+    """`RULES_PIN_FILE` with both sides' entries, the value left to be pinned.
+
+    ★ TWO CHANGES TO THE RULES DATA ALWAYS CONFLICT HERE, AND THE ANSWER IS
+    ALWAYS THE SAME. Each adds its entry under the last one and replaces the
+    value, so Git sees two edits of the same lines. Whoever merged second
+    resolved it by hand: keep both entries, then build the unit tests to
+    learn the value for the two changes together. Neither step is a decision.
+
+    It is settled only when it is exactly that. Each side's entries must be
+    the ancestor's with lines added and none changed or removed: a side that
+    rewrote an older entry is saying something about the history, and that is
+    the author's to merge. (Added, not appended: an entry merged by hand has
+    sometimes landed above the last one.) With the entries and the value set
+    aside, the rest of the file must merge without a conflict of its own.
+    Where both added at the same place, `main`'s entry comes first, since it
+    landed first.
+    """
+    parts = [rules_pin_parts(text) for text in (base, ours, theirs)]
+    if any(part is None for part in parts):
+        return None
+    entries = [lines[start:end] for lines, start, end, _ in parts]  # type: ignore[misc]
+    if not only_adds_lines(entries[0], entries[1]) or not only_adds_lines(entries[0], entries[2]):
+        return None
+    # One line of text each, so that Git merges them as lines; `main`'s side
+    # is given as the current one, which is the side `keep_both` puts first.
+    together = three_way_merge(
+        *("".join(line + "\n" for line in block) for block in (entries[0], entries[2], entries[1])),
+        keep_both=True,
+    )
+    if together is None:
+        return None
+
+    def rest(part: Tuple[List[str], int, int, int]) -> str:
+        lines, start, end, value = part
+        return "\n".join(
+            [*lines[:start], RULES_PIN_ENTRIES_HERE, *lines[end:value],
+             RULES_PIN_VALUE.sub(RULES_PIN_VALUE_HERE, lines[value]), *lines[value + 1:]]
+        )
+
+    merged = three_way_merge(*(rest(part) for part in parts))  # type: ignore[arg-type]
+    if (
+        merged is None
+        or merged.count(RULES_PIN_ENTRIES_HERE) != 1
+        or merged.count(RULES_PIN_VALUE_HERE) != 1
+    ):
+        return None
+    return merged.replace(RULES_PIN_ENTRIES_HERE, together.rstrip("\n"))
+
+
+def settled_rules_pin(repo: Path) -> Optional[Tuple[str, str]]:
+    """The settled text of a conflicted `RULES_PIN_FILE` and the value it
+    pins, or None when the conflict is not one this tool may settle.
+
+    The value is computed from the merged tree (`tools/rules_fingerprint.py`):
+    `settleable_conflicts` has already established that no data file and
+    nothing else the fingerprint reads is itself in conflict.
+    """
+    import rules_fingerprint
+
+    sides = [
+        run(("git", "-C", str(repo), "show", f":{stage}:{RULES_PIN_FILE}"), check=False).stdout
+        for stage in ("1", "2", "3")
+    ]
+    merged = merged_rules_pin_file(*sides)
+    if merged is None:
+        return None
+    try:
+        value, _ = rules_fingerprint.fingerprint(repo)
+    except rules_fingerprint.Unreadable:
+        return None
+    return merged.replace(RULES_PIN_VALUE_HERE, f'"{value}"'), value
 
 
 def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
@@ -1694,30 +2314,51 @@ def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
     request hit the same conflict on four consecutive ship attempts and
     resolved it four identical times by hand.
 
-    ⚠ This is sound *because the source merged cleanly*. `regenerable_conflicts`
-    returns nothing unless every conflicted path is generated, so the tree this
+    ⚠ This is sound *because the source merged cleanly*. `settleable_conflicts`
+    returns nothing unless every conflicted path is generated or a set of
+    names (which is merged exactly before this runs), so the tree this
     regenerates from is the real merge of both branches' sources. Regenerating
     over a conflicted source file would silently publish one side's arms.
 
-    ⚠ And it regenerates rather than choosing a side. `--write` is run, then
-    `--check`, so a resolution that does not match what the merged source
-    implies fails loudly instead of being committed.
+    ⚠ And it regenerates rather than choosing a side. The write is run, then
+    the generator's own check, so a resolution that does not match what the
+    merged source implies fails loudly instead of being committed.
+
+    ⚠ A generator may rewrite more than the document that conflicted
+    (`REGENERATION_ALSO_WRITES`). All of it is staged, and anything else the
+    run changed stops the merge: a path nobody listed is not something to
+    sweep into somebody's pull request.
     """
     commands = []
     for name in conflicted:
         command = REGENERATED_ON_MERGE[name]
         if command not in commands:
             commands.append(command)
+    written = set(conflicted)
     for command in commands:
-        run((sys.executable, str(repo / command[0]), *command[1:]), cwd=repo, capture=False)
-        # The generator reporting success is not the same as every artifact it
-        # owns being current; ask it.
-        run(
-            (sys.executable, str(repo / command[0]), "--check"),
-            cwd=repo,
-            capture=False,
+        written.update(REGENERATION_ALSO_WRITES.get(command, ()))
+        check = REGENERATION_CHECKS.get(command, (command[0], "--check"))
+        for argv in (command, check):
+            # The generator reporting success is not the same as every
+            # artifact it owns being current; so it is asked, after it wrote.
+            done = run((sys.executable, str(repo / argv[0]), *argv[1:]), cwd=repo, check=False)
+            if done.returncode:
+                said = (done.stderr or done.stdout or "").strip().splitlines()
+                raise CommandError(
+                    f"`python3 {' '.join(argv)}` could not settle the conflict in "
+                    + ", ".join(conflicted)
+                    + f" ({said[-1] if said else 'no output'}); the merge is open in "
+                    "this task worktree: finish it by hand, revalidate it, and run "
+                    "ship again"
+                )
+    git(repo, "add", "--", *sorted(written))
+    stray = [line for line in git(repo, "diff", "--name-only").splitlines() if line.strip()]
+    if stray:
+        raise CommandError(
+            "regenerating " + ", ".join(conflicted) + " also changed "
+            + ", ".join(stray) + ", which the generator is not known to write "
+            "(`REGENERATION_ALSO_WRITES`); the merge is open in this task worktree"
         )
-    git(repo, "add", "--", *conflicted)
     still = [line for line in git(repo, "diff", "--name-only", "--diff-filter=U").splitlines() if line.strip()]
     if still:
         raise CommandError(
@@ -1728,22 +2369,257 @@ def resolve_by_regenerating(repo: Path, conflicted: List[str]) -> None:
 def settle_merge_conflict(repo: Path, detail: str) -> None:
     """Finish a conflicted merge, or hand it back to the author.
 
-    A conflict confined to generated documents is arithmetic, not a decision:
-    rebuild them from the merged source and commit. Anything else raises, with
-    git's own message, exactly as it did before. See `resolve_by_regenerating`.
+    A conflict confined to generated documents, sets of names and the rules
+    fingerprint is arithmetic, not a decision: merge the sets, keep both
+    entries above the fingerprint and pin it again, rebuild the documents from
+    the merged source, and commit. Anything else raises, with git's own
+    message, exactly as it did before. See `resolve_by_regenerating`,
+    `merged_name_set` and `merged_rules_pin_file`.
     """
-    conflicted = regenerable_conflicts(repo)
-    if not conflicted:
+    conflicted = settleable_conflicts(repo)
+    sets = [name for name in conflicted if name in MERGED_AS_NAME_SETS]
+    generated = [name for name in conflicted if name in REGENERATED_ON_MERGE]
+    # Worked out before anything is written, so a set or a pin that cannot be
+    # settled hands back the tree git left, not one this tool has half settled.
+    merges = name_set_merges(repo, sets) if conflicted else None
+    pin = settled_rules_pin(repo) if merges is not None and RULES_PIN_FILE in conflicted else None
+    if merges is None or (RULES_PIN_FILE in conflicted and pin is None):
         raise CommandError(
             "latest main did not merge cleanly; resolve this task worktree, "
             f"revalidate it, and run ship again: {detail or 'merge conflict'}"
         )
-    print(
-        "main advanced into a generated-document conflict; regenerating "
-        + ", ".join(conflicted)
-    )
-    resolve_by_regenerating(repo, conflicted)
+    did: List[str] = []
+    if pin:
+        text, value = pin
+        print(
+            f"main advanced into a conflict on the rules fingerprint; keeping both entries "
+            f"in {RULES_PIN_FILE} and pinning {value}"
+        )
+        (repo / RULES_PIN_FILE).write_text(text, encoding="utf-8")
+        git(repo, "add", "--", RULES_PIN_FILE)
+        did.append(f"kept both entries in {RULES_PIN_FILE} and pinned {value}")
+    if merges:
+        print(
+            "main advanced into a conflict in a set of names; merging "
+            + ", ".join(sets) + " as a set"
+        )
+        for name, text in merges.items():
+            (repo / name).write_text(text, encoding="utf-8")
+        git(repo, "add", "--", *sets)
+        did.append("merged " + ", ".join(sets) + " as a set")
+    if generated:
+        print(
+            "main advanced into a generated-document conflict; regenerating "
+            + ", ".join(generated)
+        )
+        resolve_by_regenerating(repo, generated)
+        did.append("regenerated " + ", ".join(generated))
+    # The merge commit says a tool settled it, so a reader of the branch (and
+    # a count of how often this runs) need not guess from the timing.
+    message = repo / git(repo, "rev-parse", "--git-path", "MERGE_MSG")
+    with message.open("a", encoding="utf-8") as out:
+        out.write(f"\n{SETTLED_BY_SHIP} {'; '.join(did)}\n")
     git(repo, "commit", "--no-edit")
+
+
+#: The check whose run `ship` may keep: the gate's one required name, which
+#: reads every other job of its run before it concludes.
+GATE_RUN_CHECK = "cargo-test"
+
+#: The title of the notice in which that run names the `main` it was merged
+#: with (`tools/ci_merged_base.py --notice`), and the job of the run that
+#: pins it.
+TESTED_MAIN_NOTICE = "tested-main"
+TESTED_MAIN_JOB = "scope"
+
+#: How many commits `main` may have taken since a head's gate run began for
+#: `ship` to keep that run rather than merge `main` and start another. See
+#: `keepable_gate` for where fifty comes from.
+GATE_KEEP_LIMIT = 50
+
+
+def gate_tested_main(
+    rollup: Sequence[Dict[str, Any]], gate: Dict[str, Any]
+) -> Optional[str]:
+    """The `main` a gate run says it was merged with, or ``None``.
+
+    Read from the run and not worked out from the clock. A pull request is
+    tested as GitHub's merge of its head into `main`, and which `main` that
+    was is recorded nowhere in the pull request or the run that an API
+    returns; a job is the one place that knows, so one pins a notice to
+    itself and this reads the notice back.
+
+    The job that pins it is `scope`, not the gate's own. GitHub attaches a
+    job's notices to its check run when the job ends, and `scope` ends within
+    seconds of the run starting, so a gate that is still running can be read
+    too. Every job of a workflow run checks out the same commit, so ``gate``
+    is matched to its `scope` by the run in both addresses
+    (`.../actions/runs/<run>/job/<job>`); a job's number is its check run's.
+
+    Anything short of exactly one well-formed answer is ``None``: no
+    address, no `scope` job in that run, a request that failed, a run from
+    before the notice existed, two notices. ``None`` sends `ship` down the
+    path it always took.
+    """
+    def address(row: Dict[str, Any]) -> str:
+        return str(row.get("detailsUrl") or row.get("details_url") or "")
+
+    run_id = check_run_id(gate)
+    if not run_id:
+        return None
+    jobs = {
+        match.group(1)
+        for row in rollup
+        if str(row.get("name") or "") == TESTED_MAIN_JOB
+        and check_run_id(row) == run_id
+        and (match := re.search(r"/job/(\d+)", address(row)))
+    }
+    if len(jobs) != 1:
+        return None
+    (job,) = jobs
+    result = run(
+        ("gh", "api",
+         f"repos/{REPOSITORY}/check-runs/{job}/annotations?per_page=100"),
+        check=False,
+    )
+    if result.returncode:
+        return None
+    try:
+        notices = json.loads(result.stdout or "null")
+    except ValueError:
+        return None
+    if not isinstance(notices, list):
+        return None
+    named = [
+        str(notice.get("message") or "").strip()
+        for notice in notices
+        if isinstance(notice, dict) and notice.get("title") == TESTED_MAIN_NOTICE
+    ]
+    if len(named) != 1 or not re.fullmatch(r"[0-9a-f]{40}", named[0]):
+        return None
+    return named[0]
+
+
+def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[str]:
+    """Why `ship` may keep the gate run this head already has, or ``None``.
+
+    ★ `ship` USED TO PAY FOR THE GATE TWICE. Its first act was to merge `main`
+    and push, and a push starts the gate from nothing, whatever the head
+    before it had already passed. Of 60 pull requests shipped up to
+    2026-12-13, 42 had a gate run on the head they arrived with. 35 were
+    green, and from that merge of `main` to the squash they waited a median
+    25.9 minutes for a second verdict on nearly the same tree (most of them
+    under the gate of that week, 24.6 minutes; it is about twelve now); 6
+    were still running, and the push cancelled them; one had failed.
+
+    What the second run bought is a tree tested against a newer `main`. It is
+    never the newest: `main` moves while the gate runs, and nothing waits for
+    it (`base_staleness` explains why `strict` is off). Between `ship`'s merge
+    and the squash, `main` took a median 3 commits over those 60 ships, 5 at
+    the third quartile, 7 at the ninth decile and 10 at most. That is the
+    distance this repository already merges at, and in the 700 pushes to
+    `main` from 2026-12-04 to 12-13 the Rust gate failed on `main` once, on
+    an apt mirror. No pair of changes that each passed alone failed together.
+
+    So a run is kept when the tree it tested is no further from `main` than
+    that, and by a narrower rule than the gate itself applies:
+
+    - everything local is pushed, and GitHub sees no conflict;
+    - the head's newest gate run is green or still running, and no other
+      required check has failed on this head or is missing from it;
+    - the run says which `main` it tested (`gate_tested_main`), that commit
+      is on `main`, and `main` has taken at most `GATE_KEEP_LIMIT` commits
+      since;
+    - none of those commits touches a file this task changes. The gate has
+      no such rule; it is here because two changes to one file are where a
+      combination nobody tested is likeliest to matter.
+
+    Replayed over the 60 ships with the run's start taken five minutes early
+    and a limit of six commits, 13 qualify (10 green, 3 running). A kept green
+    run turns the wait for the gate, about twelve minutes on the Rust lane,
+    into the wait for the policy check, about two.
+
+    ★ THE LIMIT WAS SIX, AND SIX WAS A GUESS: the ninth decile of the
+    distance above, as far as this repository was already known to merge at
+    and no further. What a longer distance costs did not have to be guessed,
+    because until this rule every `ship` re-tested. From 2026-12-05 to 12-13
+    the gate ran 200 times on nothing but a merge of `main` into a head it
+    had already passed, and by the second rule above they divide like this:
+
+        `main` had changed          runs   commits of `main`   failed for what
+                                           they added          the merge joined
+        none of the task's files      95        1,676                0
+        one of the task's files      105        3,230                3
+
+    (Seventeen more ended red on the advisory page tests alone, which hold
+    nothing back and were failing on `main` itself; two were cancelled.) The
+    three were a web asset that a Rust test pins, the gene ranking's
+    generated documents, and the anchor's pinned play after another rules
+    change. Each was a combination nobody had tested, and each was in a file
+    both sides had changed, so the file rule is the one doing the work.
+
+    With no file in common nothing failed at any distance: 46 runs within six
+    commits, 38 from seven to fifty, 11 from 51 to 150. The limit is fifty
+    because past it there are eleven runs, too few to say; within it there
+    are 84, over 856 commits of `main`. In the last 36 hours of that period,
+    36 runs were of a head seven to fifty commits behind with no file in
+    common: the ones a limit of six still sends back through the gate.
+
+    A kept run costs nothing in what is checked afterwards: the squash still
+    runs the whole gate on `main`, and `collaboration-policy` and
+    `overwrite-guard` still run again when the pull request is marked ready.
+    `ship --merge-main` takes the old path regardless.
+    """
+    if str(pr.get("headRefOid") or "") != local_head:
+        return None
+    if str(pr.get("mergeStateStatus") or "").upper() == "DIRTY":
+        return None
+    rollup = pr.get("statusCheckRollup") or []
+
+    def started(row: Dict[str, Any]) -> str:
+        return str(row.get("startedAt") or row.get("started_at") or "")
+
+    # The policy check is left out: marking ready starts it again, and `ship`
+    # waits for that run whatever the draft's said.
+    others = [name for name in REQUIRED_CHECKS if name != "collaboration-policy"]
+    present = {str(row.get("name") or row.get("context") or "") for row in rollup}
+    if any(name not in present for name in others):
+        # A check with no run on this head never gets one unless something
+        # is pushed, and `ship` would wait for it until it timed out.
+        return None
+    state, _ = required_check_state(rollup, required=others)
+    if state not in {"success", "pending"}:
+        return None
+    runs = [row for row in rollup if str(row.get("name") or "") == GATE_RUN_CHECK]
+    if not runs:
+        return None
+    tested = gate_tested_main(rollup, max(runs, key=started))
+    if not tested or not ref_contains(repo, tested, "origin/main"):
+        return None
+    try:
+        taken = int(git(repo, "rev-list", "--count", f"{tested}..origin/main"))
+        behind = int(git(repo, "rev-list", "--count", "HEAD..origin/main"))
+    except (CommandError, ValueError):
+        return None
+    if taken > GATE_KEEP_LIMIT or behind >= STALE_BASE_LIMIT:
+        return None
+    if taken:
+        try:
+            theirs = set(git(repo, "diff", "--no-renames", "--name-only",
+                             tested, "origin/main").splitlines())
+            ours = set(git(repo, "diff", "--no-renames", "--name-only",
+                           "origin/main...HEAD").splitlines())
+        except CommandError:
+            return None
+        if not ours or not theirs or theirs & ours:
+            return None
+    verdict = "passed" if state == "success" else "is running"
+    if not taken:
+        return f"its gate {verdict} against the main that is still current"
+    return (
+        f"its gate {verdict} against main {taken} commit"
+        f"{'' if taken == 1 else 's'} ago, none of which touches this task's files"
+    )
 
 
 def merge_current_main(repo: Path) -> bool:
@@ -1758,11 +2634,28 @@ def merge_current_main(repo: Path) -> bool:
     diff, and `cargo check` catches that whole class in a fraction of the
     time. A conflicted merge never reaches this path — it raises above, and
     resolving plus revalidating it is on the author.
+
+    The type-check is skipped when nothing the task changes can reach the Rust
+    build. The merged tree then compiles exactly what `main` compiles, which
+    `main`'s own gate checks, and `cargo check` here was a cold build of the
+    whole crate (in a task worktree that never built it, on a laptop, several
+    minutes and about a gigabyte of `target/`) to learn nothing. The question
+    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
+    skip Rust for the same changes, so the two cannot disagree about which
+    paths those are.
+
+    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
+    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
+    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
+    commit made and not pushed. The second `ship` went through, because by
+    then the branch held `main` and this function had nothing to do: the
+    check had never been needed to ship, only to learn of a type error a few
+    minutes before the gate's own build of the same tree reports it.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
         return False
-    print("main advanced; merging it and type-checking the result")
+    print("main advanced; merging it")
     merged = run(
         ("git", "-C", str(repo), "merge", "--no-edit", "origin/main"),
         check=False,
@@ -1770,12 +2663,50 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    run(
-        ("cargo", "check", "--locked"),
-        cwd=repo,
-        capture=False,
-    )
+    if not task_changes_rust_inputs(repo):
+        print(
+            "nothing this task changes can reach the Rust build "
+            "(tools/ci_scope.py); no type-check needed"
+        )
+    elif shutil.which("cargo") is None:
+        print(
+            "no `cargo` on this shell's PATH to type-check the merged result with; "
+            "the gate's build of it is the check"
+        )
+    else:
+        print("type-checking the merged result")
+        run(
+            ("cargo", "check", "--locked"),
+            cwd=repo,
+            capture=False,
+        )
     return True
+
+
+def task_changes_rust_inputs(repo: Path) -> bool:
+    """Whether the task's changes against `main` can affect the Rust build.
+
+    Compares the two trees, as the hosted gate does: once `main` is merged
+    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
+    not detected, so a Rust file moved under `docs/` still reports the path
+    it left. Anything unreadable or empty answers yes.
+    """
+    # A sibling in tools/. Not at module level: see the note below the imports.
+    try:
+        import ci_scope
+    except ImportError:
+        return True
+
+    listed = run(
+        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
+         "origin/main", "HEAD"),
+        check=False,
+    )
+    if listed.returncode:
+        return True
+    return ci_scope.requires_rust_gate(
+        [path for path in (listed.stdout or "").split("\0") if path]
+    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
@@ -2106,6 +3037,7 @@ def ship_task(args: argparse.Namespace) -> int:
             return finished
 
         local_head = git(root, "rev-parse", "HEAD")
+        first_pass = resume_ready_head
         resume = (resume_ready_head and pr.get("isDraft") is False
                   and str(pr.get("headRefOid") or "") == local_head)
         # A fresh invocation after a network failure must rejoin the ready
@@ -2114,8 +3046,15 @@ def ship_task(args: argparse.Namespace) -> int:
         # this exception once: real conflicts and excessive staleness still
         # return from the inner loop to the normal integration path below.
         resume_ready_head = False
+        # The same once, and for the same reason, for a head (a draft's,
+        # usually) whose gate run is still worth having: see `keepable_gate`.
+        kept = (keepable_gate(root, pr, local_head)
+                if first_pass and not resume
+                and not getattr(args, "merge_main", False) else None)
         if resume:
             print(f"resuming ready PR #{pr['number']} on its existing head")
+        elif kept:
+            print(f"keeping the gate run PR #{pr['number']}'s head already has: {kept}")
         else:
             merged_main = merge_current_main(root)
             if merged_main and git(root, "status", "--porcelain"):
@@ -2169,6 +3108,7 @@ def ship_task(args: argparse.Namespace) -> int:
                         f"PR #{pr['number']} on this head"
                     )
                 if state == "failed":
+                    explain_failed_checks(rollup)
                     raise CommandError("required checks failed: " + ", ".join(names))
                 raise CommandError(
                     "timed out waiting for required checks ("
@@ -2268,7 +3208,14 @@ def ship_task(args: argparse.Namespace) -> int:
                 rollup, minimum_started=ready_thresholds
             )
             if state == "failed":
+                explain_failed_checks(rollup)
                 raise CommandError("required checks failed: " + ", ".join(names))
+            # A job the gate reads has failed while the gate is still at
+            # work: the verdict is in, eleven minutes before it is announced.
+            doomed = doomed_checks(rollup)
+            if doomed:
+                explain_failed_checks(rollup)
+                raise CommandError("required checks failed: " + ", ".join(doomed))
             retryable_since = {
                 key: since for key, since in retryable_since.items()
                 if state == "retryable" and key[0] == local_head and key[1] in names
@@ -2524,9 +3471,9 @@ Draft claim; implementation is in progress.
 
 - [ ] Branch started from current `origin/main`
 - [ ] Ownership/overlap is coordinated above
-- [ ] Latest `origin/main` merged before ready
+- [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
-- [ ] `cargo test --profile ci --locked`
+- [ ] `CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked`
 - [ ] Relevant focused tests
 - [ ] Soak run for engine changes, or reason it is not applicable
 - [ ] No unrelated formatting, generated output, or runtime artifacts
@@ -2837,7 +3784,12 @@ def start_task(args: argparse.Namespace) -> int:
     # Repairs are quiet — this runs on every task, and a launcher that reports
     # three green services on every start is a launcher nobody reads.
     install_managed_services(root)
-    git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
+    shared = None
+    if args.plain:
+        git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
+    else:
+        git(root, "worktree", "add", "--no-checkout", "-b", branch, str(worktree), "origin/main")
+        shared = populate_worktree(root, worktree)
     git(worktree, "commit", "--allow-empty", "-m", f"claim: {args.task.replace('-', ' ')}")
     git(worktree, "push", "-u", "origin", branch)
 
@@ -2871,7 +3823,190 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"worktree: {worktree}")
     print(f"branch:   {branch}")
     print(f"draft PR: {result.stdout.strip()}")
+    if shared:
+        print(shared)
+    for line in red_on_main():
+        print(line)
     return 0
+
+
+#: A tracked file at least this big is shared with the clone's own copy
+#: instead of being written again. The 2,346 files of 16 KB or more are 98%
+#: of the checkout's bytes; the 4,000 smaller ones are left to git.
+SHARE_AT_LEAST_BYTES = 16 * 1024
+
+#: Linux's "make this file a clone of that one" request (`FICLONE`).
+LINUX_CLONE_REQUEST = 0x40049409
+
+
+def clone_file(source: str, destination: str) -> bool:
+    """Make `destination`, which must not exist, a copy-on-write clone of
+    `source`: the same bytes, no disk until one of the two is changed. False
+    where the system or the filesystem has no such thing, with nothing left
+    behind."""
+    if sys.platform == "darwin":
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.clonefile(os.fsencode(source), os.fsencode(destination), 0) == 0
+    if sys.platform.startswith("linux"):
+        import fcntl
+
+        try:
+            with open(source, "rb") as original, open(destination, "xb") as clone:
+                try:
+                    fcntl.ioctl(clone.fileno(), LINUX_CLONE_REQUEST, original.fileno())
+                    os.chmod(destination, stat.S_IMODE(os.fstat(original.fileno()).st_mode))
+                    return True
+                except OSError:
+                    os.unlink(destination)
+        except OSError:
+            pass
+    return False
+
+
+def share_unchanged_files(root: Path, worktree: Path) -> Tuple[int, int]:
+    """Clone into an empty worktree each big file that this clone's own
+    checkout has unchanged. Returns how many files and how many bytes.
+
+    A file is taken only when the new worktree's commit and this clone's
+    index hold the same blob in the same mode for it, git sees no change to
+    it here, and it is a regular file of `SHARE_AT_LEAST_BYTES` or more.
+    Each is given the present time, as a file git had just written would
+    have: a clone otherwise keeps this checkout's time, and a build tool
+    that compares times would take a new worktree's sources for old ones.
+
+    Nothing here reads a blob, and the sizes are the files' own: in a clone
+    that fetches blobs when they are asked for, asking git for 6,000 sizes
+    would fetch them one at a time. What is taken is checked afterwards by
+    git itself (`populate_worktree`), so this only has to be right nearly
+    always.
+    """
+    def listing(repo: Path, *args: str) -> List[str]:
+        return [row for row in run(("git", "-C", str(repo), *args)).stdout.split("\0") if row]
+
+    wanted: Dict[str, Tuple[str, str]] = {}
+    for row in listing(worktree, "ls-tree", "-r", "-z", "HEAD"):
+        meta, path = row.split("\t", 1)
+        mode, kind, blob = meta.split()
+        if kind == "blob":
+            wanted[path] = (mode, blob)
+    here: Dict[str, Tuple[str, str]] = {}
+    for row in listing(root, "ls-files", "-s", "-z"):
+        meta, path = row.split("\t", 1)
+        mode, blob, stage = meta.split()
+        if stage == "0":
+            here[path] = (mode, blob)
+    changed = set(listing(root, "diff-files", "--name-only", "-z"))
+
+    files = size = refused = 0
+    for path, entry in wanted.items():
+        source = root / path
+        if here.get(path) != entry or path in changed or source.is_symlink() or not source.is_file():
+            continue
+        if source.stat().st_size < SHARE_AT_LEAST_BYTES:
+            continue
+        destination = worktree / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not clone_file(str(source), str(destination)):
+            refused += 1
+            if refused == 3 and not files:
+                break  # this filesystem makes no clones; git writes them all
+            continue
+        os.utime(destination, None)
+        files += 1
+        size += destination.stat().st_size
+    return files, size
+
+
+def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
+    """Check out a worktree made with `--no-checkout`, sharing with this
+    clone every big file the two have in common. Returns the line to print,
+    or None when nothing could be shared.
+
+    ★ EVERY TASK WROTE THE SAME GIGABYTE AGAIN. A checkout is 1.2 GB, of
+    which 1.04 GB is the evidence under `docs/eval` and `docs/gene_screens`
+    that almost no task changes. Each task worktree got its own copy: on the
+    fleet's 228 GB laptop, 33 worktrees held 32 GB of those two folders
+    alone, with 17 GB free (2026-12-13). On a filesystem that can clone a
+    file, the new worktree's copy can be the clone's own bytes until one of
+    them changes. Measured there on one commit: 1,209 MB and 4.6 s for git's
+    checkout, 36 MB and 6.3 s this way (5.4 s of it git reading the shared
+    files back to check them), with the two trees identical.
+
+    The clones go in first; then git is given the commit's index, told to
+    look at what is there (`update-index --refresh`, which hashes each
+    shared file against the blob it should be), and asked to make the
+    worktree the commit (`reset --hard`), which writes what is missing or
+    differs and leaves alone what it has just found right. So the result is
+    git's own checkout whatever was shared, and when nothing can be shared
+    (another filesystem, another system) those three commands are simply the
+    checkout.
+    """
+    files = size = 0
+    try:
+        files, size = share_unchanged_files(root, worktree)
+    except (OSError, ValueError, CommandError):
+        pass  # whatever got as far as the worktree, git puts right below
+    git(worktree, "read-tree", "HEAD")
+    run(("git", "-C", str(worktree), "update-index", "-q", "--refresh"), check=False)
+    git(worktree, "reset", "--hard", "-q")
+    if not files:
+        return None
+    return (
+        f"disk:     {size / 2 ** 20:,.0f} MB in {files:,} unchanged files shared with this clone "
+        "(copy-on-write: no disk until one changes)"
+    )
+
+
+#: The workflows whose runs on a push to `main` say whether `main` itself is
+#: sound.
+MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
+
+
+def red_on_main() -> List[str]:
+    """One line for each of `main`'s own runs that failed, newest run only.
+
+    ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
+    edited on `main` directly, and the checks that read it hold a pull request
+    to it only when the pull request changes it
+    (`tools/test_third_party_notices.py`, `beta/battle_page_test.py`): one
+    such edit used to fail the required check of every open pull request
+    (48 failures on about 30 branches on 2026-12-13), which stopped the fleet
+    and was also the only way anybody learned of it. Now `main`'s own run
+    goes red and pull requests pass, so the start of a task says so instead.
+
+    Empty when all is well and empty when GitHub could not be asked: this is
+    a word at the start of a task, never a reason to refuse one.
+    """
+    lines: List[str] = []
+    for workflow in MAIN_WORKFLOWS:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page=1"
+        )
+        runs = [] if status else (listed or {}).get("workflow_runs") or []
+        if not runs or runs[0].get("conclusion") != "failure":
+            continue
+        newest = runs[0]
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/runs/{newest.get('id')}/jobs?per_page=100"
+        )
+        failed = []
+        for job in ([] if status else (listed or {}).get("jobs") or []):
+            if job.get("conclusion") != "failure":
+                continue
+            steps = [step.get("name") for step in job.get("steps") or []
+                     if step.get("conclusion") == "failure"]
+            failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
+        lines.append(
+            f"note: {DEFAULT_BRANCH} is red: "
+            + (", ".join(failed) or workflow)
+            + f" failed on {str(newest.get('head_sha') or '')[:9]} ({newest.get('html_url')}). "
+            f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
+            "If no open pull request repairs it, that repair is worth a task of its own."
+        )
+    return lines
 
 
 def parse_worktrees(raw: str) -> List[Dict[str, str]]:
@@ -3163,6 +4298,108 @@ def partial_clone_fetch_options(repo: Path) -> Tuple[str, ...]:
     return ("-c", "core.bigFileThreshold=1m")
 
 
+#: The run ledger's branch, and what its own remote is called after the remote
+#: it copies (`tools/civ6_ladder.py`, `LEDGER_PROMISOR_SUFFIX`: a test holds the
+#: two spellings together).
+LEDGER_BRANCH = "ledger"
+LEDGER_REMOTE_SUFFIX = "-ledger"
+#: A run's log on the ledger: the one kind of file that stays behind.
+LEDGER_LOG_SUFFIX = "events.jsonl.gz"
+#: The most small files `fetch_ledger_without_logs` brings in one go. A clone
+#: that lacks more than this never held the ledger (it has 6,900 run summaries,
+#: 320 MB) and goes on reading them on demand.
+LEDGER_TOP_UP_LIMIT = 500
+
+
+def fetch_ledger_without_logs(root: Path, remote: str = "origin", *, timeout: Optional[float] = None) -> bool:
+    """Bring the run ledger's branch up to date WITHOUT its run logs, ahead of
+    a fetch of everything. True when the branch came.
+
+    `git fetch origin` takes every branch, the ledger with them, and the
+    ledger's run logs are 34 GB. While the branch only grows that costs a
+    clone one run's log per run. It stops being true the day the logs are
+    written again (2026-12-13: the logs from before 2026-12-12 each carried
+    one line naming a home directory, and the branch was replaced by the same
+    runs with that line rewritten): a clone that holds the old logs is then
+    sent every rewritten one, all 34 GB, by the first fetch of everything it
+    runs, and on a slow line that fetch never ends.
+
+    So the ledger comes first, through its own remote (the same URL, no
+    refspec of its own, `skipFetchAll`) and with `--filter=blob:none`: the
+    commits and the listings, a few megabytes. The fetch of everything that
+    follows finds the branch where it already is. What the clone holds stays,
+    and a log it lacks is read on demand through that remote. A clone that
+    never fetched the ledger is spared the 34 GB the same way.
+
+    Everything that is NOT a log still comes with the branch, as it did when
+    the fetch of everything brought it: the results table and each run's
+    summary are small, and `tools/live_status.py` reads them without asking
+    the network (`ledger_small_files_missing`). Only for a clone that held
+    them before: one that lacks more than `LEDGER_TOP_UP_LIMIT` is left to
+    read on demand.
+
+    A failure is the caller's to ignore: a remote with no ledger (a fork, a
+    test) is left with no ledger remote, exactly as it was.
+    """
+    name = f"{remote}{LEDGER_REMOTE_SUFFIX}"
+    made = False
+    if not git(root, "config", "--get", f"remote.{name}.url", check=False):
+        url = git(root, "config", "--get", f"remote.{remote}.url", check=False)
+        if not url:
+            return False
+        git(root, "config", f"remote.{name}.url", url)
+        git(root, "config", f"remote.{name}.skipFetchAll", "true")
+        made = True
+    tracking = f"refs/remotes/{remote}/{LEDGER_BRANCH}"
+    try:
+        came = subprocess.run(
+            ("git", "-C", str(root), "-c", "gc.auto=0", "fetch", "--quiet", "--no-tags", "--filter=blob:none",
+             name, f"+refs/heads/{LEDGER_BRANCH}:{tracking}"),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        came = False
+    if not came and made and not git(root, "rev-parse", "--verify", "--quiet", tracking, check=False):
+        run(("git", "-C", str(root), "config", "--remove-section", f"remote.{name}"), check=False)
+    if came:
+        try:
+            lacking = ledger_small_files_missing(root, tracking)
+            if 0 < len(lacking) <= LEDGER_TOP_UP_LIMIT:
+                # One request for all of them, the way git asks for what a partial clone lacks.
+                subprocess.run(
+                    ("git", "-C", str(root), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+                     "--quiet", name, "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no",
+                     "--filter=blob:none", "--stdin"),
+                    input="\n".join(lacking) + "\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=timeout, check=False, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return came
+
+
+def ledger_small_files_missing(root: Path, tracking: str) -> List[str]:
+    """The files at the ledger's tip that are not run logs and that this
+    clone does not hold, asked without fetching any of them."""
+    offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    listing = subprocess.run(("git", "-C", str(root), "ls-tree", "-r", tracking), text=True, check=False,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
+    if listing.returncode != 0:
+        return []
+    wanted = []
+    for line in listing.stdout.splitlines():
+        meta, _, path = line.partition("\t")
+        fields = meta.split()
+        if len(fields) == 3 and fields[1] == "blob" and not path.endswith(LEDGER_LOG_SUFFIX):
+            wanted.append(fields[2])
+    wanted = sorted(set(wanted))
+    if not wanted:
+        return []
+    held = subprocess.run(("git", "-C", str(root), "cat-file", "--batch-check=%(objectname) %(objecttype)"),
+                          input="\n".join(wanted) + "\n", text=True, check=False,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=offline)
+    return [line.split()[0] for line in held.stdout.splitlines() if line.endswith(" missing")]
+
+
 def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, Any]:
     root = repo_root(repo)
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
@@ -3176,6 +4413,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
             "attempted_at": utc_now(),
         }
         try:
+            fetch_ledger_without_logs(root)
             git(root, *partial_clone_fetch_options(root), "fetch", "--prune", "origin")
             origin_main = git(root, "rev-parse", f"origin/{DEFAULT_BRANCH}")
             report["fetched_at"] = utc_now()
@@ -4572,6 +5810,10 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--coordinate", type=int, action="append", default=[], help="coordinated PR number")
     start.add_argument("--title", help="draft PR title")
     start.add_argument("--parent", help="directory in which to create the worktree")
+    start.add_argument(
+        "--plain", action="store_true",
+        help="check the worktree out as git does, sharing no files with this clone",
+    )
     start.add_argument("--dry-run", action="store_true")
     start.set_defaults(func=start_task)
 
@@ -4592,6 +5834,12 @@ def build_parser() -> argparse.ArgumentParser:
             "CIVVIS_LIVE_STATUS_URL", "http://127.0.0.1:8766/status"
         ),
     )
+    ship.add_argument(
+        "--merge-main",
+        action="store_true",
+        help="merge main and start a new gate run even when the pushed head "
+             "already has one worth keeping",
+    )
     ship.set_defaults(func=ship_task)
 
     check_pr = sub.add_parser("check-pr", help="validate the current GitHub pull request event")
@@ -4610,6 +5858,13 @@ def build_parser() -> argparse.ArgumentParser:
         "install-hooks", help="install the shared local pre-push guard for this clone"
     )
     install_hooks.set_defaults(func=install_hooks_command)
+
+    why = sub.add_parser(
+        "why", help="say which tests failed in this task's red checks, and what each said"
+    )
+    why.add_argument("--pr", type=int, help="another pull request's number")
+    why.add_argument("--run", help="an Actions run's id or address, for a run on main")
+    why.set_defaults(func=why_command)
 
     monitor = sub.add_parser("monitor", help="run recurring fleet audits")
     monitor.add_argument("--duration-minutes", type=int, default=180)

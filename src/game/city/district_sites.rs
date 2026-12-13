@@ -14,6 +14,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod cost_tests;
+
 impl Game {
     pub(crate) fn excavation_sites(&self, pid: usize) -> Vec<(Pos, String)> {
         if !self.can_house_additional_great_work(pid, "artifact") {
@@ -664,12 +667,17 @@ impl Game {
         if self.district_is_family(Name::new(district), crate::name!("spaceport")) {
             return spec.cost;
         }
-        // COST_PROGRESSION_NUM_UNDER_AVG_PLUS_TECH truncates the leading
-        // tree ratio to a whole percentage point before applying the 1x-10x
-        // multiplier (for example, 5/77 = 6%, not 6.49%).
-        let progress = self.game_progress_ratio(pid);
-        let scaled = (spec.cost * (1.0 + 9.0 * progress)).floor();
-        (scaled * (1.0 - self.district_underbuilt_discount(pid, district, purchased))).floor()
+        // COST_PROGRESSION_NUM_UNDER_AVG_PLUS_TECH discounts the *base*
+        // to whole Production. At 40% tree progress a discounted Holy Site
+        // starts at 32, scales to 147 and costs 73 Online (host menu in
+        // civvis-t11-20261212T012206Z, turn 118). Scaling 54 first gives 74.
+        let discount = self.district_underbuilt_discount(pid, district, purchased);
+        let base = (spec.cost * (1.0 - discount)).floor();
+        // game_progress_ratio already truncated the leading tree to a
+        // whole percent. Recover that integer before multiplying so a
+        // floating point approximation cannot drop a whole Production.
+        let percent = (100.0 * self.game_progress_ratio(pid)).round();
+        (base * (100.0 + 9.0 * percent) / 100.0).floor()
     }
 
     /// Keep only the sites the host's own placement offer includes, when the

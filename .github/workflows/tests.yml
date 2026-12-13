@@ -39,6 +39,84 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ⚠ ONE GATE, FOUR COMPILES, SIDE BY SIDE. `cargo-test` was one job that
+  # compiled this crate one build after another: a `cargo check` for the
+  # warnings ratchet, the library's test harness together with the library
+  # itself for nextest, and then the whole library a second time for the
+  # developer tools, because their feature changes its fingerprint. Measured
+  # 2026-12-13 over the 46 most recent runs that compiled Rust: 24.6 minutes
+  # median, of which 1.6 was the check, 12.5 compiling for nextest, 3.0
+  # running those tests, 4.7 recompiling for the tools and 1.4 running theirs.
+  # Nineteen of twenty-five minutes were compilation, on a job no other
+  # required check comes within fifteen minutes of, and nothing was waiting
+  # on a runner (median queue 0.1 minutes).
+  #
+  # The builds do not depend on one another, so each has its own job:
+  #
+  #   cargo-test          the library's unit tests (`--lib`), then the
+  #                       repository ratchets, then the verdict below
+  #   rust-target-tests   every other test target, and the doc-tests
+  #   rust-tool-tests     the developer tools' own tests
+  #   rust-warnings       the crate compiles without warnings
+  #
+  # Every command that ran before still runs, with the flags it had; only
+  # nextest's targets are divided between two jobs, and
+  # `tools/test_ci_gate.py` fails if the crate gains a target neither takes.
+  # The first run of the split: `cargo-test` 14.2 minutes (9.6 compiling the
+  # library's test harness, 2.9 running its 10,786 tests), `rust-target-tests`
+  # 8.6, `rust-tool-tests` 7.1, `rust-warnings` 2.5. The two nextest jobs ran
+  # 10,786 and 640 tests, the 11,426 the single job ran on the same day. The
+  # library's test harness is now the whole of the gate's length, so that is
+  # the build to make cheaper next.
+  #
+  # `cargo-test` is still the one name `main` requires. Its last step reads
+  # the other jobs of the run and fails unless each passed
+  # (`tools/ci_gate.py`), so nothing in branch protection or in `ship` has to
+  # know there are four. It is deliberately NOT an empty job that `needs:` the
+  # rest: such a job has no check run until they finish, so during a re-run
+  # the required name would still be showing the previous attempt's verdict.
+  scope:
+    # Starts the three Rust jobs, or none of them when the change cannot
+    # affect the Rust artifact. Same zero-diff guard as cargo-test.
+    if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust_gate: ${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}
+    steps:
+      # The decision reads two trees and two tools, so check out only the
+      # tools and the action. A push to `main` always runs the suite and needs
+      # neither.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          sparse-checkout: |
+            .github/actions
+            tools/ci_scope.py
+            tools/ci_merged_base.py
+          sparse-checkout-cone-mode: false
+      # `ship` reads this back. The notice names the `main` this run's
+      # checkout is merged with, and `civvis_collab.py ship` keeps the gate
+      # run a head already has, instead of merging `main` and starting
+      # another, only while `main` is within a few commits of the one named
+      # here and has changed none of the task's files since (`keepable_gate`
+      # there). Every job of a run checks out the same commit, and this is
+      # the job that says so because it is over in seconds: GitHub attaches a
+      # job's notices when the job ends, and a notice on `cargo-test` could
+      # not be read until the gate had finished.
+      - name: Say which main this run tests
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci_merged_base.py --notice --event-head "$HEAD_SHA"
+      - name: Decide whether this pull request needs Rust validation
+        id: scope
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/rust-gate-scope
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+
   cargo-test:
     # Hosted runners are free and unmetered on a public repository, which this
     # now is. They were briefly self-hosted because metered minutes on the
@@ -61,6 +139,10 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # The last step lists this run's jobs to read the other verdicts.
+      actions: read
     env:
       CARGO_INCREMENTAL: 0
       # lld instead of GNU ld for the test binaries. Six test executables each
@@ -71,14 +153,27 @@ jobs:
       # If the gate's compile phase does not measurably improve, revert this —
       # the flag is not worth carrying for free.
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      # No ThinLTO across the crate's own codegen units. `lto = false` in the
+      # `ci` profile does not mean none: Cargo still runs "thin local" LTO
+      # over the sixteen units, and `"off"` is the setting that stops it.
+      # Measured 2026-12-13 on these runners, one commit, opt-level 3 both
+      # ways (the table is on #7327): the library's test harness built in 7.8
+      # minutes against 9.1 and its tests ran in the same 3.2; the binaries
+      # and integration tests built in 3.6 against 7.8. Opt-level 1, ARM
+      # runners and 64 codegen units were measured beside it and not taken.
+      #
+      # Set here and NOT in Cargo.toml, and that is measured too: `paired-cost`
+      # and the tournament tools build the simulator with this profile, and
+      # there the pass is worth a fifth to a quarter of its speed. Built with
+      # `"off"`, the same games cost 21 to 25 percent more per completed turn
+      # on three runners (#7343), for two minutes off a five-minute build.
+      # Quoted so that no YAML reader takes it for `false`, which is the
+      # setting it replaces.
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
-      # The full Rust suite is the merge path's longest step, but recent CIVVIS
-      # work includes documentation, Python tooling, and the Civ VI Lua bridge.
-      # None can change the Rust artifact, while the checks below and
-      # collaboration-policy.yml still validate their own contracts.  Keep the
-      # allowlist in a tested tool and send every unknown path through the full
-      # suite rather than growing a fragile list of paths to exclude.
+      # Which changes need the Rust suite is decided in
+      # `.github/actions/rust-gate-scope`, shared with the `scope` job.
       #
       # This is a *step* decision, not a job-level `if`: `ship` needs the
       # required `cargo-test` status to conclude SUCCESS. A skipped job is not
@@ -86,21 +181,99 @@ jobs:
       - name: Decide whether this pull request needs Rust validation
         id: scope
         if: github.event_name == 'pull_request'
+        uses: ./.github/actions/rust-gate-scope
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+      - uses: ./.github/actions/rust-gate-toolchain
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+      # The `ci` profile inherits `release`, so tests run at the same
+      # optimisation level; it only drops the single-codegen-unit and LTO
+      # settings that exist to buy the production spectator about four percent
+      # simulation throughput. The gate does not run rated games, and
+      # serialising the backend over a 100k-line crate is what made this the
+      # slowest step in the merge path.
+      #
+      # nextest instead of `cargo test` for the run phase, for two measured
+      # reasons. `cargo test` runs the nine test binaries one after another,
+      # so the lib binary's wall-clock tail — the spectator tests that sleep
+      # on real sockets — sets the phase's floor on this 4-core runner;
+      # nextest schedules every test from every binary in one worker pool.
+      # And it prints per-test times, so the next 19-second sleeper shows up
+      # in this log instead of hiding inside a two-minute total. Compilation
+      # is identical (`--cargo-profile ci`); doc-tests do not run under
+      # nextest, so `rust-target-tests` runs them separately. Research tables
+      # need `text` fences: an indented table otherwise becomes a failing Rust
+      # example.
+      #
+      # `--lib` here: the library's unit tests are by far the largest build
+      # of the gate and nothing else has to be compiled to run them (a test
+      # harness does not link the library it is built from). The binaries'
+      # own tests and the integration tests link the plain library instead,
+      # so they are built in `rust-target-tests`, where that library is
+      # compiled once and alone rather than beside this one on four cores.
+      #
+      # `--no-fail-fast`, here and on every other test command of this gate: a
+      # red run names every failing test, not the first. Left to itself
+      # nextest stops handing out tests at the first failure, and of the 118
+      # runs this step failed on a test between 2026-12-03 and 12-13 every one
+      # stopped that way, with 64% of the tests run at the median and 108
+      # naming a single test. On 19 of the 76 branches behind them a later run
+      # then failed on a test the first had never reached (typically a pin
+      # elsewhere that the same change moved): 25 more trips through this gate
+      # to learn what one run could have said. A failing run now takes as long
+      # as a passing one, a minute or two more than it did.
+      - uses: taiki-e/install-action@nextest
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+      # The build below is one compiler process that held 10.3 GB of this
+      # runner's 15.6 GB when it was first measured (2026-12-13), and it grows
+      # with the crate. The watch reads `/proc` every two seconds to the end
+      # of the job; the step after the build says the most it saw, and warns
+      # when that comes close to what the runner has. Neither can fail the
+      # job: `tools/ci_peak_memory.py` has the story.
+      - name: Watch how much memory the build uses
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/peak-memory.json" > /dev/null 2>&1 &
+      - name: Run the library's unit tests
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
+      - name: Say how much memory the build used
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true')
+        run: python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"
+
+      # The other jobs' verdicts become this job's. Named here are the jobs
+      # that are allowed to be skipped or ignored, and the one that must be
+      # there (`--needs`); every other job of the run is discovered and has
+      # to have passed.
+      - name: Every other job of this gate passed
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          # actions/checkout is intentionally shallow. Fetch just the event's
-          # base commit so the comparison is exact even while main advances.
-          # HEAD is GitHub's synthetic pull-request merge result, so compare
-          # its tree directly with the base tree; `...` would need a merge-base
-          # traversal that a depth-one checkout intentionally does not have.
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          # Do not allow Git's optional rename detection to hide a Rust-file
-          # deletion behind an allowlisted destination path.
-          git diff --no-renames --name-only -z "$BASE_SHA..HEAD" \
-            | python3 tools/ci_scope.py --paths0 \
-            | tee -a "$GITHUB_OUTPUT"
+          python3 tools/ci_gate.py \
+            --rust-gate "${{ github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true' }}" \
+            --needs repository-ratchets \
+            --rust-lane rust-target-tests \
+            --rust-lane rust-tool-tests \
+            --rust-lane rust-warnings \
+            --advisory published-build \
+            --advisory control-mod
+
+  # The repository's ratchets: seven checks that read the tree and compile
+  # nothing. They were the last steps of `cargo-test`, after the unit tests,
+  # which put them 0.7 minutes onto the end of the longest job of the gate and
+  # meant a stale ledger or an unproven gene was reported a quarter of an hour
+  # into a run (25 minutes in, before the gate was split). Here they start
+  # with the run and answer in about a minute. `cargo-test` waits for this job
+  # by name and fails unless it passed, as it does for the compile jobs; the
+  # condition is `cargo-test`'s own, so the two run or are skipped together.
+  # Unlike those jobs this one does not depend on `scope`: the ratchets run
+  # on every change, whether or not it needs Rust.
+  repository-ratchets:
+    if: github.event_name != 'pull_request' || github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
@@ -136,93 +309,6 @@ jobs:
                   check=True,
               )
           PY
-      - uses: dtolnay/rust-toolchain@stable
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      - name: Install lld with a resilient Ubuntu mirror
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: bash .github/scripts/install-apt-packages.sh lld
-      # Only the dependency registry is cached. `target` was cached here too,
-      # but against this crate's shape it could not help: the workspace is a
-      # single ~220k-line crate with CARGO_INCREMENTAL pinned to 0, so any
-      # source change re-derives every `civvis` artifact from scratch and the
-      # only reusable bytes are the dozen small dependency crates. Worse, the
-      # lockfile-only key meant the entry hit exactly and was therefore never
-      # re-saved (actions/cache entries are immutable) — a frozen multi-GB
-      # `target/` from whichever commit first populated it, downloaded and
-      # unpacked on every run to contribute nothing. The key stays the
-      # lockfile, NOT the commit SHA: a SHA in the key means every push
-      # writes a new entry, nothing ever hits, and the 10 GB quota evicts
-      # itself. `-deps` is a fresh lineage so the old keys' dead payloads
-      # cannot be restored while they age out.
-      - uses: actions/cache@v4
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-ci-deps-${{ runner.os }}-
-      # The `ci` profile inherits `release`, so tests run at the same
-      # optimisation level; it only drops the single-codegen-unit and LTO
-      # settings that exist to buy the production spectator about four percent
-      # simulation throughput. The gate does not run rated games, and
-      # serialising the backend over a 100k-line crate is what made this the
-      # slowest step in the merge path.
-      #
-      # nextest instead of `cargo test` for the run phase, for two measured
-      # reasons. `cargo test` runs the nine test binaries one after another,
-      # so the lib binary's wall-clock tail — the spectator tests that sleep
-      # on real sockets — sets the phase's floor on this 4-core runner;
-      # nextest schedules every test from every binary in one worker pool.
-      # And it prints per-test times, so the next 19-second sleeper shows up
-      # in this log instead of hiding inside a two-minute total. Compilation
-      # is identical (`--cargo-profile ci`); doc-tests do not run under
-      # nextest, so run them separately below. Research tables need `text`
-      # fences: an indented table otherwise becomes a failing Rust example.
-      # ⚠⚠ THE COMPILER HAD BEEN REPORTING REAL DEFECTS TO NOBODY. `cargo test`
-      # does not fail on warnings, so they accumulated on `main` unread — and
-      # two of them were not style. `settle_site_is_loyalty_doomed` and
-      # `barbarian_presence_at_home` were wrappers no production path called,
-      # kept compiling only because tests called them: seven and three test
-      # assertions exercising a function the shipped binary does not contain,
-      # while the code that ships took a different path. Three others were a
-      # second `#[test]` above a doc comment, which reads as two attributes and
-      # is a typo away from a test that does not run.
-      #
-      # `rust-quality.yml` gates clippy and rustfmt on CHANGED FILES because
-      # those backlogs are large. Plain rustc warnings are a different case:
-      # the crate is at zero, so the whole crate can be held there. Restricted
-      # to `src/` on purpose — a future dependency's warning is not this
-      # repository's build to break.
-      - name: The crate compiles without warnings
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: |
-          set -o pipefail
-          cargo check --profile ci --locked --all-targets --message-format short \
-            2>&1 | tee /tmp/check.txt || true
-          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' /tmp/check.txt; then
-            echo
-            echo "The compiler reported the warnings above and nothing was failing on"
-            echo "them. Fix them, or if one is genuinely wanted, say so with a scoped"
-            echo "#[allow(..)] carrying the reason."
-            exit 1
-          fi
-          echo "no rustc warnings in src/"
-      - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-      - name: Run Rust tests
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo nextest run --cargo-profile ci --locked
-      - name: Validate Rust documentation examples
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo test --doc --profile ci --locked
-
-      - name: Tournament settings, provenance, and isolated live-action regressions
-        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
-        run: cargo test --profile ci --locked --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
-
       # ⚠ The worktree audit is the only guard against a whole class of loss
       # that is invisible to every other gate here: finished work left unstaged
       # in an agent worktree, which lives on exactly one disk and has already
@@ -254,6 +340,15 @@ jobs:
       # in the data doing nothing.
       - name: Rules data has no effect key the engine ignores
         run: python3 tools/civvis_inert.py --max 0
+      # `src/rules/tests.rs` pins the fingerprint of the shipped rules data,
+      # and a change to `data/` has to move it. The assertion itself runs at
+      # the end of the unit-test build, ten minutes in; this computes the same
+      # value from the files in a tenth of a second and says what to run
+      # (`python3 tools/rules_fingerprint.py --write`), so nobody builds the
+      # engine to learn a hash. Both run on every change: if this is red while
+      # the assertion passes, it is the tool that has drifted.
+      - name: The rules fingerprint pinned in the tests is the data's
+        run: python3 tools/rules_fingerprint.py
       # The same ratchet, one layer up: a gene the screen cannot make fire.
       # `docs/GENE_SCREEN.md` records the signature — a Δ of exactly zero with a
       # zero-width interval is not a null, it is two arms that played
@@ -294,6 +389,85 @@ jobs:
       - name: The gene ledger, the verdict block and the ranking are current
         run: python3 tools/genes.py check
 
+  # The three jobs below are the rest of the Rust gate: see the note above
+  # `scope`. Each compiles with the environment `cargo-test` compiles with.
+  rust-target-tests:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      # Everything `cargo nextest run` selects by default except the library's
+      # unit tests: the test harness of each binary and every integration
+      # test under `tests/`.
+      - name: Run the binaries' own tests and the integration tests
+        run: cargo nextest run --cargo-profile ci --locked --bins --test '*' --no-fail-fast
+      - name: Validate Rust documentation examples
+        run: cargo test --doc --profile ci --locked --no-fail-fast
+
+  rust-tool-tests:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Tournament settings, provenance, and isolated live-action regressions
+        run: cargo test --profile ci --locked --no-fail-fast --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race
+
+  rust-warnings:
+    needs: scope
+    if: needs.scope.outputs.rust_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      # ⚠⚠ THE COMPILER HAD BEEN REPORTING REAL DEFECTS TO NOBODY. `cargo test`
+      # does not fail on warnings, so they accumulated on `main` unread — and
+      # two of them were not style. `settle_site_is_loyalty_doomed` and
+      # `barbarian_presence_at_home` were wrappers no production path called,
+      # kept compiling only because tests called them: seven and three test
+      # assertions exercising a function the shipped binary does not contain,
+      # while the code that ships took a different path. Three others were a
+      # second `#[test]` above a doc comment, which reads as two attributes and
+      # is a typo away from a test that does not run.
+      #
+      # `rust-quality.yml` gates clippy and rustfmt on CHANGED FILES because
+      # those backlogs are large. Plain rustc warnings are a different case:
+      # the crate is at zero, so the whole crate can be held there. Restricted
+      # to `src/` on purpose — a future dependency's warning is not this
+      # repository's build to break.
+      - name: The crate compiles without warnings
+        run: |
+          set -o pipefail
+          cargo check --profile ci --locked --all-targets --message-format short \
+            2>&1 | tee /tmp/check.txt || true
+          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' /tmp/check.txt; then
+            echo
+            echo "The compiler reported the warnings above and nothing was failing on"
+            echo "them. Fix them, or if one is genuinely wanted, say so with a scoped"
+            echo "#[allow(..)] carrying the reason."
+            exit 1
+          fi
+          echo "no rustc warnings in src/"
+
   # The published build at civvis.ai/beta compiles this same crate for the
   # browser (`src/wasm.rs`, gated to wasm32). `cargo test` never builds that
   # target, so a perfectly ordinary change to `Params` or to `server.rs` breaks
@@ -329,6 +503,35 @@ jobs:
           restore-keys: |
             cargo-wasm-deps-${{ runner.os }}-
       - run: cargo check --lib --locked --target wasm32-unknown-unknown
+      # A few of the tests below open a browser and play one self-contained
+      # page through, minutes of this runner each. They ask whether the pull
+      # request changes anything the page is made of and stand down when it
+      # does not (`beta/changed_paths.py`). This is the list they ask.
+      #
+      # Measured 2026-12-13: this job was 21% of all the runner time the
+      # repository used (730 of 3,457 job-minutes in two hours, as much as
+      # `cargo-test`), 354 of the 523 seconds of its tests were the played
+      # half of `wizard_chess_test.py`, a page set aside and unpublished since
+      # 2026-11-24, and the account's 40 concurrent jobs were all busy 5% of
+      # that time.
+      #
+      # Pull requests only. A push to `main` has no such list, so `main` plays
+      # everything on every push: a dependency nobody listed still shows there
+      # within minutes of landing. Compared with the `main` the pull request
+      # is merged with and not with the event's base, which goes stale and
+      # would put other pull requests' files on the list.
+      - name: Note what this pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base="$(python3 tools/ci_merged_base.py \
+            --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
+          git fetch --no-tags --depth=1 origin "$base"
+          git diff --no-renames --name-only "$base" HEAD > "$RUNNER_TEMP/changed-paths"
+          echo "CIVVIS_CHANGED_PATHS=$RUNNER_TEMP/changed-paths" >> "$GITHUB_ENV"
+          echo "$(wc -l < "$RUNNER_TEMP/changed-paths") changed paths"
       # The publish pipeline's own tests. #1289 moved the viewer's script to
       # assets/app.js and broke both the stable-lane build and these tests
       # without any gate noticing — the deploy failed days later instead.

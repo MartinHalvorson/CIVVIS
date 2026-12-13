@@ -2500,6 +2500,183 @@ half of the base 200. Masonry opens at action 865. Seed 73 is unchanged.
 The same five profiles and frozen planner move from **17,031 decisions /
 `0x4249_0366_10f8_2d8c`** to **17,085 decisions / `0x60d7_e1cf_30b1_23fc`**.
 
+## v64 (2026-12-13) — worship buildings are built with Production
+
+Our rules marked all nine worship buildings `purchase_only`, the
+Civilization V rule. Civilization VI sets `MustPurchase` on none of them,
+and the host's production menu offers the Mosque at 190 Production. A city
+can now build its religion's worship building with Production as well as
+buy it with Faith. Every controller's generic production choice reaches
+it, `AdvancedAi::legacy()` included, once a founder's religion holds a
+Worship belief.
+
+The five profiles with the same legacy planner move from **17,085
+decisions / `0x60d7_e1cf_30b1_23fc`** to **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`**. The legacy planning configuration and the
+five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v71 (2026-12-13) — Different origins can serve the same destination
+
+On v70, only seed 424242 changes. At the start of turn 115 the Aztecs
+have routes from city 109 to 38 (ending this turn) and from 38 to 45
+(ending on turn 132). The first changed decision is action 6,806. Trader
+276 in city 109 chooses 45 in place of 38. Both 38 → 45 and 109 → 45
+are active at the start of turn 116. These are distinct city pairs, as in
+the Firaxis offers and active routes for Lisbon and Porto to Funchal in
+`civvis-t11-20261211T062319Z` on turn 111.
+
+That profile runs for 7,306 decisions in place of 7,308. The four other
+action streams are unchanged. The legacy configuration stays fixed.
+The five profiles move from **17,234 decisions / `0x4357_da98_95f1_e3d1`**
+to **17,232 decisions / `0xef1a_df45_278e_7e72`**.
+
+## v70 (2026-12-13) — Whole points from Eurekas and Inspirations
+
+In the stock games, Scientific Theory at 372 pays 146 Science
+(`civvis-t11-20261206T134125Z`, t129). Write its base award of 148
+as 101/256 of the price, then drop the fraction after applying any
+recipient bonuses. The host preserves fractional progress already
+earned. Its prices are whole points after speed and era adjustments.
+
+The five Standard-speed profiles keep their prices. Smaller boost
+awards can move a completion by a turn. The first action changes are
+
+* 73, action 772. Egypt enters t60 with 99.07 Culture on Drama and
+  Poetry, down from 102.07. It chooses Free Inquiry without first
+  selecting Theology.
+* 31337, action 341. Foreign Trade pays 15 Culture instead of 16.
+  Rome has 39.4 of 40 on t17 and fortifies unit 40 before taking
+  Early Empire.
+* 95000000, action 334. The same gap leaves Rome at 39.4 of 40 on
+  t16. Unit 2 moves before the next civic choice.
+* 424242, action 631. China's Sailing boost pays 24 instead of 25.
+  It enters t19 with 46 on Sailing and queues a Builder before
+  choosing Animal Husbandry.
+* 8675309, action 359. After a smaller Sailing grant, China has 16
+  on Pottery entering t19, down from 17. Unit 8 moves before
+  Irrigation is chosen.
+
+The legacy planner and profiles are unchanged. The ordered logs go from
+**17,373 decisions / `0xbe73_3602_3511_e73d`** to
+**17,234 decisions / `0x4357_da98_95f1_e3d1`**.
+
+## v69 (2026-12-13) — A Settler can leave and its city regrow in one turn
+
+The host in `civvis-t11-20261212T012206Z` leaves its capital at
+population 2 with one Food when a Settler appears at t12. It had seven
+stored and one surplus at t11. The Settler spent a citizen, then the
+smaller city needed seven to regrow. Banking against twelve before
+paying for the unit would have left population 1 and eight Food.
+
+The same order changes the Food and worker assignments in all five
+Standard-speed anchor games. The first changed actions are as follows.
+
+* 73, action 276. Rome's t20 Settler leaves 11 Food after regrowth
+  instead of 3. Rome reaches three citizens on t24 and chooses Early
+  Empire on t27 before moving unit 28.
+* 31337, action 618. Xian's t24 Settler leaves two citizens and three
+  Food instead of one citizen and 15. On t29 China chooses Early Empire
+  before moving unit 60.
+* 95000000, action 897. Xian likewise regrows at t24. By t37 it has 52
+  Production on its Monument instead of 49, earns nine per turn and
+  selects a Settler before unit 71 improves a Mine.
+* 424242, action 676. At t20 Uruk has two citizens with two Food after
+  its Settler instead of one with 15. Sumeria chooses Early Empire
+  before moving unit 79.
+* 8675309, action 542. Xian has ten Food after its Settler on t22
+  instead of one, reaches three citizens at t27 and chooses Shipbuilding
+  at t28 before unit 60 improves a Mine.
+
+The profiles and legacy planner are unchanged. The ordered logs go from
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`** to
+**17,373 decisions / `0xbe73_3602_3511_e73d`**.
+
+## v68 (2026-12-13) — Happiness and city growth bonuses add before Housing
+
+The city's Food bank uses the host's growth increments of 1/256.
+At turn 27 of `civvis-t11-20261212T002226Z`, Fertility Rites and
+Displeased Happiness yield (256 + 25 − 38) / 256 before Housing and
+Loyalty. Six surplus Food add 5.6953125 to the bank. The old product
+of the bonuses paid 5.61. This shared rule changes two of the five
+Standard-speed legacy action logs.
+
+* On 95000000, Chengdu reaches population 3 on turn 49 with 0.03125
+  Food left. The old bank was just shy of 24 until turn 50. The extra
+  1.2 Production lets Chengdu finish its Theater Square one turn earlier.
+  At action 2,099 it requests a Warrior before Luoyang.
+* On 424242, Memphis grows on turn 95 with 0.16015625 Food left,
+  where the old bank held 43.81 of 44. The extra half Science brings
+  Horseback Riding home a turn earlier. At action 5,232 Egypt starts
+  Currency before moving unit 175.
+
+The other three ordered logs are identical. With the same planner and
+profiles, **17,123 decisions / `0x349c_4164_fbad_2f23`** become
+**17,166 decisions / `0x449d_3cbe_9cd5_2de1`**.
+
+## v67 (2026-12-13) — Traders cost more as the empire advances
+
+The Gathering Storm Units rows for the Trader and Nihang specify
+`COST_PROGRESSION_GAME_PROGRESS` with a maximum of 400 percent of base
+cost. At 35 technologies and 27 civics on turn 128 of
+`civvis-t11-20261212T012206Z`, the host quoted 47 Production and 185 Gold
+for a Trader at Online speed. The simulator used to charge 20 and 80.
+On a mirrored board the host's purchase offer still takes precedence.
+
+Comparing the ordered actions of the same five legacy games, all five
+first differences follow Trader payments.
+
+* On 73, Rome spends 44 Production on its Trader. Its Slinger now has 34
+  of 35 instead of 38, so the Warrior order at action 409 waits.
+* On 31337, Rome has 41 of 43. At action 685 a different city starts a
+  Slinger while Rome finishes its Trader.
+* On 95000000, Athens has 40 of 43 and delays the Builder at action 1,133.
+* On 424242, China pays 180 Gold for a Trader instead of 160. Chengdu's
+  Monument purchase at action 1,491 waits one turn.
+* On 8675309, Chengdu has 48.6 of 52 and delays the Monument at action
+  1,124.
+
+The planner and profiles are unchanged. The total moves from **17,362
+decisions / `0x6c75_e65b_e5dc_65c2`** to **17,123 decisions /
+`0x349c_4164_fbad_2f23`**.
+
+## v66 (2026-12-13) — An Inspiration keeps its earned Culture
+
+Gathering Storm reprices a civic as the world advances
+(`Expansion2_GlobalParameters.xml`). Its existing progress survives.
+In `civvis-t11-20261207T003440Z`, Digital Democracy was boosted on turn
+144 in world era 6. When selected on turn 184 in era 8, the host showed
+717 Culture. Pricing the boost at selection would give 480. Pricing it
+when earned gives 720. The live mirror now uses the reported progress
+when available and the simulator keeps the grant until selection.
+
+On four profiles Craftsmanship cost 40 when inspired and 32 by the time
+it was chosen. Rome and Sumeria keep 16 Culture and China keeps 20.
+Repricing the grants would have reduced them to 12.8 and 16. The first
+changed action in each game is choosing State Workforce one turn sooner.
+Rome does so at action 2,033 on 31337 and 1,901 on 95000000, Sumeria
+at 3,006 on 424242 and China at 2,300 on 8675309. All 796 actions on
+seed 73 are unchanged.
+
+The same five profiles and planner move from **17,356 decisions /
+`0x0d56_0ed8_b26b_549d`** to **17,362 decisions / `0x6c75_e65b_e5dc_65c2`**.
+
+## v65 (2026-12-13) — Revelation retires when Greece earns its Prophet
+
+The Gathering Storm `ObsoletePolicies` row for Revelation names the Great
+Prophet class. A player who has earned a Prophet cannot earn another.
+The engine now removes that player's Revelation when the Prophet arrives.
+Other classes retire their cards when the last person is taken. Civic
+successors also retire old cards as soon as the civic is completed.
+
+The first changed decision on three profiles is Greece filling the newly
+vacant wildcard with Colonization just before founding a religion. It
+happens at action 2,010 on 31337, 3,187 on 424242 and 1,935 on 8675309.
+Seeds 73 and 95000000 play the same actions throughout.
+
+The same five profiles and frozen planner move from **17,084 decisions /
+`0x1917_804f_e6f1_d8d1`** to **17,356 decisions / `0x0d56_0ed8_b26b_549d`**.
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

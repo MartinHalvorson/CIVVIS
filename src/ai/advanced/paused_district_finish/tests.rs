@@ -142,7 +142,7 @@ fn project_head(project: &str) -> (Game, u32, Item, Item, AdvancedAi) {
             },
         );
     ai.retarget(VictoryTarget::Science);
-    assert!(ai.science_endgame_queue_authoritative(&g, 0, &item));
+    assert!(ai.science_endgame_queue_authoritative(&g, 0, cid, &item));
     assert!(AdvancedAi::production_commitment_is_legal(
         &g, 0, cid, &item
     ));
@@ -201,7 +201,7 @@ fn launch_guard_does_not_commit_an_excluded_domination_seat_to_science() {
     let (mut g, cid, campus, item, mut ai) = project_head("launch_mars_colony");
     ai.enable_paused_district_spares_the_launch();
     ai.retarget(VictoryTarget::Domination);
-    assert!(!ai.science_endgame_queue_authoritative(&g, 0, &item));
+    assert!(!ai.science_endgame_queue_authoritative(&g, 0, cid, &item));
     ai.claim_paused_district_finishes(&mut g, 0);
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }

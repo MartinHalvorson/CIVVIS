@@ -733,21 +733,32 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         cls.raw = (WORKFLOWS / "speed.yml").read_text(encoding="utf-8")
         cls.body = "\n".join(line.partition("#")[0]
                              for line in cls.raw.splitlines())
+        # The scope decision both jobs take, since there are two of them.
+        cls.scope = (REPO / ".github" / "actions" / "paired-cost-scope"
+                     / "action.yml").read_text(encoding="utf-8")
 
     def test_the_trigger_has_no_paths_filter(self):
         trigger = self.body.split("jobs:")[0]
         self.assertNotIn("paths:", trigger)
 
-    def test_marking_a_pull_request_ready_produces_a_run(self):
-        """Every task PR here opens as a draft and `ship` marks it ready. One
-        that was already open with a settled head when this workflow changed
-        would otherwise carry no `paired-cost` run at all — and a required
-        check with no run reads as pending until `ship` times out."""
+    def test_marking_a_pull_request_ready_does_not_measure_it_again(self):
+        """Every task PR here opens as a draft and `ship` marks it ready,
+        seconds after it pushes. While that transition started this workflow
+        too, the push's run was cancelled and begun again (39 of the 60 pull
+        requests merged before 2026-12-13), and a head already measured was
+        measured a second time, which `ship` waited for.
+
+        Every push starts a run, so no head is left without one: the pull
+        request "already open with a settled head when this workflow
+        changed", which the transition was added for, has long since merged.
+        """
         trigger = self.body.split("jobs:")[0]
-        self.assertIn("ready_for_review", trigger)
-        for default in ("opened", "synchronize", "reopened"):
-            self.assertIn(default, trigger,
-                          "naming any type drops the defaults; name them all")
+        self.assertNotIn("ready_for_review", trigger)
+        types = re.search(r"pull_request:\n\s+types: \[([^\]]*)\]", trigger)
+        self.assertIsNotNone(types, "the types are named, in one list")
+        self.assertEqual(sorted(name.strip() for name in types.group(1).split(",")),
+                         ["opened", "reopened", "synchronize"],
+                         "naming any type drops the defaults; name them all")
         self.assertNotIn("edited", trigger,
                          "a ten-minute job on every body edit is how "
                          "overwrite-guard ends up cancelled half the time")
@@ -760,7 +771,59 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
 
     def test_the_scope_step_gates_the_expensive_part(self):
         self.assertIn("steps.scope.outputs.measure == 'true'", self.body)
-        self.assertIn("git diff --name-only", self.body)
+        self.assertIn("git diff --name-only", self.scope)
+        self.assertIn("value: ${{ steps.scope.outputs.measure }}", self.scope)
+        # Every step that compiles, transfers or measures is behind it, in
+        # both jobs: only the checkout and the decision itself always run.
+        for step in self.body.split("\n      - ")[1:]:
+            first = step.splitlines()[0]
+            if "actions/checkout@v4" in first or "Is there anything to measure?" in first:
+                continue
+            with self.subTest(step=first):
+                self.assertIn("if: steps.scope.outputs.measure == 'true'", step)
+
+    def test_both_jobs_take_the_one_scope_decision(self):
+        self.assertEqual(
+            self.body.count("uses: ./.github/actions/paired-cost-scope"), 2)
+        self.assertNotIn("grep -qE", self.body)
+        # A workflow's own `run:` has no `pipefail`; a composite action's
+        # `shell: bash` does, and under it `grep -q` leaving early can turn a
+        # match into "nothing to measure".
+        self.assertNotIn("shell: bash\n", self.scope)
+        self.assertEqual(self.scope.count("shell: bash -e {0}\n"), 2)
+
+    def test_the_baseline_is_built_beside_the_candidate_and_read_before_use(self):
+        """`paired-cost` is the required name, so it waits on no other job;
+        it reads the baseline job's verdict itself, then takes its binary."""
+        sys.path.insert(0, str(REPO / "tools"))
+        import civvis_collab as collab  # noqa: PLC0415
+
+        jobs = self.body.split("\n  paired-cost-baseline:\n")
+        self.assertEqual(len(jobs), 2)
+        candidate, baseline = jobs
+        candidate = candidate.split("\n  paired-cost:\n")[1]
+        for name, job in (("paired-cost", candidate), ("paired-cost-baseline", baseline)):
+            with self.subTest(job=name):
+                self.assertNotIn("\n    needs:", "\n" + job)
+                self.assertNotIn("\n    if:", "\n" + job)
+                self.assertNotIn("\n    name:", "\n" + job)
+                self.assertIn("cargo build --profile ci --bin civvis --locked", job)
+                self.assertIn("ref: ${{ github.sha }}", job)
+        self.assertIn('git checkout --detach "$BASELINE"', baseline)
+        self.assertNotIn("git checkout --detach", candidate)
+        order = [candidate.index(marker) for marker in (
+            "- name: Build the candidate",
+            "run: python3 tools/ci_gate.py --needs paired-cost-baseline",
+            "- uses: actions/download-artifact@v4",
+            "diff <(rustc -Vv) /tmp/paired-cost-baseline/civvis.rustc",
+            "python3 tools/speed_ab.py")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("rustc -Vv > target/ci/civvis.rustc", baseline)
+        self.assertRegex(candidate, r"permissions:\n      contents: read\n\s+actions: read")
+        # One artifact name on both sides, and a missing binary is an error.
+        self.assertEqual(self.body.count("name: paired-cost-baseline"), 2)
+        self.assertIn("if-no-files-found: error", baseline)
+        self.assertEqual(collab.FOLDED_CHECKS.get("paired-cost-baseline"), "paired-cost")
 
     def test_the_scope_predicate_matches_what_can_change_simulator_cost(self):
         """⚠ Promoting this check put nine open pull requests behind it at
@@ -770,11 +833,13 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         than trusted.
         """
         pattern = re.compile(
-            re.search(r"grep -qE '(?P<p>[^']+)'", self.raw).group("p"),
+            re.search(r"grep -qE '(?P<p>[^']+)'", self.scope).group("p"),
             re.MULTILINE)
         measures = ["src/ai/advanced.rs", "data/units.json", "Cargo.toml",
                     "Cargo.lock", "tools/speed_ab.py",
-                    ".github/workflows/speed.yml"]
+                    "tools/ci_merged_base.py",
+                    ".github/workflows/speed.yml",
+                    ".github/actions/paired-cost-scope/action.yml"]
         skips = ["docs/GENE_SCREEN.md", "docs/speed_ledger.json", "README.md",
                  "tools/genes.py", "tools/test_speed_ab.py",
                  "web/src/app.js", ""]
@@ -790,10 +855,10 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         finds nothing in one blank line, exits non-zero, and the `else` branch
         writes `measure=false` — a green check in about forty seconds."""
         pattern = re.compile(
-            re.search(r"grep -qE '(?P<p>[^']+)'", self.raw).group("p"),
+            re.search(r"grep -qE '(?P<p>[^']+)'", self.scope).group("p"),
             re.MULTILINE)
         self.assertIsNone(pattern.search("\n"))
-        self.assertIn("measure=false", self.raw)
+        self.assertIn("measure=false", self.scope)
 
     def test_it_is_required_and_this_file_knows_it(self):
         """⚠ Advisory, it could not do the job it exists for.

@@ -57,6 +57,9 @@ mod defender_gold_outlasts_the_full_garrison_tests;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// The simulated seat's last frame steps past a refused order: see
+/// `advanced/frame_steps_past_a_refusal.rs`.
+mod frame_steps_past_a_refusal;
 mod native_capital_air_cover;
 mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
@@ -7509,6 +7512,15 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
+    /// `delegated-settler-asks-the-walker`: the delegated city governor
+    /// starts a Settler only from a city the site gate would admit one from.
+    /// Opt-in gene; see `advanced/delegated_settler_asks_the_walker.rs`.
+    delegated_settler_asks_the_walker: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -7543,6 +7555,10 @@ pub struct AdvancedAi {
     /// yields once a Settler has walked fifteen turns. See
     /// `advanced/fog_yields_stranded.rs`. Off by default.
     fog_yields_to_a_stranded_settler: bool,
+    /// `fog-yields-to-a-stranded-settler-2`: version one's yield, for the
+    /// sites around the stranded Settler only. See
+    /// `advanced/fog_yields_stranded.rs`. Off by default.
+    fog_yields_to_a_stranded_settler_2: bool,
     /// `early-route-feeds-production`: within about 100 Online turns a
     /// route's Production outbids the foreign-Gold premium. See
     /// `advanced/early_route_production.rs`. Off by default.
@@ -8180,6 +8196,14 @@ pub struct AdvancedAi {
     /// Settler's home anchor stable after another Settler founds a city while
     /// it is still walking. Unit-keyed and remapped with the live bridge.
     early_settler_homes: BTreeMap<u32, Pos>,
+    /// Settlers `stranded-settler-leaves-the-corridor` released from their
+    /// early corridor. `remember_early_settler_home` anchors any Settler that
+    /// stands in the one-city capital and has no home yet, so without this the
+    /// release was undone the next turn for a Settler released IN the capital:
+    /// live Immortal civvis-t1*-20261212T171044Z logged the release at the
+    /// capital (46,18) on every turn from 25 to 55 and held one city at turn 50.
+    /// Unit-keyed and remapped with the live bridge; filled only by that gene.
+    early_settler_released: BTreeSet<u32>,
     /// `first-granary-reserve-3`: version one's rule (population within one
     /// of housing, no Granary) reaches the delegated city governor too, and an
     /// Aqueduct follows the Granary while the city is still housing-bound. See
@@ -8897,6 +8921,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `handed-lane-keeps-the-competition`: a seat handed the Diplomatic
+    /// lane keeps the racer's competition claim. See
+    /// `advanced/diplo_competition_claim.rs`. Opt-in.
+    handed_lane_keeps_the_competition: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -8908,6 +8936,9 @@ pub struct AdvancedAi {
     /// Paid native queues before the adapter releases foreign production.
     /// City IDs are valid only on this frame's planning clone.
     native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
+    /// Opening queues before the native adapter releases foreign production.
+    /// Consumed by this frame's Builder policy check.
+    native_builder_review: Option<builder_policy::BuilderReview>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
@@ -9771,6 +9802,101 @@ pub struct AdvancedAi {
     /// yields on a Science seat once a rival has landed a space project. See
     /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`. Opt-in.
     outgunned_peace_learns_the_upgrade_2: bool,
+    /// `napoleon-a-well-organised-system` (Napoleon's maxim LVI): a policy
+    /// card's production counts 1.5x in the choice of cards. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_a_well_organised_system: bool,
+    /// `napoleon-arms-support-each-other` (Napoleon's maxim XLVII): with
+    /// hostiles in the field, guns keep closer behind their screen and each
+    /// arm holds its depth. See `advanced/napoleon_campaign.rs`. Off by
+    /// default.
+    napoleon_arms_support_each_other: bool,
+    /// `napoleon-camps-away-from-the-enemy` (Napoleon's maxim XXIV): a city
+    /// site within seven tiles of an unfriendly major's city, or four of a
+    /// hostile soldier, is debited. See `advanced/napoleon_campaign.rs`. Off
+    /// by default.
+    napoleon_camps_away_from_the_enemy: bool,
+    /// `napoleon-camps-protect-each-other` (Napoleon's maxim XXXV): a city
+    /// site four or five tiles from a city of ours is credited, one beyond six
+    /// debited. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_camps_protect_each_other: bool,
+    /// `napoleon-carries-the-entrenching-tool` (Napoleon's maxim LIX): at
+    /// peace in the first 60% of the game, every city gets its Builder. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_carries_the_entrenching_tool: bool,
+    /// `napoleon-collects-when-surrounded` (Napoleon's maxim XXIII): two major
+    /// wars, or a threatened city, muster nine tenths of a force before it
+    /// moves. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_collects_when_surrounded: bool,
+    /// `napoleon-establishments-before-the-army` (Napoleon's maxim LVII): at
+    /// peace beside no stronger unfriendly neighbour, the army floor is 0.6 of
+    /// itself. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_establishments_before_the_army: bool,
+    /// `napoleon-fortresses-spare-the-army` (Napoleon's maxim XL): at peace,
+    /// the walled share of our cities lowers the army floor by up to 0.4 a
+    /// city. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_fortresses_spare_the_army: bool,
+    /// `napoleon-frontier-rests-on-nature` (Napoleon's maxim I): at peace
+    /// behind distance, water or mountains, the early army floor is halved.
+    /// See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_frontier_rests_on_nature: bool,
+    /// `napoleon-inferior-avoids-the-battle` (Napoleon's maxim X): against
+    /// 1.25x our strength, in the field or in a major's army, soldiers keep
+    /// out of reach and price the reply higher. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_inferior_avoids_the_battle: bool,
+    /// `napoleon-keeps-one-line` (Napoleon's maxim XII): a peaceful strategy
+    /// holds for 24 Standard turns before another replaces it. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_keeps_one_line: bool,
+    /// `napoleon-leaves-no-intervals` (Napoleon's maxim XXXIV): with hostiles
+    /// in the field, a force's cohesion counts double. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_leaves_no_intervals: bool,
+    /// `napoleon-makes-no-flank-march` (Napoleon's maxim XXX): with hostiles
+    /// in the field, a threatened tile costs a march 1.8x. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_makes_no_flank_march: bool,
+    /// `napoleon-marches-to-meet-it` (Napoleon's maxim XVIII): a threat the
+    /// soldiers near the city outweigh 1.3 to 1 does not turn the plan to
+    /// Recovery. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_marches_to_meet_it: bool,
+    /// `napoleon-rallies-in-the-rear` (Napoleon's maxim XXVII): against a
+    /// stronger enemy, in the field or in a major's army, the wounded withdraw
+    /// at 60 HP and rejoin at 90. See `advanced/napoleon_campaign.rs`. Off by
+    /// default.
+    napoleon_rallies_in_the_rear: bool,
+    /// `napoleon-reserves-every-chance` (Napoleon's maxim XXXI): in an even
+    /// fight in the field a soldier keeps a friend beside it, and a
+    /// declaration on a major waits for 1.5x its power. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_reserves_every_chance: bool,
+    /// `napoleon-sallies-from-the-lines` (Napoleon's maxim XLII): with a city
+    /// threatened and no enemy of twice our strength, the army attacks rather
+    /// than waits. See `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_sallies_from_the_lines: bool,
+    /// `napoleon-studies-the-great-captains` (Napoleon's maxim LXXVIII): a
+    /// policy card's science counts 1.5x in the choice of cards. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_studies_the_great_captains: bool,
+    /// `napoleon-sustains-the-offensive` (Napoleon's maxim VI): with 1.3x the
+    /// hostile strength in the field, or the power of the plan's target, the
+    /// offensive does not pause to muster. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_sustains_the_offensive: bool,
+    /// `napoleon-turns-to-the-attack-with-care` (Napoleon's maxim XIX): for 16
+    /// Standard turns after a city was threatened, the wounded heal and the
+    /// army gathers before it attacks, and no major is declared on. See
+    /// `advanced/napoleon_campaign.rs`. Off by default.
+    napoleon_turns_to_the_attack_with_care: bool,
+    /// The campaign maxims' state between turns: lent weights, the strategy in
+    /// force, the wars' ages. See `advanced/napoleon_campaign.rs`.
+    napoleon_campaign: napoleon_campaign::CampaignState,
+    /// `outgunned-peace-learns-the-upgrade-3`: version 1's peace arm, also
+    /// read for a neighbour whose public technology count leads ours by five,
+    /// off a Science race. See
+    /// `advanced/outgunned_peace_learns_the_upgrade_3.rs`. Opt-in.
+    outgunned_peace_learns_the_upgrade_3: bool,
     // ---- append: p-r ------------------------------------------------
     /// `plaza-waits-for-the-backlog-builder`: the Science Plaza's claims leave
     /// a city's queue to the worked backlog's held Builder. See
@@ -10334,6 +10460,11 @@ pub struct AdvancedAi {
     /// spreaders kept home, and (faithless) the homeland pass. See
     /// `AdvancedAi::religion_seat_or_domination`. Off by default.
     religion_seat_defends_its_faith: bool,
+    /// `religion-seat-enhances-before-the-inquisition`: a Religion seat's
+    /// Apostle evangelizes the missing beliefs before the defensive
+    /// Inquisition while no rival faith holds a city of ours. See
+    /// `advanced/religion_seat_enhances_before_the_inquisition.rs`. Opt-in.
+    religion_seat_enhances_before_the_inquisition: bool,
     /// `retainers-garrison-the-short-cities`: with Retainers slotted, an idle
     /// soldier garrisons each Amenity-short city. The behaviour lives on
     /// `BasicAi::retainers_garrison_the_short_cities`. Off by default.
@@ -11758,6 +11889,11 @@ pub struct AdvancedAi {
     /// ground corps forecasts a capture. See
     /// `advanced/surge_arm_yields_to_the_capture.rs`. Opt-in.
     surge_arm_yields_to_the_capture: bool,
+    /// `statue-claim-counts-to-twenty`: every seat the wonder claim serves
+    /// starts the Statue of Liberty past the 30-turn bar when its four
+    /// points, with the Congress's before it lands, make twenty. See
+    /// `advanced/statue_claim_counts_to_twenty.rs`. Off by default.
+    statue_claim_counts_to_twenty: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12170,6 +12306,11 @@ pub struct AdvancedAi {
     /// friendship. See `advanced/tribute_buys_the_friendship.rs`. Off by
     /// default.
     tribute_buys_the_friendship: bool,
+    /// `unique-improvement-closes-the-dark-age`: a seat one to four Era
+    /// Score short of a Normal Age near the era's close prices its first
+    /// unique improvement above the Builder's other jobs. See
+    /// `advanced/unique_improvement_closes_the_age.rs`. Opt-in.
+    unique_improvement_closes_the_dark_age: bool,
     /// `unique-unit-closes-the-dark-age`: a seat one to four Era Score short
     /// of a Normal Age researches and trains or buys its first unique unit
     /// before the era closes. See `advanced/unique_unit_closes_the_age.rs`.
@@ -12307,6 +12448,18 @@ pub struct AdvancedAi {
     /// queue. See `advanced/trade_district_spares_the_claimed_zone.rs`.
     /// Opt-in.
     trade_district_spares_the_claimed_zone: bool,
+    /// `winning-capital-calls-every-taker`: the city whose capture wins by
+    /// Domination calls takers from any distance once its walls are down. See
+    /// `advanced/falling_city_takers.rs`. Opt-in.
+    winning_capital_calls_every_taker: bool,
+    /// `diplomatic-lead-takes-the-lane` has handed this seat the Diplomatic
+    /// lane. Set on the retarget and never cleared, like the retarget;
+    /// read only by `handed-lane-keeps-the-competition`.
+    took_the_diplomatic_lane: bool,
+    /// `thin-majority-keeps-the-corps`: a rival major that follows our faith
+    /// by no more than half its cities plus one keeps its holdouts as campaign
+    /// targets. See `advanced/religion_majorities.rs`. Opt-in.
+    thin_majority_keeps_the_corps: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -13177,6 +13330,7 @@ mod chemistry_before_the_rocket;
 /// table and at most three committed side objectives. Opt-in gene
 /// `boost-planner`; see `advanced/boost_planner.rs`.
 mod boost_planner;
+mod builder_policy;
 /// `builder-prices-travel-in-turns`: a Builder prices a walk in the turns it
 /// costs, not in hexes. See `advanced/builder_travel_turns.rs`.
 mod builder_travel_turns;
@@ -13283,6 +13437,9 @@ mod losing_war_skips_expansion;
 /// `advanced/military_alliance_shield.rs`.
 mod military_alliance_shield;
 mod missionary_field;
+/// Napoleon's campaign maxims: weights lent for a turn, war and peace gates,
+/// site credits and plan discipline.
+mod napoleon_campaign;
 /// One war at a time: one campaign front, peace on every other front, and
 /// peace on the front once the tide has run against us for long enough
 /// with nothing left in reach. Opt-in gene `one-war-at-a-time`; see
@@ -13309,6 +13466,9 @@ mod outgunned_peace_learns_the_upgrade;
 /// `outgunned-peace-learns-the-upgrade-2`: see
 /// `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
 mod outgunned_peace_learns_the_upgrade_2;
+/// `outgunned-peace-learns-the-upgrade-3`: see
+/// `advanced/outgunned_peace_learns_the_upgrade_3.rs`.
+mod outgunned_peace_learns_the_upgrade_3;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
@@ -13366,6 +13526,7 @@ mod guns_stay_out_of_reach;
 mod guru_walks_to_the_wounded;
 /// `risk-is-priced`: see `advanced/priced_risk.rs`.
 pub(super) mod priced_risk;
+mod unique_improvement_closes_the_age;
 mod unique_unit_closes_the_age;
 /// `one-owner-per-unit`: which claim owns each military unit, the crossings
 /// census, and the gene that refuses them. See `advanced/unit_owner.rs`.
@@ -13920,6 +14081,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-claim-counts-to-twenty`: see
+/// `advanced/statue_claim_counts_to_twenty.rs`.
+mod statue_claim_counts_to_twenty;
 /// `statue-claim-outlasts-the-army-hold`: see
 /// `advanced/statue_claim_outlasts_the_army_hold.rs`.
 mod statue_claim_outlasts_the_army_hold;
@@ -14079,6 +14243,9 @@ mod hint_runs_the_claims;
 /// `advanced/early_city_distance.rs`.
 mod early_city_distance;
 
+/// `delegated-settler-asks-the-walker`: the delegated governor's Settlers
+/// pass the same gate. See `advanced/delegated_settler_asks_the_walker.rs`.
+mod delegated_settler_asks_the_walker;
 /// `early-archers`: an Archer for every city, the frontier city first, while
 /// the world is Ancient and Classical, and Archery chased until a city can
 /// train one. One opt-in gene; see `advanced/early_archers.rs`.
@@ -14638,6 +14805,7 @@ impl AdvancedAi {
         self.settler_dead_sites.clear();
         self.settler_last_seen.clear();
         self.early_settler_homes.clear();
+        self.early_settler_released.clear();
         self.hostile_last_seen.clear();
         self.settler_vanished.clear();
         self.forget_taken_civilians();
@@ -14722,6 +14890,11 @@ impl AdvancedAi {
         // longer carries waits for the next reading. Empty with the gene off.
         self.remap_taken_civilian_watch(map);
         self.early_settler_homes = remap(&self.early_settler_homes);
+        self.early_settler_released = self
+            .early_settler_released
+            .iter()
+            .filter_map(|uid| map.get(uid).copied())
+            .collect();
         self.summoned_guard_turn = self
             .summoned_guard_turn
             .iter()
@@ -17898,7 +18071,10 @@ impl AdvancedAi {
             self.base.lent_military_floor_base = Some(restore_military);
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
+            // `delegated-settler-asks-the-walker`: `None` with it off.
+            self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
             self.culture_budgeted_base_cities(g, pid);
+            self.base.settler_seat_caps = None;
             self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
@@ -17940,7 +18116,10 @@ impl AdvancedAi {
         if self.production_builder_floor {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
+        // `delegated-settler-asks-the-walker`: `None` with it off.
+        self.base.settler_seat_caps = self.delegated_settler_seat_caps(g, pid);
         self.culture_budgeted_base_cities(g, pid);
+        self.base.settler_seat_caps = None;
         self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
@@ -23287,7 +23466,7 @@ impl AdvancedAi {
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)
-                    && self.science_endgame_queue_authoritative(g, pid, item)
+                    && self.science_endgame_queue_authoritative(g, pid, cid, item)
             });
             // The physical-person planner runs before this governor. Its
             // fresh district has no banked production yet and can score far
@@ -24504,7 +24683,8 @@ impl AdvancedAi {
         }
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
-        board.cities.get(&city)?.queue.first().cloned()
+        let choice = board.cities.get(&city)?.queue.first()?;
+        Some(preview.powered_laser_hint(&board, pid, city, choice))
     }
 
     /// The army target, raised while a war is running to account for the enemy
@@ -25836,7 +26016,7 @@ impl AdvancedAi {
                     .trade_capacity(pid)
                     .saturating_sub(g.active_routes(pid))
                     .max(0) as usize;
-                let usable_capacity = open_capacity.min(self.trade_route_opportunity_count(g, pid));
+                let usable_capacity = BasicAi::open_trade_pairs(g, pid, open_capacity);
                 if counts.traders < usable_capacity && barbarian_trade_safe {
                     let opportunity = self
                         .best_trade_route_origin(g, pid, city.pos, plan.strategy)
@@ -26971,7 +27151,7 @@ impl AdvancedAi {
         // turns lifts this clause. See `advanced/fog_yields_stranded.rs`.
         if self.frontier_loyalty
             && Self::beyond_loyalty_reach(g, pid, site)
-            && !self.fog_veto_yields(g, pid)
+            && !self.fog_veto_yields(g, pid, site)
         {
             return Some(
                 "it lies beyond the empire's Loyalty reach on ground the seat has not \
@@ -27215,20 +27395,6 @@ impl AdvancedAi {
                     .total_cmp(&right.0)
                     .then_with(|| right.1.cmp(&left.1))
             })
-    }
-
-    /// Count destinations, not origin/destination pairs: final-patch Civ VI
-    /// permits only one active route to a destination per empire.
-    fn trade_route_opportunity_count(&self, g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .values()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, destination.id))
-            })
-            .count()
     }
 
     /// Best city in which an idle or newly completed Trader can begin a
@@ -29195,9 +29361,13 @@ impl AdvancedAi {
             for action in actions {
                 let _ = g.apply(pid, &action);
             }
+            // `defend-force-holds-the-city`: the hold drew its posts on the
+            // proposal; a soldier whose orders were held back never took its post.
+            self.drop_unheld_posts(&proposed, g);
         } else {
             g.with_deferred_visibility_pool(pool.as_deref(), |g| self.take_turn_inner(g, pid));
         }
+        self.napoleon_return_weights();
         self.note_frame_declarations(g, pid, frame_log_start);
     }
 
@@ -29230,6 +29400,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        let builder_review = self.native_builder_review.take();
         let upkeep_review = self.host_upkeep_review(g, pid);
         let campus_review = self.host_campus_review(g, pid);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
@@ -29458,6 +29629,9 @@ impl AdvancedAi {
         self.maintain_air_surge(g, pid);
         if rush_routes_frozen || self.plan_stale(g, pid) {
             let mut next = self.assess(g, pid);
+            // `napoleon-keeps-one-line`: nothing with the gene off. See
+            // `advanced/napoleon_campaign.rs`.
+            self.napoleon_keep_the_line(g, &mut next);
             self.apply_war_plan_to_strategy(&mut next);
             self.apply_city_state_harvest_to_strategy(g, pid, &mut next);
             // `edge-unit-takes-the-soft-city`: no-op with the gene off.
@@ -29486,6 +29660,9 @@ impl AdvancedAi {
         // the first objective. No-op with the gene off.
         self.declared_capture_holds_the_plan(g, pid);
         let plan = self.plan.clone().unwrap();
+        // Napoleon's campaign maxims: the weights this turn plays, returned
+        // when it closes. See `advanced/napoleon_campaign.rs`.
+        self.napoleon_lend_weights(g, pid, &plan);
         // `air-surge-2`: the wing adopts the land campaign's city while it is
         // still being built. See `AdvancedAi::air_surge_adopt_campaign`.
         self.air_surge_adopt_campaign(g, pid, &plan);
@@ -30482,6 +30659,9 @@ impl AdvancedAi {
         // objective. The final queue and the projected post-movement screen
         // still have to qualify, so the claim cannot displace a defender.
         self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
+        if let Some(review) = builder_review {
+            self.finish_host_builder_review(g, pid, review);
+        }
         if let Some(review) = upkeep_review {
             self.finish_host_upkeep_review(g, pid, review);
         }
@@ -30669,6 +30849,9 @@ mod religion_seat_charts_the_rivals;
 mod religion_seat_counts_the_pressure;
 /// A drained founder uses upkeep relief before losing its standing army.
 mod religion_seat_cuts_the_upkeep;
+/// `religion-seat-enhances-before-the-inquisition`: see
+/// `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+mod religion_seat_enhances_before_the_inquisition;
 /// `religion-seat-fields-apostles` and `religion-seat-takes-the-faith-beliefs`:
 /// see `advanced/religion_seat_fields_apostles.rs`.
 mod religion_seat_fields_apostles;

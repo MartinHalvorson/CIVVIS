@@ -3257,6 +3257,11 @@ pub struct BasicAi {
     /// The strategic controller's already-closed Settler pipeline, lent
     /// only while it delegates city production. Basic-only play leaves it off.
     pub(crate) delegated_wanderer_hold: bool,
+    /// `delegated-settler-asks-the-walker`: per city with an empty queue, the
+    /// Settler count (alive and queued) below which the strategic
+    /// controller's site gate admits one more, lent only while it delegates
+    /// city production. `None` everywhere else; see `settler_seat_admits`.
+    pub(crate) settler_seat_caps: Option<BTreeMap<u32, usize>>,
     /// Let a second Settler enter the pipeline while one is already walking,
     /// once the empire holds two cities and is still at least two short of
     /// its target. Set only through `AdvancedAi::enable_parallel_settlers`
@@ -4684,6 +4689,7 @@ impl BasicAi {
             settler_backlog_brake: false,
             settler_backlog_brake_2: false,
             delegated_wanderer_hold: false,
+            settler_seat_caps: None,
             parallel_settlers: false,
             host_settler_pop: false,
             land_grab: false,
@@ -6862,24 +6868,29 @@ impl BasicAi {
         (spec.strength.max(spec.ranged_attack_strength()) / best).clamp(0.2, 1.0)
     }
 
-    /// Destinations not already served by this empire that at least one of
-    /// its cities can legally reach. Routes are unique by owner/destination,
-    /// so each entry is one concrete job for one available or queued Trader.
-    fn open_trade_destinations(g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .keys()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, **destination))
-            })
-            .count()
+    /// One Trader can take each directed city pair. Stop once we have
+    /// enough jobs to answer the purchase or production question.
+    fn open_trade_pairs(g: &Game, pid: usize, limit: usize) -> usize {
+        if limit == 0 {
+            return 0;
+        }
+        let mut count = 0;
+        for origin in g.cities.values().filter(|c| c.owner == pid) {
+            for &dest in g.cities.keys() {
+                if g.can_establish_trade_route(pid, origin.id, dest) {
+                    count += 1;
+                    if count == limit {
+                        return count;
+                    }
+                }
+            }
+        }
+        count
     }
 
     fn should_add_trader(g: &Game, pid: usize, traders: usize) -> bool {
         g.active_routes(pid) + (traders as i64) < g.trade_capacity(pid)
-            && traders < Self::open_trade_destinations(g, pid)
+            && traders < Self::open_trade_pairs(g, pid, traders + 1)
     }
 
     #[cfg(test)]
