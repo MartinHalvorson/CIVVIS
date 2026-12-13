@@ -2864,6 +2864,61 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
 }
 
 #[test]
+fn sovereignty_offers_all_city_state_types_through_the_modern_era() {
+    let mut g = game_with_capitals(2, 4_138, 300);
+    g.world_era = 2;
+    g.game_speed = GameSpeed::Standard;
+    assert!(!g
+        .regular_congress_candidates()
+        .iter()
+        .any(|r| r.id == "sovereignty"));
+    g.game_speed = GameSpeed::Online;
+    g.victory_conditions.diplomatic = false;
+    for era in 2..=8 {
+        g.world_era = era;
+        let pool = g.regular_congress_candidates();
+        let mut matched = pool.into_iter().filter(|r| r.id == "sovereignty");
+        if era > 5 {
+            assert!(matched.next().is_none());
+            continue;
+        }
+        let proposal = matched.next().unwrap();
+        assert!(matched.next().is_none());
+        assert_eq!(
+            proposal.choices,
+            [
+                "A:scientific",
+                "A:religious",
+                "A:trade",
+                "A:cultural",
+                "A:militaristic",
+                "A:industrial",
+                "B:scientific",
+                "B:religious",
+                "B:trade",
+                "B:cultural",
+                "B:militaristic",
+                "B:industrial",
+            ]
+        );
+        g.congress = Some(CongressSession {
+            convened: g.turn,
+            closes: g.turn + 1,
+            resolutions: vec![proposal],
+        });
+        assert!(g.do_congress_vote(0, "sovereignty", "B:0", 1).is_err());
+        let side = if era % 2 == 0 { "A" } else { "B" };
+        g.do_congress_vote(0, "sovereignty", &format!("{side}:trade"), 1)
+            .unwrap();
+        g.turn += 1;
+        g.resolve_congress();
+        assert!(g.congress_effect_active("sovereignty", side, "trade"));
+        assert!(!g.congress_effect_active("sovereignty", side, "scientific"));
+        g.active_congress_effects.clear();
+    }
+}
+
+#[test]
 fn remaining_stock_congress_candidates_obey_their_era_windows() {
     let mut g = game_with_capitals(2, 4_133, 300);
     for player in g.players.iter_mut().take(2) {
