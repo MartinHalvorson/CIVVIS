@@ -1,5 +1,5 @@
-//! Inside `settle-sooner`: a raid asks a city whose Settler is due for two
-//! local bodies, not four.
+//! Inside `settle-sooner`: a raid asks a city whose Settler is due for one
+//! local body, not four.
 //!
 //! `garrison-under-fire` lets [`BasicAi::barbarian_defense_gap`] ask a city
 //! for one local body a raider, up to four, through the Ancient and Classical
@@ -25,18 +25,25 @@
 //! **The rule.** While this city would train a Settler now (every gate of
 //! [`BasicAi::settler_due`] and a practical site), or has one at the head of
 //! its queue, the raid asks it for [`RAID_BODIES_BESIDE_A_DUE_SETTLER`] local
-//! bodies: the count the baseline asked before `garrison-under-fire`. The
-//! first two bodies and the first shooter (`early_local_shooter_item`) are
-//! still answered ahead of the Settler. With a Settler already walking the
-//! city is not due another, and the raid asks for its four again.
+//! body. The first body and the first shooter (`early_local_shooter_item`)
+//! are still answered ahead of the Settler. With a Settler already walking
+//! the city is not due another, and the raid asks for its four again.
 //!
-//! **Measured (2026-12-04).** 256 maps, five majors under the hot seat's
-//! genes, fog-honest, 50 turns at Online speed, each seat paired with itself
-//! on the same map with the rule off: the second city 0.55 turns sooner, the
-//! third 0.89, the fourth 0.47; 0.09 more cities and 0.22 more people a seat
-//! at turn 50 (each interval over maps clear of zero). The price: 0.47 fewer
-//! units and military power 9.6 lower of 145, and 0.08 fewer camps destroyed
-//! of 0.70.
+//! **Measured (2026-12-04).** Five majors under the hot seat's genes, fog
+//! honest, Online speed, each seat paired with itself on the same map.
+//!
+//! - Two bodies against four (the first form of this rule, #6654), 256 maps,
+//!   50 turns: the second city 0.55 turns sooner, the third 0.89; 0.09 more
+//!   cities and 0.22 more people a seat at turn 50; military power 9.6 lower
+//!   of 145.
+//! - One body against two, 128 of those maps, 50 turns: the second city 0.20
+//!   turns sooner again and the third 0.98; military power 4.7 lower of 138.
+//!   Three bodies settled later than two, and four later than three.
+//! - One body against two over 100 turns, on 128 maps none of the above had
+//!   seen: the third city 0.97 turns sooner, 0.14 more cities and 0.65 more
+//!   people a seat at turn 100 (each interval over maps clear of zero);
+//!   military power 1.4 lower of 532 and score 2.0 higher of 306, neither
+//!   clear of zero.
 //!
 //! Off (every controller but the hot seat's, which arms `settle-sooner`),
 //! [`BasicAi::raid_body_ceiling`] answers [`RAID_BODIES`] before reading
@@ -48,7 +55,7 @@ use super::*;
 pub(super) const RAID_BODIES: usize = 4;
 
 /// Local bodies a raid asks of a city whose Settler is due or in its queue.
-pub(super) const RAID_BODIES_BESIDE_A_DUE_SETTLER: usize = 2;
+pub(super) const RAID_BODIES_BESIDE_A_DUE_SETTLER: usize = 1;
 
 impl BasicAi {
     /// The most local bodies a raid of `raiders` asks of `cid` under

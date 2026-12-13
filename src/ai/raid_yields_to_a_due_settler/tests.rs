@@ -76,7 +76,7 @@ fn off_the_raid_asks_for_its_four_bodies() {
 }
 
 #[test]
-fn a_due_settler_lowers_the_raid_to_two_bodies() {
+fn a_due_settler_lowers_the_raid_to_one_body() {
     let (g, ai, cid) = raided_capital(true);
     assert!(ai.settler_due(&g, 0, cid, 1, 0) && ai.has_practical_settle_site(&g, 0));
     assert_eq!(
@@ -86,14 +86,26 @@ fn a_due_settler_lowers_the_raid_to_two_bodies() {
     assert_eq!(
         ai.barbarian_defense_gap(&g, 0, cid),
         0,
-        "two local bodies answer the raid while the Settler is due"
+        "the local bodies answer the raid while the Settler is due"
     );
-    // The first two bodies are still asked for.
+    // One of the two soldiers falls: the one left still answers it.
+    let mut thin = g.clone();
+    let fallen = thin.player_unit_ids(0)[0];
+    thin.remove_unit(fallen);
+    assert_eq!(
+        ai.barbarian_local_defenders_for_controller(&thin, 0, cid),
+        1
+    );
+    assert_eq!(ai.barbarian_defense_gap(&thin, 0, cid), 0);
+    // The first body is still asked for.
     let mut bare = g.clone();
     for uid in bare.player_unit_ids(0) {
         bare.remove_unit(uid);
     }
-    assert_eq!(ai.barbarian_defense_gap(&bare, 0, cid), 2);
+    assert_eq!(
+        ai.barbarian_defense_gap(&bare, 0, cid),
+        RAID_BODIES_BESIDE_A_DUE_SETTLER
+    );
 }
 
 #[test]
@@ -133,8 +145,14 @@ fn a_settler_already_walking_gives_the_raid_its_four_again() {
 }
 
 #[test]
-fn a_raid_of_two_reads_nothing() {
+fn a_raid_no_larger_than_the_bound_reads_nothing() {
     let (g, ai, cid) = raided_capital(true);
-    assert_eq!(ai.raid_body_ceiling(&g, 0, cid, 2), RAID_BODIES);
-    assert_eq!(ai.raid_body_ceiling(&g, 0, cid, 1), RAID_BODIES);
+    assert_eq!(
+        ai.raid_body_ceiling(&g, 0, cid, RAID_BODIES_BESIDE_A_DUE_SETTLER),
+        RAID_BODIES
+    );
+    assert_eq!(
+        ai.raid_body_ceiling(&g, 0, cid, RAID_BODIES_BESIDE_A_DUE_SETTLER + 1),
+        RAID_BODIES_BESIDE_A_DUE_SETTLER
+    );
 }

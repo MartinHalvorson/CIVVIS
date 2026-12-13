@@ -3895,7 +3895,7 @@ impl AdvancedAi {
     /// Settler can walk to is charted before fog across charted water. See
     /// `ai/charted_fog_goal.rs`.
     ///
-    /// And a raid asks a city whose Settler is due for two local bodies, not
+    /// And a raid asks a city whose Settler is due for one local body, not
     /// `garrison-under-fire`'s four. See `ai/raid_yields_to_a_due_settler.rs`.
     pub fn enable_settle_sooner(&mut self) {
         self.settle_sooner = true;
