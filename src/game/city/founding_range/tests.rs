@@ -54,6 +54,7 @@ fn a_nearer_city_or_a_connected_city_still_blocks_the_site() {
 #[test]
 fn mountains_and_unobserved_land_can_connect_two_shores() {
     let mut game = channel();
+    Arc::make_mut(&mut game.rules).enable_unknown_terrain();
     let bridge = (3, 6);
     game.map.tiles.get_mut(&(4, 6)).unwrap().terrain = crate::name!("mountain");
     assert!(!game.founding_conflict(HOME, ISLAND));
