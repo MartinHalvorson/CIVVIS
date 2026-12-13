@@ -842,7 +842,21 @@ impl Game {
                     continue;
                 }
                 let paid = (rem - cost).max(0.0);
-                if previous >= paid || !passable(cur, n) {
+                if previous >= paid {
+                    continue;
+                }
+                if O::KEEP_SPENT_BOUNDARY && paid == 0.0 {
+                    // Only an attack footprint reads this entry. An
+                    // exhausted arrival never expands or fires. Mark it
+                    // even if passage would have failed so the cache still
+                    // watches the tile and its neighbors. A faster path
+                    // can still replace this zero with a positive score.
+                    debug_assert_eq!(previous, UNSEEN);
+                    scratch.movement_touched.push(index);
+                    scratch.movement_score[index] = 0.0;
+                    continue;
+                }
+                if !passable(cur, n) {
                     continue;
                 }
                 let new_rem = paid.min(allowance(destination));

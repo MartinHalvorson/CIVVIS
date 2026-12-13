@@ -25,6 +25,25 @@ use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
 mod gaesatae_tests;
+#[cfg(test)]
+mod strike_boundary_tests;
+
+/// Positive scores are legal attack stands. Zero scores serve only to
+/// invalidate the cached reach when the board changes.
+#[derive(Default)]
+struct AttackFootprint(Vec<(Pos, f64)>);
+
+impl MovementFloodOutput<f64> for AttackFootprint {
+    const KEEP_SPENT_BOUNDARY: bool = true;
+
+    fn reserve_reached(&mut self, count: usize) {
+        self.0.reserve(count);
+    }
+
+    fn push_reached(&mut self, pos: Pos, remaining: f64) {
+        self.0.push((pos, remaining));
+    }
+}
 
 impl Game {
     /// The Gaesatae's matchup compares the printed melee strength of the
@@ -527,7 +546,7 @@ impl Game {
         if let Some(reach) = cache.reaches.get(&uid) {
             return Arc::clone(reach);
         }
-        let (targets, flood) = self.attack_reach_from_flood(uid);
+        let (targets, flood) = self.attack_reach_with_footprint(uid, true);
         let reach = Arc::new(AttackReachFromFlood {
             targets: Arc::from(targets),
             flood,
@@ -550,6 +569,10 @@ impl Game {
 
     /// `attack_reach`, and the tiles the unit walked to get there.
     pub(crate) fn attack_reach_from_flood(&self, uid: u32) -> (Vec<Pos>, Vec<Pos>) {
+        self.attack_reach_with_footprint(uid, false)
+    }
+
+    fn attack_reach_with_footprint(&self, uid: u32, for_cache: bool) -> (Vec<Pos>, Vec<Pos>) {
         let Some(unit) = self.units.get(&uid) else {
             return (vec![], vec![]);
         };
@@ -579,7 +602,13 @@ impl Game {
         // `flow_past`. Keep this one flood in its already-dense discovery order
         // rather than allocating an intermediate `BTreeMap<Pos, f64>` merely to
         // immediately walk it again.
-        let positions = self.flow_past_unordered(uid, start, max_moves, true);
+        let positions = if for_cache {
+            let mut footprint = AttackFootprint::default();
+            self.flow_past_into(uid, start, max_moves, true, &mut footprint);
+            footprint.0
+        } else {
+            self.flow_past_unordered(uid, start, max_moves, true)
+        };
         let flood: Vec<Pos> = positions.iter().map(|(position, _)| *position).collect();
         if positions.is_empty() {
             return (Vec::new(), flood);

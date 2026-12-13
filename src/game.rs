@@ -2849,9 +2849,9 @@ impl VisionCache {
 /// An AI still decides whether this unit is hostile and visible to its own
 /// seat. Once those filters have selected a unit, though,
 /// [`Game::attack_reach_from_flood`] reads only the board and that unit. Keep
-/// both products together: the target list is the answer callers need and the
-/// flood is the exact sensitivity input the envelope cache needs to decide
-/// whether that answer survives a later board change.
+/// both products together. The targets are exact. The cache also keeps a
+/// conservative footprint for invalidation, including the last steps where
+/// no attack or onward move is possible, even if entry would be blocked.
 #[derive(Debug)]
 pub(crate) struct AttackReachFromFlood {
     /// The target list is immutable once the flood has built it. Keeping it
@@ -3048,6 +3048,10 @@ trait MovementFloodOutput<V> {
     /// A strike needs movement left after arriving. Other callers also need
     /// the last step, including a costly step taken on a full turn.
     const NEEDS_MOVEMENT_LEFT: bool = false;
+
+    /// An attack cache may overestimate its invalidation footprint with
+    /// zero-movement entries. No movement or path query can accept those.
+    const KEEP_SPENT_BOUNDARY: bool = false;
 
     fn reserve_reached(&mut self, count: usize);
     fn push_reached(&mut self, pos: Pos, value: V);
