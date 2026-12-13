@@ -811,6 +811,10 @@ impl AdvancedAi {
         /// army's upgrade at peace beside a neighbour of twice our power.
         /// Opt-in; see `advanced/outgunned_peace_learns_the_upgrade.rs`.
         outgunned_peace_learns_the_upgrade => enable_outgunned_peace_learns_the_upgrade, disable_outgunned_peace_learns_the_upgrade;
+        /// Opt-in gene `outgunned-peace-learns-the-upgrade-2`: version 1's
+        /// peace arm, yielding on a Science seat once a rival has landed a
+        /// space project; see `advanced/outgunned_peace_learns_the_upgrade_2.rs`.
+        outgunned_peace_learns_the_upgrade_2 => enable_outgunned_peace_learns_the_upgrade_2, disable_outgunned_peace_learns_the_upgrade_2;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `plaza-waits-for-the-backlog-builder`; see
         /// `advanced/plaza_waits_for_the_backlog_builder.rs`.
