@@ -137,6 +137,20 @@ jobs:
       # If the gate's compile phase does not measurably improve, revert this —
       # the flag is not worth carrying for free.
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      # No ThinLTO across the crate's own codegen units. `lto = false` in the
+      # `ci` profile does not mean none: Cargo still runs "thin local" LTO
+      # over the sixteen units, and `"off"` is the setting that stops it.
+      # Measured 2026-12-13 on these runners, one commit, opt-level 3 both
+      # ways (the table is on #7327): the library's test harness built in 7.8
+      # minutes against 9.1 and its tests ran in the same 3.2; the binaries
+      # and integration tests built in 3.6 against 7.8. Opt-level 1, ARM
+      # runners and 64 codegen units were measured beside it and not taken.
+      #
+      # Set here and not in Cargo.toml on purpose: `paired-cost` and the
+      # tournament tools build with this profile too, and what the setting
+      # does to simulation throughput has not been measured. Quoted so that
+      # no YAML reader takes it for `false`, which is the setting it replaces.
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
       # Which changes need the Rust suite is decided in
@@ -314,6 +328,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
@@ -334,6 +349,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
@@ -348,6 +364,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
