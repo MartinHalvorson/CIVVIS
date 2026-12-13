@@ -306,3 +306,73 @@ fn the_university_passes_the_economy_items_only() {
         );
     }
 }
+
+#[test]
+fn only_a_fresh_surplus_builder_can_wait_for_the_university() {
+    let (mut g, ranked, mut ai, plan) = board(15.0, true);
+    let cid = ranked[0];
+    let builder = unit("builder");
+    set_head(&mut g, cid, &builder, 0.0);
+    let backlog = BasicAi::unimproved_worked_tiles(&g, 0) as i32;
+    assert!(backlog > 0);
+    let worker = g.spawn_unit("builder", 0, g.cities[&cid].pos);
+    for (cover, paid, passes) in [
+        (backlog - 1, 0.0, false),
+        (backlog, 1.0, false),
+        (backlog, 0.0, true),
+    ] {
+        g.units.get_mut(&worker).unwrap().charges = cover;
+        set_head(&mut g, cid, &builder, paid);
+        let mut trial = g.clone();
+        let details = journalled(&mut ai, &mut trial, |ai, g| {
+            ai.claim_campus_building(g, 0, &plan)
+        });
+        assert_eq!(
+            head(&trial, cid),
+            Some(if passes {
+                university()
+            } else {
+                builder.clone()
+            }),
+            "cover {cover}, paid {paid}"
+        );
+        assert_eq!(
+            details
+                .iter()
+                .any(|line| line.starts_with(TAG) && line.contains("Builder")),
+            passes
+        );
+    }
+    ai.disable_science_universities_pass_the_claims();
+    ai.claim_campus_building(&mut g, 0, &plan);
+    assert_eq!(head(&g, cid), Some(builder));
+}
+
+#[test]
+fn a_one_turn_quote_or_banked_native_builder_keeps_the_queue() {
+    let (mut g, ranked, ai, _) = board(15.0, true);
+    let cid = ranked[0];
+    let builder = unit("builder");
+    set_head(&mut g, cid, &builder, 0.0);
+    let worker = g.spawn_unit("builder", 0, g.cities[&cid].pos);
+    g.units.get_mut(&worker).unwrap().charges = 1 + BasicAi::unimproved_worked_tiles(&g, 0) as i32;
+    let passes = |g: &Game| ai.science_university_passes(g, 0, cid, &builder).is_some();
+    assert!(passes(&g));
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&builder),
+            crate::game::HostMenuEntry {
+                cost: None,
+                turns: Some(1.0),
+            },
+        );
+    assert!(!passes(&g));
+    Arc::make_mut(&mut g.host_buildable).clear();
+    Arc::make_mut(&mut g.host_saved_work)
+        .entry(cid)
+        .or_default()
+        .insert(Game::item_progress_key(&builder), 5.0);
+    assert!(!passes(&g));
+}
