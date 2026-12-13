@@ -5,6 +5,8 @@ use crate::Pos;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
+pub(super) mod held_steps;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BuilderWorkVerb {

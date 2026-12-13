@@ -3632,6 +3632,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }

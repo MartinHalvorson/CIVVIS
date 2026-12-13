@@ -22,6 +22,9 @@ mod last_charge;
 mod native_strategic_repair;
 mod nearby_work;
 
+// A second decision on a later native frame of the same turn.
+mod held_steps;
+
 impl AdvancedAi {
     pub(super) fn improvement_value(
         &self,
@@ -787,6 +790,11 @@ impl AdvancedAi {
             if g.turn < *until {
                 reserved.insert(*tile);
             }
+        }
+        if !self.held_builder_steps.is_empty()
+            && self.work_after_held_step(g, pid, uid, strategy, &reserved)
+        {
+            return true;
         }
         // Reading every tile the empire owns: one memo scope so the
         // empire-wide questions each tile asks are answered once for the whole

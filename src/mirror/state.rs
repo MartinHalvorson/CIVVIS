@@ -2481,6 +2481,10 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub refused_builder_sites:
         std::collections::BTreeSet<(i64, crate::Pos, super::BuilderWorkVerb)>,
+    /// Capture-risk holds issued earlier this turn, keyed by native Builder
+    /// id and requested destination. The reader checks origin and movement.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held_builder_steps: std::collections::BTreeSet<(i64, crate::Pos)>,
     /// The host's answers to this turn's `preview` orders, keyed
     /// `(unit, x, y, verb)` in Civilization VI ids and offset plots. Per turn:
     /// a simulation is a reading of the board as it stood when it was asked.
