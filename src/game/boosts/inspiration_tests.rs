@@ -27,6 +27,7 @@ fn the_same_inspiration_funds_tourism_then_the_civic_across_a_save_and_era_chang
     let mut later: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     later.world_era = 3;
     assert_eq!(later.civic_cost("feudalism"), 120.0);
+    assert_eq!(later.culture_left(0, node), 49.0);
     later.players[0].civic_overflow = 1.25;
     later.grant_civic_inspiration(0, node);
     later.apply(0, &Action::Civic { civic: node }).unwrap();
@@ -111,17 +112,17 @@ fn legacy_flags_use_the_current_price_but_an_explicit_zero_survives_selection() 
 fn use_the_ninety_percent_near_future_inspiration_and_keep_the_partial_balance() {
     let mut g = board();
     let node = crate::name!("near_future_governance");
-    g.world_era = 8;
+    g.world_era = 7;
     g.players[0].civic = Some(node.as_str().to_string());
     g.players[0].civic_progress = 0.25;
     assert_eq!(g.civic_cost(node.as_str()), 1_550.0);
     g.grant_civic_inspiration(0, node);
     assert_eq!(g.players[0].civic_progress, 1_392.25);
 
-    // civvis-t12-20261213T142440Z-cont1 t186. Before the Future era,
+    // civvis-t12-20261213T142440Z-cont1 t186. Before the Information era,
     // the ten-point bonus still leaves three Culture to earn.
     let mut earlier = board();
-    earlier.world_era = 7;
+    earlier.world_era = 6;
     earlier.players[0].civ = "China".into();
     earlier.grant_civic_inspiration(0, node);
     assert_eq!(earlier.players[0].banked_inspirations[&node], 1_857.0);

@@ -4627,16 +4627,7 @@ impl Game {
             return Err("civic unavailable".into());
         }
         let node = Name::new(civic);
-        let progress = if self.players[pid].boosted_civics.contains(&node) {
-            // A save or export from before exact progress carried just the flag.
-            self.players[pid]
-                .banked_inspirations
-                .get(&node)
-                .copied()
-                .unwrap_or_else(|| self.node_boost_credit(pid, node, false))
-        } else {
-            0.0
-        };
+        let progress = self.inspiration_progress(pid, node);
         let p = &mut self.players[pid];
         p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());

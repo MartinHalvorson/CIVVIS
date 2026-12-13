@@ -44,6 +44,55 @@ impl Game {
             .unwrap_or_else(|| self.node_boost_credit(pid, tech, true))
     }
 
+    pub(super) fn inspiration_progress(&self, pid: usize, civic: Name) -> f64 {
+        let player = &self.players[pid];
+        if !player.boosted_civics.contains(&civic) {
+            return 0.0;
+        }
+        player
+            .banked_inspirations
+            .get(&civic)
+            .copied()
+            .unwrap_or_else(|| self.node_boost_credit(pid, civic, false))
+    }
+
+    /// Unpaid Science on one missing node. A path spends unassigned overflow
+    /// only once. The active bank already includes boosts and any past overflow.
+    pub(crate) fn science_left(&self, pid: usize, tech: Name) -> f64 {
+        let player = &self.players[pid];
+        let active = player.research.as_deref() == Some(tech.as_str());
+        if let Some(quote) = self
+            .host_research_quotes
+            .get(&pid)
+            .and_then(|q| q.get(&tech))
+        {
+            if let (Some(remaining), Some(cost)) = (quote.remaining(), quote.cost) {
+                if !active {
+                    return remaining;
+                }
+                // A local rollout may have advanced beyond the snapshot.
+                return (cost - player.research_progress).max(0.0);
+            }
+        }
+        let progress = if active {
+            player.research_progress
+        } else {
+            self.eureka_progress(pid, tech)
+        };
+        (self.tech_cost(tech.as_str()) - progress).max(0.0)
+    }
+
+    /// Unpaid Culture, with the same grant the Civic action will consume.
+    pub(crate) fn culture_left(&self, pid: usize, civic: Name) -> f64 {
+        let player = &self.players[pid];
+        let progress = if player.civic.as_deref() == Some(civic.as_str()) {
+            player.civic_progress
+        } else {
+            self.inspiration_progress(pid, civic)
+        };
+        (self.civic_cost(civic.as_str()) - progress).max(0.0)
+    }
+
     /// Price a boost for its recipient, including grants from huts and
     /// Great People on nodes with no ordinary boost row.
     pub(crate) fn node_boost_credit(&self, pid: usize, node: Name, techs: bool) -> f64 {

@@ -45,6 +45,7 @@ fn meeting_a_civilization_banks_writing_at_the_old_price_through_a_save() {
     let mut next: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     next.world_era = 1;
     assert_eq!(next.tech_cost("writing"), 20.0);
+    assert_eq!(next.science_left(0, writing), 11.0);
     next.check_boosts(0);
     next.players[0].research_overflow = 1.25;
     next.apply(0, &Action::Research { tech: writing }).unwrap();
@@ -112,14 +113,18 @@ fn idle_research_reads_the_science_already_quoted_including_earned_boosts() {
         }
         observe(&mut branch, tech, 12.0, progress);
         branch.players[0].research_overflow = 0.5;
+        assert_eq!(branch.science_left(0, tech), 12.0 - progress);
         branch.apply(0, &Action::Research { tech }).unwrap();
         assert_eq!(branch.players[0].research_progress, progress + 0.5);
+        assert_eq!(branch.science_left(0, tech), 11.5 - progress);
     }
     // A T11 Online quote after the world moved past the Information era.
     let nano = crate::name!("nanotechnology");
     game.players[0].boosted_techs.insert(nano);
     observe(&mut game, nano, 862.0, 515.0);
+    assert_eq!(game.science_left(0, nano), 347.0);
     game.begin_research(0, "nanotechnology");
+    assert_eq!(game.science_left(0, nano), 347.0);
     assert_eq!(game.players[0].research_progress, 515.0);
 }
 
