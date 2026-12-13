@@ -5226,8 +5226,8 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 .collect::<BTreeSet<String>>()
         })
         .filter(|menu| !menu.is_empty());
-    // Each offered mission's target plot and odds, keyed by CIVVIS mission
-    // kind; odds outside [0, 1] are no reading.
+    // Each offered mission's plot, duration and odds stand independently.
+    // A missing time on an older export leaves the odds and target intact.
     let odds = |value: Option<f64>| finite(value).filter(|odds| (0.0..=1.0).contains(odds));
     let spy_targets = unit
         .spy_mission_targets
@@ -5239,6 +5239,11 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                         civvis_spy_mission_kind(&row.op),
                         crate::game::HostSpyTarget {
                             pos: crate::hex::offset_to_axial(row.x, row.y),
+                            turns_at: finite(row.turns)
+                                .filter(|t| {
+                                    t.fract() == 0.0 && (1.0..=f64::from(u16::MAX)).contains(t)
+                                })
+                                .map(|turns| (game.turn, turns as u32)),
                             success: odds(row.success),
                             fail: odds(row.fail),
                         },

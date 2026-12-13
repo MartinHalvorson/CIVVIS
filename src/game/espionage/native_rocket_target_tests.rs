@@ -59,6 +59,7 @@ fn posted_spy() -> (Game, u32, u32, Pos, Pos) {
                 [(
                     "disrupt_rocketry".to_string(),
                     HostSpyTarget {
+                        turns_at: None,
                         pos: quoted,
                         success: Some(0.496_094),
                         fail: Some(0.335_938),

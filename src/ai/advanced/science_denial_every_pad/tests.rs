@@ -171,6 +171,7 @@ fn native_launched_racer() -> (Game, u32, Pos) {
         .spy_targets = Some(std::collections::BTreeMap::from([(
         "disrupt_rocketry".to_string(),
         crate::game::HostSpyTarget {
+            turns_at: None,
             pos: pad,
             success: Some(0.625),
             fail: Some(0.277_344),
@@ -200,6 +201,37 @@ fn a_quoted_laser_pad_disruption_can_still_work_after_launch() {
         Some(order)
     );
     assert!(ai.native_active_laser_disruption(&g, 0, spy, &[]).is_none());
+}
+
+#[test]
+fn a_short_host_quote_opens_the_last_safe_disruption_window() {
+    let (mut g, spy, _) = native_launched_racer();
+    let mut ai = every_pad();
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_seen_pad_starts_the_denial();
+    let legal = g.legal_spy_actions(0, spy);
+    // Four turns left. Three turns plus the one-turn safety margin is too late.
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .science_victory_points = Some(21.0);
+    for (turns, fits) in [(3, false), (2, true)] {
+        Arc::make_mut(&mut g.host_unit_facts)
+            .get_mut(&spy)
+            .unwrap()
+            .spy_targets
+            .as_mut()
+            .unwrap()
+            .get_mut("disrupt_rocketry")
+            .unwrap()
+            .turns_at = Some((g.turn, turns));
+        let order = ai.native_active_laser_disruption(&g, 0, spy, &legal);
+        assert_eq!(order.is_some(), fits);
+        if let Some(order) = order {
+            g.apply(0, &order).unwrap();
+            assert_eq!(g.spies[&spy].mission.as_ref().unwrap().ends, g.turn + turns);
+        }
+    }
 }
 
 #[test]
@@ -460,6 +492,7 @@ fn confirm_pad_offer(g: &mut Game, spy: u32, pad: Pos) {
         .spy_targets = Some(BTreeMap::from([(
         "disrupt_rocketry".into(),
         crate::game::HostSpyTarget {
+            turns_at: None,
             pos: pad,
             success: Some(0.625),
             fail: Some(0.277_344),

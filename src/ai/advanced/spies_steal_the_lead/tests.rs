@@ -513,6 +513,7 @@ fn host_targets(g: &mut Game, spy: u32, city: u32, steal_at: Pos, odds: Option<f
                 (
                     "listening_post".to_string(),
                     crate::game::HostSpyTarget {
+                        turns_at: None,
                         pos: centre,
                         success: Some(1.0),
                         fail: None,
@@ -521,6 +522,7 @@ fn host_targets(g: &mut Game, spy: u32, city: u32, steal_at: Pos, odds: Option<f
                 (
                     STEAL_OPERATION.to_string(),
                     crate::game::HostSpyTarget {
+                        turns_at: None,
                         pos: steal_at,
                         success: odds,
                         fail: None,

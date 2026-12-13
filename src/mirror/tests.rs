@@ -2491,6 +2491,7 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
             op: "UNITOPERATION_SPY_LISTENING_POST".to_string(),
             x: 5,
             y: 5,
+            turns: Some(1.5),
             success: Some(1.5),
             fail: None,
         },
@@ -2498,11 +2499,13 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
             op: "UNITOPERATION_SPY_STEAL_TECH_BOOST".to_string(),
             x: 6,
             y: 5,
+            turns: Some(2.0),
             success: Some(0.62),
             fail: Some(0.2),
         },
     ]);
-    mirror.sync(&snapshot, &state(121, vec![aimed]), 0);
+    let observed = state(121, vec![aimed]);
+    mirror.sync(&snapshot, &observed, 0);
     let uid = mirror.uid_of[&78];
     let targets = mirror.game.host_unit_facts[&uid]
         .spy_targets
@@ -2515,6 +2518,27 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
     assert_eq!(targets["steal_tech_boost"].success, Some(0.62));
     assert_eq!(targets["steal_tech_boost"].fail, Some(0.2));
     assert_eq!(targets["listening_post"].success, None, "1.5 is no reading");
+    assert_eq!(targets["listening_post"].turns_at, None);
+    assert_eq!(targets["steal_tech_boost"].turns_at, Some((121, 2)));
+    let duration = |game: &crate::game::Game, spy: u32| {
+        game.spy_mission_duration(&game.spies[&spy], "steal_tech_boost")
+    };
+    assert_eq!(duration(&mirror.game, uid), Some(2));
+    let mut fresh = rebuild_from_state(&snapshot, &observed, 2, 1, 250, 0);
+    let fresh_id = *fresh.game.spies.keys().next().unwrap();
+    assert_eq!(duration(&fresh.game, fresh_id), Some(2));
+    fresh.game.turn += 1;
+    let fallback = duration(&fresh.game, fresh_id).unwrap();
+    assert_ne!(fallback, 2);
+    fresh.game.turn -= 1;
+    Arc::make_mut(&mut fresh.game.host_unit_facts)
+        .get_mut(&fresh_id)
+        .unwrap()
+        .spy_missions
+        .as_mut()
+        .unwrap()
+        .remove("steal_tech_boost");
+    assert_eq!(duration(&fresh.game, fresh_id), Some(fallback));
 
     // On an operation: the mission is seated and nothing is offered, on
     // both paths.

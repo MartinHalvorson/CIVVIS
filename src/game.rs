@@ -4573,6 +4573,10 @@ pub struct HostUnitFacts {
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug, Default)]
 pub struct HostSpyTarget {
     pub pos: Pos,
+    /// (Observation turn, turns to complete) from EspionagePopup.lua:72.
+    /// A simulated future turn must price the operation again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns_at: Option<(u32, u32)>,
     #[serde(default)]
     pub success: Option<f64>,
     #[serde(default)]

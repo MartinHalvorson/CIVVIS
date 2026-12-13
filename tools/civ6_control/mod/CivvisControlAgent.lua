@@ -8873,7 +8873,7 @@ end
 -- rival's Campus once it has seen the tile, and never the host's odds: live
 -- 080206Z lost both of its late Steal Tech Boosts (t159, t164) in the leader's
 -- cities. `names` keeps the old shape (sorted OperationType strings); each
--- `targets` row is { op, x, y, success?, fail? } for the first target plot (the
+-- `targets` row is { op, x, y, turns?, success?, fail? } for the first target plot (the
 -- city plot when the host names none). nil when nothing is offered. A global
 -- table, not a top-level local: the main chunk is near Lua's register ceiling.
 CivvisSpyMenu = {
@@ -8901,6 +8901,14 @@ CivvisSpyMenu = {
 						target = Map.GetPlotByIndex(plots[1]) or cityPlot;
 					end
 					local row = { op = operation.OperationType, x = target:GetX(), y = target:GetY() };
+					-- EspionagePopup.lua:72 displays the operation Index here.
+					-- No duration reading must cost the Spy its menu or odds.
+					local turns = try(function()
+						return UnitManager.GetTimeToComplete(operation.Index, unit);
+					end, nil);
+					if type(turns) == "number" and turns > 0 and turns % 1 == 0 then
+						row.turns = turns;
+					end
 					local odds = try(function()
 						return UnitManager.GetResultProbability(operation.Index, unit, target);
 					end, nil);
