@@ -4707,6 +4707,15 @@ pub const GENES: &[Gene] = &[
     // fired. Once a Settler has walked fifteen turns the fog clause yields.
     // See `advanced/fog_yields_stranded.rs`.
     Gene { tag: "fog-yields-to-a-stranded-settler", field: "fog_yields_to_a_stranded_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_fog_yields_to_a_stranded_settler, disable: AdvancedAi::disable_fog_yields_to_a_stranded_settler },
+    // `fog-yields-to-a-stranded-settler-2` (2026-12-13): version one lifts
+    // the fog clause for EVERY site every Settler weighs while any one Settler
+    // is stranded. In the live Lv 8 kind of self-play (49,464 seats over
+    // batches 243f, dfdf and 2eae) version one raised Loyalty revolts by
+    // +0.055 a seat (z+7.9), the most of any live force-on extra; on the Deity
+    // proxy the force-on extras lost +0.68 cities a game to revolts (z+4.2).
+    // Version two yields only for sites within three tiles of the stranded
+    // Settler itself. See `advanced/fog_yields_stranded.rs`.
+    Gene { tag: "fog-yields-to-a-stranded-settler-2", field: "fog_yields_to_a_stranded_settler_2", kind: Kind::OptIn, enable: AdvancedAi::enable_fog_yields_to_a_stranded_settler_2, disable: AdvancedAi::disable_fog_yields_to_a_stranded_settler_2 },
     // Live Emperor 2026-10-31/11-01: one game in three that began a Spaceport
     // left it for other builds. Once a claim borrows the queue, the placed
     // foundation reads as a second pad (-10,000) and the first-pad rung has
