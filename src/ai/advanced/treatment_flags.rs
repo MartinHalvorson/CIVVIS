@@ -652,6 +652,9 @@ impl AdvancedAi {
         /// Opt-in gene `fuel-units-wait-for-the-income`; see
         /// `advanced/fuel_units_wait_for_the_income.rs`.
         fuel_units_wait_for_the_income => enable_fuel_units_wait_for_the_income, disable_fuel_units_wait_for_the_income;
+        /// Opt-in gene `faith-bank-founds-the-plaza`; see
+        /// `advanced/faith_bank_founds_the_plaza.rs`.
+        faith_bank_founds_the_plaza => enable_faith_bank_founds_the_plaza, disable_faith_bank_founds_the_plaza;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.

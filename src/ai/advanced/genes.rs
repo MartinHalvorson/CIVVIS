@@ -6596,6 +6596,13 @@ pub const GENES: &[Gene] = &[
     // those unit-turns were an army burning more than the empire produced.
     // See `advanced/fuel_units_wait_for_the_income.rs`.
     Gene { tag: "fuel-units-wait-for-the-income", field: "fuel_units_wait_for_the_income", kind: Kind::OptIn, enable: AdvancedAi::enable_fuel_units_wait_for_the_income, disable: AdvancedAi::disable_fuel_units_wait_for_the_income },
+    // Live T11/T12 Emperor-Deity 12-12/13, 25 Domination games: no seat built
+    // the Grand Master's Chapel; 12 spent turns at war with 600+ Faith banked
+    // (peaks to 7,351) and every Great Person class exhausted, and 6 of the 12
+    // held no Government Plaza for `faith-bank-raises-the-chapel` to raise it
+    // in. A Conquest or Recovery seat with that bank and no Plaza founds one.
+    // Opt-in; see `advanced/faith_bank_founds_the_plaza.rs`.
+    Gene { tag: "faith-bank-founds-the-plaza", field: "faith_bank_founds_the_plaza", kind: Kind::OptIn, enable: AdvancedAi::enable_faith_bank_founds_the_plaza, disable: AdvancedAi::disable_faith_bank_founds_the_plaza },
     // ---- append: g-k ------------------------------------------------
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
