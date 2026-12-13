@@ -2454,7 +2454,20 @@ build restored every action of the earlier v60 run
 | 424242 | 8,156 | 7,890 | 3,052 | Grassland floodplains at Sparta |
 | 8675309 | 3,113 | 3,113 | — | — |
 
-## v61 (2026-12-12) — a resource starts paying on discovery
+## v61 (2026-12-12) — Serfdom retires Ilkum
+
+Gathering Storm's `ObsoletePolicies` table retires Ilkum at Serfdom and
+both Serfdom and Bastions at Public Works. Both later economic cards give
+new Builders two additional charges. The shared rules now reflect those
+three retirements and the grant from Public Works.
+
+On seed 424242, seat 4 slots Feudal Contract at action 6,753 where
+it used to slot the obsolete Ilkum. The other four streams are identical.
+The same five profiles and frozen planner go from **17,773 decisions /
+`0x97c4_ddd5_53b2_7ed1`** to **17,773 decisions /
+`0x4425_764e_5417_62f1`**.
+
+## v62 (2026-12-12) — a resource starts paying on discovery
 
 A citizen in Xi’an worked the same Plains tile for 1 Food and 1 Production
 on turns 7 and 8, then 2 of each when Animal Husbandry revealed Horses on
@@ -2462,10 +2475,12 @@ turn 9. The city now prices the ground using its owner's discoveries. An
 observer who already sees the deposit cannot make the city earn it sooner.
 
 The five profiles with the same legacy planner move from **17,773
-decisions / `0x97c4_ddd5_53b2_7ed1`** to **17,031 decisions /
+decisions / `0x4425_764e_5417_62f1`** to **17,031 decisions /
 `0x4249_0366_10f8_2d8c`**. The first different actions on seeds 73,
 31337, 95000000, 424242 and 8675309 are respectively 196, 178, 163,
-324 and 131. This records the changed city income and citizen assignments.
+324 and 131. The same build with the earlier Builder policy rules produced
+the same 17,031 actions. This change comes from city income and citizen
+assignments.
 
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 

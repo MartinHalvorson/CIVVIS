@@ -203,6 +203,24 @@ impl Game {
             ));
         }
         if self.world_era <= 5 {
+            // The Online ballot offers the MinorCivBonuses roster in
+            // database order, including types with no known city-state.
+            // Preserve the established draw pool at other speeds.
+            if self.game_speed == GameSpeed::Online {
+                push(Self::congress_resolution(
+                    "sovereignty",
+                    "Sovereignty",
+                    [
+                        "scientific",
+                        "religious",
+                        "trade",
+                        "cultural",
+                        "militaristic",
+                        "industrial",
+                    ]
+                    .map(str::to_string),
+                ));
+            }
             let mut districts: BTreeSet<String> = self
                 .rules
                 .districts
