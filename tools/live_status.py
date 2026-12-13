@@ -63,7 +63,10 @@ from a seat's own run directories). With `--victory-settings` each lane is
 split by the Diplomatic setting too. The same read separates stock Firaxis
 rivals from games with rival mods. Only the counted seat's explicit empty
 `rival_mods` list confirms stock. A missing readback stays unknown, even
-when the game was launched as a stock game.
+when the game was launched as a stock game. Within the stock field the
+report also separates games by all six standard victory switches. A game
+with just Diplomatic off and one with Religious off as well have different
+routes to a win, even for two seats both assigned Science.
 
 Two graded readings per lane come from the run summaries, not the rows:
 the clock margin (`tools/clock_margin.py`, the `clock_margin` every summary
@@ -401,6 +404,13 @@ def tally(labels: list[str]) -> list[list]:
 class SeatSettings(NamedTuple):
     diplomatic: dict[str, bool]
     opponents: dict[str, str]
+    disabled: dict[str, tuple[str, ...]]
+
+
+def race_record(group: list[dict]) -> dict:
+    losses = [loss_cause(g["row"]) for g in group if g["row"]["outcome"] != "win"]
+    return {**record(group), "rival_science": losses.count("rival Science"),
+            "eliminated": losses.count("eliminated")}
 
 
 def opponent_records(at: list[dict], seats: SeatSettings) -> list[dict]:
@@ -412,11 +422,29 @@ def opponent_records(at: list[dict], seats: SeatSettings) -> list[dict]:
         value = seats.diplomatic.get(key)
         switch = "off" if value is False else "on" if value is True else "unknown"
         groups.setdefault((opponent, switch), []).append(game)
+    return [{"opponents": opponent, "diplomatic": switch, **race_record(group)}
+            for (opponent, switch), group in sorted(groups.items())]
+
+
+def ratios(rows: list[dict]) -> dict | None:
+    return percentiles([row["score"] / row["rival_best"] for row in rows
+                        if isinstance(row.get("score"), (int, float))
+                        and isinstance(row.get("rival_best"), (int, float)) and row["rival_best"] > 0])
+
+
+def stock_races(at: list[dict], seats: SeatSettings) -> list[dict]:
+    """Each confirmed stock game counts once. An incomplete rules read stays separate."""
+    groups = {}
+    for game in at:
+        key = game["key"]
+        if seats.opponents.get(key) == "stock":
+            groups.setdefault(seats.disabled.get(key), []).append(game)
     rows = []
-    for (opponent, switch), group in sorted(groups.items()):
-        losses = [loss_cause(g["row"]) for g in group if g["row"]["outcome"] != "win"]
-        rows.append({"opponents": opponent, "diplomatic": switch, **record(group),
-                     "rival_science": losses.count("rival Science"), "eliminated": losses.count("eliminated")})
+    for disabled in sorted(groups, key=lambda value: (value is None, value)):
+        group = groups[disabled]
+        rows.append({"disabled": list(disabled) if disabled is not None else None,
+                     **race_record(group), "score_ratio": ratios([g["row"] for g in group]),
+                     "by_lane": by_lane(group)})
     return rows
 
 
@@ -436,11 +464,6 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None
     for name in sorted({victory_name(row) for row in won}):
         turns[f"our {name} wins"] = percentiles([row.get("turns") for row in won if victory_name(row) == name])
     turns["our eliminations"] = percentiles([row.get("turns") for row in lost if row["outcome"] == "defeat"])
-
-    def ratios(rows):
-        return percentiles([row["score"] / row["rival_best"] for row in rows
-                            if isinstance(row.get("score"), (int, float))
-                            and isinstance(row.get("rival_best"), (int, float)) and row["rival_best"] > 0])
 
     families: dict[str, list[dict]] = {}
     for game in at:
@@ -462,6 +485,7 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | Callable | None
         victory_settings = victory_settings(at, summaries["by_key"] if summaries else {})
     if isinstance(victory_settings, SeatSettings):
         out["by_opponent"] = opponent_records(at, victory_settings)
+        out["stock_races"] = stock_races(at, victory_settings)
         victory_settings = victory_settings.diplomatic
     if victory_settings is not None:
         known = {key: value for key, value in victory_settings.items() if type(value) is bool}
@@ -614,6 +638,10 @@ def seat_event(blob: bytes) -> dict | None:
         except zlib.error:
             return None
         *lines, pending = pending.split(b"\n")
+        if inflate.eof and pending:
+            # A complete gzip member can end on the final JSON object.
+            lines.append(pending)
+            pending = b""
         for line in lines:
             if b'"seat"' not in line:
                 continue
@@ -645,8 +673,22 @@ def diplomatic_switch(victories) -> bool | None:
     return value if type(value) is bool else None
 
 
+def read_switches(seat: dict, key: str, opponents: dict | None, disabled: dict | None) -> bool | None:
+    """Keep the complete read and its opponent on the counted segment."""
+    if opponents is not None and (kind := opponent_kind(seat)):
+        opponents.setdefault(key, kind)
+    victories = seat.get("victories")
+    if disabled is not None and isinstance(victories, dict):
+        # CivvisControlAgent.lua reads Game.IsVictoryEnabled for these six.
+        switches = ("conquest", "culture", "diplomatic", "religious", "score", "technology")
+        if all(type(victories.get(name)) is bool for name in switches):
+            disabled[key] = tuple(name for name in switches if not victories[name])
+    return diplomatic_switch(victories)
+
+
 def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
-                        keys: list[str], *, opponents: dict | None = None) -> dict[str, bool]:
+                        keys: list[str], *, opponents: dict | None = None,
+                        disabled: dict | None = None) -> dict[str, bool]:
     """Look up seat readbacks by run tag, locally first, then on the tree.
 
     civ6_play saves the seat event in summary.json. Older summaries may lack
@@ -662,9 +704,7 @@ def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
     def remember(key, seat):
         if not seat:
             return
-        if opponents is not None and (kind := opponent_kind(seat)):
-            opponents.setdefault(key, kind)
-        if (value := diplomatic_switch(seat.get("victories"))) is not None:
+        if (value := read_switches(seat, key, opponents, disabled)) is not None:
             found[key] = value
 
     readers = (("summary.json", from_summary), ("events.jsonl.gz", seat_event))
@@ -695,7 +735,8 @@ def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
     """
     known = {}
     missing = {}
-    opponents = {}
+    opponents = {} if include_opponents else None
+    disabled = {} if include_opponents else None
     tags = {}
     for game in at:
         key = game["key"]
@@ -703,23 +744,21 @@ def game_settings(repo: Path, ref: str | None, runs_dir: Path | None,
         tags[tag] = key
         if last_segment(game).get("tag") == tag:
             seat = by_key.get(key, {}).get("seat", {})
-            if include_opponents and (kind := opponent_kind(seat)):
-                opponents[tag] = kind
-            value = diplomatic_switch(seat.get("victories"))
+            value = read_switches(seat, tag, opponents, disabled)
             if value is not None:
                 known[key] = value
                 continue
         missing[tag] = key
-    found = diplomatic_settings(repo, ref, runs_dir, list(missing),
-                                opponents=opponents if include_opponents else None)
+    found = diplomatic_settings(repo, ref, runs_dir, list(missing), opponents=opponents, disabled=disabled)
     for tag, value in found.items():
         known[missing[tag]] = value
     roots = [key for tag, key in missing.items() if key != tag and key not in known]
     known.update(diplomatic_settings(repo, ref, runs_dir, roots))
-    if include_opponents:
+    if opponents is not None and disabled is not None:
         # A saved game's victory rules persist. The active mods can change
         # at a restart, so never borrow a different segment's opponent.
-        return SeatSettings(known, {tags[tag]: kind for tag, kind in opponents.items()})
+        return SeatSettings(known, {tags[tag]: kind for tag, kind in opponents.items()},
+                            {tags[tag]: rules for tag, rules in disabled.items()})
     return known
 
 
@@ -1173,6 +1212,14 @@ def interval_text(rec: dict) -> str:
     return "-" if not rec.get("interval") else f"{pct(rec['interval'][0])}-{pct(rec['interval'][1])}"
 
 
+def stock_columns(row: dict) -> tuple[str, str, str]:
+    disabled = "unknown" if row["disabled"] is None else ", ".join(row["disabled"]) or "none"
+    ratio = row["score_ratio"]
+    median = f"{ratio['p50']:.2f} (n={ratio['n']})" if ratio else "-"
+    lanes = ", ".join(f"{lane['lane']} {lane['wins']}/{lane['games']}" for lane in row["by_lane"])
+    return disabled, median, lanes
+
+
 def turns_text(p: dict | None) -> str:
     if not p:
         return "none"
@@ -1325,6 +1372,14 @@ def text(state: dict) -> str:
             out.append(f"    {row['opponents']:<8} Diplomatic {row['diplomatic']:<7} "
                        f"{row['wins']}/{row['games']} = {pct(row['rate'])} (95% {interval_text(row)})  "
                        f"rival Science {row['rival_science']}  eliminated {row['eliminated']}")
+    if f.get("stock_races"):
+        out.append("  Stock Firaxis games by disabled victories and assigned lane")
+        for row in f["stock_races"]:
+            disabled, median, lanes = stock_columns(row)
+            out.append(f"    off [{disabled}]  {row['wins']}/{row['games']} = {pct(row['rate'])} "
+                       f"(95% {interval_text(row)})  rival Science {row['rival_science']}  "
+                       f"eliminated {row['eliminated']}  median score / best rival {median}")
+            out.append(f"      {lanes}")
     out.append("  by UTC day the game ended:")
     for day in f["by_day"]:
         out.append(f"    {day['day']}  {day['wins']:>3}/{day['games']:<4} {pct(day['rate']):>5}")
@@ -1489,6 +1544,15 @@ def markdown(state: dict) -> str:
         for row in f["by_opponent"]:
             out.append(f"| {row['opponents']} | {row['diplomatic']} | {row['wins']} / {row['games']} | "
                        f"{pct(row['rate'])} | {interval_text(row)} | {row['rival_science']} | {row['eliminated']} |")
+    if f.get("stock_races"):
+        out += ["", "**Stock Firaxis games** by disabled victories and assigned lane", "",
+                "| victories off | wins / games | rate | 95% | rival Science | eliminated | "
+                "median score / best rival | wins / games by lane |",
+                "|---|---:|---:|---:|---:|---:|---:|---|"]
+        for row in f["stock_races"]:
+            disabled, median, lanes = stock_columns(row)
+            out.append(f"| {disabled} | {row['wins']} / {row['games']} | {pct(row['rate'])} | "
+                       f"{interval_text(row)} | {row['rival_science']} | {row['eliminated']} | {median} | {lanes} |")
     out += ["", f"**{f['name']}** by the lane the seat was assigned:", "",
             "| lane | wins / games | rate | 95% | eliminated | wins by victory |", "|---|---:|---:|---:|---:|---|"]
     for lane in f["by_lane"]:
@@ -1545,8 +1609,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--level", default=DEFAULT_LEVEL, choices=RUNGS,
                         help="the level the detail sections read (default: deity)")
     parser.add_argument("--victory-settings", action="store_true",
-                        help="split the level by rival mods and the Diplomatic victory setting, read from each game's "
-                             "recorded seat (summary first, then the event log if needed)")
+                        help="split the level by rival mods and Diplomatic victory, and stock games by all six "
+                             "victory switches from each recorded seat (summary first, event log if needed)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
     parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
