@@ -8933,6 +8933,77 @@ CivvisSpyMenu = {
 };
 -- END CivvisSpyMenu.read
 
+-- BEGIN CivvisGoneCityStates
+-- City-states this seat met that have since been destroyed. `minors` below
+-- carries only alive, met city-states (GetAliveMinors and HasMet), while the
+-- mirror reserves a seat for every configured one (`seat.city_states`), so a
+-- met city-state that died came back as an alive, UNMET seat on every
+-- rebuild, and the contact fleet laid down a hull for it for the rest of the
+-- game: 203 hulls in 19 of 26 live duels of 2026-12-12/13, up to 37 in one.
+-- A human in the seat met it and watched it leave the City-States panel, so
+-- the count is seat-visible; a city-state never met is never counted, alive
+-- or dead. Two sources, joined by player id: HasMet on every minor that was
+-- ever alive, and the minors this session saw met and alive (`met`), in case
+-- the host forgets contact with the dead. Free Cities and Barbarians are not
+-- city-states. nil when the diplomacy object is missing.
+-- Bare global avoids the agent chunk's Lua 5.1 file-local limit.
+CivvisGoneCityStates = { met = {}, game = nil };
+function CivvisGoneCityStates.isCityState(mid)
+	local ok, civ = pcall(function()
+		return PlayerConfigurations[mid]:GetCivilizationTypeName();
+	end);
+	return ok and type(civ) == "string" and civ ~= ""
+		and civ ~= "CIVILIZATION_FREE_CITIES" and civ ~= "CIVILIZATION_BARBARIAN";
+end
+function CivvisGoneCityStates.count(diplomacy)
+	if diplomacy == nil then return nil; end
+	-- A restart in place keeps this script: the memory is one game's.
+	local okSeed, seed = pcall(function()
+		return GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED");
+	end);
+	seed = okSeed and seed or nil;
+	if seed ~= CivvisGoneCityStates.game then
+		CivvisGoneCityStates.met = {};
+		CivvisGoneCityStates.game = seed;
+	end
+	local function hasMet(mid)
+		local ok, met = pcall(function() return diplomacy:HasMet(mid); end);
+		return ok and met == true;
+	end
+	-- An unreadable player is not counted as gone.
+	local function gone(mid)
+		local ok, alive = pcall(function() return Players[mid]:IsAlive(); end);
+		return ok and alive == false;
+	end
+	local okAlive, alive = pcall(function() return PlayerManager.GetAliveMinors(); end);
+	if okAlive and type(alive) == "table" then
+		for _, minor in ipairs(alive) do
+			local okId, mid = pcall(function() return minor:GetID(); end);
+			if okId and type(mid) == "number" and mid >= 0
+				and hasMet(mid) and CivvisGoneCityStates.isCityState(mid) then
+				CivvisGoneCityStates.met[mid] = true;
+			end
+		end
+	end
+	local candidates = {};
+	for mid in pairs(CivvisGoneCityStates.met) do candidates[mid] = true; end
+	local okEver, ever = pcall(function() return PlayerManager.GetWasEverAliveMinorIDs(); end);
+	if okEver and type(ever) == "table" then
+		for _, mid in ipairs(ever) do
+			if type(mid) == "number" and mid >= 0
+				and hasMet(mid) and CivvisGoneCityStates.isCityState(mid) then
+				candidates[mid] = true;
+			end
+		end
+	end
+	local count = 0;
+	for mid in pairs(candidates) do
+		if gone(mid) then count = count + 1; end
+	end
+	return count;
+end
+-- END CivvisGoneCityStates
+
 local function exportState(player, pid, turn, frame, eventKind)
 	-- Victory uses a marked state export rather than a separate event type.
 	local terminalSnapshot = eventKind == "terminal_snapshot";
@@ -12293,6 +12364,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- them (`CivvisTrade.seatBoard`); nil, so absent, everywhere else.
 		deals = try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil),
 		minors = minors,
+		-- Met city-states since destroyed; see CivvisGoneCityStates.
+		city_states_gone = CivvisGoneCityStates.count(diplomacy),
 		-- ★★★★★ THE ENVOYS WE ARE HOLDING BUT NEVER SPEND.
 		--
 		-- `minors[].envoys` says where our envoys have LANDED. Nothing has ever
