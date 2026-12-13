@@ -5881,6 +5881,11 @@ pub struct AdvancedAi {
     /// `no-city-limit` front rule keeps only the threatened city's queue. See
     /// `advanced/barbarian_front_keeps_the_settlers.rs`. Opt-in.
     barbarian_front_keeps_the_settlers: bool,
+    /// `air-surge-needs-the-edge`: the air surge declares its war only at the
+    /// version-2 edge a staged war needs (twice the target's 30-turn peak
+    /// power, or 1.5 times its steady power against a rival we out-produce).
+    /// See `advanced/air_surge_needs_the_edge.rs`. Opt-in.
+    air_surge_needs_the_edge: bool,
     // ---- append: c-d ------------------------------------------------
     /// `city-rings-hold-the-one-blow`: at war with a major, the heal rotation
     /// leaves a healthy land soldier within two of any city of ours on its
@@ -12709,6 +12714,8 @@ mod air_resource_settlement;
 mod air_surge;
 /// `air-surge-holds-its-queue`: see `advanced/air_surge_holds_its_queue.rs`.
 mod air_surge_holds_its_queue;
+/// `air-surge-needs-the-edge`: see `advanced/air_surge_needs_the_edge.rs`.
+mod air_surge_needs_the_edge;
 mod native_air_assault;
 mod native_capital_elite_raiders;
 mod native_production_contract;
