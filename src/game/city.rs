@@ -23,6 +23,8 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+/// The minimum distance between City Centers depends on land connectivity.
+pub(super) mod founding_range;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -71,10 +73,8 @@ impl Game {
         {
             return false;
         }
-        for c in self.cities.values() {
-            if self.wdist(c.pos, u.pos) < 4 {
-                return false;
-            }
+        if self.within_city_range(u.pos) {
+            return false;
         }
         // A tile can still name a city that has since been razed or removed
         // (the live gene screen of 2026-10-19 panicked here, seed 99001+ on

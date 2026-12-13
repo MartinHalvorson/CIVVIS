@@ -476,16 +476,9 @@ impl AdvancedAi {
         } else {
             SETTLE_DISTANCE_PENALTY
         };
-        // The old candidate loop asked every city whether it was within the
-        // four-tile founding exclusion radius. Global searches can visit the
-        // whole Ludicrous map, so materialize that small union once instead
-        // of repeating a city scan for every tile. The union was built only
-        // for `radius > 12`, which left the two radii the settler path
-        // actually walks — the radius-8 local pass and the radius-11 scan the
-        // Settler production arm runs for every city — paying an O(cities)
-        // `wdist` scan per plot of the disk. `wdisk(pos, 3)` is exactly the
-        // set of plots at `wdist <= 3`, so the union answers the same
-        // question at every radius.
+        // Materialize the union of city exclusions once. This avoids a
+        // scan of every city for each tile in the local, production and
+        // global searches. Only separated land can open the third ring.
         // A caller scanning from several origins hands in the answers the
         // previous origin already derived (`SettlementScanShared`); a lone
         // scan derives its own, exactly as before.
@@ -496,7 +489,7 @@ impl AdvancedAi {
         };
         let (city_exclusion, city_state_exclusion) = exclusions.get_or_insert_with(|| {
             (
-                founding_exclusions(&g.map, g.cities.values().map(|city| city.pos)),
+                founding_exclusions(g, g.cities.values().map(|city| city.pos)),
                 tile_bits(g, self.city_state_settlement_exclusion(g, pid)),
             )
         });
@@ -2520,7 +2513,7 @@ impl AdvancedAi {
                 };
                 !g.rules.is_water(tile)
                     && g.rules.is_passable(tile)
-                    && !g.cities.values().any(|city| g.wdist(city.pos, *target) < 4)
+                    && !g.within_city_range(*target)
                     && tile
                         .owner_city
                         .is_none_or(|cid| g.cities[&cid].owner == pid)
@@ -2704,7 +2697,7 @@ impl AdvancedAi {
             if !g.rules.is_passable(tile) {
                 return Some("impassable");
             }
-            if g.cities.values().any(|c| g.wdist(c.pos, target) < 4) {
+            if g.within_city_range(target) {
                 return Some("a city within three tiles");
             }
             if !tile
@@ -3831,14 +3824,24 @@ impl AdvancedAi {
 
 /// A wrapped plot can be visited more than once. Marking it twice leaves
 /// the same set of excluded slots as the owned, sorted disks.
-fn founding_exclusions(
-    map: &crate::world::WorldMap,
-    cities: impl Iterator<Item = Pos>,
-) -> TileBits {
+fn founding_exclusions(g: &Game, cities: impl Iterator<Item = Pos>) -> TileBits {
+    let map = &g.map;
     let mut bits = TileBits::with_capacity(map.tiles.len());
+    let mut labels = None;
     for city in cities {
+        let areas = labels.get_or_insert_with(|| g.founding_land_areas());
+        let home = map.tiles.index_of(city).map_or(0, |i| areas[i]);
         map.for_each_disk(city, 3, |pos| {
             if let Some(index) = map.tiles.index_of(pos) {
+                // Skip a distance check for the usual case on the same
+                // landmass. An inner ring remains blocked even on an island.
+                if home != 0
+                    && areas[index] != 0
+                    && areas[index] != home
+                    && map.distance_capped(city, pos, 2) > 2
+                {
+                    return;
+                }
                 bits.insert(index);
             }
         });

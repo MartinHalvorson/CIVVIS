@@ -336,7 +336,11 @@ impl BasicAi {
             && !g.tile_is_natural_wonder(tile)
             && !g.cities.values().any(|city| {
                 let cap = self.w.min_city_dist.ceil() as i32;
-                (g.wdist_capped(city.pos, pos, cap) as f64) < self.w.min_city_dist
+                let distance = g.wdist_capped(city.pos, pos, cap);
+                // A deliberately wider spacing remains a preference. At
+                // stock spacing the third ring opens across a channel.
+                (distance as f64) < self.w.min_city_dist
+                    && !(distance == 3 && cap == 4 && g.across_channel(city.pos, pos))
             })
             && tile
                 .owner_city

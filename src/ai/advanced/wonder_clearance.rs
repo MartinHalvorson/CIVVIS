@@ -29,7 +29,7 @@ impl AdvancedAi {
             && !self.settler_capture_scars.contains_key(&site)
             && self.early_settler_site_allowed(g, pid, uid, site)
             && !self.city_state_settlement_exclusion(g, pid).contains(&site)
-            && !g.cities.values().any(|c| g.wdist(c.pos, site) < 4)
+            && !g.within_city_range(site)
             && g.map.get(site).is_some_and(|tile| {
                 g.rules.is_passable(tile)
                     && !g.rules.is_water(tile)
