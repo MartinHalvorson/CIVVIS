@@ -222,12 +222,13 @@ class SetupPage(unittest.TestCase):
         self.assertRegex(VIEWER, rf'<a class="home-link" id="civ6betalink" href="/{ADDRESS}" target="_top" ')
 
     def test_the_readme_points_here_for_setup(self):
-        # From the anchors over the heading to the next section.
-        section = README[README.index('<a id="play-against-civvis-in-your-own-civ-6">'):README.index("## Watch")]
-        self.assertIn("## Battle CIVVIS AI in Civ 6\n", section)
-        self.assertIn(f"]({URL})", section)
-        # The steps are kept on the page alone: the README has no download
-        # line or step list of its own any more.
+        # The next heading can change when the simulator is renamed.
+        start = README.index('<a id="play-against-civvis-in-your-own-civ-6">')
+        title = README.index("\n## ", start) + 1
+        self.assertTrue(README.startswith("## Battle CIVVIS AI in Civ 6\n", title))
+        section = README[start:README.index("\n## ", title)]
+        self.assertIn(f"]({URL})", section[title - start:])
+        # Platform commands stay on the linked setup page.
         self.assertNotIn("curl -L", section)
         self.assertNotIn("### Mac", section)
         self.assertNotIn("### Windows", section)
