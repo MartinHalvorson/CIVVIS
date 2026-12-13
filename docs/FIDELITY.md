@@ -231,6 +231,21 @@ totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
 
+### Regular ballots in tournament games
+
+Gathering Storm requires a direction, target and at least one vote on each
+regular resolution before advancing (`WorldCongressPopup.lua`,
+`CanMoveToNextPhase`). In `gene_screen` each major participates even
+when Diplomatic Victory is disabled. A player pursuing a different
+explicit goal uses its usual choice policy and casts one free vote.
+Adaptive and Diplomatic players keep their spending policies, including
+players who switch to Diplomacy during the game.
+
+A player can run out of replans before its orders reach Congress. Before
+ending the turn it checks for missing regular votes and casts only the
+free ones, using a fresh view with rivals' ballots hidden. Emergency
+eligibility, live games and single-objective evaluations are unchanged.
+
 ### The target, with the number that was missing
 
 The ladder's stolen-lane census now reports the turn each lane landed on, and
