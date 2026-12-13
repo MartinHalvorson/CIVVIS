@@ -304,18 +304,20 @@ fn only_a_viable_heist_that_would_miss_after_training_jumps_the_queue() {
 fn a_host_clock_prices_preparation_separately_from_the_heist() {
     for (train, expected, duration) in [(2, "gain_sources", 2), (4, "great_work_heist", 3)] {
         let (mut g, mut ai, spy) = clock_spy(6.0, 0.49);
+        let turn = g.turn;
+        let pos = g.cities[&g.spies[&spy].city.unwrap()].pos;
         let targets = Arc::make_mut(&mut g.host_unit_facts)
             .get_mut(&spy)
             .unwrap()
             .spy_targets
             .as_mut()
             .unwrap();
-        targets.get_mut("great_work_heist").unwrap().turns_at = Some((g.turn, 3));
+        targets.get_mut("great_work_heist").unwrap().turns_at = Some((turn, 3));
         targets.insert(
             "gain_sources".into(),
             crate::game::HostSpyTarget {
-                pos: g.cities[&g.spies[&spy].city.unwrap()].pos,
-                turns_at: Some((g.turn, train)),
+                pos,
+                turns_at: Some((turn, train)),
                 ..Default::default()
             },
         );
