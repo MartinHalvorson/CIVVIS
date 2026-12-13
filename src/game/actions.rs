@@ -5931,6 +5931,12 @@ impl Game {
     /// base unit and Armies/Armadas cost 200%; policy reductions then apply
     /// once because each formation is a single unit on the map.
     pub(super) fn unit_gold_maintenance_cost(&self, pid: usize, unit: &Unit) -> f64 {
+        // The suzerain pays for the levy up front. The host still quotes a
+        // price for the unit's type and formation, but its treasury omits
+        // that charge (and any saving on it) until the unit is returned.
+        if unit.levied_from.is_some() {
+            return 0.0;
+        }
         // An arena has no empire behind it — no cities, no income, no
         // treasury — so an army on one costs nothing to keep. Charged the
         // ordinary upkeep, a Tactics side would run a deficit it could never
@@ -5976,14 +5982,43 @@ impl Game {
         if let Some(total) = self.host_maintenance.get(&pid).and_then(|bill| bill.units) {
             return total.max(0.0);
         }
+        self.modeled_unit_maintenance(pid)
+    }
+
+    /// Reprice each formation under the board's current policies. The host
+    /// quotes each unit before discounts (ReportScreen.lua:306-334), but
+    /// its treasury total already includes the deck it actually played.
+    /// That total cannot answer what a different deck would cost.
+    pub(crate) fn modeled_unit_maintenance(&self, pid: usize) -> f64 {
+        if self.is_arena() {
+            return 0.0;
+        }
         let units = self
             .player_unit_ids(pid)
             .into_iter()
             .map(|uid| self.unit_gold_maintenance_cost(pid, &self.units[&uid]))
             .sum::<f64>();
-        units
-            + self.spies.values().filter(|spy| spy.owner == pid).count() as f64
-                * self.rules.units["spy"].maintenance
+        let agents = self.off_map_spy_count(pid);
+        if agents == 0 {
+            return units;
+        }
+        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        units + agents as f64 * (self.rules.units["spy"].maintenance - discount).max(0.0)
+    }
+
+    // A trained Spy has only a mission record. The live mirror also has
+    // a map unit of the same id (seat_live_spies), charged with the roster.
+    fn off_map_spy_count(&self, pid: usize) -> usize {
+        self.spies
+            .values()
+            .filter(|spy| {
+                spy.owner == pid
+                    && !self
+                        .units
+                        .get(&spy.id)
+                        .is_some_and(|unit| unit.owner == pid && unit.kind == "spy")
+            })
+            .count()
     }
 
     pub(super) fn building_district_is_active(&self, city: &City, building: impl AsName) -> bool {
