@@ -2111,11 +2111,15 @@ const PLAYER_HUD_MIN_HEIGHT = PLAYER_HUD_CHROME_HEIGHT + PLAYER_HUD_MIN_ROWS * P
 // This bounds the height the table picks for itself; a dragged edge still
 // answers to the map alone, because that one is the viewer's own call.
 const PLAYER_HUD_DEFAULT_MAP_SHARE = .42;
-// The masthead opens on four civilizations' rows and ends under the fourth
-// (operator 2026-12-06: "default the player hud height to show 4 rows of civs
-// and no more space if there are just 4 civs in the game"). A larger world
-// scrolls the rest of its table, and a dragged edge still shows every row.
-const PLAYER_HUD_DEFAULT_ROWS = 4;
+// The masthead opens on a row a civilization up to six and ends under the
+// last one it shows: a stock six-seat world is all on show, and a larger one
+// opens on the top six of whatever order its table is sorted by (operator
+// 2026-12-13: "show up to 6 players visibly by default in 6p games. with 7 or
+// more players, lets size the player hud to just show the active top 6"). It
+// was four rows from 2026-12-06, when the stock world was four seats. A
+// larger world scrolls the rest of its table, and a dragged edge still shows
+// every row.
+const PLAYER_HUD_DEFAULT_ROWS = 6;
 // A table longer than the largest stock world builds only the rows near what
 // is showing. Up to here every row is real, exactly as it always has been.
 const PLAYER_HUD_WINDOW_MIN_SEATS = 30;
@@ -28870,7 +28874,7 @@ function drawPlayerHud() {
   const cityRows = openCityPlayer
     ? openCities.length + (!openCities.length || hiddenCities > 0 ? 1 : 0) : 0;
   const mapArea = document.getElementById("maparea");
-  // The seats take their row each, up to four; the open list adds its rows to
+  // The seats take their row each, up to six; the open list adds its rows to
   // the masthead's height only as far as its own share of the map area
   // allows, and the rest of the list scrolls in the ribbon.
   // Its height is read once: the panels in it are absolutely positioned and
@@ -28891,7 +28895,7 @@ function drawPlayerHud() {
   // One line per row across the masthead — who this is and their twelve values
   // side by side — so a row is only as tall as its medallion: 26px, plus the
   // 2px gap under it. The two-seat floor and the turn count protect the turn
-  // counter; each civilization gets exactly one row up to the fourth, and the
+  // counter; each civilization gets exactly one row up to the sixth, and the
   // rest of the table scrolls. Both heights are asked again whenever one is
   // picked, because the chrome they stand on is read off the drawn table.
   const pickPlayerHudHeight = (height = mapArea.clientHeight) => mapArea.style.setProperty("--player-hud-height",
