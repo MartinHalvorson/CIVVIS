@@ -200,14 +200,31 @@ impl Game {
             + great_person
     }
 
+    /// Gathering Storm Resource_Consumption.StockpileCap is 50 for every
+    /// accumulating resource. The host scales both this and the building
+    /// grants. On Online speed civvis-t11-20261207T003440Z went from 33
+    /// Niter at +8 to 40 with three grants, and England in
+    /// civvis-t11-20261213T130646Z held 30 Horses with one Lighthouse.
     pub fn strategic_stockpile_capacity(&self, pid: usize) -> f64 {
-        50.0 + self.empire_building_sum(pid, |building| {
-            building
-                .effects
-                .get("strategic_stockpile")
-                .copied()
-                .unwrap_or(0.0)
-        })
+        let english = self.players[pid].civ == "England";
+        let mut capacity = 50.0;
+        for city in self.cities.values().filter(|city| city.owner == pid) {
+            capacity += self.city_building_effect(city, crate::name!("strategic_stockpile"));
+            if english {
+                // TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION grants
+                // TRAIT_ADJUST_{LIGHTHOUSE,SHIPYARD,SEAPORT}_STOCKPILE_CAP.
+                for building in [
+                    crate::name!("lighthouse"),
+                    crate::name!("shipyard"),
+                    crate::name!("seaport"),
+                ] {
+                    if self.city_has_active_building_family(city, building) {
+                        capacity += 10.0;
+                    }
+                }
+            }
+        }
+        self.game_speed.scale(capacity).floor()
     }
 
     pub fn strategic_stockpile(&self, pid: usize, resource: impl AsName) -> f64 {

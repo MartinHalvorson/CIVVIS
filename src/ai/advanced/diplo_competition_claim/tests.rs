@@ -362,3 +362,83 @@ fn the_racer_reach_counts_the_projects_to_first_place() {
         20.0
     ));
 }
+
+/// `handed-lane-keeps-the-competition`: a racer seat that
+/// `diplomatic-lead-takes-the-lane` handed the Diplomatic lane keeps the
+/// racer's claim under the racer's rule (a competition it trails, not one at
+/// whose top it stands). Without the gene, without the racer's gene, or for
+/// an assigned Diplomatic seat that was never handed the lane: nothing.
+#[test]
+fn a_handed_seat_keeps_the_racers_claim() {
+    let trailing = racer_board(1_000, 0.0, 60.0);
+    let leading = racer_board(1_000, 100.0, 100.0);
+    let plan = wonder_plan(GrandStrategy::Diplomacy, trailing.turn);
+    let mut racer = AdvancedAi::targeting(VictoryTarget::Science);
+    racer.enable_racer_seat_claims_the_competition();
+    assert!(
+        !offers(&racer, &trailing, &plan).is_empty(),
+        "fixture: the racer claims before the handover"
+    );
+    racer.took_the_diplomatic_lane = true;
+    racer.retarget(VictoryTarget::Diplomacy);
+    assert!(
+        offers(&racer, &trailing, &plan).is_empty(),
+        "off: the handover ends the claim"
+    );
+
+    let mut seat = racer.clone();
+    seat.enable_handed_lane_keeps_the_competition();
+    let offered = offers(&seat, &trailing, &plan);
+    assert!(!offered.is_empty(), "the handed seat keeps the claim");
+    for (_, item, points) in &offered {
+        assert_eq!(item, &project("train_athletes"));
+        assert_eq!(*points, 1.0);
+    }
+    let mut claimed = trailing.clone();
+    seat.claim_diplo_competition(&mut claimed, 0, &plan);
+    let lent = holders(&claimed);
+    assert_eq!(lent.len(), 1, "one city is lent to the competition");
+    assert!(seat.diplo_competition_holds(&claimed, 0, lent[0], &plan, &project("train_athletes")));
+    assert!(
+        offers(&seat, &leading, &plan).is_empty(),
+        "the racer's rule: not a competition it stands at the top of"
+    );
+
+    let mut no_racer = seat.clone();
+    no_racer.disable_racer_seat_claims_the_competition();
+    assert!(
+        offers(&no_racer, &trailing, &plan).is_empty(),
+        "nothing to keep without the racer's claim"
+    );
+    let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    assigned.enable_racer_seat_claims_the_competition();
+    assigned.enable_handed_lane_keeps_the_competition();
+    assert!(
+        offers(&assigned, &trailing, &plan).is_empty(),
+        "an assigned Diplomatic seat was never handed the lane"
+    );
+    let mut off = trailing.clone();
+    off.victory_conditions =
+        crate::game::VictoryConditions::parse("science,culture,religious,domination,score")
+            .unwrap();
+    assert!(
+        offers(&seat, &off, &plan).is_empty(),
+        "the Diplomatic victory is off"
+    );
+}
+
+/// With the Diplomatic seat's own gene on as well, a handed seat claims
+/// every competition, as an assigned one does.
+#[test]
+fn the_diplomatic_seats_gene_still_takes_every_competition() {
+    let leading = racer_board(1_000, 100.0, 100.0);
+    let plan = wonder_plan(GrandStrategy::Diplomacy, leading.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    seat.enable_racer_seat_claims_the_competition();
+    seat.enable_handed_lane_keeps_the_competition();
+    seat.took_the_diplomatic_lane = true;
+    seat.retarget(VictoryTarget::Diplomacy);
+    assert!(offers(&seat, &leading, &plan).is_empty());
+    seat.enable_diplo_seat_claims_the_competition();
+    assert!(!offers(&seat, &leading, &plan).is_empty());
+}

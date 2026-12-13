@@ -244,6 +244,7 @@ fn snapshot_stops_at_the_selected_state_before_a_later_mid_turn_delta() {
         Some("FEATURE_FOREST"),
         "the selected state must not be paired with a later frame delta",
     );
+    assert!(snapshot.plot_later_in_turn((1, 1), 5, 0).is_none());
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_dir(dir);
 }
@@ -282,6 +283,10 @@ fn a_tiles_delta_merges_new_ground_without_standing_for_a_sweep() {
         Some("TERRAIN_PLAINS")
     );
     assert_eq!(snapshot.turn, 1, "the sweep turn is the last FULL sweep's");
+    assert!(snapshot.plot_later_in_turn((2, 1), 5, 0).is_some());
+    assert!(snapshot.plot_later_in_turn((2, 1), 5, 1).is_none());
+    assert!(snapshot.plot_later_in_turn((2, 1), 4, 0).is_none());
+    assert!(snapshot.plot_later_in_turn((1, 1), 5, 0).is_none());
     assert_eq!(
         snapshot.plot((1, 1)).and_then(|plot| plot.im.as_deref()),
         Some("IMPROVEMENT_FARM"),
@@ -2491,6 +2496,7 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
             op: "UNITOPERATION_SPY_LISTENING_POST".to_string(),
             x: 5,
             y: 5,
+            turns: Some(1.5),
             success: Some(1.5),
             fail: None,
         },
@@ -2498,11 +2504,13 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
             op: "UNITOPERATION_SPY_STEAL_TECH_BOOST".to_string(),
             x: 6,
             y: 5,
+            turns: Some(2.0),
             success: Some(0.62),
             fail: Some(0.2),
         },
     ]);
-    mirror.sync(&snapshot, &state(121, vec![aimed]), 0);
+    let observed = state(121, vec![aimed]);
+    mirror.sync(&snapshot, &observed, 0);
     let uid = mirror.uid_of[&78];
     let targets = mirror.game.host_unit_facts[&uid]
         .spy_targets
@@ -2515,6 +2523,29 @@ fn a_spy_on_a_host_operation_is_not_retasked_and_the_hosts_menu_bounds_the_board
     assert_eq!(targets["steal_tech_boost"].success, Some(0.62));
     assert_eq!(targets["steal_tech_boost"].fail, Some(0.2));
     assert_eq!(targets["listening_post"].success, None, "1.5 is no reading");
+    assert_eq!(targets["listening_post"].turns, None);
+    assert_eq!(targets["listening_post"].observed_turn, Some(121));
+    assert_eq!(targets["steal_tech_boost"].turns, Some(2));
+    assert_eq!(targets["steal_tech_boost"].observed_turn, Some(121));
+    let duration = |game: &crate::game::Game, spy: u32| {
+        game.spy_mission_duration(&game.spies[&spy], "steal_tech_boost")
+    };
+    assert_eq!(duration(&mirror.game, uid), Some(2));
+    let mut fresh = rebuild_from_state(&snapshot, &observed, 2, 1, 250, 0);
+    let fresh_id = *fresh.game.spies.keys().next().unwrap();
+    assert_eq!(duration(&fresh.game, fresh_id), Some(2));
+    fresh.game.turn += 1;
+    let fallback = duration(&fresh.game, fresh_id).unwrap();
+    assert_ne!(fallback, 2);
+    fresh.game.turn -= 1;
+    Arc::make_mut(&mut fresh.game.host_unit_facts)
+        .get_mut(&fresh_id)
+        .unwrap()
+        .spy_missions
+        .as_mut()
+        .unwrap()
+        .remove("steal_tech_boost");
+    assert_eq!(duration(&fresh.game, fresh_id), Some(fallback));
 
     // On an operation: the mission is seated and nothing is offered, on
     // both paths.
@@ -11303,6 +11334,53 @@ fn a_host_declared_friendship_lands_and_bars_war_until_a_neutral_export() {
     mirror.sync(&snapshot, &state, 0);
     assert!(!mirror.game.are_friends(0, 1) && !mirror.game.are_friends(1, 0));
     assert_eq!(mirror.game.relationship_state(0, 1), "neutral");
+}
+
+/// Korea in civvis-t12-20261206T103741Z was still a declared friend on
+/// turn 52, twenty turns after the declaration. Turn 53 said FRIENDLY.
+#[test]
+fn a_host_declared_friend_remains_a_friend_on_the_last_reported_turn() {
+    let rival = StateRival {
+        player: 3,
+        can_declare: Some(false),
+        diplomatic_state: Some("DIPLO_STATE_DECLARED_FRIEND".to_string()),
+        friendship_turn: Some(32),
+        denounce_time_limit: Some(20),
+        ..StateRival::default()
+    };
+    let (snapshot, mut state) = diplomacy_board(52, rival);
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(mirror.game.are_friends(0, 1) && mirror.game.are_friends(1, 0));
+    assert_eq!(mirror.game.players[0].friends_until[&1], 53);
+    assert_eq!(mirror.game.relationship_state(0, 1), "declared_friend");
+
+    state.turn = 53;
+    state.rivals[0].diplomatic_state = Some("DIPLO_STATE_FRIENDLY".to_string());
+    mirror.sync(&snapshot, &state, 0);
+    assert!(!mirror.game.are_friends(0, 1) && !mirror.game.are_friends(1, 0));
+}
+
+#[test]
+fn a_host_alliance_keeps_the_friendship_after_the_old_declaration_expires() {
+    let rival = StateRival {
+        player: 3,
+        diplomatic_state: Some("DIPLO_STATE_DECLARED_FRIEND".to_string()),
+        friendship_turn: Some(99),
+        denounce_time_limit: Some(20),
+        ..StateRival::default()
+    };
+    let (snapshot, mut state) = diplomacy_board(118, rival);
+    let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    // Māori in civvis-t11-20261206T015426Z still had 19 turns on the
+    // alliance when the friendship clock reached zero at turn 119.
+    state.turn = 119;
+    state.rivals[0].diplomatic_state = Some("DIPLO_STATE_ALLIED".to_string());
+    state.rivals[0].alliance_turns_left = Some(19);
+    mirror.sync(&snapshot, &state, 0);
+    assert!(mirror.game.are_allied(0, 1));
+    assert!(mirror.game.are_friends(0, 1) && mirror.game.are_friends(1, 0));
+    assert_eq!(mirror.game.players[0].friends_until[&1], 139);
+    assert_eq!(mirror.game.players[1].friends_until[&0], 139);
 }
 
 /// Missions, promises, visibility and the grant WE make cross both ways

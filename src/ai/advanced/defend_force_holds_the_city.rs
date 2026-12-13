@@ -1229,6 +1229,27 @@ impl AdvancedAi {
         }
     }
 
+    /// The hold draws its posts on a planning board, and not every order on
+    /// it reaches the real one: `ai::player::take_turn` executes a frame's
+    /// orders only until a result goes stale and plans the next frame from
+    /// there, and `unit-preservation` replays only the orders it judges safe.
+    /// A soldier whose move was not carried over stands where it started, not
+    /// on its post. Keep only the posts whose soldier stands on `real` where
+    /// it stood on `planned`, so the plan names no post the turn did not take.
+    ///
+    /// Board 203 of `paired_posed_defences_four_arms` (2026-12-13, under the
+    /// 10,000-game batch's genome): version two posted a warrior on its Ring
+    /// tile on the view, the frame's execution stopped before its move, and
+    /// the plan still listed the post with the warrior a tile away.
+    pub(crate) fn drop_unheld_posts(&mut self, planned: &Game, real: &Game) {
+        self.defend_hold_plan.posts.retain(|uid, _| {
+            match (planned.units.get(uid), real.units.get(uid)) {
+                (Some(planned), Some(real)) => planned.pos == real.pos,
+                _ => false,
+            }
+        });
+    }
+
     /// Version two: a soldier the positions plan leaves to this turn's posts.
     /// Always false with version two off.
     pub(super) fn defend_hold_member_v2(&self, uid: u32) -> bool {

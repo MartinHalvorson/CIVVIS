@@ -28,6 +28,18 @@
 //! the yield allowed is journalled at its site, so the live guard can key a
 //! Loyalty loss to it.
 //!
+//! **Version two (`fog-yields-to-a-stranded-settler-2`, 2026-12-13).**
+//! Version one's yield is not the stranded Settler's: while any Settler of
+//! ours has walked the patience, the clause yields for every site every
+//! Settler weighs, so a fresh Settler founds beyond our reach as well. In the
+//! live Lv 8 kind of self-play (diplomatic and religious closed; 49,464 seats
+//! over batches 243f, dfdf and 2eae) version one raised Loyalty revolts by
+//! +0.055 a seat (z+7.9), the most of any force-on extra; on the Deity proxy
+//! the force-on extras lost +0.68 cities a game to revolts (z+4.2, 50 paired
+//! seeds). Version two yields only for a site within
+//! [`STRANDED_SITE_REACH`] tiles of a stranded Settler. With version one on,
+//! version one's rule applies.
+//!
 //! Off, nothing changes.
 
 use super::*;
@@ -36,20 +48,36 @@ use super::*;
 /// about fifteen at Online speed.
 pub(super) const FOG_STRANDED_STANDARD: u32 = 22;
 
+/// Version two: the farthest a site may lie from the stranded Settler for
+/// the clause to yield for it.
+pub(super) const STRANDED_SITE_REACH: i32 = 3;
+
 impl AdvancedAi {
-    /// Whether the fog clause yields this turn: the gene is on and a Settler
-    /// of ours has walked [`FOG_STRANDED_STANDARD`] standard turns.
-    pub(super) fn fog_veto_yields(&self, g: &Game, pid: usize) -> bool {
-        if !self.fog_yields_to_a_stranded_settler {
+    /// Whether the fog clause yields for `site` this turn: a Settler of ours
+    /// has walked [`FOG_STRANDED_STANDARD`] standard turns and, with only
+    /// version two on, stands within [`STRANDED_SITE_REACH`] tiles of it.
+    pub(super) fn fog_veto_yields(&self, g: &Game, pid: usize, site: Pos) -> bool {
+        if !self.fog_yields_to_a_stranded_settler && !self.fog_yields_to_a_stranded_settler_2 {
             return false;
         }
+        let near_only = !self.fog_yields_to_a_stranded_settler;
         let patience = g.standard_duration(FOG_STRANDED_STANDARD);
         self.settler_walk_started.iter().any(|(uid, started)| {
-            g.units
-                .get(uid)
-                .is_some_and(|unit| unit.owner == pid && unit.kind == "settler")
-                && g.turn.saturating_sub(*started) >= patience
+            g.units.get(uid).is_some_and(|unit| {
+                unit.owner == pid
+                    && unit.kind == "settler"
+                    && (!near_only || g.wdist(unit.pos, site) <= STRANDED_SITE_REACH)
+            }) && g.turn.saturating_sub(*started) >= patience
         })
+    }
+
+    /// The tag of the version that yields, for the journal.
+    fn fog_yield_tag(&self) -> &'static str {
+        if self.fog_yields_to_a_stranded_settler {
+            "fog-yields-to-a-stranded-settler"
+        } else {
+            "fog-yields-to-a-stranded-settler-2"
+        }
     }
 
     /// Whether the gene is what lets a Settler found at `site`: the site is
@@ -57,16 +85,17 @@ impl AdvancedAi {
     /// founding (the new city changes the reach).
     pub(super) fn fog_yield_before_founding(&self, g: &Game, pid: usize, site: Pos) -> bool {
         self.frontier_loyalty
-            && self.fog_veto_yields(g, pid)
+            && self.fog_veto_yields(g, pid, site)
             && Self::beyond_loyalty_reach(g, pid, site)
     }
 
     /// Journals a founding the fog yield allowed.
     pub(super) fn note_fog_founding(&self, site: Pos, yielded: bool) {
         if yielded {
+            let tag = self.fog_yield_tag();
             think!(self.journal(), Expansion, Decision,
                    "Fog veto yields to a stranded Settler at {site:?}";
-                   "fog-yields-to-a-stranded-settler: a Settler of ours has walked \
+                   "{tag}: a Settler of ours has walked \
                     {FOG_STRANDED_STANDARD} standard turns; the site lies beyond our Loyalty \
                     reach on unexplored ground"; site);
         }

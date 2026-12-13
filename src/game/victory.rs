@@ -121,7 +121,7 @@ impl Game {
             .get(&pid)
             .and_then(|stats| stats.science_victory_points_per_turn)
             .filter(|speed| speed.is_finite() && *speed >= 0.0)
-            .unwrap_or_else(|| self.modeled_exoplanet_speed(pid))
+            .unwrap_or_else(|| self.modeled_exoplanet_speed(pid, self.turn))
     }
 
     /// The religion a majority of `pid`'s cities follow — the shipped test for

@@ -62,6 +62,37 @@ def a_repo_with(tmp: Path, worktrees: dict[str, str]) -> Path:
     return repo
 
 
+class ItFindsTheCloneItRunsFrom(unittest.TestCase):
+    """`--repo` defaulted to `~/CIVVIS`. On a machine whose clone has another
+    name the documented `--reap` printed FETCH FAILED and reaped nothing."""
+
+    def test_from_the_management_checkout_and_from_a_task_worktree(self):
+        with TemporaryDirectory() as tmp:
+            tmp = Path(tmp).resolve()
+            repo = a_repo_with(tmp, {"civvis-task": "agent/m/a/task-1"})
+            for tree in (repo, tmp / "civvis-task"):
+                with self.subTest(run_from=tree.name):
+                    (tree / "tools").mkdir(exist_ok=True)
+                    script = tree / "tools" / "civvis_worktree_audit.py"
+                    self.assertEqual(audit.default_repo(str(script)), str(repo))
+
+    def test_outside_a_repository_it_keeps_the_old_default(self):
+        import os
+        with TemporaryDirectory() as tmp:
+            script = Path(tmp).resolve() / "tools" / "civvis_worktree_audit.py"
+            script.parent.mkdir()
+            self.assertEqual(audit.default_repo(str(script)),
+                             os.path.expanduser("~/CIVVIS"))
+
+    def test_the_default_is_this_clone(self):
+        """What a bare `civvis_worktree_audit.py --reap` now audits."""
+        here = Path(__file__).resolve().parents[1]
+        listed = run("git", "-C", str(here), "worktree", "list", "--porcelain").stdout
+        self.assertEqual(audit.default_repo(),
+                         listed.splitlines()[0].split(" ", 1)[1])
+        self.assertTrue(Path(audit.default_repo(), ".git").exists())
+
+
 class OnlyTaskWorktreesAreRemoved(unittest.TestCase):
     def reaped(self, repo: Path):
         with mock.patch.object(audit, "process_is_running_from", lambda p: False), \

@@ -148,8 +148,7 @@ impl AdvancedAi {
             return None;
         }
         let _memo = g.query_memo();
-        g.cities
-            .values()
+        super::native_route_offers::destinations(g, pid, origin)
             .filter(|city| {
                 let owner = city.owner;
                 let rival = &g.players[owner];
@@ -161,7 +160,6 @@ impl AdvancedAi {
                     && !g.is_at_war(pid, owner)
                     && !g.has_tourism_trade_route(pid, owner)
             })
-            .filter(|city| g.can_establish_trade_route(pid, origin, city.id))
             .map(|city| {
                 (
                     g.domestic_tourists(city.owner),

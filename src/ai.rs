@@ -448,6 +448,9 @@ mod gold_spending;
 mod great_people;
 mod industrial_zones;
 mod launch_pad_resume;
+/// `monument-first`: the capital's Monument is the opening's second build.
+/// See `ai/monument_opens_the_city.rs`.
+mod monument_opens_the_city;
 mod movement_risk;
 mod native_duel_chapel_reserve;
 /// The navy: which ships, where they can launch and chart, and the water
@@ -483,6 +486,8 @@ mod scout_scout;
 /// See `ai/settlers.rs`.
 mod settlers;
 mod siege_support;
+#[cfg(test)]
+mod spreader_march_tests;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -1651,10 +1656,12 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor-2`.
     pub(crate) capital_campus_first: bool,
-    /// A city's Monument ahead of the military floor and the Settler step;
-    /// the capital first sends out two Settlers. This governor reached
-    /// the Monument only after the floor, the Settler, the Builders and the
-    /// Trader, so across the 14 live King Gran Colombia games of 2026-10-01/02
+    /// A city's Monument ahead of the military floor and the Settler step.
+    /// In the opening book the capital's Monument is its second build
+    /// (`ai/monument_opens_the_city.rs`); past the book this governor's step
+    /// lets the capital stop for it once two Settlers are out. This governor
+    /// reached the Monument only after the floor, the Settler, the Builders
+    /// and the Trader, so across the 14 live King Gran Colombia games of 2026-10-01/02
     /// only 54-57% of our cities older than 20 turns held one from turn 60 to
     /// 100 (27% at turn 30). A new city's first 40 turns went 3.5% to the
     /// Monument against 6.9% to Walls and about a quarter to soldiers and
@@ -3250,6 +3257,11 @@ pub struct BasicAi {
     /// The strategic controller's already-closed Settler pipeline, lent
     /// only while it delegates city production. Basic-only play leaves it off.
     pub(crate) delegated_wanderer_hold: bool,
+    /// `delegated-settler-asks-the-walker`: per city with an empty queue, the
+    /// Settler count (alive and queued) below which the strategic
+    /// controller's site gate admits one more, lent only while it delegates
+    /// city production. `None` everywhere else; see `settler_seat_admits`.
+    pub(crate) settler_seat_caps: Option<BTreeMap<u32, usize>>,
     /// Let a second Settler enter the pipeline while one is already walking,
     /// once the empire holds two cities and is still at least two short of
     /// its target. Set only through `AdvancedAi::enable_parallel_settlers`
@@ -4677,6 +4689,7 @@ impl BasicAi {
             settler_backlog_brake: false,
             settler_backlog_brake_2: false,
             delegated_wanderer_hold: false,
+            settler_seat_caps: None,
             parallel_settlers: false,
             host_settler_pop: false,
             land_grab: false,
@@ -4904,10 +4917,26 @@ impl BasicAi {
         position: Pos,
         envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
     ) -> bool {
+        Self::anything_can_reach_from(g, pid, position, Self::attackers_at(position, envelopes))
+    }
+
+    fn attackers_at(
+        position: Pos,
+        envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
+    ) -> impl Iterator<Item = u32> + '_ {
+        envelopes
+            .iter()
+            .filter_map(move |(id, reach)| reach.contains(&position).then_some(*id))
+    }
+
+    fn anything_can_reach_from(
+        g: &Game,
+        pid: usize,
+        position: Pos,
+        mut attackers: impl Iterator<Item = u32>,
+    ) -> bool {
         if Self::movement_hazard_damage(g, pid, position) > 0.0
-            || envelopes.iter().any(|(enemy_id, reach)| {
-                reach.contains(&position) && g.units.contains_key(enemy_id)
-            })
+            || attackers.any(|id| g.units.contains_key(&id))
         {
             return true;
         }
@@ -4937,6 +4966,22 @@ impl BasicAi {
         position: Pos,
         envelopes: &[(u32, std::sync::Arc<EnvelopeReach>)],
     ) -> IncomingDamage {
+        Self::incoming_damage_from(
+            g,
+            pid,
+            uid,
+            position,
+            Self::attackers_at(position, envelopes),
+        )
+    }
+
+    fn incoming_damage_from(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        position: Pos,
+        attackers: impl Iterator<Item = u32>,
+    ) -> IncomingDamage {
         let Some(unit) = g.units.get(&uid) else {
             return IncomingDamage::LETHAL;
         };
@@ -4963,10 +5008,8 @@ impl BasicAi {
             )
         });
         let unit_damage: IncomingDamage = {
-            envelopes
-                .iter()
-                .filter(|(_, reach)| reach.contains(&position))
-                .filter_map(|(enemy_id, _)| g.units.get(enemy_id).map(|enemy| (*enemy_id, enemy)))
+            attackers
+                .filter_map(|id| g.units.get(&id).map(|enemy| (id, enemy)))
                 .map(|(enemy_id, enemy)| {
                     let spec = &g.rules.units[enemy.kind];
                     let attack = if spec.has_ranged_attack() {
@@ -6175,6 +6218,12 @@ impl BasicAi {
             if self.play_scout_scout_opening(g, pid, *cid) {
                 continue;
             }
+            // `monument-first`: the capital's Monument follows the opening's
+            // first build, ahead of the population-two Settler genes and the
+            // book's next slot. See `ai/monument_opens_the_city.rs`.
+            if self.play_monument_after_the_first_build(g, pid, *cid) {
+                continue;
+            }
             // `opening-builder-after-the-first-settler`: the capital's first
             // Builder follows its first Settler. See `opening_builder.rs`.
             if self.play_opening_builder(g, pid, *cid, n_cities, active_settlers, builders) {
@@ -6819,24 +6868,29 @@ impl BasicAi {
         (spec.strength.max(spec.ranged_attack_strength()) / best).clamp(0.2, 1.0)
     }
 
-    /// Destinations not already served by this empire that at least one of
-    /// its cities can legally reach. Routes are unique by owner/destination,
-    /// so each entry is one concrete job for one available or queued Trader.
-    fn open_trade_destinations(g: &Game, pid: usize) -> usize {
-        let origins = g.player_city_ids(pid);
-        g.cities
-            .keys()
-            .filter(|destination| {
-                origins
-                    .iter()
-                    .any(|origin| g.can_establish_trade_route(pid, *origin, **destination))
-            })
-            .count()
+    /// One Trader can take each directed city pair. Stop once we have
+    /// enough jobs to answer the purchase or production question.
+    fn open_trade_pairs(g: &Game, pid: usize, limit: usize) -> usize {
+        if limit == 0 {
+            return 0;
+        }
+        let mut count = 0;
+        for origin in g.cities.values().filter(|c| c.owner == pid) {
+            for &dest in g.cities.keys() {
+                if g.can_establish_trade_route(pid, origin.id, dest) {
+                    count += 1;
+                    if count == limit {
+                        return count;
+                    }
+                }
+            }
+        }
+        count
     }
 
     fn should_add_trader(g: &Game, pid: usize, traders: usize) -> bool {
         g.active_routes(pid) + (traders as i64) < g.trade_capacity(pid)
-            && traders < Self::open_trade_destinations(g, pid)
+            && traders < Self::open_trade_pairs(g, pid, traders + 1)
     }
 
     #[cfg(test)]
@@ -7572,19 +7626,7 @@ impl BasicAi {
         // `allow_livelock_retread` still overrides both: a proven livelock
         // escape has to be allowed back through the pocket it came from.
         let whole_turn = self.whole_turn_backtrack_guard && !allow_livelock_retread;
-        let revisits_this_turn =
-            self.last_path_step_from
-                .borrow()
-                .get(&uid)
-                .is_some_and(|(turn, trail)| {
-                    *turn == g.turn
-                        && if whole_turn {
-                            trail.contains(&to)
-                        } else {
-                            trail.last() == Some(&to)
-                        }
-                });
-        if revisits_this_turn {
+        if self.revisits_this_turn(g.turn, uid, to, whole_turn) {
             return false;
         }
         // The same refusal over the unit's last several turns rather than its
@@ -7603,6 +7645,20 @@ impl BasicAi {
         true
     }
 
+    fn revisits_this_turn(&self, turn: u32, uid: u32, to: Pos, whole_turn: bool) -> bool {
+        self.last_path_step_from
+            .borrow()
+            .get(&uid)
+            .is_some_and(|(when, trail)| {
+                *when == turn
+                    && if whole_turn {
+                        trail.contains(&to)
+                    } else {
+                        trail.last() == Some(&to)
+                    }
+            })
+    }
+
     /// Remember the tile a pathed move left, which is what the same-turn
     /// reversal guard reads.
     fn record_path_step(&self, g: &Game, uid: u32, from: Pos) {
@@ -7612,6 +7668,28 @@ impl BasicAi {
             *entry = (g.turn, Vec::new());
         }
         entry.1.push(from);
+    }
+
+    /// A healthy spreader on the native Religious seat is walking to a
+    /// foreign city. Scouting, healing and defending home use other routes.
+    fn spreading_abroad(&self, g: &Game, pid: usize, uid: u32, target: Pos, range: i32) -> bool {
+        if !self.charts_rival_majorities
+            || range != 1
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+        {
+            return false;
+        }
+        let unit = &g.units[&uid];
+        unit.charges > 1
+            && unit.hp == 100
+            && matches!(unit.kind.as_str(), "missionary" | "apostle")
+            && unit.religion.is_some()
+            && unit.religion == g.players[pid].religion
+            && g.city_at(target).is_some_and(|cid| {
+                let owner = g.cities[&cid].owner;
+                owner != pid && !g.is_at_war(pid, owner)
+            })
     }
 
     /// Move toward a target without insisting on entering its tile. Religious
@@ -7633,6 +7711,15 @@ impl BasicAi {
         if g.wdist(cur, target) <= stop_range {
             return false;
         }
+        // Replaying t152 of civvis-t11-20261206T010515Z plans two steps
+        // from (69,19). The next frame finds the Missionary only one step
+        // away at (69,18). Replanning sent it straight back to (69,19)
+        // because the previous plan had recorded (69,18) as its last stop.
+        // Keep the whole trail on a quiet march, after escapes and risk
+        // decisions. A declined step must still try the other routes.
+        let march = self.spreading_abroad(g, pid, uid, target, stop_range);
+        let turn = g.turn;
+        let fresh = |to| !march || !self.revisits_this_turn(turn, uid, to, true);
         let mut local: Vec<Pos> = g
             .nbrs(cur)
             .into_iter()
@@ -7668,7 +7755,7 @@ impl BasicAi {
             }
             // A neighbor can still be refused (stacking, ZOC); try the next
             // improving tile before paying for A*.
-            if self.path_move(g, pid, uid, next) {
+            if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
         }
@@ -7679,13 +7766,14 @@ impl BasicAi {
             .route_step(uid, target, stop_range)
             .filter(|p| g.can_move(uid, *p))
         {
-            if self.path_move(g, pid, uid, next) {
+            if fresh(next) && self.path_move(g, pid, uid, next) {
                 return true;
             }
             // A peer can take the A* tile first; sidestep at equal distance so
             // a marching column keeps flowing around the blockage.
             for p in g.nbrs(cur) {
                 if g.wdist(p, target) == g.wdist(cur, target)
+                    && fresh(p)
                     && g.can_move(uid, p)
                     && self.path_move(g, pid, uid, p)
                 {
@@ -7702,7 +7790,7 @@ impl BasicAi {
         // the unit is otherwise standing still this turn, so this replaces a
         // hold and never a march anybody already chose.
         if let Some(dest) = g.pass_through_destination(uid, target, stop_range) {
-            if self.path_walk_to(g, pid, uid, dest) {
+            if fresh(dest) && self.path_walk_to(g, pid, uid, dest) {
                 return true;
             }
         }
