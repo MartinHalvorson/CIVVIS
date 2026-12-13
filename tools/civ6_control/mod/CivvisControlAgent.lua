@@ -10083,6 +10083,18 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local fortifyTurns = try(function() return unit:GetFortifyTurns(); end, nil);
 		local embarked = try(function() return unit:IsEmbarked(); end, nil);
 		local cityColumn = garrisonCityPlots[unitX];
+		-- The production replan can see a new city before Members() drops
+		-- its founder. In civvis-t11-20261206T060847Z t1 the second frame
+		-- sent the consumed Settler walking (unit_gone) and the escort back
+		-- to its start. A request alone proves nothing. Match the owner's
+		-- city, the site and the very Settler still executing this operation.
+		if name == "UNIT_SETTLER" and activity == "operation"
+				and cityColumn and cityColumn[unitY] then
+			local founders = CivvisFrames.founders;
+			local site = founders and founders.turn == turn and founders.owner == pid
+				and founders.sites[unitId];
+			if site and site.x == unitX and site.y == unitY then return; end
+		end
 		CivvisLedger.kinds[tostring(unitId)] = name;
 		if unitId >= 0 and unitX >= 0 and unitY >= 0 then
 			CivvisLedger.positions[tostring(unitId)] = { x = unitX, y = unitY };
@@ -20646,6 +20658,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				-- loop a wrong conclusion, stated twice.
 				--
 				emit("found", { turn = turn, unit = subject, x = atX, y = atY });
+				if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+					local founders = CivvisFrames.founders;
+					if not founders or founders.turn ~= turn or founders.owner ~= pid then
+						founders = { turn = turn, owner = pid, sites = {} };
+						CivvisFrames.founders = founders;
+					end
+					founders.sites[subject] = { x = atX, y = atY };
+				end
 				CivvisFrames.noteFounding(player, turn, true);
 			end
 			return placed, "found";
