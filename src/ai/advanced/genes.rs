@@ -6246,6 +6246,14 @@ pub const GENES: &[Gene] = &[
     // watch, for Castles and Siege Tactics, and claims the capital's walls.
     // Live-duel profile only. See `advanced/duel_war_learns_the_castle_2.rs`.
     Gene { tag: "duel-war-learns-the-castle-2", field: "duel_war_learns_the_castle_2", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle_2, disable: AdvancedAi::disable_duel_war_learns_the_castle_2 },
+    // `captives-come-home-3`: version 2 of `captives-come-home` (which it
+    // carries), and while a rival races to space the ransom ceiling also
+    // counts Gold a turn. Live Emperor-Deity 12-11..13: 196 asks for our
+    // captured Spies in 38 games, 5 closed; the captors named a median 990
+    // in the race (95 Gold and 36 a turn) against the 200 cap, and their
+    // captives held the Spy slots for the rest of the game. See
+    // `advanced/captives_come_home.rs`.
+    Gene { tag: "captives-come-home-3", field: "captives_come_home_3", kind: Kind::OptIn, enable: AdvancedAi::enable_captives_come_home_3, disable: AdvancedAi::disable_captives_come_home_3 },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

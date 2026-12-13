@@ -7509,6 +7509,11 @@ pub struct AdvancedAi {
     /// near the capital. See `advanced/duel_war_learns_the_castle_2.rs`.
     /// Opt-in.
     duel_war_learns_the_castle_2: bool,
+    /// `captives-come-home-3`: version 3 of the family, carrying versions 1
+    /// and 2. While a rival races to space, the ransom ceiling counts half our
+    /// net Gold a turn at the mod's 25-turn book. See
+    /// `advanced/captives_come_home.rs`. Off by default.
+    captives_come_home_3: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See

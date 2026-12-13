@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `captives-come-home-3` | off (unmeasured) | Opt-in gene `captives-come-home-3` (version 3, carrying versions 1 and 2): the ransom counts Gold a turn while a rival races to space; see `advanced/captives_come_home.rs`. | 2 \| 3 |
 | `duel-war-learns-the-castle-2` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-2`: the live duel capital's next wall tier at peace once the rival fields at least our power and its engines or a war party stand near; see `advanced/duel_war_learns_the_castle_2.rs`. | 1 \| 2 |
 | `fuel-units-wait-for-the-income` | off (unmeasured) | Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`. | 1 \| 1 |
 | `napoleon-a-well-organised-system` | off (unmeasured) | Napoleon's maxim LVI: a policy card's production counts 1.5x in the choice of cards. | 1 \| 1 |
