@@ -14806,26 +14806,48 @@ impl Game {
         14 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
     }
 
+    /// Date a new warning can announce. The Online host halves both
+    /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
+    /// The first playable turn is 1 even though a fresh world stores 0 in
+    /// world_era_since. Keep the existing scaling for the other speeds.
+    fn era_warning_end(&self) -> Option<u32> {
+        let speed = self.game_speed;
+        let online = speed == GameSpeed::Online;
+        let (start, minimum, maximum, warning) = if online {
+            (
+                self.world_era_since.max(1),
+                ERA_MINIMUM_TURNS * speed.cost_percent() / 100,
+                ERA_MAXIMUM_TURNS * speed.cost_percent() / 100,
+                NEXT_ERA_COUNTDOWN_TURNS,
+            )
+        } else {
+            (
+                self.world_era_since,
+                speed.scale_turns(ERA_MINIMUM_TURNS),
+                speed.scale_turns(ERA_MAXIMUM_TURNS),
+                speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS),
+            )
+        };
+        let earliest = start.saturating_add(minimum);
+        let latest = start.saturating_add(maximum);
+        let end = self.turn.saturating_add(warning);
+        if end >= latest {
+            return Some(latest);
+        }
+        if online && end < earliest {
+            return None;
+        }
+        (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
+    }
+
     fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
         }
-        let progress_era = self.era_from_progress();
-        let minimum = self.game_speed.scale_turns(ERA_MINIMUM_TURNS);
-        let maximum = self.game_speed.scale_turns(ERA_MAXIMUM_TURNS);
-        let countdown = self.game_speed.scale_turns(NEXT_ERA_COUNTDOWN_TURNS);
+        // Preserve a running warning, including a countdown supplied by
+        // the host. Only a world still waiting for a warning needs a poll.
         if self.world_era_countdown_end.is_none() {
-            let minimum_end = self.world_era_since.saturating_add(minimum);
-            let maximum_end = self.world_era_since.saturating_add(maximum);
-            if progress_era > self.world_era {
-                self.world_era_countdown_end = Some(
-                    self.turn
-                        .saturating_add(countdown)
-                        .clamp(minimum_end, maximum_end),
-                );
-            } else if self.turn.saturating_add(countdown) >= maximum_end {
-                self.world_era_countdown_end = Some(maximum_end);
-            }
+            self.world_era_countdown_end = self.era_warning_end();
         }
         let Some(end) = self.world_era_countdown_end else {
             return;

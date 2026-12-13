@@ -8685,7 +8685,7 @@ pub struct AdvancedAi {
     /// tier-2 government also carries 5 influence per turn against 3, two
     /// envoys per threshold against one, two Diplomatic Favor per turn against
     /// one, and Merchant Republic's `district_production_pct 15` and
-    /// `trade_route_capacity 2` on top.
+    /// `governor_gold_pct 10` on top.
     ///
     /// The gene supplies the goal the chooser is missing and nothing else:
     /// `goal_pick` already walks the prerequisite chain to the cheapest
@@ -13489,6 +13489,7 @@ mod land_grab_outlasts;
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
 mod native_breach_garrison_upgrade;
+mod native_route_offers;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -27139,9 +27140,7 @@ impl AdvancedAi {
         // Every destination reads the same board; see `culture_route_bonus`,
         // which asks for the whole empire's Tourism per candidate.
         let _memo = g.query_memo();
-        g.cities
-            .values()
-            .filter(|city| g.can_establish_trade_route(pid, origin, city.id))
+        native_route_offers::destinations(g, pid, origin)
             .map(|city| {
                 (
                     self.trade_route_destination_value_from(g, pid, Some(origin), city, strategy),
