@@ -480,17 +480,19 @@ describe a much smaller historical rules workload.
 
 - `civvis::obs_tensor::obs_tensor(&game, pid)` renders a fog-honest spatial
   observation: 25 named `f32` feature planes over the wrapped map plus named
-  public/global scalars. `civvis selfplay` exports these tensors and outcome
-  labels, and `tools/train_spatial.py` trains a wrap-aware PyTorch model.
-  Nothing in the Rust runtime loads that checkpoint yet.
+  public/global scalars. `civvis selfplay` exported these tensors and
+  outcome labels until it was removed with the closed experiments in #7455
+  (`docs/closed/README.md`). Nothing in the Rust runtime loads a spatial
+  checkpoint.
 - `evolve::features` is a different representation: 25 full-state empire
   aggregates. `tools/train_valuenet.py` can fit a 25→64→32→1 state-value MLP
   and write `evolved/valuenet.json`. That artifact is local/generated, not
   committed or embedded.
-- `decision_features` widens the scalar input to 34 terms and raises measured
-  action visibility from 44.5% to 86.1%. `action_space` supplies stable IDs for
-  all 77 action variants plus contextual destination features. These are
-  useful offline data surfaces; neither is a live learned policy.
+- `decision_features` widened the scalar input to 34 terms and raised measured
+  action visibility from 44.5% to 86.1%, and `action_space` supplied stable IDs
+  for all 77 action variants plus contextual destination features. Both were
+  offline data surfaces for the closed studies and were removed with them in
+  #7455; `action_space` keeps the action-kind names.
 - `StrategicAi` rolls out adaptive and victory-lane branches, blending a
   compatible net at 25% when one exists and using score share when it does not.
 
