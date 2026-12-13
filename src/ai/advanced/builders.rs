@@ -116,6 +116,10 @@ impl AdvancedAi {
         // which its spec does not carry. Zero with the gene off. See
         // `advanced/sweden_builds_open_air_museums.rs`.
         value += self.open_air_museum_value(g, pid, pos, improvement, strategy);
+        // `unique-improvement-closes-the-dark-age`: the first unique
+        // improvement while it would turn this era's Dark Age Normal. Zero
+        // with the gene off. See `advanced/unique_improvement_closes_the_age.rs`.
+        value += self.unique_improvement_age_premium(g, pid, improvement);
         if let Some(resource) = &tile.resource {
             // Only the improvement that actually works the resource connects
             // it. A Farm on an Iron hill was scoring the same premium as the
@@ -749,6 +753,10 @@ impl AdvancedAi {
                            here_shortfall,
                        ),
                        strategy.as_str(), here.len(); current);
+                // Read before the order, which books the Moment itself.
+                let closing = (self.unique_improvement_age_premium(g, pid, improvement) > 0.0)
+                    .then(|| self.unique_improvement_age_short(g, pid))
+                    .flatten();
                 if g.apply(
                     pid,
                     &Action::Improve {
@@ -761,6 +769,7 @@ impl AdvancedAi {
                     // ⚠ Journal AFTER the engine answers. `first-luxury-first`
                     // says nothing while it is off.
                     self.note_first_luxury_opened(g, pid, current, improvement);
+                    self.note_unique_improvement_closes_the_age(g, current, improvement, closing);
                     return true;
                 }
             }
