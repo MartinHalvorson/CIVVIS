@@ -203,6 +203,21 @@ impl Game {
             ));
         }
         if self.world_era <= 5 {
+            // WC_RES_SOVEREIGNTY targets the MinorCivBonuses roster in
+            // database order, including types with no known city-state.
+            push(Self::congress_resolution(
+                "sovereignty",
+                "Sovereignty",
+                [
+                    "scientific",
+                    "religious",
+                    "trade",
+                    "cultural",
+                    "militaristic",
+                    "industrial",
+                ]
+                .map(str::to_string),
+            ));
             let mut districts: BTreeSet<String> = self
                 .rules
                 .districts
