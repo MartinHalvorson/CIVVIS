@@ -4,7 +4,7 @@
  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. Boards from T11/T12 runs of 2026-12-10..13 whose summary.json records the genome without the gene, chosen by pick.py from the runs' state rows; each run's own events.jsonl (snapshotted, cut after its last case turn) cut after the first state row of the case turn. Both arms run one ci-profile civvis_orders --resumed built from this PR with the run's own forced genome (each --with) and victory lane; the on arm adds --with duel-war-learns-the-castle-2. Tally: {'trigger-peace': (19, 15, 0, 15, 0, 0), 'trigger-war': (21, 11, 0, 11, 5, 5), 'control-quiet': (29, 0, 0, 0, 3, 3), 'control-weaker': (1, 0, 0, 0, 0, 0), 'control-6p': (8, 0, 0, 0, 0, 0)} (complete boards, orders changed, off researches the next wall tech, on researches it, off builds walls, on builds walls)",
  "archive": {
   "path": "docs/eval/2026-12-13-duel-war-learns-the-castle-2.native-queries.tar.xz",
-  "sha256": "6340eec971ed5aeb16dd6c9c183eb8ee6aba664ab538698a39f4a68fbf3208d9"
+  "sha256": "bbed0966954303353791a1df8274f390833b2b44eda87d5c835d514aef936562"
  },
  "members": [
   "native-queries/0000/result.json",
