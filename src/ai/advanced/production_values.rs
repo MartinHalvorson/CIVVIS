@@ -21,6 +21,7 @@ use crate::shared_sort::SharedSort;
 mod capital_sortie;
 mod garrison_firepower;
 mod native_paid_garrison;
+mod water_park;
 
 impl AdvancedAi {
     pub(super) fn culture_preserves_resort_site(
@@ -1998,16 +1999,13 @@ impl AdvancedAi {
             }
         }
 
-        let Some((stage, need, _, _, city, _, item)) = best else {
-            return;
-        };
-        if stage == 0 {
+        if let Some((0, need, _, _, city, _, ref item)) = best {
             if let Some((next, finish, now)) = self.quicker_native_entertainment_after_queue(
                 g,
                 pid,
                 plan,
                 &shortfalls,
-                (city, need, &item),
+                (city, need, item),
             ) {
                 think!(self.journal(), Economy, Decision,
                        "{} waits for {} to open the quicker Entertainment Complex", g.cities[&city].name, g.cities[&next].name;
@@ -2015,6 +2013,14 @@ impl AdvancedAi {
                 return;
             }
         }
+        // Prefer the cheaper land chain. Only spend an unused reservation on
+        // the first coastal chain when it can reach other short cities.
+        let Some((city, item)) = best
+            .map(|(_, _, _, _, city, _, item)| (city, item))
+            .or_else(|| self.coastal_amenity_stage(g, pid, plan, &shortfalls))
+        else {
+            return;
+        };
         let recovery = if g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * city_ids.len() as f64
         {
