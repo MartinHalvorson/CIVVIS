@@ -8874,6 +8874,15 @@
           "doomed-blow-veto-2": null
         }
       },
+      "duel-war-learns-the-castle": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "duel-war-learns-the-castle": null,
+          "duel-war-learns-the-castle-2": null
+        }
+      },
       "early-contact-window": {
         "rule_on": [],
         "head": "early-contact-window",

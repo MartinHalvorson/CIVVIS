@@ -15072,10 +15072,9 @@ impl Game {
             })
     }
 
-    /// The native simulator's laser-station model. It remains separate from
-    /// the host reading below because advancing a speculative game must never
-    /// mutate it using a snapshot's real-world measurement.
-    fn modeled_exoplanet_speed(&self, pid: usize) -> f64 {
+    /// Native flight speed for the interval starting on this turn. Speculative
+    /// play uses the model even if the host supplied a speed for the rankings.
+    fn modeled_exoplanet_speed(&self, pid: usize, interval_start: u32) -> f64 {
         let p = &self.players[pid];
         if !p.science_projects.contains("exoplanet_expedition") {
             return 0.0;
@@ -15089,6 +15088,7 @@ impl Game {
                 .get("project:terrestrial_laser_station")
                 .copied()
                 .unwrap_or(0) as f64
+            + self.station_flight_bonus(pid, interval_start)
     }
 
     fn advance_exoplanet(&mut self, pid: usize) {
@@ -15100,9 +15100,11 @@ impl Game {
             return;
         }
         let destination = self.science_victory_points_needed(pid);
-        self.players[pid].exoplanet_distance = (self.players[pid].exoplanet_distance
-            + self.modeled_exoplanet_speed(pid))
-        .min(destination);
+        // Congress has settled this turn's competitions already. A prize
+        // just announced affects the flight ahead, after this elapsed leg.
+        let speed = self.modeled_exoplanet_speed(pid, self.turn.saturating_sub(1));
+        self.players[pid].exoplanet_distance =
+            (self.players[pid].exoplanet_distance + speed).min(destination);
         if self.players[pid].exoplanet_distance >= destination {
             self.set_winner(pid, "science");
         }

@@ -375,11 +375,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // converted any points after Lauder to Faith.
     // Gathering Storm converts America's diplomatic slots to Wildcards
     // and gives Merchant Republic no unconditional Trade Route capacity.
+    // Gathering Storm's ObsoletePolicies retires Ilkum at Serfdom and
+    // both Serfdom and Bastions at Public Works.
     // Goddard and Kwolek join the roster. Von Braun grants Space Race
     // production in place of the previously modeled Wonder production.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3e292210d555b574"
+        "fnv1a64:e22de3d77cc92e66"
     );
 }
 
