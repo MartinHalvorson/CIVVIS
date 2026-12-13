@@ -29,64 +29,96 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Fourth run. The third found that 256 codegen units, in place of the `ci`
-  # profile's sixteen, cut the rebuild after an edit of a module's tests from
-  # about 190 seconds to about 70 with the incremental cache, and left the
-  # tests as fast. The profile is also the gate's, which builds from nothing
-  # with no cache. So before the profile is given more units: what do they do
-  # to the gate's own build, its memory and its test run? Runners differ by a
-  # sixth between jobs, so each job builds both ways on one runner, and each
-  # pair is run in both orders.
-  gate:
+  # Sixth run. The command the guide gives for a local run, exactly, with and
+  # without `CARGO_PROFILE_CI_CODEGEN_UNITS=256`: every test target and not
+  # the unit tests alone, the incremental cache as the profile sets it, and
+  # `cargo test`, not nextest. The third run measured the unit-test binary
+  # only. Each setting twice.
+  local:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        # Fifth run. More units made the gate's build and its tests slower
-        # (256: about 8% each; 1024: 18% and 7%). So does the other direction
-        # make them faster? Eight and four, each beside sixteen, both orders.
-        order: ["16 8", "8 16", "16 4", "4 16"]
+        setting: ["old a", "new a", "old b", "new b"]
     env:
-      CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
       CARGO_TERM_COLOR: never
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
-      ORDER: ${{ matrix.order }}
+      SETTING: ${{ matrix.setting }}
+      GENE: defend_force_holds_the_city
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-gate-toolchain
-      - uses: taiki-e/install-action@nextest
       - name: Fetch the dependencies, so no build below waits on the network
         run: cargo fetch --locked
       - name: Measure
         run: |
           set -uo pipefail
+          unset CARGO_INCREMENTAL
+          case "$SETTING" in new*) export CARGO_PROFILE_CI_CODEGEN_UNITS=256 ;; esac
+          echo "CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-unset} CARGO_PROFILE_CI_CODEGEN_UNITS=${CARGO_PROFILE_CI_CODEGEN_UNITS:-unset} CARGO_PROFILE_CI_LTO=$CARGO_PROFILE_CI_LTO"
           : > "$RUNNER_TEMP/results.txt"
-          for units in $ORDER; do
-            export CARGO_PROFILE_CI_CODEGEN_UNITS="$units" CARGO_TARGET_DIR="$PWD/target-$units"
-            say() { echo "RESULT order $ORDER, $units units: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
-            python3 - > "$RUNNER_TEMP/build-line.txt" <<'PY'
-          import os, resource, subprocess, time
+          say() { echo "RESULT $SETTING: $*" | tee -a "$RUNNER_TEMP/results.txt"; }
+
+          # How long a command took and how much memory its largest process held.
+          timed() {
+            local label="$1"; shift
+            python3 - "$label" "$@" > "$RUNNER_TEMP/line.txt" <<'PY'
+          import os, resource, subprocess, sys, time
           start = time.time()
-          with open(os.environ["RUNNER_TEMP"] + "/build.txt", "w") as log:
-              status = subprocess.run(
-                  ["cargo", "nextest", "run", "--cargo-profile", "ci", "--locked", "--lib", "--no-run"],
-                  stdout=log, stderr=subprocess.STDOUT).returncode
+          with open(os.environ["RUNNER_TEMP"] + "/out.txt", "w") as log:
+              status = subprocess.run(sys.argv[2:], stdout=log, stderr=subprocess.STDOUT).returncode
           largest = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1048576
-          print(f"the gate's build from nothing: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB")
+          print(f"{sys.argv[1]}: {time.time() - start:.0f} s (exit {status}), largest process {largest:.1f} GB")
+          sys.exit(status)
           PY
-            say "$(cat "$RUNNER_TEMP/build-line.txt")"
-            grep -E "Finished|error" "$RUNNER_TEMP/build.txt" | tail -3
-            say "the build directory is $(du -sm "$CARGO_TARGET_DIR" | cut -f1) MB; its largest file $(find "$CARGO_TARGET_DIR" -type f -printf '%s %f\n' | sort -n | tail -1 | awk '{printf "%d MB (%s)", $1 / 1048576, $2}')"
-            for round in first second; do
-              start=$(date +%s)
-              cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/run.txt" 2>&1
-              status=$?
-              say "run every unit test, $round time: $(( $(date +%s) - start )) s (exit $status); $(grep -E 'Summary \[' "$RUNNER_TEMP/run.txt" | tail -1 | sed 's/^ *//')"
-            done
-            rm -rf "$CARGO_TARGET_DIR"
-          done
+            local status=$?
+            say "$(cat "$RUNNER_TEMP/line.txt"); $(grep -E '^test result: ' "$RUNNER_TEMP/out.txt" | awk '{p+=$4; f+=$6} END{if (NR) print NR " result lines, " p " passed, " f " failed"}')"
+            if [ "$status" -ne 0 ]; then tail -30 "$RUNNER_TEMP/out.txt"; fi
+          }
+          edit() {
+            python3 - "$1" "$2" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text(encoding="utf-8")
+          match = re.search(sys.argv[2], text)
+          assert match, f"no function to edit in {path}"
+          path.write_text(text[: match.end()] + "        std::hint::black_box(0u8);\n" + text[match.end():],
+                          encoding="utf-8")
+          print("edited", path, "after:", match.group(0).strip().splitlines()[-1][:100])
+          PY
+          }
+          all="cargo test --profile ci --locked"
+
+          echo "== from nothing"
+          timed "every test target built from nothing" $all --no-run
+          say "build directory $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
+          timed "built again, nothing changed" $all --no-run
+
+          echo "== one gene's tests, with the filter after the command"
+          timed "the command with the gene's name after it, nothing to build" $all "$GENE"
+
+          echo "== one line in the gene module's own code"
+          edit "src/ai/advanced/$GENE.rs" '\n(pub(\([a-z]+\))? )?fn \w+\([^)]*\)[^{;]*\{\n'
+          timed "after an edit of the gene's module: the command with the gene's name after it" $all "$GENE"
+
+          echo "== one line in that module's tests"
+          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+          timed "after an edit of its tests: the command with the gene's name after it" $all "$GENE"
+
+          echo "== a second line in that module's tests, unit tests only"
+          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+          timed "after a second edit of its tests: the same with --lib" $all --lib "$GENE"
+
+          echo "== a third line, every target again"
+          edit "src/ai/advanced/$GENE/tests.rs" '#\[test\]\n\s*fn \w+\(\) \{\n'
+          timed "after a third edit of its tests: every test target rebuilt, none run" $all --no-run
+          say "build directory now $(du -sm target | cut -f1) MB, of which the incremental cache $(du -sm target/ci/incremental 2>/dev/null | cut -f1) MB"
+
+          echo "== everything, as the checklist asks"
+          timed "the whole command, nothing to build" timeout 3000 $all
+
           echo
           echo "======== results"
           cat "$RUNNER_TEMP/results.txt"
