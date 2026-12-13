@@ -6704,8 +6704,8 @@ impl Game {
             return Err("invalid trade terms".into());
         }
         if (offer.open_borders || request.open_borders)
-            && (self.tree_effect(from, "open_borders") <= 0.0
-                || self.tree_effect(to, "open_borders") <= 0.0)
+            && (self.tree_effect(from, crate::name!("open_borders")) <= 0.0
+                || self.tree_effect(to, crate::name!("open_borders")) <= 0.0)
         {
             return Err("Open Borders requires Early Empire for both civilizations".into());
         }
@@ -7168,8 +7168,8 @@ impl Game {
                 deals.push(deal);
             }
         }
-        if self.tree_effect(viewer, "open_borders") > 0.0
-            && self.tree_effect(target, "open_borders") > 0.0
+        if self.tree_effect(viewer, crate::name!("open_borders")) > 0.0
+            && self.tree_effect(target, crate::name!("open_borders")) > 0.0
             && !self.has_open_borders(target, viewer)
         {
             let borders = DealItems {
@@ -7283,7 +7283,7 @@ impl Game {
         self.players
             .get(pid)
             .and_then(|player| player.borders_enforced)
-            .unwrap_or_else(|| self.tree_effect(pid, "open_borders") > 0.0)
+            .unwrap_or_else(|| self.tree_effect(pid, crate::name!("open_borders")) > 0.0)
     }
 
     /// Whether `mover` may enter `territory_owner`'s peaceful territory.
