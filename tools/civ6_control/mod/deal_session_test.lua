@@ -1082,6 +1082,45 @@ check("an empty quarantine holds nobody", trade.quarantinedUntil(41), nil)
 CivvisControlConfig.DealSessionQuarantine = nil
 check("no quarantine holds nobody", trade.quarantinedUntil(42), nil)
 
+-- ── A peace ask has its own, shorter hold ──
+-- Live civvis-t12-20261213T042944Z: the t37 peace ask hung the Ottomans'
+-- turn, the game-long hold sent none of the 13 peace asks after it, and the
+-- seat was eliminated at t134. The climb now names a shorter peace hold.
+CivvisControlConfig.DealSessions = true
+CivvisControlConfig.DealSessionQuarantine = "44:1090,45:1090,46:1090"
+CivvisControlConfig.DealSessionPeaceQuarantine = "44:91,46:95"
+TURN = 92
+local requestedBeforePeaceHold = #sessions.requested
+local heldTrade, heldTradeSeller = fixture()
+local okTrade, whyTrade = applyOrder(heldTradeSeller, 7,
+	{ kind = "sell", subject = "44", verb = "RESOURCE_DYES=1", x = 60 }, TURN)
+check("a hung rival's trade ask keeps the game-long hold", whyTrade, "quarantined")
+check("…sending nothing", #heldTrade.sends, 0)
+check("…and not submitted", okTrade, false)
+local reopened, reopenedPlayer = fixture({ atWar = true })
+local okReopened = applyOrder(reopenedPlayer, 7, { kind = "peace", subject = "44" }, TURN)
+check("a peace ask past its own hold opens its session", #sessions.requested,
+	requestedBeforePeaceHold + 1)
+check("…and is not refused", okReopened, true)
+trade.close(7, 44, "test_peace_hold_over")
+local inside, insidePlayer = fixture({ atWar = true })
+local _, whyInside = applyOrder(insidePlayer, 7, { kind = "peace", subject = "46" }, TURN)
+check("inside its own hold a peace ask is held", whyInside, "quarantined")
+check("…sending nothing", #inside.sends, 0)
+check("…with the peace hold's last turn in the ledger",
+	eventField(lastEvent("deal_session"), "until_turn"), "95")
+local unnamed, unnamedPlayer = fixture({ atWar = true })
+local _, whyUnnamed = applyOrder(unnamedPlayer, 7, { kind = "peace", subject = "45" }, TURN)
+check("a rival the peace hold does not name keeps the game-long hold for peace", whyUnnamed,
+	"quarantined")
+check("…opening no session", #sessions.requested, requestedBeforePeaceHold + 1)
+check("the peace hold is read per rival", trade.peaceQuarantinedUntil(46), 95)
+check("a rival not named has no peace hold", trade.peaceQuarantinedUntil(45), nil)
+CivvisControlConfig.DealSessionPeaceQuarantine = ""
+check("an empty peace hold holds nobody", trade.peaceQuarantinedUntil(44), nil)
+CivvisControlConfig.DealSessionQuarantine = nil
+CivvisControlConfig.DealSessionPeaceQuarantine = nil
+
 -- ── Peace-only mode keeps trade asks direct but still opens a peace session ──
 CivvisControlConfig.DealSessions = "peace"
 TURN = 90
