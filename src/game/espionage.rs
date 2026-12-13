@@ -14,13 +14,15 @@
 
 use super::*;
 
+const GAIN_SOURCES_TURNS: u32 = 8;
+
 impl Game {
-    /// Production, duration, offensive level, defensive level, stolen-boost
+    /// Production, offensive duration, offensive level, defensive level, stolen-boost
     /// bonus, and unrestricted-promotion flag for the espionage layer.
     pub fn spy_modifiers(&self, pid: usize) -> (f64, f64, i64, i64, i64, bool) {
         (
             1.0 + self.policy_effect(pid, crate::name!("spy_production_pct")) / 100.0,
-            1.0 + self.policy_effect(pid, crate::name!("spy_time_pct")) / 100.0,
+            1.0 + self.offensive_spy_time_pct(pid) / 100.0,
             (self.policy_effect(pid, crate::name!("offensive_spy_level"))
                 + self.empire_building_sum(pid, |building| {
                     building
@@ -229,7 +231,8 @@ impl Game {
 
     pub(super) fn spy_mission_spec(kind: &str) -> Option<(u32, f64)> {
         match kind {
-            "gain_sources" | "listening_post" => Some((8, 1.0)),
+            "gain_sources" => Some((GAIN_SOURCES_TURNS, 1.0)),
+            "listening_post" => Some((8, 1.0)),
             "counterspy" => Some((16, 1.0)),
             "fabricate_scandal" => Some((16, 0.56)),
             "siphon_funds" | "foment_unrest" => Some((8, 0.56)),
@@ -667,6 +670,43 @@ impl Game {
         Ok(())
     }
 
+    fn offensive_spy_time_pct(&self, pid: usize) -> f64 {
+        // MACHIAVELLIANISM_OFFENSIVESPYTIME and COMMEMORATION_ESPIONAGE_GA_REDUCTION
+        // both use ADJUST_SPY_OFFENSIVE_OPERATION_TIME (ReductionPercent 25).
+        let policy = self.policy_effect(pid, crate::name!("spy_time_pct"));
+        if self.dedication_active(pid, "bodyguard_of_lies") {
+            policy - 25.0
+        } else {
+            policy
+        }
+    }
+
+    fn spy_target_culturally_dominated(&self, spy: &Spy) -> bool {
+        let Some(city) = spy.city.and_then(|id| self.cities.get(&id)) else {
+            return false;
+        };
+        let other = &self.players[city.owner];
+        if city.owner == spy.owner || other.is_minor || other.is_barbarian || other.is_free_city {
+            return false;
+        }
+        // On a live board require both standings. A missing domestic count
+        // must never turn into an apparent zero and halve the forecast.
+        let stats = &self.observed_public_empire_stats;
+        if !stats.is_empty() {
+            return stats
+                .get(&spy.owner)
+                .and_then(|ours| ours.foreign_tourists)
+                .zip(
+                    stats
+                        .get(&city.owner)
+                        .and_then(|theirs| theirs.domestic_tourists),
+                )
+                .is_some_and(|(visitors, domestic)| visitors > domestic);
+        }
+        let visitors = self.foreign_tourists(spy.owner);
+        visitors > 0 && visitors > self.domestic_tourists(city.owner)
+    }
+
     /// Read only an offer from this Spy's current operation menu. A future
     /// turn of a rollout can retain facts from an older board.
     fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
@@ -678,9 +718,10 @@ impl Game {
         (offer.observed_turn == Some(self.turn)).then_some(offer)
     }
 
-    /// Modeled duration for the exact spy and mission, including Policy,
-    /// Linguist and game speed. A planner comparing two operations uses the
-    /// same duration as the engine that starts them.
+    /// Quote the operation once at dispatch, using the same clock for the
+    /// victory planners and the simulator. UnitOperations.Turns scales with
+    /// GameSpeeds.CostMultiplier. On Online the host's GetSpyOperationEndTurn
+    /// gives 4 turns for an 8-turn mission and 8 for a 16-turn Counterspy.
     pub(crate) fn spy_mission_duration(&self, spy: &Spy, kind: &str) -> Option<u32> {
         let (base_duration, _) = Self::spy_mission_spec(kind)?;
         // EspionagePopup.lua:72 shows the complete, already discounted
@@ -693,13 +734,20 @@ impl Game {
         {
             return Some(turns);
         }
-        let linguist = 1.0 + self.spy_promotion_effect(spy, "mission_time_pct") / 100.0;
-        Some(
-            self.standard_duration(
-                ((base_duration as f64 * self.spy_modifiers(spy.owner).1 * linguist).ceil() as u32)
-                    .max(1),
-            ),
-        )
+        let base = self.game_speed.scale(f64::from(base_duration));
+        if kind == "counterspy" {
+            return Some(base as u32);
+        }
+        // The host also shortens Listening Post, despite Offensive=0 in
+        // UnitOperations. The reductions add up before the one-turn floor.
+        let mut pct = 100.0
+            + self.offensive_spy_time_pct(spy.owner)
+            + self.spy_promotion_effect(spy, "mission_time_pct");
+        if self.spy_target_culturally_dominated(spy) {
+            // Expansion2_GlobalParameters: ESPIONAGE_MISSION_LENGTH_REDUCTION_CULTURAL_DOMINANCE.
+            pct -= 50.0;
+        }
+        Some(((base * pct / 100.0) as u32).max(1))
     }
 
     pub(super) fn do_spy_mission(
@@ -846,7 +894,11 @@ impl Game {
         let defender = city.owner;
         match mission.kind.as_str() {
             "gain_sources" => {
-                let sources_until = self.turn + self.standard_duration(24);
+                // ESPIONAGE_GAIN_SOURCES_DURATION_MULTIPLIER is 3. The
+                // benefit lasts three unmodified operations, even when
+                // earning it took fewer turns (12 on Online, 24 on Standard).
+                let base = self.game_speed.scale(f64::from(GAIN_SOURCES_TURNS)) as u32;
+                let sources_until = self.turn + 3 * base;
                 let spy = self.spies.get_mut(&spy_id).unwrap();
                 spy.sources_city = Some(city.id);
                 spy.sources_until = sources_until;
