@@ -302,7 +302,12 @@ fn assert_same_housing(game: &Game, label: &str) {
             reference_slots(game, pid),
             "slots, seat {pid}, {label}"
         );
-        let mut extras: Vec<Option<(&str, usize)>> = vec![None];
+        let mut extras = vec![
+            None,
+            Some(("writing", 0)),
+            Some(("custom_work", 0)),
+            Some(("custom_work", 3)),
+        ];
         for kind in KINDS {
             for count in [1, 3, 9] {
                 extras.push(Some((kind, count)));
@@ -313,6 +318,26 @@ fn assert_same_housing(game: &Game, label: &str) {
                 game.housed_great_works_with_extra(pid, extra),
                 reference_housing(game, pid, extra),
                 "seat {pid}, extra {extra:?}, {label}"
+            );
+        }
+    }
+}
+
+#[test]
+fn changing_the_remaining_kinds_preserves_palace_and_museum_choices() {
+    let (mut game, _) = museum_towns(51_917);
+    // Exercise every subset with the Palace and the two universal Plaza
+    // slots. Both art counters can compete for the same typed slots.
+    for mask in 0..1_u32 << GREAT_WORK_COUNTERS.len() {
+        for (bit, (_, counter)) in GREAT_WORK_COUNTERS.into_iter().enumerate() {
+            let count = if mask & (1 << bit) != 0 { 4 } else { 0 };
+            game.players[0].counters.insert(counter.into(), count);
+        }
+        for extra in [None, Some(("art", 1)), Some(("custom_work", 1))] {
+            assert_eq!(
+                game.housed_great_works_with_extra(0, extra),
+                reference_housing(&game, 0, extra),
+                "mask {mask}, extra {extra:?}"
             );
         }
     }
