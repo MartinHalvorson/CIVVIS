@@ -712,19 +712,19 @@ impl Game {
     /// movement field is a remaining-movement observation, not a fresh-turn
     /// allowance.
     pub(crate) fn unit_max_moves(&self, uid: u32) -> f64 {
+        self.host_unit_max_moves(uid)
+            .unwrap_or_else(|| self.unit_max_moves_at(uid, self.units[&uid].pos))
+    }
+
+    pub(super) fn host_unit_max_moves(&self, uid: u32) -> Option<f64> {
         // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
         // it: the allowance with every road, promotion, Great General, policy
         // and embarkation effect the host applies, in place of the board's
         // model of them. Zero or less is no reading, not an immobile unit.
-        if let Some(moves) = self
-            .host_unit_facts
+        self.host_unit_facts
             .get(&uid)
             .and_then(|facts| facts.max_moves)
             .filter(|moves| *moves > 0.0)
-        {
-            return moves;
-        }
-        self.unit_max_moves_at(uid, self.units[&uid].pos)
     }
 
     /// Whether `uid` could finish one observed host step from `from` at `to`.

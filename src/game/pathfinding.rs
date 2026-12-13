@@ -757,13 +757,21 @@ impl Game {
         R: FnMut(Pos, Pos),
         O: MovementFloodOutput<V>,
     {
-        let max_moves = self.unit_max_moves(uid);
         // One formation on an immutable board. Only the endpoints change
         // between steps, and the source is shared by all its neighbours.
         let unit = &self.units[&uid];
         let terms = self.step_terms(unit);
         let position = self.step_on_tile(unit);
         let mut allowance = self.flood_allowance(uid);
+        // Strike paths discard even an exactly spent step, so the full-turn
+        // exception for a more expensive step cannot apply. Otherwise use
+        // the same allowance cache for the unit's own tile and destinations.
+        // A host reading overrides only the starting budget test.
+        let full_start = !O::NEEDS_MOVEMENT_LEFT
+            && moves
+                >= self
+                    .host_unit_max_moves(uid)
+                    .unwrap_or_else(|| allowance(position(&self.map.tiles[&unit.pos])));
         let zoc = self.formation_zoc_test(uid);
         const UNSEEN: f64 = f64::NEG_INFINITY;
         let tile_count = self.map.tiles.len();
@@ -795,7 +803,9 @@ impl Game {
             let rem = scratch.movement_score[cur_index];
             debug_assert!(rem > 0.0 && scratch.movement_zoc[cur_index] != Some(true));
             let source = position(&map_tiles[cur_index]);
-            let fresh = cur == start && rem >= max_moves;
+            // A step never grants movement. The start's initial score
+            // cannot be improved and it is popped at most once.
+            let fresh = full_start && cur_index == start_index;
             let neighbors = self.map.neighbor_indices(cur_index);
             for &neighbor_index in neighbors.as_slice() {
                 let neighbor_index = neighbor_index as usize;
