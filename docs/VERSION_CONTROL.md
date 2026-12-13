@@ -381,8 +381,15 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
-cargo test --profile ci --locked
+CARGO_PROFILE_CI_LTO=off cargo test --profile ci --locked
 ```
+
+`CARGO_PROFILE_CI_LTO=off` is how the gate's test jobs build. Without it the
+`ci` profile runs thin-local LTO over every test binary, which the simulator's
+speed needs and the tests do not: on a gate runner the test binaries took
+16.9 minutes to build with it and 11.4 without, and the whole run is about a
+quarter shorter although the unit tests then run an eighth slower (#7327,
+#7409). Leave it out when building a simulator to measure.
 
 Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
