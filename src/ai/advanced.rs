@@ -23380,7 +23380,7 @@ impl AdvancedAi {
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)
-                    && self.science_endgame_queue_authoritative(g, pid, item)
+                    && self.science_endgame_queue_authoritative(g, pid, cid, item)
             });
             // The physical-person planner runs before this governor. Its
             // fresh district has no banked production yet and can score far
@@ -24597,7 +24597,8 @@ impl AdvancedAi {
         }
         preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
-        board.cities.get(&city)?.queue.first().cloned()
+        let choice = board.cities.get(&city)?.queue.first()?;
+        Some(preview.powered_laser_hint(&board, pid, city, choice))
     }
 
     /// The army target, raised while a war is running to account for the enemy
