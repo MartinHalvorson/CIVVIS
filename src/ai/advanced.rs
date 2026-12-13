@@ -10548,6 +10548,16 @@ pub struct AdvancedAi {
     /// Amenities. See `advanced/retainers_leads_an_amenity_crisis.rs`.
     /// Opt-in.
     retainers_leads_an_amenity_crisis: bool,
+    /// `rear-cities-industrialize-through-the-war`: at war with a major, a
+    /// city away from the front lets the Industrial Zone, Workshop, Factory
+    /// and power plant claims take a soldier's place when the build is done
+    /// within ten turns, and under `threatened-war-holds-the-claims` those
+    /// claims still run for the rear cities. See
+    /// `advanced/rear_cities_industrialize_through_the_war.rs`. Opt-in.
+    rear_cities_industrialize_through_the_war: bool,
+    /// The rear cities the industry claims may take during one idle-queue
+    /// pass under the war hold. `None` outside such a pass.
+    rear_industry_open_under_the_hold: Option<BTreeSet<u32>>,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
@@ -12781,6 +12791,9 @@ mod embassy_capital;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
+/// `rear-cities-industrialize-through-the-war`: see
+/// `advanced/rear_cities_industrialize_through_the_war.rs`.
+mod rear_cities_industrialize_through_the_war;
 /// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
 mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see

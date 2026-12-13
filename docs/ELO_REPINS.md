@@ -2426,6 +2426,34 @@ purchases, a Trader purchase and two Monument purchases. In each case
 the corrected seat moved a unit instead. The profiles and legacy planner
 are unchanged. This measures a rules change and gives no win estimate.
 
+## v60 (2026-12-12) — City Centers retain permanent features
+
+`Game::found_city_for` used to clear every feature. In the Gathering Storm
+`Features` table only Woods, Rainforest and Marsh have `Removable = 1`.
+In 1,472 recorded foundations the host retained all 148 floodplains, 12
+geothermal fissures and seven volcanic soils. The same rule now applies to
+every seat, including `AdvancedAi::legacy()`.
+
+With the old founding rule, the settlement planning changes reproduced
+the previous **17,934 decisions / `0xe4d9_1880_8f43_0d36`**. Changing only
+the shared founding rule reproduced the full change byte for byte,
+**17,773 decisions / `0x97c4_ddd5_53b2_7ed1`**. The profiles and legacy
+planner are unchanged.
+
+The revised game on seed 31337 reaches a levy by seat 3 at action 1,808.
+The maintenance exemption from #7100 changes the price of two trades,
+at actions 2,026 and 2,249. Charging for levied units again in a comparison
+build restored every action of the earlier v60 run
+(`0xe8f6_e198_3d5a_a7d2`).
+
+| Seed | Old decisions | New decisions | First differing action (one-based) | Retained feature |
+|---|---:|---:|---:|---|
+| 73 | 855 | 855 | — | — |
+| 31337 | 2,342 | 2,340 | 431 | Grassland floodplains at Athens and Memphis |
+| 95000000 | 3,468 | 3,575 | 204 | Geothermal fissure at Rome, grassland floodplains at Thebes |
+| 424242 | 8,156 | 7,890 | 3,052 | Grassland floodplains at Sparta |
+| 8675309 | 3,113 | 3,113 | — | — |
+
 ## v53 (2026-11-10) — volcanoes, fissures, seams, lakes and Woods follow the shipped map scripts
 
 A rules correction in map generation (`src/mapgen.rs`, `src/mapgen/lakes.rs`),

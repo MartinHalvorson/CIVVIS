@@ -660,6 +660,140 @@ fn spy_with(game: &mut Game, owner: usize, city: u32, promotion: &str) -> u32 {
     id
 }
 
+#[test]
+fn operation_turns_follow_game_speed_and_counterspies_keep_their_full_posting() {
+    use crate::setup::GameSpeed::*;
+    let (mut game, home, target, _) = game_with_spy_cities(774_281);
+    let spy = spy_with(&mut game, 0, target, "");
+    let guard = spy_with(&mut game, 0, home, "linguist");
+    for (speed, short, long) in [
+        (Online, 4, 8),
+        (Standard, 8, 16),
+        (Epic, 12, 24),
+        (Marathon, 24, 48),
+    ] {
+        game.game_speed = speed;
+        let agent = &game.spies[&spy];
+        for kind in [
+            "gain_sources",
+            "listening_post",
+            "disrupt_rocketry",
+            "great_work_heist",
+        ] {
+            assert_eq!(
+                game.spy_mission_duration(agent, kind),
+                Some(short),
+                "{kind}"
+            );
+        }
+        assert_eq!(
+            game.spy_mission_duration(agent, "fabricate_scandal"),
+            Some(long)
+        );
+        assert_eq!(
+            game.spy_mission_duration(&game.spies[&guard], "counterspy"),
+            Some(long)
+        );
+        assert_eq!(game.spy_mission_duration(agent, "unknown"), None);
+    }
+
+    game.game_speed = Online;
+    game.players[0]
+        .dedications
+        .insert("bodyguard_of_lies".into());
+    game.players[0].age = "heroic".into();
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    game.apply(
+        0,
+        &Action::SpyMission {
+            spy: guard,
+            mission: "counterspy".into(),
+            target: game.cities[&home].pos,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        game.spies[&guard].mission.as_ref().unwrap().ends,
+        game.turn + 8
+    );
+}
+
+#[test]
+fn offensive_reductions_stack_at_dispatch_but_the_sources_last_twelve_online_turns() {
+    let (mut game, _, target, _) = game_with_spy_cities(774_282);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let spy = spy_with(&mut game, 0, target, "linguist");
+    let quote = |game: &Game, kind| game.spy_mission_duration(&game.spies[&spy], kind);
+    game.players[0]
+        .dedications
+        .insert("bodyguard_of_lies".into());
+    game.players[0].age = "normal".into();
+    assert_eq!(quote(&game, "listening_post"), Some(3));
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    assert_eq!(quote(&game, "disrupt_rocketry"), Some(2));
+    for age in ["golden", "heroic"] {
+        game.players[0].age = age.into();
+        assert_eq!(quote(&game, "disrupt_rocketry"), Some(1));
+    }
+    let action = Action::SpyMission {
+        spy,
+        mission: "gain_sources".into(),
+        target: game.cities[&target].pos,
+    };
+    let ends = game.turn + quote(&game, "gain_sources").unwrap();
+    assert_eq!(ends, game.turn + 1);
+    game.apply(0, &action).unwrap();
+    game.players[0].policies.clear();
+    game.players[0].age = "normal".into();
+    assert_eq!(game.spies[&spy].mission.as_ref().unwrap().ends, ends);
+    game.turn = ends;
+    game.process_spies(0);
+    assert_eq!(game.spies[&spy].sources_until, ends + 12);
+    game.turn = ends + 11;
+    assert!(!game.legal_spy_actions(0, spy).contains(&action));
+    game.turn += 1;
+    game.process_spies(0);
+    assert!(game.legal_spy_actions(0, spy).contains(&action));
+}
+
+#[test]
+fn cultural_dominance_uses_both_public_counters_and_the_actual_target() {
+    let (mut game, _, target, _) = game_with_spy_cities(774_283);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    let spy = spy_with(&mut game, 0, target, "");
+    let quote = |game: &Game| game.spy_mission_duration(&game.spies[&spy], "steal_tech_boost");
+    Arc::make_mut(&mut game.observed_public_empire_stats)
+        .entry(0)
+        .or_default()
+        .foreign_tourists = Some(12);
+    assert_eq!(quote(&game), Some(4));
+    for (domestic, duration) in [(12, 4), (11, 2)] {
+        Arc::make_mut(&mut game.observed_public_empire_stats)
+            .entry(1)
+            .or_default()
+            .domestic_tourists = Some(domestic);
+        assert_eq!(quote(&game), Some(duration));
+    }
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    assert_eq!(quote(&game), Some(1));
+    game.players[0]
+        .dedications
+        .insert("bodyguard_of_lies".into());
+    game.players[0].age = "golden".into();
+    assert_eq!(quote(&game), Some(1));
+    game.players[1].is_minor = true;
+    assert_eq!(
+        game.spy_mission_duration(&game.spies[&spy], "fabricate_scandal"),
+        Some(4)
+    );
+}
+
 fn counterspy_with(game: &mut Game, owner: usize, city: u32, target: Pos, promotion: &str) -> u32 {
     let id = spy_with(game, owner, city, promotion);
     game.spies.get_mut(&id).unwrap().mission = Some(SpyMission {

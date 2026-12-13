@@ -40,6 +40,8 @@ TERMINAL_KINDS = frozenset({"outcome", "summary", "finished"})
 # first seen, so the CLI requires that age as well as the count.
 BLOCKER_MIN_AGE_S = 60.0
 GAME_TERMINAL_KINDS = TERMINAL_KINDS | frozenset({"victory"})
+# Match civ6_play.py --ai-stall-seconds. The mod has already waited 30 s.
+AI_STALL_ADVANCE_S = 60.0
 # The host's ordinary per-reply budget is 30 seconds. Cap single receipts
 # at a minute so a corrupt lease cannot suppress recovery indefinitely.
 DEAL_REPLY_DEFAULT_S = 30.0
@@ -180,16 +182,26 @@ def repeating_unit_blocker(
     return turn, blocker, counts[latest]
 
 
-def ai_phase_stall(events: Iterable[dict[str, Any]]) -> tuple[int, float] | None:
+def ai_phase_stall(
+    events: Iterable[dict[str, Any]], *, now: float | None = None
+) -> tuple[int, float] | None:
     """Return ``(turn, waited)`` for an unresolved ``ai_phase_stall``, or None.
 
     The mod emits it once a turn when the AI phase has not handed the turn
     back `AiPhaseStallSeconds` after ours ended (G84 t117: the app stopped
     driving the game core for two minutes). A later ``turn`` or a terminal
-    event resolves it.
+    event resolves it. The watchdog can poll the instant the report lands,
+    before the harness has given a busy core or a turn handoff time to finish.
+    In 61 reports on Dec 6–12, 17 of the 18 that reached a later turn had a
+    busy core, no active player, or only our own seat active. Allow these
+    reports the harness's window, measured from the first receipt on the turn.
+    An idle rival can still be handed over immediately.
     """
 
     stall: tuple[int, float] | None = None
+    first_report: float | None = None
+    handoff = False
+    local_player: int | None = None
     latest_turn = -1
     terminal_turns: set[int] = set()
     for event in events:
@@ -198,10 +210,21 @@ def ai_phase_stall(events: Iterable[dict[str, Any]]) -> tuple[int, float] | None
         if turn is None:
             continue
         if kind == "turn":
+            if turn >= latest_turn:
+                seat = event.get("local_player")
+                local_player = seat if type(seat) is int and seat >= 0 else None
             latest_turn = max(latest_turn, turn)
         elif kind in GAME_TERMINAL_KINDS:
             terminal_turns.add(turn)
         elif kind == "ai_phase_stall":
+            if stall is None or stall[0] != turn:
+                first_report = _utc_seconds(event)
+            active = event.get("active_players")
+            handoff = event.get("core_busy") is True or active == [] or (
+                latest_turn == turn and local_player is not None
+                and isinstance(active, list) and len(active) == 1
+                and type(active[0]) is int and active[0] == local_player
+            )
             try:
                 waited = float(event.get("waited") or 0.0)
             except (TypeError, ValueError):
@@ -212,6 +235,10 @@ def ai_phase_stall(events: Iterable[dict[str, Any]]) -> tuple[int, float] | None
     turn, _ = stall
     if latest_turn > turn or any(done >= turn for done in terminal_turns):
         return None
+    if handoff and first_report is not None:
+        age = (time.time() if now is None else now) - first_report
+        if 0 <= age < AI_STALL_ADVANCE_S:
+            return None
     return stall
 
 
