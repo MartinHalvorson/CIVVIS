@@ -206,7 +206,7 @@ awards are Gold, Silver, Bronze, Bronze and two places without a prize.
 
 `EmergencyRewards` and `ModifierArguments` supply the amounts. Gold earns
 the first-place points and the top-tier Favor. Silver earns the top-tier
-Favor alone. Bronze earns the bottom-tier Favor.
+Favor. Bronze earns the bottom-tier Favor.
 
 | Competition | Gold points | Gold or Silver Favor | Bronze Favor |
 |---|---:|---:|---:|
@@ -230,6 +230,25 @@ winner matched 1,453 and 1,363 respectively. I also compared public point
 totals for tied rivals. In 38 of 44 resolutions with at least two visible
 co-leaders, at least two received exactly the first-place point increment.
 Other income, resolutions and intervening turns can affect those balances.
+
+### World Games Tourism
+
+Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
+earn 2 per Stadium and Aquatics Center. Bronze earns 1 per venue. The
+five World Games district modifiers in `EmergencyRewards` check the
+district type and, for a venue, the building in that city. The award
+follows the player's completed districts, including replacements, before
+empire percentages apply. A live host supplies its own Tourism total.
+
+At ledger `7d682d80dcabce28d395ad43c11832cada64c123`, a separate sample
+after 200 development games included 43 first-place transitions with
+eligible holdings and stable counts of cities, relevant districts and
+venues, Wonders, Great Works and known empire multipliers. The predicted
+change matched 35 times. Mean absolute error was 1.21 Tourism, compared
+with 9.63 for zero change. Other sources can change on the same turn.
+Only one qualifying lower-tier result had a venue. The venue rates come
+from the database. For repeated medals the simulation keeps the strongest
+award. These observations do not establish whether repeated prizes stack.
 
 ### The target, with the number that was missing
 
