@@ -2851,9 +2851,9 @@ impl VisionCache {
 /// An AI still decides whether this unit is hostile and visible to its own
 /// seat. Once those filters have selected a unit, though,
 /// [`Game::attack_reach_from_flood`] reads only the board and that unit. Keep
-/// both products together: the target list is the answer callers need and the
-/// flood is the exact sensitivity input the envelope cache needs to decide
-/// whether that answer survives a later board change.
+/// the exact targets with the movement footprint used for invalidation.
+/// The footprint includes stops imposed by zones of control. Its one-tile
+/// border covers the steps that exhausted movement on terrain alone.
 #[derive(Debug)]
 pub(crate) struct AttackReachFromFlood {
     /// The target list is immutable once the flood has built it. Keeping it
