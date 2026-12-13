@@ -1177,6 +1177,56 @@ fn suzerain_reveals_exactly_three_tiles_around_the_city_state() {
 }
 
 #[test]
+fn shared_sight_matches_individual_masks_as_viewers_change() {
+    fn check(game: &Game, pid: usize) {
+        // Assemble the old, per-viewer masks with fresh membership.
+        let mut expected = TileBits::with_capacity(game.map.tiles.len());
+        let mut heights = game.height_field();
+        for viewer in game.visibility_viewers(pid) {
+            let mut own = game.standing_sight_uncached(&mut heights, viewer);
+            for uid in game.player_unit_ids(viewer) {
+                for pos in game.unit_visible_tiles(uid) {
+                    own.insert(game.map.tiles.index_of(pos).unwrap());
+                }
+            }
+            expected.union_with(&own);
+        }
+        let read = || game.player_vision(&mut game.height_field(), pid);
+        assert!(read() == expected);
+        let _memo = game.query_memo();
+        assert!(read() == expected);
+        assert!(read() == expected);
+    }
+
+    let (mut game, center) = controlled_game(91_055);
+    let flank = along(&game, center, -4);
+    game.place_city(1, center, None);
+    let scout = game.spawn_unit("scout", 0, flank);
+    check(&game, 1);
+    game.players[0].team = Some(7);
+    game.players[1].team = Some(7);
+    check(&game, 0);
+    check(&game, 1);
+    game.players[1].team = None;
+    check(&game, 1);
+    let ends = game.turn + 1;
+    game.players[1].alliances.insert(
+        0,
+        AllianceState {
+            kind: "military".into(),
+            points: 100.0,
+            level: 2,
+            ends,
+        },
+    );
+    check(&game, 1);
+    game.turn = ends;
+    check(&game, 1);
+    game.remove_unit(scout);
+    check(&game, 0);
+}
+
+#[test]
 fn active_emergency_members_share_live_sight_not_only_map_memory() {
     let (mut game, center) = controlled_game(91_006);
     let unit = game.spawn_unit("warrior", 1, center);

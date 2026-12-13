@@ -1027,12 +1027,39 @@ impl Game {
         read(installed)
     }
 
-    pub(super) fn base_player_visibility(&self, heights: &mut HeightField, pid: usize) -> TileBits {
-        let mut visible = TileBits::clone(&self.standing_sight(heights, pid));
-        for uid in self.player_unit_ids(pid) {
-            self.union_unit_vision(&mut visible, heights, uid);
+    /// Use the same ordered viewers as the frame signature. Start with an
+    /// owned copy of the first viewer's standing sight and accumulate every
+    /// ray there, so even allies need only one map-sized working mask.
+    pub(super) fn shared_player_visibility(
+        &self,
+        heights: &mut HeightField,
+        pid: usize,
+    ) -> TileBits {
+        self.with_visibility_viewers(pid, |viewers| {
+            let mut viewers = viewers.iter().copied();
+            let first = viewers.next().expect("a seat always shares its own sight");
+            let mut visible = TileBits::clone(&self.standing_sight(heights, first));
+            self.add_unit_sight(&mut visible, heights, first);
+            for viewer in viewers {
+                visible.union_with(&self.standing_sight(heights, viewer));
+                self.add_unit_sight(&mut visible, heights, viewer);
+            }
+            visible
+        })
+    }
+
+    fn add_unit_sight(&self, visible: &mut TileBits, heights: &mut HeightField, pid: usize) {
+        if self.query_memo.unit_ids.borrow().is_some() {
+            for uid in self.player_unit_ids(pid) {
+                self.union_unit_vision(visible, heights, uid);
+            }
+        } else {
+            // Outside a decision the same roster scan need not materialize
+            // a temporary list of IDs before casting the first ray.
+            for unit in self.units.values().filter(|unit| unit.owner == pid) {
+                self.union_unit_vision(visible, heights, unit.id);
+            }
         }
-        visible
     }
 
     /// What a seat sees from everything but its units: its borders and the

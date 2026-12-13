@@ -4024,7 +4024,7 @@ mod city_roster {
         /// distinguish a replacement whose generation happens to match.
         pub(super) input: u64,
         /// Per owner: identity, centre and every owned tile — the border
-        /// reveal `Game::base_player_visibility` unions for a seat's own
+        /// reveal `Game::standing_sight` unions for a seat's own
         /// cities.
         owned: BTreeMap<usize, u64>,
         /// Per owner: identity and centre only — all that a suzerain's
@@ -13846,10 +13846,7 @@ impl Game {
         if self.is_arena() && !self.tactics.fog {
             return TileBits::all(self.map.tiles.len());
         }
-        let mut visible = TileBits::with_capacity(self.map.tiles.len());
-        for viewer in self.visibility_viewers(pid) {
-            visible.union_with(&self.base_player_visibility(heights, viewer));
-        }
+        let mut visible = self.shared_player_visibility(heights, pid);
         // What the HOST says this seat can see, added to what we derive. See
         // [`Game::host_observed`]: the derivation runs on a reconstructed map and
         // loses ground the export was explicit about, and the tactical layer reads
