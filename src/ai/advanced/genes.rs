@@ -6246,6 +6246,18 @@ pub const GENES: &[Gene] = &[
     // watch, for Castles and Siege Tactics, and claims the capital's walls.
     // Live-duel profile only. See `advanced/duel_war_learns_the_castle_2.rs`.
     Gene { tag: "duel-war-learns-the-castle-2", field: "duel_war_learns_the_castle_2", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_war_learns_the_castle_2, disable: AdvancedAi::disable_duel_war_learns_the_castle_2 },
+    // `delegated-settler-asks-the-walker` (2026-12-13): 166 of the 172 live
+    // Settlers started from t60 on (12-12..13) came from the delegated city
+    // governor, whose only site test is any legal tile within eight steps, or
+    // anywhere after Shipbuilding. It never asked the walker's site gate
+    // (rival Loyalty spheres, unpriceable sites, seats already held), which
+    // `rapid-city-expansion-2` applies only to the strategic scorer's
+    // Settlers. 29 late Settlers were stranded on their own birth tile, 1,165
+    // Settler-turns; 060716Z started two at t101 and t104 while journalling
+    // "no site the walker would accept" every turn, and both walked 36-47
+    // turns. Each choosing city is lent the gate's cap for the delegated
+    // call. See `advanced/delegated_settler_asks_the_walker.rs`.
+    Gene { tag: "delegated-settler-asks-the-walker", field: "delegated_settler_asks_the_walker", kind: Kind::OptIn, enable: AdvancedAi::enable_delegated_settler_asks_the_walker, disable: AdvancedAi::disable_delegated_settler_asks_the_walker },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the

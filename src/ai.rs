@@ -3257,6 +3257,11 @@ pub struct BasicAi {
     /// The strategic controller's already-closed Settler pipeline, lent
     /// only while it delegates city production. Basic-only play leaves it off.
     pub(crate) delegated_wanderer_hold: bool,
+    /// `delegated-settler-asks-the-walker`: per city with an empty queue, the
+    /// Settler count (alive and queued) below which the strategic
+    /// controller's site gate admits one more, lent only while it delegates
+    /// city production. `None` everywhere else; see `settler_seat_admits`.
+    pub(crate) settler_seat_caps: Option<BTreeMap<u32, usize>>,
     /// Let a second Settler enter the pipeline while one is already walking,
     /// once the empire holds two cities and is still at least two short of
     /// its target. Set only through `AdvancedAi::enable_parallel_settlers`
@@ -4684,6 +4689,7 @@ impl BasicAi {
             settler_backlog_brake: false,
             settler_backlog_brake_2: false,
             delegated_wanderer_hold: false,
+            settler_seat_caps: None,
             parallel_settlers: false,
             host_settler_pop: false,
             land_grab: false,

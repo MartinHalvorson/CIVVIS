@@ -857,6 +857,9 @@ impl BasicAi {
             && ((n_cities + settlers) as f64) < self.w.city_target
             && (g.turn as f64) < self.w.settler_stop_turn
             && self.has_practical_settle_site(g, pid)
+            // `delegated-settler-asks-the-walker`: and a seat the walker
+            // would take. `true` outside the strategic delegation.
+            && self.settler_seat_admits(cid, settlers)
         {
             let settler = Item::Unit {
                 unit: crate::name!("settler"),
@@ -1343,16 +1346,29 @@ impl BasicAi {
                 in_window,
             } = self.settler_gates(g, pid, city_pop, n_cities, settlers);
             if room && none_in_flight && grown && in_window {
-                if self.has_practical_settle_site(g, pid) {
+                let practical = self.has_practical_settle_site(g, pid);
+                if practical && self.settler_seat_admits(cid, settlers) {
                     return Some(Item::Unit {
                         unit: crate::name!("settler"),
                     });
                 }
-                think!(self.journal, Cities, Detail,
-                       "No settler: every reachable site is refused";
-                       "{n_cities} cities against a target of {:.1}, and the site \
-                        search found nothing within reach",
-                       self.w.city_target);
+                if practical {
+                    think!(self.journal, Cities, Detail,
+                           "No settler: the walker would take no free seat from {}",
+                           g.cities[&cid].name;
+                           "delegated-settler-asks-the-walker: {settlers} settler{} out or \
+                            queued against {} the site gate admits from this city; {n_cities} \
+                            cities against a target of {:.1}",
+                           if settlers == 1 { "" } else { "s" },
+                           self.settler_seat_cap(cid).unwrap_or(0),
+                           self.w.city_target);
+                } else {
+                    think!(self.journal, Cities, Detail,
+                           "No settler: every reachable site is refused";
+                           "{n_cities} cities against a target of {:.1}, and the site \
+                            search found nothing within reach",
+                           self.w.city_target);
+                }
             } else if self.journal.wants(crate::reasoning::Level::Detail) {
                 let mut why: Vec<&str> = Vec::new();
                 if !room {
@@ -2805,6 +2821,23 @@ impl BasicAi {
         Some(Item::Unit {
             unit: crate::name!("builder"),
         })
+    }
+
+    /// `delegated-settler-asks-the-walker`: the Settler count below which
+    /// the lent site gate admits one more from `cid`, while the strategic
+    /// controller delegates. `None` outside that call, with the gene off, or
+    /// for a city that was not lent a cap.
+    pub(crate) fn settler_seat_cap(&self, cid: u32) -> Option<usize> {
+        self.settler_seat_caps
+            .as_ref()
+            .and_then(|caps| caps.get(&cid).copied())
+    }
+
+    /// Whether a Settler started in `cid` with `settlers` already alive or
+    /// queued would have a seat the walker takes. Always `true` with no cap
+    /// lent: every Settler arm then reads only its own gates.
+    pub(crate) fn settler_seat_admits(&self, cid: u32, settlers: usize) -> bool {
+        self.settler_seat_cap(cid).is_none_or(|cap| settlers < cap)
     }
 
     /// Whether `cid` holds production for a Settler past half its price.
