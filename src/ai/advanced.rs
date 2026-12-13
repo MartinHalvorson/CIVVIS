@@ -8685,7 +8685,7 @@ pub struct AdvancedAi {
     /// tier-2 government also carries 5 influence per turn against 3, two
     /// envoys per threshold against one, two Diplomatic Favor per turn against
     /// one, and Merchant Republic's `district_production_pct 15` and
-    /// `trade_route_capacity 2` on top.
+    /// `governor_gold_pct 10` on top.
     ///
     /// The gene supplies the goal the chooser is missing and nothing else:
     /// `goal_pick` already walks the prerequisite chain to the cheapest
