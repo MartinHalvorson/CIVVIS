@@ -2309,20 +2309,7 @@ impl BasicAi {
 
         // If the chosen frontier target was unreachable, search for the
         // nearest hidden tile by an actual traversable route instead.
-        let goals: crate::fast_map::FastSet<Pos> = {
-            let _memo = g.query_memo();
-            g.map
-                .tiles
-                .iter()
-                .filter(|(pos, tile)| {
-                    !g.players[pid].explored.contains(pos)
-                        && g.unit_can_traverse(uid, **pos)
-                        && (!dry_only || !g.rules.is_water(tile))
-                })
-                .map(|(pos, _)| *pos)
-                .collect()
-        };
-        let next = match g.route_step_to_any(uid, &goals) {
+        let next = match g.route_step_to_hidden(uid, pid, dry_only) {
             Some(p) if g.can_move(uid, p) => p,
             _ => return false,
         };

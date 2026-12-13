@@ -283,6 +283,14 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 self.assertIn(environment.group(0), jobs[name])
                 self.assertIn("uses: ./.github/actions/rust-gate-toolchain", jobs[name])
 
+    def test_every_rust_job_compiles_without_local_lto(self):
+        """`lto = false` still runs ThinLTO over the crate's own codegen
+        units; only `"off"` stops it, and a bare `off` is YAML for false."""
+        jobs = workflow_jobs()
+        for name in ("cargo-test", *gate_arguments("--rust-lane")):
+            with self.subTest(job=name):
+                self.assertRegex(jobs[name], r'(?m)^      CARGO_PROFILE_CI_LTO: "off"$')
+
     def test_the_two_nextest_jobs_take_every_test_target(self):
         """`--lib` and `--bins --test '*'` are everything nextest selects by
         default only while the crate has no example or bench target."""
